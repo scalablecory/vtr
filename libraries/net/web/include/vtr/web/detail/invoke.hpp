@@ -399,6 +399,17 @@ constexpr std::string_view mark_of(const R& r, std::uint16_t written) noexcept {
   return refusal_mark<"">::value;
 }
 
+// Whether a value whose writing has made `rs` a refusal gave it no body: a body_writer may write
+// one of its own there. The 500 of web::created for a location that is none has the library's.
+template <class R>
+struct may_create : is_created_with<R> {};
+template <class T, class... E>
+struct may_create<result<T, E...>> : is_created_with<T> {};
+template <class R>
+bool value_has_no_body(const http::response& rs) noexcept {
+  return rs.body_size() == 0 || (may_create<R>::value && rs.status == 500);
+}
+
 // Writes what a handler returned, then uses the prepared head of the status written when
 // `Heads` (the router's statuses, heads.hpp; none for a handler that binds the response,
 // which may set its own fields) holds it and the content type is the default (a body
@@ -410,9 +421,11 @@ void write_result(http::response& rs, const R& r) noexcept {
     const std::uint16_t before = rs.status;
     write_outcome(rs, r);
     // One over 599 is none, and becomes the server's 500.
-    if (rs.status >= 400 && rs.status <= 599 && (holds_refusal(r) || rs.status != before)) {
+    if (rs.status >= 400 && rs.status <= 599 &&
+        (holds_refusal(r) || (rs.status != before && value_has_no_body<R>(rs)))) {
       rs.clear_body();
-      rs.content_type = mark_of(r, rs.status);
+      if (rs.body_size() == 0) // a forwarded one stays
+        rs.content_type = mark_of(r, rs.status);
       return;
     }
   } else {

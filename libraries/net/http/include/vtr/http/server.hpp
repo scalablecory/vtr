@@ -592,7 +592,7 @@ vtr::lease busy_reply(buffer_pool& pool, Handler& handler) noexcept {
     response rs(reply);
     rs.status = 503;
     handler.refusal_response(nullptr, "no room for another connection", rs);
-    detail::busy_head(reply, rs.valid_status() ? rs.status : 503, rs.content_type);
+    detail::busy_head(reply, detail::refuses(rs.status) ? rs.status : 503, rs.content_type);
     return reply;
   } else {
     return busy_reply(pool);

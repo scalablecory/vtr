@@ -136,20 +136,26 @@ TEST_CASE("hello-web events h2 twin: a refusal has the program's form over HTTP/
   const auto unread = t.request("/no where");
   CHECK_EQ(unread.code, 400);
   CHECK_EQ(unread.body, "ours: no");
+  // An events route's path in another spelling is none.
+  CHECK_EQ(t.request("/tick%73").body, "ours: not here");
   CHECK_EQ(t.request_secure("/nowhere").body, "ours: not here");
   const auto unread_there = t.request_secure("/no where");
   CHECK_EQ(unread_there.code, 400);
   CHECK_EQ(unread_there.body, "ours: no");
   hello_tls::h2_seen seen;
-  REQUIRE(t.sim.run(
-      hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side, io::ipv4_endpoint{addr(2), 443},
-                           {hello_tls::h2_get("vtr.local", "/nowhere")}, {}, 1, &seen),
-      seconds(120)));
+  REQUIRE(t.sim.run(hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side,
+                                         io::ipv4_endpoint{addr(2), 443},
+                                         {hello_tls::h2_get("vtr.local", "/nowhere"),
+                                          hello_tls::h2_get("vtr.local", "/tick%73")},
+                                         {}, 2, &seen),
+                    seconds(120)));
   REQUIRE(seen.h2);
-  std::string body;
-  for (const std::string& part : seen.payloads(http2::frame_type::data, 1))
-    body += part;
-  CHECK_EQ(body, "ours: not here");
+  for (const std::uint32_t stream : {1u, 3u}) {
+    std::string body;
+    for (const std::string& part : seen.payloads(http2::frame_type::data, stream))
+      body += part;
+    CHECK_EQ(body, "ours: not here");
+  }
 }
 
 namespace {

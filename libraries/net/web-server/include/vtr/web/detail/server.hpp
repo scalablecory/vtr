@@ -646,7 +646,7 @@ private:
         if constexpr (in_secret)
           return {.taken = false, .reply = {}};
         else
-          return {.taken = false, .reply = http::busy_reply(all.answers, *to->router_)};
+          return {.taken = false, .reply = no_room()};
       }
       ++all.stats.rejected_connections;
       // Its client expects TLS, and a handshake is work: it is closed.
@@ -655,9 +655,17 @@ private:
       else
         return refuse_with_a_text(accepted);
     }
+    // Where there is a password, nobody has shown it on this connection: who is told so hears
+    // nothing of the program.
+    vtr::lease no_room() const noexcept {
+      if constexpr (has_password)
+        return http::busy_reply(to->all_.answers);
+      else
+        return http::busy_reply(to->all_.answers, *to->router_);
+    }
     io::admission refuse_with_a_text(stream_type& accepted) {
       serving& all = to->all_;
-      vtr::lease reply = http::busy_reply(all.answers, *to->router_);
+      vtr::lease reply = no_room();
       if (!reply.empty() && all.refusing < most_refusing && started([&] {
             return refuse(all, to->net_->loop(), std::move(accepted), std::move(reply));
           }))

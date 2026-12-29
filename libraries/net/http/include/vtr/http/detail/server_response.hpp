@@ -710,7 +710,7 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
   bool has_body = false;
   if constexpr (refusing_handler<Handler>) {
     h_->refusal_response(arena_taken_ ? nullptr : refused_, why, rs);
-    if (rs.forwarded_ || !rs.valid_status()) { // neither is this answer's to send
+    if (rs.forwarded_ || !detail::refuses(rs.status)) { // neither is this answer's to send
       rs.forwarded_ = {};
       rs.status = status;
     }

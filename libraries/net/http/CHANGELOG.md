@@ -8,7 +8,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   body of what the HTTP/1.1 server refuses itself, a connection that finds no room too
   (`busy_reply(pool, handler)`).
 - Fixed: a HEAD request that the server refuses itself got the text of the refusal as
-  content; it gets the fields alone (RFC 9110 9.3.2).
+  content; it gets the fields alone (RFC 9110 9.3.2), behind empty lines too.
   Usage guide unchanged: it shows no refusal's body, and `web`'s guide has the use of this.
 - `request`, `response_fields` and `retained` say that they belong to one core
   (`for_one_core`), so `net::run_on_every_core` refuses to give one to all.

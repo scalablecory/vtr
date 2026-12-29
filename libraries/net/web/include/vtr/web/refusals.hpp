@@ -23,7 +23,8 @@
 //   - a handler that threw, where the state has no web::error_handler, or one that wrote no body;
 //   - what an HTTP/1.1 server refuses before the router sees it (a request that cannot be read or
 //     is too long or too slow, no room for another one).
-// A handler that has the http::response& and writes it is not asked about, whatever its status.
+// A handler that has the http::response& and writes it is not asked about, whatever its status,
+// nor is a result whose body_writer writes a body with such a status.
 //
 // What it returns is written as a handler's result is: text, or a type of web's adapters, which
 // <vtr/web/json.hpp> makes of a described struct. It may be a web::with_status, to answer with
@@ -59,8 +60,8 @@ struct refused {
 };
 
 // An answer with another status than the refusal had: web::with_status{400, trouble{"bad_request"}}
-// in place of a 422. One that is not 400 to 599, and a 401 in place of another, which would name
-// no challenge, change nothing.
+// in place of a 422. One that is not 400 to 599 changes nothing. Nor does a 401, 405, 407 or 426
+// in place of another: such an answer must have a field, as Allow, which this one lacks.
 template <class T>
 struct with_status {
   std::uint16_t status;

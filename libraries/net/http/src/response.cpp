@@ -34,6 +34,11 @@ void detail::end_reply(response_more& more, retained& refund) noexcept {
   refund.release();
 }
 
+bool detail::asks_for_head(std::string_view unread) noexcept {
+  const std::size_t begins = unread.find_first_not_of("\r\n");
+  return begins != std::string_view::npos && unread.substr(begins).starts_with("HEAD ");
+}
+
 void detail::busy_head(vtr::lease& reply, std::uint16_t status, std::string_view type) noexcept {
   char head[response::header_room];
   std::size_t size = 0;

@@ -23,9 +23,15 @@ struct is_with_status : std::false_type {};
 template <class T>
 struct is_with_status<with_status<T>> : std::true_type {};
 
+// Whether an answer with this status must have a field that says more, which the answer has only
+// if the refusal had the status from the start: WWW-Authenticate, Allow, Proxy-Authenticate and
+// Upgrade (RFC 9110 15.5.2, 15.5.6, 15.5.8, 15.5.22).
+constexpr bool needs_a_field(std::uint16_t status) noexcept {
+  return status == 401 || status == 405 || status == 407 || status == 426;
+}
 // The status that the handler's answer gives instead of `was` (with_status's comment).
 constexpr std::uint16_t status_instead(std::uint16_t was, std::uint16_t given) noexcept {
-  return given < 400 || given > 599 || given == 401 ? was : given;
+  return given < 400 || given > 599 || needs_a_field(given) ? was : given;
 }
 
 template <class T>

@@ -2,6 +2,8 @@
 // text, or the body that a refusing_handler writes for it, and what an answer to HEAD has. Over
 // simulated streams; the web framework's use of it is in web-server's web_server_refusals_test.
 #include "http_fixture.hpp"
+#include <cstdint>
+#include <initializer_list>
 #include <string>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
@@ -42,6 +44,8 @@ struct forwards_it {
   }
 };
 
+using statuses = std::initializer_list<std::uint16_t>;
+
 constexpr std::string_view unread = "GET /a HTTP/1.1\r\nHost a\r\n\r\n";
 constexpr std::string_view too_large =
     "GET /a HTTP/1.1\r\nHost: a\r\nContent-Length: 99999999\r\n\r\n";
@@ -72,10 +76,17 @@ TEST_CASE("http refusals: a handler with refusal_response writes the body, given
 
 TEST_CASE("http refusals: it may give another status, and one that is none changes nothing") {
   fixture_t<speaks_for_it> f;
-  f.h.instead = 422;
-  CHECK(answer(f, unread).starts_with("HTTP/1.1 422 "));
-  f.h.instead = 700;
-  CHECK(answer(f, unread).starts_with("HTTP/1.1 400 "));
+  for (const std::uint16_t refusal : statuses{422, 599}) {
+    f.h.instead = refusal;
+    CHECK(answer(f, unread).starts_with("HTTP/1.1 " + std::to_string(refusal) + " "));
+  }
+  // Those without content among them, whose body would be read as the next answer.
+  for (const std::uint16_t none : statuses{100, 200, 204, 205, 304, 399, 600, 700}) {
+    f.h.instead = none;
+    const std::string kept = answer(f, unread);
+    CHECK(kept.starts_with("HTTP/1.1 400 "));
+    CHECK(has(kept, "\r\n\r\nno head: "));
+  }
 }
 
 TEST_CASE("http refusals: without a body from it, or with a forwarded one, the server's own text "
@@ -132,6 +143,8 @@ TEST_CASE("http refusals: a connection that finds no room is told in the handler
   CHECK(has(busy, "\r\n\r\nno head: "));
   f.h.instead = 429;
   CHECK(told().starts_with("HTTP/1.1 429 "));
-  f.h.instead = 42;
-  CHECK(told().starts_with("HTTP/1.1 503 "));
+  for (const std::uint16_t none : statuses{42, 204, 304, 600}) {
+    f.h.instead = none;
+    CHECK(told().starts_with("HTTP/1.1 503 "));
+  }
 }

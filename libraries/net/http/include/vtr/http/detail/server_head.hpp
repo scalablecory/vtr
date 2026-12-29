@@ -101,7 +101,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   if (error.status) {
     arena_.release();
     const std::span<const char> unread = chars(in);
-    to_head_ = std::string_view(unread.data(), unread.size()).starts_with("HEAD ");
+    to_head_ = detail::asks_for_head({unread.data(), unread.size()});
     // The request is done with `in`: it may carry the answer (behind a held response, the
     // response pool may be empty).
     co_await send_error(error.status, error.why, &in);

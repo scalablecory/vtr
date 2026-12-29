@@ -448,15 +448,22 @@ concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); }
 
 // A handler that writes the body of what an HTTP/1.1 server refuses itself (server.hpp's header
 // comment): `refusal_response(head, why, rs) noexcept`, given the status in `rs`, which it may
-// change, the server's own text, and the request's head, null for a request that could not be
-// read or was not: one is asked also for a connection that found no room. What it writes past the
-// one buffer of `rs` is refused (write says so); with no body from it the server writes `why`.
-// A compile-time choice, as the others.
+// change to another of 400 to 599, the server's own text, and the request's head, null for a
+// request that could not be read or was not: one is asked also for a connection that found no
+// room. What it writes past the one buffer of `rs` is refused (write says so); with no body from
+// it the server writes `why`. A compile-time choice, as the others.
 template <class H>
 concept refusing_handler =
     requires(H& h, const request_head* head, std::string_view why, response& rs) {
       { h.refusal_response(head, why, rs) } noexcept;
     };
+namespace detail {
+// Whether a refusal may have this status.
+constexpr bool refuses(std::uint16_t status) noexcept { return status >= 400 && status <= 599; }
+// Whether the bytes of a request that cannot be read begin one for HEAD, whose answer has no
+// content. Empty lines may stand before it (RFC 9112 2.2). In src/response.cpp.
+[[nodiscard]] bool asks_for_head(std::string_view unread) noexcept;
+} // namespace detail
 
 // What an awaited handler's call operator returns: an awaiter (await_ready, await_suspend,
 // await_resume) or a type with a member operator co_await, whose result is discarded.

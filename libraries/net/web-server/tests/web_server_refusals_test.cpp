@@ -16,6 +16,48 @@ using namespace lamp_house;
 
 namespace {
 
+// A result that writes a refusal itself, with a body or without one.
+struct wrong_seat {
+  std::string_view field;
+};
+// What a form may return: a body whose writer says no type, and a type without a body.
+struct bare_words {
+  std::string_view text;
+};
+struct only_a_type {};
+
+} // namespace
+
+namespace vtr::web {
+template <>
+struct body_writer<wrong_seat> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, const wrong_seat& value) noexcept {
+    rs.status = 422;
+    if (value.field.empty())
+      return;
+    rs.content_type = "application/problem+json";
+    (void)rs.write(value.field);
+  }
+};
+template <>
+struct body_writer<bare_words> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, const bare_words& value) noexcept {
+    (void)rs.write(value.text);
+  }
+};
+template <>
+struct body_writer<only_a_type> {
+  static constexpr bool enabled = true;
+  static void write(http::response& rs, const only_a_type&) noexcept {
+    rs.content_type = "application/json";
+  }
+};
+} // namespace vtr::web
+
+namespace {
+
 struct trouble {
   std::string_view error;
   static constexpr auto json = vtr::json::fields("error", &trouble::error);
@@ -173,6 +215,103 @@ TEST_CASE("web server refusals: a plain table's are in the program's form, with 
       in_json{});
 }
 
+namespace {
+wrong_seat seat(house&, std::uint32_t row) {
+  return {row == 1 ? std::string_view(R"({"bad_field":"seats"})") : std::string_view()};
+}
+web::result<wrong_seat, web::not_found_t> maybe_seat(house& home, std::uint32_t row) {
+  return seat(home, row);
+}
+std::string_view nowhere_else() { return "made"; }
+web::created_with<std::string_view> made_at(std::uint32_t good) {
+  return web::created(nowhere_else(), good == 1 ? std::string_view("/seats/7") : "a b");
+}
+// Sends the request's own bytes back, and says no all the same.
+web::not_found_t sends_back(const http::request& rq, http::response& rs) {
+  static http::retention_budget budget{1 << 20};
+  rs.forward(rq.detach(budget));
+  return web::not_found();
+}
+struct seats_api
+    : web::routes<web::get<"/seat/{row}", seat>, web::post<"/back", sends_back>,
+                  web::get<"/maybe/{row}", maybe_seat>, web::post<"/made/{good}", made_at>> {};
+struct in_bare_words {
+  bare_words answer_refusal(const web::refused&) const noexcept { return {"no"}; }
+};
+struct in_a_type {
+  only_a_type answer_refusal(const web::refused&) const noexcept { return {}; }
+};
+// Changes a status into one whose answer must have a field.
+struct takes_for_another {
+  web::with_status<std::string_view> answer_refusal(const web::refused& why) const noexcept {
+    const auto asked = why.head == nullptr ? std::string_view() : why.head->target.substr(1);
+    std::uint16_t instead = 0;
+    for (const char digit : asked)
+      instead = static_cast<std::uint16_t>(instead * 10 + (digit - '0'));
+    return {instead, "form"};
+  }
+};
+} // namespace
+
+TEST_CASE("web server refusals: a body that a result writes for its own refusal stays, and an "
+          "empty one is the form's") {
+  scene at;
+  play<seats_api>(
+      at,
+      [](scene& on) -> task<void> {
+        for (const std::string_view path : {"/seat/", "/maybe/"}) {
+          const std::string own = co_await answer_to(on.net, asks(std::string(path) + "1"));
+          CHECK_EQ(brief(own), R"(422 {"bad_field":"seats"})");
+          CHECK(has(own, "\r\nContent-Type: application/problem+json\r\n"));
+          const std::string empty = co_await answer_to(on.net, asks(std::string(path) + "2"));
+          CHECK_EQ(brief(empty), R"(400 {"error":"bad_request"})");
+        }
+        const std::string back = co_await answer_to(
+            on.net, "POST /back HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nseat");
+        CHECK_EQ(brief(back), "404 seat");
+        CHECK(has(back, "\r\nContent-Type: text/plain; charset=utf-8\r\n"));
+        const std::string made =
+            co_await answer_to(on.net, "POST /made/1 HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        CHECK_EQ(brief(made), "201 made");
+        const std::string nowhere =
+            co_await answer_to(on.net, "POST /made/2 HTTP/1.1\r\nHost: localhost\r\n\r\n");
+        CHECK_EQ(brief(nowhere), R"(500 {"error":"our_fault"})");
+        on.stop();
+      },
+      in_json{});
+}
+
+TEST_CASE("web server refusals: a form's body without a type is text, and a type without a body "
+          "is not kept") {
+  const auto client = [](scene& on) -> task<void> {
+    const std::string none = co_await answer_to(on.net, asks("/none"));
+    CHECK(has(none, "\r\nContent-Type: text/plain; charset=utf-8\r\n"));
+    CHECK(brief(none) == "404 no" || brief(none) == "404 Not Found\n");
+    on.stop();
+  };
+  scene bare, typed;
+  play<plain_api>(bare, client, in_bare_words{});
+  play<plain_api>(typed, client, in_a_type{});
+}
+
+TEST_CASE("web server refusals: no form makes one that must have a field of another") {
+  scene at;
+  play<plain_api>(
+      at,
+      [](scene& on) -> task<void> {
+        for (const std::string_view kept : {"/401", "/405", "/407", "/426", "/399", "/600"}) {
+          const std::string answer = co_await answer_to(on.net, asks(kept));
+          CHECK_EQ(brief(answer), "404 form");
+        }
+        for (const std::string_view given : {"/400", "/402", "/406", "/408", "/425", "/599"}) {
+          const std::string answer = co_await answer_to(on.net, asks(given));
+          CHECK_EQ(brief(answer), std::string(given.substr(1)) + " form");
+        }
+        on.stop();
+      },
+      takes_for_another{});
+}
+
 TEST_CASE("web server refusals: the same where handlers wait") {
   scene at;
   play<waiting_api>(
@@ -245,8 +384,11 @@ TEST_CASE("web server refusals: a filter's, and what comes after it") {
         const std::string large = co_await answer_to(
             on.net, posts(std::string(101, ' '), "Authorization: Bearer me\r\n"));
         CHECK_EQ(brief(large), R"(413 {"error":"too_large"})");
-        const std::string none = co_await answer_to(on.net, asks("/none"));
-        CHECK_EQ(brief(none), R"(404 {"error":"not_found"})");
+        // The second is an events route's path in another spelling, which is none.
+        for (const std::string_view path : {"/none", "/new%73"}) {
+          const std::string none = co_await answer_to(on.net, asks(path));
+          CHECK_EQ(brief(none), R"(404 {"error":"not_found"})");
+        }
         on.stop();
       },
       in_json{});
@@ -295,9 +437,12 @@ TEST_CASE("web server refusals: a HEAD request gets the fields of a refusal and 
             on.net, "HEAD /none HTTP/1.1\r\nHost: localhost\r\nContent-Length: 9999999\r\n\r\n");
         CHECK_EQ(brief(body), "413 ");
         CHECK(has(body, "\r\nContent-Length: 21\r\n"));
-        const std::string field =
-            co_await answer_to(on.net, "HEAD /none HTTP/1.1\r\nno field\r\n\r\n");
-        CHECK_EQ(brief(field), "400 ");
+        // Empty lines may stand before a request.
+        for (const std::string_view before : {"", "\r\n", "\r\n\r\n"}) {
+          const std::string field = co_await answer_to(
+              on.net, std::string(before) + "HEAD /none HTTP/1.1\r\nno field\r\n\r\n");
+          CHECK_EQ(brief(field), "400 ");
+        }
         on.stop();
       },
       in_json{});
@@ -368,8 +513,19 @@ task<void> asks_two_cores(made_up_network& net) {
     CHECK(has(busy, "\r\nRetry-After: 1\r\n"));
   }
   CHECK_EQ(brief(co_await answer_to(net, "GET\r\n\r\n")), R"(400 {"error":"bad_request"})");
+  // A connection on each core that was refused a stream, and is served when there is room again.
+  caller kept[2]{caller(net), caller(net)};
+  for (caller& one : kept) {
+    REQUIRE(co_await one.connect());
+    (void)co_await one.say(get("/news"));
+    CHECK_EQ(brief(co_await one.hear(100_ms)), R"(503 {"error":"busy"})");
+  }
   reader.hang_up();
   (void)co_await net.loop().sleep_for(1_s);
+  for (caller& one : kept) {
+    (void)co_await one.say(get("/lamp"));
+    CHECK_EQ(brief(co_await one.hear(100_ms)), "200 on");
+  }
   for (int core = 0; core < 2; ++core)
     CHECK_EQ(brief(co_await answer_to(net, get("/none"))), R"(404 {"error":"not_found"})");
   net.press_ctrl_c();
@@ -451,8 +607,14 @@ web::not_found_t forgets_and_throws(const http::request& rq) {
   (void)forgets(rq);
   raise<io_failure>(errc::timed_out);
 }
-struct forgetful_api : web::routes<web::get<"/forgets", forgets>, web::get<"/broken", broken>,
-                                   web::get<"/throws", forgets_and_throws>> {};
+// Its status is none, so the server refuses in its place.
+web::status forgets_and_errs(const http::request& rq) {
+  (void)forgets(rq);
+  return {700};
+}
+struct forgetful_api
+    : web::routes<web::get<"/forgets", forgets>, web::get<"/broken", broken>,
+                  web::get<"/throws", forgets_and_throws>, web::get<"/errs", forgets_and_errs>> {};
 } // namespace
 
 TEST_CASE("web server refusals: the form sees the request, but not one that its handler let go") {
@@ -468,6 +630,8 @@ TEST_CASE("web server refusals: the form sees the request, but not one that its 
         CHECK_EQ(brief(gone), "404 of nobody");
         const std::string gone_too = co_await answer_to(on.net, asks("/throws"));
         CHECK_EQ(brief(gone_too), "500 of nobody");
+        const std::string gone_as_well = co_await answer_to(on.net, asks("/errs"));
+        CHECK_EQ(brief(gone_as_well), "500 of nobody");
         on.stop();
       },
       names_the_path{});
@@ -510,6 +674,21 @@ TEST_CASE("web server refusals: behind a password the form is for who is signed 
         on.stop();
       },
       in_json{}, web::password{});
+}
+
+TEST_CASE("web server refusals: behind a password a connection too many hears nothing of the "
+          "program") {
+  scene at;
+  play<plain_api>(
+      at,
+      [](scene& on) -> task<void> {
+        caller first(on.net), over(on.net);
+        (void)co_await first.connect();
+        (void)co_await over.connect();
+        CHECK_EQ(brief(co_await over.hear()), "503 ");
+        on.stop();
+      },
+      in_json{}, web::password{}, web::limits{.connections = 1});
 }
 
 TEST_CASE("web server refusals: a form that has no room leaves the reason phrase") {
