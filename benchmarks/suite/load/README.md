@@ -1,7 +1,7 @@
 # load: how many requests a second a web server answers, and how long they take
 
-One program that puts a load on any HTTP/1.1 server and measures it (phase 12r, decision
-0285). It is a part of the benchmark suite and works without the rest of it.
+One program that puts a load on any server of HTTP/1.1 or HTTP/2 and measures it (phase
+12r, decision 0285). It is a part of the benchmark suite and works without the rest of it.
 
 ```sh
 tools/check.py build -p linux-clang load
@@ -15,13 +15,25 @@ The first command gives the server its next request as soon as it has answered o
 shows how much the server can do. The second asks for 10,000 requests a second, whatever
 the server does, and shows how long people wait at that load. The third finds the rates at
 which the server uses 25, 50 and 75 % of its processors, and measures at each. The program
-runs on Linux and speaks HTTP/1.1, and with `https://` HTTP/1.1 by TLS 1.3.
+runs on Linux.
+
+| Protocol | How to ask for it |
+|---|---|
+| HTTP/1.1 | an `http://` address |
+| HTTP/1.1 by TLS 1.3 | an `https://` address |
+| HTTP/2 by TLS 1.3 | an `https://` address and `--http2` |
+| HTTP/2 without TLS (h2c) | an `http://` address and `--http2`; the server has to expect HTTP/2 there from the first byte |
+
+The report names the protocol. The program never takes another one than you asked for: a
+server that does not speak it is told as that. Beside the tests, the first three have run
+against ASP.NET Core, and both forms of HTTP/2 against a server on Tokio.
 
 | Option | Meaning | Without it |
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
 | `--addresses N` | the connections go to N addresses in turn, 127.0.0.1 and those after it, on each of which the server listens | 1 |
-| `--at-once N` | requests under way on each connection, as a pipeline | 1 |
+| `--http2` | the requests go by HTTP/2 | HTTP/1.1 |
+| `--at-once N` | requests under way on each connection: streams of HTTP/2, a pipeline with HTTP/1.1, whose answers come in order | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
@@ -29,6 +41,7 @@ runs on Linux and speaks HTTP/1.1, and with `https://` HTTP/1.1 by TLS 1.3.
 | `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
+| `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
 
@@ -51,10 +64,11 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   checked. When most answers have the right status and length with other bytes, as those
   of a page with a clock, these two are checked, and the program says so.
 - **What went wrong** is under the table, a line for each kind, and counted on each run's
-  line: another status, another content, requests lost with their connection, and requests
-  dropped, for which the server ended the connection without a word. A dropped one is sent
-  again. When the server said before that it ends the connection, a line says that this is
-  ordinary.
+  line: another status, another content, requests lost with their connection, requests of
+  HTTP/2 that the server ended without a whole answer while the connection went on, and
+  requests dropped, for which the server ended the connection without a word. A dropped
+  one is sent again. When the server said before that it ends the connection, a line says
+  that this is ordinary.
 - **After an idle time of 100 ms or longer** nobody can tell of one request whether the
   server dropped it or ended the idle connection at that very moment. The second is rare.
   So when more than one in a hundred such requests went that way they count as dropped,
@@ -67,6 +81,9 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   no more at a time, and `--connections` with the number in the line would do.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
+- **A server of HTTP/2 says how many requests it takes at once** on a connection, often
+  100. The program refuses a larger `--at-once` and names the server's number: the others
+  would wait in the program, and count as the server's time.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
   whole answer, those that were refused or wrong left out. They are read off a histogram
   whose error is under 1 %. A time has everything in it that a person would wait for, a
@@ -117,7 +134,8 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
 
-Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
+Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HTTP/1.1 and
+`load_http2_fuzz` for HTTP/2.
 
 ## Files
 
@@ -125,8 +143,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
 - `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
-- `worker.hpp`: one thread's connections and requests, over a plain or a secure network.
-- `answers.hpp`: reads and judges the answers of a connection.
+- `worker.hpp`: one thread's connections and requests, over a plain or a secure network
+  and by either protocol.
+- `target.hpp`: the page that is asked for, and by which protocol.
+- `http1.hpp`, `http2.hpp`: what one connection says and hears; the first one describes
+  the interface of both.
+- `answers.hpp`: judges an answer, and reads those of HTTP/1.1.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
@@ -136,10 +158,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   listens on the port with its children, and what they compute.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
-- `tests/`: `stub_server.hpp` is a server on a made-up network and `plain_server.cpp` one
-  on the system's sockets, both with a set delay. `running.py` starts the second one and
-  the program.
-- `fuzz/answers_fuzz.cpp`: the reader of answers says the same in one piece and in three.
+- `tests/`: `stub_server.hpp` and `stub_http2.hpp` are servers on a made-up network and
+  `plain_server.cpp` one on the system's sockets, all with a set delay. `running.py`
+  starts the last one and the program.
+- `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`: what a server says is judged the same in
+  one piece and in three.
 
 ## Verification
 
@@ -150,7 +173,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_words_test` (33 cases): what is typed, the first look, and every line of the
+- `load_http2_test` (24 cases): what a connection of HTTP/2 makes of frames written by
+  hand, among them answers out of order, ended streams, a server that goes away, and more
+  than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
+  resets and ends; by TLS and without, and servers that do not speak it.
+- `load_words_test` (34 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.
@@ -175,7 +202,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 | 10,000 | 1 | 2.10 ms | 2.15 ms | 37.1 us | 38.9 MB |
 | 40,000 on 2 addresses | 2 | 2.10 ms | 2.15 and 4.16 ms | 60.9 us | 140.9 MB |
 
-That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One
+That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One of
+HTTP/2 takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One
 with larger answers has more to read into, at most 16 KiB. One address of a server takes
 about 28,000 connections, as many as Linux has ports for them; the program says how many
 `--addresses` more of them need.

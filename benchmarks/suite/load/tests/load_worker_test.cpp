@@ -36,7 +36,7 @@ const load::right_answer hello{.status = 200, .content = "hello"};
 load::part a_part() {
   load::part what;
   what.to = io::ipv6_endpoint(io::ipv6_address::loopback(), port);
-  what.request = "GET / HTTP/1.1\r\nHost: a\r\n\r\n";
+  what.page.authority = "a";
   what.right = &hello;
   what.warm_up = 1_s;
   what.measured = 10_s;
