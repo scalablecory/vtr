@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A test of yours changed** (2026-12-28): `console_stall_demo.cpp` counted a write of 20
+  ms as a stuck console, which a busy host does to it too. It now asks that all its writes
+  come back in 7 s (`plan/upkeep.md`, "Slow and load-sensitive tests"). It failed twice in
+  two rounds here and held up the push below. Nothing else in `platforms/` was touched.
 - **What waited for the end of your last line** (2026-12-28), six batches in one push:
   - **Work from another thread** (0283): `sync::workers` and `sync::mailbox` on
     `exec::program`, the ring, `iocp::port` and `net::run`. In your `uring`,

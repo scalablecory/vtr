@@ -233,12 +233,13 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
-- [ ] `console_stall_qemu` failed once on kvm-x86_64 on the Windows PC beside three other
-      jobs at load 20 to 30 (2026-12-28): 83 writes waited, the longest 97 ms, and no
-      character was lost, so the pipe was never full for long enough. 3 of 3 green alone
-      at load 16, 16.8 s each. The same test's pause was raised once for the same reason
-      (`plan/tools.md`, the second full last line). Wanted: the reader stops until the
-      image has said that a write waits, and not for a number of seconds.
+- [x] `console_stall_qemu` no longer takes a busy host for a stuck console (2026-12-28).
+      It failed twice in two runs on the Windows PC at load 20 to 30: it called each write
+      of 20 ms or more a wait, and the host had stopped the image for up to 97 ms, 47 and
+      83 times, before the pipe was full. Now all 8,192 writes have to come back within 7 s
+      (waiting anew for each behind the full pipe takes minutes), and the console has to say
+      what it lost. Green on its four boards and six at once at load 28; its mutants are
+      killed as before.
 - [ ] `hello_web_link_local_qemu` failed once on the Windows PC at load 35 (2026-12-28):
       the firmware took 31.8 s to start the image, the address was on the console 2 s
       later, and the test had given up by 40 s. It counts from QEMU's start; wanted: from
