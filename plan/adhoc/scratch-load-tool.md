@@ -100,6 +100,11 @@ page (`FOLDER/page.txt`, also on the screen). The same command goes on in a fold
 was begun, and makes the page alone when all is there. `--starts 1` tries it in 13
 minutes, without a verdict. `--servers`, `--division 2/2/4` for another choice.
 
+**The first baseline** gives each server one processor (the PC lead, 2026-12-29): server
+0, tool 2,4, databases 8,10,12,14, by HTTP/1.1 and HTTPS,
+`--division 1/2/4 --protocols http1,https`. vtr's shop does not run on every core yet, so
+the suite refuses it on more than one processor, with that reason, until it does.
+
 **What it does,** with minutes as reckoned (to be measured in the first run):
 
 | | What | Minutes |

@@ -371,6 +371,8 @@ for each core. For the owner: point it at any server and read the table.
         not show (load_trend_test, load_course_test, load_long_run_test).
     - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
           server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
+  - [ ] A server that answers products from its memory passes (`load/shop.cpp`, `stock`):
+        try PostgreSQL's count of reads of `products` against those that were answered.
   - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
