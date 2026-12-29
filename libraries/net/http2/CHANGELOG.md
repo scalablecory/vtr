@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `config::max_concurrent_streams` limits the streams of a connection below the places of
+  its storage, and is announced; `connection::stream_limit()` says what is.
+- Usage guide unchanged: its servers take as many requests as there are places.
 - A handler with a member type `for_one` has an object of that type for each request, made
   in the stream's slot and gone with it (`http2::handler_for_each`). A handler without one
   is served as before.

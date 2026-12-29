@@ -276,14 +276,15 @@ rate.
 
 ## Limits and frames
 Every limit is a template argument or a config value; the defaults:
-- `connection_storage<>`: 100 streams (advertised as SETTINGS_MAX_CONCURRENT_STREAMS), no
-  encoder table, 16384 octets of field block (HEADERS and CONTINUATION together; more is
-  COMPRESSION_ERROR, counted in `oversized_blocks`), 16384 octets of decoded list (also
-  SETTINGS_MAX_HEADER_LIST_SIZE), 100 fields, and the last 116 streams we reset (the
-  streams and `resets_owed_bound`: every stream the peer may still count as open has its
-  frames in flight ignored, RFC 9113 5.1; a view with fewer starts failed).
-  A server's connection with it and its 100 stream slots is 107,936 bytes (GCC 14, the
-  usage guide's station handler over a TCP stream), in the connection's coroutine frame.
+- `connection_storage<>`: 100 streams (advertised as SETTINGS_MAX_CONCURRENT_STREAMS, as
+  is `config::max_concurrent_streams` where that is less), no encoder table, 16384 octets
+  of field block (HEADERS and CONTINUATION together; more is COMPRESSION_ERROR, counted in
+  `oversized_blocks`), 16384 octets of decoded list (also SETTINGS_MAX_HEADER_LIST_SIZE),
+  100 fields, and the last 116 streams we reset (the streams and `resets_owed_bound`:
+  every stream the peer may still count as open has its frames in flight ignored, RFC 9113
+  5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
+  slots is 107,936 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
+  the connection's coroutine frame.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
   32 CONTINUATION frames per block, a reset budget of 200 resets of unfinished streams,
   the peer's and those its frames make us send (CVE-2023-44487 and CVE-2025-8671; one

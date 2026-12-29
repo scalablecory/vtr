@@ -38,7 +38,7 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
       s[k++] = {setting_id::header_table_size, cfg_->header_table_size};
     if (cfg_->side == role::client)
       s[k++] = {setting_id::enable_push, 0};
-    s[k++] = {setting_id::max_concurrent_streams, static_cast<std::uint32_t>(st_.streams.size())};
+    s[k++] = {setting_id::max_concurrent_streams, stream_limit()};
     if (cfg_->initial_window_size != default_window)
       s[k++] = {setting_id::initial_window_size, cfg_->initial_window_size};
     if (cfg_->max_frame_size != min_max_frame_size)

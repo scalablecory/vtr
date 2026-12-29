@@ -61,6 +61,8 @@ namespace vtr::http2 {
 
 enum class role : std::uint8_t { server, client };
 
+inline constexpr std::uint32_t no_limit = ~std::uint32_t{0}; // config's max_concurrent_streams
+
 struct config {
   role side = role::server;
   // Advertised in our SETTINGS and enforced.
@@ -69,6 +71,9 @@ struct config {
   std::uint32_t initial_window_size = default_window;
   std::uint32_t max_frame_size = min_max_frame_size;
   std::uint32_t max_header_list_size = 16384; // also the decode buffer's field bytes
+  // Streams open at once. With `no_limit` the storage's places are the limit, and it is
+  // announced; so it is when it has fewer places than this. A client's own streams count too.
+  std::uint32_t max_concurrent_streams = no_limit;
   // The connection-level receive window, opened with a WINDOW_UPDATE at the start.
   std::uint32_t connection_window = 1u << 20;
   // Abuse limits (decision 0048).
@@ -82,15 +87,16 @@ struct config {
 
   // Refuses settings outside RFC 9113 6.5.2's ranges (an initial window over 2^31 - 1, a
   // frame size outside 2^14 to 2^24 - 1), a connection window under the initial 65,535 or
-  // over 2^31 - 1, a header list size of 0, and a budget of 0 for control frames, PINGs or
-  // SETTINGS acknowledgements (the first would end any connection). A connection built
+  // over 2^31 - 1, a header list size of 0, no streams, and a budget of 0 for control frames,
+  // PINGs or SETTINGS acknowledgements (the first would end any connection). A connection built
   // with an invalid config starts failed (counted in connection_errors) and writes nothing,
   // not even its SETTINGS.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return initial_window_size <= max_window && max_frame_size >= min_max_frame_size &&
            max_frame_size <= max_max_frame_size && connection_window >= default_window &&
            connection_window <= max_window && max_header_list_size > 0 &&
-           control_frame_budget > 0 && max_pending_pings > 0 && max_pending_settings_acks > 0;
+           max_concurrent_streams > 0 && control_frame_budget > 0 && max_pending_pings > 0 &&
+           max_pending_settings_acks > 0;
   }
 };
 
@@ -145,7 +151,7 @@ struct reset_record {
 // The connection's storage, as spans (connection_storage below provides them). The
 // decoder's dynamic table is not here: it grows from `memory` (below) as the peer fills it.
 struct storage_view {
-  std::span<stream_slot> streams; // its size is SETTINGS_MAX_CONCURRENT_STREAMS
+  std::span<stream_slot> streams; // a place for each open stream: at most so many are open
   std::span<char> encoder_table;  // empty: our encoder uses no dynamic table
   std::span<hpack::dynamic_table::slot> encoder_slots;
   std::span<std::byte> block;    // one field block's fragments
@@ -307,6 +313,10 @@ public:
   [[nodiscard]] bool shutting_down() const noexcept { return goaway_first_ || going_away(); }
   [[nodiscard]] bool peer_going_away() const noexcept { return peer_goaway_; }
   [[nodiscard]] std::uint32_t active_streams() const noexcept;
+  // The most streams the peer may have open at once: what our SETTINGS announce.
+  [[nodiscard]] std::uint32_t stream_limit() const noexcept {
+    return static_cast<std::uint32_t>(st_.streams.size());
+  }
   [[nodiscard]] const stream_slot* find(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t send_window(std::uint32_t stream) const noexcept;
   [[nodiscard]] std::int64_t connection_send_window() const noexcept { return conn_send_; }

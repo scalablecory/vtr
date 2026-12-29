@@ -168,8 +168,8 @@
  },
  {
   "file": "libraries/net/http2/include/vtr/http2/connection.hpp",
-  "from": "           control_frame_budget > 0 && max_pending_pings > 0 && max_pending_settings_acks > 0;",
-  "to": "           max_pending_pings > 0 && max_pending_settings_acks > 0;",
+  "from": "max_concurrent_streams > 0 && control_frame_budget > 0 &&",
+  "to": "max_concurrent_streams > 0 &&",
   "test": "http2_connection_test",
   "why": "a control frame budget of 0 is accepted",
   "filter": "h2 config: valid"
@@ -726,5 +726,7 @@
  {"file": "libraries/net/http2/include/vtr/http2/hpack.hpp", "from": "        m.name = i + 1u;", "to": "        m.name = i;", "test": "http2_hpack_test", "filter": "a walk over the table", "why": "HPACK's static indices begin at 1"},
  {"file": "libraries/net/http2/include/vtr/http2/server.hpp", "from": "        object.reset();", "to": "        (void)0;", "test": "http2_for_one_test", "filter": "a place that is used again has a new object", "why": "a request's object stays in its slot after the request"},
  {"file": "libraries/net/http2/include/vtr/http2/detail/server_dispatch.hpp", "from": "    if (!make_one(*entry)) {\n      refuse(*entry, 500);\n      return;\n    }", "to": "    if (!make_one(*entry)) {\n      return;\n    }", "test": "http2_for_one_test", "filter": "whose object cannot be made", "why": "a request without its object is never answered"},
- {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    ++stats_->handler_failures;\n    return false;", "to": "    return false;", "test": "http2_for_one_test", "filter": "whose object cannot be made", "why": "an object that could not be made is not counted"}
+ {"file": "libraries/net/http2/include/vtr/http2/detail/server_impl.hpp", "from": "    ++stats_->handler_failures;\n    return false;", "to": "    return false;", "test": "http2_for_one_test", "filter": "whose object cannot be made", "why": "an object that could not be made is not counted"},
+ {"file": "libraries/net/http2/include/vtr/http2/connection.hpp", "from": "max_concurrent_streams > 0 && control_frame_budget > 0 &&", "to": "control_frame_budget > 0 &&", "test": "http2_connection_test", "filter": "h2 config: valid", "why": "a limit of no streams is accepted"},
+ {"file": "libraries/net/http2/src/connection.cpp", "from": "std::min<std::size_t>(st.streams.size(), cfg.max_concurrent_streams)", "to": "st.streams.size()", "test": "http2_connection_test", "filter": "a configured limit is announced", "why": "a configured limit on streams is not kept"}
 ]
