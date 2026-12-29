@@ -34,11 +34,18 @@ std::expected<windows_cores::passed, io::error> windows_cores::door::accept() no
   return passed{*got};
 }
 
-windows_cores::sleep::sleep() : event_(::CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+windows_cores::sleep::sleep()
+    : event_(::CreateEventW(nullptr, FALSE, FALSE, nullptr)), timer_(nullptr) {
   if (event_ == nullptr)
     io::raise_failure(iocp::from_win32(::GetLastError()));
+  timer_ = ::CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                                    TIMER_MODIFY_STATE | SYNCHRONIZE);
 }
-windows_cores::sleep::~sleep() { ::CloseHandle(event_); }
+windows_cores::sleep::~sleep() {
+  ::CloseHandle(event_);
+  if (timer_ != nullptr)
+    ::CloseHandle(timer_);
+}
 void windows_cores::sleep::ring() noexcept { ::SetEvent(event_); }
 
 void windows_cores::sleep::wait(std::span<door* const> doors, std::span<watched>,
@@ -54,13 +61,25 @@ void windows_cores::sleep::wait(std::span<door* const> doors, std::span<watched>
       most = most ? std::min(*most, soon) : soon;
     }
   }
+  if (!most) { // nothing to look at: no timer wakes a server that has nothing to do
+    (void)::WaitForSingleObject(event_, INFINITE);
+    return;
+  }
+  if (most->ns > 0 && timer_ != nullptr) {
+    LARGE_INTEGER due; // from now on, in 100 ns, rounded up; it takes back what is left of the last
+    due.QuadPart = -((most->ns - 1) / 100 + 1);
+    const HANDLE either[] = {event_, timer_};
+    if (::SetWaitableTimerEx(timer_, &due, 0, nullptr, nullptr, nullptr, 0) != 0) {
+      (void)::WaitForMultipleObjects(2, either, FALSE, INFINITE);
+      return;
+    }
+  }
   // Rounded up, or the keeper would turn without a pause in the last millisecond.
   constexpr std::int64_t longest = INFINITE - 1;
   constexpr std::int64_t per_ms = 1'000'000;
-  DWORD ms = INFINITE;
-  if (most)
-    ms = most->ns <= 0 ? 0 : static_cast<DWORD>(std::min((most->ns - 1) / per_ms + 1, longest));
-  (void)::WaitForSingleObject(event_, ms);
+  (void)::WaitForSingleObject(
+      event_,
+      most->ns <= 0 ? 0 : static_cast<DWORD>(std::min((most->ns - 1) / per_ms + 1, longest)));
 }
 
 // Mirrored in hal/linux/net-linux/src/system_cores.cpp: change both.

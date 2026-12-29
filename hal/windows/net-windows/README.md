@@ -98,7 +98,10 @@ one more that accepts. Each core has a port, an event for its bell, and room for
 accepted connections at each port that is listened at; when all are full, the rest wait in
 Windows' queue. With one core there is no thread, bell or room. When a connection goes to
 another core is as `net-linux`'s README says. A job inside of another is asked for its own
-limit of time alone.
+limit of time alone. A job that allows some processor groups only is not asked for them:
+the count is that of the affinity or the CPU sets. While a connection waits for a core
+that computes, the thread that accepts looks each millisecond; before Windows 10 1803,
+with the clock's tick, each 15.6 ms. When nothing waits it sleeps until somebody comes.
 
 A neighborhood gives `net::max_links` of the links that count, and has one socket for each
 `join` and `ask`. Who waits for a change wakes each five seconds for three readings of the
@@ -150,10 +153,10 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   busy server; how much a UDP socket holds; the unspecified address; the processor's
   instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
   injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_cores_test` (18 cases), on four of the computer's processors: who gets the
-  connections, a core that computes, the stop while clients come, a failure on one core,
-  how many cores there are, and that nothing stays. The same calls in a made-up machine:
-  `network-testing`.
+- `net_windows_cores_test` (19 cases), on four of the computer's processors: who gets the
+  connections, that what is written goes at once, a core that computes and how often it is
+  looked for, the stop while clients come, a failure on one core, how many cores there
+  are, and that nothing stays. The same calls in a made-up machine: `network-testing`.
 - `net_windows_console_test` (3 cases), in a console of its own without a window: Ctrl-C
   and Ctrl-Break heard by all who wait, and on every core; the second one ends the
   program.
@@ -173,7 +176,13 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - By hand, once, on a real home network (2026-12-26): a phone opened a program's web page
   by its `.local` name.
-- **Not tested**: more than 64 processors; a thread that Windows refuses (Linux's test has
+- By hand (2026-12-29): `net_windows_cores_test` on eight processors in the place of four,
+  ten starts: all passed but the case of a job's share of time, whose numbers are those of
+  four.
+- **Not tested**: more than eight processors; a job that allows some processor groups
+  only; a Windows without fine timers; Ctrl-C at the moment in which connections are dealt
+  out (the stop from the program is, and Ctrl-C with no client); https while cores end or
+  fail (tested with http's connections); a thread that Windows refuses (Linux's test has
   it, for the same code); a machine with a real layered service provider, or with IPv6
   disabled; a refusal from another computer; on a real link, a conflict over a name, and
   what Windows' own responder answers beside the program; two links at once; a computer

@@ -275,7 +275,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
-- Every core on Windows and on a board.
+- Every core on a board.
 - News from one core to the event streams of the others.
 
 ## Verification

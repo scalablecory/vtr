@@ -38,6 +38,7 @@ namespace {
 using namespace vtr;
 using namespace vtr::literals;
 
+constexpr DWORD_PTR processors = 0xF; // the first four
 constexpr std::size_t cores = 4;
 const io::ipv6_endpoint any_port{
     io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1)), 0};
@@ -45,7 +46,7 @@ const io::ipv6_endpoint any_port{
 // Before any case: the first four processors, and Winsock for the clients.
 const bool ready = [] {
   ::WSADATA data;
-  return ::SetProcessAffinityMask(::GetCurrentProcess(), 0xF) != 0 &&
+  return ::SetProcessAffinityMask(::GetCurrentProcess(), processors) != 0 &&
          ::WSAStartup(MAKEWORD(2, 2), &data) == 0;
 }();
 bool enough() { return ready && net::usable_cores() == cores; }
@@ -200,7 +201,9 @@ TEST_CASE("net windows cores: 64 connections are 16 for each of four, in one of 
         if (core >= 0)
           ++had[static_cast<std::size_t>(core)];
       }
-      exact = had == std::array<int, cores>{16, 16, 16, 16};
+      std::array<int, cores> even{};
+      even.fill(64 / cores);
+      exact = had == even;
     });
   CHECK(exact);
 }
@@ -385,7 +388,7 @@ TEST_CASE("net windows cores: the affinity of the process says how many there ar
     SKIP("fewer than four processors here");
   REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), 0x5) != 0);
   CHECK_EQ(net::usable_cores(), 2U);
-  REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), 0xF) != 0);
+  REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), processors) != 0);
   CHECK_EQ(net::usable_cores(), cores);
 }
 
@@ -406,6 +409,10 @@ TEST_CASE("net windows cores: the CPU sets of the process say how many there are
   REQUIRE(ids.size() == 3);
   REQUIRE(::SetProcessDefaultCpuSets(::GetCurrentProcess(), ids.data(), 3) != 0);
   CHECK_EQ(net::usable_cores(), 3U);
+  // Both at once: the fewer of the two.
+  REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), 0x3) != 0);
+  CHECK_EQ(net::usable_cores(), 2U);
+  REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), processors) != 0);
   REQUIRE(::SetProcessDefaultCpuSets(::GetCurrentProcess(), nullptr, 0) != 0);
   CHECK_EQ(net::usable_cores(), cores);
 }
@@ -465,6 +472,20 @@ TEST_CASE("net windows cores: a connection that no core took is closed") {
   CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(1)); // not its limit
 }
 
+TEST_CASE("net windows cores: what is written to an accepted connection goes at once") {
+  net::system_network net;
+  net::detail::windows_cores::door door(any_port);
+  const client one(door.local_endpoint().port());
+  const auto got = door.accept();
+  REQUIRE(got.has_value());
+  const auto stream = net::detail::windows_cores::open(net, *got);
+  DWORD on = 0;
+  int size = sizeof on;
+  REQUIRE(::getsockopt(stream.socket(), IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&on),
+                       &size) == 0);
+  CHECK(on != 0);
+}
+
 TEST_CASE("net windows cores: a connection that Windows does not attach is a closed stream") {
   net::system_network net;
   net::detail::windows_cores::door door(any_port);
@@ -487,11 +508,18 @@ TEST_CASE("net windows cores: the keeper sleeps no longer than it is told, nor l
     return clock::now() - began;
   };
   CHECK(slept(0_ms) < std::chrono::milliseconds(200));
-  CHECK(slept(20_ms) >= std::chrono::milliseconds(15)); // Windows counts in ticks
-  const auto began = clock::now();
-  for (int i = 0; i < 100; ++i)
-    in.wait({}, {}, 1_us); // a pause, not a turn: 100 that do not sleep take microseconds
-  CHECK(clock::now() - began >= std::chrono::milliseconds(20));
+  CHECK(slept(20_ms) >= std::chrono::milliseconds(20));
+  // While something waits the keeper looks each millisecond. By the clock's tick 20 looks take
+  // 312 ms at least; a busy machine may hold up some tries, not all of ten.
+  auto fastest = clock::duration::max();
+  for (int attempt = 0; attempt < 10; ++attempt) {
+    const auto began = clock::now();
+    for (int look = 0; look < 20; ++look)
+      in.wait({}, {}, 1_ms);
+    fastest = std::min(fastest, clock::now() - began);
+  }
+  CHECK(fastest >= std::chrono::milliseconds(20));
+  CHECK(fastest < std::chrono::milliseconds(150));
   in.ring();
   CHECK(slept(std::nullopt) < std::chrono::seconds(2)); // the ring from before
   std::thread other([&] {

@@ -95,6 +95,9 @@ struct windows_cores {
 
   private:
     void* event_; // auto-reset
+    // Ends the waits that are to end by themselves, to the half millisecond. Null before Windows
+    // 10 1803, which has none so fine: they end with the clock's tick then, each 15.6 ms.
+    void* timer_;
   };
 
   static time::instant now() noexcept { return iocp::monotonic_clock().now(); }

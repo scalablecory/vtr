@@ -743,7 +743,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
-- "Every core on Windows and on a board." breaks 4: there one core is all that it uses.
-  Wanted: `net::run_on_every_core` on Windows.
+- "Every core on a board." breaks 4: there one core is all that it uses. Wanted:
+  `net::run_on_every_core` in an image.
 - "News from one core to the event streams of the others." breaks 4: a page that waits for
   news hears those of its own core alone. Wanted: a signal that all cores hear.

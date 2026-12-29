@@ -8,6 +8,7 @@
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/iocp/unattached.hpp>
+#include <vtr/testing/panics.hpp>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -148,13 +149,46 @@ TEST_CASE("iocp unattached: what it takes waits, writes at once and stays in thi
   }
 }
 
+namespace {
+void end_with_a_reset(const client& one) {
+  const ::linger reset{.l_onoff = 1, .l_linger = 0};
+  REQUIRE(::setsockopt(one.socket, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&reset),
+                       sizeof reset) == 0);
+}
+// So many clients come, end before the server does, and it ends its side too.
+void come_and_go(unattached_listener& listener, int clients, bool reset) {
+  for (int i = 0; i < clients; ++i) {
+    std::optional<client> one(listener);
+    const native_socket served = taken(listener);
+    if (reset)
+      end_with_a_reset(*one);
+    one.reset();
+    iocp::discard(served);
+  }
+}
+} // namespace
+
+// Of the guard in iocp_loopback_only.cpp, which asks it of every test program at its end.
+TEST_CASE("iocp unattached: a program's clients that closed first are counted, by a reset none") {
+  unattached_listener listener(here);
+  const int before = ports_left();
+  come_and_go(listener, 3, true);
+  CHECK_EQ(ports_left(), before);
+  come_and_go(listener, 3, false);
+  for (int i = 0; i < 100 && ports_left() < before + 3; ++i)
+    ::Sleep(10); // Windows ends the last one by itself
+  CHECK_EQ(ports_left(), before + 3);
+  end_if_ports_are_left(before + 3);
+  const auto [ended, text] = vtr::testing::panics_with([] { end_if_ports_are_left(2); });
+  CHECK(ended);
+  CHECK(text.contains("let them end with a reset"));
+}
+
 TEST_CASE("iocp unattached: a client that gave up is no hindrance to the next") {
   unattached_listener listener(here);
   {
-    client gone(listener);
-    const ::linger reset{.l_onoff = 1, .l_linger = 0};
-    REQUIRE(::setsockopt(gone.socket, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&reset),
-                         sizeof reset) == 0);
+    const client gone(listener);
+    end_with_a_reset(gone);
   }
   client guest(listener);
   guest.say("still here");
