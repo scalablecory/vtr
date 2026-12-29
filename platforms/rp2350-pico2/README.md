@@ -164,7 +164,7 @@ Image size, MinSizeRel, GCC 16.1: `pico2_blink` takes 23,784 bytes of flash and 
 memory besides the stack. Most of it is what every program has: exceptions, the allocator
 and the clocks. `pico2_hello`, the same with text over USB, takes 33,172 and 3,000, of
 which 1,024 are the text that waits and 516 a panic's words. `pico2_answers`, which reads
-what is typed and the chip's temperature, takes 53,160 and 4,248. `pico2_heat_lamp`, with
+what is typed and the chip's temperature, takes 53,264 and 4,248. `pico2_heat_lamp`, with
 inputs, I2C, text and the watchdog, takes 45,560 and 1,412; `pico2_cooler`, with PWM in
 place of the inputs, 45,156 and 1,620; `pico2_tea_timer`, with a button and sound, 43,940
 and 5,620, of which 3,840 are the sound's.
@@ -177,8 +177,8 @@ memory), and what it grows by with one part more that is used once:
 | Part | Flash | Memory |
 |---|---|---|
 | `spi`, one transaction | 4,124 | 176 |
-| `adc`, one voltage | 7,568 | 928 |
-| `temperature` | 8,904 | 928 |
+| `adc`, one voltage | 7,664 | 928 |
+| `temperature` | 8,992 | 928 |
 | `usb_text`, one line said | 9,020 | 1,812 |
 | `usb_text`, a line said and one read | 14,480 | 2,132 |
 
