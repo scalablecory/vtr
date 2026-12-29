@@ -79,10 +79,15 @@ struct part {
   vtr::time::duration measured = vtr::time::seconds(1); // more than none
   vtr::time::duration patience = vtr::time::seconds(2); // for late answers after the measured time
   thread_use (*thread_until_now)() = nullptr;           // what this thread has used so far
-  // For a run that warms the server up (warm_up.hpp): where each request's end is told, and what
-  // ends the run before its time, without a tally. Both outlive the worker, and both or none are.
+  std::size_t pieces = 0; // of the measured time, each with a tally of its own (tally::pieces)
+  bool warms = false;     // this run warms the server up (scenario::next)
+  // For another thread that watches the run: where each request's end is told, and what ends the
+  // run before its time, with nothing in the tally but the pieces. They outlive the worker.
   pulse* beats = nullptr;
   const std::atomic<bool>* enough = nullptr;
+  // Set when that thread has looked at the server for the last time: until then, and for no longer
+  // than `patience`, the connections stay open, or it would see a server without them.
+  const std::atomic<bool>* looked = nullptr;
 };
 
 // What a worker needs of a network, plain, secure (secure.hpp) or of QUIC (quic_way.hpp): its
@@ -114,6 +119,7 @@ public:
     if (what_.right->of != nullptr)
       for (const std::string_view each : what_.right->of->calls())
         seen_.calls.push_back({.name = each});
+    seen_.pieces.resize(what_.pieces);
     if (what_.due != nullptr)
       with_.resize(what_.at_once + 1);
     for (std::size_t i = 0; i < what_.connections; ++i)
@@ -134,8 +140,11 @@ public:
   vtr::task<tally> run(Line line) {
     co_await vtr::exec::with_scope(
         [&](vtr::exec::open_scope& scope) { return drive(scope, line); });
-    if (what_.enough != nullptr)
-      co_return tally{};
+    if (is_enough()) {
+      tally ended;
+      ended.pieces = std::move(seen_.pieces);
+      co_return ended;
+    }
     for (const link& each : links_)
       each.count_unanswered();
     // Those that never got a place, for all threads: the first one here counts them.
@@ -180,9 +189,11 @@ private:
     counting_ = true; // from now on every request that ends counts
     seen_.asked += under_way_;
     const thread_use before = until_now();
-    if (what_.enough != nullptr) {
-      while (!what_.enough->load(std::memory_order_relaxed) && loop_->now() < end_)
-        (void)co_await loop_->sleep_for(vtr::time::milliseconds(10));
+    if (what_.enough != nullptr)
+      while (!is_enough() && loop_->now() < end_)
+        (void)co_await loop_->sleep_until(
+            std::min(end_, loop_->now() + vtr::time::milliseconds(10)));
+    if (is_enough()) {
       scope.cancel();
       co_return;
     }
@@ -192,10 +203,15 @@ private:
     while (!all_ended() && loop_->now() < end_ + what_.patience)
       (void)co_await loop_->sleep_for(tick);
     stopped_ = loop_->now();
+    while (what_.looked != nullptr && !what_.looked->load() && loop_->now() < end_ + what_.patience)
+      (void)co_await loop_->sleep_for(tick);
     scope.cancel();
   }
   [[nodiscard]] thread_use until_now() const {
     return what_.thread_until_now != nullptr ? what_.thread_until_now() : thread_use{};
+  }
+  [[nodiscard]] bool is_enough() const noexcept {
+    return what_.enough != nullptr && what_.enough->load(std::memory_order_relaxed);
   }
   [[nodiscard]] bool all_ended() const {
     return under_way_ == 0 && (what_.due == nullptr || what_.due->over());
@@ -255,6 +271,15 @@ private:
         ++seen_.done_in_time;
       if (how == end::changed)
         ++seen_.changed_in_time;
+      if (!seen_.pieces.empty()) {
+        const auto count = static_cast<std::int64_t>(seen_.pieces.size());
+        piece_tally& its =
+            seen_.pieces[static_cast<std::size_t>((now - from_).ns * count / what_.measured.ns)];
+        if (how == end::right || how == end::changed)
+          its.latency.add(now - one.due);
+        else if (how != end::crossed) // of which nobody can say that it went wrong
+          ++its.wrong;
+      }
     }
     --under_way_;
     if (what_.beats != nullptr)
@@ -334,7 +359,7 @@ private:
     scenario* const of = what_.right->of;
     if (of == nullptr)
       return {};
-    const call out = of->next(random_, what_.beats != nullptr);
+    const call out = of->next(random_, what_.warms);
     call_tally& its = seen_.calls[out.number];
     ++its.drawn;
     its.customers_drawn += of->customer_of(out);

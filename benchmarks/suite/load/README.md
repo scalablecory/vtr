@@ -124,6 +124,52 @@ TechEmpower's tests: `--help` lists them.
   in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
   of 500 requests a second are 7,500.
 
+## A run of many minutes
+
+```sh
+load http://localhost:8080 --scenario browse --runs 1 --seconds 1200
+```
+
+A run of 20 seconds or more has its course under the table: it is cut into 20 to 60
+pieces, and ten lines say what became of the requests a second, P50 and P99, and of the
+server's CPU, memory, open files and threads. With a scenario of the shop, the databases'
+CPU and memory stand beside them. What a run of a minute or more has seen so far is told
+while it goes on.
+
+When the server ends, the program says so with what it held last, at the end of that
+piece: up to a sixtieth of the run later, 20 seconds in 20 minutes. With Ctrl+C you end a
+run of this length yourself (a second one ends the program). Either way you get the runs
+before it with their numbers, and of the one that was ended its course until then, in the
+report and in the file of `--result`. That file is marked as failed, and `compare.py`
+gives no verdict on it.
+
+Under the table stands the piece with the fewest answers. One with less than half of the
+usual number is a doubt: the server stood still. Then what went one way is named, by a
+line through the last three quarters of the run, since a server still fills its caches in
+the first one:
+
+- **The answers became slower:** the requests a second, P50 or the server's CPU for a
+  request by more than 3 % over the run, or P99 by more than 10 %, and by more than three
+  times what chance does to such a line. Also a step of 5 % that came only at the end.
+  When the databases need more for a request too, that is said beside it: orders make
+  their tables longer.
+- **Its memory still grew at the end,** by more than 1 MB and 1 % of it, with how much
+  that is a minute and for each request. Looked at are its lowest points, below the saw
+  tooth of a garbage collector, and it has to grow in the later half of them as in the
+  earlier one: one step is not named, and growth that slows down is told as that. It
+  counts as a doubt from `--seconds 600` on. A server that collects its garbage only once
+  in most of the run can look the same, and a longer run tells.
+- **Its open files or threads still became more,** by more than four, in the same way.
+
+What was not named may still be there, and how much of it depends on how the times vary:
+"A steady rise of less than this over the whole run may have gone unseen: P50 3.0 %, P99
+13.2 %, the server's memory 1.00 MB, which is 72.0 MB a day." A rise of so much is named
+in about four runs of five.
+
+`browse` and `mix` take a session that no cache has for one request in 20: at 40,000
+requests a second that is 2,400,000 in 20 minutes, and `benchmarks/suite/database.py
+--sessions 4000000` makes them. When there are too few the run ends with that word.
+
 ## Keeping a result, and comparing two
 
 ```sh
@@ -139,8 +185,11 @@ counts in steps of under 1 %. With them it has what a doubt would ask for: the p
 the system and its load average before the runs, the threads of both sides and on which
 processors they ran, the arguments of the server and which start of it this was, the
 report, and of the program and of a server of the suite the commit, whether files had been
-changed since, and the compilers. Of the shop's databases it has when this copy was
-started, its size, the version of the contract, and what earlier runs had done to it.
+changed since, and the compilers. Of the shop's databases it has their versions, on which
+processors they ran, when this copy was started, its size, the version of the contract,
+and what earlier runs had done to it. Each run has what the server's memory and files were
+at its end (of a long one the memory's median in the last quarter), and the course of a
+long one is there piece by piece.
 
 It names nobody: a `--header` is there without its value and an address without its query,
 the home folder is `~`, and a server that is not on this computer is "another computer". A
@@ -187,8 +236,9 @@ small: with 13 programs for 4 processors, 16 starts of the server on Tokio diffe
 % in requests a second and by 27 % in P50 (`browse`, 32 connections, 2026-12-29).
 
 There is no verdict either, and the program ends with 1, for two loads that are not the
-same, for a server with a wrong answer or whose database does not have the work, and when
-the computer, the processors of a side or the tool's threads were others. What else was
+same, for a server with a wrong answer or whose database does not have the work, when the
+databases or this program were full and not the server, and when the computer, the
+processors of a side or the tool's threads were others. What else was
 not alike stands beside each difference that it may explain: compiler flags, changed
 files, the server's arguments, the load of the computer, the tool's own doubts. A
 percentile with fewer than ten requests beyond it is not compared, which is a P99 of under
@@ -282,6 +332,14 @@ it says "at least so much longer", or nothing.
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
   That is a result about the server, not an error.
+- **Who was full.** Without a rate, or when one was not held, somebody can do no more. The
+  report names the server when it used 85 % of its processors or one thread was full; else
+  the databases when they used 85 % of theirs; else this program when its threads were
+  busy for 85 %; else the databases when one of their threads was full, as memcached's can
+  be with half of four processors idle. In the last three cases the numbers are not the
+  server's, and the report says how much of the server was idle.
+- **A server that falls behind is not full** when it had used more than that a moment
+  before: something held it up. The program says so, gives no numbers and ends with 1.
 - What the system does for the server outside of its threads is not in its CPU: on one
   computer at most about 2 points of a hundred.
 - **Work in a process that the server did not start** (a pool that runs beside it) is not
@@ -344,6 +402,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
   process, so one of another user goes unchecked.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
+- `run_watch.hpp`, `run_watch.cpp`: looks at the server while others make its load, and
+  ends a long run that cannot go on.
+- `course.hpp`, `course.cpp`, `course_watch.hpp`: what became of a server in a long run.
+- `trend.hpp`, `trend.cpp`: whether something rose all through it, and how small a rise
+  would have gone unseen.
 - `result.hpp`, `result.cpp`: the file of `--result`, which `benchmarks/suite/compare.py`
   reads.
 - `computer.hpp`, `computer_linux.cpp`: what such a file says of the computer.
@@ -364,7 +427,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_histogram_test` (13 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
-- `load_worker_test` (26 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (28 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
@@ -386,12 +449,20 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (44 cases): what is typed, the first look, and every line of the
+- `load_words_test` (46 cases): what is typed, the first look, and every line of the
   report.
+- `load_trend_test` (8 cases): 300 made-up runs of each kind, healthy and ill, and how
+  many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
+  fill.
+- `load_course_test` (14 cases): made-up courses and every line on them, also of a run
+  that was ended; the last piece's end for every length up to a day; and what a process
+  holds.
+- `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
+  also when the server is killed in the next one; and what Ctrl+C leaves.
 - `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (12 cases): what the databases may hold after a run by its
+- `load_kept_work_test` (14 cases): what the databases may hold after a run by its
   answers, at the last number that is right and the first that is not, after an earlier
   run that went wrong; how often the cache is asked and lacks a session; the file with the
   next cold session; a script's answer; and what a result tells of an address, and of runs
@@ -416,8 +487,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   each.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, a process apart, threads that choose other processors,
-  and other programs on them.
+  idle ones, a child that answers, and another program on this program's processor.
+- `load_no_share_test`: the servers for which there is no rate for a share: a process
+  apart, one that does not get to the share, one that only falls behind, another program
+  on its processors, and threads that choose other processors.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

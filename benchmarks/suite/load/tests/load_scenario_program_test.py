@@ -215,8 +215,12 @@ class Scenario(unittest.TestCase):
         its = result['shop']
         self.assertRegex(its.pop('data'), '^[0-9a-f]{12}$')
         self.assertEqual(its, {'contract': '1', 'began': '2027-01-05T10:20:30.000000Z',
+                               # The stand-in is one program with this test's server.
+                               'runs_on': result['server']['runs_on'],
+                               'postgres': '16.4 (Little)', 'memcached': '1.6.24',
                                'bytes': 40_000_000, 'new_orders': 0, 'cold_used': 0,
                                'cold': 200_000})
+        self.assertGreater(result['loads'][0]['runs'][0]['databases_share'], 0)
         self.assertIn('It was asked for 0 sessions, and ', done.stdout)
         self.assertIn('the server looks for them elsewhere', done.stdout)
 

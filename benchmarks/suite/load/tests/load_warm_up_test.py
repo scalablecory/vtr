@@ -4,10 +4,9 @@ A test of its own, since a warm-up lasts up to four times its least time on a bu
 
 Usage: load_warm_up_test.py LOAD PLAIN_SERVER
 """
-import re
 import unittest
 
-from running import load, main, server
+from running import found, load, main, server
 
 
 class WarmUp(unittest.TestCase):
@@ -19,8 +18,8 @@ class WarmUp(unittest.TestCase):
                 done = load(port, '--connections=4', *args)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertIn('\nWarming the server up for ', '\n' + done.stdout)
-            took = re.search(r'\n1 run of 1 s after (\d+) s of warm-up, ', done.stdout)
-            self.assertTrue(least <= int(took.group(1)) <= 4 * least, done.stdout)
+            took = found(r'^1 run of 1 s after (\d+) s of warm-up, ', done.stdout)
+            self.assertTrue(least <= int(took[1]) <= 4 * least, done.stdout)
 
 
 if __name__ == '__main__':

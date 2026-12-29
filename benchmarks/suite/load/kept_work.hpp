@@ -27,11 +27,14 @@ struct shop_counts {
   // the product's, and the numbers of their customers, added up.
   std::uint64_t bad_totals = 0, bad_prices = 0, customers = 0;
   std::uint64_t asked = 0, stored = 0; // memcached's look-ups and values, since it began
-  std::string cold_file;               // for cold_file
+  std::string cold_file = {};          // for cold_file
   // The version of contract.md, what the data were made from, when this copy was started in UTC,
-  // its size, and how many of the orders are new.
-  std::string contract, data, began;
+  // the size of its tables with their indexes, and how many of the orders are new.
+  std::string contract = {}, data = {}, began = {};
   std::uint64_t bytes = 0, new_orders = 0;
+  std::uint64_t log_bytes = 0;               // that PostgreSQL wrote since it began
+  std::vector<std::uint16_t> ports = {};     // PostgreSQL's and memcached's
+  std::string postgres = {}, memcached = {}; // their versions
   static constexpr auto json = vtr::json::members();
 };
 // Of now. The error is a line for the person: no shop's database runs here.
@@ -51,6 +54,8 @@ struct shop_counts {
                                      std::uint64_t left_open, std::uint64_t at_once);
 // "The server put 5,012 sessions into memcached, and 5,003 were new to it."
 [[nodiscard]] std::string cache_text(std::span<const cache_use> runs);
+// "The shop's tables grew by 12.0 MB, to 95.0 MB, and PostgreSQL wrote 45.1 MB of its log."
+[[nodiscard]] std::string growth_text(const shop_counts& before, const shop_counts& after);
 // What these runs, each of so many seconds from its connections to its end, show of a cache that is
 // not used as a shop's is; empty: nothing.
 [[nodiscard]] std::string cache_doubt(std::span<const cache_use> runs, std::uint32_t seconds);
