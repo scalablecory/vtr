@@ -329,6 +329,27 @@ TEST_CASE("rp2350 adc: a converter that never gets ready does not start, nor hol
   CHECK(b.block.attach(0).has_value());
 }
 
+TEST_CASE("rp2350 adc: a configuration that cannot be is refused before anything is written") {
+  using rp2350::adc_config;
+  using time::milliseconds;
+  CHECK(adc_config{}.valid());
+  CHECK(adc_config{.reference_uv = 4'000'000, .clock_hz = 1, .settle = milliseconds(0)}.valid());
+  const adc_config wrong[] = {{.reference_uv = 0},
+                              {.reference_uv = 4'000'001},
+                              {.clock_hz = 0},
+                              {.settle = milliseconds(-1)},
+                              {.slack = milliseconds(0)}};
+  for (const adc_config& config : wrong) {
+    CHECK(!config.valid());
+    bench b(true, false);
+    const auto before = b.chip.registers.peek(0);
+    block_type block(b.chip.registers.bus(), b.clock, config);
+    CHECK(block.start().error_or(no_error) == error::invalid_argument);
+    CHECK(block.attach(0).error_or(no_error) == error::fault);
+    CHECK_EQ(b.chip.registers.peek(0), before);
+  }
+}
+
 TEST_CASE("rp2350 adc: without its clock the first access ends the program as a bus fault") {
   const auto [at_start, first] = vtr::testing::panics_with([] {
     bench b(true, false);

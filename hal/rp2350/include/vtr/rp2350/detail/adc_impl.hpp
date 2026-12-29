@@ -47,6 +47,8 @@ bool adc_block<Bus, Clock, Depth>::make_ready(unsigned looks) noexcept {
 
 template <regs::bus Bus, class Clock, std::size_t Depth>
 adc::result<void> adc_block<Bus, Clock, Depth>::start() noexcept {
+  if (!config_.valid())
+    return std::unexpected(adc::error::invalid_argument);
   put(adc_regs::inte, 0);
   put(adc_regs::cs, idle());
   if (!make_ready(max_polls)) {

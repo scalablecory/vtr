@@ -301,7 +301,7 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   the two masters under `i2c::immediate` and `spi::immediate`.
 - `rp2350_pwm_test` (17 cases): `pwm`'s contract suite with and without the interrupt,
   each period and duty on the pins, that no pulse is cut, two outputs of one counter.
-- `rp2350_adc_test` (22 cases): `adc`'s contract suite by interrupt and polled, the
+- `rp2350_adc_test` (23 cases): `adc`'s contract suite by interrupt and polled, the
   registers and the formula as the datasheet has them, rates, lost samples, a converter
   that never gets ready, hangs, or has no clock, and tasks that end while they wait.
 - `rp2350_watchdog_test` (7 cases): the end of the count, what it resets, a tick that does

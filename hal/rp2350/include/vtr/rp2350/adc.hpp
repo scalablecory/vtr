@@ -128,6 +128,11 @@ struct adc_config {
   std::uint32_t clock_hz = 48'000'000;           // clk_adc
   time::duration settle = time::milliseconds(3); // after the converter or its sensor went on
   time::duration slack = time::milliseconds(1);  // added to a capture's bound
+  // Refuses a reference of 0 or above 4 V, no clock, a settling time below 0, and no slack.
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return reference_uv > 0 && reference_uv <= 4'000'000 && clock_hz > 0 &&
+           settle >= time::duration::zero() && slack > time::duration::zero();
+  }
 };
 
 namespace detail {
@@ -233,7 +238,8 @@ public:
   adc_block(const adc_block&) = delete;
   adc_block& operator=(const adc_block&) = delete;
 
-  // Switches the converter on. `timeout` when it does not get ready.
+  // Switches the converter on. `timeout` when it does not get ready; invalid_argument, and
+  // nothing written, for a configuration that is not valid().
   [[nodiscard]] adc::result<void> start() noexcept;
   // Switches it and its sensor off, for the end of the program. A request that waits is not
   // resumed until the next start(), unless it is canceled; a capture that ran ends then with
