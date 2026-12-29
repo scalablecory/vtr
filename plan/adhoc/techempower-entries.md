@@ -49,7 +49,7 @@ Linux.
 
 | Theirs | Ours | What we do |
 |---|---|---|
-| **A listener and runtime for each thread** (axum) | one listener, one runtime | both, by an option of the program, each measured; the page says what the threads of theirs share (the port, the process) and what not. Windows has no `SO_REUSEPORT` and gets the shared runtime alone |
+| **A listener and runtime for each thread** (axum) | one listener, one runtime | theirs, on Linux. The page says in a sentence that the threads share the port, and neither the connections that come in, nor their work, nor a connection to PostgreSQL. Windows has no `SO_REUSEPORT`: there Tokio's usual shared runtime with the rest of their settings, named on the page. The shop keeps the usual one on both |
 | **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. By its source (`NpgsqlCommand.cs` at v10.0.0) each command still ends with a Sync of its own; to be seen on the wire |
 | **Dapper**, a small ORM | "No server has an ORM" (`techempower.md`, 0285 item 2) | take it, and change that sentence: it is what their entry has. The page names it, for vtr and axum have none |
 | **20 round trips for `/queries`** (ASP.NET Core) | `techempower.md` allows 1, and 2 for `/updates` | keep ours, one batch with a Sync after each statement (`EnableErrorBarriers`), named on the page. A comment in Platform calls a batch "not permitted"; the project's rule 7 permits pipelining, and "each query must be separated by a Sync message". axum's entry sends its reads together too |
@@ -85,12 +85,13 @@ Linux.
 
 ## Decided
 
-By the lead, 2026-12-29; the table has the answers:
+On 2026-12-29, the first by the owner and the others by the lead; the table has the
+answers:
 
-1. **Both kinds of runtime for Tokio's rows.** The owner, 2026-12-29: "For the
-   Multithreaded servers: I want to make sure these are still just a single TCP/QUIC port
-   and not like running 4 completely isolated servers". That was said when vtr's was the
-   subject; whether it means the other two as well is not known.
+1. **One runtime for each thread in Tokio's rows**, as axum's entry has it: "Tokio sharing
+   a port among 4 mini servers is fine if that is their design." In their entry
+   `/cached-queries` is in the program with the shared runtime (`axum-sqlx`); ours is one
+   program, so that row has a runtime for each thread too, over one cache.
 2. **Dapper**, and `techempower.md`'s sentence that no server has an ORM changes with it.
 3. **`/queries` of ASP.NET Core stays one batch**, as long as a Sync is behind each
    statement.
