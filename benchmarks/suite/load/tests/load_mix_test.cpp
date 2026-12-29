@@ -315,9 +315,15 @@ TEST_CASE("load: a body that the server's window holds back goes on when it may"
   const load::tally told = run(mix("buy", 5), how, seen);
   all_right(told, shop);
   CHECK_EQ(seen.bodies, shop.requests);
-  // The others wait for the server then, and not for the tool.
-  CHECK(told.lateness.count() > 1000);
-  CHECK(load::testing::ms(told.lateness.within(990)) < 0.05);
+
+  // With more at once they stand in line for the server's window, and not for this program.
+  shopkeeper other;
+  how = http2_shop(other);
+  how.window = 40;
+  const load::tally many = run(mix("buy", 20), how, seen);
+  all_right(many, other);
+  CHECK(load::testing::ms(many.latency.within(500)) > 3); // each has 1 ms when none is before it
+  CHECK(load::testing::ms(many.lateness.most()) < 0.05);
 }
 
 TEST_CASE("load: an answer of another success is no right one") {
