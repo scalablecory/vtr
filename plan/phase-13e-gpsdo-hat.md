@@ -1,4 +1,7 @@
-# Phase 13e: The GPSDO HAT, from the ad-hoc branch to a working board (M17)
+# Phase 13e: The GPSDO HAT: board design, firmware and twin
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 From the owner's ad-hoc branch `gpsdo-hat` (paused and merged incomplete, 2026-12-12,
 03e39a1a; plan document [`plan/adhoc/gpsdo-hat.md`](adhoc/gpsdo-hat.md), whose "Resume
@@ -138,11 +141,6 @@ and quiet-machine benchmark (above); the extra gaps are listed.
 
 ## Updating the firmware
 
-- [ ] U2. The LC99T upgrade protocol. Quectel's guide (V1.6) needs an account, and its
-      tools are Windows programs. The board offers a transparent UART path instead
-      (D11). Open: framing, recovery after a failed upgrade, and which settings must be
-      written back. The owner fetches the guide and the firmware files; neither is
-      committed.
 - [ ] U4. A/B update with trial boot and self-test confirmation, and an image header
       checked before the switch. Tested in the twin and on register models: power lost
       at every step, a corrupt image, a failed self-test.
@@ -179,27 +177,13 @@ statistics). Phase 13 keeps the network time protocols (M18).
   - [ ] A full `gate gpsdo`, `gate servo` and `gate estimation` rerun after the last
         commits.
 
-## Bring-up on the bench (from phase 15)
+## The owner's part
 
-Moved from phase 15 on 2026-12-17, one phase per hardware target: the HAT's own
-bring-up. It follows phase 15's method (its introduction), and needs the owner's
-go-ahead to send the files out and a Raspberry Pi to host the board (the Pi phases come
-first, M13 to M16). The bench questions moved to phase 15's GPSDO HAT item on
-2026-12-14 and came back with it.
+What waits for the owner, and holds up nothing.
 
-- From phase 15, Microcontrollers:
-  - [ ] The GPSDO HAT (phase 13e): order the board (sending the files needs the owner's
-        go-ahead), populate it, and bring up its firmware. Answer the datasheet questions
-        in its components' READMEs: AS6500, Si534x, the PIO timing, the LC99T's qErr sign
-        and pulse, and the salvage OCXO's output and control range. Measure its stability
-        against the twin's predictions.
-        - From 13e's "For phase 15 (the bench)" (moved 2026-12-14): The datasheet
-          questions in each component's README (AS6500, Si534x, the RP2350's PIO
-          timing, the LC99T's qErr sign and pulse) stay open until the bench or the
-          vendors answer. So do the OCXO's output type and control range on real
-          salvage units.
-- From phase 15, Precision time:
-  - [ ] Precision time on real boards (phases 13 and 13k item 6):
-        - PPS from a GNSS receiver over GPIO, and NIC timestamps;
-        - real oscillators (crystal, TCXO, OCXO) measured and disciplined;
-        - NMEA and UBX from a real receiver.
+- From phase 13e, Updating the firmware:
+  - [ ] U2. The LC99T upgrade protocol. Quectel's guide (V1.6) needs an account, and its
+        tools are Windows programs. The board offers a transparent UART path instead
+        (D11). Open: framing, recovery after a failed upgrade, and which settings must be
+        written back. The owner fetches the guide and the firmware files; neither is
+        committed.

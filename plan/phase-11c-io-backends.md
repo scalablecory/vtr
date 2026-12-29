@@ -1,4 +1,7 @@
-# Phase 11c: More I/O backends: Linux epoll (M18)
+# Phase 11c: More I/O backends: Linux epoll
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Split from phase 11b (the owner, 2026-12-13): 11b decides and lands the I/O model on the
 backends that exist, and this phase adds backends under it. It follows phase 11 and 11b.

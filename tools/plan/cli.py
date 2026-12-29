@@ -2,7 +2,7 @@
 import argparse
 import os
 
-from . import move, report, resolve
+from . import move, reorganize, report, resolve
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -36,8 +36,33 @@ def main(doc, argv=None, root=ROOT):
     mp.add_argument('--label', help='the bullet\'s text (default "From phase N, <parent>:")')
     mp.add_argument('--under', metavar='PARENT', help='only items under a parent holding it')
     mp.add_argument('--write', action='store_true', help='apply the move')
+    sp = sub.add_parser('section', help="move a section's own text to another phase's Items "
+                        '(dry run)')
+    sp.add_argument('phase', metavar='PHASE')
+    sp.add_argument('heading', metavar='HEADING')
+    sp.add_argument('--to', required=True, metavar='PHASE')
+    sp.add_argument('--title', help='its heading there (default: the one it has)')
+    sp.add_argument('--write', action='store_true', help='apply the move')
+    cp = sub.add_parser('close', help='move a phase without open items to plan/done/ and mend '
+                        'the links to it (dry run)')
+    cp.add_argument('phase', metavar='PHASE')
+    cp.add_argument('--write', action='store_true', help='apply it')
+    np = sub.add_parser('census', help='is every item that was open at a commit still in the '
+                        'plan, done, or dropped with a reason?')
+    np.add_argument('rev', nargs='?', default='origin/main', metavar='REV')
+    tp = sub.add_parser('start', help='all that is read before one item, on one page')
+    tp.add_argument('needle', metavar='FIRST_LINE')
     a = ap.parse_args(argv)
     try:
+        if a.cmd in ('section', 'close', 'census', 'start'):
+            code, lines = {
+                'section': lambda: reorganize.section(root, a.phase, a.heading, a.to, a.title,
+                                                      a.write),
+                'close': lambda: reorganize.close(root, a.phase, a.write),
+                'census': lambda: reorganize.census(root, a.rev),
+                'start': lambda: reorganize.start(root, a.needle)}[a.cmd]()
+            print('\n'.join(lines))
+            return code
         if a.cmd == 'find':
             n, lines = move.find_lines(root, a.needle, a.done)
             for line in lines:

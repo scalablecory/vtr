@@ -3830,7 +3830,7 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
 
 The owner moved security-related diagnostics, including the current HTTPS
 investigation and the individual held linked-shutdown/descriptor-reuse reproducer,
-to [M6's diagnostic handoff](../phase-12h-showcase-performance.md#security-and-tls-diagnostics-the-owner-2026-12-19)
+to [M6's diagnostic handoff](../phase-18-hello-web-edges.md#security-and-tls-diagnostics-the-owner-2026-12-19-from-phase-12h)
 for another agent. M5 continues with features and ordinary functional regression
 coverage. Existing assertions remain unchanged; carried failures are not passes.
 The dated session execution record is preserved there as non-normative history.

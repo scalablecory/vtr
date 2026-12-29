@@ -1,5 +1,8 @@
 # Phase 12b: Operability, hardening and security
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Split from phase 12 (the owner, 2026-12-13). It is part of M18, the rest of the
 libraries (`plan/milestones.md`, "The milestones after M4"). Its image-update and
 configuration items use phase 12's `fat` and 13f's raw flash (M8).

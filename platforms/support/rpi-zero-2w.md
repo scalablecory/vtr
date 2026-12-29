@@ -23,7 +23,7 @@ See [the board's README](../../platforms/rpi-zero-2w/README.md), [its bring-up o
 | Serial console (mini UART) | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_mini_uart_raspi3b_qemu` | - |
 | Serial by DMA (PL011) | **modeled** | [`arm`](../../hal/arm/README.md), [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_pl011_dma_test` | - |
 | Board detection and firmware calls | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu`, `kernel_validate_raspi3b_qemu`, `rpi_zero_2w_no_function_qemu`. The emulator reports a Pi 3B, which the image names as another board with its SoC | - |
-| Raw one-time memory (OTP) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 23. The BCM2837's raw OTP registers |
+| Raw one-time memory (OTP) | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 23. The BCM2837's raw OTP registers |
 | Random numbers | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_bcm_raspi3b_qemu`. The test checks that the source answers, not its bytes | - |
 | Reset and power-off | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_poweroff_raspi3b_qemu`, `kernel_reset_raspi3b_qemu`. The tests cannot tell the one from the other | - |
 | Temperature sensor | **emulated** | [`bcm2835`](../../hal/bcm2835/README.md) | `kernel_soc_raspi3b_qemu` | - |
@@ -41,11 +41,11 @@ See [the board's README](../../platforms/rpi-zero-2w/README.md), [its bring-up o
 | SD card (SDHOST controller) | **modeled** | [`bcm2835`](../../hal/bcm2835/README.md) | `bcm2835_sdhost_test`. No image of this board uses the card; the Pi 3B's do, on the same emulated machine | - |
 | SDIO bus (to the Wi-Fi chip) | **modeled** | [`sdhci`](../../hal/sdhci/README.md), [`sdio`](../../libraries/storage/sdio/README.md) | `sdhci_sdio_test` | - |
 | USB host | **emulated** | [`dwc2`](../../hal/dwc2/README.md) | `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`, `rpi_zero_2w_bench_qemu` | [15e](../../plan/phase-15e-rpi-zero-2w.md): Verify what emulation could not show |
-| USB device mode | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): DWC2 device (gadget) mode |
+| USB device mode | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): DWC2 device (gadget) mode |
 | USB network adapter (CDC-ECM) | **emulated** | [`usb`](../../libraries/platform/usb/README.md) | `m1_rpi_zero_2w`, `m1_rpi_zero_2w_shipped`, `rpi_zero_2w_bench_qemu` | [15e](../../plan/phase-15e-rpi-zero-2w.md): Zero 2 W: rpi-zero-2w with USB Ethernet |
-| Wi-Fi | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 19. Wi-Fi; [15e](../../plan/phase-15e-rpi-zero-2w.md): Wi-Fi and Bluetooth on the Zero 2 W |
-| Bluetooth | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 20. Bluetooth |
-| Camera, HDMI layers and video codecs | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 21. Multimedia |
+| Wi-Fi | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 19. Wi-Fi; [15e](../../plan/phase-15e-rpi-zero-2w.md): Wi-Fi and Bluetooth on the Zero 2 W |
+| Bluetooth | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 20. Bluetooth |
+| Camera, HDMI layers and video codecs | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 21. Multimedia |
 | Ethernet | **not needed** | - | the board has no Ethernet chip | - |
 | USB hub | **not needed** | - | the board has none, and its web image links no hub driver | - |
 | Cadence UART and Ethernet | **not needed** | [`cadence`](../../hal/cadence/README.md) | the platform library links the driver for the ZCU102; this board has no such block | - |

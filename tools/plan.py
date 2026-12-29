@@ -6,6 +6,10 @@
     tools/plan.py check      # in tools/ci.sh deps
     tools/plan.py write      # regenerates PLAN.md's "What's left" section
     tools/plan.py resolve    # settles a merge conflict there (regenerate, git add)
+    tools/plan.py section PHASE HEADING --to PHASE [--title T] [--write]
+    tools/plan.py close PHASE [--write]
+    tools/plan.py census [REV]         # was an open item of REV lost? (origin/main)
+    tools/plan.py start "FIRST LINE"   # the one page to read before an item
     tools/plan.py find "FIRST LINE" [--done]
     tools/plan.py move "FIRST LINE" --to PHASE --section HEADING [--label L] [--under P]
                        [--write]
@@ -54,8 +58,25 @@ only if it was open before); an id whose place alone changes is listed. It is a 
 unless --write; then run `write`, and `tools/indexes.py write reviews` when a place
 changed.
 
+`section` moves the text under one heading, up to the next heading of any level, word for
+word to the end of the target's `## Items`, as a heading of the third level that names the
+phase it came from. It refuses what `move` refuses.
+
+`close` moves a phase file without open items to plan/done/, and mends each link to it in
+the tree and each path of it outside plan/done/, plan/reviews/ and plan/self-reviews/,
+whose words stay as they are.
+
+`census` compares with commit REV: an item that was open there is found by its first
+paragraph, open, or ticked since, or it is named in plan/done/dropped.md with a reason
+(`- 12h: "first words": reason`); any other is LOST, exit 1. It prints which phase's items
+went where, and "shorter by N" for an item whose own text lost N characters: a hint to
+look where the detail went.
+
+`start` prints an item with what holds for it: its milestone, its phase file down to the
+items, its parents, and the claims that name the phase.
+
 The modules are in tools/plan/: `items` (parsing), `report` (listing, section, checks),
-`move` (find and move) and `cli`.
+`move` (find and move), `reorganize` (section, close, census, start) and `cli`.
 """
 import os
 import sys
