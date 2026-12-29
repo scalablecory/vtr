@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
-  conformance.py [--over WAY,..] [--only TEXT] SERVER [ARG...]
+  conformance.py [--part shop|techempower] [--over WAY,..] [--only TEXT] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
 names, asks every call, and stops all three. What an answer has to be comes from the database, by
-queries of this file's own. What the server sent to PostgreSQL is read from its log.
+queries of this file's own. What the server sent to PostgreSQL is read from its log. The contract
+has two parts, the shop and TechEmpower's tests (techempower.md), and --part asks for one alone.
+--without /cached-queries,/fortunes, or one of them, is for a server that does not have them yet:
+the result says so, and the exit status is 3.
 
 It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
@@ -24,6 +27,7 @@ import json
 import os
 import re
 import select
+import shutil
 import signal
 import socket
 import ssl
@@ -36,6 +40,7 @@ import unittest
 import asking
 import database
 import processors
+import techempower
 
 LARGEST = 2**53 - 1
 
@@ -55,9 +60,12 @@ class Shop:
         self.port, self.safe_port = database.free_port(), database.free_port()
         self.clear_port = database.free_port()
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
+        self.home = os.path.join(self.data.sockets, 'home')
 
     def start(self):
         self.data.start()
+        shutil.rmtree(self.home, ignore_errors=True)  # an earlier run's
+        os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
         key = os.path.join(self.data.sockets, 'server.key')
         subprocess.run(
@@ -73,6 +81,7 @@ class Shop:
                  '--listen-tls', '127.0.0.1:%d' % self.safe_port,
                  '--certificate', self.certificate, '--key', key],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                env={**os.environ, 'HOME': self.home},
                 preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
@@ -179,6 +188,7 @@ def written(value):
 
 class Case(unittest.TestCase):
     maxDiff = 3000
+    shop = property(lambda self: shop)  # for the cases of another file
 
     def expect(self, answer, status, value=None):
         """The answer is this, to the byte; without a value it has no body."""
@@ -734,12 +744,27 @@ class Ports(Case):
             self.hello('http/1.1', most=ssl.TLSVersion.TLSv1_2).close()
 
 
-class Processors(Case):
+class TechEmpower(techempower.Calls, Case):
+    pass
+
+
+class TechEmpowerOnce(techempower.Once, Case):
+    pass
+
+
+class TechEmpowerAway(techempower.Away, Case):
+    pass
+
+
+class Afterwards(Case):
     """After every other case, over each version: a run in which this fails does not count."""
 
     def test_no_thread_leaves_the_processors_of_the_server(self):
         self.assertEqual(shop.ask('GET', '/me', token_of(1)).status, 200)
         self.assertEqual(processors.strays(shop.server.pid, os.sched_getaffinity(0)), [])
+
+    def test_nothing_was_written_into_the_home_of_its_user(self):
+        self.assertEqual(os.listdir(shop.home), [])
 
 
 class Neighbors(Case):
@@ -781,12 +806,21 @@ class Neighbors(Case):
                     'password': 'password-%d' % (customer % 10)}).status
             return shop.ask('GET' if call == '/me' else 'POST', call, token_of(customer)).status
         customers = range(830, 838)
+        log = os.path.join(shop.data.sockets, 'postgres.log')
+
+        def warm():
+            """Memcached answers for all of them, eight at once."""
+            begun = os.path.getsize(log)
+            list(pool.map(lambda customer: ask('/me', customer), customers))
+            with open(log, encoding='utf-8') as f:
+                f.seek(begun)
+                return not list(asking.statements(f.read()))
         for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
             # A logout has found its token when memcached stops, and waits for PostgreSQL.
             held = 1 if call == '/logout' else 0
             with concurrent.futures.ThreadPoolExecutor(8) as pool:
                 if held:
-                    list(pool.map(lambda customer: ask('/me', customer), customers))
+                    self.until(30, warm)
                 with self.subTest(call=call), shop.relay.holding(held):
                     start = time.monotonic()
                     if not held:
@@ -822,15 +856,24 @@ class Neighbors(Case):
         shop.server.wait(30)
 
 
-def passes(way, command, only):
+PARTS = ('shop', 'techempower')
+
+
+def passes(way, command, parts, only):
     """Whether all cases over it do, and there is one."""
     global shop
-    kinds = (Accounts, Cache, Products, Orders)
-    if way == 'http1':
-        kinds += (Database, Ports)
-    kinds += (Processors,)
-    if way == 'http1':
-        kinds += (Neighbors,)
+    once = way == 'http1'
+    kinds = []
+    if 'shop' in parts:
+        kinds += [Accounts, Cache, Products, Orders] + [Database, Ports] * once
+    if 'techempower' in parts:
+        kinds += [TechEmpower] + [TechEmpowerOnce] * once
+    kinds += [Afterwards]
+    # These stop the databases, and at the end the server.
+    if 'techempower' in parts:
+        kinds += [TechEmpowerAway] * once
+    if 'shop' in parts:
+        kinds += [Neighbors] * once
     cases = unittest.TestSuite(
         case for kind in kinds for case in unittest.defaultTestLoader.loadTestsFromTestCase(kind)
         if only in case.id())
@@ -845,16 +888,25 @@ def passes(way, command, only):
 
 
 def main():
-    ways, only, command = list(asking.WAYS), '', sys.argv[1:]
-    while len(command) > 1 and command[0] in ('--over', '--only'):
+    ways, parts, only, command = list(asking.WAYS), PARTS, '', sys.argv[1:]
+    without = techempower.Asking.without
+    while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without'):
         if command[0] == '--over':
             ways = command[1].split(',')
+        elif command[0] == '--part':
+            parts = [command[1]]
+        elif command[0] == '--without':
+            without = command[1].split(',')
         else:
             only = command[1]
         command = command[2:]
-    if not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS):
+    if (not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS)
+            or not set(parts) <= set(PARTS)
+            or not set(without) <= {'/cached-queries', '/fortunes'}):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    techempower.Asking.without = without
+    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     results = {}
     try:
@@ -863,7 +915,7 @@ def main():
                 results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
                 continue
             print('== over', way, flush=True)
-            results[way] = 'passed' if passes(way, command, only) else 'FAILED'
+            results[way] = passed if passes(way, command, parts, only) else 'FAILED'
     except database.Missing as why:
         print('conformance:', why, file=sys.stderr)
         return 1

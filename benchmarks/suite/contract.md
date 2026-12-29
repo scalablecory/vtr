@@ -7,6 +7,9 @@ products, order some, and look at their orders.
 Version 1, since the first server passed the conformance test (`conformance.py`). A change
 is a new version, and results of two versions are not compared.
 
+A second part, `techempower.md`, has seven more calls that each server answers beside
+these, for readers who know TechEmpower's tests. It changes nothing here.
+
 ## The eight calls
 
 | | Call | Answer | Database work |

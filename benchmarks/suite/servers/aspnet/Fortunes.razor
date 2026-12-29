@@ -1,0 +1,6 @@
+@namespace Shop
+<!DOCTYPE html><html><head><title>Fortunes</title></head><body><table><tr><th>id</th><th>message</th></tr>@foreach (var fortune in All){<tr><td>@fortune.Id</td><td>@fortune.Message</td></tr>}</table></body></html>
+@code {
+    [Parameter, EditorRequired]
+    public required IReadOnlyList<Fortune> All { get; set; }
+}

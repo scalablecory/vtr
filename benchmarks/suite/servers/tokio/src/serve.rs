@@ -60,12 +60,14 @@ pub struct Server {
     /// The tasks of connections.
     pub running: TaskTracker,
     pub stopping: CancellationToken,
+    pipeline_flush: bool,
 }
 
 impl Server {
-    pub fn new(app: Router) -> Self {
+    pub fn new(app: Router, pipeline_flush: bool) -> Self {
         Self {
             app,
+            pipeline_flush,
             running: TaskTracker::new(),
             stopping: CancellationToken::new(),
         }
@@ -179,6 +181,7 @@ impl Server {
         let mut http = Builder::new(TokioExecutor::new());
         http.http1()
             .timer(TokioTimer::new())
+            .pipeline_flush(self.pipeline_flush)
             .header_read_timeout(IDLE_PATIENCE);
         http.http2()
             .timer(TokioTimer::new())
