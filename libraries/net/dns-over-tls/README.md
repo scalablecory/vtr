@@ -123,5 +123,7 @@ namespace, and counts what is asked in the clear beside it. Mutations:
 `tests/mutations.json`.
 
 ## Benchmarks
+A lookup over a connection that is there, and one with a handshake and a goodbye: not
+measured yet, waits for a quiet machine.
 `tools/check.py build -p linux-clang dns_over_tls_bench`, then
 `tools/perf/lock.py run -- build/linux-clang/vtr/dns-over-tls/dns_over_tls_bench`.

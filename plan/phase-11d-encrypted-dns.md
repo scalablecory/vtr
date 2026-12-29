@@ -47,6 +47,13 @@ every host it builds for, its dashboard shows it, and each protocol library meet
           has to give out a ticket (TFD-1).
     - [ ] partial: RFC 8310 9's raw public keys (MUST), or a pin of the server's key,
           for which `tls` has nothing (TFD-2).
+    - [ ] The first numbers of `dns_over_tls_bench`, on a quiet machine, into the README.
+    - [ ] `over_tls` on Windows' own network has compiled and linked, and asked no server:
+          a trial of `clinic.cpp` was ended by the tests' guard (`iocp_loopback_only.cpp`)
+          when the ordinary resolver bound its first socket. A test needs `ASKS_NAMES`,
+          and a TLS name server on Windows' loopback, which there is none of:
+          `private_server` runs on the made-up network, and `clinic.py` in a Linux network
+          namespace.
   - [ ] DNS over HTTPS (RFC 8484) on the HTTP/2 client, and DNS over QUIC (RFC 9250) on
         `quic` (GAP-5).
 - [ ] External test evidence (`plan/rules.md`, GAP-35 to GAP-37) for EDNS(0) and the
