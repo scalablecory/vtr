@@ -759,8 +759,13 @@ private:
   detail::stream_slot* peer_stream(stream_id id, transport_error& err) noexcept;
   // An unused slot, reset for stream `id` (its buffers kept); null when none is free.
   detail::stream_slot* new_slot(stream_id id) noexcept;
-  // Frees `s` once both its halves are in a terminal state (3.1, 3.2), and owes the peer
-  // MAX_STREAMS credit for a peer stream.
+  // How many streams the peer may have opened since the start, by those that ended (4.6). It is
+  // told by the next packet that it acknowledges anyway (after a second by any), or by one of its
+  // own: with less than half of them left to open, when blocked, or after ten seconds.
+  std::uint64_t streams_allowed(bool uni) const noexcept;
+  void owe_streams(bool uni) noexcept;
+  void on_streams_blocked(const frame& f) noexcept;
+  // Frees `s` once both its halves are in a terminal state (3.1, 3.2).
   void maybe_free(detail::stream_slot& s) noexcept;
   std::size_t free_slots() const noexcept;
   // The application read `n` bytes of `s`: counts them toward MAX_DATA and reopens the
@@ -793,6 +798,7 @@ private:
   void add_frames(builder& b, level l, std::size_t path_index, bool probe_path) noexcept;
   // STREAM frames, round robin over the streams from rr_.
   void add_stream_frames(builder& b) noexcept;
+  void add_max_streams(builder& b, bool uni) noexcept;
   // CRYPTO frames of level `l`, lost bytes first; true when any was added.
   bool add_crypto(builder& b, level l) noexcept;
   // An ACK frame of level `l`'s received ranges (19.3); clears the ACK owed.
@@ -954,13 +960,15 @@ private:
   std::uint64_t data_blocked_at_ = 0;
   // Stream counts.
   std::uint64_t peer_max_bidi_ = 0, peer_max_uni_ = 0;       // streams we may open (theirs)
-  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0;     // streams the peer may open (ours)
+  std::uint64_t local_max_bidi_ = 0, local_max_uni_ = 0;     // streams the peer may open (told)
   std::uint64_t next_local_bidi_ = 0, next_local_uni_ = 0;   // count opened by us
   std::uint64_t next_peer_bidi_ = 0, next_peer_uni_ = 0;     // count opened by the peer
   std::uint64_t peer_closed_bidi_ = 0, peer_closed_uni_ = 0; // peer streams freed (maybe_free)
   // MAX_STREAMS and STREAMS_BLOCKED owed; the latter at the limit in *_at_ (all ones: none
   // sent yet), once per limit.
   bool max_streams_bidi_pending_ = false, max_streams_uni_pending_ = false;
+  bool peer_blocked_bidi_ = false, peer_blocked_uni_ = false; // it said so at local_max_*_
+  instant credit_since_ = instant::max(); // a stream ended that the peer was not told of; max: none
   bool streams_blocked_bidi_pending_ = false, streams_blocked_uni_pending_ = false;
   std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
                 streams_blocked_uni_at_ = ~std::uint64_t{0};

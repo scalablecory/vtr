@@ -626,6 +626,7 @@ bool connection::process_frames(level l, std::span<const std::byte> payload, std
       break;
     case frame_type::streams_blocked_bidi:
     case frame_type::streams_blocked_uni:
+      on_streams_blocked(f);
       break;
     case frame_type::new_connection_id:
       ok = on_new_connection_id(f);
@@ -995,6 +996,7 @@ detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err)
     s->ev_opened = true;
     ++next;
   }
+  owe_streams(uni);
   return s;
 }
 
@@ -1347,16 +1349,10 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
   if (!tx_done || !rx_done || s.reset_pending || s.stop_pending)
     return;
   if (!is_local(s.id, role_)) {
-    // The peer may open another (4.6).
-    if (is_uni(s.id)) {
-      ++peer_closed_uni_;
-      local_max_uni_ = peer_closed_uni_ + cfg_.max_streams_uni;
-      max_streams_uni_pending_ = true;
-    } else {
-      ++peer_closed_bidi_;
-      local_max_bidi_ = peer_closed_bidi_ + cfg_.max_streams_bidi;
-      max_streams_bidi_pending_ = true;
-    }
+    const bool uni = is_uni(s.id);
+    ++(uni ? peer_closed_uni_ : peer_closed_bidi_);
+    credit_since_ = std::min(credit_since_, now_);
+    owe_streams(uni);
   }
   s.shrink();
   s.used = false;

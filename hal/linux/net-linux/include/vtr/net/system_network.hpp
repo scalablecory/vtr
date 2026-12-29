@@ -34,6 +34,7 @@
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/uring/doorbell.hpp>
+#include <vtr/uring/hold_datagrams.hpp>
 #include <vtr/uring/ring.hpp>
 #include <vtr/x509/system_anchors.hpp>
 
@@ -81,6 +82,13 @@ public:
   [[nodiscard]] static std::string_view why_full(io::error why, std::span<char> room) noexcept;
   // As uring::udp6_socket::bind. Throws besides: as listen.
   socket_type bind(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }
+  // For a server that has one socket for all its clients: asks the system to hold `bytes` of
+  // the datagrams that come while the program is busy. Empty, or in `room` a line for a person
+  // when the system holds fewer, with the setting that allows them (uring::hold_datagrams).
+  [[nodiscard]] static std::string_view hold_datagrams(const socket_type& on, std::size_t bytes,
+                                                       std::span<char> room) noexcept {
+    return uring::hold_datagrams(on.fd(), bytes, room);
+  }
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
   // Throws: as dns::system_resolver's constructor (a file that cannot be read).
   [[nodiscard]] resolver_type resolver() { return resolver_type(ring_, loop_, chance_); }

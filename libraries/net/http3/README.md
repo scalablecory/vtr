@@ -244,12 +244,14 @@ What each test checks is in `tests/README.md`.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.
-- `http3_server_stop_test` (13 cases, the same bench): the stop's GOAWAY, a request taken
+- `http3_server_stop_test` (17 cases, the same bench): the stop's GOAWAY, a request taken
   let end and a later one refused, a connection kept open after its last answer closed a
   closing period after its client has acknowledged it all (also over a lossy link, and
   with a client that reads behind its QUIC stack, which gets every octet), one still open
   closed at `drain_timeout` (also beside a stall deadline, and at once with zero), a later
-  handshake closed, serve returning at once with no connection open, and serving again.
+  handshake closed, the last slot lost to a client that is refused, serve returning at
+  once with no connection open, and serving again; without a stop, a stray datagram or a
+  refused client does not end a server that has no client.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

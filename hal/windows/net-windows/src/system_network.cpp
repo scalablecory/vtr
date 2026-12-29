@@ -1,5 +1,8 @@
-// system_network: making its port, saying why there is none, and IPv4 without IPv6.
+// system_network: making its port, saying why there is none, IPv4 without IPv6, and how much a
+// UDP socket holds.
 #include <algorithm>
+#include <cstdio>
+#include <limits>
 #include <vtr/net/system_network.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -8,6 +11,8 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
+#include <winsock2.h>
+
 #include <Windows.h>
 
 namespace vtr::net {
@@ -72,6 +77,37 @@ task<io::outcome<iocp::tcp6_stream>> system_network::connect(io::ipv6_endpoint t
                                                              io::cancel_token stop) {
   to = reachable(to);
   return has_ipv6_ ? iocp::connect(port_, to, stop, at_once) : connect_ipv4(port_, to, stop);
+}
+
+std::string_view system_network::hold_datagrams(const socket_type& on, std::size_t bytes,
+                                                std::span<char> room) noexcept {
+  const int wanted =
+      static_cast<int>(std::min<std::size_t>(bytes, std::numeric_limits<int>::max()));
+  // What the socket holds; negative when it cannot be asked.
+  const auto held = [&on] {
+    int now = 0;
+    int size = sizeof now;
+    return ::getsockopt(on.socket(), SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char*>(&now), &size) ==
+                   0
+               ? now
+               : -1;
+  };
+  const int before = held();
+  if (before < 0 || before >= wanted)
+    return {};
+  (void)::setsockopt(on.socket(), SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&wanted),
+                     sizeof wanted);
+  const int now = held();
+  if (now >= wanted || room.empty())
+    return {};
+  const int size = std::snprintf(
+      room.data(), room.size(),
+      "while this program is busy, Windows holds %d KiB of the UDP datagrams that come and loses "
+      "the rest; the program asked for %d KiB",
+      now / 1024, wanted / 1024);
+  if (size < 0)
+    return {};
+  return {room.data(), std::min(static_cast<std::size_t>(size), room.size() - 1)};
 }
 
 } // namespace vtr::net

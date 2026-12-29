@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: MAX_STREAMS goes with the next packet that the peer acknowledges anyway. It
+  gets a packet of its own only when the peer has less than half of its streams left to
+  open, says that it is blocked, or has waited for ten seconds; after one second it also
+  goes with an ACK alone (README, "Limits and frames"). Each ended stream had cost a
+  packet and its acknowledgement before. The limit that a peer is held to is the one it
+  was told.
+- Usage guide unchanged: no call or setting changes with it.
+- Added: `driver::serve` tells a handler that has `no_turn()` of each datagram that gave no
+  connection a turn, such as a client that was refused.
 - Changed: a server's work for one datagram, due timer or new client does not grow with
   its connections (README, "Benchmarks"). An `endpoint` finds a connection by a hash index
   of its IDs and its client's reset tokens, has its connections in lists by state and in a

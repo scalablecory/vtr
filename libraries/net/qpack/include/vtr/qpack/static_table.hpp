@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string_view>
 #include <vtr/field_coding/huffman.hpp>
+#include <vtr/field_coding/name_index.hpp>
 
 namespace vtr::qpack {
 
@@ -119,6 +120,9 @@ inline constexpr field_line static_table[static_count] = {
     {"x-frame-options", "sameorigin"},
 };
 
+inline constexpr auto static_names =
+    field_coding::index_names<field_coding::longest_name(static_table)>(static_table);
+
 // What a table holds of one field: an entry with its name and value, and one with its
 // name. `none` where there is no such entry.
 struct table_match {
@@ -131,7 +135,7 @@ struct table_match {
 // lowercase, as HTTP/3 sends names) and `value`.
 constexpr table_match find_static(std::string_view name, std::string_view value) noexcept {
   table_match m;
-  for (std::uint64_t i = 0; i < static_count; ++i)
+  for (const std::uint8_t i : static_names.of(name.size()))
     if (field_coding::equal_lower(static_table[i].name, name)) {
       if (m.name == table_match::none)
         m.name = i;

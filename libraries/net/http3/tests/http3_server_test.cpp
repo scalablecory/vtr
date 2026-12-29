@@ -662,7 +662,8 @@ TEST_CASE("http3 server: a request its connection answers itself counts in proto
   sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
   REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done && sc.app.requests[1].done; }));
   const std::uint64_t turns = sc.dstats.turns;
-  // Later turns (the client's acknowledgments) add nothing more.
+  // Later turns (the server's PING and the client's acknowledgment) add nothing more.
+  poke(sc);
   REQUIRE(sc.fx.run_until([&] { return sc.dstats.turns > turns + 1; }));
   CHECK_EQ(sc.app.requests[0].status, 200u);
   CHECK_EQ(sc.app.requests[1].status, 431u);
