@@ -30,13 +30,18 @@ Calls 2 to 8 need `Authorization: Bearer <token>`.
 - An order has 1 to 10 lines, each product at most once, each quantity 1 to 100. Its lines
   are answered in the order of their product ids.
 - An id is a whole number from 1 to 2^53 - 1, a category one from 1 to 2^31 - 1, and
-  `after` one from 0 to 2^53 - 1. A category that no product has is an empty page.
+  `after` one from 0 to 2^53 - 1. A category that no product has is an empty page. Neither
+  comes twice in a query.
+- An email has no NUL character. An empty password is a wrong one.
 - A request's body comes with `Content-Type: application/json`. A member of it that the
   table does not name is ignored, and a number in quotes is not a number.
 - The token is looked at before the rest of the request: without a good one a call answers
   401, whatever else is wrong. A path that is no call answers 404, with or without one.
   What `/` answers, and whether a call's path with one more slash at its end is still that
   call, is the platform's own affair, and no scenario asks it.
+- A server may refuse a request whose `Host` is neither an address of this machine nor a
+  name that it was told, in its own words. vtr does, with 421. Whoever asks names the
+  address that it asks.
 
 ## Failures
 
@@ -222,6 +227,7 @@ and 20 sign-ins.
 | connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |
+| a connection of HTTP/1.1 on which no request comes | closed after 120 s | one time for all; Tokio has none of its own, Kestrel's is 130 s and vtr's 30 s. A client that rests longer connects again, which costs a handshake |
 | connections that wait to be accepted, at each TCP port | 4,096 | Linux's own limit (`somaxconn`). With 128, Tokio's default, a client that opens thousands at once waits a second for half of them. On Windows `listen` gets -4096 (winsock's `SOMAXCONN_HINT`): with 4096, or its own `SOMAXCONN`, 200 of 1,000 found room (measured 2026-12-29) |
 | requests at once on one connection of HTTP/2 or HTTP/3 | 100 | Kestrel's default; the load tool stays within it |
 | receive buffer of the UDP port | 4 MiB asked for | one socket receives for all connections. The system gives no more than `rmem_max`; the page says what it gave |
@@ -235,11 +241,11 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 `{"postgres":{"open":8,"behind":0,"waited":0,"waited_ns":0},"memcached":{"open":8,"behind":0,"waited":0,"waited_ns":0},"busy_ns":[0]}`.
 
 - `open`: connections now. `behind`: requests to it, since the start, that were sent on a
-  connection which still owed the answer to another one, also when nobody waits for that
-  answer any more. Each counts once, however many are before it. A connection that serves
-  one request at a time has none. `waited`: those that had to wait for a
-  connection first, one that is just being made among them, and `waited_ns` how long all
-  of these waited together.
+  connection which still owed an answer to another call, also when nobody waits for that
+  answer any more. Each counts once, however many are before it. What one transaction
+  sends together does not count, nor has a connection any that serves one call at a time.
+  `waited`: those that had to wait for a connection first, one that is just being made
+  among them, and `waited_ns` how long all of these waited together.
 - A number that a platform's client does not tell is `null`, and the result page says so.
 - `busy_ns`: for each processor of a server without an operating system, the time that it
   was not idle; empty for the others, whose system is asked instead.

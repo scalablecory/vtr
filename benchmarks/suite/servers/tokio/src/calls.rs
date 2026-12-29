@@ -35,6 +35,10 @@ pub async fn login(
     State(shop): State<AppState>,
     Body(Object(LoginRequest { email, password })): Body<Object<LoginRequest>>,
 ) -> Answer<LoginAnswer> {
+    // No text in PostgreSQL has one.
+    if email.contains('\0') {
+        return Err(Failure::BadRequest);
+    }
     let (customer, line) = match shop.store.account(&email).await? {
         Some(account) => {
             let customer = Customer {
