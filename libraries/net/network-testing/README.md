@@ -31,6 +31,8 @@ sets up a network itself, on the native stack (DHCP, routers, mDNS), the test ne
 - A cable and a wireless link that come and go, lose and double, with neighbors that have
   names under `.local` and offer services, for a program over
   [`neighbors`](../neighbors/README.md).
+- A machine with several cores, for a program that runs on all of them: a core can stand
+  still or come late, and an accept can fail.
 
 API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/datagram_server.hpp`
@@ -38,7 +40,8 @@ API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/web/testing/server.hpp` (`web::testing::server`), `vtr/ntp/testing/time_server.hpp`
 (`ntp::testing::time_server`), `vtr/dns/testing/private_server.hpp`
 (`dns::testing::private_server`),
-`vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`).
+`vtr/net/testing/made_up_neighbor.hpp` (`made_up_neighbor`),
+`vtr/net/testing/made_up_cores.hpp` (`made_up_cores`).
 
 Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
 
@@ -51,6 +54,7 @@ Footprint gate: `network-testing_footprint`
 - `include/vtr/net/testing/made_up_chance.hpp`: its random numbers.
 - `include/vtr/net/testing/made_up_links.hpp`: its links, and the sockets of their group.
 - `include/vtr/net/testing/made_up_neighbor.hpp`: another machine there, with a name.
+- `include/vtr/net/testing/made_up_cores.hpp`: a program on every core of the machine.
 - `include/vtr/net/testing/server.hpp`: `server` and the `step`s that it plays.
 - `include/vtr/net/testing/expect_failure.hpp`: runs a program that has to fail.
 - `include/vtr/net/testing/test_authority.hpp`: signs certificates.
@@ -102,6 +106,7 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   took.
 - HTTP/2, and a client certificate, in the web server.
 - A path that loses, reorders or delays: its streams are the simulator's, without TCP.
+- Two cores at one object at the same moment: the made-up ones take turns on one thread.
 
 ## Verification
 - `network_testing_test` (21 cases): the contract suite that the systems' networks pass
@@ -114,6 +119,10 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   (`network`'s `neighborhood_contract.hpp`), who hears what, a machine that slept, two
   machines with one name, what a neighbor offers, its text, its addresses, its plug, its
   end, and a link that loses and doubles. `neighbors`' tests are over these links too.
+- `network_testing_cores_test` (20 cases): who gets a connection on 1 to 16 made-up cores,
+  and what becomes of it when a core stands still, comes late, leaves, throws or is told to
+  stop; limits, ports, failed accepts. `network_testing_cores_refused_0` to `_9`: what a
+  program on every core may not be given does not compile.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.

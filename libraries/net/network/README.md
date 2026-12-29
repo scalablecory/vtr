@@ -39,8 +39,13 @@ Footprint gate: `network_footprint`
   in their multicast group; `neighbors` uses it, and a network may be without it.
 - `include/vtr/net/sleep_watch.hpp`: whether the computer has slept, from two of its
   clocks, for those who write a neighborhood.
-- `include/vtr/net/detail/dealing.hpp`: how one thread deals connections out to several
-  cores.
+- `include/vtr/net/every_core.hpp`: what a program on every core may be given (`one_each`,
+  `at_most`), and what does not compile. The call itself is each system's.
+- `include/vtr/net/on_core.hpp`: the network of one core, with `core()` and listeners that
+  all cores share.
+- `include/vtr/net/detail/doors.hpp`: what the cores of one run share, and the thread that
+  accepts for them.
+- `include/vtr/net/detail/dealing.hpp`: how that thread deals connections out.
 - `include/vtr/net/testing/neighborhood_contract.hpp`: its contract suite, 5 cases.
 - `include/vtr/net/testing/network_contract.hpp`: the contract suite, 10 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own

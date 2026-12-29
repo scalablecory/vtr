@@ -1,0 +1,212 @@
+// A program that runs on every core (decision 0289):
+//
+//   sync::guarded<house> home;                       // one, for all cores
+//   net::run_on_every_core([](auto& net, auto& home) { return web::serve<lamp_api>(net, home); },
+//                          home);
+//
+// It runs once on each core, on a thread of its own, with a network and a loop of its own
+// (vtr/net/on_core.hpp). The call returns when all of them have ended; when one throws, the others
+// are stopped and the call throws the same. `net::at_most{4}` before the program takes fewer
+// cores. On one it runs on the caller's thread and starts none.
+//
+// What the cores share stands behind the program, which captures nothing:
+//
+//   home                                a sync::guarded, a std::atomic, or another type that is
+//                                       made for threads and says so with a member type,
+//                                       `using shared_by_threads = void;`
+//   prices                              a const object, or one that is made in the call: nobody
+//                                       changes it
+//   net::one_each<shop>(settings)       none of them share it: each core makes a shop of its own
+//                                       from its network and these arguments, or from these alone,
+//                                       and keeps it until its program has ended
+//
+// Anything else does not compile. It looks at types and not at what is in them: a pointer or a
+// `mutable` member in a const object passes, and so does a global variable.
+//
+// Each system has the call itself: vtr/net/system_network.hpp's network runs on every core with
+// vtr/net/system_cores.hpp.
+#pragma once
+
+#include <atomic>
+#include <concepts>
+#include <cstddef>
+#include <functional>
+#include <span>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/net/on_core.hpp>
+#include <vtr/net/run.hpp>
+#include <vtr/sync/sync.hpp>
+
+namespace vtr::net {
+
+// So many cores, or as many as the program may use when those are fewer.
+struct at_most {
+  std::size_t cores;
+};
+
+namespace detail {
+
+template <class T>
+inline constexpr bool made_for_threads = requires { typename T::shared_by_threads; };
+template <class T>
+inline constexpr bool made_for_threads<std::atomic<T>> = true;
+// Leads to an object that is not in it, whose type does not say whether anybody changes it.
+template <class T>
+inline constexpr bool leads_away = std::is_pointer_v<T>;
+template <class T>
+inline constexpr bool leads_away<std::reference_wrapper<T>> = true;
+template <class T, std::size_t Extent>
+inline constexpr bool leads_away<std::span<T, Extent>> = true;
+template <class Sign, class Traits>
+inline constexpr bool leads_away<std::basic_string_view<Sign, Traits>> = true;
+template <class Call>
+inline constexpr bool leads_away<std::function<Call>> = true;
+// std::shared_ptr and std::unique_ptr, whose header is not needed here.
+template <class T>
+  requires requires(const T& it) {
+    typename T::element_type;
+    { it.get() } -> std::same_as<typename T::element_type*>;
+  }
+inline constexpr bool leads_away<T> = true;
+
+// Resumes who waits at once, on the thread that calls.
+template <class T>
+inline constexpr bool for_one_loop =
+    std::same_as<T, io::cancel_token> || std::same_as<T, io::cancel_source> ||
+    std::same_as<T, sync::event> || std::same_as<T, sync::mutex> ||
+    std::same_as<T, sync::semaphore>;
+template <class T, std::size_t N>
+inline constexpr bool for_one_loop<sync::channel<T, N>> = true;
+
+template <class Given, class Network>
+consteval void check_shared() {
+  using object = std::remove_reference_t<Given>;
+  using plain = std::remove_cv_t<object>;
+  if constexpr (!made_for_threads<plain>) {
+    static_assert(!needs_network<plain, Network> && !for_one_loop<plain>,
+                  "net::run_on_every_core: a stream, a stop token, a lock of vtr/sync/sync.hpp or "
+                  "another part of a network belongs to one core. Make it in the program");
+    static_assert(!leads_away<plain>,
+                  "net::run_on_every_core: a pointer, a view or a std::function does not say who "
+                  "else changes what is behind it. Give the object itself, as const; for a text a "
+                  "std::string");
+    static_assert(!std::is_lvalue_reference_v<Given> || std::is_const_v<object>,
+                  "net::run_on_every_core: every core would change this object at the same time. "
+                  "Make it a sync::guarded<...> if all of them change it (vtr/sync/guarded.hpp), "
+                  "const if nobody does, or give net::one_each<...>() in its place if each core "
+                  "has one of its own, whose changes the others do not see");
+  }
+}
+
+// How the call keeps an argument: by reference what has a name, and what was made in the call as
+// a const object of its own, unless it is made for threads.
+template <class Given>
+using kept = std::conditional_t<
+    std::is_lvalue_reference_v<Given>, Given,
+    std::conditional_t<made_for_threads<std::remove_cvref_t<Given>>, std::remove_cvref_t<Given>,
+                       const std::remove_cvref_t<Given>>>;
+
+template <class T, class... Kept>
+struct one_for_each {
+  using made = T;
+  std::tuple<Kept...> from;
+};
+template <class T>
+inline constexpr bool is_one_each = false;
+template <class T, class... Kept>
+inline constexpr bool is_one_each<one_for_each<T, Kept...>> = true;
+
+// What the program is given for one argument, on one core.
+template <class Kept, class Network>
+struct on_this_core {
+  on_this_core(Network& /*net*/, std::remove_reference_t<Kept>& shared) noexcept : it(shared) {}
+  std::remove_reference_t<Kept>& it;
+};
+template <class Kept, class Network>
+  requires is_one_each<std::remove_cvref_t<Kept>>
+struct on_this_core<Kept, Network> {
+  using made = typename std::remove_cvref_t<Kept>::made;
+  on_this_core(Network& net, const std::remove_cvref_t<Kept>& plan)
+      : it(std::apply([&](auto&... from) { return make(net, from...); }, plan.from)) {}
+  template <class... From>
+  static made make(Network& net, From&... from) {
+    if constexpr (std::is_constructible_v<made, Network&, From&...>)
+      return made(net, from...);
+    else {
+      static_assert(std::is_constructible_v<made, From&...>,
+                    "net::one_each: no constructor takes (net, arguments...) or (arguments...), "
+                    "with the network as net::core_network& and the arguments as const&");
+      return made(from...);
+    }
+  }
+  made it;
+};
+
+// The program with what it is given, which lives until it has ended.
+template <class Network, class Program, class... Kept>
+task<void> with_its_own(Network& net, const Program& program, std::tuple<Kept...>& given) {
+  return [](Network& on, const Program& runs, std::tuple<Kept...>& from) -> task<void> {
+    std::tuple<on_this_core<Kept, Network>...> own = std::apply(
+        [&](auto&... each) {
+          return std::tuple<on_this_core<Kept, Network>...>(
+              on_this_core<Kept, Network>(on, each)...);
+        },
+        from);
+    co_await std::apply([&](auto&... each) { return runs(on, each.it...); }, own);
+  }(net, program, given);
+}
+
+} // namespace detail
+
+// See the top of this file. The arguments follow the rules of the call that it stands in.
+template <class T, class... Args>
+auto one_each(Args&&... args) {
+  static_assert(std::is_object_v<T> && !std::is_const_v<T>, "net::one_each<shop>(...)");
+  return detail::one_for_each<T, detail::kept<Args>...>{{std::forward<Args>(args)...}};
+}
+
+namespace detail {
+
+template <class Network, class Given>
+struct argument_check {
+  static consteval void look() { check_shared<Given, Network>(); }
+};
+template <class Network, class T, class... Kept>
+struct argument_check<Network, one_for_each<T, Kept...>> {
+  static consteval void look() {
+    (check_shared<
+         std::conditional_t<std::is_lvalue_reference_v<Kept>, Kept, std::remove_const_t<Kept>>,
+         Network>(),
+     ...);
+  }
+};
+
+template <class Network, class Program, class... Args>
+consteval void check_program() {
+  static_assert(std::is_empty_v<Program> || std::is_pointer_v<Program>,
+                "net::run_on_every_core: the program captures nothing, for each core would use "
+                "what it captured at the same time. Give it as an argument: "
+                "run_on_every_core([](auto& net, auto& home) { ... }, home)");
+  (argument_check<Network, std::conditional_t<is_one_each<std::remove_cvref_t<Args>>,
+                                              std::remove_cvref_t<Args>, Args>>::look(),
+   ...);
+}
+
+// One core's part, on its own thread: makes its network and runs the program on it. What it throws
+// is everybody's end.
+template <class System, class Program, class... Kept>
+void run_one_core(doors<System>* all, std::size_t index, const Program& program,
+                  std::tuple<Kept...>& given) {
+  using network = on_core<System>;
+  network net(all, index);
+  run(net, [&](network& here) { return with_its_own(here, program, given); });
+}
+
+} // namespace detail
+
+} // namespace vtr::net
