@@ -54,7 +54,7 @@ What each test covers, the evidence behind the README's Verification.
 - `web_page_pieces_test`: a page's pieces as the compiler reads them: a name's place
   between tags, in attributes and in addresses, each kind of place that is refused, HTML
   that a browser would mend, braces, where a piece may end, and the compiler's sentence
-  (14 cases). `web_page_refused_*` has the compiler say fifteen of them.
+  (16 cases). `web_page_refused_*` has the compiler say fifteen of them.
 - `web_page_test`: what is written for a text, a number and a bool at each place, words
   that would lead to another folder or site, a layout; a page as a handler's result, one
   that is given up, one that finds no buffer, and misuse (12 cases).

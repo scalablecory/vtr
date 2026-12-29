@@ -55,7 +55,8 @@ void page::finish() const noexcept {
 void page::put(std::string_view literal) noexcept {
   if (answer_ == nullptr)
     vtr::panic("web::page: this page was moved away or is finished");
-  if (!full_ && !answer_->write(literal))
+  // An empty text may have no address, which the copy of a write does not take.
+  if (!full_ && !literal.empty() && !answer_->write(literal))
     full_ = true;
 }
 

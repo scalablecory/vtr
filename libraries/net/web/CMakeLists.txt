@@ -171,11 +171,11 @@ if(VTR_COMPILE_TESTS)
   endforeach()
   # A page's piece that would let a value do more than be shown, and what the compiler says.
   set(web_page_refused_expect "compiles"
-    "the struct has no member `.massage.`. It has: id, message, read, weight, origin"
+    "the struct has no member `massage`. It has: id, message, read, weight, origin"
     "`.url.` could choose the site" "`.id.` stands in an attribute that is a script"
-    "`.id.` needs a struct with a member of this name" "of it is in the piece"
-    "the bool `.read.` stands where a word is shown" "`.message.` has to be a bool"
-    "how many places of `.weight.` are shown" "`.origin.` is neither"
+    "`id` needs a struct with a member of this name" "of it is in the piece"
+    "the bool `read` stands where a word is shown" "`message` has to be a bool"
+    "how many places of `weight` are shown" "`origin` is neither"
     "values are given as a plain struct" "a piece ends between tags" "`.read.` stands in a tag"
     "`.message.` needs quotes" "deleted" "constant expression|no matching")
   list(LENGTH web_page_refused_expect web_page_refused_cases)

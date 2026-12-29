@@ -131,6 +131,11 @@ private:
     else
       put_escaped(before, text);
   }
+  // A web::result that holds a refusal has no page beside it.
+  template <class, class...>
+  friend class result;
+  page() noexcept : answer_(nullptr) {}
+
   // Each writes the literal before a value too, so that a value is one call.
   void put(std::string_view literal) noexcept;
   void put_number(std::string_view before, bool negative, std::uint64_t magnitude) noexcept;

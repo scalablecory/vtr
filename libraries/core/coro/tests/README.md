@@ -108,7 +108,9 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
 A false report: `tools/probe.py FILE --cxx gcc "--flags=-fsanitize=address,undefined"` may
 say "store to null pointer" at `async_enter_left` or `async_leave`. The store is right.
 GCC 14 tests the flags of the `add` that gives the thread-local's address, and GNU ld
-makes that a `lea`, which sets none. Clang's UBSan reports nothing.
+makes that a `lea`, which sets none. Clang's UBSan reports nothing. GCC seems to know it as PR
+112947, "Contradictory indications of extern __thread address NULL or not with UBSAN", a
+duplicate of PR 95656: by its title, not read.
 
 ## Measurements
 

@@ -107,6 +107,13 @@ What the build added or did otherwise, and why:
   that it stands in, and not left out: with an empty first word `/{a}/{b}` would be `//b`,
   whose `b` is a site. Two values, or a value and dots alone, in one segment do not
   compile, since together they can be `..`.
+  What a visitor sees: the link is there, and the browser shortens its path before it
+  asks: `/./b` is `/b`, and `/users/.` is `/users/`. So it leads to the folder, or to
+  whatever page has the shorter path, often a 404; never to another site, nor above the
+  folder. The compiler cannot refuse it, since the value is known only when the page is
+  made. An empty `href` was the other choice, and is worse: it leads to the page that the
+  visitor is on, so nothing seems to happen, and the literal part of the address would be
+  gone too. A program that can have such names leaves the link out by a piece of its own.
 - **Items 3 and 4, more names.** The addresses are all attributes that HTML's index gives
   as a URL and those of older pages and of SVG; the boolean ones are the index's.
 - **An address** may be relative, `http:`, `https:`, or `mailto:` behind its `?`. With a
@@ -115,6 +122,13 @@ What the build added or did otherwise, and why:
 - **Item 6, more.** A `<title>` and a `<textarea>` begin and end in one piece. HTML that a
   browser would mend does not compile. A tag with `http-equiv`, or an SVG animation, takes
   no value: a browser takes orders from it.
+- **Where two browsers, or two places, read the same HTML otherwise.** The pieces drawn at
+  random for a real browser found two such places. A browser that runs scripts takes what
+  is in a `<noscript>` for text and ends it at the first `</noscript`; one that runs none
+  reads tags there. So a value may stand in it, as between tags, and a piece where the two
+  would find different ends does not compile. A `<script>` or `<style>` in an `<svg>` or a
+  `<math>` is read as tags, so there it holds no `<`. The reader knows only the `<svg>` of
+  the same piece.
 - **Fractions** do not compile; the program chooses the places (`charconv::fixed`).
 - **A page that is not returned** is taken out of the response, so a handler can begin one
   and still answer 404. `finish()` ends one where nothing is returned, as in an error

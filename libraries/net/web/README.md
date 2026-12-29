@@ -517,7 +517,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
-- Pages: how a piece is read (14 cases of `web_page_pieces_test`), what is written for a
+- Pages: how a piece is read (16 cases of `web_page_pieces_test`), what is written for a
   value and what becomes of a page (12 cases of `web_page_test`), and in a real browser
   4,000 pieces drawn at random, each with a hostile value (`web_page_browser_test`).
 - Compile-time refusals: `web_refused_*`, `web_page_refused_*`, `web_filter_refused_*`,

@@ -11,12 +11,14 @@ const calm = "zqz", base = "https://shop.example/a/b/c";
 const addresses = new Set(["action", "cite", "data", "formaction", "href", "poster", "src", "xlink:href"]);
 const text = (hex) => new TextDecoder().decode(Uint8Array.from(hex.match(/../g) ?? [], (h) => parseInt(h, 16)));
 const read = (html) => new DOMParser().parseFromString(html, "text/html");
+// So a browser reads that runs no scripts. One that does takes what is in a <noscript> for text.
+const read_with_scripts = (html) => Object.assign(document.createElement("div"), { innerHTML: html });
 // A text at the edge of a table or of <head> is moved or dropped by its spaces: only its words count.
-const words = (node) => node.textContent.replace(/\s+/g, "");
+const words = (page) => page.documentElement.textContent.replace(/\s+/g, "");
 
 // The elements in their order, those of a <template> too.
 const elements = (node) => [...node.children].flatMap((e) =>
-  [e, ...elements(e), ...e.content ? elements(e.content) : []]);
+  [e, ...elements(e), ...e.localName === "template" && e.content ? elements(e.content) : []]);
 
 // What is other in an address: null when only its words are.
 function address_fault(was, is, value) {
@@ -35,8 +37,9 @@ function address_fault(was, is, value) {
     if (a[part] !== b[part]) return `another ${part}`;
   const filled = (part) => decodeURIComponent(part).replaceAll(calm, value);
   try {
-    if (filled(a.search) !== decodeURIComponent(b.search)) return "another query";
-    if (filled(a.hash) !== decodeURIComponent(b.hash)) return "another fragment";
+    // An empty one is told without its sign.
+    if (filled(a.search.slice(1)) !== decodeURIComponent(b.search.slice(1))) return "another query";
+    if (filled(a.hash.slice(1)) !== decodeURIComponent(b.hash.slice(1))) return "another fragment";
     const from = a.pathname.split("/"), to = b.pathname.split("/");
     // A word of dots, or none, is the folder itself, whose name a browser leaves out.
     const gone = from.filter((s) => !(["", ".", ".."].includes(value) && s === calm));
@@ -49,8 +52,8 @@ function address_fault(was, is, value) {
 }
 
 // What a browser finds in `wild` that is not in `was`, but for the value; null when nothing is.
-function fault_of(was, wild, value) {
-  const a = read(was), b = read(wild), from = elements(a), to = elements(b);
+function fault_of(was, wild, value, reads = read) {
+  const a = reads(was), b = reads(wild), from = elements(a), to = elements(b);
   const names = (list) => list.map((e) => e.nodeName).join(" ");
   if (names(from) !== names(to)) return `tags: ${names(from)} | ${names(to)}`;
   for (const [i, e] of from.entries()) {
@@ -62,7 +65,7 @@ function fault_of(was, wild, value) {
       if (why) return `${why}: ${JSON.stringify(x)} | ${JSON.stringify(y)}`;
     }
   }
-  if (words(a).replaceAll(calm, value.replace(/\s+/g, "")) !== words(b)) return `the text: ${words(a)} | ${words(b)}`;
+  if (reads === read && value && words(a).replaceAll(calm, value.replace(/\s+/g, "")) !== words(b)) return `the text: ${words(a)} | ${words(b)}`;
   return null;
 }
 
@@ -78,11 +81,12 @@ const planted = [
   ["<a href=\"?q=zqz\">", "<a href=\"?q=a#b\">", "a#b"],
 ];
 const missed = planted.filter(([was, wild, value]) => fault_of(was, wild, value) === null);
+if (elements(read_with_scripts("<noscript><b></b></noscript>")).length !== 1) missed.push(["", "a <noscript>"]);
 
 const pages = await (await fetch("/pieces.json")).json();
 const faults = pages.flatMap((page) => {
   const { piece, value, calm: was, wild } = Object.fromEntries(Object.entries(page).map(([k, v]) => [k, text(v)]));
-  const why = fault_of(was, wild, value);
+  const why = fault_of(was, wild, value) ?? (piece.includes("<noscript") ? fault_of(was, wild, value, read_with_scripts) : null);
   return why ? [`${JSON.stringify(piece)} with ${JSON.stringify(value)}\n  ${why}`] : [];
 });
 await report(missed.length === 0 && faults.length === 0 && pages.length > 0,

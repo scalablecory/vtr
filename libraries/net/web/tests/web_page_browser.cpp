@@ -78,7 +78,11 @@ std::string whole(const piece& read, std::string_view it) {
     const std::size_t end =
         part.place == page_place::boolean ? read.parts[i + 1].from : part.from + part.size;
     out.append(read.text + part.from, end - part.from);
-    if (part.place != page_place::boolean)
+    // No text at all between tags is a page of its own to a browser: <title> behind it is still
+    // in the head.
+    if (part.place == page_place::text && it.empty())
+      out += "zqz";
+    else if (part.place != page_place::boolean)
       out += written(part.place, it);
   }
   const auto& last = read.parts[read.count];
@@ -207,8 +211,8 @@ void hex(std::string_view name, std::string_view bytes) {
 int main(int argc, char** argv) {
   if (argc != 3)
     return 2;
-  vtr::random::seeded_source source(std::strtoull(argv[1], nullptr, 10));
-  vtr::random::generator luck(source);
+  auto luck =
+      vtr::random::generator::from(vtr::random::seeded_source(std::strtoull(argv[1], nullptr, 10)));
   const auto count = std::strtoul(argv[2], nullptr, 10);
   std::size_t values = 0;
   std::printf("[");

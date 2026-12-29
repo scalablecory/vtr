@@ -21,6 +21,7 @@ enum class page_fault : std::uint8_t {
   tag,
   comment_end,
   comment_in_script,
+  script_in_drawing,
   tag_in_text,
   ends_inside,
   // Where a value stands:
@@ -67,6 +68,9 @@ constexpr std::string_view explain(page_fault why) noexcept {
     return "a comment begins with <!-- and a space, and ends with -->";
   case page_fault::comment_in_script:
     return "a <!-- in a script changes where the script ends";
+  case page_fault::script_in_drawing:
+    return "a browser reads tags in a script or a style that is in an <svg> or a <math>, so a "
+           "< there does not mean itself: put it in front of the drawing";
   case page_fault::tag_in_text:
     return "a title or a textarea holds text alone; a < in it is written &lt;";
   case page_fault::ends_inside:

@@ -174,7 +174,6 @@ TEST_CASE("web: a name where no text is safe is refused, with what it stands in"
   CHECK(fault<"<script>let a = '{a}';</script>">() == page_fault::script);
   CHECK(fault<"<STYLE>p {{ color: {a} }}</STYLE>">() == page_fault::script);
   CHECK(fault<"<iframe>{a}</iframe>">() == page_fault::script);
-  CHECK(fault<"<noscript>{a}</noscript>">() == page_fault::script);
   CHECK(fault<"<xmp>{a}</xmp>">() == page_fault::script);
   CHECK(fault<"<p onclick=\"buy({a})\">">() == page_fault::script_attribute);
   CHECK(fault<"<p ONX='{a}'>">() == page_fault::script_attribute);
@@ -237,8 +236,23 @@ TEST_CASE("web: HTML that a browser would mend is refused") {
   CHECK(fault<"<!--->x-->">() == page_fault::comment_end);
   CHECK(fault<"<!-- x --!> y -->">() == page_fault::comment_end);
   CHECK(fault<"<script>let a = \"<!--<script>\";</script>">() == page_fault::comment_in_script);
+  CHECK(fault<"<svg><script> <a title=\"</script><p title=\"{a}\">">() ==
+        page_fault::script_in_drawing);
+  CHECK(fault<"<MATH><style>a<b</style></MATH>">() == page_fault::script_in_drawing);
+  CHECK(fault<"<svg><style>p {{ x: y }}</style></svg><script>a<b</script>">() == page_fault::none);
   CHECK(fault<"<title><b>x</b></title>">() == page_fault::tag_in_text);
   CHECK(fault<"<textarea></title></textarea>">() == page_fault::tag_in_text);
+}
+
+TEST_CASE("web: a noscript ends at the same place with scripts and without them") {
+  CHECK_EQ(places<"<noscript>{a}<img src=\"/{b}\"></NoScript>{c}">(), "tst");
+  CHECK(fault<"<noscript><p title=\"</noscript>{a}\"></noscript>">() == page_fault::tag);
+  CHECK(fault<"<noscript><!-- </noscript> --></noscript>{a}">() == page_fault::tag);
+  CHECK(fault<"<noscript><style></noscript></style></noscript>{a}">() == page_fault::tag);
+  CHECK(fault<"<noscript><noscript></noscript></noscript>{a}">() == page_fault::tag);
+  CHECK(fault<"<noscript>{a}">() == page_fault::ends_inside);
+  CHECK(fault<"<noscript><style></noscript>">() == page_fault::ends_inside);
+  CHECK_EQ(at_fault<"<p><noscript><noscript></noscript></noscript>">(), "<noscript>");
 }
 
 TEST_CASE("web: a piece ends between tags") {
@@ -274,7 +288,7 @@ TEST_CASE("web: what the compiler says names the place, and shows what stands ar
   CHECK_EQ(std::string_view(said.data(), said.size()),
            "web::page: `{url}` could choose the site, or be a script. What is put into an address "
            "stands behind a / of its path, its ? or its #: href=\"/items/{url}\". In: "
-           "...s=\"row\"><p>of the shop</p><a href=\"{url}\">x</a>");
+           "... class=\"row\"><p>of the shop</p><a href=\"{url}\">x</a>");
   for (int i = 1; i <= static_cast<int>(page_fault::type); ++i)
     CHECK(web::detail::explain(static_cast<page_fault>(i)).size() > 30);
 }

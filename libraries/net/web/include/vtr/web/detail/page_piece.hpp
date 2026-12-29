@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 #include <vtr/web/detail/page_address.hpp>
 #include <vtr/web/detail/page_fault.hpp>
 #include <vtr/web/detail/pattern.hpp>
@@ -215,20 +216,38 @@ private:
   // text to its end tag.
   constexpr bool content(std::string_view inside) noexcept {
     while (!ended()) {
-      if (at_brace()) {
-        bool doubled = false;
-        if (!brace(doubled) || (!doubled && !value(page_place::text)))
-          return false;
-      } else if (next() != '<') {
-        keep();
-      } else if (!inside.empty()) {
-        // SVG's title may hold tags, and HTML's shows them: refused, both read it alike.
+      // SVG's title may hold tags, and HTML's shows them: refused, both read it alike.
+      if (next() == '<' && !inside.empty())
         return at_end_tag(inside) ? end_tag() : fail(page_fault::tag_in_text, at_, at_ + 1);
-      } else if (!markup()) {
+      if (!text_or_tag())
         return false;
-      }
     }
     return inside.empty() || fail_at_end();
+  }
+  // A character of the text, a value, or a tag with what belongs to it.
+  constexpr bool text_or_tag() noexcept {
+    if (next() == '<')
+      return markup();
+    bool doubled = true;
+    if (!at_brace())
+      keep();
+    else if (!brace(doubled))
+      return false;
+    return doubled || value(page_place::text);
+  }
+  // Behind a <noscript>. A browser that runs scripts takes all to the first `</noscript` for
+  // text, and one that does not for HTML: both have to come to its end at the same place.
+  constexpr bool noscript(std::size_t from) noexcept {
+    const std::size_t to = at_;
+    while (!ended() && !(next() == '<' && at_end_tag("noscript")))
+      ++at_;
+    const std::size_t end = std::exchange(at_, to);
+    while (at_ < end)
+      if (!text_or_tag())
+        return false;
+    if (ended())
+      return fail_at_end();
+    return at_ == end ? end_tag() : fail(page_fault::tag, from, to);
   }
   // To the end tag of a script, or of another element whose content is no text.
   constexpr bool closed_content(std::string_view name) noexcept {
@@ -242,6 +261,8 @@ private:
         return end_tag();
       } else if (rest().starts_with("<!--") && is_word(name, "script")) {
         return fail(page_fault::comment_in_script, at_, at_ + 4);
+      } else if (drawing_) { // where a browser reads tags in it
+        return fail(page_fault::script_in_drawing, at_, at_ + 1);
       } else {
         keep();
       }
@@ -298,6 +319,8 @@ private:
     return end_of_tag();
   }
   constexpr bool end_tag() noexcept {
+    if (at_end_tag("svg") || at_end_tag("math"))
+      drawing_ = false;
     keep(2);
     while (is_page_letter(next()) || is_digit(next()) || next() == '-' || next() == ':')
       keep();
@@ -359,11 +382,14 @@ private:
     constexpr std::string_view drops_a_line[] = {"listing", "pre", "textarea"};
     if (next() == '{' && next(1) != '{' && is_one_of(name, drops_a_line))
       write('\n');
+    drawing_ = drawing_ || is_word(name, "svg") || is_word(name, "math");
     if (is_word(name, "title") || is_word(name, "textarea"))
       return content(name);
     if (is_word(name, "plaintext")) // which no tag ends
       return fail(page_fault::tag, from, from + name.size());
-    constexpr std::string_view closed[] = {"iframe", "noembed", "noframes", "noscript",
+    if (is_word(name, "noscript"))
+      return noscript(from - 1);
+    constexpr std::string_view closed[] = {"iframe", "noembed", "noframes",
                                            "script", "style",   "xmp"};
     return !is_one_of(name, closed) || closed_content(name);
   }
@@ -490,6 +516,7 @@ private:
   std::string_view in_;
   std::size_t at_ = 0;      // the next character of in_
   std::size_t literal_ = 0; // where the literal that is being read begins in out_.text
+  bool drawing_ = false;    // behind an <svg> or a <math> of this piece, before its end
   page_piece<N> out_{};
 };
 
