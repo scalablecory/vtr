@@ -1,0 +1,115 @@
+// A web server on a made-up network whose every delay the test sets, so that what a load tool has
+// to measure is known beforehand. Single-threaded, on virtual time.
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/with_scope.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/time/time.hpp>
+
+namespace load::testing {
+
+inline constexpr std::string_view good_answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+
+// From the made-up machine to itself and back.
+inline constexpr vtr::time::duration road = vtr::time::microseconds(100);
+
+// What the server does. Each connection's requests are answered one after another.
+struct behaviour {
+  // Until the one who asked has the answer, when nothing is before it; the server works for
+  // `road` less.
+  vtr::time::duration takes = vtr::time::milliseconds(1);
+  vtr::time::instant stands_still{};      // from here on it does nothing,
+  vtr::time::duration stands_still_for{}; // for so long
+  // The answer to the request of this number, from 0 over all connections; it is sent as it is.
+  std::function<std::string(std::uint64_t)> answer = [](std::uint64_t) {
+    return std::string(good_answer);
+  };
+  // After so many answers on a connection it ends; 0: never.
+  std::uint64_t answers_each = 0;
+};
+
+// What the server counted.
+struct served {
+  std::uint64_t connections = 0;
+  std::uint64_t requests = 0;
+  std::size_t most_waiting = 0;  // requests that lay on one connection at a time
+  std::uint64_t most_on_one = 0; // requests that one connection brought in all
+};
+
+inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
+                                 vtr::net::testing::made_up_stream guest, const behaviour& how,
+                                 served& seen, vtr::io::cancel_token stop) {
+  auto& loop = net.loop();
+  std::vector<std::byte> room(4096);
+  std::string heard;
+  std::uint64_t answers = 0;
+  try {
+    while (true) {
+      auto got = co_await guest.read(vtr::lease::borrow(room), stop);
+      if (!got.status || *got.status == 0)
+        co_return;
+      heard.append(reinterpret_cast<const char*>(room.data()), *got.status);
+      std::size_t waiting = 0;
+      for (std::size_t at = 0; (at = heard.find("\r\n\r\n", at)) != std::string::npos; at += 4)
+        ++waiting;
+      seen.most_waiting = std::max(seen.most_waiting, waiting);
+      for (std::size_t end = 0; (end = heard.find("\r\n\r\n")) != std::string::npos;) {
+        heard.erase(0, end + 4);
+        vtr::time::instant ready = loop.now();
+        const vtr::time::instant goes_on = how.stands_still + how.stands_still_for;
+        if (ready >= how.stands_still && ready < goes_on)
+          ready = goes_on;
+        ready = ready + how.takes - road;
+        (void)co_await loop.sleep_until(ready, stop);
+        std::string text = how.answer(seen.requests++);
+        vtr::lease out = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
+        out.commit(text.size());
+        while (out.size() != 0) {
+          auto put = co_await guest.write(std::move(out), stop);
+          if (!put.status)
+            co_return;
+          out = std::move(put.buffer);
+          out.trim_front(*put.status);
+        }
+        seen.most_on_one = std::max(seen.most_on_one, answers + 1);
+        if (++answers == how.answers_each)
+          co_return;
+      }
+    }
+  } catch (const vtr::failure&) { // the guest has gone
+    co_return;
+  }
+}
+
+inline vtr::task<void> serve_all(vtr::net::testing::made_up_network& net, std::uint16_t port,
+                                 const behaviour& how, served& seen, vtr::exec::open_scope& scope) {
+  auto door = net.listen(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port));
+  while (true) {
+    auto guest = co_await door.accept(scope.token());
+    if (!guest)
+      co_return;
+    ++seen.connections;
+    scope.start(serve_one(net, std::move(*guest), how, seen, scope.token()));
+  }
+}
+
+// Serves on `port` of this machine until `stop`.
+inline vtr::task<void> serve(vtr::net::testing::made_up_network& net, std::uint16_t port,
+                             const behaviour& how, served& seen, vtr::io::cancel_token stop) {
+  co_await vtr::exec::with_scope(
+      stop, [&](vtr::exec::open_scope& scope) { return serve_all(net, port, how, seen, scope); });
+}
+
+} // namespace load::testing
