@@ -1,7 +1,10 @@
 [
- {"file": "benchmarks/suite/connections.py", "from": "statistics.mean(rates[setting])", "to": "max(rates[setting])", "test": "connections_test", "why": "one lucky round makes a setting the best"},
- {"file": "benchmarks/suite/connections.py", "from": "return min(more) > max(plain)", "to": "return max(more) > max(plain)", "test": "connections_test", "why": "one lucky round is enough for a setting that is tried last"},
- {"file": "benchmarks/suite/connections.py", "from": "for i in reversed(order) if turn % 2 else order:", "to": "for i in order:", "test": "connections_test", "why": "each round begins with the same setting, which a computer that becomes slower favors"},
+ {"file": "benchmarks/suite/connections.py", "from": "key=lambda setting: -statistics.mean(rates[setting])", "to": "key=lambda setting: -max(rates[setting])", "test": "connections_test", "why": "one lucky run makes a setting the best"},
+ {"file": "benchmarks/suite/connections.py", "from": "fast, late = {setting: [] for setting in finals}, {", "to": "fast, late = {setting: list(rates.get(setting, ())) for setting in finals}, {", "test": "connections_test", "why": "the runs that chose the finalists count at the end, luck included"},
+ {"file": "benchmarks/suite/connections.py", "from": "for setting in reversed(finals) if turn % 2 else finals:", "to": "for setting in finals:", "test": "connections_test", "why": "each turn begins with the same setting, which a computer that becomes slower favors"},
+ {"file": "benchmarks/suite/connections.py", "from": "if place < 2 or statistics.mean(rates[setting]) >= least]", "to": "if place < 2 or statistics.mean(rates[setting]) > least]", "test": "connections_test", "why": "the last setting that is near enough gets no second start"},
+ {"file": "benchmarks/suite/connections.py", "from": "    if max(best) >= min(its) or", "to": "    if", "test": "connections_test", "why": "a P99 that was lower in one start only is noted as clearly lower"},
+ {"file": "benchmarks/suite/connections.py", "from": "statistics.mean(best) > CLEARLY * statistics.mean(its):", "to": "statistics.mean(best) > statistics.mean(its):", "test": "connections_test", "why": "a small difference of the P99 is noted as clearly lower"},
  {"file": "benchmarks/suite/connections.py", "from": "        if kept not in (None, measure):", "to": "        if False:", "test": "connections_test", "why": "results of two divisions are mixed"},
  {
   "file": "benchmarks/suite/load/histogram.hpp",

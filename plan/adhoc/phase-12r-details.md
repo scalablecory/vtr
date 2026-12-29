@@ -25,11 +25,16 @@ The owner, 2026-12-29, asked about askama and moka: "You can use those rust pack
 Tokio and ASP servers should be written with high perf idiomatic design that those
 projects would consider a fair implementation."
 
-Claude's reading: the yes is for these two and what they depend on; another package, a
-newer Rust or a newer .NET is a new question. The standard is in
-`benchmarks/suite/contract.md`: the projects' own guidance and their TechEmpower entries
-are what a reader holds the servers against, and the answers and the work in the databases
-stay the same for all.
+The same day, asked about RazorSlices: "You may use whatever idiomatic packages you want.
+ASP has implemented techempower so you should probably do exactly what they're doing for
+the best perf comparison".
+
+Claude's reading: packages for these two servers need no more questions; a newer Rust or
+.NET itself does. The standard for the shop is in `benchmarks/suite/contract.md`: what
+somebody who runs it in production would write, judged by the projects' own guidance. For
+the rows of TechEmpower's tests each server gets a mode of its own that follows the
+project's entry there, with settings that a usual service would not have (the item in
+phase 16). The answers and the work in the databases stay the same for all.
 
 ## What the page says of the two servers
 
@@ -41,8 +46,8 @@ stay the same for all.
   Npgsql 11 no longer has multiplexing, which TechEmpower's entry used with version 10. It
   runs on .NET 10, the release with long support, though 11 is out.
 - Its `/fortunes` is a Razor component, the way that comes with the platform;
-  TechEmpower's entry uses the package RazorSlices, which is faster. The row says so until
-  the owner has said whether the package may be used (asked 2026-12-29).
+  TechEmpower's entry uses the package RazorSlices, which is made for speed. The row says
+  so until the mode that follows that entry is there.
 - Of both: each password hash takes 19 MiB anew from the system's or the allocator's
   memory, where vtr keeps its own.
 - The connections to PostgreSQL and the other settings with which each server was
@@ -57,6 +62,34 @@ stay the same for all.
   look-up and cancels none. The difference of `/me` and a call without a token shows what
   it costs, so the page is to have that call beside `/me`. After one timeout it also
   leaves memcached alone for some seconds, so that every token is asked of PostgreSQL.
+
+## Open in the two servers
+
+**A client that leaves Tokio's server while it writes.** When its request was a sign-in,
+a sign-out or `/updates`, the pool gets a connection back that still owes an answer. The
+next one that writes waits behind it, and `behind` does not count that (`Store::write`;
+found by reading, 2026-12-29, not tried).
+
+**Not explained, on Windows** (2026-12-29, all with other work on the PC, none compared
+with an older commit):
+
+- `test_password_hashes_hold_up_no_other_call`: one call beside the hashes took as long as
+  they, 0.5 and 2 s. Tokio's server: in 1 whole run and in 1 of 12 runs of the case alone.
+  Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
+  connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
+  server failed the changed case once, in the run without a mutation before entry 33 of
+  `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
+  has no verdict since.
+- ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
+  run, where ten times the unknown email took less than half of ten times the wrong
+  password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30
+  times.
+- The 30th of these ended without a verdict: neither passed nor failed was printed, and
+  its output was not kept. The message of commit 8eec6bba9 speaks of "none of 29 since"
+  and leaves this run out.
+
+The case of the two passwords compares measured work, so on a busy computer it may fail by
+itself. When it does so in a quiet hour, that is a finding about the server.
 
 ## What the first page looks like
 

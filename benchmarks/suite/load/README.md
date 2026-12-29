@@ -231,9 +231,10 @@ could not be measured stands there with its reason.
 
 `--settings FILE` starts the servers with other arguments than `--connections 20`, and the
 page names them. Such a file, with what is fastest for each server, comes from
-`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4`: it tries each server
-with the numbers of connections to PostgreSQL in its list, twice, in some 20 minutes. A
-file that was made with another division, or lacks a server, is refused.
+`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in less than half an
+hour: it tries each server with the numbers of connections to PostgreSQL in its list, and
+the best of them again in turns. A file that was made with another division, or lacks a
+server, is refused.
 
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
 `--seconds` of them, and names those that became slower, kept more and more memory, stood
@@ -548,7 +549,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it
-  tries the settings, which one it takes, and what is only for some servers.
+  tries the settings, which one it takes, what is only for some servers, and when it notes
+  another one's lower P99.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.
