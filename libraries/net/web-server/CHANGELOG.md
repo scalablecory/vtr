@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An object with `answer_refusal` (`web/refusals.hpp`), given to `web::serve`, writes the
+  body of the server's refusals too: a name that is not its own, another site's page, no
+  room. `examples/box_office.cpp` and a section of the guide show it.
+- `web::at{"10.0.0.7:8443"}`: one address of the machine, IPv4 or IPv6, and the port
+  there, also from a text that is known only when the program runs.
+- `web::https` takes a certificate that an authority signed: `web::from_files` with the
+  two files that certbot writes, `web::from_pem` with their texts. A pair that browsers
+  would refuse does not start, and says what is wrong with which file; a chain with a gap,
+  and a certificate that should have been renewed by now, are told when it starts.
+  `examples/porch_lamp_signed.cpp` and a section of the guide show it, and
+  `examples/copy_certificate.sh` copies the files for a server that isn't root.
 - Experimental: `web::serve`, a web server in one's own program, over plain HTTP
   (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
   `times`, `tells` and `arenas_from`, and `serve_error`.

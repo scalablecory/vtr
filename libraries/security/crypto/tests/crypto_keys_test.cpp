@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/core/failure.hpp>
+#include <vtr/crypto/base64.hpp>
 #include <vtr/crypto/box.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/crypto/ed25519.hpp>
@@ -283,6 +284,26 @@ TEST_CASE("text: a literal, a string and bytes are the same input") {
   CHECK(crypto::input(full->text).size() == 4);
   static_assert(!std::is_constructible_v<crypto::input, int>);
   static_assert(!std::is_constructible_v<crypto::input, std::span<const int>>);
+}
+
+TEST_CASE("base64url: RFC 4648's texts without their padding, and every character") {
+  const auto of = [](const auto&... byte) {
+    return std::string(crypto::base64url(std::array{static_cast<std::byte>(byte)...}).view());
+  };
+  CHECK(crypto::base64url(std::array<std::byte, 0>{}).view().empty());
+  CHECK(of('f') == "Zg");
+  CHECK(of('f', 'o') == "Zm8");
+  CHECK(of('f', 'o', 'o') == "Zm9v");
+  CHECK(of('f', 'o', 'o', 'b') == "Zm9vYg");
+  CHECK(of('f', 'o', 'o', 'b', 'a') == "Zm9vYmE");
+  CHECK(of('f', 'o', 'o', 'b', 'a', 'r') == "Zm9vYmFy");
+  const std::string_view digits =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+  for (std::size_t value = 0; value < 64; ++value) {
+    CHECK(of(value << 2) == std::string{digits[value], 'A'});
+    CHECK(of(0, value) == std::string{'A', digits[value >> 4], digits[(value & 15) << 2]});
+  }
+  static_assert(crypto::base64url(std::array<std::byte, 32>{}).view().size() == 43);
 }
 
 TEST_CASE("hex: every byte and every character, both ways") {

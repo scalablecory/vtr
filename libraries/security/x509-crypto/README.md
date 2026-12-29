@@ -21,6 +21,9 @@ separate library so x509 itself names no algorithm and keeps no crypto dependenc
   `signature_refusal` and its sentence.
 - `vtr/x509-crypto/own_certificate.hpp`: `own_certificate(name, key, chance)`, x509's
   `issue` with a P-256 key, and `fingerprint(der)`, SHA-256 as browsers write it.
+- `vtr/x509-crypto/server_credentials.hpp`: `server_credentials`, the certificates and the
+  key of a server from the two files that an authority's client writes, and whether they
+  belong together; a `credentials_error` has the line and a sentence.
 - `vtr/x509-crypto/verifier.hpp`: `basic_verifier<Algorithms>`: `bool verify(alg, key,
   message, signature) const`, a `x509::signature_verifier`, for whoever calls
   `verify_chain`; `verifier` has all algorithms.
@@ -60,18 +63,23 @@ Compliance matrices (`research/protocols/compliance/`): `rfc5280.md`.
 - `include/vtr/x509-crypto/chain.hpp`: `verify_chain_for`, `chain_error`, `judged_at`.
 - `include/vtr/x509-crypto/signed_by.hpp`: `signed_by`, `signature_refusal`.
 - `include/vtr/x509-crypto/own_certificate.hpp`: `own_certificate`, `fingerprint`.
+- `include/vtr/x509-crypto/server_credentials.hpp`: `server_credentials`,
+  `credentials_error`, `credentials_refusal`.
 - `include/vtr/x509-crypto/verifier.hpp`: `basic_verifier`, `verifier`, `algorithms`.
 
 ## Ownership, cancellation, allocation
 
 No allocation, no coroutines, nothing blocks. The functions read the views they are given
 for the call and keep nothing. An `own_certificate` holds its DER bytes inside the object,
-and `der()` looks into it; a `fingerprint` holds its text.
+and `der()` looks into it; a `fingerprint` holds its text. A `server_credentials` holds
+the certificates (up to eight, 12 KiB together, which it always takes) and the key, which
+it wipes when it goes; it does not move, since its views look into it.
 
 ### Errors
 
-- `verify_chain_for` and `signed_by` return an `std::expected`, since what they judge
-  comes from somebody else. They throw nothing.
+- `verify_chain_for`, `signed_by` and `server_credentials::read` return an
+  `std::expected`, since what they judge comes from somebody else. They throw nothing.
+  After an error `server_credentials` holds nothing.
 - `own_certificate` throws, and there is then no certificate: `vtr::invalid_argument` for
   a name that is no host name or has more than 64 characters, `vtr::io_failure`
   (`crypto::error::entropy_failure`) when the source of chance cannot deliver, for the
@@ -104,7 +112,8 @@ Algorithms outside decision 0045's set (SHA-1, P-521, DSA, RSASSA-PSS with other
 lengths or MGF hashes): x509 parses them as `unsupported`, and this verifier refuses them.
 A text signed with another algorithm than its key's one (RSASSA-PSS, SHA-512): `signed_by`
 says `not_signed`, and `verifier::verify` takes the algorithm. An `own_certificate` for an
-address, or for several names: `x509::issue`.
+address, or for several names: `x509::issue`. A server's key that is not on P-256:
+`server_credentials` refuses it, and says so.
 
 ## Verification
 
@@ -118,6 +127,8 @@ address, or for several names: `x509::issue`.
   over a bill that OpenSSL signed with a key of each kind, and certificates for ten
   combinations of uses and purposes (`tools/x509-certs/documents.py`); `own_certificate`
   and `fingerprint` against OpenSSL's.
+- `x509_crypto_server_credentials_test` (8 cases): pairs that belong together, and each
+  way in which two files do not; the last second; and that nothing of the key stays.
 - x509's own tests use this verifier for every real signature (`x509_path_test`,
   `x509_limbo_test`), and `x509_crypto_verify_fuzz` fuzzes pairs of certificates.
 - `x509_crypto_dropped_*`: a dropped answer draws a warning. `x509_crypto_refused_*`: a

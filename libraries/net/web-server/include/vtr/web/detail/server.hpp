@@ -90,8 +90,12 @@ public:
       rs.status = no->status;
       if (no->status == 503)
         (void)rs.add_field("Retry-After", "1");
-      rs.content_type = no->type;
-      (void)rs.write(no->text);
+      if constexpr (http::refusing_handler<Router>) {
+        router_->refusal_response(&rq.head, no->text, rs);
+      } else {
+        rs.content_type = no->type;
+        (void)rs.write(no->text);
+      }
       return answer();
     }
     return (*router_)(rq, rs);
@@ -121,6 +125,12 @@ public:
     requires requires(Router& r) { r.failure_response(head, thrown, rs); }
   {
     router_->failure_response(head, thrown, rs);
+  }
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Router>)
+  {
+    router_->refusal_response(head, why, rs);
   }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Router& r) { r.unix_time(); }
@@ -222,9 +232,16 @@ struct not_guarded {
   using guarded_by = open_to_all;
 };
 
+// Where a server without web::at listens; this stands in the place of that option.
+struct usual_place {
+  std::uint16_t port;
+  bool everybody; // every address of the machine, else the loopback one
+};
+
 template <class Network, class Router, class Told, class Secured, class Name = without_name,
-          class Guard = open_to_all>
+          class Guard = open_to_all, class Place = usual_place>
 class server {
+  static constexpr bool has_address = std::same_as<Place, web::at>;
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
   static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
@@ -237,18 +254,19 @@ class server {
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
   // program. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
-  // port_refused), after a line that names the port; what the network's listen throws; what
-  // net::machine_name's constructor does.
+  // port_refused, no_such_address), after a line that names the port or the address; what the
+  // network's listen throws; what net::machine_name's constructor does.
   template <class Security, class Named, class Guarding>
   server(Network& net, Router& router, Told told, const Security& secured, const Named& named,
-         Guarding guarding, std::uint16_t port, std::string_view page, bool everybody,
-         const web::limits& most, const web::times& waits, alloc::arena_memory* arenas)
+         Guarding guarding, const Place& place, std::string_view page, const web::limits& most,
+         const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
-        all_(most, waits, arenas),
-        listener_(listen(net, port, everybody || !has_loopback<Network>())),
+        all_(most, waits, arenas), listener_(listen(net, place)),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
         many_(*listener_, {this, &hears}, most.requests), name_(net, named, at_), guard_(guarding) {
-    all_.for_everybody = everybody || !has_loopback<Network>();
+    all_.for_everybody = lets_in_others(place);
+    if constexpr (has_address)
+      address_ = place.where.address();
     if constexpr (on_many) {
       all_.most_requests = no_limit; // counted_handler counts those of all
       if (most.connections != no_limit && listener_->most(most.connections))
@@ -312,23 +330,61 @@ public:
   }
 
 private:
+  static bool lets_in_others(const Place& place) noexcept {
+    if constexpr (!has_loopback<Network>())
+      return true;
+    else if constexpr (has_address)
+      return place.for_everybody();
+    else
+      return place.everybody;
+  }
+  static io::ipv6_endpoint endpoint_for(const Place& place) noexcept {
+    if constexpr (has_address)
+      return place.where;
+    else
+      return {lets_in_others(place) ? io::ipv6_address::any() : loopback, place.port};
+  }
   // For the constructor, when `net_` and `told_` are there.
-  listener_type listen(Network& net, std::uint16_t port, bool everybody) {
+  listener_type listen(Network& net, const Place& place) {
+    const io::ipv6_endpoint where = endpoint_for(place);
     try {
-      return listener_type(net.listen({everybody ? io::ipv6_address::any() : loopback, port}));
+      return listener_type(net.listen(where));
     } catch (const failure& below) {
       // Which port it is cannot stand in the exception, whose text is a fixed one.
-      if (const auto why = why_no_listener(below, port)) {
-        if constexpr (on_many) { // which core tries it first says so, and `many_` is not there yet
-          if (!net.core().failed_elsewhere())
-            hears(this, no_port_line(*why, port).view());
-        } else {
-          tell(no_port_line(*why, port).view());
-        }
+      if (const auto why = why_no_listener(below, where.port())) {
+        tell_no_listener(net, no_port_line(*why, where.port()));
         raise<state_conflict>(*why);
+      }
+      if constexpr (has_address) {
+        if (below.code() == errc::address_unavailable) {
+          tell_no_listener(net, no_address_line(where.address()));
+          raise<state_conflict>(serve_error::no_such_address);
+        }
       }
       throw;
     }
+  }
+  // Also before `many_` is there: which core tries it first says so.
+  void tell_no_listener(Network& net, const line& why) noexcept {
+    if constexpr (!on_many)
+      tell(why.view());
+    else if (!net.core().failed_elsewhere())
+      hears(this, why.view());
+  }
+  // "serving on http://127.0.0.1:8080/porch ...", or at the one address that web::at named.
+  [[nodiscard]] line where_it_serves() const noexcept {
+    if constexpr (has_address)
+      if (!address_.is_any())
+        return serving_line(at_, address_, false);
+    return serving_line(at_, loopback, all_.for_everybody, own_address());
+  }
+  // Whether that line is known now. A machine without an operating system has its address later,
+  // and tell_address() says it.
+  [[nodiscard]] bool knows_where() const noexcept {
+    if constexpr (has_address)
+      return has_loopback<Network>() || !address_.is_any();
+    else
+      return has_loopback<Network>();
   }
 
   // Where other machines reach this one, if its network knows.
@@ -378,12 +434,15 @@ private:
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
     // Only now: who reads the line may press Ctrl-C at once.
     if constexpr (on_many) {
-      if (many_.mine.ready(serving_line(at_, loopback, all_.for_everybody, own_address())))
+      if (many_.mine.ready(where_it_serves()))
         scope.start(tell_late(all_.ending.token()));
-    } else if constexpr (has_loopback<Network>())
-      tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
+    } else if constexpr (has_loopback<Network>() || has_address) {
+      if (knows_where())
+        tell(where_it_serves().view());
+    }
     if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
-      scope.start(tell_address(all_.ending.token()));
+      if (!knows_where())
+        scope.start(tell_address(all_.ending.token()));
     if constexpr (has_name) {
       const auto tells = [this](std::string_view text) noexcept { tell(text); };
       scope.start(name_.run(all_.ending.token(), tells));
@@ -423,7 +482,7 @@ private:
   {
     (void)co_await net_->loop().sleep_for(time::seconds(1), until);
     if (!until.requested())
-      many_.mine.late(serving_line(at_, loopback, all_.for_everybody, own_address()));
+      many_.mine.late(where_it_serves());
   }
 
   // Asks the scope to stop, which ends the accept loop alone: the connections have tokens of
@@ -587,7 +646,7 @@ private:
         if constexpr (in_secret)
           return {.taken = false, .reply = {}};
         else
-          return {.taken = false, .reply = http::busy_reply(all.answers)};
+          return {.taken = false, .reply = no_room()};
       }
       ++all.stats.rejected_connections;
       // Its client expects TLS, and a handshake is work: it is closed.
@@ -596,9 +655,17 @@ private:
       else
         return refuse_with_a_text(accepted);
     }
+    // Where there is a password, nobody has shown it on this connection: who is told so hears
+    // nothing of the program.
+    vtr::lease no_room() const noexcept {
+      if constexpr (has_password)
+        return http::busy_reply(to->all_.answers);
+      else
+        return http::busy_reply(to->all_.answers, *to->router_);
+    }
     io::admission refuse_with_a_text(stream_type& accepted) {
       serving& all = to->all_;
-      vtr::lease reply = http::busy_reply(all.answers);
+      vtr::lease reply = no_room();
       if (!reply.empty() && all.refusing < most_refusing && started([&] {
             return refuse(all, to->net_->loop(), std::move(accepted), std::move(reply));
           }))
@@ -805,6 +872,9 @@ private:
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
   place_served at_;                       // for its lines, with its own port
+  struct no_address {};
+  // web::at's, for the first line.
+  [[no_unique_address]] std::conditional_t<has_address, io::ipv6_address, no_address> address_;
   [[no_unique_address]] std::conditional_t<on_many, among_others<Secured, Guard>, alone> many_;
   [[no_unique_address]] Name name_;
   [[no_unique_address]] Guard guard_;

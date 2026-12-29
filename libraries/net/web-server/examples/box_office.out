@@ -1,0 +1,17 @@
+$ ./box_office &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/plays/0
+{"name":"Hamlet","seats_left":3,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"name":"Hamlet","seats_left":1,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"error":"sold_out"}
+$ curl --json '{"seats": 2}' localhost:8080/plays/1/tickets
+{"error":"not_yet_open"}
+$ curl --json '{"seats": "two"}' localhost:8080/plays/0/tickets
+{"error":"bad_request"}
+$ curl localhost:8080/films
+{"error":"not_found"}
+$ fg
+./box_office
+^C

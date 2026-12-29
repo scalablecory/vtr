@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `remove_surely` over one connection for each core; a server that is away is a miss
   (decision 0285, item 8), and what was removed is not filled in again with what was read
   before (decision 0288).
+- A server that is given by its address costs no resolver: no socket and no memory for
+  one.
+Usage guide unchanged: a program sees no difference.
 - `vtr/memcached/wire.hpp`: the meta commands of memcached 1.6 without I/O.
 - `vtr/memcached/testing/`: a made-up server, and `beside`, which runs a program next to
   it.

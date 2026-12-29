@@ -72,6 +72,17 @@ void on_all(net::testing::made_up_cores& cores, const house& home) {
 #endif
 }
 
+struct one_form {
+  std::string_view answer_refusal(const web::refused&) const noexcept { return "no"; }
+};
+struct another_form : one_form {};
+struct form_that_throws {
+  std::string_view answer_refusal(const web::refused&) const { return "no"; }
+};
+struct form_that_writes {
+  void answer_refusal(const web::refused&, http::response&) const noexcept {}
+};
+
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop);
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop) {
 #if VTR_CASE == 0
@@ -79,6 +90,9 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
                            web::called{"a.example", "b.example"}, stop.token());
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::https{}, web::password{});
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password_over_http{});
+  co_await web::serve<api>(net, home, web::at{"[2001:db8::7]:443"}, web::https{}, web::password{});
+  const one_form refusals;
+  co_await web::serve<api>(net, home, refusals);
   co_await web::serve<api>(net, home, web::password{}); // for this machine alone
 #elif VTR_CASE == 1                                     // the source for its token
   co_await web::serve<api>(net, home, stop);
@@ -105,6 +119,26 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password{});
 #elif VTR_CASE == 10
   co_await web::serve<api>(net, home, web::password{}, web::password_over_http{});
+#elif VTR_CASE == 17 // it may throw, for all that it says
+  form_that_throws throws;
+  co_await web::serve<api>(net, home, throws);
+#elif VTR_CASE == 18 // it writes, as answer_failure does
+  form_that_writes writes;
+  co_await web::serve<api>(net, home, writes);
+#elif VTR_CASE == 19
+  const one_form one;
+  const another_form another;
+  co_await web::serve<api>(net, home, one, another);
+#elif VTR_CASE == 20
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::port{80});
+#elif VTR_CASE == 21
+  co_await web::serve<api>(net, home, web::from_everywhere{}, web::at{"192.0.2.7:80"});
+#elif VTR_CASE == 22 // no port
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7"});
+#elif VTR_CASE == 23
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::found_as{"lamp"});
+#elif VTR_CASE == 24
+  co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::password{});
 #else
   (void)net, (void)home, (void)stop;
   co_return;

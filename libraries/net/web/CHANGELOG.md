@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `refusals.hpp`: a state object with `answer_refusal` writes the body of every refusal
+  that no handler wrote, the router's, a result's, a filter's and an HTTP/1.1 server's
+  own, so that an API says no in one form.
+- Fixed: a table with a route that reads a JSON body outside of a `web::filter` group did
+  not compile with Clang.
+  Usage guide unchanged: it is as the guide says.
+- An outcome can have a word, `web::status_of<409, "sold_out">` and
+  `web::unauthorized<"Bearer", "expired">()`, which tells apart two outcomes of one status
+  and is the answer's text.
 - `body_reader` and `event_writer` say that they belong to one core (`for_one_core`), so
   `net::run_on_every_core` refuses to give one to all.
   Usage guide unchanged: a program does not write it.

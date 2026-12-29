@@ -248,5 +248,14 @@ line no_port_line(serve_error why, std::uint16_t port) noexcept {
               : " is not for this program");
   return out;
 }
+line no_address_line(const io::ipv6_address& host) noexcept {
+  line out;
+  if (host.is_v4_mapped())
+    out << io::text(host.v4()).c_str();
+  else
+    out << io::text(host).c_str();
+  out << " is no address of this machine";
+  return out;
+}
 
 } // namespace vtr::web::detail

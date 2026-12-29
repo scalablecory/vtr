@@ -9,11 +9,15 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <type_traits>
 #include <vtr/arena/arena.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/io/address.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/own_text.hpp>
+#include <vtr/web/serve_error.hpp>
 
 namespace vtr::web {
 
@@ -26,6 +30,80 @@ struct port {
 // Other machines may connect too, over IPv4 and IPv6. Without it, only programs on this one.
 struct from_everywhere {
   using serve_option = void;
+};
+
+namespace detail {
+// What web::at takes; nothing for every other text.
+constexpr std::optional<io::ipv6_endpoint> endpoint_of(std::string_view text) noexcept {
+  const std::size_t colon = text.rfind(':');
+  if (colon == std::string_view::npos)
+    return {};
+  const std::string_view digits = text.substr(colon + 1);
+  if (digits.empty() || digits.size() > 5)
+    return {};
+  std::uint32_t number = 0;
+  for (const char c : digits) {
+    if (c < '0' || c > '9')
+      return {};
+    number = number * 10 + static_cast<std::uint32_t>(c - '0');
+  }
+  if (number > 0xffff)
+    return {};
+  const auto port = static_cast<std::uint16_t>(number);
+  std::string_view host = text.substr(0, colon);
+  if (host.starts_with('[') && host.ends_with(']')) {
+    const auto six = io::parse_ipv6(host.substr(1, host.size() - 2));
+    return six ? std::optional(io::ipv6_endpoint(*six, port)) : std::nullopt;
+  }
+  const auto four = io::parse_ipv4(host);
+  if (!four)
+    return {};
+  // One listener for both families, as from_everywhere has.
+  return io::ipv6_endpoint(
+      four->is_any() ? io::ipv6_address::any() : io::ipv6_address::mapped(*four), port);
+}
+// A text in a program's source that web::at cannot take does not compile, and the compiler names
+// this function, which is no constexpr one. It has a body for Clang 20, which in a generic lambda
+// leaves a consteval constructor's call to the running program.
+[[noreturn]] inline void web_at_takes_an_address_and_a_port_as_10_0_0_7_8443() {
+  raise<invalid_argument>(serve_error::bad_address);
+}
+} // namespace detail
+
+// One address of this machine and the port there, in place of web::port and web::from_everywhere:
+// web::at{"10.0.0.7:8443"}, web::at{"[fd00::7]:8443"}. It is for a machine in several networks that
+// serves one of them, and for a program that is told where to serve: web::at{text}, for a text
+// that is known only when it runs. A text in the source that is no address and port does not
+// compile. Port 0 takes a free one.
+//
+// Whoever reaches the address is let in. So 127.0.0.1 and [::1] are for this machine alone, as a
+// server without this option is, and 0.0.0.0 and [::] are web::from_everywhere: every address of
+// the machine, IPv4 and IPv6 both. An address that the machine has not (yet) is a failure:
+// serve_error::no_such_address. A machine without an operating system takes one of its own and is
+// reached at all of them.
+struct at {
+  using serve_option = void;
+  io::ipv6_endpoint where;
+
+  template <std::size_t N>
+  consteval at(const char (&text)[N]) {
+    const auto read = detail::endpoint_of({text, N - 1});
+    if (!read)
+      detail::web_at_takes_an_address_and_a_port_as_10_0_0_7_8443();
+    where = *read;
+  }
+  // Throws: invalid_argument (serve_error::bad_address).
+  constexpr explicit at(std::string_view text) {
+    const auto read = detail::endpoint_of(text);
+    if (!read)
+      raise<invalid_argument>(serve_error::bad_address);
+    where = *read;
+  }
+  // Whether other machines can reach it.
+  [[nodiscard]] constexpr bool for_everybody() const noexcept {
+    const io::ipv6_address host = where.address();
+    return !(host.is_loopback() || (host.is_v4_mapped() && host.v4().is_loopback()));
+  }
 };
 
 inline constexpr unsigned no_limit = ~0u;

@@ -233,7 +233,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
   `query_is`; the route option `json_limit`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
-  `unavailable`, `result`.
+  `unavailable`, `result`; an outcome's word (`status_of<409, "sold_out">`).
+- `include/vtr/web/refusals.hpp`: `refusal_handler` (a state object that writes the body
+  of every refusal), `refused`, `with_status`.
+- `include/vtr/web/detail/refuse.hpp`: how its answer is written.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
   page with no buffer left for it is a 500; decision 0116 item 2).
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
@@ -370,7 +373,10 @@ which `http` calls after `on_failure` with the response emptied: the handler wri
 application's own may log or answer JSON). It is opt-in: without one the 500 is bare and
 nothing of the exception reaches the client. A body goes on past the response buffer into
 further buffers (`http::response::write`); one with no buffer left for it (out of memory)
-is 500, and the default error page then says it was left out. `time_status_page` and the
+is 500, and the default error page then says it was left out. A router whose state holds a
+refusal handler (`refusals.hpp`) writes no body for a refusal until the request's way out,
+where it asks that object once; a body for which there is no buffer gives way to the
+reason phrase, with the refusal's status. `time_status_page` and the
 arena form of `format_time` throw `vtr::out_of_space` (`errc::no_space`) when the
 request's arena has no room for their text (the host's handler room too small: a 500, not
 an empty 200). `basic_fetcher::get` throws nothing of its own: every failure of the
@@ -491,6 +497,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
+- An outcome's word, and refusals in the program's own form (4 cases of
+  `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
   HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
 - Compile-time refusals: `web_refused_*`, `web_filter_refused_*`,

@@ -74,6 +74,7 @@ std::string failure_of(Call call) {
   } catch (const vtr::io_failure& e) {
     return e.is(secret_file_error::cannot_read)    ? "cannot read"
            : e.is(secret_file_error::cannot_write) ? "cannot write"
+           : e.is(secret_file_error::no_file)      ? "no file"
                                                    : "?";
   }
   return "none";
@@ -290,7 +291,7 @@ TEST_CASE("net windows secret file: what cannot be read or written is said") {
   CHECK_EQ(failure_of([&] { system_network::write_secret("\xff\xfe", bytes_of("x")); }),
            "cannot write");
   std::filesystem::create_directory(at.path / "house.key");
-  CHECK_EQ(failure_of([&] { (void)read(path); }), "cannot read");
+  CHECK_EQ(failure_of([&] { (void)read(path); }), "no file");
   CHECK_EQ(failure_of([&] { system_network::write_secret(path, bytes_of("x")); }), "cannot write");
   CHECK_EQ(at.files(), 1u);
 }

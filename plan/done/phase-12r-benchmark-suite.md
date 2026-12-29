@@ -213,6 +213,14 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
           for two ports; three mutants lived; a struct with bit-fields did not compile in
           a guard (`web_server_cores_test`, `web_server_together_test`,
           `network_testing_cores_refused_0`, `_15` to `_18`).
+- Under "The function beside net::run, and what is below it in the table (decision 0289)":
+  - [x] Windows: `net::run_on_every_core` there, with one accepting thread by the same code
+        as on Linux, and `web::serve` with HTTP/1.1 and https on it (2026-12-29).
+    - [x] `iocp_quic_test`, "a QUIC server that has refusals reported", failed in 9 of 36
+          runs with 88 to 96 of the 100 refusals that it counts. Windows reports 100 in
+          each half second, for all programs together, and the case before had used 12. It
+          asks for 60 now and passed 12 of 12. No receive is lost to a cancel that meets
+          it (`iocp_cancel_race_test`).
 
 ## 3. The two clients, as far as the shop needs them
 

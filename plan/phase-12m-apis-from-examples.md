@@ -347,8 +347,13 @@ stack) go together.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-server` ([guide](../libraries/net/web-server/USAGE.md)): new with
       decision 0261. Target example: examples/porch_lamp_https.cpp, for strangers too.
-      - "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: wanted
-        `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+      - [ ] "HTTP/2 and HTTP/3; TLS 1.2." breaks 4.
+      - [ ] A certificate from an authority (`web::from_files`) is read once, at the
+        start, and lasts 90 days: whoever forgets the restart has a server that nobody
+        believes. Wanted: the files are read again when they have changed, on every core.
+      - [ ] A key's file that a group may read is refused, as Debian's `ssl-cert` (0640)
+        and Kubernetes' `fsGroup` make them. `net::secrets::with_group` exists for a
+        password's file; wanted: the same for `web::from_files`.
       - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
         the connection is closed, as over http (TSM-1).
       - "Several threads: a second server on the same port, in a thread of its own."

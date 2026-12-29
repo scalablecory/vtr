@@ -130,8 +130,7 @@ task<std::optional<typename Network::stream_type>> open(Network& net, line& on,
     on.not_ready({.code = error::no_random_numbers});
     co_return std::nullopt;
   }
-  auto names = net.resolver();
-  auto stream = co_await net::connect(net, names, on.who().host, on.who().port, stop);
+  auto stream = co_await net::connect(net, on.who().host, on.who().port, stop);
   if (!stream)
     co_return std::nullopt;
   startup begin(on.who().who, on.who().keys, random);
@@ -214,8 +213,7 @@ task<void> drive(Network& net, line& on) {
 // request may be acted on at any later time.
 template <net::network Network>
 task<void> send_cancel(Network& net, line& on, bool& in_doubt, io::cancel_token stop) {
-  auto names = net.resolver();
-  auto stream = co_await net::connect(net, names, on.who().host, on.who().port, stop);
+  auto stream = co_await net::connect(net, on.who().host, on.who().port, stop);
   if (!stream)
     co_return;
   const auto message = cancel_message(*on.key());

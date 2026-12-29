@@ -61,6 +61,9 @@
 // body instead: the router then has http's failure_response member (decision 0105). A coroutine
 // handler's throw comes out of the awaited_response's await, its route recorded first, so
 // on_failure names it though other requests ran meanwhile.
+//
+// A state object that is a refusal_handler (refusals.hpp) writes the body of every refusal,
+// the router's, the handlers' and, through http's refusal_response member, the server's.
 #pragma once
 
 #include <algorithm>
@@ -83,6 +86,7 @@
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
+#include <vtr/web/detail/refuse.hpp>
 #include <vtr/web/detail/respond.hpp>
 #include <vtr/web/errors.hpp>
 #include <vtr/web/handler_task.hpp>
@@ -132,6 +136,18 @@ template <class... S>
 consteval std::size_t first_error_handler() noexcept {
   std::size_t at = 0;
   (void)((error_handler<S> ? false : (++at, true)) && ...);
+  return at;
+}
+// The index of the refusal_handler among `S...` (their count when none is).
+template <class... S>
+consteval std::size_t refusals_at() noexcept {
+  static_assert((0 + ... + (refusal_handler<S> ? 1 : 0)) <= 1,
+                "web: two state objects have answer_refusal; one writes all refusals");
+  static_assert((!refusal_handler_in_vain<S> && ...),
+                "web: answer_refusal is called on no request in this form: it is `T "
+                "answer_refusal(const web::refused& why) const noexcept`, and returns the body");
+  std::size_t at = 0;
+  (void)((refusal_handler<S> ? false : (++at, true)) && ...);
   return at;
 }
 } // namespace detail
@@ -249,6 +265,10 @@ class router {
     return s;
   }(std::make_index_sequence<table::count>{});
   using head_codes = typename detail::codes_from<head_code_set>::type;
+  // Whether a state object writes the refusals (refusals.hpp): they are then marked where they
+  // are decided, and settle() has it write them once the request has its answer.
+  static constexpr bool own_refusals = detail::refusals_at<State...>() < sizeof...(State);
+  using heads = std::conditional_t<own_refusals, detail::refusals_marked<head_codes>, head_codes>;
 
 public:
   // The heads the router's responses use (http::head_list): http2's server sends each as
@@ -278,12 +298,14 @@ public:
       vtr::task<void> more;
       detail::first_step first{more};
       dispatch(rq, rs, first);
+      settle(rq, rs);
       return pulled_response(std::move(more));
-    } else if constexpr (body_routes) {
+    } else if constexpr (body_routes || (table::coroutines && own_refusals)) {
       if constexpr (!table::coroutines) {
         if (rq.streamed_body() == nullptr) { // nothing to pull: answered now
           detail::no_pending out;
           dispatch(rq, rs, out);
+          settle(rq, rs);
           return pulled_response{};
         }
       }
@@ -295,10 +317,12 @@ public:
       // (An events table is awaited, as http's mixed kind needs; ready when not coroutine.)
       awaited_response out;
       dispatch(rq, rs, out);
+      settle(rq, rs); // with own_refusals nothing waits here
       return out;
     } else {
       detail::no_pending out;
       dispatch(rq, rs, out);
+      settle(rq, rs);
     }
   }
 
@@ -313,13 +337,28 @@ public:
 
   // Called by the server's handler boundary after on_failure, for a failure before the head
   // (http's failure_response, decision 0105): the response, emptied to a 500, is the first
-  // error_handler state's to write (errors.hpp). Only a router over one has this member;
-  // without it the server answers a bare 500.
+  // error_handler state's to write (errors.hpp), and the refusal_handler's when there is none, or
+  // it wrote no body for a refusal. Only a router over one of them has this member; without it
+  // the server answers a bare 500.
   void failure_response(const http::request_head& head, const std::exception* thrown,
                         http::response& rs) noexcept
-    requires(error_handler<State> || ...)
+    requires((error_handler<State> || ...) || own_refusals)
   {
-    std::get<detail::first_error_handler<State...>()>(states_).answer_failure(head, thrown, rs);
+    if constexpr ((error_handler<State> || ...))
+      std::get<detail::first_error_handler<State...>()>(states_).answer_failure(head, thrown, rs);
+    if constexpr (own_refusals)
+      if (rs.body_size() == 0 && rs.status >= 400 && rs.status <= 599)
+        refusal_response(head.method.empty() ? nullptr : &head, {}, rs); // empty: it was taken
+  }
+
+  // Called by the server for what it refuses itself (http's refusal_response), with the status
+  // and the fields in `rs`, and with its own text: the refusal_handler writes the body. `head` is
+  // null for a request that could not be read. Only a router over a refusal_handler has it.
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) const noexcept
+    requires(own_refusals)
+  {
+    write_refusal({.status = rs.status, .word = {}, .text = why, .head = head}, rs);
   }
 
   [[nodiscard]] const router_stats& stats() const noexcept { return stats_; }
@@ -379,6 +418,25 @@ public:
   }
 
 private:
+  void write_refusal(const refused& why, http::response& rs) const noexcept {
+    detail::write_refusal(std::as_const(std::get<detail::refusals_at<State...>()>(states_)), why,
+                          rs);
+  }
+  // Has a refusal that was marked (detail/refuse.hpp) written, on each way out of a request.
+  void settle(const http::request& rq, http::response& rs) const noexcept {
+    if constexpr (own_refusals) {
+      const std::string_view mark = rs.content_type;
+      if (!mark.empty() && mark.front() == '\0')
+        write_refusal({.status = rs.status,
+                       .word = mark.substr(1),
+                       .text = {},
+                       .head = rq.arena_taken() ? nullptr : &rq.head},
+                      rs);
+    } else {
+      (void)rq;
+      (void)rs;
+    }
+  }
   // The index of the events route a GET or HEAD `head` asks for (streams()), or
   // table::count.
   static std::size_t event_index(const http::request_head& head) noexcept {
@@ -461,6 +519,7 @@ private:
     }
     if constexpr (table::coroutines)
       co_await out;
+    settle(rq, rs);
   }
   // What is left of a request after the first dispatch of a table with filters: those of the
   // route, one after the other, then its body as pull_body has it, then the handler. Each
@@ -474,8 +533,10 @@ private:
         detail::filter_step<Guards...> step{found, at};
         dispatch_caused(rq, rs, step, nullptr, nullptr, why...);
         co_await step.call;
-        if (!step.call.passed)
-          co_return; // answered
+        if (!step.call.passed) { // answered
+          settle(rq, rs);
+          co_return;
+        }
       }
     }
     pending out; // destroyed before what the filters passed
@@ -501,6 +562,7 @@ private:
     }
     if constexpr (table::coroutines)
       co_await out;
+    settle(rq, rs);
   }
   // The reader pull_body passes through dispatch: a body_reader over the request's stream
   // for a table with a body_reader& route, else nothing.
@@ -675,16 +737,18 @@ private:
       const detail::bind_status st = std::apply(
           [&](State&... states) {
             if constexpr (detail::router_step<Out>)
-              return out.template run<typename table::template at<I>, head_codes>(
-                  s, rq, rs, query, reader, states...);
+              return out.template run<typename table::template at<I>, heads>(s, rq, rs, query,
+                                                                             reader, states...);
             else
-              return detail::invoke<typename table::template at<I>, head_codes>(
-                  out, s, rq, rs, query, reader, states...);
+              return detail::invoke<typename table::template at<I>, heads>(out, s, rq, rs, query,
+                                                                           reader, states...);
           },
           self.states_);
       if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
         if (st & body_answered) { // the body's reader wrote its own response
           self.count(static_cast<std::uint16_t>(st & ~body_answered));
+          if constexpr (own_refusals)
+            mark_refusal(rs);
           return;
         }
       }
@@ -732,7 +796,7 @@ private:
         self.current_ = static_cast<std::uint16_t>(I);
         const detail::bind_status st = std::apply(
             [&](State&... states) {
-              return out.template run<placed, head_codes>(s, rq, rs, query, states...);
+              return out.template run<placed, heads>(s, rq, rs, query, states...);
             },
             self.states_);
         if (st != detail::bound)
@@ -770,10 +834,21 @@ private:
     write_status(rs, code);
   }
 
-  // The status, its reason as the body, and its prepared head.
+  // The status, its reason as the body, and its prepared head; a refusal's mark in place of
+  // these with own_refusals.
   static void write_status(http::response& rs, std::uint16_t code) noexcept {
+    if constexpr (own_refusals) {
+      if (code >= 400) {
+        rs.status = code;
+        return mark_refusal(rs);
+      }
+    }
     detail::write_status(rs, code);
     detail::use_text_head(rs, detail::head_table<head_codes>::views);
+  }
+  static void mark_refusal(http::response& rs) noexcept {
+    rs.clear_body();
+    rs.content_type = detail::refusal_mark<"">::value;
   }
 
   // Whether some route has an accepts predicate: only then can a 406 come from Accept.

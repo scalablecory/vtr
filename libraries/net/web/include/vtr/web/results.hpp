@@ -8,6 +8,8 @@
 //     challenge and is answered 500 Internal Server Error (RFC 9110 15.5.2);
 //   - `web::unauthorized<"Bearer">()`: 401 with `WWW-Authenticate: Bearer` and its reason
 //     phrase; a 401 result alternative names its challenge at compile time;
+//   - `web::status_of<409, "not_available">` and `web::unauthorized<"Bearer", "wrong_password">`:
+//     an outcome with a word, which is its text in place of the reason phrase;
 //   - `web::unavailable(seconds)`: 503 with Retry-After, and its reason phrase;
 //   - `web::result<T, Errors...>`: a T as above, or one of the statuses `Errors...` declares
 //     (any status when it declares none);
@@ -16,6 +18,9 @@
 //   - `web::created(value, location)`: 201 with `value` written as above, and a Location
 //     field when `location` is not empty (500 when it holds a byte no URI-reference does, or the
 //     response has no room for the field).
+//
+// An API whose refusals have a form of their own, as {"error":"not_found"}, writes it once, in a
+// web::refusal_handler (refusals.hpp).
 //
 // A body with no buffer left for it (http's response::write goes on past the response
 // buffer until the pool refuses) is a 500 with no body. Statuses outside 200
@@ -38,17 +43,49 @@ struct status {
   std::uint16_t code = 200;
 };
 
+namespace detail {
+// What stands in the place of the content type of a refusal whose body is not written yet
+// (detail/refuse.hpp): a NUL, which no content type has, and the outcome's word.
+template <fixed_string Word>
+struct refusal_mark {
+  static consteval bool valid() noexcept {
+    for (const char c : Word.view())
+      if (static_cast<unsigned char>(c) < 0x20 || c == 0x7f)
+        return false;
+    return true;
+  }
+  static_assert(valid(), "web: an outcome's word is text without control characters");
+  static constexpr auto text = [] {
+    struct out_t {
+      char at[Word.length() + 1]{};
+    } out{};
+    for (std::size_t i = 0; i < Word.length(); ++i)
+      out.at[i + 1] = Word.text[i];
+    return out;
+  }();
+  static constexpr std::string_view value{text.at, Word.length() + 1};
+};
+} // namespace detail
+
 // A status as a type, for web::result's declared outcomes: `status_of<404>` is what
 // web::not_found() returns. A 401 names its challenge: status_of<401> cannot be named.
-template <std::uint16_t Code>
+// `Word` tells a program that calls which 409 it is, `status_of<409, "not_available">`: it is
+// the text of the body, or a refusal_handler (refusals.hpp) puts it into the API's own form.
+template <std::uint16_t Code, fixed_string Word = "">
 struct status_of {
   static_assert(Code >= 200 && Code <= 599, "web: a handler's status is 200 to 599");
   static_assert(Code != 401,
                 "web::status_of: a 401 names its challenge: use web::unauthorized<...>()");
+  static_assert(Code >= 400 || Word.length() == 0,
+                "web::status_of: the word is for a refusal, 400 to 599");
   static constexpr std::uint16_t code = Code;
-  constexpr operator status() const noexcept {
+  static constexpr std::string_view mark = detail::refusal_mark<Word>::value;
+  // One with a word is no web::status, which has no place for it.
+  constexpr operator status() const noexcept // NOLINT(google-explicit-constructor)
+    requires(Word.length() == 0)
+  {
     return {Code};
-  } // NOLINT(google-explicit-constructor)
+  }
 };
 
 namespace detail {
@@ -71,14 +108,16 @@ consteval bool valid_challenge(std::string_view text) noexcept {
 
 // 401 Unauthorized (RFC 9110 15.5.2) with its WWW-Authenticate challenge (RFC 9110
 // 11.6.1), named at compile time: `web::unauthorized<"Bearer">()`. The challenge must be
-// an auth-scheme (a token), optionally followed by its parameters.
-template <fixed_string Challenge>
+// an auth-scheme (a token), optionally followed by its parameters. `Word` as status_of's:
+// `web::unauthorized<"Bearer", "wrong_password">()`.
+template <fixed_string Challenge, fixed_string Word = "">
 struct unauthorized_t {
   static_assert(detail::valid_challenge(Challenge.view()),
                 "web::unauthorized: a 401 names its challenge: an auth-scheme and optional "
                 "parameters (RFC 9110 11.6.1), as web::unauthorized<\"Bearer\">()");
   static constexpr std::uint16_t code = 401;
   static constexpr std::string_view challenge = Challenge.view();
+  static constexpr std::string_view mark = detail::refusal_mark<Word>::value;
 };
 
 using created_t = status_of<201>;
@@ -93,8 +132,8 @@ using insufficient_storage_t = status_of<507>;
 constexpr created_t created() noexcept { return {}; }
 constexpr no_content_t no_content() noexcept { return {}; }
 constexpr bad_request_t bad_request() noexcept { return {}; }
-template <fixed_string Challenge>
-constexpr unauthorized_t<Challenge> unauthorized() noexcept {
+template <fixed_string Challenge, fixed_string Word = "">
+constexpr unauthorized_t<Challenge, Word> unauthorized() noexcept {
   return {};
 }
 constexpr forbidden_t forbidden() noexcept { return {}; }
@@ -142,6 +181,7 @@ struct body_writer {
 // constant text: a response holds no storage of its own for it.
 struct unavailable_t {
   static constexpr std::uint16_t code = 503;
+  static constexpr std::string_view mark = detail::refusal_mark<"">::value;
   std::uint32_t retry_after_s = 1;
 };
 constexpr unavailable_t unavailable(std::uint32_t retry_after_s) noexcept {
@@ -151,45 +191,33 @@ constexpr unavailable_t unavailable(std::uint32_t retry_after_s) noexcept {
 namespace detail {
 template <class T>
 struct is_status_of : std::false_type {};
-template <std::uint16_t C>
-struct is_status_of<status_of<C>> : std::true_type {};
+template <std::uint16_t C, fixed_string Word>
+struct is_status_of<status_of<C, Word>> : std::true_type {};
 template <class T>
 struct is_unauthorized : std::false_type {};
-template <fixed_string Challenge>
-struct is_unauthorized<unauthorized_t<Challenge>> : std::true_type {};
-// The challenges among a result's declared outcomes, in declaration order.
+template <fixed_string Challenge, fixed_string Word>
+struct is_unauthorized<unauthorized_t<Challenge, Word>> : std::true_type {};
+// Whether two of a result's declared outcomes have one status: it then keeps which it holds.
 template <class... Errors>
-inline constexpr std::size_t challenge_count =
-    (std::size_t{is_unauthorized<Errors>::value} + ... + 0);
-template <class Want, class E>
-consteval void locate_challenge(std::size_t& seen, std::size_t& found) noexcept {
-  if constexpr (is_unauthorized<E>::value) {
-    if constexpr (std::same_as<Want, E>)
-      found = seen;
-    ++seen;
-  }
+consteval bool share_a_code() noexcept {
+  const std::uint16_t codes[] = {Errors::code..., 0};
+  for (std::size_t i = 0; i < sizeof...(Errors); ++i)
+    for (std::size_t j = 0; j < i; ++j)
+      if (codes[i] == codes[j])
+        return true;
+  return false;
 }
+// The place of the first `Want` among `Errors`; their number when it is none.
 template <class Want, class... Errors>
-consteval std::size_t challenge_index() noexcept {
-  std::size_t seen = 0, found = 0;
-  (locate_challenge<Want, Errors>(seen, found), ...);
-  return found;
+consteval std::uint8_t place_among() noexcept {
+  static_assert(sizeof...(Errors) < 256, "web::result: fewer than 256 declared outcomes");
+  std::uint8_t at = 0;
+  (void)((std::same_as<Want, Errors> || (++at, false)) || ...);
+  return at;
 }
+// The outcome's word; empty for one without.
 template <class E>
-constexpr void take_challenge(std::size_t& seen, std::size_t want, std::string_view& out) noexcept {
-  if constexpr (is_unauthorized<E>::value) {
-    if (seen == want)
-      out = E::challenge;
-    ++seen;
-  }
-}
-template <class... Errors>
-constexpr std::string_view challenge_at(std::size_t want) noexcept {
-  std::string_view out{};
-  std::size_t seen = 0;
-  (take_challenge<Errors>(seen, want, out), ...);
-  return out;
-}
+inline constexpr bool has_word = E::mark.size() > 1;
 // A declared outcome of web::result: a status_of, unauthorized_t, or unavailable_t.
 template <class T>
 inline constexpr bool is_outcome =
@@ -210,25 +238,33 @@ class result {
                 "web::result: the declared outcomes are web::status_of, web::unauthorized_t "
                 "or web::unavailable_t types");
   static constexpr bool retries = (std::same_as<Errors, unavailable_t> || ...);
-  static constexpr std::size_t challenges = detail::challenge_count<Errors...>;
+  static constexpr bool several = detail::share_a_code<Errors...>();
 
 public:
   constexpr result(T value) noexcept(std::is_nothrow_move_constructible_v<T>) // NOLINT
       : value_(std::move(value)) {}
-  template <std::uint16_t C>
-    requires(sizeof...(Errors) == 0 || (std::same_as<status_of<C>, Errors> || ...))
-  constexpr result(status_of<C>) noexcept : code_(C) {} // NOLINT(google-explicit-constructor)
-  constexpr result(status outcome) noexcept             // NOLINT(google-explicit-constructor)
+  // One that declares nothing takes no outcome with a word: it could not say it.
+  template <std::uint16_t C, fixed_string Word>
+    requires((sizeof...(Errors) == 0 && Word.length() == 0) ||
+             (std::same_as<status_of<C, Word>, Errors> || ...))
+  constexpr result(status_of<C, Word>) noexcept : code_(C) { // NOLINT(google-explicit-constructor)
+    if constexpr (several)
+      which_ = detail::place_among<status_of<C, Word>, Errors...>();
+  }
+  constexpr result(status outcome) noexcept // NOLINT(google-explicit-constructor)
     requires(sizeof...(Errors) == 0)
       : code_(outcome.code == 0 ? 500 : outcome.code) {}
   constexpr result(unavailable_t outcome) noexcept // NOLINT(google-explicit-constructor)
     requires retries
-      : code_(unavailable_t::code), retry_(outcome.retry_after_s) {}
+      : code_(unavailable_t::code), retry_(outcome.retry_after_s) {
+    if constexpr (several)
+      which_ = detail::place_among<unavailable_t, Errors...>();
+  }
   template <class E>
     requires(detail::is_unauthorized<E>::value && (std::same_as<E, Errors> || ...))
   constexpr result(E) noexcept : code_(E::code) { // NOLINT(google-explicit-constructor)
-    if constexpr (challenges > 1)
-      which_ = static_cast<std::uint8_t>(detail::challenge_index<E, Errors...>());
+    if constexpr (several)
+      which_ = detail::place_among<E, Errors...>();
   }
 
   // Whether it holds a T (status 200).
@@ -251,33 +287,54 @@ public:
   // The unavailable_t it holds, when it declares one and holds it.
   [[nodiscard]] constexpr std::optional<unavailable_t> unavailable() const noexcept {
     if constexpr (retries)
-      if (code_ == unavailable_t::code)
+      if (holds<unavailable_t>())
         return unavailable_t{retry_};
     return std::nullopt;
   }
   // Its 401's WWW-Authenticate challenge, when it declares one and holds it; else empty.
   [[nodiscard]] constexpr std::string_view challenge() const noexcept {
-    if constexpr (challenges != 0) {
-      if (code_ == 401) {
-        if constexpr (challenges > 1)
-          return detail::challenge_at<Errors...>(which_);
-        else
-          return detail::challenge_at<Errors...>(0);
-      }
-    }
-    return {};
+    std::string_view out{};
+    (
+        [&] {
+          if constexpr (detail::is_unauthorized<Errors>::value)
+            if (holds<Errors>())
+              out = Errors::challenge;
+        }(),
+        ...);
+    return out;
+  }
+  // The word of the outcome that it holds; else empty. It lives as long as the program.
+  [[nodiscard]] constexpr std::string_view word() const noexcept { return mark().substr(1); }
+  // For the router: the outcome's detail::refusal_mark.
+  [[nodiscard]] constexpr std::string_view mark() const noexcept {
+    std::string_view out = detail::refusal_mark<"">::value;
+    (
+        [&] {
+          if constexpr (detail::has_word<Errors>)
+            if (holds<Errors>())
+              out = Errors::mark;
+        }(),
+        ...);
+    return out;
   }
 
 private:
   template <class, class...>
   friend class result; // refusal()
+  // Whether it holds the declared outcome E.
+  template <class E>
+  [[nodiscard]] constexpr bool holds() const noexcept {
+    if constexpr (several)
+      return code_ == E::code && which_ == detail::place_among<E, Errors...>();
+    else
+      return code_ == E::code;
+  }
   T value_{};
   std::uint16_t code_ = 0; // 0: the T, set by no constructor from a status
   // An unavailable_t's seconds; only a result that declares one has it.
   [[no_unique_address]] std::conditional_t<retries, std::uint32_t, detail::no_retry> retry_{};
-  // Which declared unauthorized_t it holds; only a result with more than one has it.
-  [[no_unique_address]]
-  std::conditional_t<(challenges > 1), std::uint8_t, detail::no_choice> which_{};
+  // The place of the outcome it holds; only a result with two of one status has it.
+  [[no_unique_address]] std::conditional_t<several, std::uint8_t, detail::no_choice> which_{};
 };
 
 } // namespace vtr::web

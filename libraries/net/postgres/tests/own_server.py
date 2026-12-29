@@ -31,7 +31,9 @@ def own_server():
         def __init__(self):
             # Nothing here has to outlive a power cut.
             super().__init__({'fsync': 'off', 'shared_buffers': '32MB', 'max_wal_size': '256MB'})
-            home = run_dir.make('postgres')
+            # Not in TMPDIR, which is on Windows' disk in its presets: nobody can be kept out of a
+            # folder there, and initdb wants that.
+            home = run_dir.make('postgres', base='/tmp')
             self.cluster = os.path.join(home, 'data')
             self.sockets = home  # a short path: a socket's name has 107 characters at most
 

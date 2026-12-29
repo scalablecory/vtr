@@ -45,6 +45,7 @@
 #include <vtr/http/server.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/web/event_format.hpp>
+#include <vtr/web/results.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/routes.hpp>
 
@@ -246,10 +247,7 @@ namespace detail {
 template <auto Fn>
 struct event_route {
   static constexpr auto stream = Fn;
-  void operator()(http::response& rs) const noexcept {
-    rs.status = 404;
-    (void)rs.write("Not Found");
-  }
+  not_found_t operator()() const noexcept { return {}; }
 };
 } // namespace detail
 

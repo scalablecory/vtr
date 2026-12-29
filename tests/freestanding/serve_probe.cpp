@@ -44,6 +44,10 @@ struct password_in_flash {
   }
 };
 
+struct plain_words {
+  std::string_view answer_refusal(const web::refused&) const noexcept { return "no"; }
+};
+
 task<void> serve(machine& alone, board& other, lamp& home, io::cancel_token stop) {
   co_await web::serve<lamp_api>(alone, home, web::port{80}, stop);
   co_await web::serve<lamp_api>(other, home, web::limits{.requests = 10}, web::times{}, stop);
@@ -55,6 +59,10 @@ task<void> serve(machine& alone, board& other, lamp& home, io::cancel_token stop
   co_await web::serve<lamp_api>(alone, home, web::port{443}, web::https{},
                                 web::password{.kept = web::kept_in(word)}, stop);
   co_await web::serve<lamp_api>(alone, home, web::port{80}, web::password_over_http{}, stop);
+  co_await web::serve<lamp_api>(alone, home, web::at{"192.0.2.7:443"},
+                                web::https{.credentials = web::from_pem("chain", "key")}, stop);
+  const plain_words refusals;
+  co_await web::serve<lamp_api>(other, home, refusals, web::at{"0.0.0.0:80"}, stop);
 }
 
 } // namespace network_freestanding
