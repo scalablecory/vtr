@@ -33,17 +33,25 @@ load::part a_part() {
   return what;
 }
 
-// The run and its server on one loop. The warm-up begins a second after the network does.
+task<time::instant> after(network& net, time::duration wait) { co_return net.loop().now() + wait; }
+// A run alone, whose warm-up begins so long after its connections are open.
+task<load::tally> only_load(network& net, const load::part& what, time::duration wait) {
+  load::worker<network> work(net, what);
+  auto line = [&] { return after(net, wait); };
+  co_return co_await work.run(line);
+}
+task<load::tally> with_server(network& net, const load::part& what, const behaviour& how,
+                              served& seen, exec::open_scope& scope) {
+  scope.start(load::testing::serve(net, port, how, seen, scope.token()));
+  load::tally told = co_await only_load(net, what, 1_s);
+  scope.cancel();
+  co_return told;
+}
+// The run and its server on one loop.
 task<load::tally> measure(network& net, const load::part& what, const behaviour& how,
                           served& seen) {
-  co_return co_await exec::with_scope([&](exec::open_scope& scope) -> task<load::tally> {
-    scope.start(load::testing::serve(net, port, how, seen, scope.token()));
-    load::worker<network> work(net, what);
-    auto line = [&net]() -> task<time::instant> { co_return net.loop().now() + 1_s; };
-    load::tally told = co_await work.run(line);
-    scope.cancel();
-    co_return told;
-  });
+  co_return co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return with_server(net, what, how, seen, scope); });
 }
 load::tally run(const load::part& what, const behaviour& how, served& seen) {
   network net;
@@ -269,11 +277,7 @@ TEST_CASE("load: where nobody listens each request is lost, and the run ends in 
     what.connections = 5;
     what.rate = rate;
     const time::instant begun = net.loop().now();
-    const load::tally told = net::run(net, [&](network& on) -> task<load::tally> {
-      load::worker<network> work(on, what);
-      auto line = [&on]() -> task<time::instant> { co_return on.loop().now(); };
-      co_return co_await work.run(line);
-    });
+    const load::tally told = net::run(net, [&](network& on) { return only_load(on, what, 0_s); });
     CHECK_EQ(told.right, 0u);
     CHECK_EQ(ends_of(told), told.asked);
     CHECK(told.failed_connects >= 5);

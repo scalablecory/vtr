@@ -42,21 +42,29 @@ std::expected<load::found, std::string> look_at(network& net, const char* addres
   return net::run(net, [&](network& on) { return load::look(on, *what); });
 }
 
+using looked = std::expected<load::found, std::string>;
+
+task<looked> look_and_stop(network& net, const load::options& what,
+                           const load::testing::behaviour& how, load::testing::served& seen,
+                           exec::open_scope& scope) {
+  scope.start(load::testing::serve(net, 8080, how, seen, scope.token()));
+  auto told = co_await load::look(net, what);
+  scope.cancel();
+  co_return told;
+}
+task<looked> look_with_server(network& net, const load::options& what,
+                              const load::testing::behaviour& how) {
+  load::testing::served seen;
+  co_return co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return look_and_stop(net, what, how, seen, scope); });
+}
+
 // A server on this machine, and the look at it.
 std::expected<load::found, std::string> look_here(const load::testing::behaviour& how) {
   network net;
-  load::testing::served seen;
   const auto what = typed({"http://localhost:8080/"});
   REQUIRE(what);
-  return net::run(net, [&](network& on) -> task<std::expected<load::found, std::string>> {
-    co_return co_await exec::with_scope(
-        [&](exec::open_scope& scope) -> task<std::expected<load::found, std::string>> {
-          scope.start(load::testing::serve(on, 8080, how, seen, scope.token()));
-          auto told = co_await load::look(on, *what);
-          scope.cancel();
-          co_return told;
-        });
-  });
+  return net::run(net, [&](network& on) { return look_with_server(on, *what, how); });
 }
 
 // Ten seconds in which `right` requests a second were answered, each in this time.

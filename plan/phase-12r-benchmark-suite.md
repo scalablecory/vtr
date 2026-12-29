@@ -272,10 +272,8 @@ for each core. For the owner: point it at any server and read the table.
         batches and cannot start a request at a set moment. By TLS alone.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
-- [x] Every answer's status, length and content is checked against the first answer (all
-      of it and not one in a hundred: a comparison costs less than the copy from the
-      system). Wrong answers and lost requests are counted apart, and are no requests
-      done.
+- [x] Every answer's status, length and content is checked against the first answer. Wrong
+      answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the

@@ -93,19 +93,23 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
   }
 }
 
+inline vtr::task<void> serve_all(vtr::net::testing::made_up_network& net, std::uint16_t port,
+                                 const behaviour& how, served& seen, vtr::exec::open_scope& scope) {
+  auto door = net.listen(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port));
+  while (true) {
+    auto guest = co_await door.accept(scope.token());
+    if (!guest)
+      co_return;
+    ++seen.connections;
+    scope.start(serve_one(net, std::move(*guest), how, seen, scope.token()));
+  }
+}
+
 // Serves on `port` of this machine until `stop`.
 inline vtr::task<void> serve(vtr::net::testing::made_up_network& net, std::uint16_t port,
                              const behaviour& how, served& seen, vtr::io::cancel_token stop) {
-  auto door = net.listen(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port));
-  co_await vtr::exec::with_scope(stop, [&](vtr::exec::open_scope& scope) -> vtr::task<void> {
-    while (true) {
-      auto guest = co_await door.accept(scope.token());
-      if (!guest)
-        co_return;
-      ++seen.connections;
-      scope.start(serve_one(net, std::move(*guest), how, seen, scope.token()));
-    }
-  });
+  co_await vtr::exec::with_scope(
+      stop, [&](vtr::exec::open_scope& scope) { return serve_all(net, port, how, seen, scope); });
 }
 
 } // namespace load::testing
