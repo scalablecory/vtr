@@ -176,17 +176,17 @@ TEST_CASE("http3 memory: our own streams need no ring of the pool, so the answer
 }
 
 TEST_CASE("http3 memory: our own streams without a ring end the connection, and say why") {
-  using fixture_of_pools = fixture_over<pooled_with<0>>;
+  using without_small_rings = fixture_over<pooled_with<0>>;
   // At the start: SETTINGS cannot go.
   {
-    fixture_of_pools fx;
+    without_small_rings fx;
     REQUIRE(fx.net.handshake());
     fx.take_rings();
     fx.pump();
     CHECK(fx.closed_by_memory());
   }
   // Later: what the encoder adds to its table.
-  fixture_of_pools fx;
+  without_small_rings fx;
   REQUIRE(fx.start());
   fx.settle();
   fx.handler = [&](stream_id id) {
