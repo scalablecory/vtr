@@ -244,7 +244,8 @@ $ fg
   another order, the key stays, but the certificate is made anew, and browsers ask once
   more.
 - **Say how many you let in** with `web::limits{.connections = 200}`. Without it a crowd
-  can take all memory, or all descriptors, of which a Linux program often has 1024. One
+  can take all memory, or on Linux all descriptors that the system allows the program. The
+  server then says so in a line, with what raises that limit, and who comes waits. One
   machine is crowd enough: a client that connects and says nothing keeps its place for 30
   seconds (`web::times::silence`). Who comes when the places are taken is told so over
   http; over https the connection is closed. To choose a number, this is about

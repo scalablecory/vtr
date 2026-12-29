@@ -1,0 +1,2 @@
+# NuGet writes it on Windows, with that system's line ends.
+packages.lock.json text eol=lf

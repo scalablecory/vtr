@@ -222,20 +222,19 @@ hardware is brought up one target per milestone (M10 to M17).
   and the longest unrun, cost weighed against value; over successive samples every test
   and entry is reached, and the oldest unreached is reported. Plan line: `plan/tools.md`
   E30.
-- **A finished feature waits 10 minutes at most for its tests** (the owner, 2026-12-28): "i
-  want the full suites available for me to run them, but i don't want any feature ever
+- **A finished feature waits 10 minutes at most for its tests** (the owner, 2026-12-28):
+  "i want the full suites available for me to run them, but i don't want any feature ever
   waiting more than 10min to run tests when it's completed. the test selection should be
-  good enough to make this catch 90% of bugs that a 60min test would find. mutations should
-  probably be limited to just 3min of a 10min test." And later that day: "the 90% figure
-  doesn't need to be tested. i was just stating a very rough expectation that adding 10x
-  the tests won't find 10x the bugs, and that a 10min limit is explicitly to try to find
-  the sweet spot." Claude's reading: this takes the place of the 20 minutes before a
-  feature is called done, wherever they are written, and of a gate's length; it is one
-  wait from finished to pushed, builds, mutations and the lead's checks included, and what
-  passed on the same inputs is not run again. The full suites stay, for the owner to start
-  and for a milestone. Until one command does this (`plan/claims.md`, "ten minutes"),
-  whoever finishes a feature picks the tests nearest the change, stops at the time, and
-  says what did not run.
+  good enough to make this catch 90% of bugs that a 60min test would find. mutations
+  should probably be limited to just 3min of a 10min test." And later that day: "the 90%
+  figure doesn't need to be tested. i was just stating a very rough expectation that
+  adding 10x the tests won't find 10x the bugs, and that a 10min limit is explicitly to
+  try to find the sweet spot." Claude's reading: this takes the place of the 20 minutes
+  before a feature is called done, wherever they are written, and of a gate's length; it
+  is one wait from finished to pushed, builds, mutations and the lead's checks included,
+  and what passed on the same inputs is not run again. The full suites stay, for the owner
+  to start and for a milestone. `tools/check.py done` does this: it picks the tests
+  nearest the change, stops at the time, and says what did not run.
 - **One build worker** (the owner, 2026-12-22): one build-heavy worker at a time; two
   overload the 8-core machine. A documents-only or light tools worker (no tree builds)
   may run beside it.
@@ -395,7 +394,13 @@ hardware is brought up one target per milestone (M10 to M17).
   compile time" is not by itself a goal. Counts a server scales by (connections first)
   have no fixed ceiling in their types: "16,384 connections is very small for a modern
   server. We must support any number of connections with a runtime configured limit"
-  (the owner, 2026-12-16). Limits are configured, never a share of memory: "total
+  (the owner, 2026-12-16). And of QUIC's endpoint, which looks through every connection
+  for each datagram: "wow that is incredibly inefficient. the server code in vtr needs to
+  be ready to support tens of thousands of concurrent connections. that does not meet the
+  enthusiast-grade intent requirement at all!" (the owner, 2026-12-28). Claude's reading:
+  no work for one packet, timer, accept or close grows with the number of connections, in
+  every protocol and on every host, and a README's "fine for tens" is an open defect, not
+  a known hazard. Limits are configured, never a share of memory: "total
   connection count, and total request size, are the two limiting factors. there will be
   no 'connections take half of system memory' type limit: that is entirely unscalable
   with regard to balancing the entire system" (the owner, 2026-12-16), and the second

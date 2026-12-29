@@ -91,6 +91,10 @@ struct send_ops : uring::sendmsg6_ops {
 // Whether the kernel opens IPv6 sockets.
 [[nodiscard]] bool opens_ipv6() noexcept;
 
+// Raises the soft limit of this process's descriptors (RLIMIT_NOFILE) to the hard one, at the
+// first call in the process. Where that is refused the limit stays, and nothing says so.
+void raise_descriptor_limit() noexcept;
+
 } // namespace detail
 
 // A listener for both families, or for IPv4 where there is no IPv6.
@@ -100,8 +104,10 @@ public:
   using endpoint_type = io::ipv6_endpoint;
   using accept_ops = uring::detail::raising<detail::accept_ops, &io::is_accept_outcome>;
 
-  // As uring::tcp6_listener::listen, with a backlog of 128 and Nagle's algorithm off for the
-  // streams. `ipv6`: detail::opens_ipv6(). Throws besides: invalid_argument (no_ipv6).
+  // As uring::tcp6_listener::listen, with the longest queue that the system allows
+  // (net.core.somaxconn) and Nagle's algorithm off for the streams. The first listener of a
+  // process raises its limit of descriptors (detail::raise_descriptor_limit). `ipv6`:
+  // detail::opens_ipv6(). Throws besides: invalid_argument (no_ipv6).
   system_listener(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at);
 
   io::slot_awaiter<accept_ops> accept(io::cancel_token stop = {}) noexcept {

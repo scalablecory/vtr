@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""Builds a server of the shop for Linux and prints where its program is.
+
+  build.py aspnet     # with the .NET SDK of Windows, from WSL; nothing of .NET is needed in WSL
+
+No tier builds these servers (decision 0285 item 2): they need the network once, for the packages
+that their lock files name. The build has two processors.
+"""
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), 'build/suite')
+DOTNET = r'C:\Program Files\dotnet\dotnet.exe'
+# No telemetry, no certificate or PATH of its own, and no process that stays.
+QUIET = {'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
+         'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'false', 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': 'false',
+         'DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE': '1', 'MSBUILDDISABLENODEREUSE': '1',
+         'DOTNET_CLI_USE_MSBUILD_SERVER': '0'}
+
+
+def aspnet():
+    project = subprocess.run(['wslpath', '-w', os.path.join(HERE, 'aspnet/shop.csproj')],
+                             capture_output=True, text=True, check=True).stdout.strip()
+    subprocess.run(
+        ['cmd.exe', '/c', 'start', '/b', '/wait', '/low', '/affinity', '3', '', DOTNET, 'publish',
+         project, '-c', 'Release', '-r', 'linux-x64', '--self-contained', '-m:2',
+         '--disable-build-servers', '-p:RestoreLockedMode=true', '-v:quiet'],
+        cwd='/mnt/c', check=True, env={**os.environ, **QUIET, 'WSLENV': ':'.join(QUIET)})
+    program = os.path.join(OUT, 'aspnet/publish/shop/release_linux-x64/shop')
+    os.chmod(program, 0o755)  # Windows writes it, without the right to run
+    return program
+
+
+def main():
+    servers = {'aspnet': aspnet}
+    if len(sys.argv) != 2 or sys.argv[1] not in servers:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    try:
+        print(servers[sys.argv[1]]())
+    except (OSError, subprocess.CalledProcessError) as why:
+        print('build:', why, file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

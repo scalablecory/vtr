@@ -20,9 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tens of thousands of connections** (the owner, 2026-12-28; `plan/rules.md`): QUIC's
+  search through all slots for each datagram "does not meet the enthusiast-grade intent
+  requirement at all". We build the repair on a branch; a question for you stands under
+  the claim of that name in `plan/claims.md`, and nothing of it merges before your word.
 - **Ten minutes for a finished feature's tests** (the owner, 2026-12-28; `plan/rules.md`):
-  mutations 3 of them, the long suites for the owner and for milestones. The command for
-  it is being designed here; a question for you stands under its claim.
+  mutations 3 of them, the long suites for the owner and for milestones. The command is
+  `tools/check.py done` (`--plan` prints its choice alone). It stands on your
+  `tools/ci/history/`, unchanged. `CLAUDE.md`, `vtr-worker.md` and `merge-worker` say so
+  now: no closing gate, and no `deps` or `outer` before a push. A question for you stands
+  under its claim.
 - **DNS over TLS, and EDNS(0)** (2026-12-28, 11d, decision 0284): `dns::over_tls` wraps a
   network, and every call that takes a name then asks in private or fails and says why; it
   never falls back. Over UDP the finished resolvers now offer 1,232 bytes, so a question
@@ -36,9 +43,10 @@ Since a596484f9:
   nothing, since another system can have formatted it: copy the files off, then format.
   The owner: "the purpose of this repo is not SD card recovery", so 12m's three open items
   on damaged media are not planned. `fat`'s base program has 1,680 bytes more.
-- **The benchmark suite is planned** (2026-12-28, phase 12r in M6, decision 0285
-  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. Nothing
-  is built. Two questions for you stand under its claim.
+- **The benchmark suite has begun** (2026-12-28, phase 12r in M6, decision 0285
+  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. The
+  first piece of the tool measures any HTTP/1.1 server on Linux, with and without a set
+  rate (`benchmarks/suite/load/README.md`). Two questions for you stand under its claim.
 - **This PC works on 4 threads** (the owner, 2026-12-28, while things are developed here):
   our rounds take longer. The suite itself has no such limit.
 - **Tools batch 28** (2026-12-28):

@@ -89,7 +89,10 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   `Mutations`), never failing on the store, and runs a mutant's oracle with
   `VTR_HISTORY=0`. A test that drives a runner as a subprocess sets `VTR_HISTORY_DB` to a
   file of its own: in-process unit tests record nothing without it, and a subprocess would
-  write into the shared store.
+  write into the shared store. A tool that reads the store has a test with two checkouts in
+  it: the newest result of a test can come from another worker's half-written code.
+- **A check that gets a wider reach** (a new directory, a new kind of file) runs over the
+  whole tree before its commit.
 - **Its mutation spec** (`tools/tests/<tool>_mutations.json`) runs the tool's tests under
   `mutate.py` (`--cmd`). Run new entries alone (`--only new`, `--match`, or `--only
   branch` once committed): `--since main` on a spec whose oracles share one test glob

@@ -1,0 +1,253 @@
+// Linux's /proc: which process has a listening socket, its threads, and where they may run.
+#include "server_process.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <chrono>
+#include <cstring>
+#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <sstream>
+#include <system_error>
+#include <utility>
+
+#include <sched.h>
+#include <unistd.h>
+
+namespace load {
+namespace {
+
+namespace files = std::filesystem;
+
+std::string text_of(const files::path& path) {
+  std::ifstream in(path);
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+template <class Number>
+bool read_number(std::string_view text, Number& out, int base = 10) {
+  const auto read = std::from_chars(text.data(), text.data() + text.size(), out, base);
+  return !text.empty() && read.ec == std::errc{} && read.ptr == text.data() + text.size();
+}
+
+// The names in a directory of /proc that are numbers. One that goes away meanwhile has none.
+std::vector<int> numbers_in(const files::path& directory) {
+  std::vector<int> out;
+  std::error_code gone;
+  files::directory_iterator each(directory, files::directory_options::skip_permission_denied, gone);
+  for (; !gone && each != files::directory_iterator(); each.increment(gone)) {
+    int number = 0;
+    if (read_number(each->path().filename().string(), number))
+      out.push_back(number);
+  }
+  return out;
+}
+
+// "0100007F:1F90" or 32 digits before the colon: the address in words of the machine's order.
+bool read_address(std::string_view text, vtr::io::ipv6_endpoint& out) {
+  const std::size_t colon = text.find(':');
+  if (colon != 8 && colon != 32)
+    return false;
+  std::array<std::uint8_t, 16> bytes{};
+  for (std::size_t i = 0; i < colon / 8; ++i) {
+    std::uint32_t word = 0;
+    if (!read_number(text.substr(i * 8, 8), word, 16))
+      return false;
+    std::memcpy(bytes.data() + i * 4, &word, 4);
+  }
+  std::uint16_t port = 0;
+  if (!read_number(text.substr(colon + 1), port, 16))
+    return false;
+  if (colon == 8)
+    out = vtr::io::ipv6_endpoint(vtr::io::ipv4_endpoint(
+        vtr::io::ipv4_address::from_octets(bytes[0], bytes[1], bytes[2], bytes[3]), port));
+  else
+    out = vtr::io::ipv6_endpoint(vtr::io::ipv6_address{bytes}, port);
+  return true;
+}
+
+// A thread that the kernel runs for the process (io_uring's) is no one of its program's.
+bool is_kernels(int process, int thread) {
+  return text_of("/proc/" + std::to_string(process) + "/task/" + std::to_string(thread) + "/comm")
+      .starts_with("iou-");
+}
+
+// What /proc/N/stat says of a process: its parent, and what its ended children had computed.
+struct process_line {
+  int parent = 0;
+  vtr::time::duration children{};
+};
+std::optional<process_line> line_of(int process) {
+  const std::string text = text_of("/proc/" + std::to_string(process) + "/stat");
+  const std::size_t name_ends = text.rfind(')'); // the name may have anything in it
+  if (name_ends == std::string::npos)
+    return std::nullopt;
+  std::istringstream words(text.substr(name_ends + 1));
+  const std::vector<std::string> word{std::istream_iterator<std::string>(words), {}};
+  process_line out;
+  std::int64_t own = 0;
+  std::int64_t systems = 0;
+  if (word.size() < 15 || !read_number(word[1], out.parent) || !read_number(word[13], own) ||
+      !read_number(word[14], systems))
+    return std::nullopt;
+  static const std::int64_t tick_ns = 1'000'000'000 / ::sysconf(_SC_CLK_TCK);
+  out.children = vtr::time::nanoseconds((own + systems) * tick_ns);
+  return out;
+}
+
+// These processes with their children and those of the children, but for this program: what starts
+// it may be the server itself.
+std::map<int, process_line> family_of(const std::vector<int>& processes) {
+  std::map<int, process_line> all;
+  for (const int each : numbers_in("/proc"))
+    if (const auto line = line_of(each))
+      all.emplace(each, *line);
+  std::map<int, process_line> out;
+  std::vector<int> next = processes;
+  while (!next.empty()) {
+    const int one = next.back();
+    next.pop_back();
+    const auto line = all.find(one);
+    if (line == all.end() || one == ::getpid() || !out.insert(*line).second)
+      continue;
+    for (const auto& [number, its] : all)
+      if (its.parent == one)
+        next.push_back(number);
+  }
+  return out;
+}
+
+} // namespace
+
+std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::string_view tcp,
+                                        std::string_view tcp6) {
+  constexpr std::string_view listens = "0A";
+  // As the kernel chooses: the very address, then all of its family, then all of both.
+  std::array<std::vector<std::uint64_t>, 3> found;
+  const vtr::io::ipv6_address all_v4 = vtr::io::ipv6_address::mapped(vtr::io::ipv4_address::any());
+  for (const std::string_view list : {tcp, tcp6}) {
+    std::istringstream lines{std::string(list)};
+    for (std::string line; std::getline(lines, line);) {
+      std::istringstream words(line);
+      const std::vector<std::string> word{std::istream_iterator<std::string>(words), {}};
+      vtr::io::ipv6_endpoint bound;
+      std::uint64_t socket = 0;
+      if (word.size() < 10 || word[3] != listens || !read_address(word[1], bound) ||
+          bound.port() != at.port() || !read_number(word[9], socket))
+        continue;
+      if (bound.address() == at.address())
+        found[0].push_back(socket);
+      else if (at.is_v4() && bound.address() == all_v4)
+        found[1].push_back(socket);
+      else if (bound.address().is_any())
+        found[2].push_back(socket);
+    }
+  }
+  for (auto& each : found)
+    if (!each.empty())
+      return each;
+  return {};
+}
+
+std::expected<server_process, std::string>
+server_process::behind(const vtr::io::ipv6_endpoint& at) {
+  const auto sockets = listening_at(at, text_of("/proc/net/tcp"), text_of("/proc/net/tcp6"));
+  const std::string port = std::to_string(at.port());
+  if (sockets.empty())
+    return std::unexpected("no program of this system listens on port " + port +
+                           ", so nobody knows how much its server computes. It may run in a "
+                           "container, a virtual machine or on Windows");
+  std::vector<std::string> links;
+  for (const std::uint64_t each : sockets)
+    links.push_back("socket:[" + std::to_string(each) + "]");
+  server_process out;
+  std::vector<bool> seen(links.size());
+  for (const int process : numbers_in("/proc")) {
+    const files::path open = "/proc/" + std::to_string(process) + "/fd";
+    bool listens = false;
+    for (const int file : numbers_in(open)) {
+      std::error_code gone;
+      const std::string to = files::read_symlink(open / std::to_string(file), gone).string();
+      const auto link = gone ? links.end() : std::find(links.begin(), links.end(), to);
+      if (link == links.end())
+        continue;
+      seen[static_cast<std::size_t>(link - links.begin())] = true;
+      listens = true;
+    }
+    if (listens)
+      out.processes_.push_back(process);
+  }
+  if (out.processes_.empty())
+    return std::unexpected("the server on port " + port +
+                           " belongs to another user, so this program cannot see how much it "
+                           "computes. Start both as the same user");
+  out.hidden_ = static_cast<std::size_t>(std::count(seen.begin(), seen.end(), false));
+  out.call_it_by_its_processes();
+  return out;
+}
+
+std::expected<server_process, std::string> server_process::named(std::vector<int> numbers) {
+  for (const int each : numbers)
+    if (!line_of(each))
+      return std::unexpected("there is no process " + std::to_string(each));
+  server_process out;
+  out.processes_ = std::move(numbers);
+  out.call_it_by_its_processes();
+  return out;
+}
+
+void server_process::call_it_by_its_processes() {
+  std::string called = text_of("/proc/" + std::to_string(processes_.front()) + "/comm");
+  while (!called.empty() && called.back() == '\n')
+    called.pop_back();
+  const std::size_t all = std::max(family_of(processes_).size(), processes_.size());
+  name_ = called + (all == 1 ? " (process " + std::to_string(processes_.front()) + ")"
+                             : " (" + std::to_string(all) + " processes)");
+}
+
+std::optional<server_times> server_process::until_now() const {
+  const auto family = family_of(processes_);
+  for (const int each : processes_)
+    if (!family.contains(each))
+      return std::nullopt;
+  server_times all;
+  for (const auto& [number, line] : family) {
+    ::clockid_t clock{};
+    ::timespec now{};
+    if (::clock_getcpuclockid(number, &clock) == 0 && ::clock_gettime(clock, &now) == 0)
+      all.processes[number] = {vtr::time::seconds(now.tv_sec) + vtr::time::nanoseconds(now.tv_nsec),
+                               line.children};
+  }
+  all.at_ns = std::chrono::steady_clock::now().time_since_epoch() / std::chrono::nanoseconds(1);
+  for (const auto& [number, line] : family) {
+    const std::string tasks = "/proc/" + std::to_string(number) + "/task/";
+    for (const int thread : numbers_in(tasks)) {
+      // "331613 666293237 85": ran, stood in line, how often. A kernel without them has no file.
+      std::istringstream words(text_of(tasks + std::to_string(thread) + "/schedstat"));
+      std::int64_t ran = 0;
+      std::int64_t waited = 0;
+      if (words >> ran >> waited && !is_kernels(number, thread))
+        all.threads[thread] = {vtr::time::nanoseconds(ran), vtr::time::nanoseconds(waited)};
+    }
+  }
+  return all;
+}
+
+std::size_t server_process::processors() const {
+  ::cpu_set_t all;
+  CPU_ZERO(&all);
+  for (const auto& [number, line] : family_of(processes_))
+    for (const int thread : numbers_in("/proc/" + std::to_string(number) + "/task")) {
+      ::cpu_set_t its;
+      CPU_ZERO(&its);
+      if (!is_kernels(number, thread) && ::sched_getaffinity(thread, sizeof its, &its) == 0)
+        CPU_OR(&all, &all, &its);
+    }
+  return static_cast<std::size_t>(CPU_COUNT(&all));
+}
+
+} // namespace load

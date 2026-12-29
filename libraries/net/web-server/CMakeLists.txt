@@ -58,6 +58,9 @@ endif()
 # Its client makes the system's resolver, and asks it nothing: the server has an address.
 vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)
+# Linux's descriptors, which Windows has no limit of.
+vtr_test(NAME web_server_descriptors_test SOURCES tests/web_server_descriptors_test.cpp
+  DEPS web-server net-linux uring)
 vtr_fuzz(NAME web_server_kept_file_fuzz SOURCES fuzz/kept_file_fuzz.cpp
   DEPS web-server crypto random x509 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME web_server_sign_in_fuzz SOURCES fuzz/sign_in_fuzz.cpp

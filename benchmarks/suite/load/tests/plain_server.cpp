@@ -1,0 +1,250 @@
+// A web server on the system's own sockets, without a line of vtr, that answers each request a set
+// time after it came: what a load tool says about it can be compared with that time.
+//
+//   plain_server DELAY_US [STOP_AFTER_MS STOP_FOR_MS [WORK_US [FORM]]]
+//
+// It listens on a free port of 127.0.0.1 and prints the port and the number of the process that
+// answers. With a stop it does nothing for STOP_FOR_MS, once, that long after its first request
+// (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
+// FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
+// connections and hands each to a child, which answers, and "apart" for one that hands them to a
+// process that is no child of it. It ends when its input is closed.
+#include <algorithm>
+#include <cerrno>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <deque>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <unordered_map>
+
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
+#include <sys/epoll.h>
+#include <sys/prctl.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+namespace {
+
+std::int64_t now_ns() {
+  ::timespec t{};
+  ::clock_gettime(CLOCK_MONOTONIC, &t);
+  return t.tv_sec * 1'000'000'000LL + t.tv_nsec;
+}
+
+// Uses so much of a processor, however many others want it.
+void compute(std::int64_t ns) {
+  const auto used = [] {
+    ::timespec t{};
+    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return t.tv_sec * 1'000'000'000LL + t.tv_nsec;
+  };
+  for (const std::int64_t end = used() + ns; used() < end;)
+    ;
+}
+
+struct answer {
+  std::int64_t due;
+  int to;
+  std::uint64_t guest; // which connection of that number
+};
+struct connection {
+  std::uint64_t guest;
+  std::string heard;
+};
+
+[[noreturn]] void fail(const char* what) {
+  std::perror(what);
+  std::exit(1);
+}
+
+// A message of one byte with room for one descriptor beside it.
+struct parcel {
+  char byte = 'c';
+  ::iovec content{&byte, 1};
+  alignas(::cmsghdr) char beside[CMSG_SPACE(sizeof(int))] = {};
+  ::msghdr head{};
+  parcel() {
+    head.msg_iov = &content;
+    head.msg_iovlen = 1;
+    head.msg_control = beside;
+    head.msg_controllen = sizeof beside;
+  }
+};
+
+// Takes connections and hands them over, until the input is closed.
+[[noreturn]] void hand_over(int door, int to) {
+  ::pollfd wait[] = {{door, POLLIN, 0}, {STDIN_FILENO, POLLIN, 0}};
+  while (::poll(wait, 2, -1) >= 0 && wait[1].revents == 0) {
+    const int guest = ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+    if (guest < 0)
+      continue;
+    parcel all;
+    ::cmsghdr* const what = CMSG_FIRSTHDR(&all.head);
+    what->cmsg_level = SOL_SOCKET;
+    what->cmsg_type = SCM_RIGHTS;
+    what->cmsg_len = CMSG_LEN(sizeof guest);
+    std::memcpy(CMSG_DATA(what), &guest, sizeof guest);
+    (void)::sendmsg(to, &all.head, MSG_NOSIGNAL);
+    ::close(guest);
+  }
+  ::_exit(0);
+}
+// What was handed over; under 0 when nothing is there.
+int handed(int from) {
+  parcel all;
+  if (::recvmsg(from, &all.head, MSG_CMSG_CLOEXEC) <= 0)
+    return -1;
+  const ::cmsghdr* const what = CMSG_FIRSTHDR(&all.head);
+  if (what == nullptr)
+    return -1;
+  int guest = -1;
+  std::memcpy(&guest, CMSG_DATA(what), sizeof guest);
+  return guest;
+}
+
+// Goes on in the process that answers, whose connections come from what it returns.
+int split(int door, bool apart) {
+  int ends[2];
+  if (::socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0, ends) != 0)
+    fail("socketpair");
+  const ::pid_t child = ::fork();
+  if (child < 0)
+    fail("fork");
+  if (child != 0) {
+    if (apart)
+      ::waitpid(child, nullptr, 0);
+    hand_over(door, ends[0]);
+  }
+  if (apart) {
+    const ::pid_t other = ::fork(); // whose parent ends now
+    if (other != 0)
+      ::_exit(other < 0 ? 1 : 0);
+  }
+  ::close(door);
+  return ends[1];
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+  const std::int64_t delay = argc > 1 ? std::atoll(argv[1]) * 1000 : 0;
+  const std::int64_t stop_after = argc > 3 ? std::atoll(argv[2]) * 1'000'000 : -1;
+  const std::int64_t stop_for = argc > 3 ? std::atoll(argv[3]) * 1'000'000 : 0;
+  const std::int64_t work = argc > 4 ? std::atoll(argv[4]) * 1000 : 0;
+  ::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
+  const std::string_view form = argc > 5 ? argv[5] : "";
+  int door = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  ::sockaddr_in at{};
+  at.sin_family = AF_INET;
+  at.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  ::socklen_t size = sizeof at;
+  if (door < 0 || ::bind(door, reinterpret_cast<::sockaddr*>(&at), sizeof at) != 0 ||
+      ::listen(door, 4096) != 0 ||
+      ::getsockname(door, reinterpret_cast<::sockaddr*>(&at), &size) != 0)
+    fail("listen");
+  const bool splits = form == "child" || form == "apart";
+  if (splits)
+    door = split(door, form == "apart");
+  if (form == "threads")
+    for (int i = 0; i < 7; ++i)
+      std::thread([] { ::pause(); }).detach();
+  std::printf("%u %d\n", static_cast<unsigned>(ntohs(at.sin_port)), static_cast<int>(::getpid()));
+  std::fflush(stdout);
+
+  const int poll = ::epoll_create1(EPOLL_CLOEXEC);
+  const auto watch = [poll](int fd) {
+    ::epoll_event what{};
+    what.events = EPOLLIN;
+    what.data.fd = fd;
+    if (::epoll_ctl(poll, EPOLL_CTL_ADD, fd, &what) != 0)
+      fail("epoll_ctl");
+  };
+  watch(door);
+  watch(STDIN_FILENO);
+
+  std::unordered_map<int, connection> guests;
+  std::deque<answer> due; // in the order of their times, since each waits equally long
+  std::uint64_t counted = 0;
+  std::int64_t first = 0;
+  bool stopped = false;
+  constexpr std::string_view text = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nplain answer";
+  while (true) {
+    std::int64_t now = now_ns();
+    if (!stopped && stop_after >= 0 && first != 0 && now >= first + stop_after) {
+      stopped = true;
+      const ::timespec pause{stop_for / 1'000'000'000, stop_for % 1'000'000'000};
+      ::nanosleep(&pause, nullptr);
+      now = now_ns();
+    }
+    // Answers to one connection that are due together go out in one piece.
+    while (!due.empty() && due.front().due <= now) {
+      const answer next = due.front();
+      std::string all;
+      while (!due.empty() && due.front().due <= now && due.front().to == next.to &&
+             due.front().guest == next.guest) {
+        if (work > 0)
+          compute(work);
+        all += text;
+        due.pop_front();
+      }
+      const auto to = guests.find(next.to);
+      if (to != guests.end() && to->second.guest == next.guest)
+        (void)::send(next.to, all.data(), all.size(), MSG_NOSIGNAL);
+    }
+    ::epoll_event events[256];
+    ::timespec wait{0, 0};
+    if (!due.empty()) {
+      const std::int64_t left = std::max<std::int64_t>(0, due.front().due - now_ns());
+      wait = {left / 1'000'000'000, left % 1'000'000'000};
+    }
+    const int count = ::epoll_pwait2(poll, events, 256, due.empty() ? nullptr : &wait, nullptr);
+    if (count < 0 && errno != EINTR)
+      fail("epoll_pwait2");
+    now = now_ns();
+    for (int i = 0; i < count; ++i) {
+      const int fd = events[i].data.fd;
+      if (fd == door) {
+        const int guest =
+            splits ? handed(door) : ::accept4(door, nullptr, nullptr, SOCK_NONBLOCK | SOCK_CLOEXEC);
+        if (guest < 0)
+          continue;
+        const int on = 1;
+        ::setsockopt(guest, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
+        guests[guest] = {++counted, {}};
+        watch(guest);
+        continue;
+      }
+      char room[16384];
+      const ::ssize_t got = ::read(fd, room, sizeof room);
+      if (got < 0 && errno == EAGAIN)
+        continue;
+      if (got <= 0) {
+        if (fd == STDIN_FILENO)
+          return 0;
+        guests.erase(fd);
+        ::close(fd);
+        continue;
+      }
+      if (fd == STDIN_FILENO)
+        continue;
+      if (first == 0)
+        first = now;
+      connection& from = guests[fd];
+      from.heard.append(room, static_cast<std::size_t>(got));
+      std::size_t used = 0;
+      for (std::size_t end = 0; (end = from.heard.find("\r\n\r\n", used)) != std::string::npos;
+           used = end + 4)
+        due.push_back({now + delay, fd, from.guest});
+      from.heard.erase(0, used);
+    }
+  }
+}

@@ -32,26 +32,26 @@ struct conn {
 
 static void* worker(void* arg) {
   (void)arg;
-  int l = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
+  int listener = socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK, 0);
   int one = 1;
-  setsockopt(l, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
-  setsockopt(l, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
+  setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+  setsockopt(listener, SOL_SOCKET, SO_REUSEPORT, &one, sizeof one);
   struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons((unsigned short)port)};
   a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  if (bind(l, (struct sockaddr*)&a, sizeof a) < 0 || listen(l, 1024) < 0) {
+  if (bind(listener, (struct sockaddr*)&a, sizeof a) < 0 || listen(listener, 1024) < 0) {
     perror("listen");
     exit(1);
   }
   int ep = epoll_create1(0);
   struct epoll_event ev = {.events = EPOLLIN, .data.ptr = NULL};
-  epoll_ctl(ep, EPOLL_CTL_ADD, l, &ev);
+  epoll_ctl(ep, EPOLL_CTL_ADD, listener, &ev);
   struct epoll_event events[64];
   for (;;) {
     int n = epoll_wait(ep, events, 64, -1);
     for (int i = 0; i < n; ++i) {
       if (!events[i].data.ptr) { /* the listener */
         for (;;) {
-          int fd = accept4(l, NULL, NULL, SOCK_NONBLOCK);
+          int fd = accept4(listener, NULL, NULL, SOCK_NONBLOCK);
           if (fd < 0)
             break;
           struct conn* c = calloc(1, sizeof *c);

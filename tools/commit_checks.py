@@ -116,7 +116,7 @@ def for_tool_tests(f):
         or f.endswith('.py')
 
 
-COMPONENTS = under('libraries/', 'hal/', 'platforms/', 'examples/')
+COMPONENTS = under('libraries/', 'hal/', 'platforms/', 'examples/', 'benchmarks/suite/')
 
 
 def is_cxx(f):

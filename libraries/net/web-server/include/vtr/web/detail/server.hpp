@@ -265,7 +265,8 @@ private:
       scope.start(name_.run(all_.ending.token(), tells));
       scope.start(name_.tell_changes(all_.ending.token(), tells));
     }
-    co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
+    entrance door{this};
+    co_await io::accept_loop(door, loop, admission{this, &scope}, scope.token());
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();
@@ -329,6 +330,58 @@ private:
       (void)co_await net_->loop().sleep_for(time::seconds(1), until);
     }
   }
+
+  // A line when the system gives no connection for want of room: who knocks then waits, and
+  // learns nothing. One an hour for each reason, for the accept is tried again and again.
+  void tell_full(io::error why) noexcept {
+    if (why != io::error::no_descriptors && why != io::error::no_buffer_space)
+      return;
+    time::instant& quiet = all_.quiet_about_full[why == io::error::no_descriptors ? 0 : 1];
+    const time::instant now = net_->loop().now();
+    if (now < quiet)
+      return;
+    quiet = now + time::hours(1);
+    char room[line::most];
+    std::string_view reason;
+    if constexpr (requires { net_->why_full(why, room); })
+      reason = net_->why_full(why, room);
+    tell(full_line(all_.connections, why, reason).view());
+  }
+
+  // The listener as the accept loop has it: a failure for want of room is told.
+  struct entrance {
+    using stream_type = server::stream_type;
+    using endpoint_type = typename listener_type::endpoint_type;
+    class next {
+    public:
+      next(server* to, io::cancel_token stop) : to_(to), below_(to->listener_->accept(stop)) {}
+      bool await_ready() { return below_.await_ready(); }
+      template <class Promise>
+      auto await_suspend(std::coroutine_handle<Promise> loop) {
+        return below_.await_suspend(loop);
+      }
+      auto await_resume() {
+        auto taken = below_.await_resume();
+        if (!taken) [[unlikely]]
+          to_->tell_full(taken.error());
+        return taken;
+      }
+
+    private:
+      server* to_;
+      decltype(std::declval<listener_type&>().accept(io::cancel_token{})) below_;
+    };
+
+    server* to;
+
+    next accept(io::cancel_token stop) { return {to, stop}; }
+    [[nodiscard]] endpoint_type local_endpoint() const { return to->listener_->local_endpoint(); }
+    [[nodiscard]] io::cancel_token descriptor_freed() noexcept
+      requires requires(listener_type& below) { below.descriptor_freed(); }
+    {
+      return to->listener_->descriptor_freed();
+    }
+  };
 
   // Which connections are let in (io::accept_policy).
   struct admission {

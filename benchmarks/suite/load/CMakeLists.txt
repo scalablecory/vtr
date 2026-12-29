@@ -1,0 +1,31 @@
+# The load tool of the benchmark suite (decision 0285): it makes requests of a web server and says
+# how many a second it answers and how long they take.
+cmake_minimum_required(VERSION 3.28)
+project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+set(load_deps network http arena executor sync async-io buffer coro time)
+if(NOT WIN32)
+  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp system_linux.cpp
+    server_process.cpp server_process_linux.cpp DEPS ${load_deps} uri net-system)
+  vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
+  vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
+    server_process_linux.cpp DEPS async-io time random)
+endif()
+if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
+  foreach(name load_program_test load_server_cpu_test)
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
+      $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
+    set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+      LABELS "build-target:load;build-target:load_plain_server")
+  endforeach()
+endif()
+vtr_fuzz(NAME load_answers_fuzz SOURCES fuzz/answers_fuzz.cpp DEPS http arena
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
+  DEPS http arena time random)
+vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp
+  DEPS ${load_deps} uri network-testing)
+vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
+  DEPS ${load_deps} network-testing TIMEOUT 60)

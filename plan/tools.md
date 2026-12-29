@@ -2995,17 +2995,29 @@ Done:
   - [ ] Of two entries that are the same word for word, only the last gets the verdict of
     a run (`wanted` in `last_verdicts`, `tools/mutate/unproven.py`): the gate then says
     that the other never ran. `--check-spec` could refuse the second. (By reading.)
-- [ ] **N182.** One command for a finished feature's tests, ten minutes at most, three of
-  them mutations (the owner, 2026-12-28; `plan/rules.md`). Being designed under the claim
-  "a finished feature's tests in ten minutes".
-  - [ ] It tries more seeds of the twins that a batch touched, about 20 s: 600 seeds of
-    one twin found the only fault that needed a run at the end, where its own 20 had
-    passed on three compilers. (From the DNS over TLS self-review, 2026-12-28.)
-  - [ ] `check.py lint` without files, on a clean tree with commits ahead of main, lints
-    what the branch changed, or fails and names `--changed`. (The same self-review.)
+- [x] **N182.** One command for a finished feature's tests, ten minutes at most, three of
+  them mutations (the owner, 2026-12-28; `plan/rules.md`): `tools/check.py done`, with
+  what it runs and in which order in the docstring of `tools/done.py`. A fault planted in
+  `fat` was found in 5 min 12 s, cold 32-bit builds included. (2026-12-28.)
+  - [x] It tries new seeds of the tests of a changed component that search over seeds,
+    30 s at most: 600 seeds of one twin found the only fault that needed a run at the
+    end, where its own 20 had passed on three compilers. (From the DNS over TLS
+    self-review, 2026-12-28.)
+  - [x] The runs on a commit that was amended since count for the feature, by the branch's
+    name. Those before a rebase onto a newer origin/main do not.
+  - [ ] No run yet on a finished feature of a library: the first ones show whether the
+    time is enough for a header that many include.
+  - [x] `check.py lint` without files, on a clean tree with commits ahead of main, lints
+    what the branch changed, and says so. (The same self-review.)
   - [ ] A chain of checks in one job stops when one of them is killed: after a gate that
     the lead had stopped, the next one started. (From the damaged cards' self-review,
     2026-12-28.)
+  - [ ] After five to ten features, `done.jsonl` is read once: which ran over, what was
+    left out, and whether a later run found something there. (From the self-review of
+    `check.py done`, 2026-12-28.)
+- [ ] **N183.** `merge.py check` skips the tool tests that a commit passed on the same
+  files: they are 110 to 125 s of its two minutes, also for a merge of text. (From the
+  self-review of `check.py done`, 2026-12-28.)
 - [x] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed

@@ -1,0 +1,586 @@
+// What a person types and what they read: the command line, the first look at a server, and the
+// report.
+#include "../options.hpp"
+#include "../probe.hpp"
+#include "../report.hpp"
+#include "stub_server.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <vtr/net/run.hpp>
+#include <vtr/net/testing/server.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::literals;
+using net::testing::step;
+
+namespace {
+
+std::expected<load::options, std::string> typed(std::vector<const char*> words) {
+  return load::read_options(words);
+}
+std::string refusal(std::vector<const char*> words) {
+  const auto read = typed(std::move(words));
+  return read ? "taken" : read.error();
+}
+bool has(std::string_view text, std::string_view part) {
+  return text.find(part) != std::string_view::npos;
+}
+
+using network = net::testing::made_up_network;
+
+std::expected<load::found, std::string> look_at(network& net, const char* address,
+                                                bool elsewhere = false) {
+  auto what = typed({address});
+  REQUIRE(what);
+  what->elsewhere = elsewhere;
+  return net::run(net, [&](network& on) { return load::look(on, *what); });
+}
+
+using looked = std::expected<load::found, std::string>;
+
+task<looked> look_and_stop(network& net, const load::options& what,
+                           const load::testing::behaviour& how, load::testing::served& seen,
+                           exec::open_scope& scope) {
+  scope.start(load::testing::serve(net, 8080, how, seen, scope.token()));
+  auto told = co_await load::look(net, what);
+  scope.cancel();
+  co_return told;
+}
+task<looked> look_with_server(network& net, const load::options& what,
+                              const load::testing::behaviour& how) {
+  load::testing::served seen;
+  co_return co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return look_and_stop(net, what, how, seen, scope); });
+}
+
+// A server on this machine, and the look at it.
+std::expected<load::found, std::string> look_here(const load::testing::behaviour& how) {
+  network net;
+  const auto what = typed({"http://localhost:8080/"});
+  REQUIRE(what);
+  return net::run(net, [&](network& on) { return look_with_server(on, *what, how); });
+}
+
+// Ten seconds in which `right` requests a second were answered, each in this time.
+load::tally ten_seconds(std::uint64_t right, time::duration took) {
+  load::tally seen;
+  seen.asked = seen.right = seen.done_in_time = seen.due_in_time = seen.ended_in_time = right * 10;
+  for (std::uint64_t i = 0; i < seen.right; ++i) {
+    seen.latency.add(took);
+    seen.lateness.add(1_us);
+  }
+  seen.used.computed = 1_s;
+  return seen;
+}
+std::string told(const load::options& what, std::vector<load::tally> runs, bool same = true,
+                 const load::server_use& server = {}) {
+  return load::report(what, 1, same, runs, server);
+}
+
+} // namespace
+
+TEST_CASE("load: an address is read as a browser has it") {
+  const auto all =
+      typed({"HTTP://[::1]:8080/a/b?c=d", "--connections", "10", "--at-once=4", "--rate", "2500.5",
+             "--seconds", "7", "--warm-up", "0", "--runs", "1", "--threads", "2", "--elsewhere"});
+  REQUIRE(all);
+  CHECK_EQ(all->to.host, "::1");
+  CHECK_EQ(all->to.port, 8080);
+  CHECK_EQ(all->to.request(), "GET /a/b?c=d HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n");
+  CHECK_EQ(all->connections, 10u);
+  CHECK_EQ(all->at_once, 4u);
+  CHECK_EQ(all->rate, 2500.5);
+  CHECK_EQ(all->seconds, 7u);
+  CHECK_EQ(all->warm_up, 0u);
+  CHECK_EQ(all->runs, 1u);
+  CHECK_EQ(all->threads, 2u);
+  CHECK(all->elsewhere);
+  const auto least = typed({"localhost"});
+  REQUIRE(least);
+  CHECK_EQ(least->to.port, 80);
+  CHECK_EQ(least->to.request(), "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+  CHECK_EQ(least->rate, 0.0);
+  CHECK(!least->elsewhere);
+  const auto short_form = typed({"localhost:8080"});
+  REQUIRE(short_form);
+  CHECK_EQ(short_form->to.host, "localhost");
+  CHECK_EQ(short_form->to.port, 8080);
+}
+
+TEST_CASE("load: what cannot be done is refused with the reason") {
+  CHECK(has(refusal({}), "which server?"));
+  CHECK(has(refusal({"--rate", "5"}), "which server?"));
+  CHECK(has(refusal({"https://localhost/"}), "https is not there yet"));
+  CHECK(has(refusal({"ftp://localhost/"}), "does not begin with http://"));
+  CHECK(has(refusal({"http://"}), "names no server"));
+  CHECK(has(refusal({"http://a b/"}), "is no address"));
+  CHECK(has(refusal({"http://me:word@localhost/"}), "leave it out"));
+  CHECK(has(refusal({"http://localhost:0/"}), "is no port"));
+  CHECK(has(refusal({"http://localhost:65536/"}), "is no port"));
+  CHECK(has(refusal({"localhost", "8080"}), "one address at a time"));
+  CHECK(has(refusal({"localhost", "--conections", "8"}), "there is no --conections"));
+  CHECK(has(refusal({"localhost", "--rate"}), "needs a number"));
+  CHECK(has(refusal({"localhost", "--rate", "50%"}), "it is --server-cpu 50%"));
+  for (const char* const bad : {"0", "-5", "nan", "inf", "10k", "", "1e9", "0x10"})
+    CHECK(has(refusal({"localhost", "--rate", bad}), "--rate takes requests a second"));
+  for (const char* const name :
+       {"--connections", "--at-once", "--seconds", "--runs", "--threads"}) {
+    for (const char* const bad : {"0", "-1", "1.5", "many", "", "99999999999999999999"})
+      CHECK(has(refusal({"localhost", name, bad}), "takes a whole number from 1"));
+  }
+  CHECK(has(refusal({"localhost", "--warm-up", "-1"}), "takes a whole number from 0"));
+  const auto help = typed({"--help"});
+  REQUIRE(help);
+  CHECK(help->help);
+}
+
+TEST_CASE("load: a quarter of the processors make the load, and no more than have a connection") {
+  load::options what;
+  CHECK_EQ(load::threads_for(what, 32), 8u);
+  CHECK_EQ(load::threads_for(what, 3), 1u);
+  what.threads = 6;
+  CHECK_EQ(load::threads_for(what, 4), 6u);
+  what.connections = 5;
+  CHECK_EQ(load::threads_for(what, 4), 5u);
+}
+
+TEST_CASE("load: the first look keeps the right answer, or finds that there is none") {
+  const auto same = look_here({});
+  REQUIRE(same);
+  CHECK_EQ(same->right.status, 200);
+  CHECK_EQ(same->right.content, "hello");
+  CHECK(same->right.same_content);
+  CHECK_EQ(same->at.port(), 8080);
+
+  load::testing::behaviour changes;
+  changes.answer = [](std::uint64_t number) {
+    return "HTTP/1.1 404 No\r\nContent-Length: 1\r\n\r\n" + std::to_string(number);
+  };
+  const auto other = look_here(changes);
+  REQUIRE(other);
+  CHECK_EQ(other->right.status, 404);
+  CHECK(!other->right.same_content);
+
+  load::testing::behaviour slow;
+  slow.takes = 6_s;
+  const auto late = look_here(slow);
+  REQUIRE(!late);
+  CHECK(has(late.error(), "gave no answer in 5 seconds"));
+
+  load::testing::behaviour odd;
+  odd.answer = [](std::uint64_t) { return std::string("+PONG\r\n\r\n"); };
+  const auto strange = look_here(odd);
+  REQUIRE(!strange);
+  CHECK(has(strange.error(), "gave no HTTP/1.1 answer"));
+}
+
+TEST_CASE("load: a page longer than the room for a head is kept whole") {
+  load::testing::behaviour how;
+  const std::string page(3 * load::answer_reader::head_room, 'x');
+  how.answer = [&page](std::uint64_t) {
+    return "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(page.size()) + "\r\n\r\n" + page;
+  };
+  const auto told = look_here(how);
+  REQUIRE(told);
+  CHECK(told->right.content == page);
+}
+
+TEST_CASE("load: nobody there is said at once, and so is a name that nobody has") {
+  network net;
+  const auto nobody = look_at(net, "localhost:81");
+  REQUIRE(!nobody);
+  CHECK_EQ(nobody.error(), "localhost:81: nobody answers there");
+  const auto no_name = look_at(net, "nowhere.example");
+  REQUIRE(!no_name);
+  CHECK_EQ(no_name.error(), "nowhere.example: there is no such name");
+}
+
+TEST_CASE("load: a server on another computer gets no request unless --elsewhere is said") {
+  network net;
+  net::testing::server far(
+      net, "far.example", 80,
+      {step::hears("\r\n\r\n"), step::says(std::string(load::testing::good_answer))});
+  const auto refused = look_at(net, "far.example");
+  REQUIRE(!refused);
+  CHECK(has(refused.error(), "is another computer"));
+  CHECK_EQ(far.heard(), "");
+  const auto taken = look_at(net, "far.example", true);
+  REQUIRE(taken);
+  CHECK_EQ(taken->right.content, "hello");
+}
+
+TEST_CASE("load: numbers are written with three digits that count") {
+  const auto text = [](time::duration time, bool at_least = false) {
+    return load::time_text({time, at_least});
+  };
+  CHECK_EQ(text(0_ns), "0.00 us");
+  CHECK_EQ(text(7_us), "7.00 us");
+  CHECK_EQ(text(9'996_ns), "10.0 us");
+  CHECK_EQ(text(99'960_ns), "100 us");
+  CHECK_EQ(text(999_us), "999 us");
+  CHECK_EQ(text(999'600_ns), "1.00 ms");
+  CHECK_EQ(text(12'340_us), "12.3 ms");
+  CHECK_EQ(text(2100_ms, true), "> 2.10 s");
+  CHECK_EQ(text(100_s), "100 s");
+  CHECK_EQ(load::with_commas(0), "0");
+  CHECK_EQ(load::with_commas(999), "999");
+  CHECK_EQ(load::with_commas(1000), "1,000");
+  CHECK_EQ(load::with_commas(1'234'567), "1,234,567");
+}
+
+TEST_CASE("load: the table has the median of the runs, the lowest and the highest") {
+  load::options what = *typed({"localhost:8080"});
+  const std::string text =
+      told(what, {ten_seconds(3000, 3_ms), ten_seconds(1000, 1_ms), ten_seconds(2000, 7_ms)});
+  CHECK(has(text, "http://localhost:8080/\n"
+                  "HTTP/1.1, 64 connections, 1 at once on each, as many requests as are answered\n"
+                  "3 runs of 10 s after 2 s of warm-up, 1 thread makes the load\n"));
+  CHECK(has(text, "                         median       lowest      highest\n"
+                  "requests a second         2,000        1,000        3,000\n"
+                  "latency P50             3.00 ms      1.00 ms      7.00 ms\n"));
+  CHECK(has(text, "the times of a full server"));
+  CHECK(!has(text, "busy"));
+  CHECK(!has(text, "not count as done"));
+  CHECK(!has(text, "differed"));
+  CHECK(has(told(what, {ten_seconds(10, 1_ms)}, false), "The first two answers differed"));
+  CHECK_EQ(load::run_line(what, 2, ten_seconds(1234, 1_ms)),
+           "run 2 of 3: 1,234 requests a second, P50 1.00 ms, P99 1.00 ms\n");
+}
+
+TEST_CASE("load: of an even number of runs the median is the mean of the middle two") {
+  const load::options what = *typed({"localhost", "--runs", "4"});
+  const std::string text = told(what, {ten_seconds(4000, 9_ms), ten_seconds(1000, 1_ms),
+                                       ten_seconds(2000, 2_ms), ten_seconds(3000, 4_ms)});
+  CHECK(has(text, "requests a second         2,500        1,000        4,000\n"
+                  "latency P50             3.00 ms      1.00 ms      9.00 ms\n"));
+  CHECK_EQ(load::median({4, 1, 3, 2}), 2.5);
+  CHECK_EQ(load::median({4, 1, 3}), 3.0);
+}
+
+TEST_CASE("load: a run's line says how many requests went wrong, in whatever way") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1234, 1_ms);
+  seen.wrong_status = 1000;
+  seen.wrong_content = 200;
+  seen.changed = 30;
+  seen.lost = 4;
+  seen.dropped = 50'000;
+  CHECK(has(load::run_line(what, 1, seen), ", P99 1.00 ms; 51,234 went wrong\n"));
+}
+
+TEST_CASE("load: requests that were dropped have a line, and those sent again as usual another") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  seen.dropped = 500;
+  CHECK(has(told(what, {seen}),
+            "\n500 requests (5.0 %) were dropped: the server ended the connection without a word"));
+  CHECK(!has(told(what, {seen}), "ordinary"));
+  seen.dropped = 0;
+  seen.sent_again = 500;
+  CHECK(has(told(what, {seen}), "\n500 requests (5.0 %) were sent again, as the server had said"));
+  CHECK(!has(told(what, {seen}), "dropped"));
+  // Which it was nobody knows, so it is not said to be ordinary.
+  seen.sent_again = 0;
+  seen.idle_dropped = 20;
+  CHECK(has(told(what, {seen}), "\n20 requests (0.20 %) were sent again: their connection ended "
+                                "just after it had been idle"));
+  CHECK(!has(told(what, {seen}), "ordinary"));
+}
+
+TEST_CASE("load: a server that takes only some of the connections: how many would do") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  CHECK(!has(told(what, {seen}), "never had an answer"));
+  seen.silent = 30;
+  CHECK(has(told(what, {ten_seconds(1000, 1_ms), seen}),
+            "\n30 of the 64 connections never had an answer: the server seems to take no more than "
+            "34 at a time. Fewer would do: try --connections 34.\n"));
+  seen.right = 0; // it answers nobody
+  CHECK(!has(told(what, {seen}), "never had an answer"));
+}
+
+TEST_CASE("load: a page that changes is said to, and what alone was checked") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  CHECK(!has(told(what, {seen}), "The page changes"));
+  seen.page_changes = true;
+  CHECK(has(told(what, {seen}), "\nThe page changes: "));
+}
+
+TEST_CASE("load: a rate that was not held, and what went wrong, stand under the table") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  const std::string held = told(what, {ten_seconds(1000, 1_ms)});
+  CHECK(!has(held, "not held"));
+  CHECK(!has(held, "over a tenth"));
+  CHECK(has(held, "Of it the tool itself took at least P50 1.00 us, P99 1.00 us."));
+  CHECK(has(held, "due a second              1,000\nrequests a second         1,000\n"));
+
+  load::tally seen = ten_seconds(810, 1_ms);
+  seen.wrong_status = 3;
+  seen.wrong_content = 100;
+  seen.lost = 1000;
+  seen.unanswered = 797;
+  seen.asked = seen.due_in_time = 10'000;
+  seen.ended_in_time = 9'203;
+  seen.failed_connects = 12;
+  seen.other_status = 500;
+  const std::string text = told(what, {seen});
+  CHECK(has(text, "due a second              1,000\nrequests a second           810\n"));
+  CHECK(has(text, "The rate was not held: 1,000 requests were due a second, and 920 ended, so the "
+                  "times grow with the length of the run.\n"));
+  CHECK(has(text, "\n3 requests (0.03 %) got another status than the first answer had, as 500, "
+                  "and do not count as done.\n"));
+  CHECK(!has(text, "fewer --connections"));
+  CHECK(has(text, "\n100 requests (1.0 %) got a content of another length"));
+  CHECK(has(text, "\n1,000 requests (10.0 %) got lost"));
+  CHECK(has(text, "\n797 requests (8.0 %) had no answer"));
+  CHECK(has(text, "\n12 times the server did not take a connection"));
+}
+
+TEST_CASE("load: a server that refuses at once is told by its refusals: nobody waits") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  load::tally seen = ten_seconds(400, 1_ms);
+  seen.wrong_status = 6000;
+  seen.asked = seen.due_in_time = seen.ended_in_time = 10'000;
+  seen.other_status = 503;
+  const std::string text = told(what, {ten_seconds(1000, 1_ms), seen});
+  CHECK(!has(text, "not held"));
+  CHECK(has(text, "6,000 requests (30.0 %) got another status"));
+  CHECK(has(text, "it may take fewer --connections"));
+}
+
+TEST_CASE("load: a slow server that keeps up has held the rate, though many are under way") {
+  // 500 ms for each of 1,000 a second: about 500 are under way at either edge.
+  load::tally slow;
+  slow.due_in_time = 1040;
+  slow.asked = 1040 + 480;
+  slow.ended_in_time = 975;
+  CHECK(load::held(slow));
+  // None were at the start, and 1,000 are at the end.
+  load::tally behind;
+  behind.due_in_time = behind.asked = 2000;
+  behind.ended_in_time = 1000;
+  CHECK(!load::held(behind));
+  // A tenth too few in ten seconds.
+  behind.due_in_time = behind.asked = 10'000;
+  behind.ended_in_time = 9'000;
+  CHECK(!load::held(behind));
+}
+
+TEST_CASE("load: the tool says when it is late or full itself") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  load::tally late = ten_seconds(1000, 1_ms);
+  for (int i = 0; i < 200; ++i)
+    late.lateness.add(900_us);
+  CHECK(has(told(what, {late}), "these times are the tool's as much as the server's"));
+  load::tally full = ten_seconds(1000, 1_ms);
+  full.used.computed = 7'100_ms;
+  CHECK(has(told(what, {full}), "busy for 71 % of the time"));
+  full.used.computed = 6'900_ms;
+  CHECK(!has(told(what, {full}), "busy"));
+  CHECK(!has(told(what, {full}), "stood in line"));
+  full.used = {900_ms, 100_ms};
+  CHECK(has(told(what, {full}),
+            "The tool's threads stood in line for a processor for 10.0 % of the time"));
+  full.used = {960_ms, 40_ms};
+  CHECK(!has(told(what, {full}), "stood in line"));
+}
+
+TEST_CASE("load: shares of the server's processors are read as percents, one or several") {
+  using shares = std::vector<std::uint32_t>;
+  const auto read = [](const char* text) {
+    const auto what = typed({"localhost", "--server-cpu", text});
+    return what ? what->server_cpu : shares{};
+  };
+  CHECK(read("50") == shares{50});
+  CHECK(read("50%") == shares{50});
+  CHECK(read("25,50%,75") == (shares{25, 50, 75}));
+  CHECK(read("1,95") == (shares{1, 95}));
+  for (const char* const bad : {"0", "96", "100", "", ",", "25,", "25, 50", "half", "0.5", "-5"})
+    CHECK(has(refusal({"localhost", "--server-cpu", bad}), "takes percents from 1 to 95"));
+  CHECK(has(refusal({"localhost", "--rate", "5", "--server-cpu", "50"}), "finds the rate itself"));
+}
+
+TEST_CASE("load: the server's processes and processors can be named") {
+  const auto what = typed({"localhost", "--server-pid", "4711,12", "--server-processors", "4"});
+  REQUIRE(what);
+  CHECK(what->server_pid == (std::vector<int>{4711, 12}));
+  CHECK_EQ(what->server_processors, 4u);
+  CHECK(typed({"localhost"})->server_pid.empty());
+  CHECK_EQ(typed({"localhost"})->server_processors, 0u);
+  for (const char* const bad : {"0", "", "12,", "shop", "-5", "99999999999"})
+    CHECK(has(refusal({"localhost", "--server-pid", bad}), "--server-pid takes"));
+  CHECK(has(refusal({"localhost", "--server-processors", "0"}), "--server-processors takes"));
+}
+
+TEST_CASE("load: so little computing that somebody else must do the work is not believed") {
+  CHECK(load::believable(1_s, 1'000'000, 1));
+  CHECK(!load::believable(999_ms, 1'000'000, 1));
+  CHECK(load::believable(100_ms, 1'000'000, 10)); // ten in one piece
+  CHECK(!load::believable(99_ms, 1'000'000, 10));
+  CHECK(load::believable(0_s, 0, 1));
+  const load::options what = *typed({"localhost"});
+  const load::server_use other{.name = "shop", .processors = 4, .shares = {}, .too_little = true};
+  const std::string text = told(what, {ten_seconds(1000, 1_ms)}, true, other);
+  CHECK(has(text, "How much the server computed is not known: the server's processes computed less "
+                  "than a microsecond for each request, so another process does its work. Name "
+                  "that one with --server-pid.\n"));
+  CHECK(!has(text, "waited for something else"));
+}
+
+TEST_CASE("load: standing in line is the reason for a small share only when it cost that much") {
+  CHECK(load::line_is_why(0.5, 0.5, 0.9));     // half of its processor went to another program
+  CHECK(!load::line_is_why(0.002, 0.54, 0.5)); // it waits for its disk, and computes nothing
+  CHECK(load::line_is_why(0.4, 0.2, 0.6));     // half of what is missing
+  CHECK(!load::line_is_why(0.4, 0.19, 0.6));   // less than that
+  CHECK(!load::line_is_why(0.88, 0.04, 0.9));  // hardly any wait
+}
+
+TEST_CASE("load: a full thread in a server that is not full is told, and sockets not seen") {
+  load::options what = *typed({"localhost"});
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  load::server_use one{.name = "shop", .processors = 4, .shares = {0.26}, .busiest = 0.97};
+  const std::string text = told(what, runs, true, one);
+  CHECK(has(text, "One thread of the server computed for 97 % of the time: it is full, though the "
+                  "server's processors are not.\n"));
+  CHECK(!has(text, "waited for something else"));
+  CHECK(!has(text, "Beside it"));
+  one.shares = {0.96}; // all are
+  CHECK(!has(told(what, runs, true, one), "One thread"));
+  one.shares = {0.26};
+  one.busiest = 0.5;
+  one.hidden = 2;
+  CHECK(!has(told(what, runs, true, one), "One thread"));
+  CHECK(has(told(what, runs, true, one), "Beside it 2 more sockets listen there"));
+  what.server_processors = 4;
+  CHECK(has(told(what, runs, true, one), "of 4 processors, as --server-processors says.\n"));
+}
+
+TEST_CASE("load: the smaller the share, the nearer the runs have to be to it") {
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  const auto moved = [&](const char* wanted, double share) {
+    return has(
+        told(*typed({"localhost", "--server-cpu", wanted}), runs, true, {"shop", 4, {share}}),
+        "That is not the share");
+  };
+  CHECK(!moved("25", 0.274));
+  CHECK(moved("25", 0.276));
+  CHECK(!moved("75", 0.795));
+  CHECK(moved("75", 0.805));
+  CHECK(!moved("5", 0.059));
+  CHECK(moved("5", 0.061));
+}
+
+TEST_CASE("load: the table has the server's share, of what, and whether it is the wanted one") {
+  load::options what = *typed({"localhost", "--server-cpu", "50"});
+  what.rate = 1000;
+  const std::vector<load::tally> runs(3, ten_seconds(1000, 1_ms));
+  const std::string right = told(what, runs, true, {"shop (process 7)", 4, {0.49, 0.53, 0.512}});
+  CHECK(has(right, "1,000 requests a second for 50 % of the server's processors\n"));
+  CHECK(has(right, "server's CPU             51.2 %       49.0 %       53.0 %\n"));
+  CHECK(has(right, "what shop (process 7) computed, of the time of 4 processors, on which it may "
+                   "run.\n"));
+  CHECK(!has(right, "not the share"));
+  CHECK(!has(right, "stood in line"));
+  CHECK(
+      has(told(what, runs, true, {"shop", 4, {0.5, 0.5, 0.5}, 0.19}),
+          "Its threads stood in line for a processor for 19.0 % of the time that they wanted one, "
+          "so the times are longer than its own.\n"));
+  const std::string moved = told(what, runs, true, {"shop", 1, {0.56, 0.57, 0.58}});
+  CHECK(has(moved, "of the time of 1 processor, on"));
+  CHECK(has(moved, "That is not the share that the rate was found for"));
+  CHECK(!has(told(what, runs), "server's CPU"));
+}
+
+TEST_CASE("load: a server that is not full without a rate is not said to be") {
+  const load::options what = *typed({"localhost"});
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  const std::string waits = told(what, runs, true, {"shop", 4, {0.3}});
+  CHECK(has(waits, "The server's processors were not full"));
+  CHECK(!has(waits, "all that it could do"));
+  const std::string full = told(what, runs, true, {"shop", 4, {0.97}});
+  CHECK(!has(full, "were not full"));
+  CHECK(has(full, "all that it could do"));
+}
+
+TEST_CASE("load: several shares stand under each other, with what is wrong with each") {
+  const load::options what = *typed({"localhost"});
+  const std::vector<load::share_result> all = {
+      {.asked = 25,
+       .missing = "",
+       .share = 0.251,
+       .runs = {ten_seconds(900, 3_ms), ten_seconds(1100, 1_ms), ten_seconds(1000, 2_ms)},
+       .flaws = {}},
+      {.asked = 50,
+       .missing = "",
+       .share = 0.448,
+       .runs = {ten_seconds(12'000, 7_ms)},
+       .flaws = {"12 went wrong", "rate not held"}},
+      {.asked = 75, .missing = "full at 46 % of 4 processors", .runs = {}, .flaws = {}}};
+  CHECK_EQ(load::summary(what, 4, all),
+           "\nThe server's CPU, of 4 processors\n"
+           "asked for      used    requests a second          P50          P90          P99\n"
+           "     25 %    25.1 %                1,000      2.00 ms      2.00 ms      2.00 ms\n"
+           "     50 %    44.8 %               12,000      7.00 ms      7.00 ms      7.00 ms    "
+           "12 went wrong, rate not held\n"
+           "     75 %         -    full at 46 % of 4 processors\n"
+           "Two servers at the same share do not answer as many requests a second. To compare "
+           "their times, measure both at one --rate as well.\n");
+}
+
+TEST_CASE("load: each warning under a table has its words for the summary's row") {
+  using words = std::vector<std::string>;
+  load::options what = *typed({"localhost", "--server-cpu", "50"});
+  what.rate = 1000;
+  const load::server_use fine{.name = "shop", .processors = 4, .shares = {0.5}, .busiest = 0.6};
+  const auto flaws = [&](const load::tally& run, const load::server_use& server) {
+    return load::flaws(what, 1, {&run, 1}, server);
+  };
+  const load::tally good = ten_seconds(1000, 1_ms);
+  CHECK(flaws(good, fine) == words{});
+  load::tally bad = good;
+  bad.dropped = 1200;
+  CHECK(flaws(bad, fine) == words{"1,200 went wrong"});
+  bad = good;
+  bad.unanswered = 7;
+  CHECK(flaws(bad, fine) == words{"7 unanswered"});
+  bad = good;
+  bad.ended_in_time = 5000;
+  CHECK(flaws(bad, fine) == words{"rate not held"});
+  bad = good;
+  bad.used = {8_s, 0_s};
+  CHECK(flaws(bad, fine) == words{"the tool was busy"});
+  bad.used = {1_s, 1_s};
+  CHECK(flaws(bad, fine) == words{"the tool stood in line"});
+  bad = good;
+  for (int i = 0; i < 200; ++i)
+    bad.lateness.add(900_us);
+  CHECK(flaws(bad, fine) == words{"the tool was late"});
+  load::server_use server = fine;
+  server.shares = {0.4};
+  CHECK(flaws(good, server) == words{"not the share asked for"});
+  server = fine;
+  server.busiest = 0.95;
+  CHECK(flaws(good, server) == words{"a thread of the server was full"});
+  server = fine;
+  server.in_line = 0.2;
+  CHECK(flaws(good, server) == words{"the server stood in line"});
+}
+
+TEST_CASE("load: without a right answer there is no table of zeros") {
+  const load::options what = *typed({"localhost"});
+  load::tally none;
+  none.asked = none.lost = 50;
+  const std::string text = told(what, {none, none, none});
+  CHECK(has(text, "No right answer came.\n150 requests (100.0 %) got lost"));
+  none.lost = 49;
+  none.wrong_content = 1;
+  CHECK(has(told(what, {none}), "\n1 request (2.0 %) got a content of another length"));
+  CHECK(!has(text, "latency"));
+}

@@ -1,0 +1,548 @@
+#!/usr/bin/env python3
+"""Whether a server of the shop does what contract.md says. One that does not is not measured.
+
+  conformance.py SERVER [ARG...]     # e.g. .../publish/shop/release_linux-x64/shop
+
+Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
+names, asks every call over HTTP, and stops all three. What an answer has to be comes from the
+database, by queries of this file's own. What the server sent to PostgreSQL is read from its log.
+"""
+import base64
+import concurrent.futures
+import contextlib
+import datetime
+import email.utils
+import hashlib
+import http.client
+import json
+import os
+import re
+import signal
+import socket
+import subprocess
+import sys
+import time
+import unittest
+
+import database
+
+LARGEST = 2**53 - 1
+SECONDS = 20  # for one answer, when a neighbor of the server is away too
+
+shop = None  # the running Shop
+
+
+class Answer:
+    def __init__(self, reply):
+        self.status, self.head, self.body = reply.status, reply.headers, reply.read()
+
+    def json(self):
+        return json.loads(self.body)
+
+
+class Shop:
+    """The three programs."""
+
+    def __init__(self, command):
+        # The statements as they arrive, with their names. No measured run logs them.
+        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
+        self.command = command
+        self.server = None
+        self.port = database.free_port()
+
+    def start(self):
+        self.data.start()
+        path = os.path.join(self.data.sockets, 'server.log')
+        with open(path, 'wb') as log:
+            self.server = subprocess.Popen(
+                [*self.command, '--listen', '127.0.0.1:%d' % self.port, *self.data.for_a_server(),
+                 '--connections', '20'], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                preexec_fn=database.ends_with_us(signal.SIGKILL))
+        for _ in range(600):
+            if self.server.poll() is not None:
+                break
+            with contextlib.suppress(OSError):
+                socket.create_connection(('127.0.0.1', self.port), 1).close()
+                return
+            time.sleep(0.05)
+        raise database.Missing('the server did not start; its output is in %s' % path)
+
+    def stop(self):
+        if self.server is not None and self.server.poll() is None:
+            self.server.kill()
+            self.server.wait()
+        self.data.stop()
+
+    def ask(self, method, path, token=None, body=None, head=None):
+        """One request on a connection of its own. `body` is bytes, or what json can write."""
+        head = dict(head or {})
+        if token is not None:
+            head['Authorization'] = 'Bearer ' + token
+        if body is not None:
+            head.setdefault('Content-Type', 'application/json')
+            if not isinstance(body, bytes):
+                body = json.dumps(body).encode()
+        line = http.client.HTTPConnection('127.0.0.1', self.port, timeout=SECONDS)
+        try:
+            line.request(method, path, body, head)
+            return Answer(line.getresponse())
+        finally:
+            line.close()
+
+    def rows(self, query):
+        """The rows of a query, each a dict in the order of its columns."""
+        return json.loads(self.data.sql(
+            "select coalesce(json_agg(row_to_json(q)), '[]') from (%s) q" % query))
+
+    def session_row(self, token):
+        return self.rows('select customer_id, extract(epoch from expires_at) as until'
+                         " from sessions where token_hash = '%s'" % bytea(token))
+
+    def add_session(self, token, customer, left):
+        self.data.sql("insert into sessions values ('%s', %d, now() + interval '%s')"
+                      % (bytea(token), customer, left))
+
+    def memcached(self, command):
+        """The first line of its answer, and the value behind it if there is one."""
+        with socket.create_connection(('127.0.0.1', self.data.memcached), 5) as line:
+            line.sendall(command)
+            with line.makefile('rb') as reply:
+                first = reply.readline().split()
+                value = reply.read(int(first[3])) if first[0] == b'VALUE' else None
+                return first, value
+
+    def cached(self, token):
+        """The value that memcached holds for a token, or None."""
+        return self.memcached(b'get %s\r\n' % key_of(token))[1]
+
+
+def made_token(words):
+    digest = hashlib.sha256(words.encode()).digest()
+    return base64.urlsafe_b64encode(digest).rstrip(b'=').decode()
+
+
+def token_of(customer):
+    return made_token('bench-session-%d' % customer)
+
+
+def cold_token_of(customer):
+    return made_token('bench-cold-%d' % customer)
+
+
+def bytea(token):
+    return '\\x' + hashlib.sha256(token.encode()).hexdigest()
+
+
+def key_of(token):
+    return b'session:' + hashlib.sha256(token.encode()).hexdigest().encode()
+
+
+def written(value):
+    """The one way in which the contract has it as bytes."""
+    return json.dumps(value, ensure_ascii=False, separators=(',', ':')).encode()
+
+
+class Case(unittest.TestCase):
+    maxDiff = 3000
+
+    def expect(self, answer, status, value=None):
+        """The answer is this, to the byte; without a value it has no body."""
+        body = b'' if value is None else written(value)
+        self.assertEqual((answer.status, answer.body.decode('utf-8', 'replace')),
+                         (status, body.decode()))
+        self.assertIsNotNone(email.utils.parsedate_to_datetime(answer.head['Date']))
+        self.assertIsNone(answer.head['Content-Encoding'])
+        if value is not None:
+            self.assertIn(answer.head['Content-Type'].lower().replace(' ', ''),
+                          ('application/json', 'application/json;charset=utf-8'))
+
+    def refused(self, status, word, *request, **more):
+        with self.subTest(request=request, more=str(more)[:200]):
+            answer = shop.ask(*request, **more)
+            self.expect(answer, status, {'error': word})
+            if word == 'not_signed_in':
+                self.assertEqual(answer.head['WWW-Authenticate'], 'Bearer')
+
+    def login(self, customer):
+        answer = shop.ask('POST', '/login', body={'email': 'customer%d@shop.test' % customer,
+                                                  'password': 'password-%d' % (customer % 10)})
+        self.assertEqual(answer.status, 200, answer.body)
+        return answer.json()['token'], answer
+
+
+class Accounts(Case):
+    def test_login_gives_a_token_of_which_only_the_hash_is_kept(self):
+        before = time.time()
+        token, answer = self.login(20)
+        self.assertRegex(token, r'\A[A-Za-z0-9_-]{43}\Z')
+        expires = answer.json()['expires_at']
+        self.assertRegex(expires, r'\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\Z')
+        self.expect(answer, 200, {'token': token, 'expires_at': expires})
+        until = datetime.datetime.fromisoformat(expires).timestamp()
+        self.assertAlmostEqual(until, before + 30 * 86400, delta=60)
+        self.assertEqual(shop.session_row(token), [{'customer_id': 20, 'until': until}])
+        name, address = "Zoë O'Neil 20", 'customer20@shop.test'
+        self.assertEqual(shop.cached(token).decode(), '20\n%d\n%s\n%s' % (until, address, name))
+        self.expect(shop.ask('GET', '/me', token), 200, {'id': 20, 'name': name, 'email': address})
+        self.assertNotEqual(self.login(20)[0], token)
+
+    def test_a_wrong_password_and_an_unknown_email_cost_and_say_the_same(self):
+        def seconds(address, password):
+            start = time.perf_counter()
+            self.refused(401, 'wrong_email_or_password', 'POST', '/login',
+                         body={'email': address, 'password': password})
+            return time.perf_counter() - start
+        seconds('nobody@shop.test', 'password-1')  # the first may load what it needs
+        wrong = min(seconds('customer1@shop.test', 'password-2') for _ in range(5))
+        nobody = min(seconds('nobody@shop.test', 'password-1') for _ in range(5))
+        self.assertGreater(nobody, wrong / 2)
+        self.assertGreater(wrong, nobody / 2)
+        seconds('CUSTOMER1@shop.test', 'password-1')
+
+    def test_login_refuses_what_is_not_its_json(self):
+        for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
+                     b'{"password":"password-1"}', b'{"email":1,"password":"password-1"}',
+                     b'{"email":null,"password":"password-1"}',
+                     b'{"Email":"customer1@shop.test","password":"password-1"}',
+                     b'{"email":"customer1@shop.test","password":"password-1"} x',
+                     b'{"email":"\xff","password":"password-1"}'):
+            self.refused(400, 'bad_request', 'POST', '/login', body=body)
+        good = b'{"more":[1],"password":"password-1","email":"customer1@shop.test"}'
+        self.assertEqual(shop.ask('POST', '/login', body=good).status, 200)
+
+    def test_logout_ends_this_token_everywhere(self):
+        token, other = self.login(21)[0], self.login(21)[0]
+        self.assertIsNotNone(shop.cached(token))
+        self.expect(shop.ask('POST', '/logout', token), 204)
+        self.assertIsNone(shop.cached(token))
+        self.assertEqual(shop.session_row(token), [])
+        self.refused(401, 'not_signed_in', 'GET', '/me', token)
+        self.assertEqual(shop.ask('GET', '/me', other).status, 200)
+
+    def test_every_call_looks_at_the_token_first(self):
+        expired = made_token('expired')
+        shop.add_session(expired, 1, '-1 hour')
+        good = token_of(3)
+        self.assertEqual(shop.ask('GET', '/me', good).status, 200)
+        for method, path, body in (
+                ('POST', '/logout', None), ('GET', '/me', None), ('GET', '/products', None),
+                ('GET', '/products/abc', None), ('POST', '/orders', b'{'), ('GET', '/orders', None),
+                ('GET', '/orders/1', None)):
+            for value in (None, '', 'Bearer', 'Bearer ', 'Basic ' + good, good,
+                          'Bearer ' + good[1:], 'Bearer ' + good + 'A', 'Bearer ' + expired):
+                self.refused(401, 'not_signed_in', method, path, body=body,
+                             head={} if value is None else {'Authorization': value})
+
+    def test_other_paths_are_not_found(self):
+        for path in ('/', '/nothing', '/me/x', '/orders/1/lines'):
+            self.refused(404, 'not_found', 'GET', path, token_of(3))
+
+
+class Cache(Case):
+    def test_postgresql_is_asked_for_a_token_once(self):
+        token = cold_token_of(30)
+        me = {'id': 30, 'name': "Zoë O'Neil 30", 'email': 'customer30@shop.test'}
+        self.assertIsNone(shop.cached(token))
+        self.expect(shop.ask('GET', '/me', token), 200, me)
+        self.assertEqual(shop.cached(token).decode(),
+                         "30\n4102444800\ncustomer30@shop.test\nZoë O'Neil 30")
+        shop.data.sql("delete from sessions where token_hash = '%s'" % bytea(token))
+        self.expect(shop.ask('GET', '/me', token), 200, me)
+        shop.memcached(b'delete %s\r\n' % key_of(token))
+        self.refused(401, 'not_signed_in', 'GET', '/me', token)
+        self.assertIsNone(shop.cached(token))
+
+    def test_a_value_is_kept_300_seconds_or_until_the_token_expires(self):
+        long, short = cold_token_of(31), made_token('ends soon')
+        shop.add_session(short, 31, '100 seconds')
+        for token, seconds in ((long, 300), (short, 100)):
+            self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+            first, _ = shop.memcached(b'mg %s t\r\n' % key_of(token))
+            self.assertAlmostEqual(int(first[1][1:]), seconds, delta=3)
+
+    def test_what_another_server_put_there_is_good_until_its_time(self):
+        for left, status in ((100, 200), (-1, 401)):
+            token = made_token('of another server, %d' % left)
+            value = b'7\n%d\nx@y\nA "B" \\ C' % (time.time() + left)
+            shop.memcached(b'set %s 0 300 %d\r\n%s\r\n' % (key_of(token), len(value), value))
+            answer = shop.ask('GET', '/me', token)
+            self.assertEqual(answer.status, status)
+            if status == 200:
+                self.expect(answer, 200, {'id': 7, 'name': 'A "B" \\ C', 'email': 'x@y'})
+
+
+class Products(Case):
+    def page(self, category, after):
+        rows = shop.rows('select id, name, price_cents, stock from products where category = %d'
+                         ' and id > %d order by id limit 20' % (category, after))
+        return {'products': rows, 'next': rows[-1]['id'] if len(rows) == 20 else None}
+
+    def test_pages(self):
+        token = token_of(40)
+        for category in (1, 2, 3, 4, 10):
+            self.expect(shop.ask('GET', '/products?category=%d' % category, token), 200,
+                        self.page(category, 0))
+        after, seen = 0, 0
+        while after is not None:
+            page = self.page(20, after)
+            self.expect(shop.ask('GET', '/products?after=%d&category=20' % after, token), 200, page)
+            after, seen = page['next'], seen + len(page['products'])
+        self.assertEqual(seen, 500)
+        self.expect(shop.ask('GET', '/products?category=1&after=9941', token), 200,
+                    self.page(1, 9941))
+        for query in ('category=21', 'category=2147483647', 'category=1&after=%d' % LARGEST):
+            self.expect(shop.ask('GET', '/products?' + query, token), 200,
+                        {'products': [], 'next': None})
+
+    def test_pages_refuse_other_queries(self):
+        for query in ('', '?after=0', '?category=', '?category=x', '?category=0', '?category=-1',
+                      '?category=2147483648', '?category=1.5', '?category=1&after=x',
+                      '?category=1&after=-1', '?category=1&after=%d' % (LARGEST + 1)):
+            self.refused(400, 'bad_request', 'GET', '/products' + query, token_of(40))
+
+    def test_one_product(self):
+        token = token_of(41)
+        for number in (*range(1, 11), 9999, 10000):
+            (row,) = shop.rows('select id, name, description, price_cents, stock from products'
+                               ' where id = %d' % number)
+            self.expect(shop.ask('GET', '/products/%d' % number, token), 200, row)
+        for number in (10001, LARGEST):
+            self.refused(404, 'not_found', 'GET', '/products/%d' % number, token)
+        for number in ('0', '-1', 'x', '1.5', str(LARGEST + 1), '9' * 30):
+            self.refused(400, 'bad_request', 'GET', '/products/' + number, token)
+
+    def test_control_characters_are_escaped(self):
+        name = 'a' + ''.join(map(chr, range(1, 32)))
+        shop.data.sql("insert into products overriding system value values (20001, 900, %s, 'd', 1,"
+                      ' 1)' % '||'.join('chr(%d)' % ord(c) for c in name))
+        self.assertEqual(shop.ask('GET', '/products/20001', token_of(41)).json()['name'], name)
+
+
+class Orders(Case):
+    def order(self, number):
+        """As the database has it, in the form of call 8."""
+        (order,) = shop.rows(
+            "select id, to_char(placed_at at time zone 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"')"
+            ' as placed_at, total_cents from orders where id = %d' % number)
+        order['lines'] = shop.rows(
+            'select l.product_id, p.name, l.quantity, l.price_cents from order_lines l join'
+            ' products p on p.id = l.product_id where l.order_id = %d order by 1' % number)
+        return order
+
+    def stock(self, *products):
+        return [row['stock'] for row in shop.rows(
+            "select stock from products where id = any('{%s}') order by id"
+            % ','.join(map(str, products)))]
+
+    def place(self, customer, *lines):
+        return shop.ask('POST', '/orders', token_of(customer), {'lines': [
+            {'product_id': product, 'quantity': quantity} for product, quantity in lines]})
+
+    def test_an_order_is_kept_and_its_stock_taken(self):
+        before = time.time()
+        stock = self.stock(101, 102, 103)
+        answer = self.place(50, (103, 1), (101, 100), (102, 7))
+        number = answer.json()['id']
+        order = self.order(number)
+        self.expect(answer, 201, order)
+        self.assertEqual(answer.head['Location'], '/orders/%d' % number)
+        self.assertEqual([(line['product_id'], line['quantity']) for line in order['lines']],
+                         [(101, 100), (102, 7), (103, 1)])
+        self.assertEqual(order['total_cents'],
+                         sum(line['quantity'] * line['price_cents'] for line in order['lines']))
+        placed = datetime.datetime.fromisoformat(order['placed_at']).timestamp()
+        self.assertAlmostEqual(placed, before, delta=5)
+        self.assertEqual(self.stock(101, 102, 103), [stock[0] - 100, stock[1] - 7, stock[2] - 1])
+        self.expect(shop.ask('GET', '/orders/%d' % number, token_of(50)), 200, order)
+        ten = self.place(50, *((product, 100) for product in range(120, 110, -1)))
+        self.expect(ten, 201, self.order(ten.json()['id']))
+
+    def test_the_newest_twenty_orders(self):
+        numbers = [self.place(51, (n, 1)).json()['id'] for n in range(1, 19)]
+        rows = shop.rows('select id, null as placed_at, total_cents from orders where'
+                         ' customer_id = 51 order by id desc limit 20')
+        self.assertEqual([row['id'] for row in rows][:18], numbers[::-1])
+        for row in rows:
+            row['placed_at'] = self.order(row['id'])['placed_at']
+        self.expect(shop.ask('GET', '/orders', token_of(51)), 200, {'orders': rows})
+        shop.data.sql("insert into customers (email, name, password_line) values ('n', 'n', '')")
+        (new,) = shop.rows("select id from customers where email = 'n'")
+        shop.add_session(made_token('new'), new['id'], '1 hour')
+        self.expect(shop.ask('GET', '/orders', made_token('new')), 200, {'orders': []})
+
+    def test_an_order_is_its_customers_alone(self):
+        self.expect(shop.ask('GET', '/orders/52', token_of(52)), 200, self.order(52))
+        for number in (53, 60000000, LARGEST):
+            self.refused(404, 'not_found', 'GET', '/orders/%d' % number, token_of(52))
+        for number in ('0', '-1', 'x', str(LARGEST + 1)):
+            self.refused(400, 'bad_request', 'GET', '/orders/' + number, token_of(52))
+
+    def test_what_is_not_available_changes_nothing(self):
+        shop.data.sql('update products set stock = 5 where id = 201')
+        stock = self.stock(200, 201, 202)
+        for bad in ((10000, 1), (10001, 1), (LARGEST, 1), (201, 6)):
+            with self.subTest(bad=bad):
+                self.expect(self.place(53, (200, 1), bad, (202, 1)), 409,
+                            {'error': 'not_available'})
+        self.assertEqual(self.stock(200, 201, 202), stock)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 53')), 5)
+        self.assertEqual(self.place(53, (201, 5)).status, 201)
+        self.assertEqual(self.stock(201), [0])
+
+    def test_orders_refuse_what_is_not_their_json(self):
+        good = {'product_id': 5, 'quantity': 1}
+        bad = [{}, {'lines': None}, {'lines': []}, {'lines': good}, {'lines': [None]},
+               {'lines': [good, good]}, {'lines': [5]},
+               {'lines': [{'product_id': n, 'quantity': 1} for n in range(1, 12)]}]
+        for member, values in (('product_id', (0, -1, LARGEST + 1, 10**30, 1.5, '5', None)),
+                               ('quantity', (0, -1, 101, 2**32 + 1, 1.5, '1', None))):
+            bad += [{'lines': [{**good, member: value}]} for value in values]
+            bad.append({'lines': [{key: good[key] for key in good if key != member}]})
+        for body in bad:
+            self.refused(400, 'bad_request', 'POST', '/orders', token_of(54), body)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 54')), 5)
+
+    def test_a_body_over_16_kib_is_too_large(self):
+        good = b'{"lines":[{"product_id":5,"quantity":1}]}'
+        self.assertEqual(shop.ask('POST', '/orders', token_of(55), good.ljust(16384)).status, 201)
+        self.refused(413, 'too_large', 'POST', '/orders', token_of(55), good.ljust(16385))
+
+    def test_orders_at_once_take_each_piece_once_and_none_waits_for_ever(self):
+        shop.data.sql('update products set stock = 60 where id between 301 and 303')
+
+        def one(n):
+            lines = [(301, 1), (302, 1), (303, 1)]
+            return self.place(60 + n % 8, *(lines if n % 2 else lines[::-1])).status
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            answers = list(pool.map(one, range(80)))
+        self.assertEqual((answers.count(201), answers.count(409)), (60, 20))
+        self.assertEqual(self.stock(301, 302, 303), [0, 0, 0])
+
+
+class Database(Case):
+    def test_only_the_contracts_statements_are_sent_and_all_are_prepared(self):
+        with open(os.path.join(database.HERE, 'contract.md'), encoding='utf-8') as f:
+            blocks = re.findall(r'```sql\n(.*?)```', f.read(), re.S)
+
+        def plain(sql):
+            return ' '.join(sql.replace(';', ' ').split())
+        named = {name: plain(text) for block in blocks[1:] for name, text in re.findall(
+            r'^-- (lock|take|place|\w+(?= \(call)).*\n((?:(?!--|commit;).*\n)+)', block, re.M)}
+        self.assertEqual(len(named), 11)
+        log = os.path.join(shop.data.sockets, 'postgres.log')
+        begun = os.path.getsize(log)
+        token, _ = self.login(70)
+        for _ in range(2):
+            for path in ('/products?category=1', '/products/1', '/orders', '/orders/70'):
+                self.assertEqual(shop.ask('GET', path, token_of(70)).status, 200)
+            self.assertEqual(self.place_one(), 201)
+        shop.ask('GET', '/me', cold_token_of(70))
+        shop.ask('POST', '/logout', token)
+        with open(log, encoding='utf-8') as f:
+            f.seek(begun)
+            text = f.read()
+        sent = re.findall(r'^[^|\n]+\|LOG:  (execute [^:]+|statement): ((?:.*\n)(?:\t.*\n)*)', text,
+                          re.M)
+        seen = set()
+        for how, sql in sent:
+            sql = plain(sql)
+            if re.match(r'(begin|commit|rollback)\b', sql, re.I):
+                continue
+            self.assertIn(sql, named.values())
+            self.assertRegex(how, r'execute (?!<unnamed>)')
+            seen.add(sql)
+        self.assertEqual({name for name in named if named[name] not in seen}, set())
+
+    def place_one(self):
+        return shop.ask('POST', '/orders', token_of(70),
+                        {'lines': [{'product_id': 5, 'quantity': 1}]}).status
+
+    def test_counters(self):
+        counters = shop.ask('GET', '/counters')
+        self.expect(counters, 200, counters.json())
+        value = counters.json()
+        self.assertEqual(list(value), ['postgres', 'memcached', 'busy_ns'])
+        for client in ('postgres', 'memcached'):
+            self.assertEqual(list(value[client]), ['open', 'behind', 'waited'])
+
+    def test_no_more_connections_than_it_was_told(self):
+        with concurrent.futures.ThreadPoolExecutor(40) as pool:
+            answers = list(pool.map(lambda n: shop.ask('GET', '/products?category=1',
+                                                       token_of(100 + n)).status, range(400)))
+        self.assertEqual(set(answers), {200})
+        (row,) = shop.rows("select count(*) as n from pg_stat_activity where usename = 'shop'")
+        self.assertLessEqual(row['n'], 20)
+
+
+class Neighbors(Case):
+    """Last, by name and by main()'s order: they stop the two databases."""
+
+    def until(self, seconds, holds):
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            if holds():
+                return
+            time.sleep(0.2)
+        self.fail('not in %d seconds' % seconds)
+
+    def test_1_without_memcached_all_goes_on(self):
+        token = token_of(80)
+        self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+        shop.data.stop_memcached()
+        self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+        fresh, _ = self.login(80)
+        for n in range(20):
+            self.assertEqual(shop.ask('GET', '/products/%d' % (n + 1), fresh).status, 200)
+        self.expect(shop.ask('POST', '/logout', fresh), 204)
+        self.refused(401, 'not_signed_in', 'GET', '/me', fresh)
+        shop.data.start_memcached()
+
+        def used_again():
+            self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+            return shop.cached(token) is not None
+        self.until(60, used_again)
+
+    def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):
+        token = token_of(81)
+        self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+        shop.data.stop_postgres(signal.SIGINT)
+        self.assertEqual(shop.ask('GET', '/me', token).status, 200)
+        line = {'lines': [{'product_id': 5, 'quantity': 1}]}
+        for request in (('GET', '/products/1'), ('GET', '/products?category=1'), ('GET', '/orders'),
+                        ('GET', '/orders/1'), ('POST', '/orders', token, line)):
+            self.refused(503, 'busy', *request[:2], token, *request[3:])
+        self.refused(503, 'busy', 'GET', '/me', cold_token_of(81))
+        self.refused(503, 'busy', 'POST', '/login',
+                     body={'email': 'customer81@shop.test', 'password': 'password-1'})
+        shop.data.start_postgres()
+        self.until(30, lambda: shop.ask('GET', '/products/1', token).status == 200)
+
+    def test_3_it_ends_when_told(self):
+        shop.server.send_signal(signal.SIGTERM)
+        shop.server.wait(30)
+
+
+def main():
+    global shop
+    if len(sys.argv) < 2 or sys.argv[1].startswith('-'):
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    cases = unittest.TestSuite(
+        unittest.defaultTestLoader.loadTestsFromTestCase(kind)
+        for kind in (Accounts, Cache, Products, Orders, Database, Neighbors))
+    try:
+        shop = Shop(sys.argv[1:])
+        try:
+            shop.start()
+            result = unittest.TextTestRunner(verbosity=2).run(cases)
+        finally:
+            shop.stop()
+    except database.Missing as why:
+        print('conformance:', why, file=sys.stderr)
+        return 1
+    return 0 if result.wasSuccessful() else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

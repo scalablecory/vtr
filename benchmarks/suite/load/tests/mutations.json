@@ -1,0 +1,472 @@
+[
+ {
+  "file": "benchmarks/suite/load/histogram.hpp",
+  "from": "1, total_ / 1000 * per_mille + (total_ % 1000 * per_mille + 999) / 1000);",
+  "to": "1, total_ / 1000 * per_mille + (total_ % 1000 * per_mille) / 1000);",
+  "test": "load_histogram_test",
+  "filter": "percentiles are those of the sorted times",
+  "why": "the place of a percentile is rounded down, so P99 of 50 requests is not the last"
+ },
+ {
+  "file": "benchmarks/suite/load/histogram.hpp",
+  "from": "    first_unfinished_ = std::min(first_unfinished_, other.first_unfinished_);",
+  "to": "    (void)0;",
+  "test": "load_histogram_test",
+  "filter": "two histograms add up",
+  "why": "the threads' histograms added up forget that a wait had not ended"
+ },
+ {
+  "file": "benchmarks/suite/load/histogram.hpp",
+  "from": "inline constexpr std::uint32_t step_bits = 7;",
+  "to": "inline constexpr std::uint32_t step_bits = 5;",
+  "test": "load_histogram_test",
+  "filter": "within 1 %",
+  "why": "steps of 3 %"
+ },
+ {
+  "file": "benchmarks/suite/load/schedule.hpp",
+  "from": "    left_over_ = gap - whole;",
+  "to": "    left_over_ = 0 * (gap - whole);",
+  "test": "load_histogram_test",
+  "filter": "has the rate that it was given",
+  "why": "half a nanosecond is lost of each gap, which a high rate shows"
+ },
+ {
+  "file": "benchmarks/suite/load/answers.hpp",
+  "from": "        std::memcmp(part.data(), right.data() + at_, part.size()) != 0)",
+  "to": "        (std::memcmp(part.data(), right.data() + at_, part.size()) != 0 && false))",
+  "test": "load_worker_test",
+  "filter": "a wrong byte",
+  "why": "an answer of the right length with other bytes counts as done"
+ },
+ {
+  "file": "benchmarks/suite/load/answers.hpp",
+  "from": "    if (length_ != right_->content.size())",
+  "to": "    if (length_ > right_->content.size())",
+  "test": "load_worker_test",
+  "filter": "a wrong length",
+  "why": "an answer that is only the beginning of the right one counts as done"
+ },
+ {
+  "file": "benchmarks/suite/load/answers.hpp",
+  "from": "    if (head.interim())",
+  "to": "    if (head.interim() && false)",
+  "test": "load_histogram_test",
+  "filter": "wherever the bytes are cut",
+  "why": "100 Continue is taken for the answer"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    on.give({.due = due,",
+  "to": "    on.give({.due = loop_->now(),",
+  "test": "load_worker_test",
+  "filter": "stands still for a second shows",
+  "why": "a time from when the request was sent hides the wait of those who came in the pause"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    link& on = *with_[fewest_].front();",
+  "to": "    link& on = *with_[fewest_].back();",
+  "test": "load_worker_test",
+  "filter": "each connection has the same share",
+  "why": "the places are taken last first, so nearly all requests go over one connection"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      each.begin_counting();",
+  "to": "      (void)each;",
+  "test": "load_worker_test",
+  "filter": "never answers",
+  "why": "requests that hang since the warm-up are not seen"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    if (in_measured(now)) {",
+  "to": "    if (in_measured(now) || how == end::right) {",
+  "test": "load_worker_test",
+  "filter": "over what the server can do",
+  "why": "answers of the warm-up and after the end count into requests a second"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (how == end::right)\n        ++seen_.done_in_time;",
+  "to": "      ++seen_.done_in_time;",
+  "test": "load_worker_test",
+  "filter": "a wrong status",
+  "why": "wrong answers count into requests a second"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (sent_ != 0 && (mid_answer_ || answered_ == 0))",
+  "to": "      if (sent_ != 0)",
+  "test": "load_worker_test",
+  "filter": "ends after some answers costs no request",
+  "why": "a request behind the last answer of a connection counts as lost"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "        pause = std::min(pause * 2, longest_pause);",
+  "to": "        pause = std::min(pause * 1, longest_pause);",
+  "test": "load_worker_test",
+  "filter": "ever more slowly",
+  "why": "a server that is down is asked a thousand times a second by each connection"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    seen_.latency.add_unfinished(stopped_ - due);",
+  "to": "    seen_.latency.add(stopped_ - due);",
+  "test": "load_worker_test",
+  "filter": "never answers",
+  "why": "the wait of a request that had no answer is told as the time of one"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "      if (!what.elsewhere && !detail::is_here(net, out.at.address()))",
+  "to": "      if (!what.elsewhere && !detail::is_here(net, out.at.address()) && false)",
+  "test": "load_words_test",
+  "filter": "unless --elsewhere is said",
+  "why": "a mistyped address puts a load on somebody else's server"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "  if (second.status != out.right.status || second.content != out.right.content) {",
+  "to": "  if (second.status != out.right.status) {",
+  "test": "load_words_test",
+  "filter": "the first look keeps the right answer",
+  "why": "a page with the time in it is wrong from the second answer on"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return {mean(values[(values.size() - 1) / 2], values[values.size() / 2]), values.front(),",
+  "to": "  return {mean(values.back(), values.back()), values.front(),",
+  "test": "load_words_test",
+  "filter": "the median of the runs",
+  "why": "the best run is told as the median"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    out.rate_not_held = !held(all);",
+  "to": "    out.rate_not_held = !held(all) && false;",
+  "test": "load_words_test",
+  "filter": "a rate that was not held",
+  "why": "a rate that the server did not do is told as if it had"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return due - ended <= 0.02 * due + 5 + 3 * std::sqrt(at_the_edges);",
+  "to": "  return due - ended <= 0.02 * due + 5 + 0 * std::sqrt(at_the_edges);",
+  "test": "load_words_test",
+  "filter": "a slow server that keeps up",
+  "why": "a slow server that does every request is said to fall behind"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return due - ended <= 0.02 * due + 5 + 3 * std::sqrt(at_the_edges);",
+  "to": "  return due - ended <= 0.12 * due + 5 + 3 * std::sqrt(at_the_edges);",
+  "test": "load_words_test",
+  "filter": "a slow server that keeps up",
+  "why": "a rate of which a tenth stays undone counts as held"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "values[values.size() / 2])",
+  "to": "values[(values.size() - 1) / 2])",
+  "test": "load_words_test",
+  "filter": "of an even number of runs",
+  "why": "of four runs the second lowest is told as the median"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    rates(\"due a second\", &tally::due_in_time);",
+  "to": "    rates(\"due a second\", &tally::ended_in_time);",
+  "test": "load_words_test",
+  "filter": "a rate that was not held",
+  "why": "what was really asked for is not told"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (waited > much_in_line * (waited + computed))",
+  "to": "  if (waited > much_in_line * 4 * (waited + computed))",
+  "test": "load_words_test",
+  "filter": "late or full itself",
+  "why": "the wait of the tool for a processor passes for the server's time"
+ },
+ {
+  "file": "benchmarks/suite/load/system_linux.cpp",
+  "from": "      out.in_line = vtr::time::nanoseconds(waited);",
+  "to": "      out.in_line = vtr::time::nanoseconds(waited * 0);",
+  "test": "load_server_cpu_test",
+  "why": "the wait of the tool for a processor is not measured"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    return wrong_status + wrong_content + changed + lost + dropped;",
+  "to": "    return wrong_status + wrong_content + changed + lost;",
+  "test": "load_words_test",
+  "filter": "how many requests went wrong",
+  "why": "a run in which requests were dropped looks like a good one"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (changed <= right)",
+  "to": "    if (changed <= right || right != 0)",
+  "test": "load_worker_test",
+  "filter": "a page with a clock",
+  "why": "a page with a clock in it has hardly a right answer"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (changed <= right)",
+  "to": "    if (changed == 0)",
+  "test": "load_worker_test",
+  "filter": "a wrong status",
+  "why": "a server that gives a few people a wrong page is said to be right"
+ },
+ {
+  "file": "benchmarks/suite/load/arrivals.hpp",
+  "from": "            return each.load(std::memory_order_relaxed) < mine;",
+  "to": "            return each.load(std::memory_order_relaxed) < mine && false;",
+  "test": "load_histogram_test",
+  "filter": "the thread with the freest connection",
+  "why": "a request goes behind another one though another thread has a free connection"
+ },
+ {
+  "file": "benchmarks/suite/load/arrivals.hpp",
+  "from": "    if (mine != 0) {",
+  "to": "    if (mine != 0 && false) {",
+  "test": "load_histogram_test",
+  "filter": "the thread with the freest connection",
+  "why": "a thread without a free connection takes a request before it is due"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    fewest_ = std::min(fewest_, has);",
+  "to": "    fewest_ = fewest_ < has && !with_[fewest_].empty() ? fewest_ : has;\n    if (fewest_ + 1 < what_.at_once && !with_[fewest_ + 1].empty())\n      ++fewest_;",
+  "test": "load_worker_test",
+  "filter": "wait only when each has one",
+  "why": "a request goes behind another one though a connection of the thread is free"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "    if (due >= from_)",
+  "to": "    if (due >= from_ || true)",
+  "test": "load_worker_test",
+  "filter": "over what the server can do",
+  "why": "the requests of the warm-up count into those that were due"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;",
+  "to": "      const bool wakes = sent_ == 0;",
+  "test": "load_worker_test",
+  "filter": "drops without a word",
+  "why": "requests that the server drops are said to have crossed with an end"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "now - woke_ < long_idle;",
+  "to": "now - woke_ < long_idle * 100;",
+  "test": "load_worker_test",
+  "filter": "dropped after a long idle time",
+  "why": "a server that thinks and then drops the request is said to have ended an idle connection"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)",
+  "to": "    if (idle_dropped > 1 && idle_dropped * 5 > idle_sent)",
+  "test": "load_worker_test",
+  "filter": "dropped after a long idle time",
+  "why": "at a low rate one request in twenty is dropped and nothing went wrong"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)",
+  "to": "    if (idle_dropped * 100 > idle_sent)",
+  "test": "load_worker_test",
+  "filter": "dropped after a long idle time",
+  "why": "one request that crossed with the end of an idle connection is told as dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (asked_ && !heard_)",
+  "to": "      if (!heard_)",
+  "test": "load_worker_test",
+  "filter": "never get an answer while others do",
+  "why": "a connection without a request is told as one that the server does not take"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      heard_ = true;",
+  "to": "      heard_ = false;",
+  "test": "load_worker_test",
+  "filter": "never get an answer while others do",
+  "why": "every connection counts as one that the server does not take"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "        waits_for_connection(at(i));",
+  "to": "        at(i).could_go = instant::max();",
+  "test": "load_worker_test",
+  "filter": "the time for a new connection",
+  "expect": "survives",
+  "why": "the time for a new connection is in no request's time; only for a request that the writing side had not taken yet when the connection ended, and on the made-up network it always has"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "      if (std::exchange(fell_behind_, true) || looks_ == most_looks)",
+  "to": "      if (std::exchange(fell_behind_, true) || looks_ != 0)",
+  "test": "load_share_test",
+  "filter": "one look at which the server fell behind",
+  "why": "another program that computes for a second ends the search"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    state_ = full_share < wanted_ - near_enough(wanted_) ?",
+  "to": "    state_ = full_share < wanted_ - 1 ?",
+  "test": "load_share_test",
+  "filter": "does not get to",
+  "why": "a share over that of the full server is searched for in vain"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    begin(full_rate, full_share, state::full_again);",
+  "to": "    begin(full_rate, full_share, state::too_little);",
+  "test": "load_share_test",
+  "filter": "is not believed, two are",
+  "why": "one look, with another program beside the server, ends the search"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      state_ = state::found;\n      rate_ = between(here, *other, wanted_);",
+  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "the first look that is near enough ends the search: over the share, and at a rate too high by a third for a server that computes without requests"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "std::max(off, other_off) <= 3 * near) {",
+  "to": "std::max(off, other_off) <= 1) {",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "the rate is read off a line to a look far away, where the curve is bent"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (on_one_side_ > 3)",
+  "to": "    if (on_one_side_ > 3 && false)",
+  "test": "load_share_test",
+  "filter": "the server becomes faster",
+  "why": "a look from before the server became faster keeps the search on the wrong side"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (on_one_side_ > 1)",
+  "to": "    if (on_one_side_ > 1 && false)",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "for a bent curve the search creeps to the share from one side"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "      rate_ = under_ && over_ ? between(*under_, *over_, wanted_) : nearest_->rate;",
+  "to": "      rate_ = under_ && over_ ? 0.8 * over_->rate : nearest_->rate;",
+  "test": "load_share_test",
+  "filter": "a share that jumps",
+  "why": "for a share that jumps the rate at which it does is not told"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process.cpp",
+  "from": "  computed = computed + std::max(children, duration{});",
+  "to": "  computed = computed + std::min(children, duration{});",
+  "test": "load_share_test",
+  "filter": "what a server used between two moments",
+  "why": "what a child did that has ended is not counted"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process.cpp",
+  "from": "      children = children - was.computed - was.children;",
+  "to": "      children = children - was.children;",
+  "test": "load_share_test",
+  "filter": "what a server used between two moments",
+  "why": "a child that ends brings what it computed long before"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "      if (its.parent == one)",
+  "to": "      if (its.parent == one && false)",
+  "test": "load_server_cpu_test",
+  "why": "the work of a process that the server started is not seen"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    out.one_thread_full = server.busiest > full_thread && out.share < full_server;",
+  "to": "    out.one_thread_full = server.busiest > full_thread * 2 && out.share < full_server;",
+  "test": "load_words_test",
+  "filter": "a full thread in a server that is not full",
+  "why": "a server whose one working thread is full is said to wait for something else"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return in_line > much_in_line && 2 * waited >= wanted - share;",
+  "to": "  return in_line > much_in_line && 2 * waited >= wanted - share - 1;",
+  "test": "load_words_test",
+  "filter": "the reason for a small share",
+  "why": "a server that waits for its disk is told that other programs have its processors"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "std::clamp(0.1 * wanted, 0.01, 0.05)",
+  "to": "std::clamp(0.2 * wanted, 0.01, 0.05)",
+  "test": "load_words_test",
+  "filter": "the smaller the share",
+  "why": "runs at 29 % pass for runs at 25 %"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return static_cast<double>(computed.ns) * static_cast<double>(at_once) >=",
+  "to": "  return static_cast<double>(computed.ns) * static_cast<double>(at_once) * 1000 >=",
+  "test": "load_words_test",
+  "filter": "somebody else must do the work",
+  "why": "a server that hands its work to another process has 0 %"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "  if (!believable(what, full.best)) {",
+  "to": "  if (!believable(what, full.best) && false) {",
+  "test": "load_server_cpu_test",
+  "why": "the rate for a share is looked for though another process does the work"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "word[3] != listens ||",
+  "to": "(word[3] != listens && false) ||",
+  "test": "load_share_test",
+  "filter": "the listening socket",
+  "why": "a connection's socket is taken for the server's"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "          bound.port() != at.port() ||",
+  "to": "          (bound.port() != at.port() && false) ||",
+  "test": "load_share_test",
+  "filter": "the listening socket",
+  "why": "another server's processor time is told"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (busy > busy_share)",
+  "to": "  if (busy > busy_share * 2)",
+  "test": "load_words_test",
+  "filter": "late or full itself",
+  "why": "the tool is the limit and does not say so"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  return std::min(wanted, what.connections);",
+  "to": "  return wanted;",
+  "test": "load_words_test",
+  "filter": "no more than have a connection",
+  "why": "a thread is started that has no connection"
+ }
+]

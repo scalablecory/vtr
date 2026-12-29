@@ -132,7 +132,11 @@ written over then. Afterwards nothing that a client does is a failure. What a ha
 throws is a 500 to its client, without the text, and a line for the user: one a second,
 the last failure of a second with the number of those before it.
 
-An accept that fails for want of a descriptor is tried again each tenth of a second.
+When an accept fails for want of a descriptor or of memory, the connections that there are
+go on, and who comes waits in the system's queue: the accept is tried again each tenth of
+a second. A line for the user says so, at most once an hour for each of the two, with the
+number of open connections and, where the network has
+`why_full(io::error, std::span<char>)`, the limit that is reached and what raises it.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
@@ -142,9 +146,16 @@ five seconds at the most, and is tried again; it does not end the server.
 
 A connection that waits takes 12.0 KiB of memory with Clang 20 and 6.4 KiB with GCC 14
 (1000 connections to `porch_lamp` on Linux, resident memory before and after); half a KiB
-more once it has had a request. Its address space is the 16 KiB buffer more. Up to 16
-connections over `limits::connections` are read for a second, so that they get their 503;
-the ones after that are closed.
+more once it has had a request. Its address space is the 16 KiB buffer more.
+
+With 10,000 connections open at once, all of them asked twice by one client on the same
+machine, `porch_lamp` has 118 MiB resident over http and `porch_lamp_https` 312 MiB over
+https, and an answer takes 54 and 84 us at the median, 91 and 132 at the 99th percentile.
+The 10,000 were open after 0.5 s and 11.9 s (Ryzen 9 5950X, WSL2, Clang 20, a load of 3 to
+4 from other programs; one run each, started with a soft limit of 1024 descriptors).
+
+Up to 16 connections over `limits::connections` are read for a second, so that they get
+their 503; the ones after that are closed.
 
 With `web::password` the frame of a connection over https has 13,448 bytes with Clang, and
 7,520 without; GCC keeps such frames in the pool, and only while a request needs them. The
@@ -190,8 +201,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   page of the same host and port; one over `http` and one over `https`, each at its usual
   port, are not told apart. A name in `web::called` is allowed at any port.
 - **One client can take every place.** There is no limit on connections unless
-  `web::limits` sets one; then the program's descriptors are the limit, and a client that
-  says nothing holds one for 30 s (`times::silence`).
+  `web::limits` sets one; then memory is the limit, or on Linux the program's descriptors
+  (the hard limit, which `net-linux` asks for), and a client that says nothing holds a
+  place for 30 s (`times::silence`).
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
@@ -223,10 +235,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (23 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (25 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites and ports, each limit, failures, lines, a
   port that is not to be had, a machine without other programs, one without descriptors
-  for a while.
+  or memory for a while, and what its user is told.
+- `web_server_descriptors_test` (Linux): 100 clients of a process with 64 descriptors.
 - `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
   front page, a page, groups, parameters, streams.
 - `web_server_end_test` (12 cases): the end with idle, half-sent, running, pipelined and
