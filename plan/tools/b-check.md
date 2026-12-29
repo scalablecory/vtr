@@ -8,6 +8,10 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B66.** `done` names its skipped tests with their reasons, and a skip for want of a
+  curl with HTTP/3 names `VTR_CURL_H3`; `probe.py --like T --link L` has L's include
+  folders too, or its help says that it has not. (12r every core HTTP/2 self-review,
+  2026-12-29.)
 - [ ] **B65.** `check.py` runs what `done` left out, by name, one line for each part; and
   `done` names a hand-run test that reads a file (`conformance.py` for the shops'
   `main.cpp`) where it says today that no known test does. (From the self-reviews of vtr's

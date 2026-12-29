@@ -191,6 +191,7 @@ TEST_CASE("hello-web events h2 twin: the host's HTTP/2 server bounds a request's
   CHECK(versions.cfg.request_timeout == duration{}); // http2's: none until configured
   versions.configure(h1);
   CHECK(versions.cfg.request_timeout == seconds(7));
+  CHECK(versions.cfg.head_timeout == seconds(3));
   CHECK(versions.cfg.read_timeout == seconds(4));
   CHECK(versions.cfg.valid());
 }

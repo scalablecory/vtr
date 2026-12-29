@@ -103,6 +103,10 @@ private:
   }
   visit* of_;
 };
+// Where a connection has many requests at once, http2 drops the one alone.
+struct cut_by_http2 {
+  explicit cut_by_http2(const asking&) noexcept {}
+};
 
 // The handler of one connection (`Inner`, a watched_handler) behind the password. A request
 // without it is answered by `stream`, on its head alone, so that nobody's body is kept for a
@@ -121,9 +125,11 @@ class guarded_handler {
     using type = at_once;
   };
   using awaited = typename answer_of<below>::type;
+  using request_type = typename request_of<Wrong>::type;
+  using cut_type = std::conditional_t<std::same_as<request_type, visit>, cut_by_end, cut_by_http2>;
 
 public:
-  guarded_handler(Inner& inner, visit& of, const sign_in& who, Wrong& wrong) noexcept
+  guarded_handler(Inner& inner, request_type& of, const sign_in& who, Wrong& wrong) noexcept
       : inner_(&inner), of_(&of), who_(&who), wrong_(&wrong) {}
 
   static constexpr bool pulls_body = Inner::pulls_body;
@@ -215,7 +221,7 @@ private:
         std::size_t size = 0;
         bool fits = true; // else it is not the page's: thrown away, and not looked at
         {
-          const cut_by_end while_it_comes(*of_);
+          [[maybe_unused]] const cut_type while_it_comes(*of_);
           while (true) {
             const auto piece = co_await body.read();
             if (!piece)
@@ -257,7 +263,7 @@ private:
   }
 
   Inner* inner_;
-  visit* of_;
+  request_type* of_;
   const sign_in* who_;
   Wrong* wrong_;
 };

@@ -193,6 +193,12 @@ costs that no trace asks for stay in 12k, 12j and 17.
         each counter one sentence of what it counts and one of what it leaves out.
   - [ ] A script counts the lines of the three shops for the README's table and says when
         the table is stale.
+- [ ] 15. A lowest rate for an answer, for HTTP/1.1, HTTP/2 and HTTP/3 together. Today
+      `web::times::sending` (30 s) begins again with each piece that goes, so a client
+      that takes a byte every 29 s holds an answer, its memory and its place for as long
+      as it likes, in each version (a reader's finding, 2026-12-29). Kestrel's default is
+      240 bytes a second after 5 s of grace. An event stream has no such rate, and a phone
+      with a bad link must still get its page.
 - [ ] 16. Nobody holds a core for long, and without background threads. The owner,
       2026-12-29: "I don't want background threads if I can avoid it. Resizing an image
       might await between rows etc." Passwords and PostgreSQL's sign-in go in steps
@@ -210,6 +216,23 @@ costs that no trace asks for stay in 12k, 12j and 17.
         thread serves all`) show it with an image that is resized row by row. The guide of
         `sync` says first that such work needs no thread, and keeps `sync::workers` for a
         library that blocks and can't be cut; its photo example goes.
+- [ ] 17. A browser that scrolls quickly over a page of pictures takes back hundreds of
+      requests, and `http2::config::reset_budget` ends its connection: 200 resets of
+      unfinished streams, of which each answered stream earns one back and time none
+      (`http2`; whether `http3` has the same is to be looked at). The budget is against
+      rapid reset (CVE-2023-44487): work begun and thrown away without a bound.
+  - [ ] What others do (read on 2026-12-29 in their sources, nginx in its announcement).
+        Go: a taken-back request counts until its handler has ended, others queue, and
+        more than four times the limit in the queue end the connection. nginx: at most
+        twice the limit of new streams in one turn of its loop, and 1,000 requests for
+        each connection. Envoy: from 500 streams on, when most were reset within a second
+        and without an answer. Kestrel: a new stream is refused while more than twice the
+        limit are tracked, and the connection ends after 100 of these in 5 s. Chromium's
+        own server was not found.
+  - [ ] Proposal: `http2::server` has Go's bound already, since a taken-back request holds
+        its slot until its handler has ended. So the budget may come back with time, some
+        100 a second, and is left against the cost of the frames alone. To be measured
+        first: what one request that is taken back at once costs.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

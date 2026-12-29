@@ -33,22 +33,22 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (19 cases): Host against :authority after RFC 3986 6.2's
-  normalization (case, percent-encoding, default and zero-led ports, IP literals,
-  userinfo) and an http or https `:path` that is not path-absolute, in 22 rows of accepted
-  and refused requests; survey rows other suites test: HEADERS too short for its pad
-  length or priority fields, an unknown frame inside a field block, a zero-length Huffman
-  value, a RST_STREAM never answered with one; in the client role a server's
-  SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames, HEADERS after a response
-  ended, DATA after a 1xx, frames read after the client's GOAWAY, and a client out of
-  stream IDs (started at 2^31-3 by the test's `connection_test_access`). The owed answers:
-  `receive()` stopping before the frame past each bound, once, and a caller that never
-  writes ended when the reset ring holds only owed resets. Resets remembered: DATA in
-  flight on 40 streams reset at once ignored, and a reset remembered for the ring's size
-  of later resets and no more. The decoder's table: a peer filling a `header_table_size`
-  of 8192 decoded, a refused growth a COMPRESSION_ERROR, a peer filling the initial 4096
-  octets before it acknowledged our smaller `header_table_size` decoded; a view with too
-  few resets refused.
+- `http2_edges_test` (20 cases): a new stream left unread while its caller holds it; Host
+  against :authority after RFC 3986 6.2's normalization (case, percent-encoding, default
+  and zero-led ports, IP literals, userinfo) and an http or https `:path` that is not
+  path-absolute, in 22 rows of accepted and refused requests; survey rows other suites
+  test: HEADERS too short for its pad length or priority fields, an unknown frame inside a
+  field block, a zero-length Huffman value, a RST_STREAM never answered with one; in the
+  client role a server's SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames,
+  HEADERS after a response ended, DATA after a 1xx, frames read after the client's GOAWAY,
+  and a client out of stream IDs (started at 2^31-3 by the test's
+  `connection_test_access`). The owed answers: `receive()` stopping before the frame past
+  each bound, once, and a caller that never writes ended when the reset ring holds only
+  owed resets. Resets remembered: DATA in flight on 40 streams reset at once ignored, and
+  a reset remembered for the ring's size of later resets and no more. The decoder's table:
+  a peer filling a `header_table_size` of 8192 decoded, a refused growth a
+  COMPRESSION_ERROR, a peer filling the initial 4096 octets before it acknowledged our
+  smaller `header_table_size` decoded; a view with too few resets refused.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
@@ -93,6 +93,31 @@ What each test checks; the README's Verification is the summary.
   trickled in before each `read_timeout` answered 408 at it for the buffered, streaming
   and mixed kinds beside streams answered as usual, none when unset, a deadline left by an
   ended request not ending the connection, and a negative one refused.
+- `http2_ending_test` (7 cases): `run(ending, cut)`: an awaited request answered in full
+  after `ending` while one on its way is refused, both GOAWAYs' last numbers; stopped at
+  `cut` and its answer sent; an event stream stopped at `ending` beside it, and a handler
+  that writes without a pause; a body still arriving at `ending` served, one complete
+  after `cut` begun with its stop requested; a parked pulled body arriving whole; a
+  buffered handler.
+- `http2_room_test` (9 cases): a client within its limit on streams, whose slots are held
+  by handlers of streams that it took back, that were answered in full, or whose response
+  was given up: answered when the handlers end within 100 ms, else refused, after one such
+  wait and until there is room; after the server's stop refused at once. A head whose rest
+  came while the server did something else for longer than `head_timeout`.
+- `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once
+  (awaited, with a body, streamed; buffered) each served by their own object; a failure
+  told to it and answered by it; when it goes: after an answer, a reset (not before a
+  handler that hears no stop has returned) and the connection's end; its place used again
+  over 150 requests; none for a head that is refused; a constructor that throws, 110
+  times beside a request that goes on.
+- `http2_refusal_test` (5 cases): a handler that writes the body of refusals
+  (`refusal_response`), with an object for each request and without: 413, 431 and 500; a
+  status that it changes; HEAD, and a head too long to know the method; no buffer, 120
+  times.
+- `http2_refused_frame_test` (6 cases): each frame that a connection asks for after its
+  own refused in turn, also the goodbye's: its handler is stopped and awaited, the client
+  hears of it before that, one count for one connection; a streamed response whose end
+  gets no frame.
 - `http2_window_test` (12 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline

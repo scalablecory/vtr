@@ -284,6 +284,11 @@ and in the sections after it.
     a full one (measured, `tls`'s README), since X25519 stays. It spares the client a
     chain and a verification, 1.14 ms against 0.30. `https_server` taking ticket keys is
     also what the item above needs.
+    - [ ] `web::serve` issues none either, over TCP, so each client that comes back does a
+      full handshake. On every core all of them need one key, or most tickets come to a
+      core that cannot open them. `tls::ticket_keys` is for one thread: it counts nonces
+      and rotates its keys in plain members. HTTP/3 needs the same (a reader of decision
+      0289's design, 2026-12-29).
 - From phase 12g, A streaming handler's throw before its head is answered by its failure_response (decision 0105 item 1, amended), as the buffered and awaited kinds' are, on HTTP/1.1 (http_failure_test, http_entries_test) and at HTTP/2's per-stream boundary (http2_streaming_test; http2_awaited_test already covered the awaited kind) (the owner, 2026-12-22):
   - [ ] With no response buffer free, or an answer that forwards a body, the bare 500
     stands (HTTP/2 also after `abort()`); on HTTP/1.1 with no buffer free at all the

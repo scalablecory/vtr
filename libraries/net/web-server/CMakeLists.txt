@@ -3,8 +3,8 @@ project(vtr-web-server VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
-  DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
+  DEPS core allocators arena charconv coro time async-io buffer pools random executor http http2
+    network web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
     src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp
     src/many_cores.cpp)
@@ -17,6 +17,12 @@ vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cp
   DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h2c_test SOURCES tests/web_server_h2c_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h2_bounds_test SOURCES tests/web_server_h2_bounds_test.cpp
+  DEPS web-server network-testing random)
 vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
   DEPS web-server web-client network-testing random x509)
 vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
@@ -67,13 +73,19 @@ vtr_test(NAME web_server_memory_test SOURCES tests/web_server_memory_test.cpp
 if(TARGET web_server_memory_test)
   set_target_properties(web_server_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(web_server_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
-  # throw-trace stays an archive: compiled in, its src/uncaught.cpp takes the place of
-  # coro's weak escaped_detached and needs the capture, which this program does not have. So
-  # does web's error page, whose object Windows' linker looks through though nobody calls it.
-  get_target_property(sources web_server_memory_test SOURCES)
-  list(FILTER sources EXCLUDE REGEX "/throw-trace/|/web/src/error_page[.]cpp$")
-  set_target_properties(web_server_memory_test PROPERTIES SOURCES "${sources}")
 endif()
+vtr_test(NAME web_server_h2_memory_test SOURCES tests/web_server_h2_memory_test.cpp
+  DEPS web-server network-testing REFUSES_NTH)
+foreach(test web_server_memory_test web_server_h2_memory_test)
+  if(TARGET ${test})
+    # throw-trace stays an archive: compiled in, its src/uncaught.cpp takes the place of
+    # coro's weak escaped_detached and needs the capture, which this program does not have. So
+    # does web's error page, whose object Windows' linker looks through though nobody calls it.
+    get_target_property(sources ${test} SOURCES)
+    list(FILTER sources EXCLUDE REGEX "/throw-trace/|/web/src/error_page[.]cpp$")
+    set_target_properties(${test} PROPERTIES SOURCES "${sources}")
+  endif()
+endforeach()
 # Its client makes the system's resolver, and asks it nothing: the server has an address.
 vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)
@@ -121,6 +133,9 @@ vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net
 vtr_example(NAME box_office SOURCES examples/box_office.cpp
   DEPS web-server web-json net-linux uring
   OUTPUT examples/box_office.out DRIVER examples/box_office.py)
+vtr_example(NAME greenhouse SOURCES examples/greenhouse.cpp
+  DEPS web-server web-json net-linux uring
+  OUTPUT examples/greenhouse.out DRIVER examples/greenhouse.py)
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)

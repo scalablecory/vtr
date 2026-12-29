@@ -19,6 +19,25 @@ for it, if that can be known surely.
 It needs a fresh reader when it is code. Until then the refusal says what helps for whose
 file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
 
+## One server after another at one port
+
+On every core, as a set-up page before the real one: a core that comes back early joins the
+server that others still have, or `serve` throws. Proposal: the n-th `serve` at an address
+on one core belongs to the n-th on the others. One core's end as the end of all was built
+without that and taken out (decision 0289 item 19).
+
+## Not tried on every core
+
+`web::serve` and `net::run_on_every_core`; a reader's list and the author's.
+
+- On either system: https under load on several cores; `web::found_as` with real threads;
+  memory that runs out while it serves; more than 8 cores (`net_linux_cores_test` and
+  `net_windows_cores_test` ran on 8 by hand, 2026-12-29).
+- On Windows: Ctrl-C while connections are dealt out; https while cores end or fail; a job
+  that allows some processor groups only; and, for want of the machine, more than 64
+  processors, which Windows puts into groups. `net::usable_cores` follows its documents
+  there.
+
 ## The standard for the two other servers
 
 The owner, 2026-12-29, asked about askama and moka: "You can use those rust packages. The

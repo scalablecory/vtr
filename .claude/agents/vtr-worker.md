@@ -695,7 +695,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`.claude/rules/plan.md`), unless the brief reserves it for the lead.
 - Update the READMEs and CHANGELOGs of the components you change, and the indexes
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
-  add one.
+  add one. Sizes and symbol names go in with the last commit that changes code.
 - The first time you cite a decision record in a new place, extend its Governs line in
   the same commit. A record starts as `proposed`, or as `auto-accepted` where
   `plan/rules.md` item 6 says so. Number it as the brief reserves,

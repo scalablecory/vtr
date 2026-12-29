@@ -15,7 +15,7 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
     Handler& handler, const server_config& cfg, server_stats& stats,
     alloc::arena_memory& memory) noexcept
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), ctx_(memory) {
+      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), head_left_(cfg.head_timeout), ctx_(memory) {
   pcfg_.side = role::server;
   if constexpr (tells_streams)
     written_.memory = &memory;
@@ -33,13 +33,30 @@ auto server_connection<Stream, Timers, Handler, Storage>::ctx(std::uint32_t id) 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
-  for (auto& c : ctx_)
-    if (c.id == 0) {
-      c.clear();
-      c.id = id;
-      return &c;
-    }
-  return nullptr;
+  stream_ctx* free = nullptr;
+  std::uint32_t held = 0; // those of reset streams whose handlers still run among them
+  for (auto& c : ctx_) {
+    if (c.id != 0)
+      ++held;
+    else if (free == nullptr)
+      free = &c;
+  }
+  if (free == nullptr || held >= c_->stream_limit())
+    return nullptr;
+  free->clear();
+  free->id = id;
+  return free;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c) noexcept {
+  try {
+    c.object.emplace(*h_);
+    return true;
+  } catch (...) {
+    ++stats_->handler_failures;
+    return false;
+  }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -107,12 +124,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::cancel_token stop) {
+bool server_connection<Stream, Timers, Handler, Storage>::may_begin() noexcept {
   ++stats_->connections;
   if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
     s_->close();
-    co_return;
+    return false;
   }
   // Its two buffers. A dry pool is out of memory, answered at once (decision 0124): the
   // connection closes (counted in no_buffer) without waiting for a buffer to come back.
@@ -122,7 +139,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       out_.capacity() < response_room + 64) {
     ++stats_->no_buffer;
     s_->close();
-    co_return;
+    return false;
   }
   note_buffers();
   if constexpr (pulled) {
@@ -131,97 +148,147 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     if (room < pcfg_.initial_window_size)
       pcfg_.initial_window_size = static_cast<std::uint32_t>(room);
   }
+  return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+template <bool Apart>
+vtr::task<void>
+server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_token stop) {
+  if (!may_begin())
+    co_return;
   connection c(pcfg_, storage_.view(), stats_->protocol);
   c_ = &c;
-  if constexpr (tasked)
+  if constexpr (tasked && !Apart)
     wake_.stop = stop;
   bool stopping = false, goaway = true;
-  for (;;) {
-    // Every complete frame already received, and a frame longer than in_ in pieces once in_
-    // is full (read_more moved its start to the front). Nothing while DATA is parked.
-    bool broken = false;
-    for (bool next = !still_parked(); next;) {
-      const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
-      const receive_result r = c.receive(in_.bytes(), full);
-      if (r.ev.kind == event_kind::none) {
-        // Nothing complete, or owed answers at a bound (control_due): those are written and
-        // flushed below, and the loop then reads on from in_.
+  // A frame that the loop needs may be refused at any turn. The handlers point into this
+  // connection, so that way out goes past their end too.
+  bool refused = false;
+  try {
+    for (;;) {
+      // Every complete frame already received, and a frame longer than in_ in pieces once in_
+      // is full (read_more moved its start to the front). Nothing while DATA is parked.
+      bool broken = false;
+      [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for a slot
+      for (bool next = !still_parked(); next;) {
+        if constexpr (tasked)
+          if (wake_.outlived) [[unlikely]]
+            (void)hold_for_room();
+        const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
+        const receive_result r = c.receive(in_.bytes(), full);
+        if (head_left_ != cfg_->head_timeout && r.consumed != 0 && !c.amid_head()) [[unlikely]]
+          head_left_ = cfg_->head_timeout; // whole; the next one has its own time
+        if constexpr (tasked)
+          no_room = r.stream_held;
+        if (r.ev.kind == event_kind::none) {
+          // Nothing complete, or owed answers at a bound (control_due): those are written and
+          // flushed below, and the loop then reads on from in_.
+          in_.trim_front(static_cast<std::uint32_t>(r.consumed));
+          break;
+        }
+        // A handler's response head is written as soon as it returns (its fields are
+        // borrowed until then): make room first. DATA borrowed from in_ stays valid.
+        if (needs_room(r.ev) && out_.tailroom() < response_room + 64 && !co_await flush()) {
+          broken = true;
+          break;
+        }
+        next = on_event(r.ev); // false: DATA parked, nothing more until it is stored
         in_.trim_front(static_cast<std::uint32_t>(r.consumed));
+        if (c.failed())
+          break;
+      }
+      if (broken)
+        break;
+      if (next_request_until_ != time::instant{}) [[unlikely]]
+        expire_requests(); // the deadlines passed, if any
+      if constexpr (tasked) {
+        wake_.woken = false;
+        // Here, not below where the output is empty: a handler that always writes keeps it full.
+        // At each turn, for a handler may be who requests `ending`.
+        if constexpr (streamed && Apart)
+          if (stop.requested())
+            stop_streams();
+        if constexpr (streamed)
+          take_posts(); // what does not fit waits for the flush below
+        answer_ended();
+      }
+      fill_output();
+      if (out_.size() > 0) {
+        if (!co_await flush())
+          break;
+        continue; // windows or room may allow more now
+      }
+      if constexpr (tasked)
+        if (wake_.woken)
+          continue; // a handler ended, posted or read while the loop was writing
+      if (c.failed()) {
+        goaway = false; // already written
         break;
       }
-      // A handler's response head is written as soon as it returns (its fields are
-      // borrowed until then): make room first. DATA borrowed from in_ stays valid.
-      if (needs_room(r.ev) && out_.tailroom() < response_room + 64 && !co_await flush()) {
-        broken = true;
-        break;
-      }
-      next = on_event(r.ev); // false: DATA parked, nothing more until it is stored
-      in_.trim_front(static_cast<std::uint32_t>(r.consumed));
-      if (c.failed())
-        break;
-    }
-    if (broken)
-      break;
-    if (next_request_until_ != time::instant{}) [[unlikely]]
-      expire_requests(); // the deadlines passed, if any
-    if constexpr (tasked) {
-      wake_.woken = false;
-      if constexpr (streamed)
-        take_posts(); // what does not fit waits for the flush below
-      answer_ended();
-    }
-    fill_output();
-    if (out_.size() > 0) {
-      if (!co_await flush())
-        break;
-      continue; // windows or room may allow more now
-    }
-    if constexpr (tasked)
-      if (wake_.woken)
-        continue; // a handler ended, posted or read while the loop was writing
-    if (c.failed()) {
-      goaway = false; // already written
-      break;
-    }
-    if (stop.requested() && !stopping) {
-      stopping = true;
-      c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
-      continue;
-    }
-    if (c.going_away() && c.active_streams() == 0) {
-      goaway = false;
-      break;
-    }
-    if (c.peer_going_away() && c.active_streams() == 0)
-      break; // the client opens no more streams: our GOAWAY, then close
-    if constexpr (pulled) {
-      if (parked_.stream != 0) { // no read until the parked DATA is stored or dropped
-        co_await wait_parked(stop);
+      if (stop.requested() && !stopping) {
+        stopping = true;
+        c.shutdown(); // GOAWAY of 2^31-1 and a PING; at its ACK the final one; open ones finish
         continue;
       }
-    }
+      if (c.going_away() && c.active_streams() == 0) {
+        goaway = false;
+        break;
+      }
+      if constexpr (tasked)
+        if (no_room) [[unlikely]] {
+          if (hold_for_room()) // else a handler's end was answered for above
+            co_await wait_room();
+          continue;
+        }
+      if (c.peer_going_away() && c.active_streams() == 0)
+        break; // the client opens no more streams: our GOAWAY, then close
+      if constexpr (pulled) {
+        if (parked_.stream != 0) { // no read until the parked DATA is stored or dropped
+          // At `ending` the body goes on arriving; the wait's end sees it (accept_backoff).
+          co_await wait_parked(Apart ? wake_.stop : stop);
+          continue;
+        }
+      }
 
-    // What is still to send waits for window: its deadline starts.
-    if (cfg_->window_timeout != time::duration{}) [[unlikely]]
-      arm_windows();
+      // What is still to send waits for window: its deadline starts.
+      if (cfg_->window_timeout != time::duration{}) [[unlikely]]
+        arm_windows();
 
-    out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
-    const read_result rr = co_await read_more(stop, stopping);
-    // Data, or a request's deadline (request_timeout) passed: the loop goes on.
-    if (rr == read_result::data || (rr == read_result::timeout && requests_due())) {
-      if (take_output())
-        continue;
-      goaway = false; // nothing to write it with
+      out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
+      const read_result rr = co_await read_more(stop, stopping);
+      // Data, or a request's deadline (request_timeout) passed: the loop goes on.
+      if (rr == read_result::data || (rr == read_result::timeout && requests_due())) {
+        if (take_output())
+          continue;
+        goaway = false; // nothing to write it with
+        break;
+      }
+      if (rr == read_result::timeout && !(stopping && c.active_streams() == 0))
+        ++stats_->timeouts; // not the bounded wait for a stopping server's PING ACK
+      goaway = rr != read_result::eof && rr != read_result::failed;
       break;
     }
-    if (rr == read_result::timeout && !(stopping && c.active_streams() == 0))
-      ++stats_->timeouts; // not the bounded wait for a stopping server's PING ACK
-    goaway = rr != read_result::eof && rr != read_result::failed;
-    break;
+  } catch (const vtr::out_of_space&) {
+    refused = true;
+  } catch (const std::bad_alloc&) {
+    refused = true;
   }
-  if constexpr (tasked)
-    stop_handlers(); // their responses have nowhere to go
-  co_await finish(goaway && !c.failed());
+  if constexpr (tasked) {
+    wake_.reading = nullptr; // a read that was refused its frame left its own
+    stop_handlers();         // their responses have nowhere to go
+  }
+  if (!refused) {
+    try {
+      co_await finish(goaway && !c.failed());
+    } catch (const vtr::out_of_space&) {
+      refused = true;
+    } catch (const std::bad_alloc&) {
+      refused = true;
+    }
+  }
+  if (refused) [[unlikely]]
+    s_->close(); // at once: from here on nothing needs a frame
   if constexpr (tasked) {
     while (wake_.running != 0)
       co_await handlers_done{this};
@@ -233,6 +300,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
     x.clear();
   }
   c_ = nullptr;
+  if (refused) [[unlikely]]
+    raise<vtr::out_of_space>(errc::no_buffer_space); // for the caller to count
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -244,6 +313,15 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept
   }
   note_buffers();
   return true;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noexcept {
+  // What in_ holds is the start of a frame, whose type is its fourth octet (RFC 9113 4.1).
+  const std::span<const std::byte> begun = in_.bytes();
+  return c_->amid_head() ||
+         (!begun.empty() &&
+          (begun.size() < 4 || begun[3] != static_cast<std::byte>(frame_type::data)));
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -276,6 +354,11 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
     std::memmove(in_.storage(), in_.bytes().data(), n);
     in_.set_region(0, n);
   }
+  const bool timed = cfg_->head_timeout != time::duration{} && amid_head();
+  if (!timed)
+    head_left_ = cfg_->head_timeout;
+  else if (head_left_ <= time::duration{})
+    co_return read_result::timeout; // the last read brought nothing, and used up the time
   // Once stopping, `stop` no longer cancels reads (it already has been requested).
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
   // Stopping with no stream open, only the PING's ACK after the first GOAWAY is due (RFC
@@ -283,7 +366,7 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   const time::duration quiet = stopping ? cfg_->linger : cfg_->idle_timeout;
   const time::duration limit = c_->active_streams() == 0 ? quiet : cfg_->read_timeout;
   // No deadline while an awaited handler runs: the peer waits for its answer. A request's
-  // deadline (request_timeout) bounds the read in any case.
+  // deadline (request_timeout) and a head's (head_timeout) bound the read in any case.
   std::optional<typename Timers::deadline> dl;
   bool handlers_running = false;
   if constexpr (tasked) {
@@ -291,6 +374,9 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
     wake_.reading = &src.source(); // a handler's end, read or post cancels the read (wake)
   }
   time::instant until = next_request_until_;
+  const time::instant begun = timed ? t_->now() : time::instant{};
+  if (timed && (until == time::instant{} || begun + head_left_ < until))
+    until = begun + head_left_;
   if (!handlers_running) {
     const time::instant idle = t_->now() + limit;
     if (until == time::instant{} || idle < until)
@@ -302,8 +388,21 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   if constexpr (tasked)
     wake_.reading = nullptr;
   in_ = std::move(r.buffer);
+  bool looks_again = false;
+  if (timed) {
+    // When the time is used up, more may be there already, for this program may have been busy
+    // elsewhere: what is there is read, until a read of a millisecond brings nothing.
+    constexpr time::duration last_look = time::milliseconds(1);
+    const bool last = head_left_ <= last_look;
+    looks_again = !last && until == begun + head_left_;
+    head_left_ = head_left_ - (t_->now() - begun);
+    if (r.status || !last)
+      head_left_ = std::max(head_left_, last_look);
+  }
   if (!r.status) {
     if (r.status.error() == io::error::canceled) {
+      if (looks_again)
+        co_return read_result::data;
       if constexpr (tasked)
         if (wake_.woken)
           co_return read_result::data; // woken by a handler's end: answer it
