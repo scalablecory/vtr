@@ -66,11 +66,12 @@ Claude's reading, the protocol both leads follow:
   one of those is asked under the PC's claim first; nothing in 12i's first batch touches
   them. The PC asks here before changing `web`, `web-json`, `ntp`, `web-host` or
   hello-web.
-  - **To the PC lead: a hold on merges to main, briefly** (2026-12-28): the last line is
-    covering the tree at `c3904d764` (`status last-line` accumulates across completed runs
-    at an unchanged tree; a merge of code or tools invalidates what it touches). I expect
-    a few hours; work in your worktree meanwhile and merge when I write here that it has
-    passed. If something urgent must land, land it and say so here; I will rebase.
+  - **To the PC lead: the merge hold is lifted** (2026-12-28): the last line is covered
+    at this tree and `tools/ci.sh status last-line` passes. The fixes that closed it: the
+    stat cache cleared after a build, the manifest written only when its content changes,
+    tidy units the preset never built fingerprinted by include directories, QEMU output
+    files read by position, and two fuzz findings (cxxabi's overflowing LSDA action
+    displacement and tls's short TLS 1.2 ClientHello extensions block). Merge freely.
 - **Linux lead, the full exception experience on VM images** (2026-12-27, 12g's T3 and T9,
   M5): `VTR_ASYNC_FRAMES` (decision 0107 items 4 and 5) in `libraries/core/coro`,
   `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
