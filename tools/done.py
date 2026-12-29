@@ -126,6 +126,14 @@ def pick(ordered, steps, work, seconds, jobs):
     return taken, over
 
 
+def at_inputs(db):
+    """{(key, fingerprint of its inputs): a test's last outcome at them}. history.Facts tells the
+    last one of all, which may be another checkout's at other files."""
+    return {(item, fp): outcome for item, fp, outcome in db.execute(
+        "SELECT item, fingerprint, outcome FROM results WHERE kind = 'ctest' AND "
+        "fingerprint <> '' AND outcome <> 'notrun' ORDER BY at, id")}
+
+
 class Choice:
     """What the ten minutes hold: `picks` and `over`, history.Items; `steps`, {key: its step};
     `passed`, how many tests passed at these inputs already; `kept`, how many an earlier run left
@@ -183,16 +191,20 @@ class Choice:
     def reads(self, h, kills):
         """The tests of `h` that read the change and did not pass at these inputs."""
         out, read, state = [], set(), h.state.of(h.preset)
-        for it in h.load(('ctest',)):
+        tests = h.load(('ctest',))
+        results = at_inputs(h.db)  # after load, which fills in what inputs a result had
+        for it in tests:
             got = state.inputs(it.name)
             if got is None or not got[0] & self.code:
                 continue
-            step_ = step(it, got[0], self.code, self.dirs, kills)
+            result = results.get((it.key, it.current))
+            step_ = 'failed' if result in store.BAD else step(
+                it, got[0], self.code, self.dirs, kills)
             if h.preset != GCC and (step_ == 'users' or not got[0] & self.unread):
                 continue
             read |= got[0]
             self.steps[it.key] = step_
-            if it.facts.at_current and it.facts.last['outcome'] in store.GOOD:
+            if result in store.GOOD:
                 self.passed += 1
             elif step_ == 'users' and all(TOOL.search(f) for f in got[0] & self.code):
                 self.callers += 1

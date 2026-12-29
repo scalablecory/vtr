@@ -26,8 +26,7 @@ def item(name, median=1.0, definer=LIB + '/tests', failed=False, passed=False, c
          preset='linux-gcc'):
     it = history.Item('%s %s' % (preset, name), 'ctest', preset, name, definer=definer)
     it.current = current
-    it.facts = types.SimpleNamespace(failed_last=failed, median=median, at_current=passed,
-                                     last={'outcome': 'passed' if passed else 'failed'})
+    it.facts = types.SimpleNamespace(failed_last=failed, median=median, here=passed)
     return it
 
 
@@ -101,6 +100,9 @@ class FakeHistory:
 
     def __init__(self, tests):
         self.tests, self.preset, self.priced = tests, 'linux-gcc', []
+        # The last results at the inputs of now: `passed` of an item is True, or an outcome.
+        self.db = {(it.key, it.current): 'passed' if it.facts.here is True else it.facts.here
+                   for it, _ in tests if it.facts.here}
         reads = {it.name: (set(files), '', False) for it, files in tests}
         self.state = types.SimpleNamespace(of=lambda p: types.SimpleNamespace(
             inputs=reads.get, info={n: (['prog-' + n], {}, None) for n in reads}))
@@ -127,6 +129,7 @@ class Chosen(unittest.TestCase):
         for p, h in fakes.items():
             h.preset = p
         with patch.object(done.merge_state, 'base_of', lambda root: 'B'), \
+                patch.object(done, 'at_inputs', lambda db: db), \
                 patch.object(done.merge_state, 'changed', lambda root, base: list(files)), \
                 patch.object(done.specs, 'tracked_specs', lambda root: []), \
                 patch.object(done.gate, 'component_of', lambda f, root: (
@@ -142,6 +145,13 @@ class Chosen(unittest.TestCase):
                          (item('far'), ['other.cpp'])])
         self.assertEqual([it.name for it in c.picks], ['due'])
         self.assertEqual((c.passed, c.over, c.unread), (1, [], set()))
+
+    def test_the_last_result_of_another_checkout_says_nothing_of_these_inputs(self):
+        source = [LIB + '/src/a.cpp']
+        c = self.choice([(item('red_there', failed=True, passed=True), source),
+                         (item('red_here', passed='failed'), source)])
+        self.assertEqual((c.passed, [it.name for it in c.picks]), (1, ['red_here']))
+        self.assertEqual(c.steps['linux-gcc red_here'], 'failed')
 
     def test_what_a_run_left_out_waits_until_its_inputs_change(self):
         tests = [(item('same', current='F'), [LIB + '/src/a.cpp']),
@@ -439,6 +449,17 @@ class Results(unittest.TestCase):
                 dict(row, item='gate', at=50, source='check', worktree=os.path.realpath(d)),
                 dict(row, item='elsewhere', at=50, source='done', worktree='/other')])
             self.assertEqual(done.outcomes(db, d, 10), {'now': 'passed'})
+
+    def test_the_last_result_at_each_inputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = store.connect(os.path.join(d, 'h.db'))
+            row = {'kind': 'ctest', 'preset': 'p', 'name': 'n', 'item': 'n', 'seconds': 1,
+                   'source': 'done'}
+            store.add_results(db, [
+                dict(row, at=at, fingerprint=fp, outcome=outcome) for at, fp, outcome in (
+                    (3, 'A', 'passed'), (1, 'A', 'failed'), (4, 'A', 'notrun'),
+                    (5, 'B', 'failed'), (6, '', 'passed'), (7, None, 'passed'))])
+            self.assertEqual(done.at_inputs(db), {('n', 'A'): 'passed', ('n', 'B'): 'failed'})
 
 
 if __name__ == '__main__':
