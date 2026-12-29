@@ -43,6 +43,8 @@ struct behaviour {
   // So does one that comes after so long without any; 0: none. The end comes so long after it.
   vtr::time::duration ends_when_idle_for{};
   vtr::time::duration ends_after{};
+  // It takes later connections, and does nothing with them; 0: it serves all.
+  std::uint64_t serves_only = 0;
 };
 
 // What the server counted.
@@ -110,11 +112,15 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
 inline vtr::task<void> serve_all(vtr::net::testing::made_up_network& net, std::uint16_t port,
                                  const behaviour& how, served& seen, vtr::exec::open_scope& scope) {
   auto door = net.listen(vtr::io::ipv6_endpoint(vtr::io::ipv6_address::loopback(), port));
+  std::vector<vtr::net::testing::made_up_stream> left_alone;
   while (true) {
     auto guest = co_await door.accept(scope.token());
     if (!guest)
       co_return;
-    ++seen.connections;
+    if (++seen.connections > how.serves_only && how.serves_only != 0) {
+      left_alone.push_back(std::move(*guest));
+      continue;
+    }
     scope.start(serve_one(net, std::move(*guest), how, seen, scope.token()));
   }
 }

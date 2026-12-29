@@ -23,6 +23,8 @@ runs on Linux and speaks plain HTTP/1.1.
 | `--at-once N` | requests under way on each connection, as a pipeline | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
+| `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
+| `--server-pid N` | the process that does the server's work; `N,M` for several. Their children count too | the one that listens there |
 | `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
@@ -40,8 +42,14 @@ To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 - **What went wrong** is under the table, a line for each kind, and counted on each run's
   line: another status, another content, requests lost with their connection, and requests
   dropped, for which the server ended the connection without a word. A dropped one is sent
-  again. That a server ends a connection which it said it would, or one that was idle for
-  100 ms or longer, is told apart as ordinary.
+  again. When the server said before that it ends the connection, a line says that this is
+  ordinary.
+- **After an idle time of 100 ms or longer** nobody can tell of one request whether the
+  server dropped it or ended the idle connection at that very moment. The second is rare.
+  So when more than one in a hundred such requests went that way they count as dropped,
+  and when fewer did a line says what is known.
+- **Connections that never had an answer** while others did have a line: the server takes
+  no more at a time, and `--connections` with the number in the line would do.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
@@ -58,13 +66,28 @@ To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
   the same for each start, so two servers get the same.
 - **A rate was held** when as many requests ended as were due. Give a slow server a
   warm-up that is longer than its answers take.
-- **The server's CPU** is what the program that listens on the port computed, of the time
-  of the processors that its threads can use: a server with one thread is full at one
-  processor. What the system does for the server outside of its threads is not in it, nor
-  that a container may use less than its processors.
-- **Do not compare servers by `--server-cpu` yet.** Idle helper threads count as
-  processors, so "25 %" can be a full server; work that the server gives to another
-  process is not seen; and the rate found can be too high.
+- **The server's CPU** is what the program that listens on the port computed, with the
+  processes that it started, of the time of the processors that it was given: those that
+  it may run on, looked up once at the start, or `--server-processors`. How many threads
+  it has does not matter. Give two servers that you compare the same processors. A
+  container that may use less than its processors is not seen: say so with
+  `--server-processors`.
+- A server with one working thread on 4 processors is full at 25 % of them. The program
+  says when a thread is full while the server is not, and answers `--server-cpu 50` with
+  "full at 25 % of 4 processors": that is a result about the server, not an error.
+- What the system does for the server outside of its threads is not in its CPU: on one
+  computer at most about 2 points of a hundred.
+- **Work in a process that the server did not start** (a pool that runs beside it) is not
+  seen. When the server's processes computed less than a microsecond for each request, the
+  program gives no share and asks for `--server-pid`. A smaller part done elsewhere goes
+  unnoticed.
+- **The rate for a share** is read off between two short looks, one at a little more than
+  the share and one at a little less. Each run's own share is in the table, and a line
+  says when it is another one: off by more than a tenth of itself, and at most by 5
+  points.
+- **Two servers at the same share do not answer as many requests a second.** Their times
+  are those at the same load of their processors, not at the same work: for that, measure
+  both at one `--rate`.
 - **Without `--rate` the times are those of a full server.** They grow with the number of
   connections, and say little about how long people wait.
 - **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
@@ -89,12 +112,13 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `histogram.hpp`: the times, and the percentiles.
 - `tally.hpp`: what a run saw, and how its requests ended.
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
-- `server_process.hpp`, `server_process_linux.cpp`: the program that listens on the port,
-  and what it computes.
+- `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
+  listens on the port with its children, and what they compute.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
 - `tests/`: `stub_server.hpp` is a server on a made-up network and `plain_server.cpp` one
-  on the system's sockets, both with a set delay.
+  on the system's sockets, both with a set delay. `running.py` starts the second one and
+  the program.
 - `fuzz/answers_fuzz.cpp`: the reader of answers says the same in one piece and in three.
 
 ## Verification
@@ -102,15 +126,18 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `load_histogram_test` (8 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; which thread gets a due request; the reader of
   answers at every cut.
-- `load_worker_test` (19 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (21 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_words_test` (22 cases): what is typed, the first look, and every line of the
+- `load_words_test` (28 cases): what is typed, the first look, and every line of the
   report.
-- `load_share_test` (7 cases): the search against made-up servers, and the listening
-  socket.
+- `load_share_test` (9 cases): the search against made-up servers whose share goes with
+  the rate, grows more slowly or faster, or has a part that never ends, each with the true
+  rate beside it; what a server's processes and threads used; and the listening socket.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux.
+- `load_server_cpu_test`: the same for the server's processors: one working thread among
+  idle ones, a child that answers, a process apart, and other programs on the processors.
 - Mutations: `tests/mutations.json`.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):

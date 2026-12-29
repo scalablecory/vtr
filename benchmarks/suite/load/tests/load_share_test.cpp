@@ -30,6 +30,8 @@ struct answer {
 // `most` is what the server does without a rate.
 answer search(double wanted, double most, const server& used, double full_share) {
   load::share_search it(wanted, most, full_share);
+  if (it.now() == state::full_again)
+    it.looked_full(most, full_share);
   int looks = 0;
   while (it.now() == state::looking) {
     ++looks;
@@ -49,46 +51,61 @@ TEST_CASE("load: the rate for a share is found when each request costs the same"
     const answer found =
         search(wanted, 40'000, [](double rate, int) { return rate / 40'000; }, 1.0);
     CHECK(found.end == state::found);
-    CHECK_EQ(found.looks, 1);
+    CHECK_EQ(found.looks, 2); // one on each side
     CHECK(std::abs(found.rate - wanted * 40'000) < 1);
   }
 }
 
-TEST_CASE("load: it is found when a request costs less in a full server, and with a base load") {
-  // At a low rate each request wakes the server; at a high one it takes many at a time.
-  for (const double power : {0.4, 0.6, 0.8})
+TEST_CASE("load: the rate itself is right, whatever the server computes at each") {
+  // At a low rate each request wakes the server, and at a high one it takes many at a time: under
+  // 1. Requests that stand in each other's way: over 1.
+  constexpr double most = 50'000;
+  for (const double power : {0.4, 0.66, 1.0, 1.5, 2.2, 3.0})
     for (const double wanted : shares) {
-      const auto used = [&](double rate, int) { return std::pow(rate / 90'000, power); };
-      const answer found = search(wanted, 90'000, used, 1.0);
+      const answer found =
+          search(wanted, most, [&](double rate, int) { return std::pow(rate / most, power); }, 1.0);
+      const double right = most * std::pow(wanted, 1 / power);
       CHECK(found.end == state::found);
-      CHECK(std::abs(used(found.rate, 0) - wanted) <= load::share_search::near_enough);
-      CHECK(found.looks <= 8);
+      // At 5 % a look half a point off, a tenth of the share, is near enough.
+      CHECK(std::abs(found.rate - right) <= (wanted < 0.2 ? 0.05 : 0.01) * right);
+      CHECK(found.looks <= 9);
     }
-  // 10 % go to something else.
-  const auto busy = [](double rate, int) { return 0.1 + 0.9 * rate / 5000; };
-  for (const double wanted : {0.25, 0.5, 0.75}) {
-    const answer found = search(wanted, 5000, busy, 1.0);
-    CHECK(found.end == state::found);
-    CHECK(std::abs(busy(found.rate, 0) - wanted) <= load::share_search::near_enough);
+  // A part of the processors goes to something else, whatever is asked.
+  for (const double base : {0.1, 0.2, 0.24}) {
+    const auto busy = [&](double rate, int) { return base + (1 - base) * rate / most; };
+    for (const double wanted : {0.25, 0.5, 0.75}) {
+      const answer found = search(wanted, most, busy, 1.0);
+      CHECK(found.end == state::found);
+      CHECK(std::abs(busy(found.rate, 0) - wanted) < 0.001);
+    }
   }
 }
 
 TEST_CASE("load: it is found though the looks differ, and though the server becomes faster") {
   random::generator dice({5, 1});
-  int settled = 0;
-  for (int i = 0; i < 200; ++i) {
-    const double wanted = shares[1 + i % 3];
-    // Each look is up to 2 points off.
-    const answer found = search(
-        wanted, 20'000,
-        [&](double rate, int) {
-          return std::pow(rate / 20'000, 0.7) + (static_cast<double>(dice.below(401)) - 200) / 1e4;
-        },
-        1.0);
-    settled += found.end == state::found ? 1 : 0;
-    CHECK(std::abs(std::pow(found.rate / 20'000, 0.7) - wanted) <= 0.045);
-  }
-  CHECK(settled >= 198);
+  constexpr int tries = 300;
+  for (const double base : {0.0, 0.2})
+    for (const double wanted : {0.25, 0.5, 0.75}) {
+      const auto used = [&](double rate) {
+        return base + (1 - base) * std::pow(rate / 20'000, base > 0 ? 1.0 : 0.7);
+      };
+      int settled = 0;
+      double off = 0;
+      for (int i = 0; i < tries; ++i) {
+        // Each look is up to a point off.
+        const answer found = search(
+            wanted, 20'000,
+            [&](double rate, int) {
+              return used(rate) + (static_cast<double>(dice.below(201)) - 100) / 1e4;
+            },
+            1.0);
+        settled += found.end == state::found ? 1 : 0;
+        off += used(found.rate) - wanted;
+        CHECK(std::abs(used(found.rate) - wanted) <= 0.025);
+      }
+      CHECK(settled >= tries * 95 / 100);
+      CHECK(std::abs(off / tries) < 0.003); // neither too high nor too low, over all
+    }
   // It compiles its code while it is looked at: from the third look on a request costs half.
   const answer faster = search(
       0.5, 20'000, [](double rate, int look) { return rate / (look < 3 ? 6000 : 12'000); }, 1.0);
@@ -110,6 +127,17 @@ TEST_CASE("load: a share that the server does not get to is told as such") {
             .end == state::too_much);
 }
 
+TEST_CASE("load: one look at a full server with too small a share is not believed, two are") {
+  load::share_search it(0.75, 1000, 0.4); // another program had the processors
+  CHECK(it.now() == state::full_again);
+  it.looked_full(2000, 1.0);
+  CHECK(it.now() == state::looking);
+  CHECK_EQ(it.rate(), 1500.0);
+  load::share_search twice(0.75, 1000, 0.4);
+  twice.looked_full(1000, 0.4);
+  CHECK(twice.now() == state::too_little);
+}
+
 TEST_CASE("load: one look at which the server fell behind does not end the search, two do") {
   load::share_search it(0.75, 1000, 1.0);
   const double first = it.rate();
@@ -124,20 +152,45 @@ TEST_CASE("load: one look at which the server fell behind does not end the searc
   CHECK(it.now() == state::too_little);
 }
 
-TEST_CASE("load: a share that jumps ends the search with the nearest rate") {
+TEST_CASE("load: a share that jumps ends the search with the rate at which it does") {
   // Under 5,000 a second one share, over it another.
-  const auto jumps = [](double most, double under, double over) {
+  for (const double most : {7'000.0, 9'000.0, 10'000.0, 12'000.0, 15'000.0}) {
     const answer found =
-        search(0.5, most, [=](double rate, int) { return rate < 5000 ? under : over; }, 1.0);
+        search(0.5, most, [](double rate, int) { return rate < 5000 ? 0.2 : 0.71; }, 1.0);
     CHECK(found.end == state::unsettled);
     CHECK_EQ(found.looks, load::share_search::most_looks);
-    return found.rate;
-  };
-  // Whichever side the last look is on.
-  for (const double most : {7'000.0, 9'000.0, 10'000.0, 12'000.0, 15'000.0}) {
-    CHECK(jumps(most, 0.2, 0.71) >= 5000);
-    CHECK(jumps(most, 0.29, 0.8) < 5000);
+    CHECK(std::abs(found.rate - 5000) < 250);
   }
+}
+
+TEST_CASE("load: what a server used between two moments is its threads', and its children's") {
+  using namespace vtr::literals;
+  load::server_times before;
+  before.at_ns = 5'000'000'000;
+  before.processes = {{10, {1_s, 0_s}}, {11, {7_s, 0_s}}};
+  before.threads = {{10, {1_s, 0_s}}, {11, {7_s, 0_s}}};
+  load::server_times after = before;
+  after.at_ns += 1'000'000'000;
+  after.processes[10].computed = 1250_ms;
+  after.processes[11].computed = 7980_ms;
+  after.threads[10] = {1250_ms, 0_s};
+  after.threads[11] = {7980_ms, 410_ms};
+  const auto close = [](double value, double wanted) { return std::abs(value - wanted) < 1e-9; };
+  const load::server_work both = load::work_between(before, after);
+  CHECK(close(both.processors, 1.23));
+  CHECK(close(both.busiest, 0.98));
+  CHECK(close(both.in_line, 0.25));
+  CHECK(both.computed == 1230_ms);
+  // Process 11 ends after 200 ms more, and 12 is born and ends, with 300 ms: their parent has both
+  // whole lives. 13 is new.
+  after.processes = {{10, {1250_ms, 7500_ms}}, {13, {40_ms, 0_s}}};
+  after.threads = {{10, {1250_ms, 0_s}}, {13, {40_ms, 0_s}}};
+  const load::server_work gone = load::work_between(before, after);
+  CHECK(gone.computed == 790_ms);
+  CHECK(close(gone.busiest, 0.25));
+  // One that has ended and of which nobody has taken note yet takes nothing away.
+  after.processes.at(10).children = 0_s;
+  CHECK(load::work_between(before, after).computed == 290_ms);
 }
 
 TEST_CASE("load: the listening socket is the one that the kernel would choose") {

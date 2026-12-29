@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vtr/time/time.hpp>
 
 #include "histogram.hpp"
@@ -36,7 +37,13 @@ struct tally {
   // connection of which the server had said that it ends, and on one that ended without a word.
   std::uint64_t sent_again = 0;
   std::uint64_t dropped = 0;
+  // Those that were the first on a connection after a long idle time, and how many of them went
+  // like the dropped ones. Servers end a connection that is idle for long, and a request can cross
+  // with that: nobody can say of one which it was. settle() says it of many.
+  std::uint64_t idle_sent = 0;
+  std::uint64_t idle_dropped = 0;
   std::uint64_t failed_connects = 0; // in the whole run
+  std::uint64_t silent = 0;          // connections that had requests, and never an answer
   thread_use used;                   // by the tool's threads in the measured time
   std::uint16_t other_status = 0;    // the last wrong one; 0: there was none
   // The answers of `changed`, until settle() has decided what they are.
@@ -59,7 +66,10 @@ struct tally {
     ended_in_time += other.ended_in_time;
     sent_again += other.sent_again;
     dropped += other.dropped;
+    idle_sent += other.idle_sent;
+    idle_dropped += other.idle_dropped;
     failed_connects += other.failed_connects;
+    silent += other.silent;
     used.computed += other.used.computed;
     used.in_line += other.used.in_line;
     if (other.other_status != 0)
@@ -72,7 +82,12 @@ struct tally {
   // After a run, with the tallies of all threads together. A page with a clock in it is the same
   // for the first look and another one a second later: when more answers have the right status and
   // length with other bytes than with the right ones, it is such a page, and they are right.
+  // And a server's end of an idle connection meets a request only when both are on their way at
+  // the same moment, which is a matter of microseconds: when more than one in a hundred went so,
+  // the server dropped them.
   void settle() noexcept {
+    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)
+      dropped += std::exchange(idle_dropped, 0);
     if (changed <= right)
       return;
     page_changes = true;

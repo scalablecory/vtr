@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <expected>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -13,32 +14,60 @@
 
 namespace load {
 
-// All processes that listen at the address: a server may have several, one for each processor.
+// What a server had computed at a moment: its processes and their children.
+struct server_times {
+  struct process {
+    vtr::time::duration computed{}; // since it began: its own work and the system's for it
+    vtr::time::duration children{}; // of those that have ended, their whole lives
+  };
+  struct thread {
+    vtr::time::duration computed{};
+    vtr::time::duration waited{}; // stood in line for a processor that another thread had
+  };
+  std::int64_t at_ns = 0; // on the steady clock
+  std::map<int, process> processes;
+  std::map<int, thread> threads;
+};
+
+// What it used between two moments, as parts of the time between them.
+struct server_work {
+  double processors = 0; // that were busy with it: 1.5 is one and a half
+  double busiest = 0;    // of its threads, how much of one processor: 1 is a full one
+  double in_line = 0;    // of the time in which its threads wanted a processor
+  vtr::time::duration computed{};
+};
+// Children that began and ended in between are in it once their parent has taken note.
+[[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
+
+// All processes that listen at the address (a server may have several, one for each processor),
+// or those that the user names. Their children belong to them: a server can listen in one process
+// and work in others.
 class server_process {
 public:
   // The error is a line for the person who runs the tool: nobody here listens there, or it is a
   // program of somebody else, into which this one cannot look.
   [[nodiscard]] static std::expected<server_process, std::string>
   behind(const vtr::io::ipv6_endpoint& at);
+  // The error: which of the numbers is no process.
+  [[nodiscard]] static std::expected<server_process, std::string> named(std::vector<int> numbers);
 
   // "hello_web (process 4711)", or "nginx (5 processes)".
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
+  // How many sockets that listen there belong to processes of other users, whose work is missing.
+  [[nodiscard]] std::size_t hidden() const noexcept { return hidden_; }
 
-  struct times {
-    vtr::time::duration computed{}; // since it began: its own work and the system's for it
-    // What its threads of now have stood in line for a processor that another thread had.
-    vtr::time::duration waited{};
-  };
-  // Nothing when one of its processes has ended.
-  [[nodiscard]] std::optional<times> until_now() const;
+  // Nothing when one of its processes has ended. Which children there are is looked up each time.
+  [[nodiscard]] std::optional<server_times> until_now() const;
 
-  // How many processors it can keep busy now: as many as it has threads, and no more than those
-  // on which they may run. 0 when it has ended.
+  // On how many processors it may run, by its threads of now; 0 when it has ended.
   [[nodiscard]] std::size_t processors() const;
 
 private:
-  std::vector<int> processes_;
+  void call_it_by_its_processes();
+
+  std::vector<int> processes_; // without their children
   std::string name_;
+  std::size_t hidden_ = 0;
 };
 
 // The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and

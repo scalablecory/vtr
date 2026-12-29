@@ -145,8 +145,8 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "    if (!held(all))",
-  "to": "    if (!held(all) && false)",
+  "from": "    out.rate_not_held = !held(all);",
+  "to": "    out.rate_not_held = !held(all) && false;",
   "test": "load_words_test",
   "filter": "a rate that was not held",
   "why": "a rate that the server did not do is told as if it had"
@@ -195,7 +195,7 @@
   "file": "benchmarks/suite/load/system_linux.cpp",
   "from": "      out.in_line = vtr::time::nanoseconds(waited);",
   "to": "      out.in_line = vtr::time::nanoseconds(waited * 0);",
-  "test": "load_program_test",
+  "test": "load_server_cpu_test",
   "why": "the wait of the tool for a processor is not measured"
  },
  {
@@ -256,19 +256,51 @@
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (sent_ == 0 && now - quiet_until_ >= long_idle)",
-  "to": "      if (sent_ == 0)",
+  "from": "      const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;",
+  "to": "      const bool wakes = sent_ == 0;",
   "test": "load_worker_test",
   "filter": "drops without a word",
-  "why": "requests that the server drops are told as ordinary"
+  "why": "requests that the server drops are said to have crossed with an end"
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
-  "from": "now - woke_ < long_idle);",
-  "to": "now - woke_ < long_idle * 100);",
+  "from": "now - woke_ < long_idle;",
+  "to": "now - woke_ < long_idle * 100;",
   "test": "load_worker_test",
-  "filter": "drops without a word",
-  "why": "a server that thinks and then drops the request is told as ordinary"
+  "filter": "dropped after a long idle time",
+  "why": "a server that thinks and then drops the request is said to have ended an idle connection"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)",
+  "to": "    if (idle_dropped > 1 && idle_dropped * 5 > idle_sent)",
+  "test": "load_worker_test",
+  "filter": "dropped after a long idle time",
+  "why": "at a low rate one request in twenty is dropped and nothing went wrong"
+ },
+ {
+  "file": "benchmarks/suite/load/tally.hpp",
+  "from": "    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)",
+  "to": "    if (idle_dropped * 100 > idle_sent)",
+  "test": "load_worker_test",
+  "filter": "dropped after a long idle time",
+  "why": "one request that crossed with the end of an idle connection is told as dropped"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (asked_ && !heard_)",
+  "to": "      if (!heard_)",
+  "test": "load_worker_test",
+  "filter": "never get an answer while others do",
+  "why": "a connection without a request is told as one that the server does not take"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      heard_ = true;",
+  "to": "      heard_ = false;",
+  "test": "load_worker_test",
+  "filter": "never get an answer while others do",
+  "why": "every connection counts as one that the server does not take"
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",
@@ -289,19 +321,113 @@
  },
  {
   "file": "benchmarks/suite/load/share.hpp",
-  "from": "    if (full_share < wanted - near_enough)",
-  "to": "    if (full_share < wanted - near_enough && false)",
+  "from": "    state_ = full_share < wanted_ - near_enough(wanted_) ?",
+  "to": "    state_ = full_share < wanted_ - 1 ?",
   "test": "load_share_test",
   "filter": "does not get to",
   "why": "a share over that of the full server is searched for in vain"
  },
  {
   "file": "benchmarks/suite/load/share.hpp",
-  "from": "      rate_ = nearest_rate_;",
-  "to": "      rate_ = next;",
+  "from": "    begin(full_rate, full_share, state::full_again);",
+  "to": "    begin(full_rate, full_share, state::too_little);",
   "test": "load_share_test",
-  "filter": "ends the search with the nearest rate",
-  "why": "the last rate is taken though another one was nearer"
+  "filter": "is not believed, two are",
+  "why": "one look, with another program beside the server, ends the search"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (std::min(off, other_off) <= near && std::max(off, other_off) <= 3 * near) {\n      state_ = state::found;\n      rate_ = between(here, *other, wanted_);",
+  "to": "    if (is_near && other_off > 0) {\n      state_ = state::found;",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "the first look that is near enough ends the search: over the share, and at a rate too high by a third for a server that computes without requests"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "std::max(off, other_off) <= 3 * near) {",
+  "to": "std::max(off, other_off) <= 1) {",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "the rate is read off a line to a look far away, where the curve is bent"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (on_one_side_ > 3)",
+  "to": "    if (on_one_side_ > 3 && false)",
+  "test": "load_share_test",
+  "filter": "the server becomes faster",
+  "why": "a look from before the server became faster keeps the search on the wrong side"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "    if (on_one_side_ > 1)",
+  "to": "    if (on_one_side_ > 1 && false)",
+  "test": "load_share_test",
+  "filter": "the rate itself is right",
+  "why": "for a bent curve the search creeps to the share from one side"
+ },
+ {
+  "file": "benchmarks/suite/load/share.hpp",
+  "from": "      rate_ = under_ && over_ ? between(*under_, *over_, wanted_) : nearest_->rate;",
+  "to": "      rate_ = under_ && over_ ? 0.8 * over_->rate : nearest_->rate;",
+  "test": "load_share_test",
+  "filter": "a share that jumps",
+  "why": "for a share that jumps the rate at which it does is not told"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process.cpp",
+  "from": "  computed = computed + std::max(children, duration{});",
+  "to": "  computed = computed + std::min(children, duration{});",
+  "test": "load_share_test",
+  "filter": "what a server used between two moments",
+  "why": "what a child did that has ended is not counted"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process.cpp",
+  "from": "      children = children - was.computed - was.children;",
+  "to": "      children = children - was.children;",
+  "test": "load_share_test",
+  "filter": "what a server used between two moments",
+  "why": "a child that ends brings what it computed long before"
+ },
+ {
+  "file": "benchmarks/suite/load/server_process_linux.cpp",
+  "from": "      if (its.parent == one)",
+  "to": "      if (its.parent == one && false)",
+  "test": "load_server_cpu_test",
+  "why": "the work of a process that the server started is not seen"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "    out.one_thread_full = server.busiest > full_thread && out.share < full_server;",
+  "to": "    out.one_thread_full = server.busiest > full_thread * 2 && out.share < full_server;",
+  "test": "load_words_test",
+  "filter": "a full thread in a server that is not full",
+  "why": "a server whose one working thread is full is said to wait for something else"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "std::clamp(0.1 * wanted, 0.01, 0.05)",
+  "to": "std::clamp(0.2 * wanted, 0.01, 0.05)",
+  "test": "load_words_test",
+  "filter": "the smaller the share",
+  "why": "runs at 29 % pass for runs at 25 %"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return static_cast<double>(computed.ns) * static_cast<double>(at_once) >=",
+  "to": "  return static_cast<double>(computed.ns) * static_cast<double>(at_once) * 1000 >=",
+  "test": "load_words_test",
+  "filter": "somebody else must do the work",
+  "why": "a server that hands its work to another process has 0 %"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "  if (!believable(what, full.best)) {",
+  "to": "  if (!believable(what, full.best) && false) {",
+  "test": "load_server_cpu_test",
+  "why": "the rate for a share is looked for though another process does the work"
  },
  {
   "file": "benchmarks/suite/load/server_process_linux.cpp",
@@ -321,8 +447,8 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "  if (busy > busy_share) {",
-  "to": "  if (busy > busy_share * 2) {",
+  "from": "  if (busy > busy_share)",
+  "to": "  if (busy > busy_share * 2)",
   "test": "load_words_test",
   "filter": "late or full itself",
   "why": "the tool is the limit and does not say so"
