@@ -18,6 +18,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `tls_factory` has no session for it or there is no memory for its handshake. One that
   has proved it takes the place of a handshake that has not. So a factory that refuses is
   asked twice for each client.
+- Fixed: a full server ended handshakes of honest clients that were a few milliseconds old,
+  taking them for forged ones: such a client thought that it was connected and got a
+  stateless reset. A handshake now keeps its place for `endpoint::unproven_for`; who has
+  proven its address meanwhile gets no answer and comes again (`endpoint_stats::put_off`).
+- Fixed: when many clients spoke at once, most of all when a crowd closed its connections,
+  the system dropped what its buffer did not hold, and the slots of those whose goodbye was
+  lost stayed taken until the idle timeout. `driver::serve` now takes what waits at the
+  socket into memory of its own, at most 8 MiB, when the socket can hand it out
+  (`io::waiting_datagram_socket`). Hazard "A burst larger than 8 MiB is cut".
+- Fixed: `driver::serve` and `run` called a coroutine for each send and each wait, and one
+  that found no memory ended the server for all its connections. They need no memory once
+  they run.
+- Usage guide unchanged: a server's program is the same; what its driver keeps of a burst
+  and whom a full endpoint puts off is in the README.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Fixed: a client whose address or port changes under way (a phone, a NAT) could lose its
@@ -40,6 +54,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   could so end a client that only read, with NO_VIABLE_PATH. A connection holds three
   paths now; an unproven one gives way before a proven one, and the server goes back to
   the proven one that it left last (RFC 9000 9.3.2).
+- Fixed: a server whose client seemed to come back, again and again, to an address that is
+  being validated sent it one PATH_CHALLENGE and then data, which was lost there. Each
+  return draws a challenge now, within the deadline of the first.
+- Fixed: an address of the client's that had missed one deadline was given up at the next
+  packet from elsewhere, though the client had answered from it since. An acknowledgment
+  of what was sent there ends the doubt. Hazard "A stranger between a dead address and the
+  client can keep it".
 - Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
   8.2.1, 13.3), and an answer to any of the last four proves the address.
 - Fixed: packets sent to a client's old host and acknowledged after its move to another
@@ -50,6 +71,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   time, three times and no more (`stats::migration_refused`). It retires the client's ID of
   a path that it gave up now (RFC 9000 5.1.2), so the client gives another; `cid_budget`
   bounds how many. A client does the same for a move that failed.
+- Fixed: a phone that went from Wi-Fi to the mobile network got no more answers on its
+  connection when its client uses an empty connection ID, and had to connect again. Such a
+  client takes a new ID of the server's for the new address, and the server followed only
+  one that could give an unused ID of its own, which an empty one rules out (RFC 9000
+  5.1.1).
 - Fixed: when the client retired every ID and gave a single one, an inactive path could get
   it, and the server went on sending with a retired one (5.1.2).
 - Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did

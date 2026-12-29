@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `datagram_socket::receive_waiting`, as the sockets of Linux have it
+  (`io::waiting_datagram_socket`).
+  Usage guide unchanged: a server under test calls it, no test does.
 - New: `sim::doorbell` (`doorbell.hpp`), with which a program that has a `sync::mailbox` or
   `sync::workers` runs in a simulated world (decision 0283).
   Usage guide unchanged: sync's guide shows such a program and its test.

@@ -147,6 +147,10 @@ public:
                                      io::cancel_token token = {}) noexcept {
     return {h_.owner(), std::move(buffer), {h_.fd(), to}, token};
   }
+  // What has already come (io::waiting_datagram_socket).
+  std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
+    return detail::take_waiting(h_.fd(), into);
+  }
   // The bound address (unspecified for a wildcard bind) and port.
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
   void close() noexcept { h_.close(); }
@@ -156,6 +160,7 @@ private:
   fd_handle h_;
 };
 static_assert(io::datagram_socket<udp6_socket>);
+static_assert(io::waiting_datagram_socket<udp6_socket>);
 
 // Fresh dual-stack UDP sockets on ephemeral ports, one per DNS query (dns::socket_source):
 // a resolver over them asks IPv6 servers and IPv4 ones at their mapped addresses, as

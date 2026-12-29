@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `waiting_datagram_socket` (`waiting.hpp`), what a socket can do whose waiting
+  datagrams can be taken at once, and the contract case `waiting_at_once` for it.
+  Usage guide unchanged: for a server whose one socket has thousands of clients.
 - Added: `legacy_stream_source::connect(to, token, watch)`, the old form of a source's
   connect that takes a watch (netstack's `tcp_stream_source` and `net::tcp_watch`), for a
   source that has one.

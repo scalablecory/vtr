@@ -78,6 +78,8 @@ struct endpoint_stats {
       invalid_tokens = 0,    // a Retry token that failed its check or expired
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
       evicted = 0,           // unvalidated handshakes that gave their slot to a validated client
+      put_off = 0,           // validated clients not answered, since those handshakes are younger
+                             // than endpoint::unproven_for: they send their Initial again
       retired = 0,        // closing or draining connections moved to a record (closed_connection)
       closed_replies = 0; // datagrams a record answered with its CONNECTION_CLOSE
 };
@@ -108,6 +110,12 @@ struct closed_connection : time::timer_node { // in the endpoint's queue, by `un
 
 class endpoint final : detail::seat_owner {
 public:
+  // How long a handshake keeps its slot from a client that has proven its address. An honest
+  // client proves its own with its second datagram, a round trip after the first; before that
+  // it looks like a forged one, and may think that it is connected already. Shorter than the
+  // second after which a client sends its Initial again (RFC 9002 6.2.2).
+  static constexpr duration unproven_for = time::milliseconds(500);
+
   // `slots`: the connections, one at least, which exist by now and are only this endpoint's
   // from here on. They may end before it or after it.
   // `closed`: storage for the records of closing and draining connections. Empty, such a
@@ -233,6 +241,9 @@ private:
   place_list& list(place p) noexcept { return places_[static_cast<std::size_t>(p) - 1]; }
   // A free slot, or one that is made free for this client; null when there is none.
   connection* slot_for(bool address_validated, instant now) noexcept;
+  // The oldest handshake with an address nobody proved, which gives up its slot or memory
+  // (counted), when it began at `latest` or before; else null.
+  connection* unproven_since(instant latest) noexcept;
   // The part of receive for a client's first Initial.
   outcome start(std::span<std::byte> d, const header& h, const path_address& from, instant now,
                 std::span<std::byte> reply) noexcept;

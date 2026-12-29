@@ -14,6 +14,7 @@
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/uring/ring.hpp>
+#include <vtr/uring/waiting.hpp>
 
 namespace vtr::uring {
 
@@ -300,6 +301,10 @@ public:
                                      io::cancel_token t = {}) noexcept {
     return {h_.owner(), std::move(l), {h_.fd(), to}, t};
   }
+  // What has already come (io::waiting_datagram_socket).
+  std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
+    return detail::take_waiting(h_.fd(), into);
+  }
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept;
   // IP TTL of unicast and multicast datagrams (IP_TTL, IP_MULTICAST_TTL); 0 restores the
   // kernel's defaults.
@@ -312,6 +317,7 @@ private:
   fd_handle h_;
 };
 static_assert(io::datagram_socket<udp_socket>);
+static_assert(io::waiting_datagram_socket<udp_socket>);
 
 // Fresh UDP sockets on ephemeral ports, one per DNS query (`dns::socket_source`). The kernel
 // picks each port at random (bind to port 0), so one query's port says nothing of the next

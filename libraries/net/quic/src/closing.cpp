@@ -221,6 +221,7 @@ void connection::on_timeout(instant now) noexcept {
             last = &other;
         if (last == nullptr && pa.verified) {
           pa.doubtful = true;
+          pa.challenge_began = now;
           continue;
         }
         pa.live = false;

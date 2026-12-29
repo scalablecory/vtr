@@ -780,6 +780,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
     update_unacked_ = false;
   if (l == level::handshake && role_ == role::client)
     handshake_ack_received_ = true;
+  if (newest_time > paths_[active_].challenge_began) // somebody hears us there again
+    paths_[active_].doubtful = false;
   detect_lost(l, now);
   if (peer_completed_address_validation())
     pto_count_ = 0;

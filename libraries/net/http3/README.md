@@ -100,7 +100,8 @@ caller releases it. `respond`, `respond_head` and `respond_data` copy their argu
 all of which must outlive `serve`. Each awaited or streaming request is a coroutine whose
 frame comes from the server's `Frames` (the default pool unless the fourth template
 argument names another `frame_allocator_source`; a refused frame: 503 at once, `no_frame`;
-the driver's and `serve`'s frames are the default pool's); each takes one response buffer
+the driver's and `serve`'s frames, one each, are the default pool's and are taken when
+`serve` is called, none after that); each takes one response buffer
 from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
 waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
 (then the stream is reset). With `stall_timeout` set, a response whose octets, queued here
@@ -237,6 +238,8 @@ What each test checks is in `tests/README.md`.
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
+- `http3_refused_frame_test` (2 cases, the same bench): the server's turns ask for no
+  memory for a coroutine, and none that is refused costs a connection.
 - `http3_server_sessions_test` (7 cases, the same bench): a deadline giving turns to its
   own connection alone, each connection's own deadline, a connection's state gone when it
   is made anew or the server ends, and each address's count against a plain table, also
@@ -284,9 +287,12 @@ three.
 |---|---|---|---|---|---|---|
 | 100 | 2,000/s | 1,989 | 103 us | 165 us | none | 17.9 MB |
 | 10,000 | 2,000/s | 1,989 | 110 us | 175 us | none | 606.6 MB |
-| 40,000 | 2,000/s | 1,797 | 11.5 ms | over 3.79 s | 8.5 % | 2,395.2 MB |
+| 40,000 | 2,000/s | 2,000 | 125 us | 3.29 ms | none | 2,421.1 MB |
 | 10,000 | closed loop | 31,347 | 47.7 ms | 57.9 ms | 7.4 % | 709.6 MB |
 | 40,000 | closed loop | 21,007 | 287 ms | over 25 s | 0.18 %, and 4.7 % unanswered | 2,703.9 MB |
 
-So 10,000 connections are served as 100 are. 40,000 are partial: requests get lost at a rate
-that leaves the core room. In a closed loop the one UDP socket drops datagrams.
+So 10,000 connections are served as 100 are, and of 40,000 no request is lost at that
+rate. The row of 40,000 at 2,000/s was taken in runs of 30 s on a computer that others
+used (load average about 10; the P99 was 489 us, 3.29 ms and 3.93 ms), with the server's
+core at 23 %. The closed-loop rows are older than the driver's backlog
+(`quic/detail/backlog.hpp`): there the one UDP socket dropped datagrams.

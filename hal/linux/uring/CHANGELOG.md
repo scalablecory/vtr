@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `udp_options::reuse_port` and `udp6_options::reuse_port` (`SO_REUSEPORT`): a UDP
   socket for each core at one port, among which the kernel divides the senders.
   Usage guide unchanged: its UDP program is on one core.
+- New: `receive_waiting` of the UDP sockets (`waiting.hpp`): what has already come, up to
+  16 datagrams for one system call, without a wait.
+  Usage guide unchanged: it is for a server with thousands of clients at one socket.
 - New: `doorbell_for(ring)`, by which a `sync::mailbox` or `sync::workers` finds the ring's
   doorbell (decision 0283).
   Usage guide unchanged: a program gives the ring to the box and never calls it.
