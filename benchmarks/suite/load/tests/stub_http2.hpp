@@ -180,6 +180,8 @@ private:
         now.insert(now.end(), ready_.begin(), ready_.end());
         ready_.clear();
         if (now.empty()) {
+          if (connection_.failed()) // the guest does not speak HTTP/2, and has been told
+            break;
           if (how_->goes_after != 0 && here_ == how_->goes_after && open_ == 0)
             break;
           news_.reset();

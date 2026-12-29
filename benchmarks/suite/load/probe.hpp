@@ -172,7 +172,7 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
   }
   const std::string perhaps =
       what.speaks == protocol::http1
-          ? ""
+          ? (what.to.secure ? "" : ". Perhaps it speaks HTTP/2 alone here: --http2 asks for that")
           : ". Perhaps it does not speak " + std::string(name_of(what.speaks)) + detail::other_way;
   found out;
   right_answer second;

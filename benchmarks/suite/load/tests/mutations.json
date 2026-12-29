@@ -802,6 +802,14 @@
   "why": "more at once than the server takes wait in the tool, and are told as the server's time"
  },
  {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "(what.to.secure ? \"\" :",
+  "to": "(what.to.secure || true ? \"\" :",
+  "test": "load_http2_test",
+  "filter": "is told, with the way out",
+  "why": "whoever forgets --http2 at a port of HTTP/2 alone is not told what to type"
+ },
+ {
   "file": "benchmarks/suite/load/secure.hpp",
   "from": "  return speaks == protocol::http1 || safe.alpn() == http2_id[0];",
   "to": "  return speaks == protocol::http1 || safe.alpn() == http2_id[0] || true;",

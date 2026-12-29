@@ -25,9 +25,8 @@ runs on Linux.
 | HTTP/2 without TLS (h2c) | an `http://` address and `--http2`; the server has to expect HTTP/2 there from the first byte |
 
 The report names the protocol. The program never takes another one than you asked for: a
-server that does not speak it is told as that. HTTP/2 without TLS has run only against the
-simulated server of the tests, on virtual time, and against no real one yet; the other
-three have run against ASP.NET Core.
+server that does not speak it is told as that. Beside the tests, the first three have run
+against ASP.NET Core, and both forms of HTTP/2 against a server on Tokio.
 
 | Option | Meaning | Without it |
 |---|---|---|
@@ -174,7 +173,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (23 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (24 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   resets and ends; by TLS and without, and servers that do not speak it.
@@ -203,7 +202,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 | 10,000 | 1 | 2.10 ms | 2.15 ms | 37.1 us | 38.9 MB |
 | 40,000 on 2 addresses | 2 | 2.10 ms | 2.15 and 4.16 ms | 60.9 us | 140.9 MB |
 
-That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One
+That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One of
+HTTP/2 takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One
 with larger answers has more to read into, at most 16 KiB. One address of a server takes
 about 28,000 connections, as many as Linux has ports for them; the program says how many
 `--addresses` more of them need.

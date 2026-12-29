@@ -536,6 +536,15 @@ TEST_CASE("load: the first look by HTTP/2 without TLS sends the page's address a
   CHECK_EQ(seen.fields, "x-me: 1\n");
 }
 
+TEST_CASE("load: a server of HTTP/2 alone that is asked by HTTP/1.1 is told, with the way out") {
+  http2_served seen;
+  const looked told = look({"http://localhost:8080/"}, {}, seen);
+  REQUIRE(!told);
+  CHECK_EQ(told.error(), "localhost:8080 took the connection, and gave no HTTP/1.1 answer. "
+                         "Perhaps it speaks HTTP/2 alone here: --http2 asks for that");
+  CHECK_EQ(seen.requests, 0u);
+}
+
 TEST_CASE("load: more at once than a server of HTTP/2 takes is refused with its number") {
   http2_served seen;
   http2_behaviour how;
