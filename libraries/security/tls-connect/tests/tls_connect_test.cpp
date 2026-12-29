@@ -143,6 +143,9 @@ struct meeting {
   std::string run(const act& client) {
     return net::run([&](auto& net) { return both(net, *this, client); });
   }
+  std::string run(net::system_network& on, const act& client) {
+    return net::run(on, [&](auto& net) { return both(net, *this, client); });
+  }
   // The client that greets, with `options`.
   std::string greeting(tls::connect_options options) {
     return run([&](auto& net, auto& names, std::uint16_t port) {
@@ -274,9 +277,8 @@ namespace {
 using one_of_each = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>,
                                   tls::group_list<tls::x25519>, tls::default_schemes>;
 
-template <class... Provider>
-task<std::string> greet_over(net::system_network& net, std::uint16_t port,
-                             tls::connect_options options) {
+template <class... Provider, class Network>
+task<std::string> greet_over(Network& net, std::uint16_t port, tls::connect_options options) {
   auto to = co_await net.connect({loopback, port});
   co_return co_await greet(
       co_await tls::over<Provider...>(net, std::move(*to), "server.test", options));
@@ -324,24 +326,43 @@ struct curious_cipher : tls::aes_128_gcm_sha256 {
     return aead(key, {});
   }
 };
+using curious = tls::provider<tls::suite_list<curious_cipher>, tls::group_list<tls::x25519>,
+                              tls::default_schemes>;
+
+// This system's network on a processor that has what the test says.
+struct other_processor : net::system_network {
+  crypto::cpu_features has;
+  explicit other_processor(crypto::cpu_features these) : has(these) {}
+  [[nodiscard]] crypto::cpu_features crypto_features() const noexcept { return has; }
+};
+// And one that does not say what its processor has.
+struct mute_network : net::system_network {
+  void crypto_features() const = delete;
+};
+
+template <class Network>
+std::string greeted_on(Network&& net) {
+  curious_cipher::told_both = curious_cipher::told_less = 0;
+  meeting one;
+  return one.run(net, [&](net::system_network& on, auto&, std::uint16_t port) {
+    using own = std::remove_cvref_t<Network>;
+    return greet_over<curious>(static_cast<own&>(on), port, one.theirs.options());
+  });
+}
 } // namespace
 
-TEST_CASE("tls connect: the ciphers hear what the processor has") {
-  using curious = tls::provider<tls::suite_list<curious_cipher>, tls::group_list<tls::x25519>,
-                                tls::default_schemes>;
-  const auto greeted = [](crypto::cpu_features cpu) {
-    meeting one;
-    return one.run([&](auto& net, auto&, std::uint16_t port) {
-      auto options = one.theirs.options();
-      options.cpu = cpu;
-      return greet_over<curious>(net, port, options);
-    });
-  };
-  CHECK_EQ(greeted({.aes = true, .clmul = true}), "hello\n");
-  CHECK_EQ(curious_cipher::told_less, 0);
-  CHECK_EQ(std::exchange(curious_cipher::told_both, 0), 4); // of the handshake and after it
-  CHECK_EQ(greeted({}), "hello\n");
-  CHECK_EQ(curious_cipher::told_both, 0);
+TEST_CASE("tls connect: the ciphers hear from the network what the processor has") {
+  // Two ciphers of the handshake and two after it.
+  CHECK_EQ(greeted_on(other_processor({.aes = true, .clmul = true})), "hello\n");
+  CHECK_EQ(std::pair(curious_cipher::told_both, curious_cipher::told_less), std::pair(4, 0));
+  CHECK_EQ(greeted_on(other_processor({})), "hello\n");
+  CHECK_EQ(std::pair(curious_cipher::told_both, curious_cipher::told_less), std::pair(0, 4));
+  CHECK_EQ(greeted_on(mute_network()), "hello\n");
+  CHECK_EQ(std::pair(curious_cipher::told_both, curious_cipher::told_less), std::pair(0, 4));
+  // And this system's own network says what this processor has.
+  CHECK_EQ(greeted_on(net::system_network()), "hello\n");
+  const auto has = net::system_network::crypto_features();
+  CHECK_EQ(curious_cipher::told_both, has.aes && has.clmul ? 4 : 0);
 }
 
 TEST_CASE("tls connect: a certificate out of its dates") {

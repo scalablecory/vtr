@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -24,7 +25,20 @@ namespace load {
 // The run's line while others are still to come: "run 1 of 3: ...".
 [[nodiscard]] std::string run_line(const options& what, std::size_t number, const tally& seen);
 
-// What the server computed in the measured time of the runs, when the tool can see it.
+// What a run's requests brought that memcached cannot have, how many sessions it was given and how
+// often it was asked for one, and what else kept_work.hpp's cache_doubt() needs.
+struct cache_use {
+  std::uint64_t fresh = 0; // cold sessions (cold.hpp) that were sent, and sign-ins
+  std::uint64_t stored = 0, asked = 0;
+  std::uint64_t fresh_right = 0;   // of the fresh ones, those with a right answer
+  std::uint64_t session_right = 0; // the right answers to requests with a session
+  std::uint64_t warm = 0;          // the requests with a session that is no cold one
+  std::uint64_t left_open = 0;     // of the run before, what the server may have done in this one
+  std::uint64_t at_once = 0;       // the most requests on all connections together
+};
+
+// What the server computed in the measured time of the runs, when the tool can see it, and what the
+// shop's databases say of them.
 struct server_use {
   std::string name = {};           // the program's
   std::size_t processors = 0;      // that it was given
@@ -39,6 +53,13 @@ struct server_use {
   // odd_processors_text(). Else empty.
   std::string unknown = {};
   warmth before = {}; // how its warm-up went, which came before the first run
+  // Datagrams that came for a server of HTTP/3 in the measured times and for which its sockets had
+  // no room (lost_between()); nothing: not known.
+  std::optional<std::uint64_t> datagrams_lost = {};
+  std::vector<cache_use> cache = {};      // one for each run of the shop
+  std::string cache_text = {};            // of all runs; empty: not the shop
+  std::string cache_doubt = {};           // kept_work.hpp's
+  std::vector<std::string> not_kept = {}; // the same; then the runs have failed
 };
 
 // Over this part of standing in line the server's times are not its own.
@@ -119,6 +140,7 @@ enum class limit : std::uint8_t {
 struct share_result {
   std::uint32_t asked = 0; // percent
   std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
+  bool failed = false;     // the database does not have the work (server_use::not_kept)
   double share = 0;        // that was measured, the median of the runs
   double busiest = 0;      // of its threads, the same
   std::vector<tally> runs;

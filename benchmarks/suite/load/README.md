@@ -51,7 +51,11 @@ been told to take others alone refuses the connection.
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
+| `--scenario NAME` | the requests of a scenario of the benchmark suite, for a server that has them (below) | the page of the address |
+| `--count N` | rows that a request of `queries`, `updates` or `cached-queries` wants, 1 to 500 | 20, 20 and 100 |
+| `--result FILE` | keeps all that was measured in a new file, for `benchmarks/suite/compare.py` | none |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
+| `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now; with `--scenario` also one of which nobody knows its sources, as one that `benchmarks/suite/servers/build.py` did not build | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 
@@ -63,6 +67,88 @@ load https://localhost:8443/ --trust 3F:A0:...   # as openssl x509 -fingerprint 
 ```
 
 vtr's hello-web makes a new certificate at each start and prints this fingerprint.
+
+## Scenarios
+
+A server of the benchmark suite has a shop (`benchmarks/suite/contract.md`) and
+TechEmpower's tests (`benchmarks/suite/techempower.md`). `--scenario` asks for these, with
+the address alone and no path:
+
+```sh
+load http://localhost:8080 --scenario browse
+load http://localhost:8080 --scenario queries --count 20
+```
+
+For the shop, `benchmarks/suite/database.py` runs the databases on this computer, and the
+server is started with the words that it prints. The program asks them too, before and
+after each run, so without them there is no run.
+
+`browse` is the shop as people use it, `browse-login` the same with a sign-in in every
+1,000 requests, and each call of the shop is a scenario of its own, as is each of
+TechEmpower's tests: `--help` lists them.
+
+- **The program knows the right answer to each request** beforehand, from the data that
+  `benchmarks/suite/database.py` puts there, and compares every byte that can be known.
+  What cannot is held to what it can be: a new order has a number that no other had, and a
+  time of now, within an hour; a list has each order once, the newest first; the stock and
+  a new token have their form. It asks for each call once before the load, and says which
+  one is wrong.
+- **The database has to have the work.** After each run its new orders, their lines,
+  totals, prices and customers, the stock and the sessions are compared with the right
+  answers. A server that answers well and stores nothing is told as that, above its
+  numbers, and the program ends with 1. So is a run during which another program changed
+  the shop.
+- **The table has a line for each call**, over all runs: its requests a second and its
+  times. A price list and an order are not the same work, so P50 of all is the time of
+  neither.
+- **The requests are the same at each start**, drawn from fixed numbers, so two servers
+  get the same ones. Which thread asks for them depends on `--threads`.
+- **An order, a sign-in and a sign-out** do something each time. The program never sends
+  one twice, but when the server said that it had not begun with it: one whose connection
+  ends is lost. One that was the first after a pause of 100 ms or longer may have crossed
+  with the server's own end of an idle connection: a few of these are told in a line of
+  their own and are not held against the server. On HTTP/1.1 it goes alone on its
+  connection, so with `--at-once` over 1 others wait for it. A line says so when that
+  happened.
+- **Of 100 requests 5 carry a session that no cache has**, and each such session is used
+  once. Which is the next one is kept beside the database, so a later run goes on from
+  there, two at once take different ones, and nobody has to know the number. There are
+  200,000, enough for 4 million requests of the shop, and for 200,000 of `logout`;
+  `database.py --sessions N` makes more. When they run out the program ends with an error
+  and tells no numbers: from there on it was an easier load. The report says how many
+  sessions the server put into memcached, and doubts the run when one that is new was not
+  among them, when others are put there again and again, and when memcached was asked less
+  often than requests with a session were answered: the server keeps them in its own
+  memory then.
+- **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
+  in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
+  of 500 requests a second are 7,500.
+
+## Keeping a result, and comparing two
+
+```sh
+load http://localhost:8080 --scenario browse --runs 5 --result before.json
+load http://localhost:8080 --scenario browse --runs 5 --result after.json   # another server
+python3 benchmarks/suite/compare.py before.json after.json
+```
+
+The file (JSON, about 5 KB for each run) has each run's counts and its times whole, as
+counts in steps of under 1 %, so that runs can be put together later. With them it has
+what a doubt would ask for: the processor, the system and its load average before the
+runs, the threads and processors of both sides, the report word for word, and of the
+program and of a server of the suite the commit, whether files had been changed since, and
+the compilers. Of a `--header` it has the name alone.
+
+A file that is there already is never written over, and whether one can be made is tried
+before the runs. When a run ends with an error there is none.
+
+`compare.py` shows the median of the runs on each side with the lowest and highest, and
+says "no difference shown" where these ranges meet. Where they do not, two equal servers
+would look so too in 1 of 10 comparisons with 3 runs of each, and in 1 of 126 with 5 of
+each, so take 5. It says which settings, computers or tools were not the same on both
+sides. More runs of either go before and behind a `vs`: `compare.py a.json b.json vs
+c.json d.json`. The runs of one file come from one start of the server, so what differs
+from start to start shows only with several files.
 
 ## What the numbers mean
 
@@ -80,7 +166,12 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   without a whole answer while the connection went on (with its last reason), and requests
   dropped, for which the server ended the connection without a word. A dropped one is sent
   again, and so is one that the server refused before it had begun with it. When the
-  server said before that it ends the connection, a line says that this is ordinary.
+  server said before that it ends the connection, a line says that this is ordinary. A
+  request that went out several times is one request, and its line says how often it was
+  in all. The number on a run's line counts each request once.
+- **A server that refuses one request after another** is asked more slowly: from the third
+  on without an answer the connection rests, 1 ms at first and at most 100 ms, until an
+  answer comes. That is in the requests' times.
 - **When a connection ends with an error** a line says who ended it: the server
   (`INTERNAL_ERROR`, `H3_EXCESSIVE_LOAD`), or this program, since the server broke the
   rule that the line names. The requests that went out again count as wrong.
@@ -98,10 +189,12 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   no more at a time, and `--connections` with the number in the line would do.
 - **A server that takes no connection** has a line with how often, and why the last time.
   A server of HTTP/3 without room says `CONNECTION_REFUSED`.
-- **With HTTP/3 lost datagrams cost time**, and no request. A server that reads too slowly
-  loses them on one computer too, since the system keeps only so many for it. Those that
-  this program lost so are counted, and the run is marked: the server can do more than its
-  numbers say.
+- **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
+  too, since the system keeps only so many for a socket whose program has not read them
+  yet. A line says how many of those for the server went that way in the measured time,
+  when it runs on this Linux system: many at once are much for a small receive buffer, and
+  that alone can make a time of 10 ms. Those that this program lost are counted apart, and
+  the run is marked: the server can do more than its numbers say.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
 - **A server of HTTP/2 says how many requests it takes at once** on a connection,
@@ -164,8 +257,10 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   connections, and say little about how long people wait.
 - **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
   time is longer.
-- The program says when it was itself too slow, or waited for a processor that another
-  program had, and when a rate was not held.
+- **The program's own delay** is told when it is over a tenth of the times, with a rate
+  and without: a request had its place and went out later. The run is marked then. The
+  program says too when it waited for a processor that another program had, and when a
+  rate was not held.
 
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
@@ -187,20 +282,33 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `http3_reader.hpp`: what a server says on the streams of HTTP/3.
 - `quic_way.hpp`: connections by QUIC, each with a socket of its own.
 - `answers.hpp`: judges an answer, and reads those of HTTP/1.1.
+- `scenario.hpp`, `scenario.cpp`: a run that is more than one page, by name: it draws each
+  request and knows its right answer. `shop.cpp` has the shop of the suite's
+  `contract.md`, and `web_tests.cpp` TechEmpower's tests.
+- `cold.hpp`, `cold_linux.cpp`: which of the shop's sessions no run has used yet.
+- `kept_work.hpp`, `kept_work.cpp`: whether the shop's databases have what was answered.
+- `python.hpp`, `python_linux.cpp`: what a script of the suite answers to a question.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
 - `tally.hpp`: what a run saw, and how its requests ended.
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
-  listens on the port with its children, and what they compute.
+  listens on the port with its children, what they compute, and the datagrams it lost.
+- `built.hpp`, `built_linux.cpp`: whether a server of the suite is of the sources that are
+  there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
+  process, so one of another user goes unchecked.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
+- `result.hpp`, `result.cpp`: the file of `--result`, which `benchmarks/suite/compare.py`
+  reads.
+- `computer.hpp`, `computer_linux.cpp`: what such a file says of the computer.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
-  starts the last two and the program.
+  starts the last two and the program. `little_shop.hpp` answers the shop's calls, and
+  `little_databases.py` stands in for its databases.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 - `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
@@ -208,14 +316,14 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Verification
 
-- `load_histogram_test` (12 cases): the percentiles against a sorted list of the same
+- `load_histogram_test` (13 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
-- `load_worker_test` (24 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (26 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (32 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (34 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
@@ -224,24 +332,36 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
   word, lost datagrams, broken rules, a server without room, a quiet connection, the first
   look.
-- `load_http3_faults_test` (14 cases): whom the report names for a fault by HTTP/3: a
-  stranger's datagram, streams that the server gives late or never, a refused request, an
-  answer against the rules, a server started again, and this program's own limits.
+- `load_http3_faults_test` (20 cases): whom the report names for a fault by HTTP/3: a
+  stranger's datagram, streams that the server gives late or never, requests refused once
+  and for ever, an answer against the rules, a server started again, this program's own
+  limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_words_test` (36 cases): what is typed, the first look, and every line of the
+- `load_mix_test` (19 cases): whole runs of the scenarios on virtual time by all three
+  protocols, against a shop that knows its customers' tokens: every answer right, orders
+  alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
+  server's window holds back, wrong answers counted for their call, and the first look.
+- `load_words_test` (44 cases): what is typed, the first look, and every line of the
   report.
+- `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
+  judgement of right and wrong answers, against a shop that works each answer out a second
+  time.
+- `load_kept_work_test` (10 cases): what the databases may hold after a run by its
+  answers, at the last number that is right and the first that is not, after an earlier
+  run that went wrong; how often the cache is asked and lacks a session; the file with the
+  next cold session; a script's answer.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
-  the server's CPU, a server without room, and the bound on its own work for a request
-  (about 9,000 instructions and 2.7 us, as below).
+  the server's CPU and its lost datagrams, a server without room, and the bound on its own
+  work for a request (about 9,000 instructions and 2.7 us, as below).
 - `load_secure_test` (11 cases): who is believed by which `--trust`, by HTTP/3 too, what
   the refusals say,
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (13 cases): the search against made-up servers whose share goes with
+- `load_share_test` (14 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; and the listening socket.
+  is read; the listening socket, and what it lost.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
   the program's own instructions and processor time for a request (about 3,200 and 7,800
@@ -251,6 +371,16 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
+- `load_scenario_program_test`: `--scenario` against a small server in Python: one of
+  unknown sources is refused; the sessions that are used once go on in the next run, also
+  after one that was broken off, differ between two at once, or run out; and one that
+  keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
+- `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
+  own reading of the percentiles; it writes over nothing and leaves nothing half done.
+- `compare_test`: `compare.py` on made-up results: when it shows a difference, how often
+  chance would, and what it says of two loads that are not the same.
+- `load_built_test`: a server of other sources, or built again since it started, is
+  refused.
 - Mutations: `tests/mutations.json`.
 
 **Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,

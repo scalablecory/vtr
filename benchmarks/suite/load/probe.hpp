@@ -1,6 +1,7 @@
 // The first look at a server, before any load: it finds the server, sees that it is on this
 // computer, and asks twice for the page, so that there is a right answer to compare all others
-// with. Two answers that differ are of a page that is another one each time.
+// with. Two answers that differ are of a page that is another one each time. Of a scenario it asks
+// for each call once, and all of them have to be right.
 #pragma once
 
 #include <algorithm>
@@ -63,13 +64,17 @@ struct single_request {
   enum class state : std::uint8_t { waits, sent, whole, failed };
   state now = state::waits;
   std::uint16_t status = 0;
+  verdict told = verdict::right;
+  call what{}; // of a scenario
 
   [[nodiscard]] bool over() const noexcept { return now == state::whole || now == state::failed; }
   [[nodiscard]] std::size_t count() const noexcept { return now == state::sent ? 1 : 0; }
   [[nodiscard]] typename Wire::mark& mark_of(std::size_t) noexcept { return mark; }
-  void ended(std::size_t, verdict, std::uint16_t its_status) noexcept {
+  [[nodiscard]] const call& call_of(std::size_t) const noexcept { return what; }
+  void ended(std::size_t, verdict its, std::uint16_t its_status) noexcept {
     now = state::whole;
     status = its_status;
+    told = its;
   }
   void cut_off(std::size_t, std::string_view) noexcept { now = state::failed; }
   void malformed(std::size_t) noexcept { now = state::failed; }
@@ -78,20 +83,23 @@ struct single_request {
 
 // What came to one request.
 struct one_answer {
-  bool whole = false;           // false: none came, or none of this protocol
-  std::size_t most_at_once = 0; // requests that the server takes on such a connection
+  bool whole = false;            // false: none came, or none of this protocol
+  std::size_t most_at_once = 0;  // requests that the server takes on such a connection
+  verdict told = verdict::right; // by a scenario
 };
 
-// One answer from `way`, whose status and content go to `right`.
+// One answer from `way`, whose status and content go to `right`: to `what` of the scenario
+// `right.of`, when there is one.
 template <class Wire, class Stream>
-vtr::task<one_answer> ask(Stream& way, const target& page, right_answer& right,
+vtr::task<one_answer> ask(Stream& way, const target& page, right_answer& right, call what,
                           vtr::io::cancel_token stop) {
-  const right_answer any{.status = 0, .content = {}, .same_content = false};
+  const right_answer any{.status = 0, .content = {}, .same_content = false, .of = right.of};
   typename Wire::common common(page, any, 1, &right.content);
   Wire wire(common);
   wire.begin();
   using state = single_request<Wire>::state;
   single_request<Wire> one;
+  one.what = what;
   std::vector<std::byte> room(answer_reader::head_room);
   try {
     vtr::lease in = vtr::lease::borrow(room);
@@ -99,8 +107,9 @@ vtr::task<one_answer> ask(Stream& way, const target& page, right_answer& right,
     bool held = false;  // what has come waits for a write
     while (!ended && !one.over() && !wire.over()) {
       while (true) {
-        const outgoing next = wire.fill(one.now == state::waits ? 1 : 0,
-                                        [&one](std::size_t) -> auto& { return one.mark; });
+        const outgoing next = wire.fill(
+            one.now == state::waits ? 1 : 0, [&one](std::size_t) -> auto& { return one.mark; },
+            [&one](std::size_t) { return one.what; });
         if (next.bytes.empty())
           break;
         if (next.requests != 0)
@@ -136,32 +145,33 @@ vtr::task<one_answer> ask(Stream& way, const target& page, right_answer& right,
     co_return one_answer{};
   }
   right.status = one.status;
-  co_return one_answer{one.now == state::whole, wire.most_at_once()};
+  co_return one_answer{one.now == state::whole, wire.most_at_once(), one.told};
 }
 template <class Stream>
-vtr::task<one_answer> ask(Stream& way, const options& what, right_answer& right,
+vtr::task<one_answer> ask(Stream& way, const options& what, right_answer& right, call one,
                           vtr::io::cancel_token stop) {
-  return what.speaks == protocol::http2 ? ask<http2>(way, what.to, right, stop)
-                                        : ask<http1>(way, what.to, right, stop);
+  return what.speaks == protocol::http2 ? ask<http2>(way, what.to, right, one, stop)
+                                        : ask<http1>(way, what.to, right, one, stop);
 }
 
 // As ask(), by HTTP/3.
 template <class Way>
-vtr::task<one_answer> ask_by_quic(Way& way, const target& page, right_answer& right,
+vtr::task<one_answer> ask_by_quic(Way& way, const target& page, right_answer& right, call what,
                                   vtr::io::cancel_token stop) {
-  const right_answer any{.status = 0, .content = {}, .same_content = false};
+  const right_answer any{.status = 0, .content = {}, .same_content = false, .of = right.of};
   http3::common common(page, any, 1, &right.content);
   http3 wire(common);
   wire.begin(way.end());
   vtr::exec::executor& loop = *way.end().loop;
   using state = single_request<http3>::state;
   single_request<http3> one;
+  one.what = what;
   std::vector<std::byte> room(http3::room);
   while (!one.over() && !stop.requested()) {
     while (true) {
       const outgoing next = wire.fill(
           one.now == state::waits ? 1 : 0, [&one](std::size_t) -> auto& { return one.mark; },
-          one.count());
+          one.count(), [&one](std::size_t) { return one.what; });
       if (next.requests != 0)
         one.now = state::sent;
       if (next.bytes.empty())
@@ -184,7 +194,26 @@ vtr::task<one_answer> ask_by_quic(Way& way, const target& page, right_answer& ri
   right.status = one.status;
   const std::size_t most = wire.most_at_once();
   co_await way.goodbye();
-  co_return one_answer{one.now == state::whole, most};
+  co_return one_answer{one.now == state::whole, most, one.told};
+}
+
+// Behind the server's name, when an answer to a scenario's call is not the right one: what came,
+// and its first bytes.
+inline std::string not_right(const scenario& of, const call& one, const right_answer& came) {
+  std::string out = " answers " + std::string(of.calls()[one.number]);
+  if (const std::uint16_t right = of.right_status(one); came.status != right)
+    out += " with status " + std::to_string(came.status) + ", not " + std::to_string(right);
+  else
+    out += " with another content than it has to have";
+  if (!came.content.empty()) {
+    out += ": ";
+    for (const char c : std::string_view(came.content).substr(0, 200))
+      out += static_cast<unsigned char>(c) < ' ' || c == '\x7f' ? ' ' : c;
+    if (came.content.size() > 200)
+      out += " ...";
+  }
+  return out + "\nA scenario needs a server of benchmarks/suite/contract.md, and for the shop a "
+               "database that no other run has used up (benchmarks/suite/database.py)";
 }
 
 // The addresses of the server, those of IPv6 first. Throws: net::connect_error, when it has none.
@@ -261,9 +290,11 @@ inline std::string what_to_type(const options& what, const vtr::authentication_f
 
 // `whom` is what --trust says; when nothing was said it becomes the system's list, and when it
 // names a file it is settled which of its two meanings that has. It serves the workers then.
-// The error is a line for the person who runs the tool.
+// `mix` is the scenario, if there is one; it outlives what is found. The error is a line for the
+// person who runs the tool.
 template <vtr::net::network Net>
-vtr::task<std::expected<found, std::string>> look(Net& net, const options& what, belief& whom) {
+vtr::task<std::expected<found, std::string>> look(Net& net, const options& what, belief& whom,
+                                                  scenario* mix = nullptr) {
   const auto refused = [](std::string why) -> std::expected<found, std::string> {
     return std::unexpected(std::move(why));
   };
@@ -282,7 +313,13 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
                                "with --elsewhere you say that you may";
   found out;
   right_answer second;
-  for (right_answer* into = &out.right; into != nullptr;) {
+  draws random(0);
+  const std::size_t turns = mix != nullptr ? mix->calls().size() : 2;
+  for (std::size_t turn = 0; turn < turns;) {
+    right_answer* const into = turn == 0 || mix != nullptr ? &out.right : &second;
+    into->content.clear();
+    into->of = mix;
+    const call one = mix != nullptr ? mix->one_of(turn, random) : call{};
     vtr::io::cancel_source late;
     const vtr::exec::executor::deadline limit(net.loop(), late, net.loop().now() + probe_within);
     std::string why;
@@ -297,10 +334,10 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
         if (all.empty())
           co_return refused(stranger);
         quic_network<Net> by_quic(net, what.to.host, whom, 1,
-                                  http3::common::request(what.to).size());
+                                  http3::common::most_of_one(what.to, mix != nullptr));
         auto way = co_await detail::first_by_quic(by_quic, all);
         out.at = way.peer_endpoint();
-        came = co_await detail::ask_by_quic(way, what.to, *into, late.token());
+        came = co_await detail::ask_by_quic(way, what.to, *into, one, late.token());
       } else {
         auto names = net.resolver();
         auto way = co_await vtr::net::connect(net, names, what.to.host, what.to.port);
@@ -314,9 +351,9 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
             why = "it does not speak " + std::string(name_of(what.speaks)) +
                   detail::other_way(what.speaks);
           else if (safe)
-            came = co_await detail::ask(*safe, what, *into, late.token());
+            came = co_await detail::ask(*safe, what, *into, one, late.token());
         } else {
-          came = co_await detail::ask(way, what, *into, late.token());
+          came = co_await detail::ask(way, what, *into, one, late.token());
         }
       }
     } catch (const vtr::authentication_failure& e) {
@@ -346,7 +383,13 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
                         " requests at once on a connection, not " + std::to_string(what.at_once) +
                         ": give more --connections, and --at-once " +
                         std::to_string(came.most_at_once));
-    into = into == &out.right ? &second : nullptr;
+    if (mix != nullptr && came.told != verdict::right)
+      co_return refused(what.to.authority + detail::not_right(*mix, one, *into));
+    ++turn;
+  }
+  if (mix != nullptr) {
+    out.right.content.clear();
+    co_return out;
   }
   if (second.status != out.right.status || second.content != out.right.content) {
     out.right.same_content = false;

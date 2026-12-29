@@ -1,0 +1,7 @@
+$ primes localhost 10000000
+664579 primes, counted now
+$ primes localhost 10000000
+664579 primes, as somebody has counted
+$ primes localhost 10000000   # memcached is not running any more
+memcached: localhost, port 11211: nobody answers there. While that is so, nothing is found there and nothing is kept.
+664579 primes, counted now

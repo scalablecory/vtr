@@ -34,7 +34,7 @@ vtr_example(NAME http3_connection SOURCES examples/http3_connection.cpp DEPS htt
 # The guide's first program: a weather station over HTTP/3 on io_uring, asked by curl with
 # HTTP/3 (skipped without it).
 vtr_example(NAME http3_first SOURCES examples/http3_first.cpp examples/station.hpp
-  DEPS http3 http uring executor pools random-linux x509 OUTPUT examples/http3_first.out
+  DEPS http3 http uring executor pools random-linux x509 net-system OUTPUT examples/http3_first.out
   DRIVER examples/http3_first.py)
 if(TARGET http3_first AND VTR_BUILD_TESTS AND VTR_URING_RUNS)
   set_tests_properties(http3_first_runs PROPERTIES SKIP_RETURN_CODE 77)

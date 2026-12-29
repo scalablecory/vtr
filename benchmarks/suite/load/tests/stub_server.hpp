@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <string>
 #include <string_view>
@@ -26,6 +27,47 @@ inline constexpr std::string_view good_answer = "HTTP/1.1 200 OK\r\nContent-Leng
 // From the made-up machine to itself and back.
 inline constexpr vtr::time::duration road = vtr::time::microseconds(100);
 
+// The words of a request that came, whatever protocol brought it.
+struct asked_for {
+  std::string method = {}, path = {}, authorization = {}, type = {}, body = {};
+  // Notes a header field, whose name may have capitals.
+  void note(std::string name, std::string_view value) {
+    std::transform(name.begin(), name.end(), name.begin(),
+                   [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    if (name == "authorization")
+      authorization = value;
+    if (name == "content-type")
+      type = value;
+  }
+};
+// The first request of what was heard by HTTP/1.1, its end in `size`: 0, when it is not whole.
+inline asked_for first_of(std::string_view heard, std::size_t& size) {
+  asked_for out;
+  size = 0;
+  const std::size_t head = heard.find("\r\n\r\n");
+  if (head == heard.npos)
+    return out;
+  std::size_t body = 0;
+  const std::string_view first = heard.substr(0, heard.find("\r\n"));
+  out.method = first.substr(0, first.find(' '));
+  if (out.method.size() < first.size()) // else it is no request
+    out.path = first.substr(out.method.size() + 1, first.rfind(' ') - out.method.size() - 1);
+  for (std::size_t at = first.size() + 2; at < head;) {
+    const std::size_t end = heard.find("\r\n", at);
+    const std::string_view line = heard.substr(at, end - at);
+    const std::size_t colon = line.find(": ");
+    out.note(std::string(line.substr(0, colon)), line.substr(colon + 2));
+    if (line.starts_with("content-length: "))
+      body = std::strtoul(std::string(line.substr(16)).c_str(), nullptr, 10);
+    at = end + 2;
+  }
+  if (heard.size() < head + 4 + body)
+    return out;
+  out.body = heard.substr(head + 4, body);
+  size = head + 4 + body;
+  return out;
+}
+
 // What the server does. Each connection's requests are answered one after another.
 struct behaviour {
   // Until the one who asked has the answer, when nothing is before it; the server works for
@@ -37,6 +79,8 @@ struct behaviour {
   std::function<std::string(std::uint64_t)> answer = [](std::uint64_t) {
     return std::string(good_answer);
   };
+  // In place of `answer`, when it is there: by the request's own words.
+  std::function<std::string(const asked_for&)> reply{};
   // After so many answers on a connection it ends; 0: never.
   std::uint64_t answers_each = 0;
   // Every so manieth request of a connection brings its end, and no answer; 0: none.
@@ -54,10 +98,11 @@ struct behaviour {
 struct served {
   std::uint64_t connections = 0;
   std::uint64_t requests = 0;
-  std::size_t most_waiting = 0;  // requests that lay on one connection at a time
-  std::uint64_t most_on_one = 0; // requests that one connection brought in all
-  std::uint64_t handshakes = 0;  // those of TLS that came to their end
-  std::string spoken;            // what the last of them agreed on (ALPN)
+  std::size_t most_waiting = 0;   // requests that lay on one connection at a time
+  std::uint64_t posts_beside = 0; // that came with another request before or behind them
+  std::uint64_t most_on_one = 0;  // requests that one connection brought in all
+  std::uint64_t handshakes = 0;   // those of TLS that came to their end
+  std::string spoken;             // what the last of them agreed on (ALPN)
 };
 
 template <class Stream>
@@ -78,8 +123,14 @@ vtr::task<void> answer_all(vtr::net::testing::made_up_network& net, Stream& gues
       for (std::size_t at = 0; (at = heard.find("\r\n\r\n", at)) != std::string::npos; at += 4)
         ++waiting;
       seen.most_waiting = std::max(seen.most_waiting, waiting);
-      for (std::size_t end = 0; (end = heard.find("\r\n\r\n")) != std::string::npos;) {
-        heard.erase(0, end + 4);
+      while (true) {
+        std::size_t size = 0;
+        const asked_for what = first_of(heard, size);
+        if (size == 0)
+          break;
+        heard.erase(0, size);
+        if (what.method == "POST" && (waiting > 1 || !heard.empty()))
+          ++seen.posts_beside;
         if (how.drops_each != 0 && answers + 1 == how.drops_each)
           co_return;
         if (answers != 0 && how.ends_when_idle_for != vtr::time::duration{} &&
@@ -93,7 +144,8 @@ vtr::task<void> answer_all(vtr::net::testing::made_up_network& net, Stream& gues
           ready = goes_on;
         ready = ready + how.takes - road;
         (void)co_await loop.sleep_until(ready, stop);
-        std::string text = how.answer(seen.requests++);
+        std::string text = how.reply ? how.reply(what) : how.answer(seen.requests);
+        ++seen.requests;
         vtr::lease out = vtr::lease::borrow(std::as_writable_bytes(std::span(text)));
         out.commit(text.size());
         while (out.size() != 0) {

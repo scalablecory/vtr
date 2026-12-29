@@ -229,6 +229,12 @@ public:
   // Somebody pressed Ctrl-C, and a core heard of it. Any thread, before end_all.
   void key_pressed() noexcept { by_key_.store(true, std::memory_order_relaxed); }
   [[nodiscard]] bool by_key() const noexcept { return by_key_.load(std::memory_order_relaxed); }
+  // True once, for who asks first.
+  bool tells_mistake() noexcept { return !mistake_told_.exchange(true, std::memory_order_relaxed); }
+  // Calls `use()` while no other core is in one. It is short, and calls nothing of this class.
+  void in_turn(auto&& use) noexcept {
+    turns_.with([&](char&) { use(); });
+  }
   // Any thread: everybody's stop, once for all.
   void end_all() noexcept {
     if (ending_.exchange(true, std::memory_order_acq_rel))
@@ -470,7 +476,9 @@ private:
   std::vector<std::atomic<bool>> finished_;
   sync::guarded<port_list> ports_;
   sync::guarded<std::exception_ptr> first_;
+  sync::guarded<char> turns_; // of in_turn, with nothing in it
   std::atomic<bool> by_key_{false};
+  std::atomic<bool> mistake_told_{false};
   std::atomic<bool> ending_{false};
   std::atomic<bool> quit_{false};
   typename System::sleep sleep_;

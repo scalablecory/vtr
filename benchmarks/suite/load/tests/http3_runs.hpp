@@ -64,7 +64,7 @@ vtr::task<tally> work_of(Net& net, part mine, const belief& whom, pace load) {
   if (load.rate > 0)
     mine.due = &due;
   quic_network<Net> safe(net, mine.page.host, whom, load.held != 0 ? load.held : mine.at_once,
-                         http3::common::request(mine.page).size());
+                         http3::common::most_of_one(mine.page, mine.right->of != nullptr));
   worker<quic_network<Net>, http3> work(safe, mine);
   auto line = [&] { return now_of(net); };
   tally told = co_await work.run(line);
@@ -125,7 +125,7 @@ inline bool near(double value, double wanted, double within) {
 }
 inline std::uint64_t ends_of(const tally& seen) {
   return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.malformed +
-         seen.lost + seen.cut_off + seen.unanswered;
+         seen.lost + seen.cut_off + seen.idle_lost + seen.unanswered;
 }
 inline std::string words_of(const tally& told) {
   const std::vector<const char*> typed{"https://localhost/", "--http3"};

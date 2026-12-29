@@ -14,7 +14,9 @@ namespace Shop;
 /// <summary>Who a token stands for: from memcached, else from PostgreSQL.</summary>
 public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessions> log)
 {
-    const int CacheSeconds = 300;
+    // For each value another number between them, so that sessions which came together do not end
+    // together.
+    const int LeastCacheSeconds = 150, MostCacheSeconds = 300;
     static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
 
     public async Task<LoginAnswer> Begin(Customer customer)
@@ -51,7 +53,8 @@ public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessio
 
     async Task Keep(string key, Session session)
     {
-        var left = (int)Math.Min(CacheSeconds, (session.Expires - DateTime.UtcNow).TotalSeconds);
+        var left = (int)Math.Min(Random.Shared.Next(LeastCacheSeconds, MostCacheSeconds + 1),
+            (session.Expires - DateTime.UtcNow).TotalSeconds);
         if (left < 1)
             return;
         var (id, name, email) = session.Customer;

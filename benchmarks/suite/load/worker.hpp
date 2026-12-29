@@ -21,7 +21,8 @@
 // What the requests speak is the `Wire`: http1, http2 or http3 (the files of these names). Several
 // at once on a connection are a pipeline with the first and streams with the others. What is sent
 // has to be safe to send twice: when a connection ends before the answers to some, they go out
-// again on the next (link.hpp).
+// again on the next (link.hpp). Those of a scenario that are not (scenario::acts) are lost then,
+// but for one that the server said it has not begun with.
 //
 // Tens of thousands of connections are held at no more work for a request, and at no moment between
 // the first one that is due and the end are all of them gone through. An idle one has its
@@ -64,8 +65,10 @@ namespace load {
 struct part {
   vtr::io::ipv6_endpoint to;
   std::size_t addresses = 1; // `to` and those behind it, which the connections take in turn
-  target page;               // the same each time
-  const right_answer* right = nullptr; // outlives the worker
+  target page;               // the same each time, but for what a scenario says
+  // Outlives the worker. With a scenario in it that one gives each request, drawn from `seed`.
+  const right_answer* right = nullptr;
+  std::uint64_t seed = 0; // another one for each thread and run
   std::size_t connections = 1;
   std::size_t at_once = 1; // requests on each connection
   // The requests of a set rate, which all threads of a run share, and this thread's number in it;
@@ -105,9 +108,12 @@ public:
   worker(Net& net, part what)
       : net_(&net), loop_(&net.loop()), what_(std::move(what)),
         common_(what_.page, *what_.right, what_.at_once), door_(*loop_, connecting_at_once),
-        place_freed_(*loop_) {
+        place_freed_(*loop_), random_(what_.seed) {
     VTR_ASSERT(what_.connections != 0 && what_.at_once != 0 && what_.addresses != 0 &&
                what_.measured > duration::zero());
+    if (what_.right->of != nullptr)
+      for (const std::string_view each : what_.right->of->calls())
+        seen_.calls.push_back({.name = each});
     if (what_.due != nullptr)
       with_.resize(what_.at_once + 1);
     for (std::size_t i = 0; i < what_.connections; ++i)
@@ -226,7 +232,7 @@ private:
     count_due(due);
     count_asked();
     const std::size_t had = on.given();
-    on.give({.due = due, .could_go = std::max(due, on.free_since)});
+    on.give({.due = due, .could_go = std::max(due, on.free_since), .what = draw()});
     relist(on, had);
   }
   // The connection has another number of requests than `had`.
@@ -253,10 +259,30 @@ private:
     --under_way_;
     if (what_.beats != nullptr)
       what_.beats->beat(now - one.due);
+    if (what_.right->of != nullptr) {
+      call_tally& its = seen_.calls[one.what.number];
+      if (how != end::lost && how != end::cut_off && how != end::crossed)
+        ++seen_.answered_in_all;
+      if (how == end::right) {
+        ++its.right_in_all;
+        its.customers_right += what_.right->of->customer_of(one.what);
+        seen_.cold_right += one.what.cold ? 1 : 0;
+      }
+      if (how == end::right && in_measured(now))
+        ++its.done_in_time;
+      if (counting_ && how == end::right)
+        its.latency.add(now - one.due);
+      if (counting_ && how != end::right)
+        ++its.not_right;
+    }
     if (counting_) {
       switch (how) {
       case end::right:
         ++seen_.right;
+        if ((one.had & after_trouble) != 0)
+          ++seen_.right_late;
+        else if ((one.had & after_idle) != 0)
+          ++seen_.right_after_idle;
         seen_.latency.add(now - one.due);
         break;
       case end::wrong_status:
@@ -267,6 +293,10 @@ private:
         break;
       case end::changed:
         ++seen_.changed;
+        if ((one.had & after_trouble) != 0)
+          ++seen_.changed_late;
+        else if ((one.had & after_idle) != 0)
+          ++seen_.changed_after_idle;
         seen_.changed_latency.add(now - one.due);
         break;
       case end::malformed:
@@ -277,6 +307,9 @@ private:
         break;
       case end::cut_off:
         ++seen_.cut_off;
+        break;
+      case end::crossed:
+        ++seen_.idle_lost;
         break;
       }
     }
@@ -294,7 +327,18 @@ private:
   // In the closed loop, on a place that is free since `now`.
   void give_next(link& on, instant now) {
     count_asked();
-    on.give({.due = now, .could_go = now});
+    on.give({.due = now, .could_go = now, .what = draw()});
+  }
+  // The next request of the scenario; without one they are all the same.
+  call draw() noexcept {
+    scenario* const of = what_.right->of;
+    if (of == nullptr)
+      return {};
+    const call out = of->next(random_, what_.beats != nullptr);
+    call_tally& its = seen_.calls[out.number];
+    ++its.drawn;
+    its.customers_drawn += of->customer_of(out);
+    return out;
   }
 
   [[nodiscard]] bool in_measured(instant when) const noexcept {
@@ -308,6 +352,14 @@ private:
     ++under_way_;
     if (counting_)
       ++seen_.asked;
+  }
+  void count_unanswered(const request& one) noexcept {
+    count_unanswered(one.due);
+    if (what_.right->of != nullptr) {
+      call_tally& its = seen_.calls[one.what.number];
+      ++its.not_right;
+      its.latency.add_unfinished(stopped_ - one.due);
+    }
   }
   void count_unanswered(instant due) noexcept {
     ++seen_.unanswered;
@@ -329,6 +381,7 @@ private:
   vtr::sync::event place_freed_;
   bool counting_ = false;       // from from_ on
   std::uint64_t under_way_ = 0; // due, and not ended
+  draws random_;
   tally seen_;
 };
 

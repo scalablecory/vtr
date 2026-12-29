@@ -15,6 +15,8 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/http/parser.hpp>
 
+#include "scenario.hpp"
+
 namespace load {
 
 // What every answer has to be.
@@ -23,28 +25,41 @@ struct right_answer {
   std::string content;
   // False for a page that is another one each time: then only the status counts.
   bool same_content = true;
+  // When there is one, it says what is right for each request, and the three above count for
+  // nothing. It outlives this.
+  scenario* of = nullptr;
 };
 
 enum class verdict : std::uint8_t {
   right,
   wrong_status,  // another status than the right one
-  wrong_content, // its status, and another length
+  wrong_content, // its status, and another length; of a scenario, any wrong content
   changed,       // its status and length, and other bytes
 };
 
 // One answer as far as it has come, held against the right one.
 class answer_check {
 public:
+  // The request that it is to, of a scenario.
+  void expects(const call& one) noexcept { call_ = one; }
   // Its head has come.
   void begin(std::uint16_t status) noexcept {
-    *this = {};
+    length_ = 0;
+    at_ = 0;
     status_ = status;
+    same_ = true;
+    content_.clear();
   }
   // The next part of its content, which is added to `kept` when there is one.
   void add(const right_answer& right, std::string_view part, std::string* kept) {
     if (kept != nullptr)
       kept->append(part);
     length_ += part.size();
+    if (right.of != nullptr) {
+      if (length_ <= scenario::most_content) // else it is wrong, whatever it is
+        content_.append(part);
+      return;
+    }
     if (!right.same_content || part.empty())
       return;
     if (!same_ || part.size() > right.content.size() - at_ ||
@@ -54,7 +69,14 @@ public:
       at_ += part.size();
   }
   // It is whole.
-  [[nodiscard]] verdict judge(const right_answer& right) const noexcept {
+  [[nodiscard]] verdict judge(const right_answer& right) const {
+    if (right.of != nullptr) {
+      if (status_ != right.of->right_status(call_))
+        return verdict::wrong_status;
+      return length_ <= scenario::most_content && right.of->is_right(call_, content_)
+                 ? verdict::right
+                 : verdict::wrong_content;
+    }
     if (status_ != right.status)
       return verdict::wrong_status;
     if (!right.same_content)
@@ -69,7 +91,9 @@ private:
   std::uint64_t length_ = 0; // bytes of the content so far
   std::size_t at_ = 0;       // of them, those that were as they should be
   std::uint16_t status_ = 0;
-  bool same_ = true; // all bytes so far were as they should be
+  bool same_ = true;    // all bytes so far were as they should be
+  call call_;           // of a scenario
+  std::string content_; // the same: what has come, which is judged as a whole
 };
 
 // One connection's reader. `right` outlives it. Its buffer has room for a whole head:
@@ -81,6 +105,9 @@ public:
   // With `kept`, which outlives it too, the content of every answer is added there.
   explicit answer_reader(const right_answer& right, std::string* kept = nullptr) noexcept
       : right_(&right), kept_(kept) {}
+
+  // The request of a scenario that the next whole answer is to.
+  void expects(const call& one) noexcept { check_.expects(one); }
 
   // Takes the bytes that have come, those first that an earlier call left, and calls
   // `ended(verdict)` after each whole answer. Returns how many it used up: the caller gives the
@@ -105,7 +132,7 @@ public:
 
   // The connection ended. True, with its verdict in `out`, when that was the end of an answer
   // whose length nobody had said.
-  bool ended_by_close(verdict& out) noexcept {
+  bool ended_by_close(verdict& out) {
     if (!in_content_ || framing_ != vtr::http::response_framing::until_close)
       return false;
     in_content_ = false;

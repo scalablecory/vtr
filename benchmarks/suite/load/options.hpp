@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "scenario.hpp"
 #include "target.hpp"
 
 namespace load {
@@ -20,6 +21,7 @@ inline constexpr std::size_t most_streams = 100;
 struct options {
   target to;
   protocol speaks = protocol::http1;
+  scenario_choice mix;          // what is asked for; without a name the page at `to`
   std::size_t connections = 64; // of all threads together
   std::size_t addresses = 1;    // of the server: the one it is named by, and those behind it
   std::size_t at_once = 1;      // requests on each connection
@@ -31,9 +33,11 @@ struct options {
   std::uint32_t seconds = 10;
   std::uint32_t warm_up = 15; // seconds at least before the first run (warm_up.hpp); 0: none
   std::uint32_t runs = 3;
-  std::size_t threads = 0; // 0: threads_for() chooses
-  std::string trust;       // a file of certificates, or one's fingerprint; empty: the system's
-  bool elsewhere = false;  // the server may be on another computer
+  std::size_t threads = 0;      // 0: threads_for() chooses
+  std::string trust;            // a file of certificates, or one's fingerprint; empty: the system's
+  std::string result;           // a file for what was measured (result.hpp); empty: none
+  bool elsewhere = false;       // the server may be on another computer
+  bool built_elsewhere = false; // a server of the suite may be of other or unknown sources
   bool help = false;
 };
 
@@ -45,6 +49,6 @@ struct options {
 [[nodiscard]] std::size_t threads_for(const options& what, std::size_t processors) noexcept;
 
 // What `--help` prints.
-[[nodiscard]] std::string_view help_text() noexcept;
+[[nodiscard]] std::string help_text();
 
 } // namespace load

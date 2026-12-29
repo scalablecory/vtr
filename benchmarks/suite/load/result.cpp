@@ -1,0 +1,122 @@
+#include "result.hpp"
+
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+#include <system_error>
+#include <utility>
+
+namespace load::kept {
+
+times of(const histogram& all) {
+  times out;
+  all.each_step([&](vtr::time::duration up_to, std::uint64_t count) {
+    out.up_to_ns.push_back(up_to.ns);
+    out.counts.push_back(count);
+  });
+  out.most_ns = all.most().time.ns;
+  if (const auto from = all.unfinished_from())
+    out.unfinished_from_ns = from->ns;
+  return out;
+}
+
+origin origin_in(const std::string& file) {
+  std::ifstream in(file, std::ios::binary);
+  const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+  if (auto read = vtr::json::read<origin>(text))
+    return *std::move(read);
+  return {};
+}
+
+load_runs of(const options& what, std::span<const tally> runs, const server_use& server,
+             std::string report, std::vector<std::string> doubts) {
+  load_runs out;
+  out.asked = {.address = what.to.address(),
+               .protocol = std::string(name_of(what.speaks)),
+               .tls = what.to.secure,
+               .scenario = what.mix.name,
+               .count = what.mix.count,
+               .connections = what.connections,
+               .addresses = what.addresses,
+               .at_once = what.at_once,
+               .rate = what.rate,
+               .server_cpu = std::nullopt,
+               .seconds = what.seconds,
+               .warm_up_seconds = server.before.seconds,
+               .headers = {}};
+  if (what.server_cpu.size() == 1)
+    out.asked.server_cpu = what.server_cpu.front();
+  for (const header& each : what.to.headers)
+    out.asked.headers.push_back(each.name);
+  out.report = std::move(report);
+  out.doubts = std::move(doubts);
+  for (std::size_t i = 0; i < runs.size(); ++i) {
+    const tally& its = runs[i];
+    run one{.asked = its.asked,
+            .right = its.right,
+            .done_in_time = its.done_in_time,
+            .due_in_time = its.due_in_time,
+            .ended_in_time = its.ended_in_time,
+            .went_wrong = its.went_wrong(),
+            .idle_lost = its.idle_lost,
+            .unanswered = its.unanswered,
+            .new_connections = its.connected_in_time,
+            .server_share = std::nullopt,
+            .server_busiest_thread = std::nullopt,
+            .new_sessions = std::nullopt,
+            .cached_sessions = std::nullopt,
+            .latency = of(its.latency),
+            .tool_late = of(its.lateness),
+            .calls = {}};
+    if (server.shares.size() == runs.size())
+      one.server_share = server.shares[i];
+    if (server.shares.size() == runs.size() && server.busiest.size() == runs.size())
+      one.server_busiest_thread = server.busiest[i];
+    if (server.cache.size() == runs.size()) {
+      one.new_sessions = server.cache[i].fresh;
+      one.cached_sessions = server.cache[i].stored;
+    }
+    for (const call_tally& each : its.calls)
+      one.calls.push_back({.name = std::string(each.name),
+                           .done_in_time = each.done_in_time,
+                           .not_right = each.not_right,
+                           .latency = of(each.latency)});
+    out.runs.push_back(std::move(one));
+  }
+  return out;
+}
+
+place::place(std::string name) : name_(std::move(name)), part_(name_ + ".part") {
+  refuse_a_second();
+  if (!std::ofstream(part_, std::ios::binary))
+    throw std::runtime_error("no file can be made at " + name_ +
+                             ": is there such a folder, and may you write there?");
+}
+
+place::~place() {
+  std::error_code gone;
+  std::filesystem::remove(part_, gone);
+}
+
+void place::refuse_a_second() const {
+  std::error_code unseen;
+  if (std::filesystem::exists(name_, unseen))
+    throw std::runtime_error("there is a " + name_ +
+                             " already, and it stays as it is: name another file for --result");
+}
+
+void place::keep(const file& all) {
+  std::ofstream out(part_, std::ios::binary | std::ios::trunc);
+  out << vtr::json::to_text(all) << '\n';
+  out.close();
+  std::error_code failed;
+  if (out) {
+    refuse_a_second();
+    std::filesystem::rename(part_, name_, failed);
+  }
+  if (!out || failed)
+    throw std::runtime_error("the result could not be written to " + name_ +
+                             (failed ? ": " + failed.message() : ". Is the disk full?"));
+}
+
+} // namespace load::kept

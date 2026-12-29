@@ -49,6 +49,8 @@ struct refusal {
   std::string_view text; // at most line::most; may change when the caller suspends
   std::string_view type = "text/plain; charset=utf-8";
 };
+// Over web::limits::requests, on one core and on all (detail/many_cores.hpp).
+inline constexpr std::string_view too_many_requests = "Too many requests at the same time.\n";
 
 // What web::found_as adds to a server for everybody: it looks at the hosts that are neither an
 // address nor named in web::called. Its own part is behind it (foreign_names).

@@ -23,7 +23,10 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/net/together.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/cores_error.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/serve_options.hpp>
@@ -136,6 +139,57 @@ private:
 // Nobody was named to be told, so the network is, if it has a console.
 struct tells_network {};
 
+// A line on one of several cores: to web::tells's function, or to the network's console. One at a
+// time, of all servers of the program.
+template <class Network, class Told>
+void tell_from_core(Network& net, Told& told, std::string_view text) noexcept {
+  net.core().in_turn([&] {
+    if constexpr (!std::same_as<Told, tells_network>)
+      told.hears(text);
+    else if constexpr (requires { net.tell(text); })
+      net.tell(text);
+  });
+}
+
+// What the servers of all cores at one port share: also a key and a password, where `Part` has a
+// `for_all` for that.
+template <class Part>
+struct shares_nothing {};
+template <class Part>
+struct shared_of {
+  using type = shares_nothing<Part>;
+};
+template <class Part>
+  requires requires { typename Part::for_all; }
+struct shared_of<Part> {
+  using type = typename Part::for_all;
+};
+template <class Secured, class Guard>
+struct all_servers : server_of_all {
+  using server_of_all::server_of_all;
+  [[no_unique_address]] typename shared_of<Secured>::type secured;
+  [[no_unique_address]] typename shared_of<Guard>::type guard;
+};
+// One core's server in them, and what stands in its place in a program on one core.
+template <class Secured, class Guard>
+struct among_others {
+  using shared = all_servers<Secured, Guard>;
+  // Throws: invalid_argument (not_alike); out_of_space.
+  template <class Listener>
+  among_others(Listener& at, teller who, unsigned requests) try
+      : all(at), mine(*all, who), most_requests(requests) {
+  } catch (const vtr::invalid_argument&) {
+    raise<invalid_argument>(cores_error::not_alike);
+  }
+  net::together<shared> all;
+  core_of_server mine;
+  unsigned most_requests; // of all cores together
+};
+struct alone {
+  template <class Listener>
+  alone(Listener&, teller, unsigned) noexcept {}
+};
+
 // The connections as they come, without web::https (whose end is in vtr/web/https.hpp), and
 // what stands in the place of that option.
 struct not_secured;
@@ -176,6 +230,9 @@ class server {
   static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
+  static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
+  static_assert(cores_can_share || !on_many,
+                "web::serve: in an image it runs on one core, on the network of net::run");
 
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
@@ -190,9 +247,21 @@ public:
         all_(most, waits, arenas),
         listener_(listen(net, port, everybody || !has_loopback<Network>())),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
-        name_(net, named, at_), guard_(guarding) {
+        many_(*listener_, {this, &hears}, most.requests), name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = everybody || !has_loopback<Network>();
-    if constexpr (has_name)
+    if constexpr (on_many) {
+      all_.most_requests = no_limit; // counted_handler counts those of all
+      if (most.connections != no_limit && listener_->most(most.connections))
+        all_.most_connections = no_limit; // the listener does
+      if constexpr (has_name) {
+        name_.joins(many_.mine);
+        all_.hosts = &name_.hosts(this, [](void* self, std::string_view text) noexcept {
+          auto& it = *static_cast<server*>(self);
+          if (it.many_.mine.tells_name(it.net_->loop().now(), Name::between_lines_of_names))
+            it.tell(text);
+        });
+      }
+    } else if constexpr (has_name)
       all_.hosts = &name_.hosts(this, [](void* self, std::string_view text) noexcept {
         static_cast<server*>(self)->tell(text);
       });
@@ -207,21 +276,38 @@ public:
   // its certificate can throw (vtr/web/https.hpp), and the password (vtr/web/password.hpp).
   vtr::task<void> run(io::cancel_token stop) {
     // The port is taken already: who comes now waits for a moment.
-    if constexpr (in_secret)
+    if constexpr (in_secret && on_many) {
+      const bool there =
+          co_await secured_.begin_on_many(*net_, many_.all->secured, all_.names, stop,
+                                          [this](std::string_view text) noexcept { tell(text); });
+      if (!there)
+        co_return;
+    } else if constexpr (in_secret) {
       co_await secured_.begin(*net_, all_.names,
                               [this](std::string_view text) noexcept { tell(text); });
+    }
     // The last ones are the names under .local. The certificate is all that they are for: another
     // machine may have such a name, whose pages may change nothing here.
     if constexpr (in_secret && has_name)
       all_.names = all_.names.first(all_.names.size() - Name::certified::count);
-    if constexpr (has_password)
+    if constexpr (has_password && on_many) {
+      const bool there = co_await guard_.begin_on_many(
+          *net_, many_.all->guard, at_.port, in_secret, all_.for_everybody, stop,
+          [this](std::string_view text) noexcept { tell(text); });
+      if (!there)
+        co_return;
+    } else if constexpr (has_password) {
       co_await guard_.begin(*net_, at_.port, in_secret, all_.for_everybody,
                             [this](std::string_view text) noexcept { tell(text); });
+    }
     co_await exec::with_scope(
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
     if (all_.untold != 0) // there was no memory for the task that tells it
       tell(all_.last_untold.view());
-    if constexpr (has_password)
+    if constexpr (has_password && on_many)
+      many_.all->guard.wrong.with(
+          [this](auto& it) { it.end([this](std::string_view text) noexcept { tell(text); }); });
+    else if constexpr (has_password)
       guard_.end([this](std::string_view text) noexcept { tell(text); });
   }
 
@@ -233,7 +319,12 @@ private:
     } catch (const failure& below) {
       // Which port it is cannot stand in the exception, whose text is a fixed one.
       if (const auto why = why_no_listener(below, port)) {
-        tell(no_port_line(*why, port).view());
+        if constexpr (on_many) { // which core tries it first says so, and `many_` is not there yet
+          if (!net.core().failed_elsewhere())
+            hears(this, no_port_line(*why, port).view());
+        } else {
+          tell(no_port_line(*why, port).view());
+        }
         raise<state_conflict>(*why);
       }
       throw;
@@ -248,11 +339,27 @@ private:
       return {};
   }
 
+  // For `many_`, which has one core speak at a time.
+  static void hears(void* self, std::string_view text) noexcept {
+    if constexpr (on_many)
+      tell_from_core(*static_cast<server*>(self)->net_, static_cast<server*>(self)->told_, text);
+  }
   void tell(std::string_view text) noexcept {
-    if constexpr (!std::same_as<Told, tells_network>)
+    if constexpr (on_many)
+      many_.mine.tell(text);
+    else if constexpr (!std::same_as<Told, tells_network>)
       told_.hears(text);
     else if constexpr (requires { net_->tell(text); })
       net_->tell(text);
+  }
+
+  void end_alone() noexcept
+    requires(on_many)
+  {
+    if constexpr (has_name)
+      many_.mine.ends_alone(name_.name_here().view());
+    else
+      many_.mine.ends_alone({});
   }
 
   vtr::task<void> accept_until_stopped(exec::open_scope& scope) {
@@ -270,7 +377,10 @@ private:
     if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
     // Only now: who reads the line may press Ctrl-C at once.
-    if constexpr (has_loopback<Network>())
+    if constexpr (on_many) {
+      if (many_.mine.ready(serving_line(at_, loopback, all_.for_everybody, own_address())))
+        scope.start(tell_late(all_.ending.token()));
+    } else if constexpr (has_loopback<Network>())
       tell(serving_line(at_, loopback, all_.for_everybody, own_address()).view());
     if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
       scope.start(tell_address(all_.ending.token()));
@@ -285,19 +395,35 @@ private:
     } else {
       co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
     }
+    if constexpr (on_many)
+      if (!net_->core().stop().requested())
+        end_alone();
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();
     const unsigned awaited = all_.running - all_.streaming, arriving = all_.begun - all_.running;
-    if (awaited + arriving != 0)
+    if constexpr (on_many)
+      many_.mine.ending(awaited, arriving, net_->core().stopped_by_key());
+    else if (awaited + arriving != 0)
       tell(ending_line(awaited, arriving, by_key_).view());
     if (all_.connections != 0)
       (void)co_await loop.sleep_for(all_.last_answers, all_.gone.token());
     all_.cut.request_cancel();
     if (all_.connections != 0)
       (void)co_await loop.sleep_for(time::seconds(1), all_.gone.token());
-    if (all_.running != 0)
+    if constexpr (on_many)
+      many_.mine.waiting(all_.running);
+    else if (all_.running != 0)
       tell(waiting_line(all_.running).view());
+  }
+
+  // Once a second has passed: with how many cores it serves, if some are not there yet.
+  vtr::task<void> tell_late(io::cancel_token until)
+    requires on_many
+  {
+    (void)co_await net_->loop().sleep_for(time::seconds(1), until);
+    if (!until.requested())
+      many_.mine.late(serving_line(at_, loopback, all_.for_everybody, own_address()));
   }
 
   // Asks the scope to stop, which ends the accept loop alone: the connections have tokens of
@@ -311,6 +437,19 @@ private:
   // A line for a handler that failed, now or when a second has passed since the last one.
   void tell_failure(const http::request_head& head, const std::exception* thrown) noexcept {
     const time::instant now = net_->loop().now();
+    if constexpr (on_many) {
+      const auto until = many_.mine.failed(head.method, head.target, thrown, now);
+      if (!until)
+        return;
+      try {
+        scope_->start(tell_later_for_all(*until));
+        return;
+      } catch (const vtr::out_of_space&) {
+      } catch (const std::bad_alloc&) {
+      }
+      many_.mine.cannot_wait(); // the next line, or the end, tells it
+      return;
+    }
     if (now >= all_.quiet_until && !all_.tells_later) {
       all_.quiet_until = now + time::seconds(1);
       tell(failure_line(head.method, head.target, thrown, std::exchange(all_.untold, 0)).view());
@@ -334,6 +473,12 @@ private:
     all_.quiet_until = loop.now() + time::seconds(1);
     tell(all_.last_untold.view());
   }
+  vtr::task<void> tell_later_for_all(time::instant when)
+    requires on_many
+  {
+    (void)co_await net_->loop().sleep_until(when, all_.ending.token());
+    many_.mine.failed_later(net_->loop().now());
+  }
 
   // A machine has its address some time after it has started, and it may get another one: a
   // line for each. It looks once a second.
@@ -354,6 +499,14 @@ private:
   void tell_full(io::error why) noexcept {
     if (why != io::error::no_descriptors && why != io::error::no_buffer_space)
       return;
+    if constexpr (on_many) {
+      if (!many_.mine.tells_full(why == io::error::no_descriptors, net_->loop().now()))
+        return;
+      const std::uint64_t open = listener_->open_at_failure().value_or(all_.connections);
+      char room[line::most];
+      tell(full_line(static_cast<unsigned>(open), net_->why_full(why, room)).view());
+      return;
+    }
     time::instant& quiet = full_.quiet[why == io::error::no_descriptors ? 0 : 1];
     const time::instant now = net_->loop().now();
     if (now < quiet)
@@ -419,7 +572,10 @@ private:
     // A refused frame leaves `accepted` with the loop, which answers that there is no room.
     [[gnu::always_inline]] io::admission admit(stream_type& accepted, io::cancel_token) {
       serving& all = to->all_;
-      if (all.connections < all.most_connections) {
+      bool has_room = all.connections < all.most_connections;
+      if constexpr (on_many)
+        has_room = has_room && !accepted.one_too_many();
+      if (has_room) {
         if (started([&] {
               if constexpr (in_secret)
                 return to->serve_one_in_secret(std::move(accepted));
@@ -470,7 +626,10 @@ private:
       const auto from = visitor_of(accepted);
       watched_stream<stream_type> stream(std::move(accepted), of);
       try {
-        co_await answer(stream, of, from);
+        if constexpr (on_many)
+          co_await answer_on_many(stream, of, from);
+        else
+          co_await answer(stream, of, from);
       } catch (const vtr::out_of_space&) { // for a frame that the connection needed
         ++all_.stats.frame_refusals;
       } catch (const std::bad_alloc&) {
@@ -497,7 +656,10 @@ private:
           if (secure) {
             using handle = io::legacy_stream<decltype(state.handle())>;
             watched_stream<handle> stream(handle(state.handle()), of);
-            co_await answer(stream, of, from);
+            if constexpr (on_many)
+              co_await answer_on_many(stream, of, from);
+            else
+              co_await answer(stream, of, from);
             stream.close();
           }
         } catch (const vtr::out_of_space&) {
@@ -576,6 +738,38 @@ private:
     }
   }
 
+  // The same, with one limit on the requests of all cores and one line for wrong passwords.
+  template <class Stream, class Visitor>
+  vtr::task<void> answer_on_many(Stream& stream, visit& of, Visitor from) {
+    const auto failed = [this](const http::request_head& head,
+                               const std::exception* thrown) noexcept {
+      tell_failure(head, thrown);
+    };
+    using watched = watched_handler<Router, decltype(failed)>;
+    using counted = counted_handler<watched>;
+    watched handler(*router_, of, failed);
+    counted within(handler, of, *many_.all, many_.most_requests);
+    auto wrong = [this, from]() noexcept {
+      if constexpr (has_password)
+        many_.all->guard.wrong.with([&](auto& it) {
+          it.one(from, net_->loop().now(), [this](std::string_view text) noexcept { tell(text); });
+        });
+      else
+        (void)this, (void)from;
+    };
+    auto&& front = [&]() -> decltype(auto) {
+      if constexpr (has_password)
+        return typename Guard::template handler<counted, decltype(wrong)>(within, of, guard_.who(),
+                                                                          wrong);
+      else
+        return (within);
+    }();
+    http::connection<Stream, exec::executor, std::remove_cvref_t<decltype(front)>> connection(
+        stream, net_->loop(), all_.requests, all_.answers, front, all_.config, all_.stats,
+        vtr::default_frames, *all_.arenas);
+    co_await connection.run(of.hard.token());
+  }
+
   // Says that there is no room, and reads on for a moment: a close with a request unread is a
   // reset, which can overtake the answer.
   static vtr::task<void> refuse(serving& all, exec::executor& loop, stream_type&& accepted,
@@ -611,6 +805,7 @@ private:
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
   place_served at_;                       // for its lines, with its own port
+  [[no_unique_address]] std::conditional_t<on_many, among_others<Secured, Guard>, alone> many_;
   [[no_unique_address]] Name name_;
   [[no_unique_address]] Guard guard_;
   [[no_unique_address]] std::conditional_t<explains_full<Network>, told_full, never_full> full_;

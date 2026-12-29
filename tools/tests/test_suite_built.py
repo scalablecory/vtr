@@ -67,6 +67,17 @@ class Built(unittest.TestCase):
         Path(self.program).write_text('a program')
         self.assertIn('nothing says', self.why_not())
 
+    def test_asked_as_a_program_it_says_why_not(self):
+        asked = [sys.executable, ROOT / 'benchmarks/suite/built.py']
+        said = subprocess.run([*asked, self.program], capture_output=True, text=True, check=False)
+        self.assertEqual((said.returncode, said.stdout), (
+            1, '%s was not built from the sources that are there now: build it again\n'
+            % self.program))
+        built.note(self.program, 'tokio', built.sources('tokio'))
+        said = subprocess.run([*asked, self.program], capture_output=True, text=True, check=False)
+        self.assertEqual((said.returncode, said.stdout), (0, ''))
+        self.assertEqual(subprocess.run(asked, capture_output=True, check=False).returncode, 2)
+
     def test_conformance_starts_no_such_program(self):
         ran = Path(self.program + '.ran')
         Path(self.program).write_text('#!/bin/sh\ntouch %s\n' % ran)

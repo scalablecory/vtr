@@ -114,8 +114,8 @@ the lead's messages are lost with it. This file stays.
   that its last lines name (what it did not look at),
   `check.py gate NAME --only early,lint` first (with changed examples it runs them
   carelessly too), after a component's first code commit and after its last. In the commit
-  that changes a public template: its `_frames` test, and
-  `vtr_freestanding_probe,freestanding_link_probe` on a 32-bit and a 64-bit preset. For
+  that changes a public template: its `_frames` test, and `check.py build -p PRESET
+  vtr_freestanding_probe,freestanding_link_probe` (targets, not tests) for 32 and 64 bits. For
   `coro` and `core`, which everybody uses: every `*_frames` and `*_cost_runs` test on
   linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
@@ -210,7 +210,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   time, a sentence), and what else must change for it. If a use after free is refused only
   at run time, or the promise needs a reading of all code there is, send that page to the
   lead for a reader first: a type that closes the set is usually the answer. In a mixed
-  batch such an item comes after the small ones.
+  batch such an item comes after the small ones. The same half page, with a table of each
+  party's state against each event, for a remedy that changes what a call means to others
+  (another core, another program, the next call), also when a finding or the lead proposed
+  it.
 - A design for a user who is no expert has a page, for each public call, before the first
   line of code: (1) the call written wrongly in ten ways (arguments swapped, a unit
   mistaken, the answer dropped, braces added until it compiles, a temporary kept): what

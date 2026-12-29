@@ -51,6 +51,18 @@ namespace load {
 struct request {
   vtr::time::instant due;      // its time counts from here; in the closed loop: it got its place
   vtr::time::instant could_go; // it was due and had a place; max(): nobody can say, no lateness
+  std::uint8_t had = 0;        // of `again`, why it has gone out again so far, where that counts
+  bool went_out = false;       // once at least
+  call what{};                 // of a scenario
+};
+// Why a request goes out again. The first three are wrong of the server.
+enum again : std::uint8_t {
+  after_refusal = 1,
+  after_drop = 2,
+  after_error = 4,
+  after_goodbye = 8,
+  after_idle = 16,
+  after_trouble = after_refusal | after_drop | after_error,
 };
 // How it ended.
 enum class end : std::uint8_t {
@@ -60,7 +72,8 @@ enum class end : std::uint8_t {
   changed,
   malformed,
   lost,
-  cut_off
+  cut_off,
+  crossed // lost, by the end of an idle connection or by the server's fault: nobody can say
 };
 
 // One connection and the requests that are sent on it, which come from a `Link`. The worker counts
@@ -76,8 +89,8 @@ public:
         news_(*of.loop_), written_(*of.loop_) {}
 
   [[nodiscard]] bool busy() const noexcept { return busy_; }
-  // Whether the server has answered on it, or has requests that it has not refused.
-  [[nodiscard]] bool is_of_use() const noexcept { return answered_ != 0 || sent_ != 0; }
+  // Whether the server has answered on it.
+  [[nodiscard]] bool is_of_use() const noexcept { return answered_ != 0; }
   // There may be something to write.
   void wake() noexcept { news_.set(); }
 
@@ -90,6 +103,8 @@ public:
     busy_ = true;
     answered_ = 0;
     left_ = told_ = false;
+    knows_lost_ = of_->counting_;
+    lost_before_ = 0;
     write_done_ = quiet_until_ = of_->loop_->now();
     woke_ = instant::max();
   }
@@ -101,8 +116,9 @@ public:
     });
     if constexpr (has_clock) // nothing else tells the server
       co_await way.goodbye();
-    if constexpr (requires { way.datagrams_lost(); })
-      of_->seen_.datagrams_lost += way.datagrams_lost();
+    if constexpr (counts_datagrams)
+      if (knows_lost_)
+        of_->seen_.datagrams_lost += way.datagrams_lost() - lost_before_;
     way.close();
     if (stop.requested())
       co_return; // what is under way is counted by the worker
@@ -123,6 +139,7 @@ public:
 
   // For the wire (http1.hpp).
   [[nodiscard]] typename Wire::mark& mark_of(std::size_t i) noexcept { return at(i).mark; }
+  [[nodiscard]] const call& call_of(std::size_t i) const noexcept { return at(i).its.what; }
   void ended(std::size_t i, verdict what, std::uint16_t status) {
     if (what == verdict::wrong_status)
       of_->seen_.other_status = status;
@@ -136,17 +153,15 @@ public:
   }
   // No answer by which the connection is of use: one that brings nothing else is not made anew at
   // once.
-  void malformed(std::size_t i) {
-    on_->heard_ = true;
-    finish(i, end::malformed, of_->loop_->now());
-  }
+  void malformed(std::size_t i) { finish(i, end::malformed, server_spoke()); }
   void refused(std::size_t i) {
-    if (of_->counting_)
-      ++of_->seen_.refused;
-    on_->put_back(remove(i));
+    on_->refused_one(server_spoke());
+    auto& seen = of_->seen_;
+    send_again(i, after_refusal, seen.refused, seen.refused_requests);
   }
 
 private:
+  static constexpr bool counts_datagrams = requires(stream& way) { way.datagrams_lost(); };
   // The wire is a protocol's clock too (http3.hpp), and moves datagrams.
   static constexpr bool has_clock = requires(const Wire& wire) { wire.wakes_at(); };
   static constexpr vtr::time::duration least_wait = vtr::time::microseconds(100);
@@ -173,6 +188,9 @@ private:
       while (true) {
         auto got = co_await way.read(std::move(in), scope.token());
         in = std::move(got.buffer);
+        if constexpr (counts_datagrams)
+          if (of_->counting_ && !std::exchange(knows_lost_, true))
+            lost_before_ = way.datagrams_lost(); // before the measured time
         if constexpr (has_clock) {
           if (scope.token().requested())
             break;
@@ -241,12 +259,16 @@ private:
   // The server has said something about a request that is sent, and it ends with that.
   void heard(std::size_t i, end how) {
     VTR_ASSERT(i < sent_);
-    const instant now = of_->loop_->now();
     ++answered_;
-    on_->heard_ = true;
-    quiet_until_ = now;
-    woke_ = instant::max();
+    const instant now = server_spoke();
+    on_->answered();
     finish(i, how, now);
+  }
+  // Something about a request came now, be it an answer or not.
+  instant server_spoke() noexcept {
+    on_->heard_ = true;
+    woke_ = instant::max();
+    return quiet_until_ = of_->loop_->now();
   }
   void finish(std::size_t i, end how, instant now) { on_->ended(remove(i), how, now); }
   // The others keep their order.
@@ -265,11 +287,16 @@ private:
     try {
       while (true) {
         if (out.size() == 0) {
-          const outgoing next = fill();
+          const bool rests = on_->rests(*this);
+          const outgoing next = fill(rests ? 0 : on_->waits_for(*this));
           written_.set(); // all that was to be written before is
-          if (on_->waits_for(*this) != 0)
-            on_->held_back(next.requests,
-                           sent_ + next.requests >= wire_.most_at_once() || waits_for_server());
+          if (rests)
+            on_->rest_all();
+          else if (on_->waits_for(*this) != 0)
+            on_->held_back(next.requests, sent_ + next.requests >= wire_.most_at_once() ||
+                                              wire_.waits_for_server());
+          if constexpr (!Link::may_refuse)
+            of_->seen_.waited_for_acts |= of_->counting_ && wire_.waits_for_server();
           send_next(next.requests);
           if constexpr (has_clock) {
             if (wire_.over()) { // its time was over, and nothing comes that would tell
@@ -282,9 +309,15 @@ private:
             if constexpr (has_clock) {
               vtr::io::linked_cancel_source late(stop);
               // Not at once, for a moment that is over already: the others run too.
-              const instant wakes = std::max(wire_.wakes_at(), of_->loop_->now() + least_wait);
+              const instant wakes =
+                  std::max(rests ? std::min(wire_.wakes_at(), on_->rests_until_) : wire_.wakes_at(),
+                           of_->loop_->now() + least_wait);
               const vtr::exec::executor::deadline limit(*of_->loop_, late.source(), wakes);
               (void)co_await news_.wait(late.token());
+              if (stop.requested())
+                co_return;
+            } else if (rests) {
+              co_await news_until(on_->rests_until_, stop);
               if (stop.requested())
                 co_return;
             } else {
@@ -318,18 +351,19 @@ private:
       co_return;
     }
   }
-  outgoing fill() {
-    const auto mark = [this](std::size_t i) -> typename Wire::mark& { return at(sent_ + i).mark; };
-    if constexpr (has_clock)
-      return wire_.fill(on_->waits_for(*this), mark, sent_);
-    else
-      return wire_.fill(on_->waits_for(*this), mark);
+  // A frame of its own, which only a connection has whose server refuses.
+  [[gnu::noinline]] vtr::task<void> news_until(instant wakes, vtr::io::cancel_token stop) {
+    vtr::io::linked_cancel_source late(stop);
+    const vtr::exec::executor::deadline limit(*of_->loop_, late.source(), wakes);
+    (void)co_await news_.wait(late.token());
   }
-  [[nodiscard]] bool waits_for_server() const noexcept {
+  outgoing fill(std::size_t unsent) {
+    const auto mark = [this](std::size_t i) -> typename Wire::mark& { return at(sent_ + i).mark; };
+    const auto what = [this](std::size_t i) -> const call& { return on_->waiting(i).what; };
     if constexpr (has_clock)
-      return wire_.waits_for_server();
+      return wire_.fill(unsent, mark, sent_, what);
     else
-      return false;
+      return wire_.fill(unsent, mark, what);
   }
   void send_next(std::size_t count) noexcept {
     if (count == 0)
@@ -348,6 +382,8 @@ private:
           of_->seen_.lateness.add(now - std::max(one.could_go, write_done_));
       }
       one.could_go = instant::max(); // once, should it go out again
+      one.went_out = true;
+      of_->seen_.cold_sent += one.what.cold ? 1 : 0;
       at(sent_).its = one;
     }
   }
@@ -358,35 +394,59 @@ private:
     const bool was_current = on_->leaves(*this);
     for (std::size_t i = sent_; i-- != 0;)
       if (wire_.gave_back(at(i).mark))
-        again(i, wire_.fate_of(i, at(i).mark, false, answered_ != 0));
+        send_again(i, wire_.fate_of(i, at(i).mark, false, answered_ != 0));
     if (was_current)
       on_->left();
   }
-  void again(std::size_t i, fate what) {
-    // Servers end a connection that was idle for long, and a request can cross with that.
-    const bool may_have_crossed = woke_ != instant::max() && of_->loop_->now() - woke_ < long_idle;
-    std::uint64_t& kind = what == fate::announced     ? of_->seen_.sent_again
-                          : what == fate::thrown_back ? of_->seen_.thrown_back
-                          : may_have_crossed          ? of_->seen_.idle_dropped
-                                                      : of_->seen_.dropped;
-    if (of_->counting_)
-      ++kind;
-    on_->put_back(remove(i));
+  // Servers end a connection that was idle for long, and a request can cross with that.
+  [[nodiscard]] bool may_have_crossed() const noexcept {
+    return woke_ != instant::max() && of_->loop_->now() - woke_ < long_idle;
+  }
+  void send_again(std::size_t i, fate what) {
+    auto& seen = of_->seen_;
+    if (what == fate::announced)
+      send_again(i, after_goodbye, seen.sent_again, seen.sent_again_requests);
+    else if (what == fate::thrown_back)
+      send_again(i, after_error, seen.thrown_back, seen.thrown_back_requests);
+    else if (may_have_crossed())
+      send_again(i, after_idle, seen.idle_dropped, seen.idle_requests);
+    else
+      send_again(i, after_drop, seen.dropped, seen.dropped_requests);
+  }
+  // Counted as one more time of that kind, and once as a request of it.
+  void send_again(std::size_t i, again why, std::uint64_t& times, std::uint64_t& requests) {
+    request one = remove(i);
+    if (of_->counting_) {
+      ++times;
+      if ((one.had & why) == 0)
+        ++requests;
+      one.had = static_cast<std::uint8_t>(one.had | why);
+    }
+    on_->put_back(one);
+  }
+  // Whether the server may have done what the request asks for, and would do it twice.
+  [[nodiscard]] bool may_have_acted(const sent& one) const {
+    const scenario* const of = of_->what_.right->of;
+    return of != nullptr && of->acts(one.its.what) && !wire_.gave_back(one.mark);
   }
   // The connection has ended. Of the requests on it the wire says which are lost. The others go
-  // out again.
+  // out again, but for those that may not be sent twice.
   void clear_up() {
     const instant now = of_->loop_->now();
     const bool any = answered_ != 0;
     const std::size_t all = sent_;
     for (std::size_t place = 0, i = 0; place < all; ++place) {
-      if (wire_.fate_of(place, at(i).mark, left_, any) == fate::lost)
-        finish(i, end::lost, now); // the next one is at i now
+      // After each the next one is at i.
+      const fate its = wire_.fate_of(place, at(i).mark, left_, any);
+      if (its == fate::lost)
+        finish(i, end::lost, now);
+      else if (may_have_acted(at(i)))
+        finish(i, its == fate::dropped && may_have_crossed() ? end::crossed : end::lost, now);
       else
         ++i;
     }
     while (sent_ != 0) // the last one first, so that they are in their order again; none is lost
-      again(sent_ - 1, wire_.fate_of(sent_, at(sent_ - 1).mark, false, true));
+      send_again(sent_ - 1, wire_.fate_of(sent_, at(sent_ - 1).mark, false, true));
   }
 
   Worker* of_;
@@ -406,6 +466,8 @@ private:
   bool busy_ = false;             // from begin() until the connection has ended
   bool left_ = false;             // it ended with bytes that are no whole head or frame
   bool told_ = false;             // the server's error is counted
+  bool knows_lost_ = false;       // lost_before_ is known: the measured time has begun here
+  std::uint64_t lost_before_ = 0; // of its datagrams, before that
 };
 
 // What the worker has for each of its connections.
@@ -455,7 +517,9 @@ public:
         changed_.reset();
         all.start(one.serve(std::move(*way), stop));
         (void)co_await changed_.wait(stop);
-        was_of_use = one.is_of_use();
+        // One that ends and still owes answers was of use too. That is a promise, so it counts once
+        // for each answer that comes: a server that never keeps it is asked ever more slowly.
+        was_of_use = one.is_of_use() || (one.count() != 0 && std::exchange(promises_count_, false));
       }
       if (stop.requested())
         co_return;
@@ -475,12 +539,13 @@ public:
     bool any_sent = false;
     for (const carrier_type& each : carriers_) {
       any_sent = any_sent || each.count() != 0;
-      each.for_each([this](const request& one) { of_->count_unanswered(one.due); });
+      each.for_each([this](const request& one) { of_->count_unanswered(one); });
     }
-    for (std::size_t i = 0; i < waiting_; ++i)
-      of_->count_unanswered(at(i).due);
-    if (now_ != nullptr && full_)
-      of_->seen_.never_sent += waiting_;
+    for (std::size_t i = 0; i < waiting_; ++i) {
+      of_->count_unanswered(at(i));
+      if (may_refuse && now_ != nullptr && full_ && !at(i).went_out)
+        ++of_->seen_.never_sent;
+    }
     if ((asked_ || any_sent) && !heard_)
       ++of_->seen_.silent;
   }
@@ -490,6 +555,11 @@ private:
   static constexpr duration connect_within = vtr::time::seconds(5);
   static constexpr duration first_pause = vtr::time::milliseconds(1); // after a failed connection
   static constexpr duration longest_pause = vtr::time::seconds(1);
+  // Only what has streams can refuse one request alone.
+  static constexpr bool may_refuse = Wire::speaks != protocol::http1;
+  static constexpr std::size_t free_refusals = 3; // in a row, before it rests
+  static constexpr duration first_rest = vtr::time::milliseconds(1);
+  static constexpr duration longest_rest = vtr::time::milliseconds(100);
 
   request& at(std::size_t i) noexcept { return ring_[(first_ + i) % ring_.size()]; }
   const request& at(std::size_t i) const noexcept { return ring_[(first_ + i) % ring_.size()]; }
@@ -542,6 +612,7 @@ private:
   [[nodiscard]] std::size_t waits_for(const carrier_type& one) const noexcept {
     return &one == now_ ? waiting_ : 0;
   }
+  [[nodiscard]] const request& waiting(std::size_t i) const noexcept { return at(i); }
   request next() noexcept {
     VTR_ASSERT(waiting_ != 0);
     const request one = at(0);
@@ -564,6 +635,36 @@ private:
   void held_back(std::size_t count, bool full) noexcept {
     full_ = full && count < waiting_;
     for (std::size_t i = count; full && i < waiting_; ++i)
+      at(i).could_go = instant::max();
+  }
+  // The server refuses one request after another and answers none: sent again at once each would
+  // go round as fast as the two computers can. So nothing goes out for a while, and for longer
+  // each time, until an answer comes. That is in the requests' times, as the server's doing.
+  void refused_one(instant now) noexcept {
+    if (++refused_in_row_ < free_refusals || now < rests_until_) // of those sent before the rest
+      return;
+    rests_until_ = now + rest_;
+    rest_ = std::min(rest_ * 2, longest_rest);
+  }
+  // What waits goes out with the bytes that brought the answer (take_all()).
+  void answered() noexcept {
+    promises_count_ = true;
+    if constexpr (may_refuse) {
+      refused_in_row_ = 0;
+      rest_ = first_rest;
+      rests_until_ = {};
+    }
+  }
+  // Whether requests wait for this connection and may not go out yet.
+  [[nodiscard]] bool rests(const carrier_type& one) const noexcept {
+    if constexpr (may_refuse)
+      return waits_for(one) != 0 && of_->loop_->now() < rests_until_;
+    else
+      return false;
+  }
+  void rest_all() noexcept {
+    full_ = false;
+    for (std::size_t i = 0; i < waiting_; ++i)
       at(i).could_go = instant::max();
   }
   // This connection takes no more. False when it had said so before.
@@ -595,8 +696,13 @@ private:
   carrier_type* now_ = nullptr;      // the one on which requests go out
   vtr::sync::event changed_;         // there is no such one any more
   bool full_ = false;                // the last write left some, for the server takes no more
-  // In the whole run, on whichever connection: a request that counts was sent, an answer came.
+  // In the whole run, on whichever connection: a request that counts was sent; an answer came, or
+  // another word about a request.
   bool asked_ = false, heard_ = false;
+  bool promises_count_ = true;     // an answer came since the last connection that only owed some
+  std::size_t refused_in_row_ = 0; // requests, since the last answer
+  instant rests_until_{};          // nothing goes out before; long ago: it does not rest
+  duration rest_ = first_rest;     // the next one's length
 };
 
 } // namespace load

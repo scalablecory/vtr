@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -33,7 +34,8 @@ struct stream_answer {
   vtr::time::duration takes = vtr::time::milliseconds(1); // as behaviour::takes
   std::string status = "200";
   std::string content = "hello";
-  bool reset = false; // in place of an answer
+  bool reset = false;   // in place of an answer
+  bool refuses = false; // by HTTP/2, that reset says that it has not begun with the request
 };
 
 // What the server does.
@@ -41,6 +43,11 @@ struct http2_behaviour {
   std::function<stream_answer(std::uint64_t)> answer = [](std::uint64_t) {
     return stream_answer{};
   };
+  // As behaviour::reply.
+  std::function<stream_answer(const asked_for&)> reply{};
+  std::uint32_t window = 65'535; // bytes of a body that it takes before it has said more
+  // It takes no more of any body than that, and answers without the rest.
+  bool stops_at_window = false;
   std::uint32_t streams = 100; // that it takes at once on a connection, as its settings say
   // It says after so many requests on a connection that it does no later one, and ends it when
   // these are answered; 0: never.
@@ -60,6 +67,7 @@ struct http2_behaviour {
 struct http2_served {
   std::uint64_t connections = 0;
   std::uint64_t requests = 0;
+  std::uint64_t bodies = 0;                    // requests that had one
   std::size_t most_open = 0;                   // streams of one connection
   std::string scheme, authority, path, fields; // of the last request; "name: value\n" for each
   std::string spoken;                          // by ALPN
@@ -72,15 +80,16 @@ public:
   http2_guest(vtr::net::testing::made_up_network& net, Stream& way, const http2_behaviour& how,
               http2_served& seen)
       : loop_(&net.loop()), way_(&way), how_(&how), seen_(&seen), streams_(how.streams),
-        resets_(how.streams + vtr::http2::resets_owed_bound), connection_(settings(),
-                                                                          {.streams = streams_,
-                                                                           .encoder_table = {},
-                                                                           .encoder_slots = {},
-                                                                           .block = block_,
-                                                                           .decoded = decoded_,
-                                                                           .fields = fields_,
-                                                                           .resets = resets_},
-                                                                          counts_),
+        resets_(how.streams + vtr::http2::resets_owed_bound),
+        settings_{.initial_window_size = how.window}, connection_(settings_,
+                                                                  {.streams = streams_,
+                                                                   .encoder_table = {},
+                                                                   .encoder_slots = {},
+                                                                   .block = block_,
+                                                                   .decoded = decoded_,
+                                                                   .fields = fields_,
+                                                                   .resets = resets_},
+                                                                  counts_),
         news_(net.loop()) {}
 
   // Until one of the two hangs up, or `stop`.
@@ -92,11 +101,6 @@ public:
   }
 
 private:
-  static const vtr::http2::config& settings() noexcept {
-    static constexpr vtr::http2::config server{};
-    return server;
-  }
-
   vtr::task<void> reads(vtr::exec::open_scope& scope) {
     std::vector<std::byte> room(20'000);
     std::vector<std::byte> heard;
@@ -117,6 +121,8 @@ private:
             scope.cancel();
             co_return;
           }
+          if (next.ev.kind == vtr::http2::event_kind::data)
+            hears_body(next.ev, scope);
         }
         heard.erase(heard.begin(), heard.begin() + static_cast<std::ptrdiff_t>(used));
         news_.set();
@@ -153,8 +159,34 @@ private:
       add(std::span(bye).first(vtr::http2::write_goaway(bye.data(), what.stream, how_->goes_with)));
       news_.set();
     }
-    scope.start(answers(what.stream, how_->answer(seen_->requests++), scope.token()));
+    asked_for words{.method = std::string(what.method), .path = std::string(what.path)};
+    for (const auto& field : what.fields)
+      words.note(std::string(field.name), field.value);
+    if (what.end_stream) {
+      reply(what.stream, words, scope);
+    } else {
+      bodies_[what.stream] = std::move(words);
+      ++seen_->bodies;
+    }
     return true;
+  }
+  void hears_body(const vtr::http2::event& what, vtr::exec::open_scope& scope) {
+    const auto its = bodies_.find(what.stream);
+    if (its == bodies_.end())
+      return;
+    its->second.body.append(reinterpret_cast<const char*>(what.data.data()), what.data.size());
+    connection_.consume_connection(what.data.size());
+    if (!what.end_stream && !how_->stops_at_window) {
+      connection_.consume_stream(what.stream, what.data.size());
+      return;
+    }
+    reply(what.stream, its->second, scope);
+    bodies_.erase(its);
+  }
+  void reply(std::uint32_t stream, const asked_for& words, vtr::exec::open_scope& scope) {
+    stream_answer what = how_->reply ? how_->reply(words) : how_->answer(seen_->requests);
+    ++seen_->requests;
+    scope.start(answers(stream, std::move(what), scope.token()));
   }
   vtr::task<void> answers(std::uint32_t stream, stream_answer what, vtr::io::cancel_token stop) {
     const auto slept = co_await loop_->sleep_for(what.takes - road, stop);
@@ -167,7 +199,8 @@ private:
     }
     --open_;
     if (what.reset) {
-      connection_.reset(stream, vtr::http2::error_code::internal_error);
+      connection_.reset(stream, what.refuses ? vtr::http2::error_code::refused_stream
+                                             : vtr::http2::error_code::internal_error);
     } else {
       const std::array<vtr::http::field, 1> status{{{":status", what.status}}};
       std::vector<std::byte> room(what.content.size() + 1000);
@@ -231,10 +264,12 @@ private:
   std::vector<char> decoded_ = std::vector<char>(16'384);
   std::vector<vtr::http::field> fields_ = std::vector<vtr::http::field>(100);
   vtr::http2::stats counts_;
+  vtr::http2::config settings_;
   vtr::http2::connection connection_;
-  vtr::sync::event news_;        // there may be something to write
-  std::vector<std::byte> ready_; // frames that go out next
-  std::uint64_t here_ = 0;       // requests on this connection
+  std::map<std::uint32_t, asked_for> bodies_; // of the streams whose bodies are not whole
+  vtr::sync::event news_;                     // there may be something to write
+  std::vector<std::byte> ready_;              // frames that go out next
+  std::uint64_t here_ = 0;                    // requests on this connection
   std::size_t open_ = 0;
 };
 

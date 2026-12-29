@@ -283,8 +283,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
-  - [ ] The shop's mix of calls. An order is never sent behind another request, nor
-        another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
+  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
+          Core's has: those two scenarios end there with the 404 that came.
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -306,8 +307,9 @@ for each core. For the owner: point it at any server and read the table.
           wrong.
     - [ ] With a token and 100 requests at once, 1 % of the shop's answers on Tokio take 1
           or 2 seconds, by HTTP/2 as by HTTP/3, and none do that the databases are not
-          asked for (P99 7 to 14 ms). Not looked into: the shop, or the relays of
-          `conformance.py` through which it was run (2026-12-29). `load
+          asked for (P99 7 to 14 ms). It is not the relays of `conformance.py`: without
+          them the mix by HTTP/2, 10 at once on 32 connections, has P99 1.59 s too
+          (2026-12-29). The cause is not looked into. With the relays: `load
           https://127.0.0.1:PORT/products/1 --trust=server.pem --header "Authorization:
           Bearer <of customer 1>" --http2 --at-once=100 --connections=4`, on a busy
           computer: 3,238 a second, P50 31.6 ms, P90 1.02 s, P99 2.07 s; with `--http3`
@@ -320,17 +322,17 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The tool's work for a request grows with the streams on a connection (11,000
           instructions at 100): the tool looks through the requests, and
           `http2::connection` through its slots. Harmless with the limit of 100.
-  - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
-        them on the server's side everywhere; the report names them, and
-        `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
-    - [x] The same for QUIC, with HTTP/3 (`load_http3_program_test`).
+  - [x] By TLS it offers TLS_AES_128_GCM_SHA256 and X25519 alone, since .NET cannot pin
+    them on the... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`: written and
         tested (`load_http3_test`, `load_http3_program_test`, `load_http3_fuzz`).
-    - [x] What its first fresh reader found (2026-12-29): a stranger's datagram ended a
-          connection; the wait for a stream was in no time; the report blamed the wrong
-          side for a broken rule, for datagrams that the tool lost and for its own lack
-          of places; a random error number had a name (`load_http3_faults_test`). The
-          first three for HTTP/1.1 and HTTP/2 too, where they have them.
+    - [x] What its first fresh reader found (2026-12-29): (done:
+      plan/done/phase-12r-benchmark-suite.md)
+    - [x] What its second reader found (2026-12-29): (done:
+      plan/done/phase-12r-benchmark-suite.md)
+      - [ ] A server that ends each connection gently and answers nothing gets one new
+            connection without a pause, since one that ends and still owes answers is as a
+            good server does it.
     - [ ] The tool makes one system call for each datagram: 15,285 instructions a request
           at 100 at once, against 2,846 by HTTP/1.1 (the reader, 2026-12-29). Several in
           one call (`sendmmsg` or GSO through the ring; `net::system_network`'s socket has
@@ -375,6 +377,11 @@ for each core. For the owner: point it at any server and read the table.
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can
         wait for it while another connection is open and idle.
+- [ ] How much of the times of many connections is the tool's: without a rate, against a
+      server with a delay of 1 ms, P50 is 1.13 ms with 8 connections and 1.66 ms with 64,
+      or 1.35 ms with two threads of the tool, and the report blames nobody (2026-12-29, a
+      busy computer). A quiet one decides. Until then the baseline gives the tool as many
+      threads as keep its own delay out of the numbers.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -382,7 +389,10 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The law of a closed loop (connections = requests a second x time of each), and
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
-- [ ] A result as a file, and `compare` for two of them.
+- [x] A result as a file (`load --result`, `load_result_test`), and
+      `benchmarks/suite/compare.py` for two of them or for several of each (`compare_test`).
+  - [ ] In a result, which processors each side was bound to, and not only how many; and the
+        versions and processors of the databases, which the baseline command knows.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
         rate that each of them held (0285 item 4).
@@ -391,9 +401,12 @@ for each core. For the owner: point it at any server and read the table.
 
 *3 done: [in full](done/phase-12r-benchmark-suite.md).*
 
-- [x] A server that was not built from the sources that are there is refused (`built.py`):
-      a mutation run leaves one with a planted fault behind.
-  - [ ] The load tool and the baseline command ask it too, before they start a server.
+- [x] A server that was not built from the sources that are there is refused (built.py):
+  (done: plan/done/phase-12r-benchmark-suite.md)
+  - [ ] The baseline command asks it before it starts a server. It runs `conformance.py`
+        first, and has a fresh database for each server and protocol.
+  - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
+    are.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
@@ -401,11 +414,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and with it, and... (done: plan/done/phase-12r-benchmark-suite.md)
   - [x] On Windows: passes both parts of the conformance test over all five ways, HTTP/3
-        with the MsQuic that .NET brings (2026-12-29). A program in WSL does not reach
-        127.0.0.1 of Windows, so `beside.py` and `servers/beside/` carry the connections
-        over standard input and output, for answers and never for load. They hold the
-        server on the processors that it was given by a job object, which MsQuic's threads
-        leave otherwise.
+    with the MsQuic... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] On Windows its key is in a file of the user's profile
         (`%APPDATA%\Microsoft\Crypto\Keys`) while it runs, since Windows' TLS takes none
         that is only in memory. `beside.exe` removes what a killed one left; whatever
@@ -462,8 +471,10 @@ for each core. For the owner: point it at any server and read the table.
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
-- [ ] libraries/net/memcached (0285 item 8) with `get`, `set` and `delete`, likewise, with
-      a real memcached.
+- [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
+  - [ ] Later: whoever asks while another fills waits for it a short time, bounded by
+        `within`. A price that everybody asks for ends for all at one moment, and today
+        all of them go to the database.
 
 ### 4. The shop on vtr, on one core
 
@@ -498,15 +509,35 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The function beside `net::run`, and what is below it in the table (decision 0289).
   - [x] On Linux: `net::run_on_every_core`, `net::one_each`, `net.core().share_of(n)`,
         `sync::guarded` (`network_testing_cores_test`, `net_linux_cores_test`).
-  - [x] The network says what the processor has for AES-GCM, `net.crypto_features()`: Linux,
-        Windows, `net::machine` with the cards of Hyper-V and of the desk; the made-up
-        network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
-    - [x] `web::serve` with `web::https` asks it, with a line at the start where a network
-          has no answer (`web_server_system_test`).
-    - [ ] `tls-connect`, for `web-client` and `dns-over-tls`, runs portable AES.
+  - [x] The network says what the processor has for AES-GCM, net.crypto_features(): (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [x] tls-connect, for web-client and dns-over-tls, asks it for each connection,
+      and... (done: plan/done/phase-12r-benchmark-suite.md)
+      - [ ] One test that sees both: a request by `web::client` over a real network runs
+            AES by the processor. Now one sees that the network is asked, and another
+            that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
-  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] One server after another at the same port in one run, as a set-up page before
+          the real one: a core that comes back early joins the server that others still
+          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
+          belongs to the n-th on the others. One core's end as the end of all was built
+          without that and taken out (decision 0289 item 19).
+    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
+          ends its server; a line says so. Another core could take it, and until then the
+          page for a foreign name could lead to an address.
+    - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
+          time that all cores close and open it again (85 MiB after 1,500).
+    - [ ] What the reader did not reach: https under load on several cores,
+          `web::found_as` with real threads, memory that runs out while it serves, more
+          than 4 cores.
+    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
+          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
+          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
+          had too little of the machine to say; a request cost 41 us of CPU time on one,
+          two and three.
+    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
   - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
         the socket to no port.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
@@ -528,7 +559,8 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
       benchmarks of both.
   - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
-  - [ ] postgres: the benchmark's numbers, on a quiet machine.
+  - [x] memcached: guide, examples, `memcached_bench`.
+  - [ ] postgres, memcached: the benchmarks' numbers, on a quiet machine.
   - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
         number in `core::failure` costs hello_web 96 bytes without being used.)
   - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in

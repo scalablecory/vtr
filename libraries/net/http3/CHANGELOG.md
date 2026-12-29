@@ -13,6 +13,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and give each connection its own memory.
 - Fixed: `serve` did not return after a stop when the last connection's slot went, in its
   closing period, to a new client that was then refused (no TLS session, no entropy).
+- The guide's server tells TLS and QUIC what the processor has for AES
+  (`net::system_network::crypto_features()`).
 - An answer, a refusal, a read of a request's body and a handler's end give a turn to
   their own QUIC connection, no longer to every one the server holds.
 - No turn of `server` looks through its connections: a turn finds its

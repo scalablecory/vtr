@@ -5,31 +5,48 @@ project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
-  time crypto tls tls-connect x509)
-# What the processor has for ciphers (secure.hpp).
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
-  list(APPEND load_deps x86_64)
-elseif(CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
-  list(APPEND load_deps aarch64)
-endif()
+  time crypto tls tls-connect x509 net-system)
+set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(NOT WIN32)
-  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
-    server_process.cpp server_process_linux.cpp DEPS ${load_deps} uri net-system)
+  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp ${load_scenarios}
+    system_linux.cpp
+    server_process.cpp server_process_linux.cpp built_linux.cpp result.cpp
+    computer_linux.cpp cold_linux.cpp kept_work.cpp python_linux.cpp
+    DEPS ${load_deps} uri json)
+  set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
+    VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
+  set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
+    VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
+  vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
+    python_linux.cpp cold_linux.cpp report.cpp options.cpp ${load_scenarios}
+    DEPS ${load_deps} uri json)
+  if(TARGET load) # what a result says of the program that measured
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
+    add_custom_command(TARGET load POST_BUILD
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../built.py --note
+        $<TARGET_FILE:load>
+        "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${load_build}}"
+      VERBATIM)
+  endif()
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
   vtr_test(NAME load_system_test SOURCES tests/load_system_test.cpp system_linux.cpp DEPS time)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
-  foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test)
+  foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
+      load_built_test load_scenario_program_test load_result_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
+  add_test(NAME compare_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_test.py)
+  set_tests_properties(compare_test PROPERTIES TIMEOUT 60 LABELS "build-nothing")
   vtr_example(NAME load_http3_server SOURCES tests/http3_server.cpp
-    DEPS ${load_deps} pools net-system network-testing)
+    DEPS ${load_deps} pools network-testing)
   add_test(NAME load_http3_program_test COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_http3_program_test.py
     $<TARGET_FILE:load> $<TARGET_FILE:load_http3_server>)
@@ -47,15 +64,20 @@ vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
-vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_scenario_test SOURCES tests/load_scenario_test.cpp ${load_scenarios}
+  DEPS crypto)
+set(load_words options.cpp report.cpp secure.cpp ${load_scenarios})
+vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
+vtr_test(NAME load_mix_test SOURCES tests/load_mix_test.cpp ${load_words}
+  DEPS ${load_deps} uri network-testing pools)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
   DEPS ${load_deps} network-testing TIMEOUT 60)
-vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
-vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
-vtr_test(NAME load_http3_faults_test SOURCES tests/load_http3_faults_test.cpp options.cpp report.cpp
-  secure.cpp DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
-vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp options.cpp report.cpp secure.cpp
+vtr_test(NAME load_http3_faults_test SOURCES tests/load_http3_faults_test.cpp ${load_words}
+  DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
+vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing pools)

@@ -1,11 +1,15 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
+#include "built.hpp"
+#include "cold.hpp"
 #include "http1.hpp"
 #include "http2.hpp"
 #include "http3.hpp"
+#include "kept_work.hpp"
 #include "options.hpp"
 #include "probe.hpp"
 #include "quic_way.hpp"
 #include "report.hpp"
+#include "result.hpp"
 #include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
@@ -13,13 +17,17 @@
 #include "worker.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <exception>
+#include <memory>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -73,7 +81,7 @@ template <class Net>
 task<load::tally> one_quic_part(Net& net, const load::part& mine, const load::belief& whom,
                                 start_line& line) {
   load::quic_network<Net> safe(net, mine.page.host, whom, mine.at_once,
-                               load::http3::common::request(mine.page).size());
+                               load::http3::common::most_of_one(mine.page, mine.right->of));
   co_return co_await one_part<load::http3>(safe, mine, line);
 }
 template <class Wire, class Net>
@@ -91,31 +99,43 @@ struct bench {
   std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
   load::warmth before = {};                    // how the warm-up went, before all runs and looks
+  std::vector<load::kept::load_runs>* loads = nullptr; // for --result
+  // Of the last load, warm-up or run: tally::left_open. Only the thread of main() uses it.
+  mutable std::uint64_t left_open = 0;
 };
 
 struct outcome {
   load::tally seen;
-  std::optional<double> share; // of the server's processors, in the measured time
-  load::server_work work;      // when there is a share
+  std::optional<double> share;                 // of the server's processors, in the measured time
+  load::server_work work;                      // when there is a share
+  std::optional<std::uint64_t> datagrams_lost; // as load::server_use's
 };
 
-// Watches the process from `start` on for `measured`, in which this thread sleeps, and notes what
-// it used. One that has ended has no share.
-void watch(const bench& on, std::int64_t start, std::chrono::seconds measured, outcome& out) {
+// Watches the server from `start` on for `measured`, in which this thread sleeps, and notes what
+// it used and lost. One that has ended has no share.
+void watch(const load::options& what, const bench& on, std::int64_t start, outcome& out) {
   using clock = std::chrono::steady_clock; // the one of net::run's loops
   const clock::time_point from{std::chrono::nanoseconds(start)};
+  const auto used = [&] { return on.process ? on.process->until_now() : std::nullopt; };
+  const auto lost = [&] {
+    return what.speaks == load::protocol::http3 ? load::losses_until_now(on.server.at.port())
+                                                : load::datagram_losses{};
+  };
   std::this_thread::sleep_until(from);
-  const auto before = on.process->until_now();
-  std::this_thread::sleep_until(from + measured);
-  const auto after = on.process->until_now();
+  const auto before = used();
+  const auto lost_before = lost();
+  std::this_thread::sleep_until(from + std::chrono::seconds(what.seconds));
+  const auto after = used();
+  out.datagrams_lost = load::lost_between(lost_before, lost());
   if (!before || !after)
     return;
   out.work = load::work_between(*before, *after);
   out.share = out.work.processors / static_cast<double>(on.processors);
 }
 
-// What each thread does of this load.
-std::vector<load::part> parts_of(const load::options& what, const bench& on, load::arrivals* due) {
+// What each thread does of this load. `seed` is another one for each run.
+std::vector<load::part> parts_of(const load::options& what, const bench& on, load::arrivals* due,
+                                 std::uint64_t seed) {
   std::vector<load::part> parts(on.threads);
   for (std::size_t i = 0; i < parts.size(); ++i) {
     load::part& mine = parts[i];
@@ -123,6 +143,7 @@ std::vector<load::part> parts_of(const load::options& what, const bench& on, loa
     mine.addresses = what.addresses;
     mine.page = what.to;
     mine.right = &on.server.right;
+    mine.seed = seed * 1024 + i; // --threads takes no more
     mine.connections = what.connections / on.threads + (i < what.connections % on.threads ? 1 : 0);
     mine.at_once = what.at_once;
     mine.due = due;
@@ -177,26 +198,41 @@ load::tally together(const load::options& what, const bench& on,
       std::rethrow_exception(failed[i]);
     all.add(seen[i]);
   }
+  on.left_open = all.left_open();
   return all;
 }
 
+// The sessions of the shop that no cache can have are used once each. Throws: std::runtime_error,
+// with a line for the person, when a run asked for more than there are: it was another load then.
+void need_cold(const bench& on) {
+  const load::scenario* const mix = on.server.right.of;
+  if (mix != nullptr && mix->cold() && mix->cold()->too_few)
+    throw std::runtime_error(
+        "the shop's " + load::with_commas(mix->cold()->last) +
+        " sessions that no cache has were used up, so the rest of the run was an easier load and "
+        "is not told. Start the databases anew with more of them, as in benchmarks/suite/"
+        "database.py --sessions " +
+        std::to_string(std::uint64_t{mix->cold()->last} * 5));
+}
+
 // One run of all threads, measured after so many seconds of the same load: its connections are
-// new, and the server that warmed up has to get used to them. Throws: as together().
+// new, and the server that warmed up has to get used to them. Throws: as together() and
+// need_cold().
 outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
                 std::uint32_t settles) {
   std::optional<load::arrivals> due;
   if (what.rate > 0)
     due.emplace(what.rate, seed, on.threads);
-  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr, seed);
   for (load::part& each : parts) {
     each.settles = time::seconds(settles);
     each.measured = time::seconds(what.seconds);
   }
   outcome all;
   all.seen = together(what, on, parts, [&](std::int64_t start) {
-    if (on.process)
-      watch(on, start + time::seconds(settles).ns, std::chrono::seconds(what.seconds), all);
+    watch(what, on, start + time::seconds(settles).ns, all);
   });
+  need_cold(on);
   all.seen.settle();
   return all;
 }
@@ -213,7 +249,7 @@ load::warmth warm(const load::options& what, const bench& on) {
     due.emplace(what.rate, 999, on.threads);
   std::vector<load::pulse> pulses(on.threads);
   std::atomic<bool> enough{false};
-  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr, 999);
   for (std::size_t i = 0; i < parts.size(); ++i) {
     parts[i].measured = time::seconds(86'400); // it ends when it is enough
     parts[i].beats = &pulses[i];
@@ -256,13 +292,44 @@ std::string odd_processors(const load::options& what, const bench& on) {
   return load::odd_processors_text(on.process->name(), on.processors, now.all);
 }
 
+// What the shop's databases hold now. Throws: std::runtime_error, with a line for the person, when
+// they cannot be asked.
+load::shop_counts counts() {
+  auto now = load::count_shop();
+  if (!now)
+    throw std::runtime_error(now.error());
+  return *std::move(now);
+}
+
+// One run, as one_run(), with what the shop's databases say of it added to `use`.
+outcome one_counted_run(const load::options& what, const bench& on, std::uint32_t number,
+                        load::server_use& use) {
+  const std::uint32_t settles = load::settles(on.before, what.warm_up);
+  const load::scenario* const mix = on.server.right.of;
+  if (mix == nullptr || !mix->cold())
+    return one_run(what, on, number, settles);
+  const load::shop_counts before = counts();
+  const std::uint64_t left_open = on.left_open;
+  outcome out = one_run(what, on, number, settles);
+  const load::shop_counts after = counts();
+  for (std::string& each : load::not_kept(*mix, out.seen, before, after, left_open))
+    use.not_kept.push_back((what.runs > 1 ? "after run " + std::to_string(number) + ": " : "") +
+                           std::move(each));
+  use.cache.push_back(load::use_of_cache(*mix, out.seen, before, after, left_open,
+                                         what.connections * what.at_once));
+  use.cache_text = load::cache_text(use.cache);
+  use.cache_doubt = load::cache_doubt(use.cache, settles + what.seconds + 3);
+  return out;
+}
+
 // All runs of one load, and their table. Nothing when no right answer came.
 std::optional<load::share_result> measure_runs(const load::options& what, const bench& on) {
   std::vector<load::tally> runs;
   load::server_use use;
+  use.datagrams_lost = 0;
   bool any = false;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
-    outcome one = one_run(what, on, number, load::settles(on.before, what.warm_up));
+    outcome one = one_counted_run(what, on, number, use);
     any = any || one.seen.right != 0;
     if (one.share) {
       use.shares.push_back(*one.share);
@@ -273,6 +340,10 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     if (use.unknown.empty()) // a thread may have come with the load
       use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);
+    if (!one.datagrams_lost || !use.datagrams_lost)
+      use.datagrams_lost.reset();
+    else
+      *use.datagrams_lost += *one.datagrams_lost;
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
     runs.push_back(one.seen);
@@ -285,16 +356,20 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   }
   use.processors = on.processors;
   use.before = on.before;
-  say(load::report(what, on.threads, on.server.right.same_content, runs, use));
+  std::string text = load::report(what, on.threads, on.server.right.same_content, runs, use);
+  say(text);
+  load::share_result out;
+  out.flaws = load::flaws(what, on.threads, runs, use);
+  if (on.loads != nullptr)
+    on.loads->push_back(load::kept::of(what, runs, use, std::move(text), out.flaws));
   if (!any)
     return std::nullopt;
-  load::share_result out;
   if (!what.server_cpu.empty() && use.shares.empty())
     out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
-  out.flaws = load::flaws(what, on.threads, runs, use);
   out.runs = std::move(runs);
+  out.failed = !use.not_kept.empty();
   return out;
 }
 
@@ -452,13 +527,23 @@ int measure_shares(const load::options& what, const bench& on) {
       at.server_cpu = {wanted};
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
-        failed = failed || !result.missing.empty();
-        if (!found.rough.empty())
+        failed = failed || result.failed || !result.missing.empty();
+        if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);
+          if (on.loads != nullptr)
+            on.loads->back().doubts.push_back(found.rough);
+        }
       } else {
         result.missing = "no right answer came";
         failed = true;
       }
+    } else if (on.loads != nullptr) {
+      load::options at = what;
+      at.server_cpu = {wanted};
+      load::server_use use;
+      use.before = on.before;
+      on.loads->push_back(load::kept::of(at, {}, use, "", {}));
+      on.loads->back().missing = found.missing;
     }
     result.asked = wanted;
     all.push_back(std::move(result));
@@ -525,7 +610,73 @@ bool has_addresses(const load::options& what, const load::belief& whom,
   return !silent;
 }
 
+// Whether the sessions that are left are enough for runs at the set rate; says it when not. The
+// warm-up of `logout` needs them too, and may last for longer than is asked for.
+bool enough_cold(const load::options& what, const load::scenario* mix) {
+  if (mix == nullptr || !mix->cold() || what.mix.name == "login")
+    return true;
+  const load::scenario::cold_use has = *mix->cold();
+  const std::uint32_t left = has.last + 1 - has.next;
+  const bool all = what.mix.name == "logout";
+  const std::uint64_t seconds =
+      std::uint64_t{what.seconds + load::settles({}, what.warm_up)} * what.runs +
+      (all ? what.warm_up : 0);
+  const double needs = std::max(1.0, std::ceil(what.rate * (all ? 1 : load::cold_in_100 / 100.0) *
+                                               static_cast<double>(seconds)));
+  if (needs <= left)
+    return true;
+  const auto count = static_cast<std::uint64_t>(needs);
+  complain("this needs " + load::with_commas(count) +
+           " sessions of the shop that no cache has, and of " + load::with_commas(has.last) +
+           " there are " + load::with_commas(left) +
+           " left. Start the databases anew, with more of them if you need them: "
+           "benchmarks/suite/database.py --sessions " +
+           std::to_string(std::max<std::uint64_t>(count + count / 5, load::cold_line().last)));
+  return false;
+}
+
+// What --result needs beside the runs. The server is asked while it is there.
+void describe(load::kept::file& out, const bench& on) {
+  out.tool = {.name = "load",
+              .made_from = load::kept::origin_in(load::note_about_this()),
+              .processors = out.on.for_the_tool,
+              .threads = on.threads};
+  if (!on.process)
+    return;
+  const auto now = on.process->until_now();
+  out.server = {.name = on.process->name(),
+                .made_from = load::kept::origin_in(load::note_about(on.process->numbers())),
+                .processors = on.processors,
+                .threads = now ? now->threads.size() : 0};
+}
+
+// Now, in UTC.
+std::string now_text() {
+  const std::time_t now = std::time(nullptr);
+  std::array<char, 32> text;
+  text[0] = 0;
+  if (const std::tm* const utc = std::gmtime(&now))
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", utc);
+  return text.data();
+}
+
 int measure(const load::options& what) {
+  // Before anything else makes the computer busy, or a run is made whose result has no place.
+  load::kept::file result;
+  result.began = now_text();
+  result.on = load::about_this_computer();
+  std::optional<load::kept::place> kept;
+  if (!what.result.empty())
+    kept.emplace(what.result);
+  std::optional<load::cold_file> cold;
+  if (const load::scenario_line* const line = load::find_scenario(what.mix.name);
+      line != nullptr && line->shop)
+    cold.emplace(counts().cold_file);
+  const std::unique_ptr<load::scenario> mix =
+      what.mix.name.empty() ? nullptr
+                            : load::make_scenario(what.mix, cold ? &cold->line() : nullptr);
+  if (!enough_cold(what, mix.get()))
+    return 2;
   const load::most_connections room = load::make_room();
   if (what.connections > room.files) {
     complain("this program may hold " + load::with_commas(room.files) + " connections, not " +
@@ -548,14 +699,15 @@ int measure(const load::options& what) {
     complain(whom.error());
     return 2;
   }
-  const auto server = net::run([&](auto& net) { return load::look(net, what, *whom); });
+  const auto server = net::run([&](auto& net) { return load::look(net, what, *whom, mix.get()); });
   if (!server) {
     std::fprintf(stderr, "load: %s\n", server.error().c_str());
     return 1;
   }
   if (!has_addresses(what, *whom, server->at))
     return 1;
-  say(load::odd_status(server->right.status));
+  if (mix == nullptr)
+    say(load::odd_status(server->right.status));
   bench on{
       .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
   auto process = what.server_pid.empty()
@@ -563,6 +715,12 @@ int measure(const load::options& what) {
                                                                     ? load::port_kind::udp
                                                                     : load::port_kind::tcp)
                      : load::server_process::named(what.server_pid);
+  if (process && !what.built_elsewhere)
+    if (const std::string why = load::built_otherwise(process->numbers(), mix != nullptr);
+        !why.empty()) {
+      complain(why + ". With --built-elsewhere it is measured all the same");
+      return 2;
+    }
   if (process) {
     const load::allowance its = process->processors();
     if (its.all != 0 && what.server_processors > its.all) {
@@ -582,16 +740,26 @@ int measure(const load::options& what) {
     complain("the server has ended");
     return 1;
   }
-  if (!what.server_cpu.empty()) {
+  if (!what.server_cpu.empty())
     if (const std::string odd = odd_processors(what, on); !odd.empty()) {
       complain(odd);
       return 2;
     }
-    on.before = warm(what, on);
-    return measure_shares(what, on);
-  }
+  if (kept)
+    on.loads = &result.loads;
   on.before = warm(what, on);
-  return measure_runs(what, on) ? 0 : 1;
+  if (kept)
+    describe(result, on);
+  int code = 1;
+  if (!what.server_cpu.empty())
+    code = measure_shares(what, on);
+  else if (const auto all = measure_runs(what, on); all && !all->failed)
+    code = 0;
+  if (!result.loads.empty()) {
+    kept->keep(result);
+    say("The result is in " + what.result + ".\n");
+  }
+  return code;
 }
 
 } // namespace

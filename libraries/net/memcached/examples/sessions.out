@@ -1,0 +1,12 @@
+$ sessions localhost in Mia
+43c09d2b7e55a18f6
+$ sessions localhost who 43c09d2b7e55a18f6
+Mia
+$ sessions localhost out 43c09d2b7e55a18f6
+signed out
+$ sessions localhost who 43c09d2b7e55a18f6
+nobody: sign in
+$ sessions localhost in Noor
+53c09d2b7e55a18f6
+$ sessions localhost out 53c09d2b7e55a18f6   # memcached is stuck
+you may be signed in still: try again, or it ends by itself in 5 minutes

@@ -1,0 +1,295 @@
+// What the shop's databases say of a run: whether they have what was answered, and whether the
+// cache was asked as a real one is. And the file with the next cold session.
+#include "../cold.hpp"
+#include "../kept_work.hpp"
+#include "../python.hpp"
+
+#include <array>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <unistd.h>
+#include <vector>
+#include <vtr/testing/testing.hpp>
+
+namespace {
+
+struct call_seen {
+  std::uint64_t drawn = 0, right = 0;
+};
+constexpr std::uint64_t buyer = 70; // of each order here
+// A run of a scenario of one call.
+load::tally run_of(call_seen what) {
+  load::tally out;
+  out.calls.resize(1);
+  out.calls[0].drawn = what.drawn;
+  out.calls[0].right_in_all = what.right;
+  out.calls[0].customers_drawn = buyer * what.drawn;
+  out.calls[0].customers_right = buyer * what.right;
+  return out;
+}
+constexpr std::uint64_t orders_before = 200'000, sessions_before = 210'000;
+// An earlier run went wrong in every way.
+const load::shop_counts before = {.orders = orders_before,
+                                  .lines = 3 * orders_before,
+                                  .sessions = sessions_before,
+                                  .sold = 11,
+                                  .taken = 4,
+                                  .bad_totals = 5,
+                                  .bad_prices = 6,
+                                  .customers = 700,
+                                  .asked = 90,
+                                  .stored = 40,
+                                  .cold_file = {}};
+// The counts after so many new orders, with three lines and five pieces each, and sessions.
+load::shop_counts after(std::uint64_t orders, std::int64_t sessions = 0) {
+  load::shop_counts out = before;
+  out.orders += orders;
+  out.lines += 3 * orders;
+  out.sold += static_cast<std::int64_t>(5 * orders);
+  out.taken += static_cast<std::int64_t>(5 * orders);
+  out.customers += buyer * orders;
+  out.sessions = static_cast<std::uint64_t>(sessions_before + static_cast<std::uint64_t>(sessions));
+  return out;
+}
+std::vector<std::string> wrong(std::string_view name, call_seen what,
+                               const load::shop_counts& later) {
+  const auto of = load::make_scenario({.name = std::string(name)});
+  REQUIRE(of != nullptr);
+  return load::not_kept(*of, run_of(what), before, later, 4);
+}
+bool has(std::string_view text, std::string_view part) {
+  return text.find(part) != std::string_view::npos;
+}
+
+// A name in a folder that goes with it.
+class own_folder {
+public:
+  own_folder() {
+    std::string name = (std::filesystem::temp_directory_path() / "load-kept-XXXXXX").string();
+    REQUIRE(::mkdtemp(name.data()) != nullptr);
+    name_ = name;
+  }
+  own_folder(const own_folder&) = delete;
+  own_folder& operator=(const own_folder&) = delete;
+  ~own_folder() { std::filesystem::remove_all(name_); }
+  std::string file(std::string_view name, std::string_view content) const {
+    const std::filesystem::path out = name_ / name;
+    std::ofstream(out, std::ios::binary) << content;
+    return out.string();
+  }
+
+private:
+  std::filesystem::path name_;
+};
+
+} // namespace
+
+TEST_CASE("load: the database has to have each order that was answered, and none besides") {
+  // 1,000 were drawn and 990 answered: the others may have been done.
+  const call_seen seen{1000, 990};
+  CHECK(wrong("buy", seen, after(990)).empty());
+  CHECK(wrong("buy", seen, after(1000)).empty());
+  CHECK(wrong("buy", seen, after(1004)).empty()); // under way at the first count
+  const auto fewer = wrong("buy", seen, after(989));
+  REQUIRE(fewer.size() == 1);
+  CHECK_EQ(fewer[0], "it has 989 orders more than before, and by the answers it has to have at "
+                     "least 990");
+  const auto more = wrong("buy", seen, after(1005));
+  REQUIRE(more.size() == 1);
+  CHECK(has(more[0], "it has 1,005 orders more than before, and by the answers it has to have at "
+                     "most 1,004"));
+  CHECK_EQ(wrong("buy", seen, after(0)).size(), 1u); // a server that stores nothing
+  // Who only reads leaves the tables alone.
+  CHECK(wrong("orders", seen, after(0)).empty());
+  CHECK_EQ(wrong("orders", seen, after(20)).size(), 1u);
+}
+
+TEST_CASE("load: an order in the database has its lines, and what it sold is gone from the stock") {
+  const call_seen seen{100, 100};
+  load::shop_counts later = after(100);
+  later.lines -= 1;
+  const auto lines = wrong("buy", seen, later);
+  REQUIRE(lines.size() == 1);
+  CHECK_EQ(lines[0], "its 100 new orders have 299 lines, not 3 each");
+  later = after(100);
+  later.taken = before.taken;
+  const auto stock = wrong("buy", seen, later);
+  REQUIRE(stock.size() == 1);
+  CHECK_EQ(stock[0], "its 100 new orders have 500 pieces, and 0 were taken from the stock");
+}
+
+TEST_CASE("load: an order in the database is that of its customer, at the prices of the products") {
+  const call_seen seen{100, 100};
+  const auto one = [](std::uint64_t load::shop_counts::* which, std::uint64_t value,
+                      call_seen of) -> std::string {
+    load::shop_counts later = after(100);
+    later.*which = value;
+    const auto out = wrong("buy", of, later);
+    return out.size() == 1 ? out[0] : std::to_string(out.size());
+  };
+  CHECK_EQ(one(&load::shop_counts::bad_totals, 8, seen),
+           "3 of its 100 new orders have another total than their lines");
+  CHECK_EQ(one(&load::shop_counts::bad_prices, 306, seen),
+           "300 lines of its 100 new orders have another price than the product");
+  // Four may be of the run before, and of any customer: from 7,000 to 47,000 altogether.
+  const std::string others = "its 100 new orders are not those of the customers who sent them";
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 6'999, seen), others);
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'000, seen), "0");
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'001, seen), others);
+  // Of ten without an answer it is not known which were done.
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'700, {110, 100}), "0");
+}
+
+TEST_CASE("load: the database has a session more for each sign-in, and one less for a sign-out") {
+  const call_seen seen{100, 90};
+  CHECK(wrong("login", seen, after(0, 90)).empty());
+  CHECK(wrong("login", seen, after(0, 104)).empty());
+  CHECK_EQ(wrong("login", seen, after(0, 105)).size(), 1u);
+  CHECK_EQ(wrong("login", seen, after(0, 0)).size(), 1u);
+  CHECK(wrong("logout", seen, after(0, -90)).empty());
+  CHECK(wrong("logout", seen, after(0, -104)).empty());
+  CHECK_EQ(wrong("logout", seen, after(0, -105)).size(), 1u);
+  const auto kept = wrong("logout", seen, after(0, 0)); // a sign-out that does nothing
+  REQUIRE(kept.size() == 1);
+  CHECK_EQ(kept[0], "it has 0 sessions more than before, and by the answers it has to have at "
+                    "most -86");
+}
+
+namespace {
+
+// A run of so many requests with a session, of which 5 in 100 are cold and all were answered. The
+// cache got the cold ones and `renewed` others.
+load::cache_use cached(std::uint64_t requests, std::uint64_t renewed = 0) {
+  const std::uint64_t cold = requests / 20;
+  return {.fresh = cold,
+          .stored = cold + renewed,
+          .asked = requests,
+          .fresh_right = cold,
+          .session_right = requests,
+          .warm = requests - cold,
+          .left_open = 0,
+          .at_once = 100};
+}
+std::string doubt(const std::vector<load::cache_use>& runs, std::uint32_t seconds = 15) {
+  return load::cache_doubt(runs, seconds);
+}
+
+} // namespace
+
+TEST_CASE("load: a run's use of the cache is counted since the run began") {
+  const auto of = load::make_scenario({.name = "browse-login"});
+  REQUIRE(of != nullptr);
+  load::tally run;
+  run.calls.resize(of->calls().size());
+  for (std::size_t i = 0; i < run.calls.size(); ++i) {
+    run.calls[i].drawn = of->has_session(i) ? 100 : 7'000;
+    run.calls[i].right_in_all = of->has_session(i) ? 90 : 6'000;
+  }
+  run.cold_sent = 12;
+  run.cold_right = 11;
+  load::shop_counts later = before;
+  later.stored += 13;
+  later.asked += 1000;
+  const load::cache_use use = load::use_of_cache(*of, run, before, later, 3, 64);
+  const std::uint64_t with_session = run.calls.size() - 1;
+  // Each sign-in makes a session that is new too.
+  CHECK_EQ(use.fresh, 7'012u);
+  CHECK_EQ(use.fresh_right, 6'011u);
+  CHECK_EQ(use.stored, 13u);
+  CHECK_EQ(use.asked, 1000u);
+  CHECK_EQ(use.session_right, 90 * with_session);
+  CHECK_EQ(use.warm, 100 * with_session - 12);
+  CHECK_EQ(use.left_open, 3u);
+  CHECK_EQ(use.at_once, 64u);
+}
+
+TEST_CASE("load: memcached is to get the sessions that are new to it, and few besides") {
+  CHECK_EQ(load::cache_text(std::vector<load::cache_use>{{.fresh = 5000, .stored = 5000},
+                                                         {.fresh = 12, .stored = 3}}),
+           "The server put 5,003 sessions into memcached, and 5,012 were new to it.");
+  CHECK_EQ(doubt({}), "");
+  CHECK_EQ(doubt({cached(1'000'000), cached(1'000'000)}), "");
+  // One of them had been used before; one that got no right answer may have been.
+  load::cache_use used = cached(1'000'000);
+  --used.stored;
+  CHECK(has(doubt({cached(1000), used}), "They had been used before"));
+  --used.fresh_right;
+  CHECK_EQ(doubt({used}), "");
+  // One that was sent again, and one of the run before.
+  used = cached(0);
+  used.stored = 2;
+  CHECK(has(doubt({used}), "were there and were gone again"));
+  used.fresh = 1;
+  used.left_open = 1;
+  CHECK_EQ(doubt({used}), "");
+}
+
+TEST_CASE("load: a server that looks for sessions in its own memory is a doubt") {
+  load::cache_use own = cached(1000);
+  own.asked = 50;
+  CHECK_EQ(doubt({own}), "It was asked for 50 sessions, and 1,000 requests with one were answered: "
+                         "the server looks for them elsewhere, so its work was easier than it is "
+                         "to be.");
+  own.asked = 999; // it did so once
+  CHECK(has(doubt({own}), "asked for 999 sessions"));
+}
+
+TEST_CASE("load: a server whose sessions do not stay in memcached is a doubt") {
+  // Of 950,000 warm ones each of the 10,000 was asked for: it ends there once at most in 150
+  // seconds.
+  CHECK_EQ(doubt({cached(1'000'000, 10'000)}), "");
+  CHECK(has(doubt({cached(1'000'000, 10'200)}), "were there and were gone again"));
+  CHECK_EQ(doubt({cached(1'000'000, 20'000)}, 150), "");
+  CHECK(has(doubt({cached(1'000'000, 950'000)}, 1000), "were there and were gone again"));
+  // 1,900 draws of 10,000 are 1,730 different ones on average, so a small run shows it too.
+  CHECK_EQ(doubt({cached(2000, 1730)}), "");
+  CHECK(has(doubt({cached(2000, 1900)}), "were there and were gone again"));
+  // With many at once the same session is asked for again before it is there.
+  load::cache_use crowd = cached(2000, 1900);
+  crowd.at_once = 1000;
+  CHECK_EQ(doubt({crowd}), "");
+}
+
+TEST_CASE("load: the file with the next cold session is counted up where all see it") {
+  const own_folder own;
+  // 7 and 1000, as Python's struct '=II' writes them.
+  const std::string name = own.file("cold", std::string_view("\x07\0\0\0\xe8\x03\0\0", 8));
+  {
+    const load::cold_file one(name);
+    const load::cold_file two(name);
+    CHECK_EQ(one.line().next, 7u);
+    CHECK_EQ(one.line().last, 1000u);
+    one.line().next = 9;
+    CHECK_EQ(two.line().next, 9u);
+  }
+  std::ifstream in(name, std::ios::binary);
+  CHECK_EQ(in.get(), 9);
+
+  for (const std::string& none : {own.file("short", "1234567"), own.file("long", "123456789"),
+                                  std::string("/nowhere/cold")}) {
+    std::string why;
+    try {
+      const load::cold_file file(none);
+    } catch (const std::runtime_error& e) {
+      why = e.what();
+    }
+    CHECK(has(why, "cannot be used: start benchmarks/suite/database.py again"));
+  }
+}
+
+TEST_CASE("load: a script's answer is what it printed, and whether it ended well") {
+  const own_folder own;
+  const std::string script =
+      own.file("one.py", "import sys\nprint('x' * 5000, *sys.argv[1:])\nsys.exit(len(sys.argv) - "
+                         "2)\n");
+  const load::script_answer good = load::ask_script(script, {"a b"});
+  CHECK(good.good);
+  CHECK_EQ(good.text, std::string(5000, 'x') + " a b");
+  const load::script_answer bad = load::ask_script(script, {"a", "b"});
+  CHECK(!bad.good);
+  CHECK(bad.text.ends_with(" a b"));
+}

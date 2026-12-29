@@ -54,7 +54,9 @@
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/kept_file.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_identity.hpp>
 #include <vtr/web/detail/wiped.hpp>
 #include <vtr/web/https_error.hpp>
@@ -255,6 +257,34 @@ public:
     co_return;
   }
 
+  // What the servers of all cores have together (detail/many_cores.hpp): who they are.
+  struct for_all {
+    made_once<kept_identity> identity;
+  };
+  // As `begin`, where the first core that comes finds it out or makes it, for all. False when the
+  // stop came before. Throws: also invalid_argument (cores_error::not_alike).
+  template <class Network, class Tell>
+  task<bool> begin_on_many(Network& net, for_all& all, std::span<const std::string_view> names,
+                           io::cancel_token stop, Tell tell) {
+    bool made_here = false;
+    const auto make = [&](kept_identity& out) {
+      made_here = true;
+      return begin_for_all(net, names, tell, out);
+    };
+    const bool there = co_await all.identity.get(net.loop(), stop, net.core().stop(), make);
+    if (!there || made_here)
+      co_return there;
+    auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
+    if (!made)
+      raise<io_failure>(https_error::no_random_numbers);
+    chance_.emplace(std::move(*made));
+    if (!who_.take(all.identity.secret(), names, {})) // looked at already for the time of day
+      raise<invalid_argument>(cores_error::not_alike);
+    if constexpr (requires { net.crypto_features(); })
+      cpu_ = net.crypto_features();
+    co_return true;
+  }
+
   // One connection's TLS. Throws: out_of_space; `below` is closed then.
   template <io::converted_stream Stream>
   line_owner<Stream> open(Stream below) {
@@ -268,6 +298,12 @@ public:
   }
 
 private:
+  template <class Network, class Tell>
+  task<void> begin_for_all(Network& net, std::span<const std::string_view> names, Tell tell,
+                           kept_identity& out) {
+    co_await begin(net, names, tell);
+    who_.to_keep(out);
+  }
   task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
                         random::entropy_ref chance) {
     wiped<kept_identity> keep;

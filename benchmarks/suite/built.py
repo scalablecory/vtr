@@ -3,10 +3,16 @@
 A mutation run leaves a server with a planted fault behind, and somebody forgets to build again:
 both would be tested, or measured, as the server. So servers/build.py notes beside each program
 what it was made from, and who starts one asks why_not() first.
+
+Usage: built.py PROGRAM   (as the load tool asks: it prints why not, and ends with 1; else with 0)
+       built.py --note PROGRAM COMPILER   (as the load tool's build does, for its results)
 """
 import hashlib
 import json
 import os
+import re
+import subprocess
+import sys
 
 SERVERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers')
 
@@ -26,10 +32,45 @@ def sources(server, servers=SERVERS):
     return whole.hexdigest()
 
 
+def checked_out():
+    """The commit that is there, and whether files of it have been changed since."""
+    def git(*words):
+        return subprocess.run(['git', '-C', SERVERS, *words], check=True, capture_output=True,
+                              text=True).stdout.strip()
+    try:
+        return {'commit': git('rev-parse', 'HEAD'),
+                'changed': bool(git('status', '--porcelain', '--untracked-files=no'))}
+    except (OSError, subprocess.CalledProcessError):
+        return {}  # a copy without its history
+
+
+def compilers(program):
+    """What made it, as far as the program or what lies beside it says: .NET compiles while it
+    runs, so there it is the runtime."""
+    config = os.path.splitext(program)[0] + '.runtimeconfig.json'
+    if os.path.exists(config):
+        with open(config, encoding='utf-8-sig') as f:
+            told = json.load(f)['runtimeOptions']
+        return ['%s %s' % (each['name'], each['version'])
+                for each in told.get('includedFrameworks') or told.get('frameworks') or
+                [told[key] for key in ('framework',) if key in told]]
+    with open(program, 'rb') as f:
+        found = set(re.findall(rb'rustc version [ -~]+', f.read()))
+    return sorted(each.decode() for each in found)
+
+
 def note(program, server, made_from):
-    """`made_from` is sources() from before the build: what changes meanwhile is not in it."""
+    """`made_from` is sources() from before the build: what changes meanwhile is not in it. The
+    rest is for a result (load/result.hpp, origin: change both)."""
     with open(program + '.sources', 'w', encoding='utf-8') as f:
-        json.dump({'server': server, 'sources': made_from}, f)
+        json.dump({'server': server, 'sources': made_from, **checked_out(),
+                   'compilers': compilers(program)}, f)
+
+
+def note_tool(program, compiler):
+    """The same of the load tool, whose build knows its compiler and calls this."""
+    with open(program + '.sources', 'w', encoding='utf-8') as f:
+        json.dump({**checked_out(), 'compilers': [' '.join(compiler.split())]}, f)
 
 
 def forget(program):
@@ -49,3 +90,20 @@ def why_not(program, servers=SERVERS):
     if noted['sources'] == sources(noted['server'], servers):
         return None
     return '%s was not built from the sources that are there now: build it again' % program
+
+
+def main():
+    if len(sys.argv) == 4 and sys.argv[1] == '--note':
+        note_tool(sys.argv[2], sys.argv[3])
+        return 0
+    if len(sys.argv) != 2:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    why = why_not(sys.argv[1])
+    if why:
+        print(why)
+    return 1 if why else 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

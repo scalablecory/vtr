@@ -16,7 +16,7 @@ what each library is for, how they depend on each other and what conventions the
 |---|---|
 | [`core/`](core/README.md) | core, wide, wide-text, fmath, linalg, charconv, parse, members, buffer, pools, allocators, arena, gheap, coro, sync, time, telemetry, log, random, unwind, throw-trace, cxxabi, c-functions |
 | [`io/`](io/README.md) | async-io, executor, simulation |
-| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, dns-over-tls, mdns, network, network-testing, neighbors, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, web-server, quic, http3, ntp, ntp-keeper, postgres, phy |
+| [`net/`](net/README.md) | ethernet, ip, udp, tcp, netstack, dhcp, dhcp6, linklocal, dns, dns-over-tls, mdns, network, network-testing, neighbors, net-config, net-config-testing, uri, field-coding, qpack, http, http2, web, web-client, web-json, web-server, quic, http3, ntp, ntp-keeper, memcached, postgres, phy |
 | [`platform/`](platform/README.md) | acpi, devicetree, pci, topology, machine, regs, usb, usb-device, serial-port, serial-bus, gpio, spi, i2c, i2s, pwm, adc |
 | [`time/`](time/README.md) | stability, timebase, robust, estimation, servo, clocksim, gpsdo, oscillator, nmea, hatproto |
 | [`media/`](media/README.md) | audio, audio-effect, color, theme, signal-filter, audio-sample, wav, filter-design, audio-process, audio-transition, signal-envelope, signal-resample, gain-curve, audio-dynamics, audio-meter, contour, text-grid, canvas, raster |

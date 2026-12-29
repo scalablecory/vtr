@@ -76,7 +76,9 @@ the platform's own.
   so that who reads them cannot sign in.
 - The key in memcached is `session:` and the hash in lower-case hex. The value is four
   lines: the customer's id, the time of expiry in Unix seconds, the email, the name. It
-  is kept for 300 seconds, or until the token expires if that is sooner.
+  is kept for 150 to 300 seconds, a number drawn anew for each time, or until the token
+  expires if that is sooner. With 300 for all, sessions that came together also end
+  together, again and again, and PostgreSQL gets all their look-ups at once.
 
 Each call with a token, in this order:
 
@@ -88,6 +90,9 @@ A memcached that does not answer is a miss, not a failure, also for calls 1 and 
 waited for at most 1 second for each command. Call 1 puts the new session
 into memcached too. Call 2 deletes the row first, then the key. A look-up that crosses a
 logout can keep the token good for 300 seconds more; the short time is there for that.
+vtr's client closes that gap, since it fills by token (decision 0288), and the clients of
+the other two have no such call. A look-up costs the same commands on all three; vtr's
+call 1 asks before it fills, which is one command more.
 
 ## Passwords
 
@@ -201,6 +206,11 @@ its statements are prepared and its token is in memcached:
 A token that memcached does not have costs one more. The conformance test measures it,
 with a relay that holds back what PostgreSQL answers, and prints what each server needs.
 
+A server changes none of PostgreSQL's settings, neither by a statement nor when it
+connects. `synchronous_commit` above all stays `on`, as PostgreSQL has it: an order that
+was answered is on the disk. The conformance test looks for that after each of 20 orders
+and 20 sign-ins.
+
 ## Limits that all servers share
 
 | | Default | Why |
@@ -256,7 +266,9 @@ without a large file; `database.py` runs them:
   of each in stock, but product 10,000, which has none (for the 409);
 - 10,000 customers, `customer<n>@shop.test`, whose password is `password-<n mod 10>`. The
   10 password lines stand in `data.sql`, since only a program can make them;
-- 50,000 orders of 3 lines, 5 for each customer;
+- 200,000 orders of 3 lines, 20 for each customer: as many as call 7 answers, so its
+  answers do not grow while a run places orders, which would give a faster server more
+  to do for each request;
 - one session for each customer, whose token is the base64url of
   `SHA-256("bench-session-<n>")`, so that a load needs no 10,000 logins first. The warm-up
   brings these into memcached;
@@ -273,9 +285,28 @@ call 8 and 5 call 6, on random customers and products from a fixed seed. Each ca
 also be measured alone, login too.
 
 5 of 100 requests, whatever their call, carry a cold session, each used once, so that
-memcached does not have it and PostgreSQL is asked. memcached starts empty for each run,
-and its own count of misses is on the page. A run that would need more cold sessions than
-there are is refused.
+memcached does not have it and PostgreSQL is asked. Which is the next one is kept in a
+file beside the database (`run/cold`), from which every run takes its own, also two at the
+same time or one that is broken off. memcached's own count of what was stored is on
+the page, and is compared with the number of cold sessions that were sent and of logins.
+Its count of misses would not do: a look-up that is also a claim to fill (decision 0288)
+counts as a hit. A run that would need more of
+them than are left is refused, and one without a rate ends when they are used up.
+
+A long run gets as many as it needs from the start: `database.py --sessions N` goes on
+with the formula, on the fresh copy. An hour of 20,000 requests a second uses 3.6 million,
+which take 2 minutes and 550 MB (30 us and 153 bytes each). The customers do not sign in
+for new ones instead: that would be 1,000 password hashes a second, the work of 20
+processors, and no longer this load. With so many the table of sessions is larger than
+PostgreSQL's 256 MB of buffers, so a long run is compared with runs of the same `N` alone.
+
+After each run the database is asked what became of the work: as many new orders, order
+lines and sessions as the right answers said, fewer sessions by those that signed out,
+from the stock what the new orders have, their totals and prices, and their customers'
+numbers, added up. A difference makes the run a failed one. So a server that answers well
+and keeps nothing gets no number. What an answer can hide from that is tried by the
+conformance test, which the baseline runs before it measures. memcached's own count of
+what it was asked for shows a server that looks for sessions in its own memory.
 
 `browse-login` is `browse` with a login in every 1,000 requests. One password hash takes
 about 20 ms of a processor, some hundred times a small answer: in every 100 requests it

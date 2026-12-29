@@ -237,7 +237,9 @@ program in the tree that will call the result, and for a rare fault what a user 
 a refusal; without either there is no brief. For an interface,
 ask for the first ten lines of the user's program, with each name in them explained,
 before the table of calls. For input, name one ordinary amount: "a script that sends 200
-commands gets 200 answers". For a tool that warns by a prediction, say how many wrong
+commands gets 200 answers". For something that starts and ends (a server, a connection),
+name three ordinary programs that use it, one of which begins it a second time. A finding
+sent with a remedy that changes what a call means is sent as a question. For a tool that warns by a prediction, say how many wrong
 warnings end the item; for one that saves time, ask for the case in which it saves
 nothing, measured before its design. "Its tests run" says which tests, for a component
 that gets a tiny addition only. A brief never asks for a commit's own id inside a file

@@ -4,15 +4,18 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
+    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
-    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
+    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp src/many_cores.cpp)
 foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
-    web_server_caller_test web_server_password_test web_server_sign_in_test)
+    web_server_caller_test web_server_password_test web_server_sign_in_test
+    web_server_together_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
+  DEPS web-server web-client tls-connect network-testing random sync)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
@@ -30,8 +33,13 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "an option is there twice" "an option is there twice" "an option is there twice"
     "an option is there twice" "a name for a server that refuses them"
     "an option is there twice" "over http others on the network can read the password"
-    "an option is there twice")
-  foreach(n RANGE 10)
+    "an option is there twice" "net::run_on_every_core was not given this object"
+    "this handler can change an object that was given as const"
+    "this handler can change an object that was given as const"
+    "what this sync::guarded holds has a part of one core"
+    "or all change a global one at the same time"
+    "what this sync::guarded holds has a part of one core")
+  foreach(n RANGE 16)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -61,6 +69,9 @@ vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
 # Linux's descriptors, which Windows has no limit of.
 vtr_test(NAME web_server_descriptors_test SOURCES tests/web_server_descriptors_test.cpp
   DEPS web-server net-linux uring)
+# net::run_on_every_core, which Linux alone has.
+vtr_test(NAME web_server_threads_test SOURCES tests/web_server_threads_test.cpp
+  DEPS web-server web-client net-linux uring sync)
 vtr_fuzz(NAME web_server_kept_file_fuzz SOURCES fuzz/kept_file_fuzz.cpp
   DEPS web-server crypto random x509 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME web_server_sign_in_fuzz SOURCES fuzz/sign_in_fuzz.cpp
@@ -87,8 +98,13 @@ else()
     DEPS web-server net-linux uring
     OUTPUT examples/porch_lamp_home.out DRIVER examples/porch_lamp_home.py)
 endif()
+vtr_example(NAME bills SOURCES examples/bills.cpp DEPS web-server crypto net-linux uring
+  OUTPUT examples/bills.out DRIVER examples/bills.py)
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
+vtr_example(NAME ferry SOURCES examples/ferry.cpp
+  DEPS web-server web-json net-linux uring sync
+  OUTPUT examples/ferry.out DRIVER examples/ferry.py)
 vtr_example(NAME porch_lamp_test SOURCES examples/porch_lamp_test.cpp examples/porch.hpp
   DEPS web-server network-testing OUTPUT examples/porch_lamp_test.out)
 # A program that does not name web::https links nothing of TLS, of certificates or of the key's
