@@ -16,11 +16,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   100 ms at most, before it is refused: `connection::hold_new_streams` leaves the new ones
   unread. New hazard: "Handlers that do not listen to their stop hold up their client".
 - Fix: a HEAD whose head got no memory was answered 503 with content.
-- For these four changes and the refusal bodies below, hello_web's functions have 1,418
-  bytes more on x86-64 and 1,529 on AArch64. It is the price of not ending the program
-  when memory is short, and of a deadline for a head. On x86-64 the largest parts are
-  `may_begin` (+810), `connection::request_headers` (+281), a stream's place (`new_ctx`,
-  +249) and `head_late` (+179); the connection's own loop is 424 bytes smaller.
+- For these four changes and the refusal bodies below, hello_web's functions have 3,201
+  bytes more on x86-64 and 3,149 on AArch64. It is the price of not ending the program
+  when memory is short, of a deadline for a head, and of new streams that wait for a
+  handler's end. On x86-64 the largest parts are that wait (`wait_room` and
+  `hold_for_room`, +903), `may_begin` (+810), the head's deadline in `read_more` (+527),
+  `connection::request_headers` (+281) and a stream's place (`new_ctx`, +249).
 - Usage guide: its server sets `head_timeout`.
 - A handler with `refusal_response` (`http::refusing_handler`) writes the body of the
   server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503. For that and the
