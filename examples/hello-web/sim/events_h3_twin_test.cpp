@@ -68,7 +68,7 @@ struct twin {
 } // namespace
 
 TEST_CASE("hello-web events h3 twin: with as few buffer bytes as it takes, one of two clients that "
-          "come at once is refused, and a later one is served") {
+          "come at once has to ask again, and both are served") {
   twin t;
   REQUIRE(t.started == 0);
   std::array<http3::testing::client, 2> apps;
@@ -79,12 +79,12 @@ TEST_CASE("hello-web events h3 twin: with as few buffer bytes as it takes, one o
                                    io::ipv4_endpoint{addr(2), 443}, t.stop.token(), &seen[i]));
   }
   REQUIRE(t.sim.run_until([&] { return seen[0].ended && seen[1].ended; }, seconds(60)));
-  const auto served = [&](std::size_t i) { return apps[i].requests[0].status == 200; };
-  CHECK(served(0) != served(1));
-  CHECK_EQ(t.env.h3->connections, 1u);
-  const auto got = t.fetch_all({hello_h3::get("/")});
-  REQUIRE(got.size() == 1);
-  CHECK_EQ(got[0].status, 200u);
+  for (const auto& app : apps)
+    CHECK_EQ(app.requests[0].status, 200u);
+  // There is memory for one handshake: the other client's got a Retry, and its answer came
+  // when the first was through.
+  CHECK(seen[0].retried != seen[1].retried);
+  CHECK_EQ(t.env.h3->connections, 2u);
 }
 
 TEST_CASE(

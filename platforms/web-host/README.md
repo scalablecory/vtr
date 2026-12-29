@@ -330,7 +330,8 @@ an 8 KiB ring for each direction of a stream while bytes lie in it (`h3_ring`), 
 KiB ring in which an answer longer than that goes on (`h3_send_ring`) come from pools that
 hold nothing at first (`h3_buffers`), so an idle connection holds none of them. What all
 connections' buffers may take together is `.buffer_bytes`, a quarter of it for handshakes;
-unset, the memory there is decides. Without memory a handshake is refused, an answer
+unset, the memory there is decides. Without memory for its handshake a new client is asked
+to prove its address (a Retry) and is refused if there is none then either, an answer is
 reset, and a connection that has held a ring for 10 s without progress closed for one that
 needs it (`h3.quic_gave_way`). A client past the slots is refused at once, but some try
 again by themselves: curl gives up after a minute. Its datagrams come from a
