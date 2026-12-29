@@ -20,7 +20,8 @@
 // AAAA and A and connects over IPv6, or over IPv4 when IPv6 refuses
 // (hello_web_events6_linux, hello_web_events6_qemu). Built with HELLO_EVENTS_H2
 // (hello_web_events_h2) it passes web::h2 and no web::h3: port 80 announces HTTP/2 by
-// Alt-Svc and the HTTPS port nothing (hello_web_events_h2_twin). Built with HELLO_EVENTS_H3
+// Alt-Svc and the HTTPS port nothing, and every refusal has the program's own form
+// (web/refusals.hpp; hello_web_events_h2_twin). Built with HELLO_EVENTS_H3
 // (hello_web_events_h3, simulated host only) it passes web::h3 and no web::ipv6: HTTP/3 on
 // an IPv4-only UDP socket, whose peers' addresses are IPv4 (hello_web_events_h3_twin). Built with
 // HELLO_EVENTS_UNCOVERED (hello_web_events_uncovered, Linux only) it passes
@@ -43,6 +44,7 @@
 #endif
 #ifdef HELLO_EVENTS_H2
 #include <vtr/web/h2.hpp>
+#include <vtr/web/refusals.hpp>
 #endif
 #ifdef HELLO_EVENTS_H3
 #include <vtr/web/h3.hpp>
@@ -100,6 +102,15 @@ vtr::task<void> ticks(web::event_writer& events) {
       co_return;
 }
 
+#ifdef HELLO_EVENTS_H2
+// What no handler answers, in one form.
+struct own_refusals {
+  std::string_view answer_refusal(const web::refused& why) const noexcept {
+    return why.status == 404 ? "ours: not here" : why.status == 503 ? "ours: full" : "ours: no";
+  }
+};
+#endif
+
 using api = web::routes<web::get<"/", hello>, web::get<"/big", big>, web::get<"/fetch", fetch>,
                         web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>,
                         web::events<"/log", web::log_stream>>;
@@ -133,8 +144,9 @@ int vtr::platform::app_main() noexcept {
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, events, live,
                        web::ipv6{}, limit);
 #elif defined(HELLO_EVENTS_H2)
+  static const own_refusals refusals;
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h2{},
-                       events, live, limit);
+                       events, live, limit, refusals);
 #elif defined(HELLO_EVENTS_H3)
   return web::run<api>(web::https{.credentials = web::tls_credentials(chain, key)}, web::h3{},
                        events, live, limit);

@@ -372,6 +372,16 @@ of the stream; with no response buffer free, or an answer that forwards a body
 (`response::forward`), the bare 500 stands. A failure after the head keeps the second row.
 A handler without one pays nothing (`http_failure_test`).
 
+What the server refuses itself (a request that it cannot read, one too large or too slow)
+has one line of text for its body, and a connection without room none. A handler with a
+member
+`void refusal_response(const request_head*, std::string_view why, response&) noexcept`
+writes that body, and may choose another status of 200 to 599 (`refusing_handler`): it is
+given the status in the response, the server's own line, and the head, null when none
+could be read. With no body from it, or a forwarded one, the server's own goes. To a HEAD
+request goes no body in either case. A handler without one pays nothing
+(`http_refusals_test`).
+
 A handler with a `void response_written() noexcept` member is told after each request's
 response (its own, or the server's refusal) is written whole, before the connection reads
 the next request (a

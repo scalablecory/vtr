@@ -87,8 +87,12 @@ public:
       rs.status = no->status;
       if (no->status == 503)
         (void)rs.add_field("Retry-After", "1");
-      rs.content_type = no->type;
-      (void)rs.write(no->text);
+      if constexpr (http::refusing_handler<Router>) {
+        router_->refusal_response(&rq.head, no->text, rs);
+      } else {
+        rs.content_type = no->type;
+        (void)rs.write(no->text);
+      }
       return answer();
     }
     return (*router_)(rq, rs);
@@ -118,6 +122,12 @@ public:
     requires requires(Router& r) { r.failure_response(head, thrown, rs); }
   {
     router_->failure_response(head, thrown, rs);
+  }
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Router>)
+  {
+    router_->refusal_response(head, why, rs);
   }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Router& r) { r.unix_time(); }
@@ -431,7 +441,7 @@ private:
         if constexpr (in_secret)
           return {.taken = false, .reply = {}};
         else
-          return {.taken = false, .reply = http::busy_reply(all.answers)};
+          return {.taken = false, .reply = http::busy_reply(all.answers, *to->router_)};
       }
       ++all.stats.rejected_connections;
       // Its client expects TLS, and a handshake is work: it is closed.
@@ -442,7 +452,7 @@ private:
     }
     io::admission refuse_with_a_text(stream_type& accepted) {
       serving& all = to->all_;
-      vtr::lease reply = http::busy_reply(all.answers);
+      vtr::lease reply = http::busy_reply(all.answers, *to->router_);
       if (!reply.empty() && all.refusing < most_refusing && started([&] {
             return refuse(all, to->net_->loop(), std::move(accepted), std::move(reply));
           }))

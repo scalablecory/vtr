@@ -1,7 +1,8 @@
 // The page that a person sees who types a server's name and nothing behind it (vtr/web/serve.hpp).
 // When no route of the table takes GET /, the server adds one, which leads to the table's first
 // page: 302 with its path (RFC 9110 15.4.3). A page is a GET without a parameter, without a
-// predicate and without a stream. All of it is found out while compiling: a table that has a
+// predicate, without a stream, and not behind a filter, which may refuse whoever only types an
+// address. All of it is found out while compiling: a table that has a
 // front page of its own, or no page to lead to, is served as it is.
 #pragma once
 
@@ -20,6 +21,7 @@ struct page_path {
   // Each prefix has a segment or more, of which a pattern has 16 at the most.
   std::string_view parts[18];
   std::size_t count = 0;
+  bool filtered = false; // one of the groups has a filter
 
   consteval void add(std::string_view part) { parts[count++] = part; }
   [[nodiscard]] consteval std::size_t size() const {
@@ -85,8 +87,13 @@ template <fixed_string Prefix, class... Items>
 struct page_walk<group<Prefix, Items...>> {
   static consteval void look(page_path above, found_pages& out) {
     above.add(Prefix.view());
+    above.filtered |= (is_filter<Items>::value || ...);
     (page_walk<Items>::look(above, out), ...);
   }
+};
+template <auto Fn>
+struct page_walk<filter<Fn>> {
+  static consteval void look(const page_path&, found_pages&) {}
 };
 template <fixed_string Method, fixed_string Path, auto Handler, route_option... Options>
 struct page_walk<route<Method, Path, Handler, Options...>> {
@@ -97,7 +104,8 @@ struct page_walk<route<Method, Path, Handler, Options...>> {
       out.has_front |= above.takes_front();
     // The handler of web::events has its function in a member of this name.
     constexpr bool streams = requires { decltype(Handler)::stream; };
-    if (gets && !out.has_first && !streams && sizeof...(Options) == 0 && !above.has_parameter()) {
+    if (gets && !out.has_first && !streams && sizeof...(Options) == 0 && !above.filtered &&
+        !above.has_parameter()) {
       out.first = above;
       out.has_first = true;
     }

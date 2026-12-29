@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `refusals.hpp`: a state object with `answer_refusal` writes the body of every refusal
+  that no handler wrote, the router's, a result's, a filter's and an HTTP/1.1 server's
+  own, so that an API says no in one form.
+- An outcome can have a word, `web::status_of<409, "sold_out">` and
+  `web::unauthorized<"Bearer", "expired">()`, which tells apart two outcomes of one status
+  and is the answer's text.
 - Filters: `web::group<"/me", web::filter<who_asks>, ...>` runs a function before each
   route of the group, gives what it returns to the handlers that ask for it, and answers
   with its refusal otherwise, which is a 4xx or 5xx: any other status that it returns is a

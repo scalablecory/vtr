@@ -102,7 +102,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     arena_.release();
     // The request is done with `in`: it may carry the answer (behind a held response, the
     // response pool may be empty).
-    co_await send_error(error.status, error.why, &in);
+    co_await send_error(refusal_of(error, in), error.why, &in);
     co_return false;
   }
   bool keep = false;
@@ -403,7 +403,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::buffered_request(
     }
   }
   if (error.status) // the request is done with `in`: it may carry the answer
-    co_await send_error(error.status, error.why, &in);
+    co_await send_error(refusal_of(error, head), error.why, &in);
   co_return false;
 }
 
@@ -562,7 +562,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::pulled_request(vtr:
       co_return r.keep;
     }
   }
-  co_await send_error(error.status, error.why, &in);
+  co_await send_error(refusal_of(error, head), error.why, &in);
   co_return false;
 }
 
@@ -823,7 +823,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   }
   // The connection closes: `in` may carry the answer when the response pool is empty (what
   // the handler buffered, or a held response, has the last response buffer).
-  co_await send_error(error.status, error.why, &in); // one call site (see `failure`)
+  co_await send_error(refusal_of(error, head), error.why, &in); // one call site (see `failure`)
   co_return false;
 }
 

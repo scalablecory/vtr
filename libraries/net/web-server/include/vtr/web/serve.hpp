@@ -143,10 +143,12 @@ Option option_of(const std::tuple<Given...>& given) {
 }
 
 // Whether the server gives an object of the program's to anybody: to a handler, or to the router,
-// for the date, or for the page of a failure.
+// for the date, or for the page of a failure or of a refusal (the router says what is wrong with
+// one that only looks like the last).
 template <class Api, class State>
-inline constexpr bool is_used = binds_state<Api, State> || date_source<State> ||
-                                error_handler<State> || std::same_as<State, cause_source>;
+inline constexpr bool is_used =
+    binds_state<Api, State> || date_source<State> || error_handler<State> ||
+    std::same_as<State, cause_source> || refusal_handler<State> || refusal_handler_in_vain<State>;
 template <class Option>
 concept secures = requires { typename Option::secured_by; };
 template <class Option>

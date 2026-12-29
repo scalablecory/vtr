@@ -13,6 +13,17 @@ struct house {};
 std::string_view porch(const house&) { return "off\n"; }
 struct api : web::routes<web::get<"/porch", porch>> {};
 
+struct one_form {
+  std::string_view answer_refusal(const web::refused&) const noexcept { return "no"; }
+};
+struct another_form : one_form {};
+struct form_that_throws {
+  std::string_view answer_refusal(const web::refused&) const { return "no"; }
+};
+struct form_that_writes {
+  void answer_refusal(const web::refused&, http::response&) const noexcept {}
+};
+
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop);
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop) {
 #if VTR_CASE == 0
@@ -20,6 +31,8 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
                            web::called{"a.example", "b.example"}, stop.token());
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::https{}, web::password{});
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password_over_http{});
+  const one_form refusals;
+  co_await web::serve<api>(net, home, refusals);
   co_await web::serve<api>(net, home, web::password{}); // for this machine alone
 #elif VTR_CASE == 1                                     // the source for its token
   co_await web::serve<api>(net, home, stop);
@@ -46,5 +59,15 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password{});
 #elif VTR_CASE == 10
   co_await web::serve<api>(net, home, web::password{}, web::password_over_http{});
+#elif VTR_CASE == 11 // it may throw, for all that it says
+  form_that_throws throws;
+  co_await web::serve<api>(net, home, throws);
+#elif VTR_CASE == 12 // it writes, as answer_failure does
+  form_that_writes writes;
+  co_await web::serve<api>(net, home, writes);
+#elif VTR_CASE == 13
+  const one_form one;
+  const another_form another;
+  co_await web::serve<api>(net, home, one, another);
 #endif
 }

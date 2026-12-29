@@ -128,6 +128,54 @@ TEST_CASE("hello-web events h2 twin: an HTTP/2 connection on the HTTPS port gets
   CHECK(seen.payloads(http2::frame_type::altsvc, 0).empty());
 }
 
+TEST_CASE("hello-web events h2 twin: a refusal has the program's form over HTTP/1.1, over TLS and "
+          "over HTTP/2, one of a request that cannot be read too") {
+  twin t;
+  REQUIRE(t.started == 0);
+  CHECK_EQ(t.request("/nowhere").body, "ours: not here");
+  const auto unread = t.request("/no where");
+  CHECK_EQ(unread.code, 400);
+  CHECK_EQ(unread.body, "ours: no");
+  CHECK_EQ(t.request_secure("/nowhere").body, "ours: not here");
+  const auto unread_there = t.request_secure("/no where");
+  CHECK_EQ(unread_there.code, 400);
+  CHECK_EQ(unread_there.body, "ours: no");
+  hello_tls::h2_seen seen;
+  REQUIRE(t.sim.run(
+      hello_tls::h2_frames(t.sim.hosts[3]->net, *t.tls_side, io::ipv4_endpoint{addr(2), 443},
+                           {hello_tls::h2_get("vtr.local", "/nowhere")}, {}, 1, &seen),
+      seconds(120)));
+  REQUIRE(seen.h2);
+  std::string body;
+  for (const std::string& part : seen.payloads(http2::frame_type::data, 1))
+    body += part;
+  CHECK_EQ(body, "ours: not here");
+}
+
+namespace {
+// Holds `idle` connections to port 80 while it asks for / on one more.
+task<void> get_beside(net::stack& client, buffer_pool& pool, std::size_t idle, reply* out) {
+  std::vector<net::legacy::tcp_stream> held;
+  net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
+  while (held.size() < idle) {
+    auto s = co_await streams.connect({addr(2), 80}, {});
+    REQUIRE(s.has_value());
+    held.push_back(std::move(*s));
+  }
+  co_await get(client, pool, "/", out);
+}
+} // namespace
+
+TEST_CASE("hello-web events h2 twin: a connection too many is told in the program's form") {
+  twin t;
+  REQUIRE(t.started == 0);
+  reply got;
+  // The application's limit is eight, two of which are kept for the HTTPS port.
+  REQUIRE(t.sim.run(get_beside(t.sim.hosts[3]->net, t.client_pool, 6, &got), seconds(120)));
+  CHECK_EQ(got.code, 503);
+  CHECK_EQ(got.body, "ours: full");
+}
+
 TEST_CASE("hello-web events h2 twin: the host's HTTP/2 server bounds a request's receipt by "
           "HTTP/1.1's head and body timeouts together") {
   http::server_config h1;

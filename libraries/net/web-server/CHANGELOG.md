@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An object with `answer_refusal` (`web/refusals.hpp`), given to `web::serve`, writes the
+  body of the server's refusals too: a name that is not its own, another site's page, no
+  room. `examples/box_office.cpp` and a section of the guide show it.
+- Fixed: a table with a `web::filter` did not compile with `web::serve`. `/` leads to no
+  page behind a filter.
 - Experimental: `web::serve`, a web server in one's own program, over plain HTTP
   (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
   `times`, `tells` and `arenas_from`, and `serve_error`.

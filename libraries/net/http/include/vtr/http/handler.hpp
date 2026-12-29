@@ -209,6 +209,8 @@ public:
     if (taken_ != nullptr)
       *taken_ = true;
   }
+  // Whether that has happened: `head` is then the taker's, who may have let it go.
+  [[nodiscard]] bool arena_taken() const noexcept { return taken_ != nullptr && *taken_; }
   // This request with its arena in `holder` instead, which must outlive the returned
   // request: its arena() is `holder`, and its take_arena() takes from it (the head stays in
   // the request's arena, so that take is not the server's to see).
@@ -440,6 +442,18 @@ private:
 
 template <class H>
 concept handler = requires(H& h, const request& rq, response& rs) { h(rq, rs); };
+
+// A handler that writes the body of what an HTTP/1.1 server refuses itself (server.hpp's header
+// comment): `refusal_response(head, why, rs) noexcept`, given the status in `rs`, which it may
+// change, the server's own text, and the request's head, null for a request that could not be
+// read or was not: one is asked also for a connection that found no room. What it writes past the
+// one buffer of `rs` is refused (write says so); with no body from it the server writes `why`.
+// A compile-time choice, as the others.
+template <class H>
+concept refusing_handler =
+    requires(H& h, const request_head* head, std::string_view why, response& rs) {
+      { h.refusal_response(head, why, rs) } noexcept;
+    };
 
 // What an awaited handler's call operator returns: an awaiter (await_ready, await_suspend,
 // await_resume) or a type with a member operator co_await, whose result is discarded.

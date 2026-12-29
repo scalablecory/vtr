@@ -71,6 +71,10 @@ What each test covers, the evidence behind the README's Verification.
   including a result's alternative and one with no room for the field turned into a 500,
   and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
   status line and as the body, and every standard status's reason body (30 cases).
+- `web_refusals_test`: an outcome's word as its text, two outcomes of one status, a 401
+  with one; which outcomes a result takes; a state object with `answer_refusal` at the
+  router, asked once for each refusal (4 cases). With a server around it:
+  `web_server_refusals_test`.
 - `web_filter_test`: what a filter passes reaches the handler; its refusal is the answer,
   before the handler's parameters are looked at, with no byte of the body read, and also
   for a handler that does not ask for what it passes; routes outside of the group, unknown

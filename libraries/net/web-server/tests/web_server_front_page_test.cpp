@@ -104,6 +104,23 @@ TEST_CASE("web server front page: it is found in groups and in tables of tables"
   CHECK_EQ((front_with<web::get<"/{name}", named>, web::get<"/porch", text>>()), "302 /porch");
 }
 
+namespace {
+struct friend_of_the_house {};
+web::result<friend_of_the_house, web::forbidden_t> only_some() { return web::forbidden(); }
+} // namespace
+
+TEST_CASE("web server front page: nobody is led to a page behind a filter") {
+  CHECK(
+      front_with<web::group<"/me", web::filter<only_some>, web::get<"/lamps", text>>>().starts_with(
+          "404"));
+  CHECK(front_with<web::group<"/me", web::filter<only_some>,
+                              web::group<"/lamps", web::get<"/porch", text>>>>()
+            .starts_with("404"));
+  CHECK_EQ((front_with<web::group<"/me", web::filter<only_some>, web::get<"/lamps", text>>,
+                       web::get<"/porch", text>>()),
+           "302 /porch");
+}
+
 TEST_CASE("web server front page: the lines have its address, unless it is long") {
   using web::detail::opened_at;
   CHECK_EQ(opened_at<lamp_api>(), "/porch");

@@ -17,6 +17,8 @@ Windows, on a network that a test makes up, and compiles for boards.
   that are open, then the program.
 - Limits at run time: connections, requests, the sizes of a request, and every wait.
 - A line for the person at the console: where it serves, which handler failed and why.
+- The refusals of the server and of the program in one form, with an object that has
+  `answer_refusal` ([`web`](../web/README.md)).
 - A test calls the API in one line, without a port of the system.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
 - https with one option, `web::https`: a certificate that the server makes for itself,
@@ -42,6 +44,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/porch_lamp_name.cpp` (the same as `lamp.local`),
 `examples/porch_lamp_https.cpp` (for other machines, over https),
 `examples/porch_lamp_home.cpp` (with a name, https and a password),
+`examples/box_office.cpp` (an API that says no in a form of its own),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
@@ -242,8 +245,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   port that is not to be had, a machine without other programs, one without descriptors
   or memory for a while, and what its user is told.
 - `web_server_descriptors_test` (Linux): 100 clients of a process with 64 descriptors.
-- `web_server_front_page_test` (7 cases): what `/` answers for tables with and without a
-  front page, a page, groups, parameters, streams.
+- `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
+  front page, a page, groups, parameters, streams, filters.
+- `web_server_refusals_test` (14 cases): each answer that no handler wrote, in the form of
+  the program's `answer_refusal`, from a request that cannot be read to one connection too
+  many; behind a password; a form that does not fit.
 - `web_server_end_test` (12 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, by both ways at once, and by a
   Ctrl-C as soon as the server says that it serves.
@@ -262,9 +268,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_refused_1` to `web_server_refused_10`: an object that no handler takes, an
-  option that is there twice, a name for a server that others cannot reach, and a password
-  that goes over http unsaid do not compile. Mutations: `tests/mutations.json`.
+- `web_server_refused_1` to `web_server_refused_13`: an object that no handler takes, an
+  option that is there twice, a name for a server that others cannot reach, a password
+  that goes over http unsaid, and an `answer_refusal` that nobody would call do not
+  compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.
@@ -272,7 +279,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   over http and https; four servers in threads that start at once with one file; that
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
-  `porch_lamp_home_runs` and `kettle_runs`, asked by curl; `porch_lamp_test_runs`.
+  `porch_lamp_home_runs`, `box_office_runs` and `kettle_runs`, asked by curl;
+  `porch_lamp_test_runs`.
 - `web_server_plain_footprint`, `web_server_nameless_footprint` and
   `web_server_open_footprint`: without `web::https` nothing of TLS or certificates is
   linked, without `web::found_as` nothing of multicast DNS, and without `web::password`

@@ -2,7 +2,9 @@
 // their contracts): out of line and cold, so a response that fits pays a compare and a call.
 #include <cstring>
 #include <span>
-#include <vtr/http/handler.hpp>
+#include <string_view>
+#include <vtr/charconv/integer.hpp>
+#include <vtr/http/server.hpp>
 
 namespace vtr::http {
 
@@ -30,6 +32,35 @@ namespace vtr::http {
 void detail::end_reply(response_more& more, retained& refund) noexcept {
   more.reset();
   refund.release();
+}
+
+void detail::busy_head(vtr::lease& reply, std::uint16_t status, std::string_view type) noexcept {
+  char head[response::header_room];
+  std::size_t size = 0;
+  bool fits = true;
+  const auto put = [&](std::string_view s) {
+    fits = fits && s.size() <= sizeof head - size;
+    if (fits)
+      std::memcpy(head + size, s.data(), s.size());
+    size += fits ? s.size() : 0;
+  };
+  const auto put_number = [&](std::uint32_t v) {
+    char d[charconv::max_integer_chars<std::uint32_t>];
+    put({d, charconv::format_integer(v, d)});
+  };
+  put("HTTP/1.1 ");
+  put_number(status);
+  put(" ");
+  put(reason_phrase(status));
+  put("\r\nContent-Type: ");
+  put(type);
+  put("\r\nContent-Length: ");
+  put_number(reply.size());
+  put("\r\nRetry-After: 1\r\nConnection: close\r\n\r\n");
+  if (fits && size <= reply.headroom())
+    std::memcpy(reply.prepend(static_cast<std::uint32_t>(size)).data(), head, size);
+  else
+    reply = {};
 }
 
 } // namespace vtr::http

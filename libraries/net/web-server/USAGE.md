@@ -454,6 +454,97 @@ the handler sees it, on every route. A client that keeps back the last byte of a
 64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
 `web::times::body` lets it.
 
+## Say no in your own form
+
+An answer that says no is a line of text, `Not Found`. An API that speaks JSON says it in
+JSON, once for all: an object with `answer_refusal`, given to `web::serve`, makes the body
+of each. This is most of [`box_office.cpp`](examples/box_office.cpp):
+
+<!-- example: examples/box_office.cpp#refusals -->
+```cpp
+struct refusal {
+  std::string_view error;
+  static constexpr auto json = json::members();
+};
+
+// Asked for the body of every answer that says no.
+struct in_one_form {
+  static refusal answer_refusal(const web::refused& why) noexcept {
+    if (!why.word.empty()) // of an outcome below
+      return {why.word};
+    switch (why.status) {
+    case 404:
+      return {"not_found"};
+    case 413:
+      return {"too_large"};
+    default:
+      return {why.status < 500 ? "bad_request" : "try_later"};
+    }
+  }
+};
+
+web::result<play, web::not_found_t> look(const theater& house, std::uint32_t id) {
+  if (id >= std::size(house.plays))
+    return web::not_found();
+  return house.plays[id];
+}
+
+using sold_out = web::status_of<409, "sold_out">;
+using not_yet_open = web::status_of<409, "not_yet_open">;
+
+web::result<play, web::not_found_t, sold_out, not_yet_open> sell(theater& house, std::uint32_t id,
+                                                                 const order& wanted) {
+  if (id >= std::size(house.plays))
+    return web::not_found();
+  play& it = house.plays[id];
+  if (!it.open)
+    return not_yet_open{};
+  if (it.seats_left < wanted.seats)
+    return sold_out{};
+  it.seats_left -= wanted.seats;
+  return it;
+}
+
+struct theater_api
+    : web::routes<web::get<"/plays/{id}", look>, web::post<"/plays/{id}/tickets", sell>> {};
+
+int main() try {
+  theater house;
+  const in_one_form refusals;
+  net::run([&](auto& net) { return web::serve<theater_api>(net, house, refusals); });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/box_office.out -->
+```text
+$ ./box_office &
+serving on http://127.0.0.1:8080/
+$ curl localhost:8080/plays/0
+{"name":"Hamlet","seats_left":3,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"name":"Hamlet","seats_left":1,"open":true}
+$ curl --json '{"seats": 2}' localhost:8080/plays/0/tickets
+{"error":"sold_out"}
+$ curl --json '{"seats": 2}' localhost:8080/plays/1/tickets
+{"error":"not_yet_open"}
+$ curl --json '{"seats": "two"}' localhost:8080/plays/0/tickets
+{"error":"bad_request"}
+$ curl localhost:8080/films
+{"error":"not_found"}
+$ fg
+./box_office
+^C
+```
+
+The server's own refusals go through it too, those of a request that nobody can read or
+that finds no room. The few that do not are in
+[`web`'s guide](../web/USAGE.md#when-it-goes-wrong). To answer with another status, return
+`web::with_status{400, refusal{"bad_request"}}`. The function is `noexcept` and `const`,
+and is asked by all connections: it chooses words, and leaves the work to the handlers.
+
 ## When it goes wrong
 
 Before it serves, `web::serve` throws, with a text for people as you saw above:

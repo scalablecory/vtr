@@ -683,19 +683,19 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_raw(std::strin
 // front), and alone when there is no buffer for the error, or no error (`status` 0): it
 // answers the requests before this one, which must not lose it to the close.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
-                                                                        const char* why,
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(refusal of, const char* why,
                                                                         vtr::lease* fallback) {
-  vtr::lease out = status ? error_response(status, why, fallback) : vtr::lease{};
+  vtr::lease out = of.status ? error_response(of, why, fallback) : vtr::lease{};
   if (!out.empty() || !held_.empty())
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next
 }
 
-// The error response, head and body, ready to send; empty when no buffer was to be had.
+// The error response, head and body, ready to send; empty when no buffer was to be had. The
+// body is the handler's refusal_response's when it has one and writes any, else `why`.
 // Built here, not in send_error, so the `response` stays out of the coroutine frame.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::lease
-connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status, const char* why,
+connection<Stream, Timers, Handler, Frames>::error_response(refusal of, const char* why,
                                                             vtr::lease* fallback) noexcept {
   vtr::lease out = resp_pool_->try_acquire(response::header_room);
   if (out.empty() && fallback != nullptr && fallback->capacity() > response::header_room) {
@@ -705,12 +705,41 @@ connection<Stream, Timers, Handler, Frames>::error_response(std::uint16_t status
   if (out.empty())
     return out;
   response rs(out);
-  rs.status = status;
-  rs.write(why);
-  rs.write("\n");
-  if (!write_head(out, rs, body_kind::length, out.size(), false))
+  rs.status = of.status;
+  if constexpr (refusing_handler<Handler>) {
+    h_->refusal_response(of.head, why, rs);
+    if (rs.forwarded_ || !rs.valid_status()) { // neither is this answer's to send
+      rs.forwarded_ = {};
+      rs.status = of.status;
+    }
+  }
+  if (out.size() == 0) {
+    rs.write(why);
+    rs.write("\n");
+  }
+  const std::uint32_t size = out.size();
+  if (of.to_head) // RFC 9110 9.3.2: the size that GET would have, and no content
+    out.clear(out.headroom());
+  if (!write_head(out, rs, body_kind::length, size, false))
     out = {};
   return out;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::refusal_of(
+    const failure& error, const request_head& head) const noexcept -> refusal {
+  refusal out{.status = error.status, .to_head = failed_head(head).method == "HEAD"};
+  if constexpr (refusing_handler<Handler>)
+    out.head = arena_taken_ ? nullptr : &head;
+  return out;
+}
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::refusal_of(const failure& error,
+                                                             const vtr::lease& unread) noexcept
+    -> refusal {
+  const std::span<const char> bytes = chars(unread);
+  return {.status = error.status,
+          .to_head = std::string_view(bytes.data(), bytes.size()).starts_with("HEAD ")};
 }
 
 // Graceful close: FIN, then discard input until EOF or the linger time, so unread input

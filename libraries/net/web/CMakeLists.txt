@@ -33,6 +33,7 @@ vtr_test(NAME web_event_format_test SOURCES tests/web_event_format_test.cpp DEPS
 vtr_test(NAME web_wall_clock_test SOURCES tests/web_wall_clock_test.cpp DEPS web)
 vtr_test(NAME web_time_page_test SOURCES tests/web_time_page_test.cpp DEPS web)
 vtr_test(NAME web_bind_test SOURCES tests/web_bind_test.cpp DEPS web)
+vtr_test(NAME web_refusals_test SOURCES tests/web_refusals_test.cpp DEPS web)
 vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web)
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).

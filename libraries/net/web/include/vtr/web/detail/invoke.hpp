@@ -289,6 +289,12 @@ struct challenges : std::false_type {};
 template <class T, class... E>
 struct challenges<result<T, E...>> : std::bool_constant<(is_unauthorized<E>::value || ...)> {};
 
+// Whether a web::result declares an outcome with a word.
+template <class R>
+struct words : std::false_type {};
+template <class T, class... E>
+struct words<result<T, E...>> : std::bool_constant<(has_word<E> || ...)> {};
+
 template <class T>
 struct is_created_with : std::false_type {};
 template <class T>
@@ -328,8 +334,12 @@ void write_outcome(http::response& rs, const R& r) noexcept {
     write_status(rs, status_written(r.code));
   } else if constexpr (is_status_of<R>::value) {
     write_status(rs, R::code);
+    if constexpr (has_word<R>)
+      write_word(rs, R::code, R::mark.substr(1));
   } else if constexpr (is_unauthorized<R>::value) {
     write_unauthorized(rs, R::challenge);
+    if constexpr (has_word<R>)
+      write_word(rs, R::code, R::mark.substr(1));
   } else if constexpr (std::same_as<R, unavailable_t>) {
     write_unavailable(rs, r.retry_after_s);
   } else if constexpr (is_result<R>::value) {
@@ -346,22 +356,59 @@ void write_outcome(http::response& rs, const R& r) noexcept {
     if constexpr (challenges<R>::value)
       if (r.code() == 401) {
         write_unauthorized(rs, r.challenge());
+        if constexpr (words<R>::value)
+          write_word(rs, r.code(), r.word());
         return;
       }
     write_status(rs, status_written(r.code()));
+    if constexpr (words<R>::value)
+      write_word(rs, r.code(), r.word());
   } else {
     write_value(rs, r);
   }
 }
 
+// Whether what a handler returned is a status, and no value whose writing may fail; and the mark
+// of the outcome when the response has its status, as it has unless a field found no room.
+template <class R>
+constexpr bool holds_refusal(const R& r) noexcept {
+  if constexpr (is_result<R>::value)
+    return !r.has_value();
+  else
+    return std::same_as<R, status> || is_outcome<R>;
+}
+template <class R>
+constexpr std::string_view mark_of(const R& r, std::uint16_t written) noexcept {
+  if constexpr (is_result<R>::value) {
+    if (r.code() == written)
+      return r.mark();
+  } else if constexpr (is_outcome<R>) {
+    if (R::code == written)
+      return R::mark;
+  }
+  return refusal_mark<"">::value;
+}
+
 // Writes what a handler returned, then uses the prepared head of the status written when
 // `Heads` (the router's statuses, heads.hpp; none for a handler that binds the response,
 // which may set its own fields) holds it and the content type is the default (a body
-// type's writer sets its own).
+// type's writer sets its own). In a table whose refusals the program writes (`Heads` is
+// refusals_marked), one is marked with its word in place of a body (refuse.hpp).
 template <class Heads, class R>
 void write_result(http::response& rs, const R& r) noexcept {
-  write_outcome(rs, r);
-  if constexpr (!std::same_as<Heads, codes<>>) {
+  if constexpr (marks_refusals<Heads>) {
+    const std::uint16_t before = rs.status;
+    write_outcome(rs, r);
+    // One over 599 is none, and becomes the server's 500.
+    if (rs.status >= 400 && rs.status <= 599 && (holds_refusal(r) || rs.status != before)) {
+      rs.clear_body();
+      rs.content_type = mark_of(r, rs.status);
+      return;
+    }
+  } else {
+    write_outcome(rs, r);
+  }
+  if constexpr (!std::same_as<Heads, codes<>> && !std::same_as<Heads, refusals_marked<codes<>>>) {
     if constexpr (may_set_type<R>::value)
       if (rs.content_type != http::default_content_type())
         return;
@@ -540,7 +587,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     using arg_t = args;
     static constexpr param_kind kinds[] = {classify<std::tuple_element_t<J, args>, S...>()...,
                                            param_kind::state};
-    using heads = std::conditional_t<binds_response_v<arg_t>, codes<>, Heads>;
+    using heads = heads_beside<binds_response_v<arg_t>, Heads>;
     static constexpr bool decodes = binding::decodes;
     (void)binding::body_rules;
     // Whether this request may decode into the arena: a path capture only with an escape.

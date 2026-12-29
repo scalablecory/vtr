@@ -78,6 +78,10 @@ What each test covers, the evidence behind the README's Verification.
   (decision 0124): a connection's task (the 503, the next connection served), a request's
   (closed, counted; Clang elides that frame into the connection's, so there it is served),
   and a lingering rejection's (the 503 written by the accept loop).
+- `tests/http_refusals_test.cpp` (`http_refusals_test`, 5 cases): what the server refuses
+  itself. A `refusal_response` is given the head where there is one, and may choose the
+  status; without a body from it, or with a forwarded one, the server's line goes; an answer
+  to HEAD has GET's length and no body; a connection without room.
 - `tests/http_cut_test.cpp` (`http_cut_test`, 9 cases): a body the client ends early (RFC
   9112 section 8). A streaming handler stopping at a Content-Length body cut by the
   client's close, one writing and finishing a 200 after it, one throwing after it, a

@@ -11,6 +11,8 @@ foreach(t web_server_test web_server_front_page_test web_server_end_test web_ser
     web_server_caller_test web_server_password_test web_server_sign_in_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
+vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cpp
+  DEPS web-server web-json network-testing random)
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
@@ -30,8 +32,10 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "an option is there twice" "an option is there twice" "an option is there twice"
     "an option is there twice" "a name for a server that refuses them"
     "an option is there twice" "over http others on the network can read the password"
-    "an option is there twice")
-  foreach(n RANGE 10)
+    "an option is there twice" "answer_refusal is called on no request in this form"
+    "answer_refusal is called on no request in this form"
+    "two state objects have answer_refusal")
+  foreach(n RANGE 13)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -89,6 +93,9 @@ else()
 endif()
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
+vtr_example(NAME box_office SOURCES examples/box_office.cpp
+  DEPS web-server web-json net-linux uring
+  OUTPUT examples/box_office.out DRIVER examples/box_office.py)
 vtr_example(NAME porch_lamp_test SOURCES examples/porch_lamp_test.cpp examples/porch.hpp
   DEPS web-server network-testing OUTPUT examples/porch_lamp_test.out)
 # A program that does not name web::https links nothing of TLS, of certificates or of the key's
