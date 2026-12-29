@@ -38,8 +38,18 @@ costs that no trace asks for stay in 12k, 12j and 17.
         not 1,943, its median 734 ms: the kernel dropped 5,283 datagrams at the server.
         Not explained. A server stopped on purpose for two seconds drops as many thousands
         and answers 1,743; stopped for up to one second it drops none.
-  - [ ] A request with 100 connections takes 3.5 turns and 43,700 instructions, against
-        two and 29,200 with 10: the acknowledgement goes in a packet of its own.
+  - [x] An ended stream costs no packet: the client's credit for new streams goes with the
+        next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
+        name is found by its length. A request of the same trial takes 28,200 instructions
+        with 10 connections, 34,000 with 100, 33,900 with 1,000 and 36,400 to 38,500 with
+        10,000, in 3.0 to 3.4 turns, two with 10 connections.
+  - [ ] What is left of a request is flat. Its largest parts in user code, of some 37,900
+        instructions under callgrind before those two changes: QPACK's encoder 3,900
+        (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1,200, GHASH
+        1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
+        800, the driver 750, Huffman decoding 700.
+  - [ ] A client that is asked rarely acknowledges each answer in a packet of its own, the
+        third turn: the client's choice (RFC 9000 13.2.1).
   - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
         their number is a limit that nobody configured (decision 0287 item 9).
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece

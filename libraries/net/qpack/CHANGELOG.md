@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `find_static` compares the names of the right length, not all 99: a small HTTP/3 answer
+  takes 1,300 instructions fewer (29,500 before, on x86-64 with AES-NI). What it finds is
+  the same.
+- Usage guide unchanged: no call and no octet differs.
 - Fixed: the encoder evicted an entry whose insertion the decoder had not acknowledged
   when no section referenced it (RFC 9204 2.1.1 MUST): an insert now evicts only entries
   below the Known Received Count. `qpack_test` "qpack encoder: an entry whose insertion is
