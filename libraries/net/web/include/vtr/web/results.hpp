@@ -4,7 +4,8 @@
 //     empty 200);
 //   - text (`std::string_view`, or a string literal): 200, text/plain, the text as the body;
 //   - `web::status` or a status tag (`web::not_found()`): that status, with its reason
-//     phrase as a text body for 4xx and 5xx and no body otherwise;
+//     phrase as a text body for 4xx and 5xx and no body otherwise; a runtime 401 names no
+//     challenge and is answered 500 Internal Server Error (RFC 9110 15.5.2);
 //   - `web::unauthorized<"Bearer">()`: 401 with `WWW-Authenticate: Bearer` and its reason
 //     phrase; a 401 result alternative names its challenge at compile time;
 //   - `web::unavailable(seconds)`: 503 with Retry-After, and its reason phrase;

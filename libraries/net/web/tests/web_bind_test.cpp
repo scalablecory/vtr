@@ -71,6 +71,7 @@ std::string_view limit(web::required_query<"n", std::uint8_t> n) {
 }
 std::string_view country(code c) { return c.text[0] == 'n' ? "north" : "south"; }
 web::status teapot() { return {418}; }
+web::status runtime_401() { return {401}; }
 web::not_found_t gone() { return web::not_found(); }
 web::unauthorized_t<"Bearer"> unverified() { return web::unauthorized<"Bearer">(); }
 web::result<std::string_view, web::unauthorized_t<"Bearer">,
@@ -97,6 +98,8 @@ web::result<std::string_view, web::not_found_t> find(std::uint32_t id) {
 web::result<std::string_view> any_status(std::uint32_t id) {
   if (id == 0)
     return web::status{503};
+  if (id == 401)
+    return web::status{401};
   return "fine"sv;
 }
 web::status created() { return web::created(); }
@@ -126,7 +129,8 @@ using api = web::routes<
     web::get<"/count", count>, web::get<"/greet", greet>, web::get<"/hello/{name}", hello>,
     web::get<"/target", target_of>, web::get<"/raw", raw>, web::get<"/nothing", nothing>,
     web::get<"/page", page>, web::get<"/search", search>, web::get<"/limit", limit>,
-    web::get<"/country/{c}", country>, web::get<"/teapot", teapot>, web::get<"/gone", gone>,
+    web::get<"/country/{c}", country>, web::get<"/teapot", teapot>,
+    web::get<"/runtime401", runtime_401>, web::get<"/gone", gone>,
     web::get<"/unverified", unverified>, web::get<"/auth/{id}", auth>, web::get<"/full", full>,
     web::get<"/full-response", full_response>, web::get<"/find/{id}", find>,
     web::get<"/any/{id}", any_status>, web::post<"/create", created>, web::get<"/big", too_big>,
@@ -413,6 +417,21 @@ TEST_CASE("web: a 401 with no room for its challenge is a 500 instead") {
   CHECK(!got.has_www_authenticate);
 }
 
+TEST_CASE("web: a runtime 401 without a challenge is a 500 instead") {
+  fixture f;
+  app a;
+  const auto direct = f.send(a.handler, "GET", "/runtime401");
+  CHECK_EQ(direct.status, 500);
+  CHECK_EQ(direct.body, "Internal Server Error\n"sv);
+  CHECK_EQ(direct.content_type, "text/plain; charset=utf-8"sv);
+  CHECK(!direct.has_www_authenticate);
+  const auto wrapped = f.send(a.handler, "GET", "/any/401");
+  CHECK_EQ(wrapped.status, 500);
+  CHECK_EQ(wrapped.body, "Internal Server Error\n"sv);
+  CHECK_EQ(wrapped.content_type, "text/plain; charset=utf-8"sv);
+  CHECK(!wrapped.has_www_authenticate);
+}
+
 TEST_CASE("web: a 507 has its standard reason on the status line and as the body") {
   fixture f;
   app a;
@@ -505,7 +524,7 @@ TEST_CASE("web: groups nest, their prefixes joined") {
   app a;
   CHECK_EQ(f.send(a.handler, "GET", "/v1/inner/1").body, "one"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/v1/1").status, 404);
-  CHECK_EQ(web::route_count<api>, 26u);
+  CHECK_EQ(web::route_count<api>, 27u);
 }
 
 namespace {

@@ -295,11 +295,18 @@ void write_value(http::response& rs, const R& value) noexcept {
   }
 }
 
+// RFC 9110 15.5.2: a 401 response must carry a WWW-Authenticate field. A runtime status
+// (web::status or a result that declares no unauthorized_t) cannot name a challenge, so it
+// is answered as 500 Internal Server Error instead of an invalid 401.
+constexpr std::uint16_t status_written(std::uint16_t code) noexcept {
+  return code == 401 ? 500 : code;
+}
+
 // Writes what a handler returned.
 template <class R>
 void write_outcome(http::response& rs, const R& r) noexcept {
   if constexpr (std::same_as<R, status>) {
-    write_status(rs, r.code);
+    write_status(rs, status_written(r.code));
   } else if constexpr (is_status_of<R>::value) {
     write_status(rs, R::code);
   } else if constexpr (is_unauthorized<R>::value) {
@@ -322,7 +329,7 @@ void write_outcome(http::response& rs, const R& r) noexcept {
         write_unauthorized(rs, r.challenge());
         return;
       }
-    write_status(rs, r.code());
+    write_status(rs, status_written(r.code()));
   } else {
     write_value(rs, r);
   }

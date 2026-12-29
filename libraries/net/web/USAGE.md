@@ -329,7 +329,8 @@ challenge (`web::unauthorized_t<"Bearer">`, returned as `web::unauthorized<"Bear
 one or several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can
 say 503 (`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type
 names only that one. A 401 carries the challenge as `WWW-Authenticate` (RFC 9110
-15.5.2), and every standard status the framework answers has its standard reason phrase.
+15.5.2), and a runtime 401 with no declared challenge is answered 500 Internal Server
+Error; every standard status the framework answers has its standard reason phrase.
 
 What a handler throws is a bare 500, unless the state you pass holds an error handler. One
 comes with the library (`errors.hpp`): a page that says what was thrown, where, and what

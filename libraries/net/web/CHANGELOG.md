@@ -12,9 +12,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A 401 names its challenge at compile time: `web::unauthorized<"Bearer">()` returns
   `web::unauthorized_t<"Bearer">`, and its response carries `WWW-Authenticate`. The bare
   `web::unauthorized()` and `web::status_of<401>` forms are gone; a response with no room
-  for the field is a 500 with its reason instead. Every standard status the framework
-  answers has its standard reason phrase on the status line and as a body
-  (`http::reason_phrase` and `respond.cpp`).
+  for the field is a 500 with its reason instead, and a runtime 401 with no declared
+  challenge (`web::status{401}` or a wildcard result holding it) is answered 500 Internal
+  Server Error (RFC 9110 15.5.2). Every standard status the framework answers has its
+  standard reason phrase on the status line and as a body (`http::reason_phrase` and
+  `respond.cpp`).
 - Changed: a handler gets a request body only through a body parameter: a described type,
   the new `web::body_bytes` (the whole body in the request's arena) or the new
   `web::body_reader&` (a coroutine handler reads pieces as they arrive, so a body larger

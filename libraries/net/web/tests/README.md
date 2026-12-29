@@ -68,9 +68,9 @@ What each test covers, the evidence behind the README's Verification.
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
   `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
-  including a result's alternative and one with no room for the field turned into a 500;
-  a 507's reason on the status line and as the body, and every standard status's reason
-  body (29 cases).
+  including a result's alternative and one with no room for the field turned into a 500,
+  and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
+  status line and as the body, and every standard status's reason body (30 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory

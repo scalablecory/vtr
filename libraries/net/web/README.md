@@ -33,7 +33,9 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   `web::created(value, location)` (201 with a body and a run-time Location after the
   prepared head; 500 for a location with a byte no URI holds), and
   `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold; a 401
-  names its challenge at compile time (`web::unauthorized_t<"Bearer">`).
+  names its challenge at compile time (`web::unauthorized_t<"Bearer">`). A runtime 401
+  with no declared challenge (`web::status{401}` or a wildcard result holding it) is
+  answered 500 Internal Server Error (RFC 9110 15.5.2).
 - Body parameters (`bind.hpp`, `body.hpp`): a handler gets the request body only through a
   parameter that asks for one: a described type (`body_parameter`, below),
   `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
