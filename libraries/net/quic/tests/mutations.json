@@ -32,7 +32,7 @@
   "filter": "a pool without a larger ring leaves a stream its own"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/streams.cpp",
   "from": "  s.shrink();\n  s.used = false;",
   "to": "  s.used = false;",
   "test": "quic_connection_test",
@@ -917,7 +917,7 @@
  {"file": "libraries/net/quic/src/send.cpp", "from": "    if (b.eliciting || credit_since_ <= now_ - credit_rides_after) {", "to": "    if (b.eliciting || credit_since_ <= now_ + credit_rides_after) {", "test": "quic_streams_test", "filter": "costs no packet", "why": "an ACK alone does not carry credit: it would have to be acknowledged"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "      if (streams_allowed(false) > local_max_bidi_)\n        add_max_streams(b, false);", "to": "      (void)0;", "test": "quic_streams_test", "filter": "costs no packet", "why": "credit goes with the next packet"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  const std::uint64_t limit = uni ? local_max_uni_ : local_max_bidi_;", "to": "  const std::uint64_t limit = streams_allowed(uni);", "test": "quic_streams_test", "filter": "past the limit that the peer was told", "why": "only what the peer was told lets it open a stream (4.6)"},
- {"file": "libraries/net/quic/src/connection.cpp", "from": "    owe_streams(uni);\n  }", "to": "  }", "test": "quic_streams_test", "filter": "blocked by streams", "why": "a stream's end tells a peer that needs it"},
+ {"file": "libraries/net/quic/src/streams.cpp", "from": "    owe_streams(uni);\n  }", "to": "  }", "test": "quic_streams_test", "filter": "blocked by streams", "why": "a stream's end tells a peer that needs it"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "       (uni ? peer_blocked_uni_ : peer_blocked_bidi_)))", "to": "       false))", "test": "quic_streams_test", "filter": "blocked by streams", "why": "STREAMS_BLOCKED counts, for streams opened without a frame"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "    return; // it crossed the MAX_STREAMS that ends it", "to": "    (void)0;", "test": "quic_streams_test", "filter": "blocked by streams", "why": "a STREAMS_BLOCKED at an old limit is over"},
  {"file": "libraries/net/quic/src/send.cpp", "from": "  (uni ? peer_blocked_uni_ : peer_blocked_bidi_) = false;", "to": "  (void)0;", "test": "quic_streams_test", "filter": "blocked by streams", "why": "who was told is not blocked any more"},
