@@ -382,3 +382,20 @@ page that asks for the password takes another 5,344 from the pool while it is an
 `web_server_bench`: a page of four bytes over a connection that stays, over one of eight,
 and over a new one, with client and server in one thread. No numbers from a quiet machine
 yet.
+
+`web::serve` in `net::run_on_every_core`, over loopback with 64 connections that stay, on
+2026-12-29: Ryzen 9 5950X, Linux 6.18 under WSL2, linux-clang, a load average of 0.99 at
+the start. Each processor is a physical core of its own, and the load tool has others.
+Requests a second, the median of three runs of 5 s with the lowest and the highest:
+
+| Processors | A page of 6 bytes | A page that computes for some 40 µs |
+|---|---|---|
+| 1 | 95,156 (94,941 to 98,510) | 23,353 (23,123 to 23,409) |
+| 2 | 232,347 (230,259 to 232,762) | 45,599 (45,568 to 46,298) |
+| 4 | | 91,211 (90,772 to 92,218) |
+
+Why the small page gains more than twice from the second processor is not known. With its
+threads bound to the processors the server was as fast (decision 0289 item 13). To repeat
+it: the server under `taskset -c 0,2`, and from other processors
+`load URL --connections 64 --threads 6 --seconds 5 --warm-up 5 --runs 3`
+(`benchmarks/suite/load`; 4 threads for the page that computes).

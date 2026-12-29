@@ -127,8 +127,11 @@ The web server on it:
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
-  theirs. The quiet run compares both: on a machine that is shared, a bound thread waits
-  for whatever else runs on its processor, and the comparison would show that alone.
+  theirs, and binding gained nothing on up to 4 processors (Evidence, last item). Nor did
+  it lose anything, not even beside another program that kept one of the four busy. There
+  the three others were full as well, so that a thread could not move to a free one. What
+  binding costs when a processor is free is not measured. So the threads stay as the
+  system places them, for want of a gain that would pay for the choice of a processor.
 - **14.** Item 9: one core of the program for each processor that the process may use,
   hardware threads included, and no more than its share of time. This is an assumption,
   which the quiet run compares with one for each physical core.
@@ -144,10 +147,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   once. So one such thread would end at some 150,000 a second: an estimate, not measured.
 - What stays unequal is work: a core whose few clients ask for much is busier than the
   others, and nothing moves it.
-- **Open, for the quiet run** (12r's batch 7). Nothing here is measured on 16 or 32 real
-  cores. (1) How evenly do connections come out there? (2) One core of the program for
-  each processor, or for each physical core (item 14)? (3) Bound threads against unbound
-  ones (item 13). (4) How many new connections a second does one accepting thread take?
+- **Open, for a quiet run with more processors** (12r's batch 7). Nothing here is measured
+  on 16 or 32 real cores. (1) How evenly do connections come out there? (2) One core of
+  the program for each processor, or for each physical core (item 14)? (3) How many new
+  connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
 - Not built yet: HTTP/2, HTTP/3.
@@ -171,3 +174,9 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - `libraries/net/web-server`: whole servers on made-up cores, and with real threads.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
+- A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical
+  core of its own (`web-server`'s README has the table and how it was made). For item 13,
+  the requests a second of a page that computes for some 40 µs, on four processors,
+  unbound and bound (the median of three runs of 5 s): 91,211 and 91,158; beside another
+  program that keeps one of the four busy, 78,831 and 78,974. The latency of the slowest
+  hundredth was the same too: 0.81 and 0.79 ms, and 4.78 ms for both.

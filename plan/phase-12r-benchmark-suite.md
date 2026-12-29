@@ -524,12 +524,16 @@ for each core. For the owner: point it at any server and read the table.
           `web::found_as` with real threads, memory that runs out while it serves, more
           than 8 cores (`net_linux_cores_test` and `net_windows_cores_test` ran on 8 by
           hand, 2026-12-29).
-    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
-          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
-          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
-          had too little of the machine to say; a request cost 41 us of CPU time on one,
-          two and three.
-    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
+    - [x] Its numbers on up to 4 processors, on a quiet machine (`web-server`'s README): a
+          page that computes for some 40 us is answered 1.95 times as often on two and
+          3.91 times on four, and the threads were busy to within 1 percent of each other.
+      - [ ] A page that costs its handler nothing was answered 2.44 times as often on two
+            processors as on one. More than twice is not explained: something slows the
+            server when it has one processor alone.
+      - [ ] More than 4 processors (the owner's word), and Windows.
+    - [x] A thread is not bound to its processor (decision 0289 item 13): bound ones were
+          as fast, alone (91,158 requests a second against 91,211) and beside another
+          program on one of the four (78,974 against 78,831).
   - [x] Windows: net::run_on_every_core there, with one accepting thread by the same code as on Linux... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
           into groups. `net::usable_cores` follows its documents there.
@@ -539,7 +543,7 @@ for each core. For the owner: point it at any server and read the table.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
-- [ ] The quiet run, with the owner's word for more than 4 threads: the four questions
+- [ ] The quiet run, with the owner's word for more than 8 threads: the three questions
       that decision 0289 lists as open.
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
       `GET /me` alone.
