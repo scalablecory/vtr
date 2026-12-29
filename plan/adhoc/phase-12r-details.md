@@ -78,8 +78,8 @@ with an older commit):
   Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
   connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
   server failed the changed case once, in the run without a mutation before entry 33 of
-  `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
-  has no verdict since.
+  `servers/mutations.json`, whose output nobody read, and then passed 7 of 7, the last
+  time before that entry, which is killed.
 - ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
   run, where ten times the unknown email took less than half of ten times the wrong
   password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30

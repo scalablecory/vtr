@@ -28,13 +28,13 @@ class MadeUp(connections.Sweep):
     than one, a list; None: the load fails. `late` is the P99 at a set rate by words and start."""
 
     def __init__(self, folder, rate_of, late=lambda words, start: MS, division='1/2/4',
-                 servers=('tokio',), short=False):
+                 servers=('tokio',), short=False, busy_at=()):
         base = suite.Suite(folder, suite.Division(division, list(range(0, 16, 2))), list(servers),
                            ['http1'], 1, {name: __file__ for name in suite.SERVERS}, [])
         base.load, base.look, base.ask = __file__, lambda: None, self.ask
         base.running = self.running
         super().__init__(base, short)
-        self.rate_of, self.late = rate_of, late
+        self.rate_of, self.late, self.busy_at = rate_of, late, busy_at
         self.started, self.asked = [], []
 
     @contextlib.contextmanager
@@ -54,7 +54,12 @@ class MadeUp(connections.Sweep):
         if '--rate' in options:
             rate = int(options['--rate'])
         rates = rate if isinstance(rate, list) else [rate] * int(options.get('--runs', 1))
-        suite.keep_json(options['--result'], compare_test.result(rates, ns, seconds=10))
+        its = compare_test.result(rates, ns, seconds=10)
+        if (shop.words, start) in self.busy_at and '--rate' not in options:
+            its['loads'][0]['doubts'] = ['the server stood in line', 'the tool stood in line']
+        else:  # a server's threads also wait for each other
+            its['loads'][0]['doubts'] = ['the server stood in line']
+        suite.keep_json(options['--result'], its)
         return 0
 
 
@@ -165,6 +170,18 @@ class Test(unittest.TestCase):
         again = self.run_it(by_table({}, otherwise=None))
         self.assertEqual(self.sweep.started, [])
         self.assertEqual(first[1], again[1])
+
+    def test_starts_on_a_busy_computer_are_told_and_made_again(self):
+        fast, other = connections.most(16), connections.most(32)
+        rates = by_table({fast: 2000, other: 1900})
+        well, first, said = self.run_it(rates, servers=('vtr',), busy_at=[(other, 0), (fast, 2)])
+        self.assertFalse(well)
+        self.assertIn('THE COMPUTER WAS BUSY in 2 of 12 starts', said)
+        well, again, said = self.run_it(rates, servers=('vtr',))
+        self.assertTrue(well)
+        self.assertNotIn('BUSY', said)
+        self.assertEqual(self.sweep.started, [other, fast])
+        self.assertEqual(first, again)
 
     def test_a_folder_of_another_division_is_refused(self):
         self.run_it(by_table({}))
