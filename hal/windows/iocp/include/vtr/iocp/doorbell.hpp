@@ -14,6 +14,7 @@
 // out first.
 #pragma once
 
+#include <atomic>
 #include <coroutine>
 #include <cstdint>
 #include <utility>
@@ -21,6 +22,25 @@
 #include <vtr/iocp/port.hpp>
 
 namespace vtr::iocp {
+
+// What a doorbell is rung by, for a program whose threads ring before the port is there, or
+// after it is gone: it belongs to no port, and to no thread. Rings that no wait took stay in it
+// for the next doorbell that is opened on it.
+class ringer {
+public:
+  // Throws: io_failure or out_of_space when Windows refuses the event.
+  ringer();
+  ringer(const ringer&) = delete;
+  ringer& operator=(const ringer&) = delete;
+  ~ringer();
+  // Any thread, any time; it cannot fail and allocates nothing.
+  void ring() noexcept;
+
+private:
+  friend class doorbell;
+  void* event_;                        // auto-reset
+  std::atomic<std::uint64_t> rung_{0}; // since the last completed wait
+};
 
 // See the top of this file.
 class doorbell {
@@ -56,6 +76,8 @@ public:
   // A doorbell whose waits run on `owner`, which must outlive it. Throws: io_failure, or
   // out_of_space, when Windows refuses the event or its packet; std::bad_alloc.
   static doorbell open(port& owner);
+  // One that `by` rings, which must outlive it too, and has one doorbell at a time.
+  static doorbell open(port& owner, ringer& by);
   doorbell(doorbell&& other) noexcept : state_(std::exchange(other.state_, nullptr)) {}
   doorbell& operator=(doorbell&& other) noexcept {
     if (this != &other) {
@@ -77,6 +99,7 @@ public:
 
 private:
   explicit doorbell(state* made) noexcept : state_(made) {}
+  static doorbell make(port& owner, ringer* by); // null: one of its own
   // On the port's thread, with no wait pending.
   void close() noexcept;
 

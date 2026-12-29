@@ -45,6 +45,9 @@ task<void> serve(stream_type stream, io::cancel_token stop) {
       co_await peer.says(text);
   } catch (const failure&) { // the client hung up
   }
+  // By a reset, once the client has closed: else each connection keeps one of the computer's
+  // ports for a minute (Linux) or two (Windows), and there are thousands.
+  peer.stream.abort();
 }
 task<void> serve_securely(net::system_network& net, stream_type stream, tls::testing::identity who,
                           io::cancel_token stop) {
@@ -59,6 +62,7 @@ task<void> serve_securely(net::system_network& net, stream_type stream, tls::tes
     }
   } catch (const failure&) { // the client hung up
   }
+  peer.stream().abort(); // as above
   co_await peer.quiet();
 }
 task<void> open(net::system_network& net, net::system_network::listener_type& door,

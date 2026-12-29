@@ -19,23 +19,20 @@
 // all is as with net::run.
 #pragma once
 
-#include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <expected>
 #include <optional>
 #include <poll.h>
 #include <span>
-#include <tuple>
-#include <type_traits>
 #include <utility>
-#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/net/every_core.hpp>
+#include <vtr/net/run_cores.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/time/time.hpp>
 
@@ -88,9 +85,16 @@ struct linux_cores {
   };
 
   class bell : public counted_bell {
+    friend struct linux_cores;
+  };
+  class ear {
   public:
-    // On the core that it wakes: until it was rung since the last wait, or the stop.
-    task<void> wait(system_network& net, io::cancel_token stop);
+    ear(system_network& net, bell& hears) noexcept : net_(net), bell_(hears) {}
+    task<void> wait(io::cancel_token stop);
+
+  private:
+    system_network& net_;
+    bell& bell_;
   };
   using watched = ::pollfd;
   struct sleep : counted_bell {
@@ -103,11 +107,8 @@ struct linux_cores {
   static void tell_dropped(std::uint64_t count, const io::ipv6_endpoint& at) noexcept;
 };
 
-// Calls `body(with, core)` for each core of `all`, on a thread of its own, the first on the
-// caller's, and keeps the doors on another one meanwhile. When a thread cannot be started,
-// `body` is called for none, and `all` has that failure (out_of_space, no_space).
-void run_threads(doors<linux_cores>& all, void (*body)(void* with, std::size_t core) noexcept,
-                 void* with);
+// run_on_threads (vtr/net/run_cores.hpp), with std::thread.
+void run_threads(doors<linux_cores>& all, core_body body, void* with);
 
 } // namespace detail
 
@@ -123,32 +124,8 @@ using core_network = on_core<detail::linux_cores>;
 // for at_most{0}.
 template <class Program, class... Args>
 void run_on_every_core(at_most cores, const Program& program, Args&&... args) {
-  detail::check_program<core_network, Program, Args&&...>();
-  if (cores.cores == 0)
-    raise<invalid_argument>(errc::invalid_argument);
-  using system = detail::linux_cores;
-  std::tuple<detail::lent<Args>...> given{std::forward<Args>(args)...};
-  const std::size_t count = std::min(cores.cores, usable_cores());
-  if (count == 1)
-    return detail::run_one_core<system>(nullptr, 0, program, given);
-  detail::doors<system> all(count);
-  struct call {
-    detail::doors<system>& all;
-    const Program& program;
-    decltype(given)& of;
-  } what{all, program, given};
-  detail::run_threads(
-      all,
-      [](void* with, std::size_t core) noexcept {
-        call& it = *static_cast<call*>(with);
-        try {
-          detail::run_one_core<system>(&it.all, core, it.program, it.of);
-        } catch (...) {
-          it.all.failed(std::current_exception());
-        }
-      },
-      &what);
-  all.rethrow();
+  detail::run_cores<detail::linux_cores>(cores, usable_cores(), &detail::run_threads, program,
+                                         std::forward<Args>(args)...);
 }
 // The same on every core.
 template <class Program, class... Args>

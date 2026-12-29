@@ -4,6 +4,44 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a connection whose memory comes on demand, `lean_connection_storage` over two
+  buffer pools (`connection_memory.hpp`): an idle connection holds no stream's ring and
+  nothing of its handshake. `connection_storage` is as it was, and so is what goes on the
+  wire. New for it: `connection_pools`, which the connections share,
+  `config::ring_timeout`, `stats::no_memory`, `stream_error::no_memory` and
+  `handshake_memory()`; hazards "Dry pools end connections" and "A client that sends a
+  byte in order every few seconds keeps its rings". The one-way streams that a connection
+  opens have three small rings of its own (`SmallRings`), so they send when the pool is
+  dry too. Such a connection keeps nothing once it is `closed`: bytes that were not read
+  by then are gone. The fuzz target `quic_on_demand_fuzz` compares it with fixed storage.
+- Changed: a client that has not proved its address gets a Retry, no refusal, when the
+  `tls_factory` has no session for it or there is no memory for its handshake. One that
+  has proved it takes the place of a handshake that has not. So a factory that refuses is
+  asked twice for each client.
+- Added: `tls_factory::done`, called once for each session that `make` made, when the
+  server needs it no longer: its memory can serve the next client's handshake.
+- Fixed: a client whose address or port changes under way (a phone, a NAT) could lose its
+  connection. A server sent nothing at all while the limit of the other address held back a
+  PATH_CHALLENGE there; it closed with NO_VIABLE_PATH when a challenge to the address that
+  the client had come back to was lost; it had no loss timer after falling back to that
+  address; and it refused a client none of whose 1-RTT packets had arrived before the
+  change, until the idle timeout.
+- Fixed: a server that followed a packet back to an address it had validated did not
+  challenge the one it left (RFC 9000 9.3.3), so a single datagram, copied and sent from
+  the client's earlier address, could end a client that only read. Back on another host it
+  also kept the congestion window and the RTT of the path it left (9.4).
+- Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
+  datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
+  flight lost, the handshake stood until the client's next probe.
+- Fixed: a STOP_SENDING that the peer repeated was told to the program again
+  (`event_kind::stop_sending`), and one in the same packet as a RESET_STREAM gave both
+  events the later frame's code.
+- Fixed: a copy of a packet that was left unacknowledged, since it had a fragment with one
+  gap too many, was processed again (RFC 9000 12.3).
+- Changed: `connection_memory` and `connection_storage` are in `connection_memory.hpp`,
+  which `connection.hpp` includes.
+- Usage guide unchanged: its programs have one connection or a few, whose memory may as
+  well be there from the start; the guide for many is written with slots on demand.
 - Changed: MAX_STREAMS goes with the next packet that the peer acknowledges anyway. It
   gets a packet of its own only when the peer has less than half of its streams left to
   open, says that it is blocked, or has waited for ten seconds; after one second it also

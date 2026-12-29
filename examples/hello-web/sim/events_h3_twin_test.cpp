@@ -2,12 +2,16 @@
 // web::ipv6) on the simulated web host: HTTP/3 on an IPv4-only UDP socket, so each QUIC peer
 // arrives as an IPv4 address, not a mapped one, and the event log's connection, handshake and
 // requests name it as one. Host 2 is the application, 4 the client; one segment, fixed seeds.
+#include <array>
 #include <deque>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/net/testing/sim_network.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/https.hpp>
@@ -62,6 +66,72 @@ struct twin {
 };
 
 } // namespace
+
+TEST_CASE("hello-web events h3 twin: with as few buffer bytes as it takes, one of two clients that "
+          "come at once has to ask again, and both are served") {
+  twin t;
+  REQUIRE(t.started == 0);
+  std::array<http3::testing::client, 2> apps;
+  std::array<hello_h3::fetched, 2> seen;
+  for (std::size_t i = 0; i < 2; ++i) {
+    apps[i].requests.push_back(hello_h3::get("/"));
+    t.sim.ex.spawn(hello_h3::fetch(t.sim.hosts[2 + i]->net, t.sim.ex, t.client, apps[i],
+                                   io::ipv4_endpoint{addr(2), 443}, t.stop.token(), &seen[i]));
+  }
+  REQUIRE(t.sim.run_until([&] { return seen[0].ended && seen[1].ended; }, seconds(60)));
+  for (const auto& app : apps)
+    CHECK_EQ(app.requests[0].status, 200u);
+  // There is memory for one handshake: the other client's got a Retry, and its answer came
+  // when the first was through.
+  CHECK(seen[0].retried != seen[1].retried);
+  CHECK_EQ(t.env.h3->connections, 2u);
+}
+
+TEST_CASE(
+    "h3 buffers: the rings and the handshakes have a limit each, which make up buffer_bytes") {
+  constexpr std::size_t limit = std::size_t{1} << 20;
+  web_host::h3_buffers few(limit);
+  // Each buffer in use, and the bytes that its pool then has taken: whole slabs.
+  const auto take_all = [](auto& pool, std::size_t each, std::vector<vtr::lease>& held) {
+    std::size_t bytes = 0;
+    while (vtr::lease one = pool.try_acquire()) {
+      REQUIRE(bytes <= limit);
+      held.push_back(std::move(one));
+      bytes += each;
+    }
+    return bytes;
+  };
+  std::vector<vtr::lease> held;
+  const std::size_t in_rings = take_all(few.rings, web_host::h3_ring, held);
+  CHECK(in_rings <= limit / 4 * 3);
+  CHECK(in_rings > limit / 2);
+  CHECK(few.send_rings.try_acquire().empty()); // of the same bytes
+  // Streams that hold all of theirs leave the handshakes their quarter.
+  const auto handshake = few.handshakes.try_acquire();
+  const auto session = few.sessions.try_acquire();
+  CHECK(!handshake.empty());
+  CHECK(!session.empty());
+  const std::size_t in_handshakes = take_all(few.sessions, sizeof(web_host::h3_tls), held);
+  CHECK(handshake.capacity() + session.capacity() + in_handshakes <= limit / 4);
+  CHECK(few.handshakes.try_acquire().empty()); // of the same bytes
+  // Unset, there is none.
+  web_host::h3_buffers many(web::h3{}.buffer_bytes);
+  std::vector<vtr::lease> more;
+  while (more.size() * web_host::h3_ring <= limit)
+    more.push_back(many.rings.try_acquire());
+  CHECK(!more.back().empty());
+  // What the boot report counts: every buffer in use, or as many as there may be.
+  using service = web_host::h3_service<net::legacy::udp_socket, exec::executor>;
+  CHECK_EQ(service::most_bytes(10, web::h3{}.buffer_bytes), 10 * std::uint64_t{service::slot_most});
+  CHECK_EQ(service::most_bytes(10, limit), 10 * std::uint64_t{service::slot_bytes} + limit);
+}
+
+TEST_CASE("h3 buffers: fewer bytes than one handshake takes are refused at the start") {
+  const auto [ended, said] = vtr::testing::panics_with(
+      [] { const web_host::h3_buffers few(web_host::h3_buffers::least - 1); });
+  CHECK(ended);
+  CHECK(said.find("not even one handshake") != std::string::npos);
+}
 
 TEST_CASE("hello-web events h3 twin: on an IPv4-only socket a QUIC client's connection, "
           "handshake and requests name its IPv4 address") {

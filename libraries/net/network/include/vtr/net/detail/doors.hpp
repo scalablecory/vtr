@@ -13,6 +13,11 @@
 //     local_endpoint()
 //     close()                nobody new; at most once
 //   bell                     wakes a core's loop: ring() from any thread, any number of times
+//   ear                      how a core hears its bell, made and gone on its thread while it has
+//                            its network:
+//     ear(network, bell)     may throw; it is tried again
+//     wait(stop)             an awaitable, one at a time: until the bell was rung since the last
+//                            one, or the stop. A throw is as the constructor's
 //   sleep                    what the keeper waits in:
 //     ring()                 from any thread
 //     wait(doors, room, timeout)  until a ring, somebody at one of these doors, or the time is over
@@ -247,7 +252,9 @@ public:
   void failed(std::exception_ptr why) noexcept {
     first_.with([&](std::exception_ptr& first) {
       if (!first)
-        first = std::move(why); // NOLINT(bugprone-move-forwarding-reference)
+        // Microsoft's has no move, and is copied.
+        // NOLINTNEXTLINE(bugprone-move-forwarding-reference,performance-move-const-arg)
+        first = std::move(why);
     });
     end_all();
   }

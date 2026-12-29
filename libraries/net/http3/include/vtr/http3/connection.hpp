@@ -223,14 +223,17 @@ public:
   // fields (lowercase names; connection-specific fields are dropped), and the body as one
   // DATA frame, then the stream's end. A HEAD request's body is not sent; 204 and 304
   // send none. The bytes are copied: the arguments may go when this returns. False when
-  // the stream has no request to answer, or the heap refused the output (the stream is
-  // then reset with H3_INTERNAL_ERROR).
+  // the stream has no request to answer, or the heap or QUIC's pool refused the memory for the
+  // output (the stream is then reset with H3_INTERNAL_ERROR).
   // The request is then released (release()).
   bool respond(quic::stream_id stream, std::uint16_t status, std::span<const http::field> fields,
                std::span<const std::byte> body) noexcept;
 
   // A response in steps (the streaming kinds, decision 0125 item 8): its HEADERS, then
-  // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's.
+  // DATA in pieces. Field names are sent lowercased (RFC 9114 4.2), as respond's. Each step is
+  // false too when QUIC has no memory to send it (quic::connection_memory::rings): then the
+  // stream was reset with H3_INTERNAL_ERROR, and only release() is left. A response that waits
+  // for room has its memory already.
   //
   // respond_head queues the HEADERS frame: `status` (200 to 599, as respond's: interim
   // responses are not offered), `fields`, and content-length when `content_length` is not
@@ -353,10 +356,13 @@ private:
   // Output: our three streams and the request streams (src/response.cpp).
   bool queue(quic::stream_id id, detail::byte_queue& q, std::span<const std::byte> bytes,
              bool fin) noexcept;
-  // Returns the octets QUIC took.
-  std::size_t flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept;
+  // Gives QUIC what it takes of `q` now, counted in `out_taken`. False when QUIC has no memory
+  // for it (quic::stream_error::no_memory): the stream, or for ours the connection, fails.
+  bool flush(quic::stream_id id, detail::byte_queue& q, bool fin,
+             std::uint64_t& out_taken) noexcept;
   // flush() of a request's response queue, counting what QUIC took (the stall deadline).
-  void flush_out(stream_record& s) noexcept;
+  bool flush_out(stream_record& s) noexcept;
+  bool send_out(stream_record& s) noexcept; // flush_out(), the stream reset when it fails
   void flush_all() noexcept;
   void maybe_retire(stream_record& s) noexcept;
   void write_decoder_stream(std::span<const std::byte> bytes) noexcept;

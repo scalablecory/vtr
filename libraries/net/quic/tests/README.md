@@ -46,19 +46,19 @@ stops virtual time, so a send loop is a failed check, not a hang. The test link'
 
 ## quic_misbehaviour_test
 
-41 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
+42 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
 at both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
 only a server sends, CID retirement and issue abuse, a repeated NEW_CONNECTION_ID for an
 ID we retired, unknown and truncated frames, the CONNECTION_CLOSE on the wire naming an
-unknown or forbidden frame's type, each reserved bit, empty packets, CRYPTO
-overflow, STREAM in an Initial, a coalesced packet with another DCID, TLS alerts, a bad
-Finished, a session complete without 1-RTT secrets, missing and invalid transport
-parameters, a second key update before our ACK) closes with the error RFC 9000 names, and
-the frame type; old-phase packets open with the previous key; only authenticated
-datagrams earn amplification credit; resource exhaustion (retirement loops against the
-issue budget, PATH_CHALLENGE floods, reassembly ranges, whose dropped fragments come
-again from a real sender, packet number gaps, a full sent-packet ring, slots) leaves the
-connection working.
+unknown or forbidden frame's type, each reserved bit, empty packets, CRYPTO overflow,
+STREAM in an Initial, a coalesced packet with another DCID, TLS alerts, a bad Finished, a
+session complete without 1-RTT secrets, missing and invalid transport parameters, a second
+key update before our ACK) closes with the error RFC 9000 names, and the frame type;
+old-phase packets open with the previous key; only authenticated datagrams earn
+amplification credit; resource exhaustion (retirement loops against the issue budget,
+PATH_CHALLENGE floods, reassembly ranges, whose dropped fragments come again from a real
+sender while a copy of their packet does nothing, packet number gaps, a full sent-packet
+ring, slots) leaves the connection working.
 
 ## quic_endpoint_test
 
@@ -240,6 +240,15 @@ A harness boundary, not a coverage gap: a packet injected into the client makes 
 acknowledge packet numbers the server never sent (correct, RFC 9000 13.1), so
 `quic_connection_fuzz` stops passing each side's own answers to the other; both sides'
 input paths are still reached.
+
+`quic_on_demand_fuzz` gives the same packets and writes to a pair whose memory comes on
+demand, with 0 to 4 rings a side, and to one with fixed storage; 4 hand-written seeds in
+`fuzz/on_demand_corpus`, among them two packets that crashed. What the first pair refuses
+for want of a ring is not given to the second; after each record both must be in the same
+state, with the same events, bytes read, bytes sent and bytes acknowledged. Left out: key
+updates (without a ring the key before is gone) and what is read once a connection is
+`closed` (its rings are gone). Neither side hears the other, so loss and recovery between
+two such connections are the suites', not this target's.
 
 ## Equivalent mutants
 

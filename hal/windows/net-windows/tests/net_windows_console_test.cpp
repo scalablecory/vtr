@@ -1,11 +1,15 @@
 // system_network::ctrl_c, with keys that are pressed in a console of this test's own: Windows
 // sends them to every program of a console. So the test starts itself again, in one without a
 // window.
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <string>
 #include <tuple>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/net/system_cores.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -53,6 +57,13 @@ heard waited(DWORD key, int times) {
   return net::run([&](auto& net) { return wait_twice(net, key, times); });
 }
 
+task<void> press_once_all_wait(net::core_network& net, const std::atomic<std::size_t>& waiting) {
+  while (waiting < net.core().count())
+    (void)co_await net.loop().sleep_for(1_ms);
+  (void)co_await net.loop().sleep_for(20_ms); // the last one counts before it waits
+  CHECK(::GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0) != 0);
+}
+
 // This test, started again for `part`: how it ended.
 DWORD in_own_console(const char* part) {
   char path[MAX_PATH];
@@ -91,6 +102,34 @@ TEST_CASE("net windows console: heard by all") {
   const heard stopped = waited(CTRL_C_EVENT, 0);
   CHECK(!stopped.first);
   CHECK(!stopped.second);
+}
+
+TEST_CASE("net windows console: heard on every core") {
+  if (!started_again()) {
+    CHECK_EQ(in_own_console("heard on every core"), 0u);
+    return;
+  }
+  for (const std::size_t most : {std::size_t{1}, std::size_t{4}}) {
+    std::atomic<std::size_t> waiting = 0;
+    std::atomic<std::size_t> heard = 0;
+    std::atomic<std::size_t> by_key = 0;
+    net::run_on_every_core(
+        net::at_most{most},
+        [](auto& net, auto& before, auto& after, auto& told) -> task<void> {
+          ++before;
+          if (net.core().first())
+            REQUIRE(net.loop().spawn(press_once_all_wait(net, before)));
+          if (co_await net.ctrl_c())
+            ++after;
+          if (net.core().stopped_by_key())
+            ++told;
+        },
+        waiting, heard, by_key);
+    const std::size_t cores = std::min(most, net::usable_cores());
+    CHECK_EQ(waiting.load(), cores);
+    CHECK_EQ(heard.load(), cores);
+    CHECK_EQ(by_key.load(), cores);
+  }
 }
 
 TEST_CASE("net windows console: the second one ends the program") {

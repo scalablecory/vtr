@@ -275,11 +275,11 @@ TEST_CASE("quic misbehaviour: a packet with no frames is PROTOCOL_VIOLATION") {
 
 TEST_CASE("quic misbehaviour: CRYPTO past the buffer is CRYPTO_BUFFER_EXCEEDED") {
   established<> e;
-  e.to_server(frames([](writer& w) {
+  e.to_client(frames([](writer& w) {
     const std::byte b[1] = {};
     write_crypto(w, 100'000, b);
   }));
-  CHECK(e.server_failed(transport_error::crypto_buffer_exceeded));
+  CHECK(e.client_failed(transport_error::crypto_buffer_exceeded));
 }
 
 TEST_CASE("quic misbehaviour: STREAM in an Initial packet is PROTOCOL_VIOLATION") {
@@ -589,11 +589,44 @@ TEST_CASE(
   CHECK(e.h.server.statistics().range_overflows >= 12); // 20 fragments, 8 ranges
 }
 
+TEST_CASE("quic exhaustion: a copy of a packet whose fragment did not fit does nothing (12.3)") {
+  established<> e;
+  const auto fragment = [&](std::uint64_t off) {
+    return frames([&](writer& w) {
+      write_stream_header(w, 4, off, 1, false);
+      w.u8(7);
+    });
+  };
+  for (std::uint64_t i = 0; i < 9; ++i) // the ninth needs a ninth range
+    e.to_server(fragment(2 + 4 * i));
+  const auto& stats = e.h.server.statistics();
+  REQUIRE(stats.range_overflows == 1);
+  const auto before = stats.duplicates;
+  --e.pn; // the same number again: from the network, or from somebody who kept it
+  e.to_server(fragment(2 + 4 * 8));
+  CHECK_EQ(stats.range_overflows, 1u);
+  CHECK_EQ(stats.duplicates, before + 1);
+  // Under a new number, as its sender sends it again, it is read.
+  e.to_server(fragment(2 + 4 * 8));
+  CHECK_EQ(stats.range_overflows, 2u); // read, and there is no room yet
+  e.to_server(frames([&](writer& w) {
+    write_stream_header(w, 4, 0, 32, false);
+    for (int i = 0; i < 32; ++i)
+      w.u8(7);
+  }));
+  e.to_server(fragment(2 + 4 * 8));
+  CHECK_EQ(stats.range_overflows, 2u);
+  CHECK_EQ(stats.duplicates, before + 1);
+  CHECK(e.h.server.state() == conn_state::established);
+}
+
 TEST_CASE("quic exhaustion: a packet whose fragment did not fit the ranges is not acknowledged") {
   // Review P11Q-1: the dropped bytes must come again, so the packet that carried them is
   // not acknowledged (the peer declares it lost and resends its frames). STREAM and CRYPTO.
   for (const bool crypto : {false, true}) {
     established<> e;
+    if (crypto && e.h.sessions_done != 0)
+      continue; // memory on demand: CRYPTO after the handshake is an error by itself
     const std::uint64_t first = e.pn;
     // Ten one-byte fragments with gaps, one per packet: the ninth and tenth need a ninth
     // and tenth range.

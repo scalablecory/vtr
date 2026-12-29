@@ -62,5 +62,8 @@ Usage guide unchanged: the call is each system's, and `net-linux`'s guide shows 
   says of a type that no argument has it (`is_no_argument`), so that a server can refuse
   such an object when it is compiled.
 Usage guide unchanged: `web::serve` asks for these, and a program does not.
+- `run_cores.hpp`: the threads of `net::run_on_every_core` and how they begin and end, for
+  each system that has threads.
+Usage guide unchanged: programs call it by the system's header.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.
