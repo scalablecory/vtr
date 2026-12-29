@@ -197,6 +197,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `http3_reader.hpp`: what a server says on the streams of HTTP/3.
 - `quic_way.hpp`: connections by QUIC, each with a socket of its own.
 - `answers.hpp`: judges an answer, and reads those of HTTP/1.1.
+- `scenario.hpp`, `scenario.cpp`: a run that is more than one page, by name: it draws each
+  request and knows its right answer. `shop.cpp` has the shop of the suite's
+  `contract.md`, and `web_tests.cpp` TechEmpower's tests. The program does not take them
+  yet.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
@@ -244,6 +248,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
 - `load_words_test` (39 cases): what is typed, the first look, and every line of the
   report.
+- `load_scenario_test` (10 cases): each scenario's requests, their shares, and its
+  judgement of right and wrong answers, against a shop that works each answer out a second
+  time.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU and its lost datagrams, a server without room, and the bound on its own
   work for a request (about 9,000 instructions and 2.7 us, as below).

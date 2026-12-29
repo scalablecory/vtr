@@ -384,6 +384,11 @@ for each core. For the owner: point it at any server and read the table.
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can
         wait for it while another connection is open and idle.
+- [ ] How much of the times of many connections is the tool's: without a rate, against a
+      server with a delay of 1 ms, P50 is 1.13 ms with 8 connections and 1.66 ms with 64,
+      or 1.35 ms with two threads of the tool, and the report blames nobody (2026-12-29, a
+      busy computer). A quiet one decides. Until then the baseline gives the tool as many
+      threads as keep its own delay out of the numbers.
 - [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
       (`load_program_test`), and a simulated network with exact times
       (`load_worker_test`), a server that stands still for a second among them, which the
@@ -520,6 +525,9 @@ for each core. For the owner: point it at any server and read the table.
           instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
           first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
           `web_client_made_up_test`, `dns_over_tls_test`).
+      - [ ] One test that sees both: a request by `web::client` over a real network runs
+            AES by the processor. Now one sees that the network is asked, and another
+            that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.

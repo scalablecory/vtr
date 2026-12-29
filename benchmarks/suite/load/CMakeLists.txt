@@ -44,6 +44,8 @@ vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
+vtr_test(NAME load_scenario_test SOURCES tests/load_scenario_test.cpp scenario.cpp shop.cpp
+  web_tests.cpp DEPS crypto)
 vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
