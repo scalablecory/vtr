@@ -62,8 +62,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   next move. The ID of an address that the client probes is kept, and a packet from an
   address for which there is no ID is read, though the server does not go there: it may
   bring a new ID, and the server retires one that is not in use.
-- Usage guide unchanged: a server follows its clients by itself; no call or setting changes
-  with these repairs.
+- Usage guide unchanged: a server follows its clients by itself, and reads and answers their
+  packets as before; no call or setting changes with these repairs.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.
