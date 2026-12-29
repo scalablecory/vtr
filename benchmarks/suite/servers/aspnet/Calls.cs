@@ -11,11 +11,10 @@ public static class Calls
     const long LargestId = (1L << 53) - 1;
 
     public static async Task<Results<Ok<LoginAnswer>, JsonHttpResult<Failure>>> Login(
-        LoginRequest request, Store store, Sessions sessions)
+        LoginRequest request, Store store, Passwords passwords, Sessions sessions)
     {
         var account = await store.FindAccount(request.Email);
-        // An email that nobody has costs the same, so that the time does not tell who has one.
-        var right = Passwords.Check(request.Password, account?.PasswordLine ?? Passwords.Nobodys);
+        var right = await passwords.Check(request.Password, account?.PasswordLine);
         if (account is null || !right)
             return TypedResults.Json(new Failure("wrong_email_or_password"),
                 ShopJson.Default.Failure, statusCode: StatusCodes.Status401Unauthorized);

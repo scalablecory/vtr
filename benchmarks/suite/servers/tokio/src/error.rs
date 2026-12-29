@@ -77,7 +77,8 @@ impl From<tokio_postgres::Error> for Failure {
 }
 
 impl From<deadpool_postgres::PoolError> for Failure {
-    fn from(_: deadpool_postgres::PoolError) -> Self {
+    fn from(error: deadpool_postgres::PoolError) -> Self {
+        tracing::warn!("no connection to PostgreSQL for a transaction: {error:?}");
         Failure::Busy
     }
 }
