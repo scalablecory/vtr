@@ -36,8 +36,8 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   names its challenge at compile time (`web::unauthorized_t<"Bearer">`). A runtime 401
   with no declared challenge (`web::status{401}` or a wildcard result holding it) is
   answered 500 Internal Server Error (RFC 9110 15.5.2).
-- Body parameters (`bind.hpp`, `body.hpp`): a handler gets the request body only through a
-  parameter that asks for one: a described type (`body_parameter`, below),
+- Body parameters (`bind.hpp`, `request_body.hpp`): a handler gets the request body only
+  through a parameter that asks for one: a described type (`body_parameter`, below),
   `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
   `web::body_reader&` (a coroutine handler reads pieces as they arrive with
   `co_await body.read()`; a body larger than memory stays streamed). The request a handler
@@ -213,7 +213,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   done for, and `cause_source`, the state a host binds to give it (decision 0244).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
   `required_query`, `body_parameter`.
-- `include/vtr/web/body.hpp`: `body_bytes` (the whole body as a handler parameter) and
+- `include/vtr/web/request_body.hpp`: `body_bytes` (the whole body as a handler
+  parameter) and
   `body_reader` (a coroutine handler's reader for the body as it arrives).
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
   `query_is`; the route option `json_limit`.

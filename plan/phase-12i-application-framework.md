@@ -48,7 +48,8 @@ accepted").
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
         never depends on another route; adding a JSON route no longer empties the body
         another handler reads. Landed: `web::body_bytes` and `web::body_reader&` in
-        `vtr/web/body.hpp`; the request a handler binds has an empty body in every table.
+        `vtr/web/request_body.hpp`; the request a handler binds has an empty body in every
+        table.
     - [ ] Its cost on a route without a body parameter:
           `tools/footprint/footprint.py diff --symbols hello_web,hello_minimal -p
           kvm-x86_64 --base 51cbf6582` measured hello_web `.text` +4608, `.rodata` +2464,

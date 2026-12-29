@@ -45,12 +45,12 @@
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/bind.hpp>   // web::field, web::required_query (web::field asked)
-#include <vtr/web/body.hpp>   // web::body_reader (landed in 12i batch 1)
 #include <vtr/web/client.hpp> // web::client (asked)
 #include <vtr/web/events.hpp>
 #include <vtr/web/filters.hpp>         // web::filter (asked)
 #include <vtr/web/json.hpp>            // described bodies and results
 #include <vtr/web/problem.hpp>         // web::problem, web::problem_errors (asked)
+#include <vtr/web/request_body.hpp>    // web::body_reader (landed in 12i batch 1)
 #include <vtr/web/response_writer.hpp> // web::response_writer (asked)
 #include <vtr/web/results.hpp>
 #include <vtr/web/router.hpp>

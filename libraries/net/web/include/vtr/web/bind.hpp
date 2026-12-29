@@ -17,7 +17,7 @@
 //   - a body parameter: a type an adapter reads from the request body (`body_parameter`,
 //     below: with `<vtr/web/json.hpp>`, a JSON-described type), `web::body_bytes` (the whole
 //     body, in the request's arena), or `web::body_reader&` (a coroutine handler's reader
-//     for the body as it arrives; body.hpp), at most one per handler, and only on a POST,
+//     for the body as it arrives; request_body.hpp), at most one per handler, and only on a POST,
 //     PUT or PATCH route (both compile errors). A described type is bound by value or
 //     `const T&`; `web::body_bytes` by value or `const web::body_bytes&`; a coroutine
 //     handler takes described and whole bodies by value.
@@ -59,8 +59,8 @@
 
 namespace vtr::web {
 
-struct body_bytes; // body.hpp
-class body_reader; // body.hpp
+struct body_bytes; // request_body.hpp
+class body_reader; // request_body.hpp
 
 // The request's arena as a handler binds it (`web::arena&`): the request's alloc::arena
 // itself (decision 0114 item 4). A handler allocates from it, and may mark() and rewind()
@@ -88,7 +88,7 @@ concept from_text = requires(std::string_view text) {
 // program that includes no adapter has no body parameter and none of this code. `rq.body`
 // holds the whole body: a router with a whole-body route pulls it into the request's arena
 // first (router.hpp). A `web::body_reader&` parameter reads the body as it arrives instead
-// (body.hpp); the `http::request` a handler binds has an empty body either way.
+// (request_body.hpp); the `http::request` a handler binds has an empty body either way.
 template <class T>
 struct body_parameter {
   static constexpr bool enabled = false;

@@ -43,7 +43,7 @@ consteval bool whole_body_param() noexcept {
   else
     return body_parameter<U>::enabled || std::same_as<U, body_bytes>;
 }
-// Whether parameter A is the streaming reader, web::body_reader& (body.hpp).
+// Whether parameter A is the streaming reader, web::body_reader& (request_body.hpp).
 template <class A>
 constexpr bool body_reader_param = std::same_as<A, body_reader&>;
 

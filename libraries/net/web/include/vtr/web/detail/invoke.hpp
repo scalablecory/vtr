@@ -15,11 +15,11 @@
 #include <vtr/http/server.hpp>
 #include <vtr/uri/percent.hpp>
 #include <vtr/web/bind.hpp>
-#include <vtr/web/body.hpp>
 #include <vtr/web/detail/handler.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/respond.hpp>
 #include <vtr/web/handler_task.hpp>
+#include <vtr/web/request_body.hpp>
 #include <vtr/web/results.hpp>
 
 namespace vtr::web::detail {

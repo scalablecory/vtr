@@ -3,7 +3,7 @@
 // route (a handler returning a handler_task, handler_task.hpp) makes it http's awaited
 // kind: its call returns an awaited_response, and the chosen coroutine handler runs when
 // the server awaits that; a table without one instantiates none of it. A table with a body
-// route (a described type, body_bytes or body_reader&, bind.hpp and body.hpp) makes it a
+// route (a described type, body_bytes or body_reader&, bind.hpp and request_body.hpp) makes it a
 // pulling handler (http::pulling_handler): the server calls it after the head, and the
 // whole body of a request a whole-body route takes is pulled into the request's arena
 // before its parameters bind, while a body_reader route reads the stream as it arrives; a
@@ -78,7 +78,6 @@
 #include <vtr/http/server.hpp>
 #include <vtr/uri/uri.hpp>
 #include <vtr/web/bind.hpp>
-#include <vtr/web/body.hpp>
 #include <vtr/web/detail/allow.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/invoke.hpp>
@@ -87,6 +86,7 @@
 #include <vtr/web/errors.hpp>
 #include <vtr/web/handler_task.hpp>
 #include <vtr/web/predicates.hpp>
+#include <vtr/web/request_body.hpp>
 #include <vtr/web/results.hpp>
 #include <vtr/web/routes.hpp>
 
