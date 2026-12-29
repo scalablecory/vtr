@@ -471,7 +471,7 @@ TEST_CASE("quic streams: credit that is due behind a full congestion window wait
   const instant from = e.h.now;
   REQUIRE(e.h.settle(time::seconds(12), {}, 5'000));
   CHECK(e.h.now - from >= time::seconds(10)); // the credit's timer ran
-  CHECK_EQ(e.told(), 0u); // no packet of its own could go
+  CHECK_EQ(e.told(), 0u);                     // no packet of its own could go
   lost = false;
   REQUIRE(e.h.settle(time::seconds(10), [&] { (void)drain(e.h.client, 0); }));
   CHECK(e.told() != 0);
