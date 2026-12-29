@@ -530,15 +530,11 @@ for each core. For the owner: point it at any server and read the table.
           had too little of the machine to say; a request cost 41 us of CPU time on one,
           two and three.
     - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
-  - [x] Windows: `net::run_on_every_core` there, with one accepting thread by the same code
-        as on Linux, and `web::serve` with HTTP/1.1 and https on it (2026-12-29).
+  - [x] Windows: net::run_on_every_core there, with one accepting thread by the same code as on Linux... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
           into groups. `net::usable_cores` follows its documents there.
     - [ ] Not tried: Ctrl-C while connections are dealt out, https while cores end or fail,
           a job that allows some processor groups only.
-    - [ ] `iocp_quic_test`, "a QUIC server that has refusals reported": once, with 93 other
-          tests in the same run, Windows reported 92 of the 100 refusals that it counts;
-          alone it passed 3 of 3. Not explained.
     - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.

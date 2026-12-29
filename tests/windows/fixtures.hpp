@@ -21,6 +21,7 @@ inline constexpr random::key key{0x0123456789abcdef, 0xfedcba9876543210};
 // The receives a socket was asked for, and those that a port unreachable ended.
 struct tally {
   int receives = 0, refused = 0;
+  time::instant first_refusal{}, last_refusal{};
 };
 // A receive that counts its refusal.
 template <class A>
@@ -33,8 +34,11 @@ struct watched_receive {
   }
   auto await_resume() {
     auto c = receive.await_resume();
-    if (!c.status && c.status.error() == io::error::connection_refused)
-      ++seen->refused;
+    if (!c.status && c.status.error() == io::error::connection_refused) {
+      seen->last_refusal = iocp::monotonic_clock{}.now();
+      if (++seen->refused == 1)
+        seen->first_refusal = seen->last_refusal;
+    }
     return c;
   }
 };
@@ -79,9 +83,14 @@ struct host {
   }
 };
 
+// Windows reports so many refusals in each half second, for all programs together (measured on
+// Windows 11, loopback); the datagrams after them are dropped without a word.
+inline constexpr int refusals_of_windows = 100;
+
 // Sends `count` datagrams from `from` to a port nobody holds: as many refusals wait for its
-// receives, if it has them reported.
+// receives, if it has them reported, unless other tests have used up Windows' number.
 inline task<void> provoke(host& h, socket& from, int count) {
+  CHECK(count <= refusals_of_windows * 6 / 10); // the rest is for tests at the same time
   const io::ipv4_endpoint nobody = h.unused();
   for (int i = 0; i < count; ++i) {
     lease one = h.pool.try_acquire();
