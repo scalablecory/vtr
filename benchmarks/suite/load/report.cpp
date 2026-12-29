@@ -103,7 +103,9 @@ void add_failures(std::string& out, const tally& all) {
   line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
                        "above.");
   if (all.failed_connects != 0)
-    out += with_commas(all.failed_connects) + " times the server did not take a connection.\n";
+    out += with_commas(all.failed_connects) + (all.failed_connects == 1 ? " time" : " times") +
+           " the server did not take a connection. Why, the last time: " +
+           std::string(all.not_taken_since) + ".\n";
 }
 
 // So that a server that keeps its connections is not compared unawares with one that does not.

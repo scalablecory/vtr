@@ -200,6 +200,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
+- `load_http3_test` (16 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
+  slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a word,
+  lost datagrams, broken rules, a server without room, a quiet connection, the first look.
 - `load_words_test` (35 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,

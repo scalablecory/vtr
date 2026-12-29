@@ -481,6 +481,7 @@ TEST_CASE("load: where nobody listens each request is lost, and the run ends in 
     CHECK_EQ(ends_of(told), told.asked);
     CHECK(told.failed_connects >= 5);
     CHECK(told.failed_connects < 200);
+    CHECK_EQ(told.not_taken_since, "connection refused");
     CHECK((net.loop().now() - begun) < 14_s);
   }
 }

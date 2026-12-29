@@ -20,6 +20,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/core/panic.hpp>
 #include <vtr/http3/frame.hpp>
@@ -106,7 +107,7 @@ public:
   void begin(quic_end& way) {
     way_ = &way;
     theirs_ = {};
-    greeted_ = broken_ = short_of_streams_ = false;
+    greeted_ = broken_ = short_of_streams_ = owes_word_ = false;
     const vtr::quic::transport_parameters& peer = way.connection->peer_parameters();
     most_ = peer.initial_max_streams_bidi;
     duration idle = vtr::time::seconds(30); // quic::config's, which this side has said
@@ -139,6 +140,10 @@ public:
       put(*stream, of_->request_, vtr::io::write_option::flush_and_shutdown_write);
       mark_of(count) = {.stream = *stream};
     }
+    // A server may grant the next stream only when it knows that its last answer has come, and
+    // that this side would say up to 25 ms later (RFC 9000 13.2.1), unless it has more to send.
+    if (short_of_streams_ && std::exchange(owes_word_, false))
+      (void)one.ping();
     const auto next = one.send(out_, now);
     return {std::span(out_).first(next.size), count};
   }
@@ -185,7 +190,7 @@ public:
       return "a stateless reset: the server does not know the connection any more";
     if (why.local)
       return {};
-    return why.app ? name_of_h3(why.code) : name_of_quic(why.code);
+    return why.app ? name_of_h3(why.code) : std::string_view(name_of_quic(why.code));
   }
   // No stream ends so.
   template <class Asked>
@@ -273,6 +278,7 @@ private:
     std::size_t place = 0;
     while (place < asked.count() && asked.mark_of(place).stream != stream)
       ++place;
+    owes_word_ = owes_word_ || reset;
     if (place == asked.count() || reset) { // of a request that has ended: only its place is freed
       (void)read_all(stream, [](std::span<const std::byte>) { return true; });
       if (place != asked.count())
@@ -295,6 +301,7 @@ private:
     }
     if (!ended)
       return;
+    owes_word_ = true;
     if (answer.in_frame())
       return refuse(http3_error::frame_error);
     if (answer.whole())
@@ -332,29 +339,6 @@ private:
       return qpack[code - 0x200];
     return "an error without a name";
   }
-  // RFC 9000 20.1.
-  static std::string_view name_of_quic(std::uint64_t code) noexcept {
-    constexpr std::array<std::string_view, 17> names = {"",
-                                                        "INTERNAL_ERROR",
-                                                        "CONNECTION_REFUSED",
-                                                        "FLOW_CONTROL_ERROR",
-                                                        "STREAM_LIMIT_ERROR",
-                                                        "STREAM_STATE_ERROR",
-                                                        "FINAL_SIZE_ERROR",
-                                                        "FRAME_ENCODING_ERROR",
-                                                        "TRANSPORT_PARAMETER_ERROR",
-                                                        "CONNECTION_ID_LIMIT_ERROR",
-                                                        "PROTOCOL_VIOLATION",
-                                                        "INVALID_TOKEN",
-                                                        "APPLICATION_ERROR",
-                                                        "CRYPTO_BUFFER_EXCEEDED",
-                                                        "KEY_UPDATE_ERROR",
-                                                        "AEAD_LIMIT_REACHED",
-                                                        "NO_VIABLE_PATH"};
-    if (code < names.size())
-      return names[code];
-    return code >= 0x100 && code <= 0x1ff ? "CRYPTO_ERROR" : "an error without a name";
-  }
 
   common* of_;
   quic_end* way_ = nullptr; // from begin() on
@@ -366,6 +350,7 @@ private:
   bool greeted_ = false;
   bool broken_ = false; // the server has broken a rule, and was told
   bool short_of_streams_ = false;
+  bool owes_word_ = false; // a stream has ended, and the server may not know yet that it has
 };
 
 } // namespace load

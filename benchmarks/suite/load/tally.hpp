@@ -57,6 +57,7 @@ struct tally {
   std::uint64_t connected_in_time = 0; // connections made in the measured time, with TLS its
                                        // handshake too
   std::uint64_t failed_connects = 0;   // in the whole run
+  std::string_view not_taken_since;    // why the last of them failed; of static storage
   std::uint64_t silent = 0;            // connections that had requests, and never an answer
   thread_use used;                     // by the tool's threads in the measured time
   std::uint16_t other_status = 0;      // the last wrong one; 0: there was none
@@ -90,6 +91,8 @@ struct tally {
     idle_dropped += other.idle_dropped;
     connected_in_time += other.connected_in_time;
     failed_connects += other.failed_connects;
+    if (!other.not_taken_since.empty())
+      not_taken_since = other.not_taken_since;
     silent += other.silent;
     used.computed += other.used.computed;
     used.in_line += other.used.in_line;

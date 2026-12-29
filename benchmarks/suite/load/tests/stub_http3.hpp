@@ -97,6 +97,25 @@ struct http3_served {
   std::string scheme, authority, path, fields; // of the last request; "name: value\n" for each
 };
 
+// The server's socket, which can lose what it sends.
+struct lossy {
+  using endpoint_type = vtr::io::ipv6_endpoint;
+  vtr::net::testing::made_up_network::socket_type below;
+  std::uint64_t loses_each; // as http3_behaviour's
+  std::uint64_t sent = 0;
+  auto receive_from(vtr::lease room, vtr::io::cancel_token stop) {
+    return below.receive_from(std::move(room), stop);
+  }
+  auto send_to(vtr::lease data, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
+    if (loses_each != 0 && ++sent % loses_each == 0)
+      to = {to.address(), 9}; // nobody is there
+    return below.send_to(std::move(data), to, stop);
+  }
+  [[nodiscard]] vtr::io::ipv6_endpoint local_endpoint() const noexcept {
+    return below.local_endpoint();
+  }
+};
+
 // The server on one UDP port.
 class http3_server {
   using signer = vtr::tls::testing::signer;
@@ -104,24 +123,6 @@ class http3_server {
   using storage = vtr::quic::connection_storage<112, 4096>;
   static constexpr std::size_t places = 6; // connections at a time
 
-  // Its socket, which can lose what it sends.
-  struct lossy {
-    using endpoint_type = vtr::io::ipv6_endpoint;
-    vtr::net::testing::made_up_socket below;
-    std::uint64_t loses_each;
-    std::uint64_t sent = 0;
-    auto receive_from(vtr::lease room, vtr::io::cancel_token stop) {
-      return below.receive_from(std::move(room), stop);
-    }
-    auto send_to(vtr::lease data, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
-      if (loses_each != 0 && ++sent % loses_each == 0)
-        to = {to.address(), 9}; // nobody is there
-      return below.send_to(std::move(data), to, stop);
-    }
-    [[nodiscard]] vtr::io::ipv6_endpoint local_endpoint() const noexcept {
-      return below.local_endpoint();
-    }
-  };
   // One of the connections, from its handshake on.
   struct guest {
     std::uint64_t life = 0; // which connection it is, of all in this place
@@ -165,7 +166,7 @@ public:
                                              .idle_timeout = how_->idle,
                                              .max_streams_bidi = how_->streams},
                               .tls = {this, &http3_server::greet}},
-                             slots_);
+                             slots_, closed_);
     co_await driver_.serve(door, *this, scope.token());
   }
 
@@ -270,7 +271,7 @@ private:
   }
   vtr::task<void> answers(vtr::quic::connection& one, std::uint64_t life, std::uint64_t stream,
                           http3_reply what) {
-    const auto slept = co_await net_->loop().sleep_for(what.takes - road, scope_->token());
+    const auto slept = co_await net_->loop().sleep_for(what.takes - road * 2, scope_->token());
     guest& its = guests_[&one];
     if (!slept || its.life != life)
       co_return;
@@ -279,7 +280,7 @@ private:
       (void)one.reset_stream(stream, vtr::http3::code(vtr::http3::error_code::internal_error));
     else
       its.says[stream] = {what.raw.empty() ? h3_answer(what.status, what.content) : what.raw, true};
-    driver_.wake();
+    driver_.wake(one);
   }
 
   vtr::net::testing::made_up_network* net_;
@@ -293,6 +294,8 @@ private:
   std::vector<std::unique_ptr<storage>> memory_;
   std::vector<std::unique_ptr<vtr::quic::connection>> connections_;
   std::vector<vtr::quic::connection*> slots_;
+  // So that one that has ended gives its place back at once.
+  std::vector<vtr::quic::closed_connection> closed_{100};
   std::array<std::unique_ptr<session>, places> sessions_;
   std::map<vtr::quic::connection*, guest> guests_;
   vtr::paged_buffer_pool<> datagrams_{2048};

@@ -34,5 +34,7 @@ vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
   DEPS ${load_deps} network-testing TIMEOUT 60)
 vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing)
+vtr_test(NAME load_http3_test SOURCES tests/load_http3_test.cpp options.cpp report.cpp secure.cpp
+  DEPS ${load_deps} uri network-testing pools TIMEOUT 60)
 vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing)

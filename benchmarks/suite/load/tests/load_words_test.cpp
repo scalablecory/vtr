@@ -381,6 +381,7 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
   seen.asked = seen.due_in_time = 10'000;
   seen.ended_in_time = 9'203;
   seen.failed_connects = 12;
+  seen.not_taken_since = "CONNECTION_REFUSED";
   seen.other_status = 500;
   const std::string text = told(what, {seen});
   CHECK(has(text, "due a second              1,000\nrequests a second           810\n"));
@@ -392,7 +393,10 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
   CHECK(has(text, "\n100 requests (1.0 %) got a content of another length"));
   CHECK(has(text, "\n1,000 requests (10.0 %) got lost"));
   CHECK(has(text, "\n797 requests (8.0 %) had no answer"));
-  CHECK(has(text, "\n12 times the server did not take a connection"));
+  CHECK(has(text, "\n12 times the server did not take a connection. Why, the last time: "
+                  "CONNECTION_REFUSED.\n"));
+  seen.failed_connects = 1;
+  CHECK(has(told(what, {seen}), "\n1 time the server did not take a connection. Why"));
 }
 
 TEST_CASE("load: a server that refuses at once is told by its refusals: nobody waits") {

@@ -55,6 +55,38 @@ struct quic_end {
   vtr::quic::path_address from; // whence the last datagram came
 };
 
+// The server's name for why it ends a connection (RFC 9000 20.1), a static string. Empty for 0,
+// which is no error.
+[[nodiscard]] constexpr const char* name_of_quic(std::uint64_t code) noexcept {
+  constexpr std::array<const char*, 17> names = {"",
+                                                 "INTERNAL_ERROR",
+                                                 "CONNECTION_REFUSED",
+                                                 "FLOW_CONTROL_ERROR",
+                                                 "STREAM_LIMIT_ERROR",
+                                                 "STREAM_STATE_ERROR",
+                                                 "FINAL_SIZE_ERROR",
+                                                 "FRAME_ENCODING_ERROR",
+                                                 "TRANSPORT_PARAMETER_ERROR",
+                                                 "CONNECTION_ID_LIMIT_ERROR",
+                                                 "PROTOCOL_VIOLATION",
+                                                 "INVALID_TOKEN",
+                                                 "APPLICATION_ERROR",
+                                                 "CRYPTO_BUFFER_EXCEEDED",
+                                                 "KEY_UPDATE_ERROR",
+                                                 "AEAD_LIMIT_REACHED",
+                                                 "NO_VIABLE_PATH"};
+  if (code < names.size())
+    return names[code];
+  return code >= 0x100 && code <= 0x1ff ? "CRYPTO_ERROR" : "an error without a name";
+}
+
+// A server's refusal of a new connection by one of these codes, as a failure's detail.
+enum class quic_refusal : std::uint16_t {};
+inline constexpr vtr::error_domain quic_refusals{
+    "quic", [](std::uint16_t code) noexcept { return name_of_quic(code); }};
+constexpr const vtr::error_domain& domain_of(quic_refusal) noexcept { return quic_refusals; }
+constexpr vtr::errc to_errc(quic_refusal) noexcept { return vtr::errc::connection_refused; }
+
 namespace detail {
 
 // What a connection stores, for so many streams at once and requests of so many bytes.
@@ -141,7 +173,8 @@ struct quic_block {
   quic_end end;
 };
 
-// Why there is no connection. Throws: connect_error, always.
+// Why there is no connection. Throws, always: connect_error, or quic_refusal with the server's
+// own code.
 [[noreturn]] inline void raise_no_connection(const vtr::quic::connection& one,
                                              const trust& checks) {
   using vtr::tls::alert;
@@ -158,6 +191,10 @@ struct quic_block {
   if (by_tls && (said == alert::protocol_version || said == alert::insufficient_security ||
                  said == alert::handshake_failure))
     vtr::tls::detail::raise_error(connect_error::no_common_version);
+  // As CONNECTION_REFUSED, of a server that has no room.
+  if (!why.local && !why.app && !by_tls && why.code != 0)
+    vtr::raise<vtr::connection_failure>(
+        static_cast<quic_refusal>(std::min<std::uint64_t>(why.code, 0xffff)));
   vtr::tls::detail::raise_error(why.local ? connect_error::broken : connect_error::refused);
 }
 

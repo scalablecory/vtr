@@ -474,6 +474,8 @@ private:
     if (!turn)
       co_return std::nullopt;
     std::optional<stream> way;
+    std::string_view why = "no answer in 5 seconds";
+    static_assert(connect_within == vtr::time::seconds(5));
     {
       vtr::io::linked_cancel_source late(stop);
       const vtr::exec::executor::deadline limit(*of_->loop_, late.source(),
@@ -483,15 +485,18 @@ private:
             co_await of_->net_->connect(address_behind(of_->what_.to, address_), late.token());
         if (made)
           way.emplace(std::move(*made));
-      } catch (const vtr::failure&) { // counted below, and tried again after a pause
+      } catch (const vtr::failure& e) { // counted below, and tried again after a pause
+        why = e.what();
         way.reset();
       }
     }
     of_->door_.release();
     if (way && of_->in_measured(of_->loop_->now()))
       ++of_->seen_.connected_in_time;
-    if (!way && !stop.requested())
+    if (!way && !stop.requested()) {
       ++of_->seen_.failed_connects;
+      of_->seen_.not_taken_since = why;
+    }
     co_return way;
   }
   // Nobody took the connection.

@@ -276,6 +276,7 @@ TEST_CASE("load: during a run too, only the server that was looked at is taken")
   const load::tally told = one_second(server, *whom, {}, seen);
   CHECK_EQ(told.right, 0u);
   CHECK(told.failed_connects > 0);
+  CHECK_EQ(told.not_taken_since, "its certificate is not the one that is expected of it");
   CHECK_EQ(seen.requests, 0u);
 }
 
