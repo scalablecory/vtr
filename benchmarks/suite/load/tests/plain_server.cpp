@@ -8,8 +8,10 @@
 // (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
 // FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
 // connections and hands each to a child, which answers, "apart" for one that hands them to a
-// process that is no child of it, "two" for one that listens on 127.0.0.2 as well, and "h2" for one
-// that speaks HTTP/2 without TLS (RFC 9113) and nothing else. It ends when its input is closed.
+// process that is no child of it, "two" for one that listens on 127.0.0.2 as well, "h2" for one
+// that speaks HTTP/2 without TLS (RFC 9113) and nothing else, and "strays" for one that binds
+// itself to one processor and has a thread that may run on all; "late" for the same whose thread
+// comes with the eighth connection. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -26,6 +28,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sched.h>
 #include <sys/epoll.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -218,6 +221,19 @@ int main(int argc, char** argv) {
   if (form == "threads")
     for (int i = 0; i < 7; ++i)
       std::thread([] { ::pause(); }).detach();
+  ::cpu_set_t everywhere;
+  if (::sched_getaffinity(0, sizeof everywhere, &everywhere) != 0)
+    fail("sched_getaffinity");
+  if (form == "strays")
+    std::thread([] { ::pause(); }).detach();
+  if (form == "strays" || form == "late") {
+    ::cpu_set_t one;
+    CPU_ZERO(&one);
+    for (int i = 0; i < CPU_SETSIZE && CPU_COUNT(&one) == 0; ++i)
+      if (CPU_ISSET(i, &everywhere))
+        CPU_SET(i, &one);
+    ::sched_setaffinity(0, sizeof one, &one);
+  }
   std::printf("%u %d\n", static_cast<unsigned>(ntohs(at.sin_port)), static_cast<int>(::getpid()));
   std::fflush(stdout);
 
@@ -287,6 +303,11 @@ int main(int argc, char** argv) {
         ::setsockopt(guest, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
         guests[guest] = {.guest = ++counted, .heard = {}};
         watch(guest);
+        if (form == "late" && counted == 8)
+          std::thread([everywhere] {
+            ::sched_setaffinity(0, sizeof everywhere, &everywhere);
+            ::pause();
+          }).detach();
         continue;
       }
       char room[16384];

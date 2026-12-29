@@ -4,6 +4,32 @@
 
 namespace load {
 
+allowance allowance_of(std::span<const processor_set> first,
+                       std::span<const processor_set> others) {
+  std::vector<processor_set> kinds; // each once
+  const auto together = [&kinds](std::span<const processor_set> threads) {
+    processor_set all;
+    for (const processor_set& each : threads) {
+      all |= each;
+      if (std::find(kinds.begin(), kinds.end(), each) == kinds.end())
+        kinds.push_back(each);
+    }
+    return all;
+  };
+  const processor_set given = together(first);
+  const processor_set all = given | together(others);
+  std::size_t with_repeats = 0;
+  for (const processor_set& each : kinds)
+    with_repeats += each.count();
+  allowance out{.given = given.count(), .all = all.count()};
+  if (out.all == out.given)
+    return out;
+  out.threads_agree = with_repeats == out.all; // no processor is in two kinds
+  if (out.threads_agree || out.given == 0)     // 0: the first threads have ended
+    out.given = out.all;
+  return out;
+}
+
 server_work work_between(const server_times& before, const server_times& after) {
   using vtr::time::duration;
   duration computed{};

@@ -355,6 +355,11 @@ for each core. For the owner: point it at any server and read the table.
         up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
         looked at for longer, and the report says how much of the rate a point is
         (`load_share_test`).
+  - [x] A server whose threads may run on other processors than it was started on (MsQuic
+        binds its own to all of the computer) gets no share: both numbers are told, with
+        `--server-processors` as the way out. Looked at again after each run, since such
+        threads can come with the load (`load_share_test`, `load_server_cpu_test`). With
+        MsQuic itself it is to be seen with HTTP/3.
   - [ ] No test sees that such a look takes four times as long: the search says so
         (`share_search::longer`, tested), and `rate_for` in `main.cpp` does it, untested.
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is

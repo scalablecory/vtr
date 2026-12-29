@@ -194,6 +194,14 @@ std::string too_little_text() {
          "process does its work. Name that one with --server-pid";
 }
 
+std::string odd_processors_text(std::string_view server, std::size_t given, std::size_t all) {
+  return std::string(server) + " was started on " + processors_text(given) +
+         ", and its threads may run on " + std::to_string(all) +
+         ": a library can choose for its own threads, as MsQuic does for HTTP/3. Say how many the "
+         "server was given, as in --server-processors " +
+         std::to_string(given);
+}
+
 std::string odd_status(std::uint16_t status) {
   if (status < 300)
     return "";
@@ -426,8 +434,8 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
   }
-  if (server.too_little)
-    out += "How much the server computed is not known: " + too_little_text() + ".\n";
+  if (!server.unknown.empty())
+    out += "How much the server computed is not known: " + server.unknown + ".\n";
   if (!server.shares.empty())
     out += "The server's CPU is what " + server.name + " computed, of the time of " +
            processors_text(server.processors) +

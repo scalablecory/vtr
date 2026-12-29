@@ -33,8 +33,10 @@ struct server_use {
   // The part of the time for which the busiest of its threads computed: 1 is a full thread. One
   // for each run, where there are shares.
   std::vector<double> busiest = {};
-  std::size_t hidden = 0;  // sockets that listen beside its own, of processes of other users
-  bool too_little = false; // it computed less than so many requests can need: somebody else did
+  std::size_t hidden = 0; // sockets that listen beside its own, of processes of other users
+  // Why there are no shares, though the program is seen: too_little_text() or
+  // odd_processors_text(). Else empty.
+  std::string unknown = {};
 };
 
 // Over this part of standing in line the server's times are not its own.
@@ -76,7 +78,12 @@ enum class limit : std::uint8_t {
 // What makes a found rate less exact, for the summary too; empty when a point of the server's
 // processors is a small part of the rate (share_search::rate_of_a_point).
 [[nodiscard]] std::string rough_rate(double rate_of_a_point);
+// It computed less than so many requests can need: somebody else did.
 [[nodiscard]] std::string too_little_text();
+// It was given so many processors at first or by its first thread, and its threads may run on
+// others too.
+[[nodiscard]] std::string odd_processors_text(std::string_view server, std::size_t given,
+                                              std::size_t all);
 // Before a run, when the right answer is one that a person may not have meant; else empty.
 [[nodiscard]] std::string odd_status(std::uint16_t status);
 // "27 %", and "27.4 %".

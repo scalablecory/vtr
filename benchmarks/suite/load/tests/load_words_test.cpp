@@ -464,7 +464,8 @@ TEST_CASE("load: so little computing that somebody else must do the work is not 
   CHECK(!load::believable(99_ms, 1'000'000, 10));
   CHECK(load::believable(0_s, 0, 1));
   const load::options what = *typed({"localhost"});
-  const load::server_use other{.name = "shop", .processors = 4, .shares = {}, .too_little = true};
+  const load::server_use other{
+      .name = "shop", .processors = 4, .shares = {}, .unknown = load::too_little_text()};
   const std::string text = told(what, {ten_seconds(1000, 1_ms)}, true, other);
   CHECK(has(text, "How much the server computed is not known: the server's processes computed less "
                   "than a microsecond for each request, so another process does its work. Name "

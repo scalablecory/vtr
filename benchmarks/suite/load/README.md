@@ -115,10 +115,11 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   warm-up that is longer than its answers take.
 - **The server's CPU** is what the program that listens on the port computed, with the
   processes that it started, of the time of the processors that it was given: those that
-  it may run on, looked up once at the start, or `--server-processors`. How many threads
-  it has does not matter. Give two servers that you compare the same processors. A
-  container that may use less than its processors is not seen: say so with
-  `--server-processors`.
+  it may run on, or `--server-processors`. A library can bind its threads to others, as
+  MsQuic does: then the program tells both numbers and wants `--server-processors`. It
+  looks at the start and after each run. How many threads the server has does not matter.
+  Give two servers that you compare the same processors. A container that may use less
+  than its processors is not seen: say so with `--server-processors`.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -198,7 +199,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (12 cases): the search against made-up servers whose share goes with
+- `load_share_test` (13 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
   is read; and the listening socket.
@@ -208,7 +209,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
   each.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, a process apart, and other programs on the processors.
+  idle ones, a child that answers, a process apart, threads that choose other processors,
+  and other programs on them.
 - Mutations: `tests/mutations.json`.
 
 **Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,

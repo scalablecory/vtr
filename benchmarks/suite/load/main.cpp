@@ -172,6 +172,17 @@ bool believable(const load::options& what, const outcome& one) {
   return load::believable(one.work.computed, one.seen.done_in_time, what.at_once);
 }
 
+// Why nobody can say how many processors the server was given, by its threads of now; empty when
+// they are those of the start, or the person has said it.
+std::string odd_processors(const load::options& what, const bench& on) {
+  if (what.server_processors != 0 || !on.process)
+    return "";
+  const load::allowance now = on.process->processors();
+  if (now.all == 0 || (now.threads_agree && now.all == on.processors))
+    return "";
+  return load::odd_processors_text(on.process->name(), on.processors, now.all);
+}
+
 // All runs of one load, and their table. Nothing when no right answer came.
 std::optional<load::share_result> measure_runs(const load::options& what, const bench& on) {
   std::vector<load::tally> runs;
@@ -183,14 +194,17 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     if (one.share) {
       use.shares.push_back(*one.share);
       use.busiest.push_back(one.work.busiest);
-      use.too_little = use.too_little || !believable(what, one);
+      if (!believable(what, one))
+        use.unknown = load::too_little_text();
     }
+    if (use.unknown.empty()) // a thread may have come with the load
+      use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
     runs.push_back(one.seen);
   }
-  if (use.shares.size() != runs.size() || use.too_little)
+  if (use.shares.size() != runs.size() || !use.unknown.empty())
     use.shares.clear(); // the server has ended, or was started again, or is somebody else
   if (on.process) {
     use.name = on.process->name();
@@ -201,6 +215,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   if (!any)
     return std::nullopt;
   load::share_result out;
+  if (!what.server_cpu.empty() && use.shares.empty())
+    out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
   out.flaws = load::flaws(what, on.threads, runs, use);
@@ -342,6 +358,10 @@ int measure_shares(const load::options& what, const bench& on) {
     complain("no right answer came, so there is no rate to find");
     return 1;
   }
+  if (const std::string odd = odd_processors(what, on); !odd.empty()) {
+    complain(odd);
+    return 1;
+  }
   say_full(full, on);
   if (!believable(what, full.best)) {
     complain(load::too_little_text());
@@ -360,6 +380,7 @@ int measure_shares(const load::options& what, const bench& on) {
       at.server_cpu = {wanted};
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
+        failed = failed || !result.missing.empty();
         if (!found.rough.empty())
           result.flaws.push_back(found.rough);
       } else {
@@ -454,15 +475,15 @@ int measure(const load::options& what) {
   auto process = what.server_pid.empty() ? load::server_process::behind(server->at)
                                          : load::server_process::named(what.server_pid);
   if (process) {
-    const std::size_t its = process->processors();
-    if (its != 0 && what.server_processors > its) {
-      complain(process->name() + " may run on " + load::processors_text(its) +
+    const load::allowance its = process->processors();
+    if (its.all != 0 && what.server_processors > its.all) {
+      complain(process->name() + " may run on " + load::processors_text(its.all) +
                ", so --server-processors " + std::to_string(what.server_processors) +
                " is too many: leave it out, or give the server more");
       return 2;
     }
-    on.processors = what.server_processors != 0 ? what.server_processors : its;
-    if (its != 0) // else it has ended since
+    on.processors = what.server_processors != 0 ? what.server_processors : its.given;
+    if (its.all != 0) // else it has ended since
       on.process = std::move(*process);
   } else if (!what.server_cpu.empty() || !what.server_pid.empty()) {
     complain(process.error());
@@ -472,8 +493,13 @@ int measure(const load::options& what) {
     complain("the server has ended");
     return 1;
   }
-  if (!what.server_cpu.empty())
+  if (!what.server_cpu.empty()) {
+    if (const std::string odd = odd_processors(what, on); !odd.empty()) {
+      complain(odd);
+      return 2;
+    }
     return measure_shares(what, on);
+  }
   return measure_runs(what, on) ? 0 : 1;
 }
 

@@ -630,8 +630,8 @@
  },
  {
   "file": "benchmarks/suite/load/main.cpp",
-  "from": "    if (its != 0 && what.server_processors > its) {",
-  "to": "    if (its != 0 && what.server_processors > its + 9) {",
+  "from": "    if (its.all != 0 && what.server_processors > its.all) {",
+  "to": "    if (its.all != 0 && what.server_processors > its.all + 9) {",
   "test": "load_server_cpu_test",
   "why": "shares are told of processors that the server does not have"
  },
@@ -877,5 +877,8 @@
  {"file": "benchmarks/suite/load/link.hpp", "from": "            on_->held_back(next.requests);", "to": "            on_->held_back(next.requests + (std::size_t{1} << 20));", "test": "load_http2_test", "filter": "takes fewer streams during a run", "why": "the wait for the server's limit is told as lateness of the tool"},
  {"file": "benchmarks/suite/load/report.cpp", "from": "  if (in.all.least_at_once < what.at_once)", "to": "  if (in.all.least_at_once < what.at_once && false)", "test": "load_http2_test", "filter": "takes fewer streams during a run", "why": "the summary does not mark a run with fewer requests at once than asked for"},
  {"file": "benchmarks/suite/load/http1.hpp", "from": "    const std::size_t count = std::min(unsent, of_->batch_.size() / of_->size_);", "to": "    const std::size_t count = std::min(unsent, std::size_t{1});", "test": "load_program_test", "why": "each request has a write of its own, and the tool uses the processors that the server needs"},
- {"file": "benchmarks/suite/load/link.hpp", "from": "    const instant now = of_->loop_->now();\n    ++answered_;", "to": "    instant now = of_->loop_->now();\n    for (int turn = 0; turn < 100; ++turn)\n      now = of_->loop_->now();\n    ++answered_;", "test": "load_program_test", "why": "the tool is slow for each request, and nobody sees it"}
+ {"file": "benchmarks/suite/load/link.hpp", "from": "    const instant now = of_->loop_->now();\n    ++answered_;", "to": "    instant now = of_->loop_->now();\n    for (int turn = 0; turn < 100; ++turn)\n      now = of_->loop_->now();\n    ++answered_;", "test": "load_program_test", "why": "the tool is slow for each request, and nobody sees it"},
+ {"file": "benchmarks/suite/load/server_process.cpp", "from": "  out.threads_agree = with_repeats == out.all; // no processor is in two kinds", "to": "  out.threads_agree = with_repeats >= out.all;", "test": "load_share_test", "filter": "on which its threads agree", "why": "threads that a library binds to the whole computer count as what the server was given"},
+ {"file": "benchmarks/suite/load/main.cpp", "from": "  if (const std::string odd = odd_processors(what, on); !odd.empty()) {\n    complain(odd);\n    return 1;", "to": "  if (const std::string odd = odd_processors(what, on); !odd.empty() && false) {\n    complain(odd);\n    return 1;", "test": "load_server_cpu_test", "why": "threads that come with the load are not seen, and the shares are of too few processors"},
+ {"file": "benchmarks/suite/load/main.cpp", "from": "      use.unknown = odd_processors(what, on);", "to": "      use.unknown = \"\";", "test": "load_server_cpu_test", "why": "a run tells a share though the server's threads differ in their processors"}
 ]
