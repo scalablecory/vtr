@@ -143,7 +143,9 @@ std::string cache_text(std::span<const cache_use> runs) {
 
 std::string cache_doubt(std::span<const cache_use> runs, std::uint32_t seconds) {
   for (const cache_use& each : runs) {
-    if (each.asked < each.session_right)
+    // A question that got no answer in time may not have come to memcached, and the most that are
+    // under way when it stands still are all.
+    if (each.asked + each.at_once < each.session_right)
       return "It was asked for " + with_commas(each.asked) + " sessions, and " +
              with_commas(each.session_right) +
              " requests with one were answered: the server looks for them elsewhere, so its work "

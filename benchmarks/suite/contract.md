@@ -82,7 +82,10 @@ the platform's own.
 
 Each call with a token, in this order:
 
-1. Ask memcached. A value whose time has not passed is the answer.
+1. Ask memcached. A value whose time has not passed is the answer. Each request asks for
+   itself: nobody keeps an answer for the next one, and requests with the same token that
+   come at the same moment do not share one look-up. That would be honest, and it is
+   another amount of work: the load tool counts the look-ups.
 2. Else ask PostgreSQL (`session`). A row is put into memcached, and that is awaited.
 3. No row: 401. That there was none is not kept.
 
@@ -283,6 +286,11 @@ machines of a benchmark reach it. Each measured run starts from a fresh copy of 
 `browse`, the usual load: of 100 requests 40 are call 4, 30 call 5, 10 call 3, 8 call 7, 7
 call 8 and 5 call 6, on random customers and products from a fixed seed. Each call can
 also be measured alone, login too.
+
+**The main line of a comparison** is the requests a second of `browse`, without a rate.
+It is named here before the first measurement, so `compare.py` judges it by itself: with
+17 lines judged together, the clearest of them by chance is clearer, and it takes more
+starts to see the same difference. All other lines are judged together.
 
 5 of 100 requests, whatever their call, carry a cold session, each used once, so that
 memcached does not have it and PostgreSQL is asked. Which is the next one is kept in a
