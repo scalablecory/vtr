@@ -10,6 +10,7 @@
     tools/plan.py close PHASE [--write]
     tools/plan.py settle PHASE|FILE [--write]
     tools/plan.py out FILE HEADING --to FILE [--title T] [--bare] [--write]
+    tools/plan.py detail "FIRST LINE" --to plan/adhoc/X.md [--title T] [--write]
     tools/plan.py census [REV]        # was an open item of REV lost? (origin/main)
     tools/plan.py start "FIRST LINE"   # the one page to read before an item
     tools/plan.py find "FIRST LINE" [--done]
@@ -79,7 +80,9 @@ whose words stay as they are.
 (plan/done/phase-12m-x.md, plan/done/tools-e.md): a done item goes whole, and its section
 says how many went; a done item with open sub-items, and a done sub-item of more than 3
 lines, leave one line that names the record. `out` moves a section with all below it to
-another file and leaves its heading with a link (--bare: nothing). Both mend links alone,
+another file and leaves its heading with a link (--bare: nothing). `detail` moves the text of
+a long open item to a design note; its first paragraph stays with a link, above its
+sub-items. All three mend links alone,
 and refuse a change of a review id's state.
 
 `census` compares with commit REV: an item that was open there is found by its first

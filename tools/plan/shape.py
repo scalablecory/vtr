@@ -44,6 +44,13 @@ def own_lines(clear, it):
                if i not in drop and clear[i].strip())
 
 
+def long_items(text):
+    """The lines at which open items of more than ITEM_LINES begin."""
+    clear = P.unfenced(text.splitlines())
+    return [it.line for it in P.walk(P.parse(text))
+            if not it.ticked and own_lines(clear, it) > ITEM_LINES]
+
+
 def faults(text):
     """The names in WORDS of what a phase file's shape lacks."""
     clear = P.unfenced(text.splitlines())
@@ -73,9 +80,7 @@ def measure(root):
         text = P.read(root, rel)
         kb = -(-len(text.encode('utf-8')) // 1024)
         over = {'kb': kb} if kb > most else {}
-        clear = P.unfenced(text.splitlines())
-        long = sum(1 for it in P.walk(P.parse(text))
-                   if not it.ticked and own_lines(clear, it) > ITEM_LINES)
+        long = len(long_items(text))
         if long:
             over['long'] = long
         if re.match(r'plan/phase-', rel) and faults(text):
@@ -113,8 +118,10 @@ def check(root):
                        'and a section with `tools/plan.py out`'
                        % (rel, m['kb'], max(most[rel], was.get(rel, {}).get('kb', 0))))
         if 'long' in bad:
-            out.append('%s has %d open item(s) of more than %d lines: put the detail in a design '
-                       'note under plan/adhoc/ and link it' % (rel, m['long'], ITEM_LINES))
+            out.append('%s has %d open item(s) of more than %d lines, at line %s: move the text '
+                       'to a design note with `tools/plan.py detail`'
+                       % (rel, m['long'], ITEM_LINES,
+                          ', '.join('%d' % n for n in long_items(P.read(root, rel)))))
         out += ['%s: %s' % (rel, WORDS[k]) for k in bad.get('shape', [])]
     if not out and tightened(now, was) != was:
         out.append('%s allows more than the plan needs: run `tools/plan.py write`' % RATCHET)

@@ -1,6 +1,6 @@
 """Keeping the open plan files small: `settle` moves what is done to the file's record in
-plan/done/, `out` a section to another file. Both are word for word; only links change, so
-that they lead where they led."""
+plan/done/, `out` a section to another file, `detail` a long item's text to a design note. All
+are word for word; only links change, so that they lead where they led."""
 import collections
 import os
 import re
@@ -189,6 +189,55 @@ def counted(lines, counts, link):
                 i += 1
         out += ['', '*%d done: [in full](%s).*' % (n, link), '']
     return out
+
+
+def detail(root, needle, target, title=None, write=False):
+    """(exit status, lines) of `plan.py detail`: an open item's own text goes whole to the end
+    of the design note `target`; its first paragraph stays, with a link, above its checkbox
+    items."""
+    found = [f for f in M.find(root, needle) if not f.item.ticked]
+    if len(found) != 1:
+        raise ValueError('%d open items match "%s"; give more of its first line'
+                         % (len(found), needle))
+    f = found[0]
+    it, src = f.item, f.rel
+    lines = P.read(root, src).splitlines()
+    clear = P.unfenced(lines)
+    spans = [(c.line - 1, M.span_end(clear, c.line - 1, c.indent)) for c in it.children]
+    below = {i for a, b in spans for i in range(a, b)}
+    first = f.start + 1
+    while first < f.end and first not in below and clear[first].strip() and not (
+            P.LIST_ITEM.match(clear[first])):
+        first += 1
+    own = [lines[i] for i in range(f.start, f.end) if i not in below]
+    if not any(lines[i].strip() for i in range(first, f.end) if i not in below):
+        return 1, ['plan: detail: %s:%d has no more than its first paragraph' % (src, it.line)]
+    new = not os.path.exists(os.path.join(root, target))
+    if new and not title:
+        raise ValueError('%s is not there: give its --title' % target)
+    into = (['# ' + title, '', 'Moved word for word from [the plan](%s).'
+             % os.path.relpath(src, os.path.dirname(target))] if new else
+            P.read(root, target).splitlines())
+    deep = min(len(x) - len(x.lstrip()) for x in own[1:] if x.strip())
+    text = [P.ITEM.match(own[0]).group(3)] + M.shift(own[1:], -deep)
+    into += ['', '## ' + P.first_sentence(P.plain(M.paragraph(clear, it))).rstrip('.:;'), '']
+    into += carried('\n'.join(text), src, target).splitlines()
+    pad = ' ' * (it.indent + 2)
+    rest = lines[:first] + ['', '%sIts whole text: [%s](%s).'
+                            % (pad, target, os.path.relpath(target, os.path.dirname(src)))]
+    for a, b in spans:
+        rest += M.shift(lines[a:b], it.indent + 2 - (len(lines[a]) - len(lines[a].lstrip())))
+    rest += lines[f.end:]
+    texts = {src: '\n'.join(rest).rstrip('\n') + '\n', target: '\n'.join(into) + '\n'}
+    changed, _ = M.state_changes(root, texts)
+    report = ['plan: detail: %s:%d (%d lines) to %s' % (src, it.line, len(own), target)]
+    if changed:
+        return 1, report + ['  %s: %s -> %s (%s)' % c for c in changed] + [
+            'plan: detail: refused: it changes the state of review ids']
+    if not write:
+        return 0, report + ['plan: detail: dry run; --write applies it']
+    R.save(root, texts)
+    return 0, report
 
 
 def out(root, source, heading, target, title=None, bare=False, write=False):

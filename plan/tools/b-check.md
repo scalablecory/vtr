@@ -1,0 +1,71 @@
+# Tools: B. check.py test, build and list
+
+## B. check.py test, build and list
+
+*24 done: [in full](../done/tools.md).*
+
+- [x] B62. check.py test --users NAME [-p PRESET] runs the tests of the programs that a component is... (done: plan/done/tools.md)
+  - [ ] A C++ twin that counts them in one of several tests of one program is not found by
+    this: only the test with the shortest name of that program is picked. (Tools batch 26,
+    2026-12-28.)
+- [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
+  workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
+- [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
+  self-review, 2026-12-16; also 12g (i1) stack tables and (i3) lists and bitmaps,
+  2026-12-16; 13j E8 sweep, 2026-12-14: the census built the whole linux-gcc tree.)
+  - [x] check.py includers HEADER (units, targets, build steps), check.py affected-tests HEADER (--names... (done: plan/done/tools.md)
+  - [ ] `test --dependents NAME`: the tests of every component that links it. A core
+    library's is most of the tree, so it prints the count first and refuses above a
+    limit (300 build steps, where `check.py test` warns today) unless `--yes` is given.
+- [ ] **B5.** `check.py build` plans explicit targets with the existing `test --plan`
+  machinery: build-only consumers and link probes report their named scope without
+  borrowing a CTest registration or falling back to a whole-tree target; a gate's plan
+  shows component-all and standalone dependency consumers before it runs. (From the
+  adapter lifecycle self-review, 2026-12-20; also selected source-wait, 2026-12-21.)
+- [ ] **B6.** A named test's result query: the preset's registered command, build
+  target, recorded status and exact elapsed time, for one test on several presets with
+  the load beside each (`check.py test --time NAME -p A,B,C`, `ci.sh build-test --show
+  REGEX`), a recorded result told apart from a current one. (From the KVM DNS limits
+  self-review, 2026-12-19; also 12d throw-capture, 2026-12-14; 12g sim-week time,
+  2026-12-21.)
+- [ ] **B11.** `check.py hosts TARGET [--build]`: list and build every host a target is
+  defined for. (From the mDNS and IPv6 self-review, 2026-12-23: a missing Linux alias
+  failed the gate after the edited hosts passed.)
+- [ ] **B12.** `check.py labels LABEL`: every place under `tools/` that selects or
+  excludes a ctest label. (From the QUIC/HTTP/3 suites self-review, 2026-12-23.)
+- [ ] **B14.** `check.py test --plan` establishes CTest metadata freshness, or reports a
+  stale registration, before listing prerequisites, still building and running nothing.
+  (From the capacity-contract owner self-review, 2026-12-19: after a registration moved,
+  an old image label remained until a named build.ninja refresh.)
+- [ ] **B16.** Test names and filters: a quoted filter with a space stays whole, `*`
+  matches as a glob, globs in test names (`m1_sim*`). (From the IGMPv3 and link-local
+  self-review, 2026-12-16; also 12g (i3) lists and bitmaps, 2026-12-16.)
+- [ ] **B17.** `check.py test` passes a case filter through to a test run inside a
+  network namespace wrapper (the TAP tests). (From the 13j Packet devices self-review,
+  2026-12-14.)
+- [ ] **B18.** `check.py test --component-set` leaves out footprint tests (which build
+  images) and prints its step count before building. (From the 12g (i) table limits
+  self-review, 2026-12-17.)
+- [ ] **B19.** `check.py test --from-log LOG -p PRESET` reruns another run's passed
+  tests on a new preset. (From the 12g (i) table limits self-review, 2026-12-17.)
+- [ ] **B20.** `check.py` prints a built target's binary path. (From the buffer ring
+  growth self-review, 2026-12-18.)
+- [ ] **B21.** `check.py build` warns when a source changes while it builds (a baseline
+  built under an edit is not a baseline). (From the 12g (c) no-MMU region self-review,
+  2026-12-17.)
+- [ ] **B23.** An explicit-executable Ninja build-check probe: given an installed
+  executable, its resolved path and full version, the owned fixture's dry-run explanation
+  and the build-check verdict, without installing or choosing a tool. (From the cold
+  build-check self-review, 2026-12-19.)
+- [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
+  change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
+  2026-12-14.)
+
+Done:
+
+- [ ] **B29.** `check.py test --component NAME --no-footprint`: a component's tests without
+  its footprint builds, for a test-only change. (Phase 11 leftovers self-review,
+  2026-12-27.)
+- [ ] **B30.** `check.py list --tests` marks which names are ctest cases and which are
+  built programs: for web-json it named `web_json_check`, while the case is
+  `web_json_check_runs`. (From the 12i batch 1 self-review, 2026-12-28.)

@@ -59,6 +59,12 @@ def main(doc, argv=None, root=ROOT):
     op.add_argument('--title', help="the new file's title, when it is not there yet")
     op.add_argument('--bare', action='store_true', help='leave neither heading nor link')
     op.add_argument('--write', action='store_true', help='apply the move')
+    dp = sub.add_parser('detail', help="move a long open item's text to a design note and "
+                        'leave its first paragraph (dry run)')
+    dp.add_argument('needle', metavar='FIRST_LINE')
+    dp.add_argument('--to', required=True, metavar='FILE')
+    dp.add_argument('--title', help="the note's title, when it is not there yet")
+    dp.add_argument('--write', action='store_true', help='apply the move')
     np = sub.add_parser('census', help='is every item that was open at a commit still in the '
                         'plan, done, or dropped with a reason?')
     np.add_argument('rev', nargs='?', default='origin/main', metavar='REV')
@@ -66,9 +72,10 @@ def main(doc, argv=None, root=ROOT):
     tp.add_argument('needle', metavar='FIRST_LINE')
     a = ap.parse_args(argv)
     try:
-        if a.cmd in ('section', 'close', 'census', 'start', 'settle', 'out'):
+        if a.cmd in ('section', 'close', 'census', 'start', 'settle', 'out', 'detail'):
             code, lines = {
                 'settle': lambda: settle.settle(root, a.source, a.write),
+                'detail': lambda: settle.detail(root, a.needle, a.to, a.title, a.write),
                 'out': lambda: settle.out(root, a.source, a.heading, a.to, a.title, a.bare,
                                           a.write),
                 'section': lambda: reorganize.section(root, a.phase, a.heading, a.to, a.title,

@@ -253,7 +253,6 @@ Moved word for word from [the open file](../phase-02-net.md).
         self.assertIn('refused', out)
         self.assertEqual(self.read(self.NET), DONE)
 
-
     def test_a_part_of_the_tools_list(self):
         self.start({self.NET: GOOD, 'plan/tools/e-ci.md': '# E\n\n- [ ] E1. Open.\n- [x] E2.\n'})
         self.assertIn('plan/tools/e-ci.md:3', run(self.root, 'find', 'E1. Open')[1])
@@ -261,6 +260,52 @@ Moved word for word from [the open file](../phase-02-net.md).
         self.assertEqual(self.read('plan/tools/e-ci.md'),
                          '# E\n\n*1 done: [in full](../done/tools-e-ci.md).*\n\n- [ ] E1. Open.\n')
         self.assertIn('## E\n\n- [x] E2.\n', self.read('plan/done/tools-e-ci.md'))
+
+
+class Detail(Tree):
+    LONG = GOOD.replace('- [ ] Work.\n', '''- [ ] Work, see [r](../r.md). It
+      is long.
+
+      Why, at length.
+      - Also:
+        - [ ] A part.
+              Its text.
+
+      | a | b |
+- [ ] Working hours.
+''')
+
+    def test_the_text_goes_and_the_item_stays(self):
+        self.start({'plan/phase-02-net.md': self.LONG})
+        go = ('--to', 'plan/adhoc/net.md', '--title', 'Net', '--write')
+        code, out = run(self.root, 'detail', 'Work', *go)
+        self.assertEqual((code, '2 open items match' in out), (1, True))
+        self.assertEqual(run(self.root, 'detail', 'Working', *go)[0], 1)  # it has no more
+        self.assertEqual(self.read('plan/phase-02-net.md'), self.LONG)
+        code, out = run(self.root, 'detail', 'Work, see', *go)
+        self.assertEqual((code, '(7 lines) to plan/adhoc/net.md' in out), (0, True))
+        self.assertIn('''- [ ] Work, see [r](../r.md). It
+      is long.
+
+  Its whole text: [plan/adhoc/net.md](adhoc/net.md).
+  - [ ] A part.
+        Its text.
+- [ ] Working hours.
+''', self.read('plan/phase-02-net.md'))
+        self.assertEqual(self.read('plan/adhoc/net.md'), '''# Net
+
+Moved word for word from [the plan](../phase-02-net.md).
+
+## Work, see r. It is long
+
+Work, see [r](../../r.md). It
+is long.
+
+Why, at length.
+- Also:
+
+| a | b |
+''')
 
 
 class Out(Tree):

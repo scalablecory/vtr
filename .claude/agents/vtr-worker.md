@@ -784,7 +784,7 @@ with that file's labels, never from memory; one whose run has not ended is not w
 - what you copied or adapted from another component, with both paths;
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`);
 - the decision records you added, with their numbers;
-- the upkeep items (`plan/upkeep.md`, `plan/tools.md`, phase 13h's D items) your work
+- the upkeep items (`plan/upkeep.md`, `plan/tools/`, phase 13h's D items) your work
   completes;
 - open gaps, and anything the lead may hit after merging (a slow test, a size warning, a
   changed shared API);
