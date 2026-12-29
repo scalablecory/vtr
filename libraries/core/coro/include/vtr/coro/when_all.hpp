@@ -15,6 +15,10 @@
 // it holds at most one exception. It owns no cancellation source, so the other tasks run on.
 // exec::when_all (vtr/exec/when_all.hpp) hands them a token and stops them.
 //
+// Each task is one that has not been started: one that waits for something already would be
+// resumed as if that had come. What when_all returns is awaited once, as a task is. Nothing
+// checks either.
+//
 // Allocates one frame for each task, beside the task's own: from the default pool, or, with
 // `when_all(std::allocator_arg, frames, ...)`, from `frames`. The tasks' own frames Clang
 // puts into the awaiting one, when the first form is awaited with calls in it.

@@ -9,6 +9,7 @@ vtr_library(NAME coro KIND portable DEPS core allocators
   SOURCES src/async_frame.cpp src/callback.cpp)
 vtr_test(NAME coro_test SOURCES tests/coro_test.cpp DEPS coro)
 vtr_test(NAME coro_when_all_results_test SOURCES tests/coro_when_all_results_test.cpp DEPS coro)
+vtr_test(NAME coro_when_all_range_test SOURCES tests/coro_when_all_range_test.cpp DEPS coro)
 vtr_test(NAME coro_callback_test SOURCES tests/coro_callback_test.cpp DEPS coro)
 vtr_test(NAME coro_start_test SOURCES tests/coro_start_test.cpp DEPS coro)
 vtr_test(NAME coro_lifetime_test SOURCES tests/coro_lifetime_test.cpp DEPS coro)
@@ -63,6 +64,8 @@ vtr_example(NAME coro_example SOURCES examples/coro_example.cpp DEPS coro
   OUTPUT examples/coro_example.out FOOTPRINT coro)
 vtr_example(NAME coro_memory SOURCES examples/coro_memory.cpp DEPS coro
   OUTPUT examples/coro_memory.out)
+vtr_example(NAME coro_basket SOURCES examples/coro_basket.cpp examples/event_loop.hpp DEPS coro
+  OUTPUT examples/coro_basket.out)
 vtr_example(NAME coro_errors SOURCES examples/coro_errors.cpp examples/event_loop.hpp DEPS coro
   OUTPUT examples/coro_errors.out)
 vtr_example(NAME coro_give_up SOURCES examples/coro_give_up.cpp examples/event_loop.hpp DEPS coro

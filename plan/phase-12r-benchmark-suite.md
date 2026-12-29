@@ -438,8 +438,8 @@ for each core. For the owner: point it at any server and read the table.
         what callers are told is what the server kept).
   - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
         (`postgres_outage_test`).
-  - [ ] `when_all` over a span of tasks, in `coro`: TechEmpower's updates put up to 500
-        statements into one transaction.
+  - [x] `when_all` over a vector or a span of tasks, in `coro`: TechEmpower's `/queries`
+        has up to 500 statements on their way at once (`coro_when_all_range_test`).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)

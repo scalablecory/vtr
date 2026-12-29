@@ -35,6 +35,7 @@
 #include <vtr/coro/start.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/coro/when_all_range.hpp>
 #include <vtr/exec/callback.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
@@ -109,9 +110,14 @@ vtr::task<int> program(vtr::exec::executor& ex) {
       scope.start(notes(ex, scope.token(), noted));
   });
   const auto [one, two] = co_await vtr::when_all(child(), child());
+  std::array<vtr::task<void>, 3> row;
+  std::array<int, 3> seen{};
+  for (std::size_t i = 0; i < 3; ++i)
+    row[i] = parent(&seen[i]);
+  co_await vtr::when_all(std::span(row));
   const int agreed = co_await agrees(ex);
   co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two +
-      agreed;
+      seen[0] + seen[2] + agreed;
 }
 // A board's own source of events, awaited by a task whose frames lie in memory of its own.
 vtr::task<void> hears(std::allocator_arg_t, auto& /*frames*/, vtr::exec::executor& ex,

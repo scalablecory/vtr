@@ -6,6 +6,7 @@ vtr_library(NAME arena KIND portable DEPS core allocators buffer pools SOURCES s
 vtr_test(NAME arena_test SOURCES tests/arena_test.cpp DEPS arena)
 vtr_test(NAME arena_from_test SOURCES tests/arena_from_test.cpp DEPS arena)
 vtr_test(NAME arena_vector_test SOURCES tests/arena_vector_test.cpp DEPS arena)
+vtr_test(NAME arena_allocator_test SOURCES tests/arena_allocator_test.cpp DEPS arena)
 vtr_test(NAME arena_late_test SOURCES tests/arena_late_test.cpp DEPS arena)
 # make<T>, make_array<T> and arena_vector<T> of a type with a destructor must not compile,
 # failing with their own diagnostic (tests/arena_make_refused.cpp; case 0, a trivially

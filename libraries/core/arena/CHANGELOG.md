@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `arena_allocator<T>`, by which the standard's containers take their memory from an
+  arena, and `arena_std_vector<T>`, a `std::vector` with it: for elements that have a
+  destructor, which `arena_vector` refuses.
+
 - An arena says that it belongs to one core (`for_one_core`), so `net::run_on_every_core`
   refuses to give one to all.
 Usage guide unchanged: a program does not write it.
