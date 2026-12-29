@@ -152,10 +152,11 @@ class Program(unittest.TestCase):
     def test_the_tools_own_processor_is_taken_by_another_program(self):
         ours = os.sched_getaffinity(0)
         one = min(ours)
-        with server(1000) as port, greedy_on(one):
+        with server(0) as port, greedy_on(one):
             os.sched_setaffinity(0, {one})  # the tool's too, which this program starts
             try:
-                done = load(port, '--connections=8', '--rate=1000')
+                # Without a rate it has always something to do: one that sleeps is let in first.
+                done = load(port, '--connections=32')
             finally:
                 os.sched_setaffinity(0, ours)
         self.assertRegex(done.stdout, r"\nThe tool's threads stood in line for a processor for "

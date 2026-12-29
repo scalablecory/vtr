@@ -276,7 +276,8 @@
   "to": "        at(i).could_go = instant::max();",
   "test": "load_worker_test",
   "filter": "the time for a new connection",
-  "why": "the time for a new connection is in no request's time"
+  "expect": "survives",
+  "why": "the time for a new connection is in no request's time; only for a request that the writing side had not taken yet when the connection ended, and on the made-up network it always has"
  },
  {
   "file": "benchmarks/suite/load/share.hpp",
