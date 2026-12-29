@@ -489,11 +489,25 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 7. Every core on Linux and Windows
 
-- [ ] The function beside `net::run`, and what is below it in the table above.
+- [ ] The function beside `net::run`, and what is below it in the table above (decision
+      0289: one thread accepts, and gives to the core that has the fewest).
+  - [x] On Linux: `net::run_on_every_core`, `net::one_each`, `net.core().share_of(n)`,
+        `sync::guarded`; whole programs on a made-up machine (`network_testing_cores_test`)
+        and with real threads on 4 cores (`net_linux_cores_test`).
+  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
+        the socket to no port.
+  - [ ] A signal between cores, for a server's event streams: what one core learns reaches
+        the pages that are open on another.
+- [ ] The quiet run, with the owner's word for more than 4 threads. Nothing of 0289 is
+      measured on 16 or 32 real cores: how evenly connections come out there; one core of
+      the program for each processor against one for each physical core; threads that are
+      bound against unbound ones; how many new connections a second one accepting thread
+      takes (150,000 is an estimate).
 - [ ] While developing: the server on 2 threads, the tool and the databases on 1 each,
       `GET /me` alone.
 - [ ] The page of 1, 2, 4, 8 and 16 threads for each server, and how evenly vtr's threads
-      were busy: `SO_REUSEPORT` divides connections by a hash, not in equal parts.
+      were busy: connections are divided evenly, the work that they ask for is not.
 
 ### 8. HTTP/2 and HTTP/3
 
