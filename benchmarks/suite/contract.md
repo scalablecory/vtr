@@ -330,6 +330,13 @@ would be most of the work.
 
 The question for a doubt: would somebody who runs this in production write it so?
 
+The owner, 2026-12-29: "The Tokio and ASP servers should be written with high perf
+idiomatic design that those projects would consider a fair implementation."
+
+Claude's reading: the judge is a maintainer of axum and tokio-postgres, or of ASP.NET Core
+and Npgsql. Where a platform's idiom differs from what the other servers do, the idiom
+wins, as long as the answers and the work in the databases stay the same.
+
 | Must be the same | Is each platform's own |
 |---|---|
 | this contract, the statements, the number of transactions | the web framework, the JSON library, the clients of the database and the cache |

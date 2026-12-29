@@ -5,7 +5,8 @@
                  [--built-elsewhere] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
-names, asks every call, and stops all three. What an answer has to be comes from the database, by
+names, asks every call, and stops all three. ARGs are for the server; without --connections among
+them it gets 20 to PostgreSQL. What an answer has to be comes from the database, by
 queries of this file's own. What the server sent to PostgreSQL is read from its log. The contract
 has two parts, the shop and TechEmpower's tests (techempower.md), and --part asks for one alone.
 --without h2c,h2,h3,/cached-queries,/fortunes, or some of them, is for a server that does not have
@@ -63,6 +64,8 @@ without = ()  # what the server does not have, as --without names it
 
 class Shop:
     """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
+    settings = ('--connections', '20')  # of a server whose command has no --connections
+    environment = {}  # more for the server's own
 
     def __init__(self, command, way='http1'):
         # The statements as they arrive, with their names. No measured run logs them. And the log of
@@ -100,7 +103,8 @@ class Shop:
                 files = self.certificate, key
             command = [*self.command, '--listen', http,
                        *self.data.for_a_server(self.relay.port, self.cache_relay.port),
-                       '--connections', '20', '--listen-tls', safe,
+                       *(() if '--connections' in self.command else self.settings),
+                       '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
             if self.clear_port in ports:
                 command += ['--listen-h2c', clear]
@@ -109,7 +113,7 @@ class Shop:
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                    env={**os.environ, 'HOME': self.home},
+                    env={**os.environ, **self.environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:

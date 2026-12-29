@@ -9,7 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use deadpool::managed::{self, BuildError, Metrics, Object, Pool, RecycleError, RecycleResult};
+use deadpool::managed::{
+    self, BuildError, Metrics, Object, Pool, QueueMode, RecycleError, RecycleResult,
+};
 use futures::poll;
 use memcache_async::ascii::Protocol;
 use tokio::{io::BufWriter, net::TcpStream, time::timeout};
@@ -62,6 +64,8 @@ impl Cache {
     pub fn new(address: SocketAddr) -> Result<Self, BuildError> {
         let pool = Pool::builder(Manager { address })
             .max_size(MOST_CONNECTIONS)
+            // After a burst the same few go on being used.
+            .queue_mode(QueueMode::Lifo)
             .build()?;
         Ok(Self {
             pool,

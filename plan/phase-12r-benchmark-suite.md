@@ -254,8 +254,7 @@ for each core. For the owner: point it at any server and read the table.
           While they wait, a program that asks for any free port to listen on does not
           get one of them.
   - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
-          Core's has: those two scenarios end there with the 404 that came.
+    - [x] The shop on Tokio has `/fortunes` and `/cached-queries` too, as ASP.NET Core's.
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.

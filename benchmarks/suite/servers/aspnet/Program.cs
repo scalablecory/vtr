@@ -67,6 +67,7 @@ builder.Services.AddSingleton(new NpgsqlSlimDataSourceBuilder(new NpgsqlConnecti
     MaxAutoPrepare = 20,
     AutoPrepareMinUsages = 1,
     NoResetOnClose = true, // no request changes a connection's settings
+    Enlist = false, // there is no TransactionScope to look for
 }.ConnectionString).EnableArrays().Build());
 builder.Services.AddSingleton<Store>();
 
