@@ -124,11 +124,12 @@ could not tell them from a sleeping coroutine of the program's.
 
 ## Verification
 
-- `network_test` (17 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+- `network_test` (18 cases), on `net-linux`'s and `net-windows`' networks: what `run`
   gives and throws, that it waits for what was left but for a quiet timer, and its panic;
-  a network that works too; coroutines that nobody counts when a network goes; which types need the network;
-  `connect` to an address of either family, each error, the machine's own trouble in place
-  of one, and a stop during the lookup; a sleep, told from two clocks.
+  a network that works too; coroutines that nobody counts when a network goes; which types
+  need the network; `connect` to an address of either family, each error, the machine's
+  own trouble in place of one, and a stop during the lookup; that an address needs no
+  resolver; a sleep, told from two clocks.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
 - `network_dealing_test` (27 cases): how connections are dealt out to cores, also beside a

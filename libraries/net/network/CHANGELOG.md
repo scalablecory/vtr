@@ -6,6 +6,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
+- `net::connect(net, host, port)`, without a resolver: it asks for a name with one of its
+  own, which it makes only when `host` is a name. For an address nothing is opened but the
+  connection.
+Usage guide unchanged: it shows `connect` with a resolver, for many connections.
+- `secret_file_error` tells a folder that cannot be looked into (`folder_shut`) and what
+  is no file, as a pipe or a folder (`no_file`), from a file that cannot be read.
+Usage guide unchanged: it does not show the calls for a secret file.
 - A network may say why it cannot look names up (`raise_why_no_names()`), and `connect`
   throws that in the place of `names_silent` and `names_failed`. `dns-over-tls` has it.
 - `told_time.hpp`: a clock for certificates, from what a time server said once.

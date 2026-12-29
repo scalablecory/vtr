@@ -7,6 +7,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Experimental: `postgres::database` and `postgres::transaction`, with statements that the
   compiler reads, rows as the program's own structs, and a pool in which many statements
   share a connection (decision 0285).
+- A server that is given by its address costs no resolver: no socket and no memory for
+  one.
+Usage guide unchanged: a program sees no difference.
 - `database_stats::behind`: statements that were sent while their connection still owed
   the answer to another one.
 Usage guide unchanged: it does not show the counts.
