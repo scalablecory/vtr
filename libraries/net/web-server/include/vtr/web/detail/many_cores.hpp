@@ -232,7 +232,7 @@ inline constexpr refusal too_many{503, too_many_requests};
 template <class Inner>
 class counted_handler {
 public:
-  counted_handler(Inner& inner, const visit& of, server_of_all& all, unsigned most) noexcept
+  counted_handler(Inner& inner, const asking& of, server_of_all& all, unsigned most) noexcept
       : inner_(&inner), of_(&of), all_(&all), most_(most) {}
   counted_handler(const counted_handler&) = delete;
   counted_handler& operator=(const counted_handler&) = delete;
@@ -312,7 +312,7 @@ private:
   }
 
   Inner* inner_;
-  const visit* of_;
+  const asking* of_;
   server_of_all* all_;
   unsigned most_;
   // Both change in streams(), which is const by its concept.

@@ -8,6 +8,24 @@
 
 namespace vtr::http2 {
 
+namespace detail {
+// The server's own text for a refusing_handler, the words of HTTP/1.1's server.
+constexpr std::string_view why_refused(std::uint16_t status) noexcept {
+  switch (status) {
+  case 408:
+    return "request body timeout";
+  case 413:
+    return "content too large";
+  case 431:
+    return "request head too large";
+  case 500:
+    return "invalid response status";
+  default: // 503
+    return "no memory for the request";
+  }
+}
+} // namespace detail
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& ev) noexcept {
   switch (ev.kind) {
@@ -38,7 +56,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
       // (answer_ended), its slot held until then. A pulled body's reader and a streaming
       // response's writer see the reset at once.
       if (stream_ctx* c = ctx(ev.stream); c != nullptr && c->run.task) {
-        c->run.orphaned = true;
+        c->run.orphaned = wake_.outlived = true;
         if (!c->run.ended)
           c->run.stop->request_cancel();
         if constexpr (pulled)
@@ -56,7 +74,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::on_request(const event& ev) noexcept {
-  if (c_->shutting_down()) [[unlikely]] { // opened after the stop: its handler would be too
+  if (c_->shutting_down()) [[unlikely]] { // opened after the server's stop
     ++stats_->refused_stopping;
     c_->reset(ev.stream, error_code::refused_stream); // not processed: the client may retry
     return;
@@ -66,7 +84,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     announce(ev.authority); // before the response's HEADERS
 
   stream_ctx* entry = new_ctx(ev.stream);
-  if (!entry) { // only while reset streams' awaited handlers still hold slots
+  if (!entry) { // only while handlers that outlived their streams still count to the limit
     ++stats_->refused_no_slot;
     c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
     return;
@@ -76,6 +94,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     start_deadline(*entry);
   if (ev.too_large) {
     ++stats_->too_large;
+    if constexpr (http::refusing_handler<one>) {
+      entry->head_request = ev.method == "HEAD";
+      if (ev.method.empty()) { // unknown: a page would be wrong for HEAD, its size for the others
+        answer(ev.stream, 431, entry);
+        return;
+      }
+    }
     refuse(*entry, 431);
     return;
   }
@@ -83,8 +108,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     refuse(*entry, status);
     return;
   }
+  if constexpr (one_each)
+    if (!make_one(*entry)) {
+      refuse(*entry, 500);
+      return;
+    }
   if constexpr (mixed) // decision 0117 item 1: the kind chosen per request
-    entry->streams = h_->streams(*entry->head);
+    entry->streams = handler_of(*entry).streams(*entry->head);
   if constexpr (pulled && !(mixed && !pulling)) { // the handler starts now, and pulls the body
     start_pulled(*entry);                         // as it arrives
   } else {
@@ -134,6 +164,7 @@ std::uint16_t
 server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
                                                                 const event& ev) noexcept {
   static_assert(std::is_trivially_destructible_v<http::request_head>); // never destroyed
+  c.head_request = ev.method == "HEAD"; // first: a refusal below has no content for one
   // The arena has no ceiling (the decoder bounded the fields): a failed allocation is its
   // memory refusing, answered 503.
   alloc::arena& arena = c.arena;
@@ -162,7 +193,6 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
   // (RFC 9113 6.5.2), and a list over it is too_large.
   head->field_count = static_cast<std::uint32_t>(fields.size());
   c.head = head;
-  c.head_request = ev.method == "HEAD";
   return 0;
 }
 
@@ -171,12 +201,37 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::refuse(stream_ctx& sc,
                                                                  std::uint16_t status) noexcept {
+  bool answered = false;
+  if constexpr (http::refusing_handler<one>)
+    answered = refuse_in_words(sc, status);
   sc.head = nullptr;
   sc.arena.release();
   sc.req.reset();
   sc.big = nullptr; // was in the arena
   sc.gathered = sc.big_room = 0;
-  answer(sc.id, status, &sc);
+  if (!answered)
+    answer(sc.id, status, &sc);
+}
+
+// refuse()'s answer from a handler that writes the body of refusals (http::refusing_handler), as
+// HTTP/1.1's server asks it (http's detail/server_response.hpp, error_response). False when there
+// is no object for the request, or no buffer: the status alone is sent then.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::refuse_in_words(
+    stream_ctx& sc, std::uint16_t status) noexcept {
+  if constexpr (one_each) // a head that was too long has none yet; one that failed is not retried
+    if (!sc.object && (status == 500 || !make_one(sc)))
+      return false;
+  vtr::lease page = resp_pool_->try_acquire();
+  if (page.empty())
+    return false;
+  response rs(page, resp_pool_, sc.arena.memory());
+  rs.status = status;
+  handler_of(sc).refusal_response(sc.taken ? nullptr : sc.head, detail::why_refused(status), rs);
+  if (rs.take_forwarded() || !http::detail::refuses(rs.status)) // neither is this answer's to send
+    rs.status = status;
+  answer(sc.id, rs.status, &sc, sc.head_request, &rs, &page);
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -443,11 +498,11 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
     try {
       const http::request rq(*c->head, body, nullptr, c->arena, {}, &c->taken);
       // An http::response& parameter binds to rs; a generic one sees response.
-      http::detail::call_handler(*h_, rq, rs, *s_);
+      http::detail::call_handler(handler_of(*c), rq, rs, *s_);
     } catch (const std::exception& e) {
-      handler_failed(failed_head(*c), &e, rs, rb);
+      handler_failed(*c, &e, rs, rb);
     } catch (...) {
-      handler_failed(failed_head(*c), nullptr, rs, rb);
+      handler_failed(*c, nullptr, rs, rb);
     }
     respond(id, *c, rs, rb);
   }
@@ -471,28 +526,30 @@ void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t 
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
-    const http::request_head& head, const std::exception* what, response& rs,
-    vtr::lease& rb) noexcept {
+void server_connection<Stream, Timers, Handler, Storage>::handler_failed(stream_ctx& c,
+                                                                         const std::exception* what,
+                                                                         response& rs,
+                                                                         vtr::lease& rb) noexcept {
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's
   // handler_failed: change both.
-  handler_failed(head, what);
+  handler_failed(c, what);
   rs.discard(rb); // a bare 500, unless failure_response answers
-  if constexpr (requires { h_->failure_response(head, what, rs); }) {
-    static_assert(noexcept(h_->failure_response(head, what, rs)),
+  if constexpr (answers_failures) {
+    one& h = handler_of(c);
+    static_assert(noexcept(h.failure_response(failed_head(c), what, rs)),
                   "a handler's failure_response is noexcept (decision 0105)");
-    h_->failure_response(head, what, rs);
+    h.failure_response(failed_head(c), what, rs);
   }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
-    const http::request_head& head, const std::exception* what) noexcept {
+    stream_ctx& c, const std::exception* what) noexcept {
   ++stats_->handler_failures;
-  if constexpr (requires { h_->on_failure(head, what); }) {
-    static_assert(noexcept(h_->on_failure(head, what)),
+  if constexpr (requires { handler_of(c).on_failure(failed_head(c), what); }) {
+    static_assert(noexcept(handler_of(c).on_failure(failed_head(c), what)),
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
-    h_->on_failure(head, what);
+    handler_of(c).on_failure(failed_head(c), what);
   }
 }
 

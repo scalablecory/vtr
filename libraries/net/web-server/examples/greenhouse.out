@@ -1,0 +1,15 @@
+$ ./greenhouse 10.0.0.7 &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ openssl s_client -connect 10.0.0.7:8080 </dev/null 2>/dev/null | openssl x509 >house.pem
+$ curl --cacert house.pem https://10.0.0.7:8080/beds/2
+{"id":2,"water":34}
+$ curl --parallel --cacert house.pem 'https://10.0.0.7:8080/beds/[0-39]' -o /dev/null -w 'HTTP/%{http_version}, new connections: %{num_connects}\n' | sort | uniq -c
+     39 HTTP/2, new connections: 0
+      1 HTTP/2, new connections: 1
+$ curl --parallel --http1.1 --cacert house.pem 'https://10.0.0.7:8080/beds/[0-39]' -o /dev/null -w 'HTTP/%{http_version}, new connections: %{num_connects}\n' | sort | uniq -c
+     40 HTTP/1.1, new connections: 1
+$ fg
+./greenhouse 10.0.0.7
+^C

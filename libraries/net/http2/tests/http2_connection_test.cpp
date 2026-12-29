@@ -1090,6 +1090,45 @@ TEST_CASE("h2 streams: past SETTINGS_MAX_CONCURRENT_STREAMS a stream is refused"
   CHECK(!r.s.c.failed());
 }
 
+TEST_CASE("h2 streams: a configured limit is announced and kept, and each stream's end gives its "
+          "place back") {
+  config cfg = server::make(role::server);
+  cfg.max_concurrent_streams = 3;
+  server fresh(cfg);
+  peer hello;
+  hello.preface();
+  hello.settings();
+  CHECK(fresh.feed(hello).empty());
+  const auto sent = fresh.out();
+  REQUIRE(!sent.empty());
+  std::uint32_t announced = 0;
+  for (std::size_t i = 0; i < sent[0].payload.size(); i += 6)
+    if (static_cast<unsigned>(sent[0].payload[i + 1]) == 3)
+      announced = read_u32(sent[0].payload.data() + i + 2);
+  CHECK_EQ(announced, 3u);
+
+  ready r(cfg);
+  std::uint32_t id = 1;
+  for (int round = 0; round < 10; ++round) { // more often than there are places
+    const std::uint32_t oldest = id;
+    for (int i = 0; i < 3; ++i, id += 2)
+      r.p.get(id, "/", false);
+    CHECK(run(r.s, r.p).kind == event_kind::none);
+    r.p.get(id);
+    const outcome o = run(r.s, r.p);
+    CHECK(stream_error(o, error_code::refused_stream));
+    CHECK_EQ(o.stream, id);
+    CHECK_EQ(r.s.c.active_streams(), 3u);
+    id += 2;
+    for (int i = 0; i < 3; ++i)
+      r.p.rst(oldest + 2 * static_cast<std::uint32_t>(i), error_code::cancel);
+    (void)run(r.s, r.p);
+    (void)r.s.out();
+    CHECK_EQ(r.s.c.active_streams(), 0u);
+  }
+  CHECK(!r.s.c.failed());
+}
+
 TEST_CASE("h2 goaway: a graceful shutdown finishes open streams and refuses new ones") {
   // RFC 9113 6.8: a GOAWAY of 2^31-1 and a PING; a stream opened before the PING's ACK is
   // served; at the ACK the final GOAWAY names it, and a stream above it is refused.
@@ -1434,6 +1473,8 @@ TEST_CASE("h2 config: valid refuses settings outside RFC 9113 6.5.2 and empty bu
   CHECK(!with([](config& c) { c.connection_window = default_window - 1; }));
   CHECK(!with([](config& c) { c.connection_window = max_window + 1u; }));
   CHECK(!with([](config& c) { c.max_header_list_size = 0; }));
+  CHECK(with([](config& c) { c.max_concurrent_streams = 1; }));
+  CHECK(!with([](config& c) { c.max_concurrent_streams = 0; }));
   CHECK(!with([](config& c) { c.control_frame_budget = 0; }));
   CHECK(!with([](config& c) { c.max_pending_pings = 0; }));
   CHECK(!with([](config& c) { c.max_pending_settings_acks = 0; }));
