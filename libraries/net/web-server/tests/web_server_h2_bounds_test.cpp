@@ -27,9 +27,27 @@ web::handler_task<std::string_view> busy(web::arena&, house& home) {
 const std::string large_text(60000, 'x');
 std::string_view large(house&) { return large_text; }
 std::string_view note(web::body_bytes) { return "noted"; }
+// Two seconds of work for three million letters.
+const std::string film_text(3'000'000, 'x');
+web::handler_task<std::string_view> film(web::arena&, house& home) {
+  (void)co_await home.loop->sleep_for(2_s);
+  co_return film_text;
+}
 struct api
     : web::routes<web::get<"/busy", busy>, web::get<"/large", large>, web::get<"/porch", porch>,
-                  web::get<"/broken", broken>, web::put<"/note", note>> {};
+                  web::get<"/broken", broken>, web::put<"/note", note>, web::get<"/think", think>,
+                  web::get<"/film", film>> {};
+
+// The same frame for stream `id`, for ids over 127.
+std::string on_stream(std::string frame, std::uint32_t id) {
+  frame[7] = static_cast<char>(id >> 8);
+  frame[8] = static_cast<char>(id & 255);
+  return frame;
+}
+// SETTINGS and a WINDOW_UPDATE that open each stream's window and the connection's to 2^30.
+const std::string wide_windows =
+    a_frame(frame_type::settings, 0, 0, std::string_view("\0\4\x40\0\0\0", 6)) +
+    a_frame(frame_type::window_update, 0, 0, std::string_view("\x3f\0\0\0", 4));
 
 const std::string no_window =
     a_frame(frame_type::settings, 0, 0, std::string_view("\0\4\0\0\0\0", 6)); // for each stream
@@ -66,6 +84,22 @@ task<void> says_slowly(scene& on) {
   lasted = on.net.loop().now() - begun;
   closed = one.closed;
   on.stop();
+}
+task<void> stream_say(made_up_network::stream_type& stream, std::string text) {
+  auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
+  out.set_region(0, static_cast<std::uint32_t>(text.size()));
+  (void)co_await stream.write(std::move(out), {}, io::write_option::flush);
+}
+// Takes at most 64 KiB every half second, until all of /film and /porch is there.
+task<void> take_slowly(scene& on, made_up_network::stream_type& stream, std::string& got) {
+  std::string part(65536, '\0');
+  for (int i = 0; i < 400 && !has(std::string_view(got).substr(got.size() / 2), "off"); ++i) {
+    const auto n = co_await stream.read(lease::borrow(std::as_writable_bytes(std::span(part))));
+    if (!n.status || *n.status == 0)
+      break;
+    got.append(part, 0, *n.status);
+    (void)co_await on.sleep(500_ms);
+  }
 }
 std::vector<std::string> bytes_of(std::string_view text) {
   std::vector<std::string> all;
@@ -149,6 +183,76 @@ TEST_CASE("web server h2: a request past the limit is refused so that it can be 
       CHECK_EQ(one.stream, 3u);
       CHECK_EQ(one.content, std::string("\0\0\0\7", 4)); // REFUSED_STREAM
     }
+}
+
+// As a browser does whose user leaves a page and opens another.
+TEST_CASE("web server h2: who takes back all requests and in the same write asks as many others "
+          "is answered") {
+  static std::uint32_t limit = 0;
+  for (const bool said : {true, false}) { // 100 is the limit of who says none
+    for (const std::uint32_t most : {2u, 100u}) {
+      if (!said && most != 100)
+        continue;
+      limit = most;
+      scene at;
+      const auto client = [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        std::string first = preface() + settings, next;
+        for (std::uint32_t i = 0; i < limit; ++i)
+          first += on_stream(request("/think", 1), 2 * i + 1);
+        for (std::uint32_t i = 0; i < limit; ++i)
+          next += on_stream(taken_back(1), 2 * i + 1);
+        for (std::uint32_t i = 0; i < limit; ++i)
+          next += on_stream(request("/porch", 1), 2 * (limit + i) + 1);
+        (void)co_await one.say(std::move(first));
+        (void)co_await on.sleep(100_ms);
+        (void)co_await one.say(std::move(next));
+        on.got.push_back(co_await one.hear());
+        on.stop();
+      };
+      if (said)
+        play<api>(at, client, web::h2{}, web::limits{.requests_per_connection = limit});
+      else
+        play<api>(at, client, web::h2{});
+      CHECK_EQ(at.home.most_thinking, static_cast<int>(limit));
+      CHECK_EQ(at.home.thinking, 0);
+      const std::vector<heard_frame> all = frames_in(at.got[0]);
+      CHECK_EQ(how_many(all, frame_type::headers), std::size_t{limit});
+      CHECK_EQ(how_many(all, frame_type::rst_stream), 0u);
+    }
+  }
+}
+
+TEST_CASE("web server h2: a head whose second half waits while a slow client takes a large answer "
+          "is whole in time") {
+  scene at;
+  play<api>(
+      at,
+      [](scene& on) -> task<void> {
+        auto stream = co_await on.net.connect({here, 8080}, {});
+        const auto say = [&](std::string text) { return stream_say(*stream, std::move(text)); };
+        const std::string head = request("/porch", 3);
+        (void)co_await say(preface() + wide_windows + request("/film", 1));
+        (void)co_await on.sleep(1900_ms);
+        (void)co_await say(head.substr(0, 12)); // 100 ms before the film begins
+        (void)co_await on.sleep(300_ms);
+        // The rest, while the server writes: it reads it when the film is out.
+        const time::instant begun = on.net.loop().now();
+        std::string got;
+        co_await when_both(say(head.substr(12)), take_slowly(on, *stream, got));
+        CHECK(on.net.loop().now() - begun > 10_s);
+        on.got.push_back(std::move(got));
+        on.stop();
+      },
+      web::h2{});
+  const std::vector<heard_frame> all = frames_in(at.got[0]);
+  CHECK_EQ(how_many(all, frame_type::headers), 2u);
+  CHECK_EQ(how_many(all, frame_type::goaway), 0u);
+  std::size_t content = 0;
+  for (const heard_frame& one : all)
+    content += one.type == frame_type::data ? one.content.size() : 0;
+  CHECK_EQ(content, film_text.size() + 3); // "off"
 }
 
 TEST_CASE("web server h2: a head that comes slowly has times::head from its first byte") {

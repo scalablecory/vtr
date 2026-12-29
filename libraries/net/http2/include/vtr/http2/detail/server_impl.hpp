@@ -15,7 +15,7 @@ server_connection<Stream, Timers, Handler, Storage>::server_connection(
     Handler& handler, const server_config& cfg, server_stats& stats,
     alloc::arena_memory& memory) noexcept
     : s_(&stream), t_(&timers), conn_pool_(&conn_pool), resp_pool_(&resp_pool), h_(&handler),
-      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), ctx_(memory) {
+      cfg_(&cfg), stats_(&stats), pcfg_(cfg.protocol), head_left_(cfg.head_timeout), ctx_(memory) {
   pcfg_.side = role::server;
   if constexpr (tells_streams)
     written_.memory = &memory;
@@ -170,11 +170,17 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
       // Every complete frame already received, and a frame longer than in_ in pieces once in_
       // is full (read_more moved its start to the front). Nothing while DATA is parked.
       bool broken = false;
+      [[maybe_unused]] bool no_room = false; // the next frame opens a stream, and waits for a slot
       for (bool next = !still_parked(); next;) {
+        if constexpr (tasked)
+          if (wake_.outlived) [[unlikely]]
+            (void)hold_for_room();
         const bool full = in_.headroom() == 0 && in_.tailroom() == 0;
         const receive_result r = c.receive(in_.bytes(), full);
-        if (head_until_ != time::instant{} && r.consumed != 0 && !c.amid_head()) [[unlikely]]
-          head_until_ = {}; // whole; the next one has its own time
+        if (head_left_ != cfg_->head_timeout && r.consumed != 0 && !c.amid_head()) [[unlikely]]
+          head_left_ = cfg_->head_timeout; // whole; the next one has its own time
+        if constexpr (tasked)
+          no_room = r.stream_held;
         if (r.ev.kind == event_kind::none) {
           // Nothing complete, or owed answers at a bound (control_due): those are written and
           // flushed below, and the loop then reads on from in_.
@@ -229,6 +235,12 @@ server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_toke
         goaway = false;
         break;
       }
+      if constexpr (tasked)
+        if (no_room) [[unlikely]] {
+          if (hold_for_room()) // else a handler's end was answered for above
+            co_await wait_room();
+          continue;
+        }
       if (c.peer_going_away() && c.active_streams() == 0)
         break; // the client opens no more streams: our GOAWAY, then close
       if constexpr (pulled) {
@@ -304,19 +316,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_output() noexcept
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-bool server_connection<Stream, Timers, Handler, Storage>::head_late() noexcept {
+bool server_connection<Stream, Timers, Handler, Storage>::amid_head() const noexcept {
   // What in_ holds is the start of a frame, whose type is its fourth octet (RFC 9113 4.1).
   const std::span<const std::byte> begun = in_.bytes();
-  const bool amid = c_->amid_head() ||
-                    (!begun.empty() &&
-                     (begun.size() < 4 || begun[3] != static_cast<std::byte>(frame_type::data)));
-  if (!amid)
-    head_until_ = {};
-  else if (head_until_ == time::instant{})
-    head_until_ = t_->now() + cfg_->head_timeout;
-  else
-    return t_->now() >= head_until_;
-  return false;
+  return c_->amid_head() ||
+         (!begun.empty() &&
+          (begun.size() < 4 || begun[3] != static_cast<std::byte>(frame_type::data)));
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
@@ -349,8 +354,11 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
     std::memmove(in_.storage(), in_.bytes().data(), n);
     in_.set_region(0, n);
   }
-  if (cfg_->head_timeout != time::duration{} && head_late())
-    co_return read_result::timeout; // also when a byte is always there to be read
+  const bool timed = cfg_->head_timeout != time::duration{} && amid_head();
+  if (!timed)
+    head_left_ = cfg_->head_timeout;
+  else if (head_left_ <= time::duration{})
+    co_return read_result::timeout; // the last read brought nothing, and used up the time
   // Once stopping, `stop` no longer cancels reads (it already has been requested).
   io::linked_cancel_source src(stopping ? io::cancel_token{} : stop);
   // Stopping with no stream open, only the PING's ACK after the first GOAWAY is due (RFC
@@ -366,8 +374,9 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
     wake_.reading = &src.source(); // a handler's end, read or post cancels the read (wake)
   }
   time::instant until = next_request_until_;
-  if (head_until_ != time::instant{} && (until == time::instant{} || head_until_ < until))
-    until = head_until_;
+  const time::instant begun = timed ? t_->now() : time::instant{};
+  if (timed && (until == time::instant{} || begun + head_left_ < until))
+    until = begun + head_left_;
   if (!handlers_running) {
     const time::instant idle = t_->now() + limit;
     if (until == time::instant{} || idle < until)
@@ -379,8 +388,21 @@ auto server_connection<Stream, Timers, Handler, Storage>::read_more(io::cancel_t
   if constexpr (tasked)
     wake_.reading = nullptr;
   in_ = std::move(r.buffer);
+  bool looks_again = false;
+  if (timed) {
+    // When the time is used up, more may be there already, for this program may have been busy
+    // elsewhere: what is there is read, until a read of a millisecond brings nothing.
+    constexpr time::duration last_look = time::milliseconds(1);
+    const bool last = head_left_ <= last_look;
+    looks_again = !last && until == begun + head_left_;
+    head_left_ = head_left_ - (t_->now() - begun);
+    if (r.status || !last)
+      head_left_ = std::max(head_left_, last_look);
+  }
   if (!r.status) {
     if (r.status.error() == io::error::canceled) {
+      if (looks_again)
+        co_return read_result::data;
       if constexpr (tasked)
         if (wake_.woken)
           co_return read_result::data; // woken by a handler's end: answer it

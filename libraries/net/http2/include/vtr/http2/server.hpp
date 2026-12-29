@@ -16,8 +16,9 @@
 //     still runs (see Memory below). No frame: 503 (no_frame). The handler's request
 //     carries a stop (http::request::stop()) requested when the server stops, the
 //     connection ends, or the peer resets the stream (RST_STREAM); a reset stream's
-//     response is dropped when the handler ends, and its slot is held until then (a new
-//     stream past the slots is refused, REFUSED_STREAM). A pulling one
+//     response is dropped when the handler ends, and its slot is held until then: a new
+//     stream that finds every slot held waits for one, unread, for room_wait at most, and is
+//     then refused (REFUSED_STREAM). A pulling one
 //     (http::pulling_handler) is called at the request's HEADERS instead and pulls the
 //     body through request::streamed_body();
 //   - streaming: `vtr::task<void> stream(const http::request_head&, body_reader&,
@@ -187,9 +188,11 @@ struct server_config {
   time::duration window_timeout{};
   // How long the client may take over what comes in one go: its preface with its SETTINGS (from
   // the connection's start), a request's field block from the first octet of its HEADERS to the
-  // end of the last CONTINUATION, and each other frame but DATA (HTTP/1.1's head_timeout). Past
-  // it the connection ends with GOAWAY, whatever else it carries, for nothing after a frame that
-  // is not whole can be read; counted in timeouts. Zero: no such deadline (a client that sends an
+  // end of the last CONTINUATION, and each other frame but DATA (HTTP/1.1's head_timeout). Only
+  // the time in which the connection waits for the client's octets counts, not that of its
+  // writes. When it is used up the connection reads on for as long as each read finds octets at
+  // once, and then ends with GOAWAY, whatever else it carries, for nothing after a frame that is
+  // not whole can be read; counted in timeouts. Zero: no such deadline (a client that sends an
   // octet before each idle_timeout keeps its connection for ever).
   time::duration head_timeout{};
 
@@ -394,6 +397,9 @@ public:
   // Connection buffers a pulled body (a streaming or pulling handler's) holds at most: the
   // stream's receive window advertised is at most this many buffers' worth.
   static constexpr std::uint32_t body_buffers = 4;
+  // How long a new stream waits, unread, for the slot of a handler that was told to stop: enough
+  // for one that listens. The connection reads nothing meanwhile.
+  static constexpr time::duration room_wait = time::milliseconds(100);
 
 private:
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
@@ -603,6 +609,13 @@ private:
   // Answers for every ended handler while out_ has room for a response head (the rest wait
   // for the next turn, after a flush), and drops a reset stream's.
   void answer_ended() noexcept;
+  // While `outlived` is set: whether a new stream finds every slot held, some by handlers that
+  // outlived their streams, and may still wait for one. Its HEADERS stays unread then
+  // (connection::hold_new_streams).
+  [[gnu::noinline]] bool hold_for_room() noexcept;
+  // Waits for a handler's end, or until such a stream has waited for room_wait. While the slots
+  // stay held after that, new streams are refused at once.
+  vtr::task<void> wait_room();
   // Requests the stop of every handler still running. Out of line: once per connection, its
   // loop over the slots is not run()'s to carry.
   [[gnu::cold, gnu::noinline]] void stop_handlers() noexcept;
@@ -746,9 +759,8 @@ private:
   template <bool Apart>
   vtr::task<void> serve_until(io::cancel_token stop);
   vtr::task<bool> flush();
-  // Before a read, with head_timeout set: starts head_until_ when something that is to come in
-  // one go has begun, ends it when nothing has; true when it has passed.
-  [[gnu::noinline]] bool head_late() noexcept;
+  // Whether what was received ends inside something that is to come in one go.
+  [[nodiscard]] bool amid_head() const noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
 
@@ -767,9 +779,10 @@ private:
   // responses waiting for window; zero when none has one. Set by on_request and
   // arm_windows, recomputed by expire_requests.
   time::instant next_request_until_{};
-  // When what the client has begun must be whole (server_config::head_timeout); zero: nothing
-  // begun. Set by head_late, cleared by the loop once it is whole.
-  time::instant head_until_{};
+  // The time for reads that is left until what the client has begun must be whole
+  // (server_config::head_timeout, and all of it while nothing is begun). Taken from by read_more,
+  // given back there and by the loop once it is whole.
+  time::duration head_left_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
@@ -779,6 +792,11 @@ private:
     std::coroutine_handle<> waiter;       // run(), while it waits for the last handlers
     unsigned running = 0;                 // handler tasks started and not yet ended
     bool woken = false;                   // a handler ended since the loop last answered
+    // A slot may be held by a handler whose stream has ended: reset, or answered in full. Set where
+    // that begins, cleared by hold_for_room when it finds none.
+    bool outlived = false;
+    // Until when a new stream is held for such a slot; zero: none has been since there was room.
+    time::instant room_until{};
   };
   [[no_unique_address]] std::conditional_t<tasked, waking, not_running> wake_{};
   [[no_unique_address]] std::conditional_t<pulled, parked_data, not_running> parked_{};

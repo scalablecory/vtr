@@ -199,7 +199,8 @@ long response whose window keeps reopening is never cut. The client's preface wi
 SETTINGS, a request's field block to its last CONTINUATION, and any other frame but DATA
 have `head_timeout` (none by default) from their first octet: past it the connection ends
 with GOAWAY, whatever else it carries, since nothing behind a frame that is not whole can
-be read (`timeouts`). A handler with
+be read (`timeouts`). It counts the time in which the connection waits for octets, and not
+that in which it writes; and what has arrived by then is read first. A handler with
 `window_waiting(std::uint32_t, const window_wait&) noexcept` is told once each time such a
 deadline starts: whether the stream's window or the connection's is closed, its credit,
 the response's bytes held, and the deadline (decision 0244 amendment A4), and with
@@ -249,14 +250,17 @@ declared one or finished before flushing. The handler's task frame is from
 `alloc::default_pool` as an awaited one's, its body_reader and response_stream in it.
 
 An awaited handler's task frame comes from `alloc::default_pool`, not from the request's
-arena: the handler may take the arena and give it back while its task still runs. No
-frame is a 503 (`server_stats::no_frame`). The task holds its stream's slot, its request
-buffer and its response buffer until it ends. A reset stream's task is stopped and its
-answer dropped when it ends; until then the slot stays held and counts to the limit on
-streams that the client was told (`connection::stream_limit`), so that streams opened and
-reset do not make more handlers run than that: a new stream past it is refused with
-REFUSED_STREAM (RFC 9113 8.7, counted in `refused_no_slot`). The
-connection ends only after every task has ended, so no task outlives what it borrows.
+arena: the handler may take the arena and give it back while its task still runs. No frame
+is a 503 (`server_stats::no_frame`). The task holds its stream's slot, its request buffer
+and its response buffer until it ends. A reset stream's task is stopped and its answer
+dropped when it ends; until then the slot stays held and counts to the limit on streams
+that the client was told (`connection::stream_limit`), so that streams opened and reset do
+not make more handlers run than that. So does the slot of a streaming handler that works
+on after its response. A new stream that finds all of them held, though the client keeps
+to the limit, stays unread until one is free. When none is after 100 ms (`room_wait`), it
+and those after it are refused with REFUSED_STREAM (RFC 9113 8.7, counted in
+`refused_no_slot`) until there is room again. The connection ends only after every task
+has ended, so no task outlives what it borrows.
 
 `serve()`'s connection task takes its frame from the `frames` given (`alloc::default_pool`
 when none). A refused one (decision 0124) closes that connection at once, before its
@@ -328,6 +332,9 @@ Every limit is a template argument or a config value; the defaults:
   buffers is parked (a peer over our window before it acknowledged our SETTINGS), the
   connection reads nothing more, so its other streams wait too, up to `read_timeout`. A
   slow reader within its window does not: its window holds its sender back.
+- **Handlers that do not listen to their stop hold up their client.** One that takes back
+  as many requests as it may have, and asks for others at once, waits up to 100 ms, with
+  all its streams, and those others are then refused until a handler has ended.
 - **No whole-request deadline unless one is configured.** `server_config::request_timeout`
   has no default: unset, a client that keeps a stream open and sends a frame before each
   `read_timeout` holds its request buffer (at most `max_request_buffers` per connection)
@@ -367,15 +374,16 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
   (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
-  other suites test, owed answers and reset streams (19 cases of `http2_edges_test`);
+  other suites test, owed answers and reset streams (20 cases of `http2_edges_test`);
   prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the end
-  with two signals (7 cases of `http2_ending_test`); an object for each request (8 cases
-  of `http2_for_one_test`); the handler's own refusals (5 cases of `http2_refusal_test`);
-  the window deadline, its wait told, and control frames before
+  with two signals (7 cases of `http2_ending_test`); clients at their limit on streams,
+  and a head that waits while the server is busy (7 cases of `http2_room_test`); an object
+  for each request (8 cases of `http2_for_one_test`); the handler's own refusals (5 cases
+  of `http2_refusal_test`); the window deadline, its wait told, and control frames before
   DATA (12 cases of `http2_window_test`); dry pools (`http2_pool_test`); each frame of a
   connection refused in turn (6 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`) and the written-stream hook (3 cases of

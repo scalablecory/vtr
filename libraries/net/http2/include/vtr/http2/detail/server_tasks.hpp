@@ -78,6 +78,38 @@ void server_connection<Stream, Timers, Handler, Storage>::wake() noexcept {
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::hold_for_room() noexcept {
+  std::uint32_t held = 0;
+  bool outlived = false;
+  for (const auto& c : ctx_) {
+    held += c.id != 0 ? 1 : 0;
+    outlived |= c.run.orphaned || c.sent;
+  }
+  bool hold = false;
+  if (held < c_->stream_limit()) {
+    wake_.outlived = outlived;
+    wake_.room_until = {};
+  } else {
+    // Full, and not of open streams alone: the flag, which brought us here, falls with the last
+    // slot that outlived its stream. After the stop every new stream is refused.
+    hold = !c_->shutting_down() &&
+           (wake_.room_until == time::instant{} || t_->now() < wake_.room_until);
+  }
+  c_->hold_new_streams(hold);
+  return hold;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::wait_room() {
+  if (wake_.room_until == time::instant{})
+    wake_.room_until = t_->now() + room_wait;
+  io::cancel_source src;
+  wake_.reading = &src; // a handler's end (wake) ends the wait
+  co_await io::pause_until(*t_, wake_.room_until, src.token());
+  wake_.reading = nullptr;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcept {
   for (auto& c : ctx_) {
     if (!c.run.task || !c.run.ended)

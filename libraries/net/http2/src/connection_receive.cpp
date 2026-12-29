@@ -49,6 +49,10 @@ receive_result connection::receive(std::span<const std::byte> in, bool in_full) 
       r.control_due = true;
       return r;
     }
+    if (hold_new_streams_ && h.type == frame_type::headers && h.stream > last_peer_stream_) {
+      r.stream_held = true;
+      return r;
+    }
     if (rest.size() < frame_header_size + h.length) {
       // In pieces only from a caller that can hold no more, with its fixed part in `rest`.
       if (!in_full || rest.size() < min_full_input)

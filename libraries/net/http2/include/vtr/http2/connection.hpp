@@ -219,6 +219,8 @@ struct receive_result {
   // receive() stopped before a frame with answers owed at their bound (ev is none): write
   // them, then call it again (the header comment, "Owed answers and reading").
   bool control_due = false;
+  // receive() stopped before a HEADERS that opens a stream (ev is none): hold_new_streams.
+  bool stream_held = false;
 };
 
 enum class send_error : std::uint8_t {
@@ -261,6 +263,9 @@ public:
   // frame longer than it is taken in pieces (the header comment, "Input"). Without it a
   // frame is taken only whole.
   receive_result receive(std::span<const std::byte> in, bool in_full = false) noexcept;
+  // While `hold`, receive() stops before each HEADERS that opens a stream, and so before all
+  // that comes after it: for a server that has no room for a request yet, and will soon.
+  void hold_new_streams(bool hold) noexcept { hold_new_streams_ = hold; }
   // Returns `n` received DATA bytes of `stream` to the flow-control windows (WINDOW_UPDATE
   // when half of a window is used). Call once the bytes have been handled.
   void consume(std::uint32_t stream, std::size_t n) noexcept;
@@ -474,6 +479,7 @@ private:
   // receive() stopped for owed answers and the caller has not written since: the next
   // receive() takes the frame (control_due).
   bool held_ = false;
+  bool hold_new_streams_ = false; // the caller's (hold_new_streams)
   bool goaway_owed_ = false;
   error_code goaway_code_ = error_code::no_error;
   // A server's graceful shutdown (RFC 9113 6.8): the first GOAWAY (2^31-1, NO_ERROR) is

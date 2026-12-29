@@ -56,7 +56,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
       // (answer_ended), its slot held until then. A pulled body's reader and a streaming
       // response's writer see the reset at once.
       if (stream_ctx* c = ctx(ev.stream); c != nullptr && c->run.task) {
-        c->run.orphaned = true;
+        c->run.orphaned = wake_.outlived = true;
         if (!c->run.ended)
           c->run.stop->request_cancel();
         if constexpr (pulled)
@@ -84,7 +84,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     announce(ev.authority); // before the response's HEADERS
 
   stream_ctx* entry = new_ctx(ev.stream);
-  if (!entry) { // only while the handlers of reset streams still run and count to the limit
+  if (!entry) { // only while handlers that outlived their streams still count to the limit
     ++stats_->refused_no_slot;
     c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
     return;

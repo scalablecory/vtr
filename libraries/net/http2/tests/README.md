@@ -33,22 +33,22 @@ What each test checks; the README's Verification is the summary.
   CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
   with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
-- `http2_edges_test` (19 cases): Host against :authority after RFC 3986 6.2's
-  normalization (case, percent-encoding, default and zero-led ports, IP literals,
-  userinfo) and an http or https `:path` that is not path-absolute, in 22 rows of accepted
-  and refused requests; survey rows other suites test: HEADERS too short for its pad
-  length or priority fields, an unknown frame inside a field block, a zero-length Huffman
-  value, a RST_STREAM never answered with one; in the client role a server's
-  SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames, HEADERS after a response
-  ended, DATA after a 1xx, frames read after the client's GOAWAY, and a client out of
-  stream IDs (started at 2^31-3 by the test's `connection_test_access`). The owed answers:
-  `receive()` stopping before the frame past each bound, once, and a caller that never
-  writes ended when the reset ring holds only owed resets. Resets remembered: DATA in
-  flight on 40 streams reset at once ignored, and a reset remembered for the ring's size
-  of later resets and no more. The decoder's table: a peer filling a `header_table_size`
-  of 8192 decoded, a refused growth a COMPRESSION_ERROR, a peer filling the initial 4096
-  octets before it acknowledged our smaller `header_table_size` decoded; a view with too
-  few resets refused.
+- `http2_edges_test` (20 cases): a new stream left unread while its caller holds it; Host
+  against :authority after RFC 3986 6.2's normalization (case, percent-encoding, default
+  and zero-led ports, IP literals, userinfo) and an http or https `:path` that is not
+  path-absolute, in 22 rows of accepted and refused requests; survey rows other suites
+  test: HEADERS too short for its pad length or priority fields, an unknown frame inside a
+  field block, a zero-length Huffman value, a RST_STREAM never answered with one; in the
+  client role a server's SETTINGS_ENABLE_PUSH of 1, a response over CONTINUATION frames,
+  HEADERS after a response ended, DATA after a 1xx, frames read after the client's GOAWAY,
+  and a client out of stream IDs (started at 2^31-3 by the test's
+  `connection_test_access`). The owed answers: `receive()` stopping before the frame past
+  each bound, once, and a caller that never writes ended when the reset ring holds only
+  owed resets. Resets remembered: DATA in flight on 40 streams reset at once ignored, and
+  a reset remembered for the ring's size of later resets and no more. The decoder's table:
+  a peer filling a `header_table_size` of 8192 decoded, a refused growth a
+  COMPRESSION_ERROR, a peer filling the initial 4096 octets before it acknowledged our
+  smaller `header_table_size` decoded; a view with too few resets refused.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
@@ -99,6 +99,11 @@ What each test checks; the README's Verification is the summary.
   that writes without a pause; a body still arriving at `ending` served, one complete
   after `cut` begun with its stop requested; a parked pulled body arriving whole; a
   buffered handler.
+- `http2_room_test` (7 cases): a client within its limit on streams, whose slots are held
+  by handlers of streams that it took back, that were answered in full, or whose response
+  was given up: answered when the handlers end within 100 ms, else refused, after one such
+  wait and until there is room; after the server's stop refused at once. A head whose rest
+  came while the server did something else for longer than `head_timeout`.
 - `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once
   (awaited, with a body, streamed; buffered) each served by their own object; a failure
   told to it and answered by it; when it goes: after an answer, a reset (not before a

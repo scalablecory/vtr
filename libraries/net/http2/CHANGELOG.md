@@ -12,7 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   field block to its last CONTINUATION, and each frame but DATA. New hazard: "No deadline
   for a head unless one is configured".
 - The handlers of streams that a client has reset count to the limit on its streams until
-  they have ended.
+  they have ended. A client that resets streams and opens others at once waits for that,
+  100 ms at most, before it is refused: `connection::hold_new_streams` leaves the new ones
+  unread. New hazard: "Handlers that do not listen to their stop hold up their client".
 - Fix: a HEAD whose head got no memory was answered 503 with content.
 - For these four changes and the refusal bodies below, hello_web's functions have 1,418
   bytes more on x86-64 and 1,529 on AArch64. It is the price of not ending the program

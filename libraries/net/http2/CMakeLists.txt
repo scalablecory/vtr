@@ -30,6 +30,7 @@ vtr_test(NAME http2_told_test SOURCES tests/http2_told_test.cpp DEPS http2 execu
 vtr_test(NAME http2_bodies_test SOURCES tests/http2_bodies_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_ending_test SOURCES tests/http2_ending_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_room_test SOURCES tests/http2_room_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_for_one_test SOURCES tests/http2_for_one_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_refusal_test SOURCES tests/http2_refusal_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_refused_frame_test SOURCES tests/http2_refused_frame_test.cpp

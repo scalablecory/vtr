@@ -475,7 +475,7 @@ void server_connection<Stream, Timers, Handler, Storage>::abandon(std::uint32_t 
     return;
   c->request_done = true;
   if (c->run.task) {
-    c->run.orphaned = true; // released when its task ends (answer_ended)
+    c->run.orphaned = wake_.outlived = true; // released when its task ends (answer_ended)
     if (!c->run.ended)
       c->run.stop->request_cancel();
     fail_body(*c, io::error::connection_reset, 0);
@@ -667,7 +667,7 @@ void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_
   c_->set_pending(c.id, 0, false);
   c.resp.reset();
   c.request_done = true;
-  c.sent = true;
+  c.sent = wake_.outlived = true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
