@@ -128,9 +128,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
     - [ ] It takes 0.5 s without copies: who can send one before each of the client's own
           packets still slows a connection down. And a copy still draws far more than its
           size: 1.77 MB went to the dead address for 5 KB of copies, one every 40 ms.
-    - [ ] Dearer since then, and not explained: one copy per round trip from a new host.
-          1 MB takes 3.24 s and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms, where
-          3.0 MB and not 1.1 go to that host. None stays unfinished.
+    - [x] One copy per round trip from a new host was dearer since then: 1 MB took 3.24 s
+          and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms. The new host's validation
+          stayed open between the copies, so a copy drew no PATH_CHALLENGE and its
+          allowance went to data that was lost there. Now each draws one, within the
+          deadline of the first: 2.21 s and 8.69 s (`quic_paths_test`).
   - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
         any of the last four proves the address, for round trips longer than the PTO
         (`quic_paths_test`).

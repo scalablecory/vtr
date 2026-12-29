@@ -159,12 +159,14 @@ its backoff (RFC 9002 6.2.2.1, 6.2.1).
 
 ## quic_paths_test
 
-8 cases: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within 3x on an
-unvalidated address; the 9.4 reset on a new host and not on a new port; no migration
-before confirmation; probing-only and reordered packets that do not move the server;
-9.3.3's validation of the previous path after a forwarded copy, and its twin; the
-silent NO_VIABLE_PATH when neither address answers. The harness's `tap_to` says where
-the server sent a datagram, so a case loses what goes to one address.
+35 cases, among them: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within
+3x on an unvalidated address; the 9.4 reset on a new host and not on a new port; no
+migration before confirmation; probing-only and reordered packets that do not move the
+server; 9.3.3's validation of the previous path after a forwarded copy, and its twin;
+copies that keep coming, once a round trip and far more often; an address in doubt, given
+up or heard from again; a client short of connection IDs; the silent NO_VIABLE_PATH when
+neither address answers. The harness's `tap_to` says where the server sent a datagram, so
+a case loses what goes to one address.
 
 ## quic_timing_test
 

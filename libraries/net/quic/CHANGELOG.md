@@ -54,6 +54,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   could so end a client that only read, with NO_VIABLE_PATH. A connection holds three
   paths now; an unproven one gives way before a proven one, and the server goes back to
   the proven one that it left last (RFC 9000 9.3.2).
+- Fixed: a server whose client seemed to come back, again and again, to an address that is
+  being validated sent it one PATH_CHALLENGE and then data, which was lost there. Each
+  return draws a challenge now, within the deadline of the first.
+- Fixed: an address of the client's that had missed one deadline was given up at the next
+  packet from elsewhere, though the client had answered from it since. An acknowledgment
+  of what was sent there ends the doubt.
 - Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
   8.2.1, 13.3), and an answer to any of the last four proves the address.
 - Fixed: packets sent to a client's old host and acknowledged after its move to another

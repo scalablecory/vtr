@@ -386,13 +386,15 @@ private:
     bool verified = false;              // path validation succeeded (8.2), or the handshake's path
     bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
     bool challenge_outstanding = false; // one was sent and no matching response yet
-    bool doubtful = false;              // no answer in time to a later one: gone once it is left
+    // Active, and no answer came in time to a later one: gone once it is left, unless the peer
+    // acknowledges what was sent there after that (on_ack).
+    bool doubtful = false;
     bool probed = false; // inactive, and the peer sent a PATH_CHALLENGE there: it may come back
     std::uint32_t challenged = 0; // PATH_CHALLENGEs of this validation, all with other data
     // The data of the last of them, from the entropy source (8.2.1): of number n at n modulo
     // the size. An answer to any of these counts.
     std::array<std::array<std::byte, 8>, 4> challenges{};
-    instant challenge_began{};                   // when the first of them was made
+    instant challenge_began{}; // when the first of them was made; once doubtful, since when
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
     duration challenge_wait{};                   // from the last one to that; doubles
@@ -706,6 +708,10 @@ private:
   // Draws the data of the next PATH_CHALLENGE on `pa` and owes it. False, and a path failure
   // counted, when the entropy source fails.
   bool owe_challenge(path& pa) noexcept;
+  // The peer is back on `pa`, whose validation goes on: owes one more PATH_CHALLENGE, for what
+  // came allows a datagram, and leaves the deadline. The four remembered still go back over
+  // two fifths of the time so far, however often the peer comes back.
+  void challenge_again(path& pa, instant now) noexcept;
 
   // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;
