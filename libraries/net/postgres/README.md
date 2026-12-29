@@ -1,0 +1,180 @@
+# postgres
+
+Status: experimental (0.1.0). Decision 0285 (items 7 and 13).
+
+Names: target `vtr::postgres`, include `<vtr/postgres/...>`, namespace `vtr::postgres`.
+
+A client for PostgreSQL, for a server that asks its database many things at once. Rows
+become the program's own structs, read where the network put them, and many statements
+share a few connections. It is no mapper of objects and builds no SQL. It runs on any
+`net::network`: Linux, Windows, vtr's own stack, and the made-up one of the tests.
+
+[USAGE.md](USAGE.md) shows it in use.
+
+- Statements that the compiler reads: their values are counted, two statements in one or a
+  text made at run time do not compile. Each is prepared once for a connection.
+- One row, all rows, single values, or the count of changed rows; rows as plain values in
+  the caller's arena.
+- Transactions that keep all or nothing, whose statements and commit can leave in one
+  write.
+- A pool for one core: single statements share connections, a transaction has its own.
+- A limit in time for every call, and a token that stops it.
+- Errors by name, and the truth about what may have been done when a connection breaks.
+- The sign-in with SCRAM-SHA-256, by which the server has to prove itself too.
+- The protocol without I/O, for programs with a stream of their own.
+
+API: `vtr/postgres/database.hpp` (`database`, `transaction`, `isolation`),
+`vtr/postgres/config.hpp` (`database_config`, `database_stats`),
+`vtr/postgres/answer.hpp` (`row`, `rows`), `vtr/postgres/value.hpp` (the types),
+`vtr/postgres/statement.hpp` (`made_at_run_time`), `vtr/postgres/error.hpp`; below it
+`vtr/postgres/session.hpp`, `startup.hpp`, `sign_in.hpp` and `message.hpp`.
+
+Examples: `examples/lamp_shop.cpp` (a list and a sale), `examples/lamp_report.cpp`
+(several questions at once, a limit, an arena), `examples/lamp_shop_test.cpp` (testing
+such a program), `examples/postgres_cost.cpp` (ways there and back).
+
+Untrusted input: `postgres_fuzz` (the server's bytes, through the sign-in and a session)
+Footprint gate: `postgres_footprint`
+
+## Files
+
+- `include/vtr/postgres/database.hpp`: the database and its transactions.
+- `include/vtr/postgres/answer.hpp`: rows that own the bytes they look into.
+- `include/vtr/postgres/statement.hpp`: a statement as the compiler reads it.
+- `include/vtr/postgres/value.hpp`: which C++ types stand for which of PostgreSQL's.
+- `include/vtr/postgres/row_type.hpp`, `src/row_type.cpp`: columns against members.
+- `include/vtr/postgres/error.hpp`, `src/error.cpp`: what can go wrong, and SQLSTATE.
+- `include/vtr/postgres/session.hpp`, `src/session.cpp`: statements on one connection,
+  without I/O.
+- `include/vtr/postgres/startup.hpp`, `src/startup.cpp`: a connection until it takes
+  statements, without I/O.
+- `include/vtr/postgres/sign_in.hpp`, `src/sign_in.cpp`: SCRAM-SHA-256.
+- `include/vtr/postgres/message.hpp`, `src/message.cpp`: messages as bytes, and back.
+- `include/vtr/postgres/config.hpp`: how a database is reached, and its counts.
+- `include/vtr/postgres/detail/pool.hpp`, `src/pool.cpp`: who gets which connection.
+- `include/vtr/postgres/detail/line.hpp`, `src/line.cpp`: one connection and who waits on
+  it.
+- `include/vtr/postgres/detail/drive.hpp`: moves its bytes over the program's network.
+- `include/vtr/postgres/detail/calls.hpp`: the calls, between their types and the pool.
+- `include/vtr/postgres/detail/block.hpp`: the memory that a connection shares with
+  answers.
+- `include/vtr/postgres/detail/sql_scanner.hpp`,
+  `include/vtr/postgres/detail/statement_check.hpp`: what a statement's text says of
+  itself.
+- `include/vtr/postgres/testing/made_up_database.hpp`,
+  `include/vtr/postgres/testing/reply.hpp`,
+  `include/vtr/postgres/testing/detail/scram_server.hpp`: a made-up server without I/O.
+- `include/vtr/postgres/testing/database_server.hpp`: the same behind a port.
+- `include/vtr/postgres/testing/beside.hpp`: runs a program next to it.
+
+## Ownership, cancellation, allocation
+
+The network outlives the database, and the database its transactions and calls: one that
+outlives it ends the program with a line that says so. An answer owns the blocks in which
+its rows came and may outlive the database. Scalars are copied into a call; the bytes of a
+`std::string_view` or a `std::span` stay until the call has been awaited. A `std::string`
+does not compile as a value; a view of one that the program keeps does.
+
+A connection reads into blocks of 16 KiB of the default pool, which it shares with the
+answers that look into them; a row that does not fit into one gets a block of its size.
+The last one to let go gives a block back, so one row that is kept keeps 16 KiB.
+`keep(arena)` and `all(arena, ...)` copy.
+
+A call that is stopped, comes too late or is destroyed leaves its statement on the
+connection. When everything on the connection is given up, and for a second nothing came,
+the server is asked to cancel; while that request is under way nothing new goes out on the
+connection, so it cannot hit a later statement. If the server does not hang up on the
+request within 5 seconds, or the statement does not end within the call's limit after it,
+the connection is closed.
+
+A transaction that goes without `commit()` sends ROLLBACK and waits for nothing.
+
+A connection is read and written by a coroutine that the pool lets go
+(`vtr::start_detached`); a program starts nothing for it. It holds nothing of the
+database's, and when the database goes it ends at once, whatever the server still owes, so
+`net::run` returns without a wait for a server that is dead.
+
+### Errors
+
+Everything is thrown as `postgres::error`; `error.hpp` lists the kinds. Values are: no row
+(`one`), and a call that was stopped by its token.
+
+A failed call leaves the database usable. A failure of a statement in a transaction ends
+the transaction: it can only be undone. `connection_lost`, `timed_out` and
+`all_in_transactions` say that nothing was changed, `maybe_done` that it is not known,
+`kept_unread` that it was. `commit()` throws what the server finds only at the end, and
+then nothing is kept.
+
+What a server sends is checked before a row reaches the program. A message that makes no
+sense closes the connection, and those who wait on it get `broken_protocol`, or
+`maybe_done` for what may have been done.
+
+## Limits and frames
+
+At most `connections` for the whole program, which its cores divide; without a number 16,
+or two for each core when that is more. Fewer than cores are refused. One is never lent to
+a transaction, unless it is the only one: then every other call waits for the
+transaction's end, and gets `all_in_transactions` at its limit. A call has `within`, 30
+seconds unless told, and a connection 10 seconds to open. A message before the end of the
+sign-in has 64 KiB at most, and a password's rounds 10,000,000; an answer has no limit but
+the memory. A single row can have 1 GiB, as in PostgreSQL.
+
+A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
+before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
+for want of places the next try is a second later.
+
+All memory is the default pool's. A call takes its request, 352 bytes, and two frames: of
+216 and 936 bytes with Clang, 432 and 632 with GCC, and one of 440 or 504 while it waits
+for a connection. Its statement and values go into the connection's buffer. A connection
+at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a frame of
+12 to 15 KiB for the names and the tries beside it. (`tools/frames/frames.py list` on
+`lamp_shop`.)
+
+## Known hazards
+
+- **Nothing on the way is encrypted.** Whoever can read the network between the program
+  and its server reads statements, values and rows, and who can write there changes them.
+  The password itself is never sent.
+- **A function can change a connection for others.** A function that sets a role, creates
+  a temporary table or takes an advisory lock does it on a shared connection, and nobody
+  is told. Do that on a `database` of its own with one connection for each core. A
+  transaction left open and a changed `client_encoding` are noticed, and the connection is
+  closed.
+- **A view that writes is taken for a read.** When the connection breaks under a `select`
+  whose view or operator calls a function that writes, the failure says `connection_lost`,
+  though it may have been done. A function named in the statement is seen.
+- **Texts look into their answer.** `std::string_view name = found->name` is good while
+  `found` is there. `*`, `->` and `begin()` of an answer that nobody holds do not compile;
+  a view that outlives a named one is not caught.
+
+## Not supported
+
+- TLS: what goes to the server and back can be read by who is in between. Passwords by
+  MD5 or in clear are refused; there is no channel binding.
+- `copy`, `listen` and `notify`, cursors, savepoints by name through an interface of their
+  own (the statement `savepoint` works in a transaction).
+- numeric, uuid, date, time and interval in their own forms: they go as texts. Arrays go
+  to the server and do not come back.
+- Unix domain sockets, `.pgpass`, `PGHOST` and a service file.
+- TCP keepalive: a server's machine that loses its power within 30 seconds of its last
+  word is noticed after `within`.
+
+## Verification
+
+- `postgres_message_test` (8 cases), `postgres_value_test` (8 cases),
+  `postgres_sign_in_test` (4 cases, with RFC 7677's exchange), `postgres_startup_test`
+  (5 cases), `postgres_statement_test` (6 cases), `postgres_session_test` (21 cases): the
+  layers without I/O, each length and order that a server can get wrong.
+- `postgres_database_test` (19 cases): the calls and their answers.
+- `postgres_trouble_test` (30 cases): lost connections, full and silent servers, limits.
+- `postgres_care_test` (21 cases): what a caller is told, against what was done.
+- `postgres_random_test` (1 case): many callers under faults by chance; each caller's
+  words against what the server kept.
+- `postgres_memory_test` (1 case): each allocation refused in turn.
+- `postgres_peer_test`: PostgreSQL 16, killed, stopped and started under 60 callers.
+- `lamp_shop_runs`, `lamp_report_runs`, `lamp_shop_test_runs`, `postgres_cost_runs`.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+Not measured yet: `postgres_bench` has the cases.

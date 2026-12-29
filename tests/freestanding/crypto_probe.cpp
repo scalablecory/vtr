@@ -7,6 +7,8 @@
 #include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/passphrase_box.hpp>
 #include <vtr/crypto/password.hpp>
+#include <vtr/crypto/pbkdf2.hpp>
+#include <vtr/crypto/sha2.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/passwords/keeper.hpp>
 #include <vtr/random/entropy.hpp>
@@ -27,6 +29,17 @@ std::size_t crypto_probe(std::span<std::byte> room, vtr::crypto::input words,
   if (!opened)
     return static_cast<std::size_t>(*describe(opened.error().why));
   return opened->content.size() + vtr::crypto::blake2b<20>::hash(opened->content).size();
+}
+
+void crypto_pbkdf2_probe(std::span<std::byte> out, vtr::crypto::input words);
+
+// The key that a protocol asks for, whole and in steps.
+void crypto_pbkdf2_probe(std::span<std::byte> out, vtr::crypto::input words) {
+  vtr::crypto::pbkdf2<vtr::crypto::sha256>(out, words, "salt", 4096);
+  vtr::crypto::pbkdf2_block<vtr::crypto::sha256> block(words, "salt", 4096);
+  while (!block.step(1000))
+    out[0] ^= std::byte{1};
+  out[0] ^= block.result()[0];
 }
 
 bool crypto_password_probe(vtr::crypto::input words, vtr::random::entropy_ref chance,

@@ -1,0 +1,7 @@
+[
+ {"file": "libraries/core/members/include/vtr/members/members.hpp", "from": "  if constexpr (!std::is_aggregate_v<T>)", "to": "  if constexpr (std::is_array_v<T>)", "test": "members_test", "filter": "named by its reason", "why": "a struct with a constructor or a private member passes for one with an odd member"},
+ {"file": "libraries/core/members/include/vtr/members/members.hpp", "from": "  else if constexpr (requires { T{detail::any_base<T>{}}; })", "to": "  else if constexpr (requires { T{detail::any_base<T>{}}; } && false)", "test": "members_test", "filter": "named by its reason", "why": "a base counts as a member"},
+ {"file": "libraries/core/members/include/vtr/members/members.hpp", "from": "  else if constexpr (count_of<T> > most_members)", "to": "  else if constexpr (count_of<T> > most_members + 1)", "test": "members_test", "filter": "named by its reason", "why": "33 members pass"},
+ {"file": "libraries/core/members/include/vtr/members/members.hpp", "from": "  else if constexpr (detail::has_bracket_array<T>())", "to": "  else if constexpr (detail::has_bracket_array<T>() && false)", "test": "members_test", "filter": "named by its reason", "why": "an array written with brackets counts as several members"},
+ {"file": "libraries/core/members/include/vtr/members/members.hpp", "from": "    return &(detail::nowhere<T>.value.*pointer) == detail::address_of_member<T, I>().at;", "to": "    return pointer != nullptr;", "test": "members_test", "filter": "at its place alone", "why": "every member of the same type is taken for the one that was meant"}
+]
