@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `web::testing::ask` of a table with a `web::filter` answered an empty 200 for each
+  route behind it, whatever the filter and the handler said, so a test could pass that
+  should not have. It runs them now and gives their answer: look again at a test that
+  expected a 200 there. `ask_options::authorization` sends the field that a filter looks
+  at.
+  Usage guide unchanged: `web`'s guide shows it, beside the filter that it tests.
+- A result may be any list of described elements that can be gone through, also one that
+  makes each element then, and a type that can only be moved. The usage guide says so.
 - The guide's outputs follow `web`'s standard reason phrases: a body past the router's
   limit says `413 Content Too Large`, and `web::insufficient_storage()` says `507
   Insufficient Storage`.

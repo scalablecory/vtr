@@ -262,6 +262,9 @@ container is filled as the struct was made with it, so one that has its memory f
 keeps it. A `std::unordered_map` does not compile, as a stranger could choose names that
 make it slow.
 
+What your program only writes may have any other list in it, a `std::set` or one of your
+own, if it has `size()`, `begin()` and `end()`.
+
 **A longest length** belongs beside the names:
 `json::members(json::at_most(20, &wish::name))`. Those are elements of a list, or bytes of
 a text, and an `é` has two. What is longer is refused as `array or string too long`, never
@@ -285,7 +288,8 @@ the `json::mistake`, if your program wants them: `code`, `offset`, `line`, `colu
 `pointer`.
 
 `to_text(mine)`, without `json::indented`, writes it all on one line. An empty
-`std::optional` is left out. It throws when your struct holds what JSON has not: a NaN, an
+`std::optional` is left out; `json::members(json::null_when_empty(&page::next))` writes
+`"next":null` instead. It throws when your struct holds what JSON has not: a NaN, an
 infinity or an `enum`'s value without a name (`vtr::invalid_argument`), or a text that is
 not UTF-8 (`vtr::malformed_data`). What came out of a text never does, only what your
 program put in, a default value of yours included. A `float` or a `double` gets the fewest

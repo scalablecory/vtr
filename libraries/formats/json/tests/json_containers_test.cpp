@@ -3,9 +3,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <deque>
+#include <iterator>
 #include <map>
 #include <memory_resource>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
@@ -282,6 +285,81 @@ TEST_CASE("json-containers: a struct is described by all its members from outsid
   CHECK_EQ(got->low, -3);
   CHECK_EQ(got->high, 9);
   CHECK(json::to_text(*got) == R"({"low":-3,"high":9})");
+}
+
+// A list that keeps no element: it makes each as it is reached, and can only be moved.
+int made = 0;
+struct squares {
+  int count = 0;
+  squares() = default;
+  explicit squares(int n) : count(n) {}
+  squares(squares&&) = default;
+  squares& operator=(squares&&) = default;
+  struct square {
+    int of = 0;
+    int is = 0;
+    static constexpr auto json = json::members();
+  };
+  struct iterator {
+    int at = 0;
+    square operator*() const {
+      ++made;
+      return {at, at * at};
+    }
+    iterator& operator++() {
+      ++at;
+      return *this;
+    }
+    bool operator==(const iterator&) const = default;
+  };
+  [[nodiscard]] std::size_t size() const { return static_cast<std::size_t>(count); }
+  [[nodiscard]] iterator begin() const { return {0}; }
+  [[nodiscard]] iterator end() const { return {count}; }
+};
+struct squares_page {
+  squares found;
+  std::optional<std::int64_t> next;
+  std::optional<int> note;
+  static constexpr auto json = json::members(json::null_when_empty(&squares_page::next));
+};
+struct both_words {
+  std::optional<std::string> name = "as made";
+  static constexpr auto json = json::fields(
+      "name", json::at_most(4, json::or_default(json::null_when_empty(&both_words::name))));
+};
+struct itself { // its elements are of its own type, as a path's are
+  [[nodiscard]] std::size_t size() const { return 0; }
+  [[nodiscard]] const itself* begin() const { return this; }
+  [[nodiscard]] const itself* end() const { return this; }
+};
+
+TEST_CASE("json-containers: any list that can be gone through is written, each element once") {
+  made = 0;
+  const squares_page page{squares(3), 9, std::nullopt};
+  CHECK_EQ(json::to_text(page),
+           R"({"found":[{"of":0,"is":0},{"of":1,"is":1},{"of":2,"is":4}],"next":9})");
+  CHECK_EQ(made, 3);
+  CHECK_EQ(json::to_text(squares(1)), R"([{"of":0,"is":0}])");
+  CHECK_EQ(json::to_text(std::deque<int>{3, 1}), "[3,1]");
+  CHECK_EQ(json::to_text(std::set<std::string>{"b", "a"}), R"(["a","b"])");
+  CHECK_EQ(json::to_text(std::deque<std::set<int>>{{2, 1}, {}}), "[[1,2],[]]");
+  CHECK_EQ(json::depth<squares_page>, 3u);
+  CHECK(!json::readable<squares>);
+  CHECK(!json::readable<std::deque<int>>);
+  CHECK(!json::writable<itself>);
+  CHECK(!json::writable<std::deque<char>>);
+  CHECK(!json::writable<std::deque<std::optional<int>>>);
+  CHECK(!json::writable<std::map<int, int>>);
+}
+
+TEST_CASE("json-containers: null_when_empty writes the null, and without it nothing is written") {
+  CHECK_EQ(json::to_text(squares_page{}), R"({"found":[],"next":null})");
+  CHECK_EQ(json::to_text(both_words{std::nullopt}), R"({"name":null})");
+  CHECK_EQ(json::to_text(both_words{"abc"}), R"({"name":"abc"})");
+  // The other words around it hold.
+  CHECK(json::read<both_words>("{}").value().name == "as made"); // NOLINT(value-call)
+  CHECK(!json::read<both_words>(R"({"name":null})")->name.has_value());
+  CHECK_EQ(json::read<both_words>(R"({"name":"abcde"})").error().code, json::error::too_long);
 }
 
 TEST_CASE("json-containers: which types are read, written and own what they hold") {

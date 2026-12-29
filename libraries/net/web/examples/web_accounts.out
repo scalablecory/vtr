@@ -1,0 +1,8 @@
+/prices []: 200 lamp: 12.50
+/me/bill [Bearer q8Zr2vLw]: 200 Ann: 12.50
+/me/bill [bearer m3Xk9tPb]: 200 Bob: 7.00
+/me/news [Bearer m3Xk9tPb]: 200 for customers only
+/me/news []: 401 Unauthorized
+/me/bill [Bearer q8Zr2vL]: 401 Unauthorized
+/me/bill [Bearer ]: 401 Unauthorized
+/me/bill [Basic q8Zr2vLw]: 401 Unauthorized

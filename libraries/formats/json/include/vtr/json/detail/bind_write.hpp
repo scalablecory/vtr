@@ -47,7 +47,7 @@ void write(basic_writer<Sink, Options>& out, const V& value) noexcept {
               [&] {
                 const auto& member = detail::member_of(f, value);
                 if constexpr (detail::is_optional<std::remove_cvref_t<decltype(member)>>::value)
-                  if (!member.has_value())
+                  if (!member.has_value() && !f.null_when_empty)
                     return; // an empty optional member is omitted (decision 0108 item 7)
                 out.key(f.name);
                 write(out, member);
@@ -56,6 +56,11 @@ void write(basic_writer<Sink, Options>& out, const V& value) noexcept {
         },
         d.items);
     out.end_object();
+  } else if constexpr (detail::gone_through<V>) {
+    out.begin_array();
+    for (const auto& element : value) // a value that lives until the next one, or a reference
+      write(out, element);
+    out.end_array();
   } else {
     out.value(value);
   }

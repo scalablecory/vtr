@@ -37,6 +37,12 @@ vtr_test(NAME web_predicates_test SOURCES tests/web_predicates_test.cpp DEPS web
 vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refused.cpp DEPS web)
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
+# The refused files' case 0 (it compiles) is built here too: a compile command, and -Werror.
+vtr_test(NAME web_filter_test SOURCES tests/web_filter_test.cpp tests/web_filter_refused.cpp
+  tests/web_filter_nobody_refused.cpp DEPS web)
+# Filters behind each version's server, many requests at once.
+vtr_test(NAME web_filter_served_test SOURCES tests/web_filter_served_test.cpp
+  DEPS web http2 http3 executor simulation random)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)
@@ -59,6 +65,8 @@ vtr_example(NAME web_first SOURCES examples/web_first.cpp examples/lamps.hpp
   DEPS web uring executor pools OUTPUT examples/web_first.out DRIVER examples/web_first.py)
 vtr_example(NAME web_lamps_test SOURCES examples/web_lamps_test.cpp examples/lamps.hpp
   DEPS web web-json OUTPUT examples/web_lamps_test.out)
+vtr_example(NAME web_accounts SOURCES examples/web_accounts.cpp DEPS web web-json crypto
+  OUTPUT examples/web_accounts.out)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web
   OUTPUT examples/web_example.out FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate and no coroutine route, and its state no
@@ -144,6 +152,50 @@ if(VTR_COMPILE_TESTS)
     if(NOT n EQUAL 0)
       set_tests_properties(web_version_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "a handler names no HTTP version")
+    endif()
+  endforeach()
+  # What a filter passes comes from nowhere else, and no route of its group is without it.
+  set(web_filter_could_give "could give a handler the type that this filter passes")
+  set(web_filter_not_behind "its route is not behind that filter")
+  set(web_filter_refused_expect "compiles"
+    "a request's body ${web_filter_could_give}" "a field ${web_filter_could_give}"
+    "a field ${web_filter_could_give}" "a field ${web_filter_could_give}"
+    "not one that handlers bind already" "not one that handlers bind already"
+    "web::query: it reads an integer" "web::required_query: it reads an integer"
+    "it stands before the routes of its group" "it stands in a web::group"
+    "takes all the captures" "before the body is read" "before the body is read"
+    "takes neither the request" "takes neither the request" "an events route is behind this filter"
+    "it passes the type of a state object" "two filters of one route pass"
+    "${web_filter_not_behind}" "${web_filter_not_behind}" "${web_filter_not_behind}"
+    "${web_filter_not_behind}" "${web_filter_not_behind}" "${web_filter_not_behind}"
+    "in a form that could change it" "in a form that could change it"
+    "in a form that could change it" "in a form that could change it"
+    "is also a base of what a web::filter" "${web_filter_not_behind}"
+    "an outcome under 400" "an outcome under 400")
+  foreach(n RANGE 32)
+    add_test(NAME web_filter_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+      -DVTR_CASE=${n} ${web_version_includes}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_refused.cpp)
+    set_tests_properties(web_filter_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(NOT n EQUAL 0)
+      list(GET web_filter_refused_expect ${n} expect)
+      set_tests_properties(web_filter_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+    endif()
+  endforeach()
+  # A filter returns a web::result (or the task of one) whose value is somebody.
+  foreach(n RANGE 29)
+    add_test(NAME web_filter_nobody_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} ${web_version_includes}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_filter_nobody_refused.cpp)
+    set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES LABELS "build-target:web_test"
+      TIMEOUT 60)
+    if(n GREATER 19)
+      set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "it returns a web::result with what it passes and its refusals")
+    elseif(n GREATER 0)
+      set_tests_properties(web_filter_nobody_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "what it passes can also mean nobody")
     endif()
   endforeach()
   # A coroutine handler without the arena that holds its frame, or taking a capture or a

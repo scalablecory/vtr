@@ -301,6 +301,108 @@ server, a device): it returns `web::handler_task<T>`, its frame lives in the req
 arena, and its answer goes out when it finishes. The README's "Coroutine handlers" and
 `fetch.hpp` show it; no example of this guide has one yet.
 
+## Let only a customer in
+
+Some routes are for everybody, and some are for the person they are about. Put those into
+a group, and a filter in front of them that finds out who asks:
+
+<!-- example: examples/web_accounts.cpp#filter -->
+```cpp
+#include <array>
+#include <span>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/http/parser.hpp>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/router.hpp>
+
+namespace web = vtr::web;
+
+struct customer {
+  std::string_view name, bill;
+};
+
+struct shop {
+  struct account {
+    std::string_view token;
+    customer owner;
+  };
+  std::array<account, 3> accounts{{{"q8Zr2vLw", {"Ann", "Ann: 12.50\n"}}, // from a database
+                                   {"m3Xk9tPb", {"Bob", "Bob: 7.00\n"}},
+                                   {"", {"Cat", "Cat: 3.00\n"}}}}; // has not signed in yet
+};
+
+// Who sends this request, or the answer 401: "Authorization: Bearer q8Zr2vLw" is Ann.
+web::result<customer, web::unauthorized_t<"Bearer">> who_asks(shop& s,
+                                                              web::field<"authorization"> given) {
+  constexpr std::string_view scheme = "Bearer ";
+  if (!vtr::http::iequal(given.value.substr(0, scheme.size()), scheme))
+    return web::unauthorized<"Bearer">();
+  const auto token = std::as_bytes(std::span(given.value.substr(scheme.size())));
+  if (token.empty()) // else whoever sends none is the first account that has none
+    return web::unauthorized<"Bearer">();
+  for (const shop::account& each : s.accounts)
+    if (vtr::crypto::equal(token, std::as_bytes(std::span(each.token)))) // not ==: see below
+      return each.owner;
+  return web::unauthorized<"Bearer">();
+}
+
+std::string_view prices() { return "lamp: 12.50\n"; }
+std::string_view bill(const customer& c) { return c.bill; }
+std::string_view news() { return "for customers only\n"; }
+
+struct shop_api
+    : web::routes<web::get<"/prices", prices>,
+                  web::group<"/me", web::filter<who_asks>, // before each route of this group
+                             web::get<"/bill", bill>, web::get<"/news", news>>> {};
+```
+
+What each request gets, with its `Authorization` field in brackets:
+
+<!-- output: examples/web_accounts.out -->
+```text
+/prices []: 200 lamp: 12.50
+/me/bill [Bearer q8Zr2vLw]: 200 Ann: 12.50
+/me/bill [bearer m3Xk9tPb]: 200 Bob: 7.00
+/me/news [Bearer m3Xk9tPb]: 200 for customers only
+/me/news []: 401 Unauthorized
+/me/bill [Bearer q8Zr2vL]: 401 Unauthorized
+/me/bill [Bearer ]: 401 Unauthorized
+/me/bill [Basic q8Zr2vLw]: 401 Unauthorized
+```
+
+`who_asks` runs before every route below `/me`. When it returns a customer, the handler
+runs, and gets that customer if it asks for one; when it returns `web::unauthorized`, that
+is the answer and the handler does not run. `news` never asks for the customer, and a
+stranger does not get it either.
+
+- A handler that takes a `const customer&` and stands outside of the group does not
+  compile. One that does not take it is open to everybody there, so put a route that is
+  not for everybody inside.
+- Return who it is as a struct of your own, in a `web::result` that names the refusal. A
+  `std::optional<customer>` or a pointer does not compile: the handler would run for
+  nobody. Nor does a struct that is also read from a request's body (with `web-json`).
+- To the router every customer that you return is somebody, also one with the number 0
+  or with nothing in it, as an empty row of a database gives: look at what you found, and
+  return `web::unauthorized` when it is nobody.
+- A filter lets a request through by what it returns, and refuses it with a 4xx or 5xx
+  alone. One that hands on the `200` of another server answers 500 and says in the
+  server's log which filter it was.
+- A path that no route has is 404 before anybody is asked, so a stranger can find out
+  which paths exist.
+
+Compare a secret with `vtr::crypto::equal`, never with `==`: `==` stops at the first byte
+that differs, and its time tells a patient stranger how many were right. A database that
+looks a token up compares it too: store a hash of each token, and look up the hash.
+
+A filter that has to wait for that database is a coroutine: it returns
+`web::handler_task<web::result<customer, web::unauthorized_t<"Bearer">>>` and takes a
+`web::arena&`. A group may have several filters, each of which can take what the ones
+before it found (`const customer&`) and answer `web::forbidden()`. Whoever can read the
+connection can read the token: serve such routes over HTTPS alone.
+
+Link `vtr::web` and `vtr::crypto`, and `vtr::web-json` for the call that asks the router
+here without a network ([below](#testing-your-program)).
+
 ## When it goes wrong
 
 The router answers what it can tell from the request and the table, before or instead

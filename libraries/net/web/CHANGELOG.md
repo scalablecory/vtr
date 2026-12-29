@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Filters: `web::group<"/me", web::filter<who_asks>, ...>` runs a function before each
+  route of the group, gives what it returns to the handlers that ask for it, and answers
+  with its refusal otherwise, which is a 4xx or 5xx: any other status that it returns is a
+  500 whose failure names the filter. `web::field<"name">` binds a header field. A group's
+  prefix may be empty. New hazards: "A filter is asked only once a route is found" and "A
+  filter guards the routes in its group and no others".
+- Fixed: a `web::result` without declared outcomes that was given `web::status{0}` (what a
+  failed request to another server leaves behind) answered 200 with an empty value; it is
+  a 500.
+- `web::query` and `web::required_query` refuse a type whose `from_text` may throw, as a
+  capture does.
+
 - Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
   request has a body (whole or streamed), and a pipelined next request ends the watch
   without stopping the handler; chunked bodies count too. The README's peer-watch hazard
