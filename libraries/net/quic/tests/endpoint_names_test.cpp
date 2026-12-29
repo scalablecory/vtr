@@ -111,23 +111,27 @@ std::size_t ids_of(const connection& c) {
 
 TEST_CASE("quic endpoint: a client is refused when there is no memory to find it by, and comes in "
           "when there is") {
-  rig r;
-  client_side a(1);
-  std::array<std::byte, 1500> reply{};
-  auto d = r.initial(a);
-  auto again = d;
-  {
-    refuse_nth none(1, refuse_nth::every_later);
-    const auto got = r.ep->receive(d, a.at, r.now, reply);
-    CHECK(none.refused() != 0);
-    CHECK(got.conn == nullptr);
-    CHECK(got.reply != 0); // CONNECTION_REFUSED
-    CHECK_EQ(r.ep->statistics().refused, 1u);
-    CHECK(r.first->state() == conn_state::idle);
+  // Also when there is some again a moment later: it would have an ID of ours, but its next
+  // Initial would find nobody.
+  for (const std::size_t refusals : {refuse_nth::every_later, std::size_t{1}}) {
+    rig r;
+    client_side a(1);
+    std::array<std::byte, 1500> reply{};
+    auto d = r.initial(a);
+    auto again = d;
+    {
+      refuse_nth none(1, refusals);
+      const auto got = r.ep->receive(d, a.at, r.now, reply);
+      CHECK(none.refused() != 0);
+      CHECK(got.conn == nullptr);
+      CHECK(got.reply != 0); // CONNECTION_REFUSED
+      CHECK_EQ(r.ep->statistics().refused, 1u);
+      CHECK(r.first->state() == conn_state::idle);
+      CHECK(r.ep->consistent());
+    }
+    CHECK(r.ep->receive(again, a.at, r.now, reply).accepted);
     CHECK(r.ep->consistent());
   }
-  CHECK(r.ep->receive(again, a.at, r.now, reply).accepted);
-  CHECK(r.ep->consistent());
 }
 
 TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works") {

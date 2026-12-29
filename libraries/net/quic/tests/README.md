@@ -92,13 +92,13 @@ ending in either order.
 
 ## quic_turns_test
 
-9 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+10 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
 by hand: whose turn a datagram, a delayed ACK and a wake is; two turns for each datagram
 while they keep coming; more than 64 datagrams from one connection; bytes written outside
 a turn; a wake for a connection that has ended, and for its slot's next client; a reset or
-destroyed connection whose turn waits; 400 delayed ACKs due at once, in whose midst a
-datagram is received and a stop is heard; a handler that wakes its connection at every
-turn; no buffer for two connections, which send once there is one.
+destroyed connection whose turn waits, and one that ends in its turn; 400 delayed ACKs due
+at once, in whose midst a datagram is received and a stop is heard; a handler that wakes
+its connection at every turn; no buffer for two connections, which send once there is one.
 
 ## quic_streams_test
 

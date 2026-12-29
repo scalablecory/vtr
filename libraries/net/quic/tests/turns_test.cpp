@@ -276,6 +276,22 @@ TEST_CASE("quic turns: a connection that is reset or destroyed while its turn wa
   CHECK(h.ep->next_turn(time::instant::max()) == nullptr);
 }
 
+TEST_CASE("quic turns: a connection that ends in a turn it was woken for leaves no timer behind") {
+  hall h(2);
+  connection& c = h.guests[0]->server;
+  c.close(1);
+  std::array<std::byte, 1500> d{};
+  REQUIRE(c.send(d, h.world.now()).size != 0);
+  h.ep->settle(c);
+  h.world.wait(c.next_timeout()); // its closing period is over
+  h.ep->ready(c);
+  REQUIRE(h.ep->next_turn(h.world.now()) == &c);
+  c.on_timeout(h.world.now());
+  REQUIRE(c.state() == conn_state::closed);
+  CHECK(h.ep->consistent());
+  CHECK(h.ep->next_turn(time::instant::max()) == nullptr);
+}
+
 TEST_CASE("quic turns: while many timers are due the socket is looked at, and a stop is heard") {
   constexpr std::size_t many = 400;
   hall h(many);

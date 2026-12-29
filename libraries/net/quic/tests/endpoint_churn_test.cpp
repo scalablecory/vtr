@@ -351,6 +351,14 @@ private:
     const expectation want = plain_.expect(d, from, now_, *ep_, reset_of, tls_refuses_);
     const std::vector<std::byte> sent = d; // the connection opens it where it lies
     const std::uint64_t moves = migrations();
+    // The IDs of the closing connections, one of which may give up its place.
+    std::vector<std::pair<const connection*, connection_id>> of_closing;
+    if (want.from == expectation::place::closing)
+      for (const connection* c : want.any_of) {
+        std::array<connection_id, max_local_cids + 1> ids;
+        for (std::size_t n = c->routing_cids(ids), k = 0; k < n; ++k)
+          of_closing.emplace_back(c, ids[k]);
+      }
     std::array<std::byte, 1500> reply{};
     const auto got = ep_->receive(d, from, now_, reply);
     const auto is_one_of_them = [&] {
@@ -377,6 +385,9 @@ private:
     case kind::accepted:
       t_.must(is_one_of_them(), "a new connection gets a slot that may be taken");
       came_in(sent, from, *got.conn, want);
+      for (const auto& [was, id] : of_closing)
+        t_.must(was != got.conn || plain_.record_of(id.bytes(), now_) != nullptr,
+                "each ID of a connection that gave up its place is a record's");
       break;
     case kind::retry:
       t_.must(got.conn == nullptr && got.reply != 0, "a Retry when places are short");
