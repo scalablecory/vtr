@@ -27,8 +27,8 @@ runs on Linux.
 | HTTP/3 (QUIC) | an `https://` address and `--http3` |
 
 The report names the protocol. The program never takes another one than you asked for: a
-server that does not speak it is told as that. Beside the tests, all but h2c have run
-against ASP.NET Core, both forms of HTTP/2 against a server on Tokio, and HTTP/3 against
+server that does not speak it is told as that. Beside the tests, all of them have run
+against ASP.NET Core, HTTP/2 and HTTP/3 against a server on Tokio, and HTTP/3 against
 vtr's own server.
 
 By TLS the program offers one cipher and one key exchange, `TLS_AES_128_GCM_SHA256` and
@@ -251,11 +251,11 @@ The memory was measured again on 2026-12-29, after the connections had grown: 14
 64 and 51.0 and 52.2 MB with 10,000, at the same times. That is about 4 KB for each
 connection, and by TLS about 20 KB (10,000 to Kestrel, before they grew). One of HTTP/2
 takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One of HTTP/3
-takes about 95 KB: 110 MB with 1,000, and 927 MB with 10,000 to Kestrel. One with
-larger answers has more to read into, at most 16 KiB. One address of a server takes about
-28,000 connections, as many as Linux has ports for them; the program says how many
-`--addresses` more of them need. The figures by TLS, and that with 10,000 of HTTP/3, were
-taken with portable AES in the tool.
+takes about 95 KB: 110 MB with 1,000, and with 10,000 949 MB to Kestrel and 1,052 to
+Tokio. One with larger answers has more to read into, at most 16 KiB. One address of a
+server takes about 28,000 connections, as many as Linux has ports for them; the program
+says how many `--addresses` more of them need. The two figures by TLS over TCP were taken
+with portable AES in the tool.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
 in a closed loop the connections are the requests a second times the time of each, and by
