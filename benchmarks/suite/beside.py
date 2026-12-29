@@ -28,6 +28,13 @@ def path(name):
                           check=True).stdout.strip()
 
 
+def starter(program):
+    """beside.exe of the checkout that built the program, whose folder is the first in OURS."""
+    before, _, after = program.partition(OURS)
+    return os.path.join(before + OURS, after.split('/')[0],
+                        'beside/publish/beside/release_win-x64/beside.exe')
+
+
 class Server:
     """What conformance.py needs of subprocess.Popen, and the server's ports. `ports` are ours for
     {http}, {clear} and {safe} in its arguments; the last has a UDP port too. `environment` is
@@ -40,8 +47,7 @@ class Server:
         self.answers, self.ended, self.http3 = queue.SimpleQueue(), threading.Event(), None
         self.listeners = []
         program, *args = command
-        beside = os.path.join(program.partition(OURS)[0] + OURS,
-                              'beside/publish/beside/release_win-x64/beside.exe')
+        beside = starter(program)
         # As many processors as this program has. Which ones they are only Windows knows.
         given = (1 << len(os.sched_getaffinity(0))) - 1
         self.beside = subprocess.Popen(

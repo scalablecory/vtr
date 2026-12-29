@@ -7,11 +7,74 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'benchmarks/suite'))
+import beside  # noqa: E402
+
 _spec = importlib.util.spec_from_file_location('built_subject', ROOT / 'benchmarks/suite/built.py')
 built = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(built)
+
+
+_spec = importlib.util.spec_from_file_location('build_subject',
+                                               ROOT / 'benchmarks/suite/servers/build.py')
+build = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(build)
+
+
+class OnWindows(unittest.TestCase):
+    """Without Windows: a folder stands for the one there, and its compiler writes one file."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.every = Path(tmp.name) / 'vtr-suite'
+        self.builds = []
+        for name, stand_in in (('windows_folder', lambda _: tmp.name), ('path', str),
+                               ('on_windows', self.compile)):
+            patch = mock.patch.object(build, name, stand_in)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def compile(self, _command, program, _more):
+        build.built.forget(program)
+        Path(program).parent.mkdir(parents=True, exist_ok=True)
+        Path(program).write_text('a program')
+        self.builds.append(program)
+
+    def test_what_may_be_running_is_built_when_it_is_missing_or_old_alone(self):
+        program = build.beside()
+        self.assertEqual((build.beside(), self.builds), (program, [program]))
+        with mock.patch.object(build.built, 'sources', lambda *_: 'changed'):
+            build.beside()
+            build.beside()
+        self.assertEqual(len(self.builds), 2)
+        build.beside()
+        Path(program).unlink()
+        build.beside()
+        self.assertEqual(len(self.builds), 4)
+
+    def test_each_checkout_has_its_own_folder_and_its_own_beside(self):
+        ours = build.beside()
+        with mock.patch.object(build, 'HERE', str(self.every)):  # another, which is there
+            theirs = build.beside()
+            self.assertNotEqual(ours, theirs)
+        self.assertEqual(build.beside(), ours)
+        self.assertEqual(self.builds, [ours, theirs])
+        server = Path(theirs).parents[4] / 'tokio/release/shop.exe'
+        self.assertEqual(beside.starter(str(server)), theirs)
+
+    def test_the_folder_of_a_checkout_that_is_gone_goes(self):
+        with mock.patch.object(build, 'HERE', str(self.every / 'gone')):
+            gone = Path(build.beside())
+        crates = self.every / 'cargo/crate'
+        crates.parent.mkdir()
+        crates.write_text('for all')
+        ours = Path(build.beside())
+        self.assertEqual((gone.exists(), gone.parents[4].exists()), (False, False))
+        self.assertTrue(ours.exists() and crates.exists())
 
 
 class Built(unittest.TestCase):

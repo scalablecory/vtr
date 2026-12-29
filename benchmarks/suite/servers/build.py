@@ -11,11 +11,13 @@
                       # its own for the processor of this computer alone
 
 What is built for Windows, and the crates for it, are in the folder vtr-suite of the user's folder
-for temporary files there. No tier builds these servers (decision 0285 item 2): they need the
-network once, for the packages that their lock files name. A build has two processors at most.
+for temporary files there, some 1.3 GB for each checkout; the crates are for all. No tier builds
+these servers (decision 0285 item 2): they need the network once, for the packages that their lock
+files name. A build has two processors at most.
 Beside each program a note says from which sources it was made (built.py).
 """
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -86,17 +88,43 @@ def aspnet(project='aspnet/shop.csproj'):
     return program
 
 
+def of_this_checkout(every):
+    """Its own folder in `every`, which has one for each: Windows lets nobody write a program that
+    runs, and another checkout's may. The folders of those that are gone go too."""
+    for note in glob.glob(os.path.join(every, '*/checkout')):
+        with open(note, encoding='utf-8') as f:
+            gone = not os.path.isdir(f.read())
+        if gone:
+            shutil.rmtree(os.path.dirname(note), ignore_errors=True)
+    # A short name, since some programs there take no path of more than 260 characters.
+    mine = os.path.join(every, hashlib.sha256(HERE.encode()).hexdigest()[:8])
+    os.makedirs(mine, exist_ok=True)
+    with open(os.path.join(mine, 'checkout'), 'w', encoding='utf-8') as f:
+        f.write(HERE)
+    return mine
+
+
+def windows_out():
+    return of_this_checkout(os.path.join(windows_folder('TEMP'), 'vtr-suite'))
+
+
 def for_windows(start, project, *more):
     """With the runtime that is installed there, as a program of Windows usually comes."""
-    out = os.path.join(windows_folder('TEMP'), 'vtr-suite', os.path.dirname(project))
+    out = os.path.join(windows_out(), os.path.dirname(project))
     os.makedirs(out, exist_ok=True)
     return dotnet(start, project, 'win-x64', out, '--no-self-contained',
                   '-p:ArtifactsPath=' + path(out), *more)
 
 
 def beside():
-    """What starts a program on Windows for us (Beside.cs)."""
-    return for_windows(START, 'beside/beside.csproj')
+    """What starts a program on Windows for us (Beside.cs). One that is there and from these
+    sources stays, since it may be running for a test."""
+    program = os.path.join(windows_out(), 'beside/publish/beside/release_win-x64/beside.exe')
+    if built.why_not(program) or not os.path.exists(program):
+        made_from = built.sources('beside')
+        program = for_windows(START, 'beside/beside.csproj')
+        built.note(program, 'beside', made_from)
+    return program
 
 
 def aspnet_windows(project='aspnet/shop.csproj'):
@@ -127,7 +155,8 @@ def tokio_windows(what=SHOP):
     if len(found) != 1:
         raise OSError('%d compilers of Rust on Windows, not one' % len(found))
     helper = beside()
-    out = os.path.join(windows_folder('TEMP'), 'vtr-suite/tokio')
+    out = os.path.join(windows_out(), 'tokio')
+    # For every checkout: cargo lets one at a time write there.
     crates = os.path.join(windows_folder('TEMP'), 'vtr-suite/cargo')
     for folder in (out, crates):
         os.makedirs(folder, exist_ok=True)
