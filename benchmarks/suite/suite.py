@@ -524,11 +524,15 @@ class Suite:
         keep_json(base + '.json', note)
         return note
 
+    def seconds_of(self, rate):
+        """How long a row is measured."""
+        return RATE_SECONDS if rate else FULL_SECONDS
+
     def one_row(self, name, shop, file, way, rate):
         """Why it failed; empty: it did not."""
         with open(file + '.txt', 'w', encoding='utf-8') as said:
             self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
-                     str(RATE_SECONDS if rate else FULL_SECONDS),
+                     str(self.seconds_of(rate)),
                      *(['--rate', str(rate)] if rate else []), '--result', file + '.json')
         if not os.path.exists(file + '.json'):
             return 'there was no result: ' + last_line(file + '.txt')
@@ -673,21 +677,23 @@ def names_of(text, known, option):
     return names
 
 
-def asked_for(words):
-    parser = argparse.ArgumentParser(description=__doc__,
+def options_of(about_it):
+    """The options that suite_long.py has too."""
+    parser = argparse.ArgumentParser(description=about_it,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('folder', metavar='FOLDER')
     parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
     parser.add_argument('--servers', default=','.join(SERVERS))
-    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
-    parser.add_argument('--starts', type=int, default=10)
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH',
                         help='a server that was built elsewhere')
     parser.add_argument('--settings', metavar='FILE',
                         help='the arguments and environment of each server, as JSON')
-    said = parser.parse_args(words)
-    if said.starts < 1:
-        raise Cannot('--starts takes 1 or more')
+    return parser
+
+
+def made_of(said):
+    """What both take of those options: the folder, the division, the servers, their programs,
+    those of them that were built elsewhere, and their settings."""
     programs = {name: os.path.join(ROOT, its.program) for name, its in SERVERS.items()}
     elsewhere = []
     for each in said.program:
@@ -696,17 +702,28 @@ def asked_for(words):
             raise Cannot('--program takes a server and its program, as vtr=/a/folder/shop')
         programs[name] = os.path.abspath(path)
         elsewhere.append(name)
-    return Suite(os.path.abspath(said.folder),
-                 Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
-                 names_of(said.servers, SERVERS, 'servers'),
-                 names_of(said.ways, suite_page.WAYS, 'ways'), said.starts, programs, elsewhere,
-                 settings_in(said.settings) if said.settings else None)
+    return {'folder': os.path.abspath(said.folder),
+            'division': Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
+            'servers': names_of(said.servers, SERVERS, 'servers'), 'programs': programs,
+            'elsewhere': elsewhere, 'given': settings_in(said.settings) if said.settings else None}
 
 
-def main():
+def asked_for(words):
+    parser = options_of(__doc__)
+    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
+    parser.add_argument('--starts', type=int, default=10)
+    said = parser.parse_args(words)
+    if said.starts < 1:
+        raise Cannot('--starts takes 1 or more')
+    return Suite(ways=names_of(said.ways, suite_page.WAYS, 'ways'), starts=said.starts,
+                 **made_of(said))
+
+
+def main(asked=asked_for):
+    """`asked` makes a Suite of the words."""
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
-        return 0 if asked_for(sys.argv[1:]).run() else 1
+        return 0 if asked(sys.argv[1:]).run() else 1
     except (Cannot, database.Missing, readable.Unreadable, lock.Busy) as why:
         print('suite: %s' % why, file=sys.stderr)
         return 2

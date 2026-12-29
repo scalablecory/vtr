@@ -90,7 +90,9 @@ def quiet(*_):
     return ''
 
 
-class SuiteTest(unittest.TestCase):
+class InAFolder(unittest.TestCase):
+    """A quiet computer, and a folder for what is measured."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -112,6 +114,8 @@ class SuiteTest(unittest.TestCase):
         self.said = said.getvalue()
         return page, whole
 
+
+class SuiteTest(InAFolder):
     def test_the_servers_take_turns_and_each_start_has_each_row(self):
         made = MadeUp(self.folder, starts=3)
         self.run_it(made)

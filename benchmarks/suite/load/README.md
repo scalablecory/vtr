@@ -233,6 +233,12 @@ could not be measured stands there with its reason.
 `{"tokio": {"arguments": ["--connections", "16"], "environment": {}}}`, and the page names
 them.
 
+`benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
+`--seconds` of them, and names those that became slower, kept more and more memory, stood
+still or ended. A server with a doubt runs once more at the end, on a fresh database, and
+the page says whether it came in both runs. Three servers take 66 minutes, and as much
+again when each has a doubt.
+
 **Who says that it is fair.** The page names each server's versions and settings, and who
 judged that its own project would call it a fair implementation. `../judged.json` has what
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
@@ -537,6 +543,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
 - `suite_test`: `suite.py` with servers that are made up: whose turn it is, what is done
   again after a stop or a failure, and the page with its reasons. No real server runs.
+- `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
+  page says of a doubt that came in one run or in both, or on a busy computer.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.
