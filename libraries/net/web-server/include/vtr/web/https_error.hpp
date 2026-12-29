@@ -36,7 +36,7 @@ constexpr error_list<https_error, 10> errors_of(https_error) noexcept {
            {no_credentials, "a file with the server's certificate or key is missing: the line "
                             "before this says which"},
            {credentials_shut, "a file with the server's certificate or key cannot be read: the "
-                              "line before this says which"},
+                              "lines before this say which, and what helps"},
            {key_open_to_others, "others on this machine can read or change the server's private "
                                 "key: the line before this says what helps"},
            {bad_credentials, "the certificate or the key that this server was given cannot be "

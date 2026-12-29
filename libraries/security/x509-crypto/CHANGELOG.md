@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - New: `server_credentials` (`server_credentials.hpp`), a server's certificates and key
   from its two PEM files, refused with a line and a sentence when they do not belong
-  together, are of a kind that TLS cannot serve with, or have ended.
+  together, are of a kind that TLS cannot serve with, or have ended. Its `order()` says
+  whether each certificate signed the one before it.
 Usage guide unchanged but for a line: a program has it through `web::from_files`, which
 `web-server`'s guide shows.
 - The example `x509_crypto_document` says that it cannot read a directory, and fails when

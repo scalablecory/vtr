@@ -166,6 +166,8 @@ TEST_CASE("a file without a private key says what it is, with the line") {
   CHECK(refused("\n\n" + pem_block("PUBLIC KEY", der_of("leaf")), why::public_key, 3));
   CHECK(refused(pem_block("CERTIFICATE", der_of("leaf")) + pem_block("PUBLIC KEY", {}),
                 why::certificate, 1));
+  for (const char* label : {"CERTIFICATE REQUEST", "NEW CERTIFICATE REQUEST"})
+    CHECK(refused(pem_block(label, der_of("leaf")), why::request, 1));
   CHECK(refused("\xff\xfe-\0-", why::utf16, 1));
   CHECK(refused(der::as_chars(pkcs8({})), why::binary, 1));
   CHECK(refused(der::as_chars(sec1({.curve_inside = true})), why::binary, 1)); // 119 bytes
@@ -212,6 +214,18 @@ TEST_CASE("a damaged key is told, at the line that is wrong") {
   CHECK(refused(replaced(text, "END PRIVATE KEY-----", "END PRIVATE KEY----"), why::damaged, 5));
   CHECK(refused(replaced(text, "\n-----END", "A\n-----END"), why::damaged, 1)); // no whole byte
   CHECK(refused(pem_block(pkcs8_label, {}), why::damaged, 1));
+}
+
+TEST_CASE("a key whose lines have become one is damaged, and of no other kind") {
+  // As a variable of a shell or of a container's settings may have it.
+  for (const char* between : {"", " ", "\\n"})
+    for (const std::string& text : {usual(), older()}) {
+      std::string one;
+      for (const char c : text)
+        one += c == '\n' ? between : std::string(1, c);
+      CHECK(refused(one, why::damaged, 1));
+      CHECK(refused("\n" + one + "\n", why::damaged, 2));
+    }
 }
 
 TEST_CASE("bytes that are no such key are damage, whichever part is wrong") {

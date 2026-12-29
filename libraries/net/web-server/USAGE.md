@@ -348,19 +348,21 @@ others on this machine can read or change the server's private key: the line bef
   files it is and what helps: when one is missing, or something else than it should be;
   when the key is another certificate's; when the certificate has ended.
 - **The key is for its owner's eyes.** If others on the machine can read or change its
-  file, the server does not start. certbot's files are for root alone, and this server
-  should not run as root. certbot runs what lies in
-  `/etc/letsencrypt/renewal-hooks/deploy/` after each new certificate: copy both files
-  there to a folder of the server's user, the key with `install -m 600 -o` and that user's
-  name. A file that a group may read is refused too, also one of Debian's group
-  `ssl-cert`.
+  file, the server does not start. A group's right to read it counts too, as with Debian's
+  group `ssl-cert`: give the server a copy of its own. certbot's files are for root alone,
+  and the server should not run as root, so it needs a copy there as well:
+  [the next part](#copy-certbots-files-for-the-server) has a script for it.
 - **After a new certificate, start the server again.** It reads the files once. One from
-  Let's Encrypt is good for 90 days at most, and the server says at its start until when.
-  A server that runs past that day goes on, and browsers warn.
+  Let's Encrypt is good for 90 days at most, and the server says at its start until when,
+  and whether it should have a newer one by now. A server that runs past that day goes on,
+  and browsers warn.
 - **The key is one on the curve P-256,** which is what certbot makes unless told
   otherwise. An RSA key is refused with what to ask for: `--key-type ecdsa`.
 - **Names that the certificate lacks are told at the start.** Give the server's names in
   `web::called`, so that it can compare them.
+- **A chain with a gap is told at the start.** Browsers often find a missing certificate
+  themselves, and curl and most programs do not. Give the file with the whole chain,
+  `fullchain.pem`, and not `cert.pem`.
 - **Browsers look for https at port 443.** `web::port{443}` is not for everybody on Linux:
   `setcap cap_net_bind_service=+ep` and the program's path lets it have such a port.
 - **A machine without files** gives the texts: `web::from_pem(chain, key)`. If they are
@@ -369,6 +371,35 @@ others on this machine can read or change the server's private key: the line bef
 In a test, `net.certificate_for("lamp.example.org")` of a
 [`made_up_network`](../network-testing/README.md) gives both texts, and its clients
 believe them.
+
+### Copy certbot's files for the server
+
+certbot renews a certificate by itself, and then runs, as root, each program that lies in
+`/etc/letsencrypt/renewal-hooks/deploy/`. This one gives the server its own copy and
+starts it again. Save it there as `lamp`, change the names at its top to yours, make it
+executable with `chmod +x`, and run it once by hand as its first lines say:
+
+<!-- example: examples/copy_certificate.sh -->
+```sh
+#!/bin/sh
+# Gives the server its own copy of a new certificate, and starts it again. certbot runs this after
+# each renewal. The first time, for the certificate that is there already, you do:
+#   sudo RENEWED_LINEAGE=/etc/letsencrypt/live/lamp.example.org \
+#        /etc/letsencrypt/renewal-hooks/deploy/lamp
+set -e
+name=lamp.example.org # the certificate's
+user=lamp             # whom the server runs as
+folder=/etc/lamp      # for the copies
+service=lamp          # what systemd calls the server
+
+[ "${RENEWED_LINEAGE##*/}" = "$name" ] || exit 0 # another certificate of this machine
+install -d -m 700 -o "$user" "$folder"
+install -m 600 -o "$user" "$RENEWED_LINEAGE/fullchain.pem" "$RENEWED_LINEAGE/privkey.pem" "$folder"
+systemctl restart "$service"
+```
+
+The files for `web::from_files` are then `/etc/lamp/fullchain.pem` and
+`/etc/lamp/privkey.pem`.
 
 ## Let in only who has the password
 

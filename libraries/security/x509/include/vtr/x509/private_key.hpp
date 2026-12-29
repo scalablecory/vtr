@@ -23,7 +23,8 @@ enum class key_refusal : std::uint8_t {
   no_key,      // no block of a private key, and none of those below
   binary,      // DER
   utf16,       // a text of two bytes a character
-  certificate, // these two: the block that is there in place of a key
+  certificate, // these three: the block that is there in place of a key
+  request,     // for a certificate
   public_key,
   locked, // with a password
   rsa,    // these two: a private key of another kind than P-256

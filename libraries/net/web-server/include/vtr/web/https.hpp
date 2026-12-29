@@ -454,14 +454,14 @@ private:
   static std::string_view read(Network& net, std::string_view path, std::span<std::byte> room,
                                std::string_view what, bool secret, line_taker tell) {
     decltype(net.read_secret(path, room)) found;
-    bool shut = false;
+    file_fault fault = file_fault::missing;
     try {
       found = net.read_secret(path, room);
-    } catch (const io_failure&) {
-      shut = true;
+    } catch (const io_failure& e) {
+      fault = fault_of(e);
     }
     if (!found)
-      raise_unusable(shut ? file_fault::shut : file_fault::missing, path, what, tell);
+      raise_unusable(fault, path, what, tell);
     if (secret && (found->others_can_read || found->others_can_write))
       raise_open_key(path, found->others_can_read, found->others_can_write, found->mend, tell);
     if (found->size == room.size())

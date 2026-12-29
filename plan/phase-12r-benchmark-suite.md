@@ -490,11 +490,16 @@ for each core. For the owner: point it at any server and read the table.
         `web_server_refusals_test`), also what the server refuses before a handler.
   - [x] A certificate that an authority signed, from its two files
         (`web_server_given_test`).
+    - [ ] Root's key that the server's group may read is refused, as are a container's
+          secrets ([the rule](adhoc/phase-12r-details.md#which-key-files-a-server-takes)).
+    - [ ] A renewed certificate without a restart of the server.
+    - [ ] The two files on Windows: tried with a made-up network only.
   - [x] One address of the machine and a port (`web::at`, `web_server_at_test`).
   - [x] How many statements wait behind others (`database_stats::behind`,
         `postgres_care_test`).
-  - [ ] Over HTTP/2 and HTTP/3 what the server refuses before the router sees it has no
-        body, so an API's form is not there.
+  - [ ] Over HTTP/2 and HTTP/3 what the server refuses itself has no body.
+  - [x] A server given by its address needs no resolver (`network_test`).
+    - [ ] `tls-connect` (`reach`) and `web-client` (`reach_by_own_names`) still make one.
 
 ### 5. Hyper-V without an operating system, on one core
 

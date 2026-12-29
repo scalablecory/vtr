@@ -114,8 +114,12 @@ std::optional<key_refusal> refusal_of(std::string_view line, const detail::line_
   if (line.starts_with("-----BEGIN RSA "))
     return key_refusal::rsa;
   if (line.contains("PRIVATE KEY") && line != "-----BEGIN PRIVATE KEY-----" &&
-      line != "-----BEGIN EC PRIVATE KEY-----")
-    return line.ends_with("PRIVATE KEY-----") ? key_refusal::other_kind : key_refusal::damaged;
+      line != "-----BEGIN EC PRIVATE KEY-----") {
+    // The first dashes behind the label end the line, or the whole key stands in it.
+    const std::size_t dashes = line.find("-----", detail::begin_mark.size());
+    return line.ends_with("PRIVATE KEY-----") && dashes == line.size() - 5 ? key_refusal::other_kind
+                                                                           : key_refusal::damaged;
+  }
   return std::nullopt;
 }
 
@@ -138,7 +142,9 @@ std::expected<void, key_error> read_p256_key(std::string_view text,
          !(begins->starts_with("-----") && begins->contains("PRIVATE KEY"))) {
     if (!begins->starts_with(detail::begin_mark) || instead.why != key_refusal::no_key)
       continue;
-    if (begins->contains("CERTIFICATE"))
+    if (begins->contains("CERTIFICATE REQUEST"))
+      instead = {key_refusal::request, lines.number()};
+    else if (begins->contains("CERTIFICATE"))
       instead = {key_refusal::certificate, lines.number()};
     else if (begins->contains("PUBLIC KEY"))
       instead = {key_refusal::public_key, lines.number()};
@@ -188,6 +194,9 @@ std::string_view describe(const key_error& e) noexcept {
     return "this text is stored as UTF-16: save it again as UTF-8";
   case key_refusal::certificate:
     return "this is a certificate, and the private key that belongs to it was wanted";
+  case key_refusal::request:
+    return "this is the request for a certificate, and the private key that it was made with was "
+           "wanted";
   case key_refusal::public_key:
     return "this is the public key, and the private one was wanted";
   case key_refusal::locked:
@@ -201,7 +210,7 @@ std::string_view describe(const key_error& e) noexcept {
   case key_refusal::cut_off:
     return "a part of this key is missing: copy it from the line with BEGIN to the one with END";
   case key_refusal::damaged:
-    return "this key is damaged: copy it again";
+    return "this key is damaged, or its lines have become one: copy the file again as it is";
   }
   return "unknown";
 }

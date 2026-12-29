@@ -13,7 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `system_network::read_secret` and `write_secret`: a small file for its user alone,
   replaced whole, such as a server's key. `lock_secret` lets one writer at a time look at
   it and replace it, of all threads and programs; `read_secret` says whether others can
-  read it, and whether they can change it or own it.
+  read it, and whether they can change it or own it, and what helps for this file. A file
+  that it cannot read is told from a folder that it cannot look into, and from what is no
+  file.
 Usage guide unchanged: `web::kept_in` is how a program uses them.
 - These three are `secrets`' calls now. A file that a killed program left goes with a
   later write. Where the name is a link, the file that it leads to is written and the link

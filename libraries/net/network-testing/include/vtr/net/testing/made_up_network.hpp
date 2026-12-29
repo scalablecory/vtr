@@ -63,8 +63,10 @@ struct made_up_file {
   bool others_can_read = false;
   bool others_can_write = false;
   bool locked = false; // it can be neither read nor written
-  // What `read_secret` says that a person does when others can: empty as on Linux, or lines as on
-  // Windows.
+  // What reading a locked one fails with: cannot_read, no_file or folder_shut.
+  secret_file_error why_locked = secret_file_error::cannot_read;
+  // What `read_secret` says that a person does when others can: empty where it is `chmod 600`, or
+  // lines, as on Windows.
   std::string mend = {};
 };
 

@@ -18,7 +18,7 @@ vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cp
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
 vtr_test(NAME web_server_given_test SOURCES tests/web_server_given_test.cpp
-  DEPS web-server web-client network-testing random)
+  DEPS web-server web-client network-testing random x509)
 vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
   DEPS web-server web-client tls-connect network-testing random sync)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp

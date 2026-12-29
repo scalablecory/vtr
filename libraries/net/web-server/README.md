@@ -313,9 +313,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   or memory for a while, and what its user is told.
 - `web_server_at_test` (9 cases): the texts that `web::at` takes, who reaches each kind of
   address, one that the machine has not, a port that is taken there, several cores.
-- `web_server_refusals_test` (15 cases): each answer that no handler wrote, in the form of
+- `web_server_refusals_test` (19 cases): each answer that no handler wrote, in the form of
   the program's `answer_refusal`, from a request that cannot be read to one connection too
-  many; behind a password; a form that does not fit; on several cores.
+  many; a body that a result writes itself; behind a password; a form that does not fit,
+  says no type or asks for another status; on several cores.
 - `web_server_descriptors_test` (2 cases, Linux): 100 clients of a process with 64
   descriptors, on one core and on three.
 - `web_server_front_page_test` (8 cases): what `/` answers for tables with and without a
@@ -331,8 +332,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_given_test` (12 cases): an authority's certificate: a client that believes
-  it, texts in place of files, other names, no chain, too early, and each pair of files
+- `web_server_given_test` (15 cases): an authority's certificate: a client that believes
+  it, texts in place of files, other names, a chain that is missing, has a gap or another
+  order, too early, soon over, and each pair of files
   with which the server does not start, with its line, on several cores too; the pages
   that the files were read to.
 - `web_server_name_test` (20 cases): a neighbor who opens the server by its name and finds

@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <vtr/core/failure.hpp>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/web/detail/serving.hpp>
@@ -66,7 +67,14 @@ private:
 };
 
 // Why there is no text of a file.
-enum class file_fault : std::uint8_t { missing, shut, too_large };
+enum class file_fault : std::uint8_t {
+  missing,
+  shut,        // it is there, for others
+  no_file,     // something else is there
+  folder_shut, // nobody can say whether it is there
+  too_large,
+};
+file_fault fault_of(const io_failure& reading) noexcept;
 // Tells it, with the file's path and `what` should be in it. Throws: state_conflict
 // (https_error::no_credentials), io_failure (credentials_shut) or malformed_data (bad_credentials).
 [[noreturn]] void raise_unusable(file_fault fault, std::string_view path, std::string_view what,

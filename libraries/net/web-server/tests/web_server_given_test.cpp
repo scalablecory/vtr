@@ -2,14 +2,19 @@
 // server says of it at its start, and the files with which it does not start.
 #include "lamp_house.hpp"
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
 #include <vtr/web/found_as.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/x509/pem_chain.hpp>
 
 using namespace lamp_house;
 
@@ -58,6 +63,46 @@ struct no_start {
   }
   std::string why = "it served", lines;
 };
+
+std::string pem_of(std::span<const std::byte> der) {
+  constexpr std::string_view digits =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string text;
+  for (std::size_t i = 0; i < der.size(); i += 3) {
+    const auto at = [&](std::size_t k) {
+      return i + k < der.size() ? std::to_integer<unsigned>(der[i + k]) : 0u;
+    };
+    const unsigned three = at(0) << 16 | at(1) << 8 | at(2);
+    for (std::size_t k = 0; k < 4; ++k)
+      text += i + k > der.size() ? '=' : digits[three >> (18 - 6 * k) & 63];
+  }
+  return "-----BEGIN CERTIFICATE-----\n" + text + "\n-----END CERTIFICATE-----\n";
+}
+// The server's own certificate of a chain, alone, with other bytes in the place of `from`: who
+// signed it does not matter to the server.
+std::string patched(const std::string& chain, std::string_view from, std::string_view to) {
+  std::array<std::byte, 4096> room;
+  std::array<x509::bytes, 4> found;
+  REQUIRE(x509::read_pem_chain(chain, room, found).has_value());
+  std::vector<std::byte> own(found[0].begin(), found[0].end());
+  const auto it = std::ranges::search(own, std::as_bytes(std::span(from)));
+  REQUIRE(it.size() == to.size());
+  std::ranges::copy(std::as_bytes(std::span(to)), it.begin());
+  return pem_of(own);
+}
+// With `day`, such as "260627", as its first one.
+std::string with_first_day(const std::string& chain, std::string_view day) {
+  std::array<std::byte, 4096> room;
+  std::array<x509::bytes, 4> found;
+  REQUIRE(x509::read_pem_chain(chain, room, found).has_value());
+  constexpr std::string_view a_time = "\x17\x0d"; // the first of two of thirteen characters
+  const auto it = std::ranges::search(found[0], std::as_bytes(std::span(a_time)));
+  REQUIRE(it.size() == 2u);
+  const auto old = it.begin() + 2;
+  const std::string from(reinterpret_cast<const char*>(&*old), 6);
+  return patched(chain, std::string(a_time) + from, std::string(a_time) + std::string(day));
+}
+
 const std::string cannot_use =
     "the certificate or the key that this server was given cannot be used: a line "
     "before this says which, and why";
@@ -122,6 +167,74 @@ TEST_CASE("web server given: what browsers will not like is told, and the server
                  "is wrong"));
   CHECK(told(at, "the certificate of who signed it is missing, so some programs refuse this "
                  "server: take the file with the whole chain, which certbot calls fullchain.pem"));
+  CHECK_EQ(at.net.told().size(), 4u);
+}
+
+TEST_CASE("web server given: certificates that are not in a row are told") {
+  const auto told_of = [](const std::string& chain, const std::string& key) {
+    scene at;
+    put(at.net, {chain, key});
+    play(at, ask_once, from_files);
+    return at.net.told();
+  };
+  const auto files = scene().net.certificate_for("localhost");
+  const std::string own = files.chain.substr(0, files.chain.find("-----BEGIN", 1));
+  // The one behind it is the server's own again, which has signed nothing.
+  const auto gap = told_of(own + own, files.key);
+  REQUIRE(gap.size() == 3u);
+  CHECK(gap[1].starts_with("the certificate of who signed it is missing"));
+  const auto mixed = told_of(own + files.chain, files.key);
+  REQUIRE(mixed.size() == 3u);
+  CHECK_EQ(mixed[1], "of the certificates behind it, one is missing, at a wrong place or not of "
+                     "this chain, so some programs refuse this server: each must have signed the "
+                     "one before it, as in certbot's fullchain.pem");
+}
+
+TEST_CASE("web server given: a certificate that should have been renewed by now is told") {
+  // It is noon of the first of July, and the certificate is good for 90 days in all, or from
+  // `first` on.
+  const auto said = [](int days_left, const std::string& first = {}) {
+    scene at;
+    auto files = at.net.certificate_for("localhost", days_left);
+    if (!first.empty())
+      files.chain = with_first_day(files.chain, first);
+    put(at.net, files);
+    play(at, ask_once, from_files);
+    const auto line = std::ranges::find_if(
+        at.net.told(), [](std::string_view one) { return one.starts_with("it ends"); });
+    return line == at.net.told().end() ? "" : *line;
+  };
+  const std::string look = ": a new one should be here by now, so look why it is not";
+  CHECK_EQ(said(21), "");
+  CHECK_EQ(said(20), "it ends in less than 21 days" + look);
+  CHECK_EQ(said(1), "it ends in less than 2 days" + look);
+  CHECK_EQ(said(0), "it ends in less than a day" + look);
+  // Six days in all.
+  CHECK_EQ(said(2, "260627"), "");
+  CHECK_EQ(said(1, "260626"), "it ends in less than 2 days" + look);
+}
+
+TEST_CASE("web server given: a certificate's further names are counted") {
+  const auto told_of = [](const std::vector<std::string>& names) {
+    // A certificate for one long name, as one for these: each has its length before it.
+    const auto entry = [](const std::string& name) {
+      return std::string("\x82") + static_cast<char>(name.size()) + name;
+    };
+    std::string joined, entries;
+    for (const std::string& name : names) {
+      joined += (joined.empty() ? "" : "xx") + name;
+      entries += entry(name);
+    }
+    scene at;
+    const auto files = at.net.certificate_for(joined);
+    put(at.net, {patched(files.chain, entry(joined), entries), files.key});
+    play(at, ask_once, from_files);
+    return at.net.told().front();
+  };
+  CHECK_EQ(told_of({"a.example", "b.example"}),
+           "its certificate is for a.example and 1 more name, until 2026-09-29");
+  CHECK_EQ(told_of({"a.example", "b.example", "c.example"}),
+           "its certificate is for a.example and 2 more names, until 2026-09-29");
 }
 
 TEST_CASE("web server given: a file that is missing or not to be read is named") {
@@ -137,15 +250,28 @@ TEST_CASE("web server given: a file that is missing or not to be read is named")
   CHECK_EQ(no_start(other).lines,
            "there is no file fullchain.pem, where the server's certificate should be\n");
 
-  for (const std::string_view locked : {chain_file, key_file}) {
-    scene shut;
-    put(shut.net, files);
-    shut.net.files()[std::string(locked)].locked = true;
-    const no_start got(shut);
-    CHECK_EQ(got.lines, std::string(locked) + " is there, and this program cannot read it: it "
-                                              "belongs to another user, or is a folder\n");
-    CHECK(got.why.contains("cannot be read"));
-  }
+  const std::string copy =
+      "certbot's files are for root alone: give this program a copy of both. web-server's guide "
+      "has a script for that, under \"Copy certbot's files for the server\"\n";
+  using enum net::secret_file_error;
+  for (const std::string_view locked : {chain_file, key_file})
+    for (const auto& [why, line] :
+         {std::pair{cannot_read, " is there, and this program may not read it\n" + copy},
+          std::pair{folder_shut,
+                    " may be there or not: this program may not look into its folder\n" + copy},
+          std::pair{no_file, " is not a file, and the server's " +
+                                 std::string(locked == key_file ? "private key" : "certificate") +
+                                 " should be there: give the path of the file\n"}}) {
+      scene shut;
+      put(shut.net, files);
+      auto& file = shut.net.files()[std::string(locked)];
+      file.locked = true;
+      file.why_locked = why;
+      const no_start got(shut);
+      CHECK_EQ(got.lines, std::string(locked) + line);
+      CHECK_EQ(got.why, "a file with the server's certificate or key cannot be read: the lines "
+                        "before this say which, and what helps");
+    }
 }
 
 TEST_CASE("web server given: files that are no pair are refused, by name, line and sentence") {
@@ -170,8 +296,11 @@ TEST_CASE("web server given: files that are no pair are refused, by name, line a
            "privkey.pem, line 1: this key does not belong to the certificate: each new certificate "
            "has a key of its own, so take both files from one place\n");
   CHECK_EQ(refused(files.chain + std::string(32768, ' '), files.key),
-           "fullchain.pem is larger than 32 KiB: a server's own certificate, and then the few that "
-           "it was signed by, are enough\n");
+           "fullchain.pem is larger than 32 KiB: there is much more in it than the server's "
+           "certificate\n");
+  CHECK_EQ(refused(files.chain, files.key + std::string(32768, ' ')),
+           "privkey.pem is larger than 32 KiB: there is much more in it than the server's private "
+           "key\n");
 }
 
 TEST_CASE("web server given: a certificate that has ended is refused, with its last day") {
@@ -181,7 +310,7 @@ TEST_CASE("web server given: a certificate that has ended is refused, with its l
   const no_start got(at);
   CHECK_EQ(got.lines,
            "fullchain.pem: this certificate ended on 2026-09-29, so nobody would believe "
-           "it: a new one is needed\n");
+           "it: a new one is needed, unless this machine's clock is wrong\n");
   CHECK_EQ(got.why, "the certificate that this server was given has ended");
 }
 
@@ -271,6 +400,15 @@ TEST_CASE("web server given: a key of another certificate stops all cores, with 
                 "certificate has a key of its own, so take both files from one place\n");
 }
 
+// AddressSanitizer keeps freed pages apart for long, so there the same ones do not come back.
+#if defined(__SANITIZE_ADDRESS__)
+#define PAGES_COME_BACK 0
+#elif defined(__has_feature)
+#define PAGES_COME_BACK !__has_feature(address_sanitizer)
+#else
+#define PAGES_COME_BACK 1
+#endif
+#if PAGES_COME_BACK
 TEST_CASE("web server given: what the files said is gone from the memory that they were read to") {
   void* const before = [] {
     web::detail::file_texts texts;
@@ -279,9 +417,9 @@ TEST_CASE("web server given: what the files said is gone from the memory that th
     return static_cast<void*>(texts.chain().data());
   }();
   web::detail::file_texts again;
-  if (again.chain().data() != before)
-    SKIP("the pages did not come back at the same place");
+  REQUIRE(again.chain().data() == before);
   const auto zero = [](std::byte b) { return b != std::byte{0x5a}; };
   CHECK(std::ranges::all_of(again.chain(), zero));
   CHECK(std::ranges::all_of(again.key(), zero));
 }
+#endif

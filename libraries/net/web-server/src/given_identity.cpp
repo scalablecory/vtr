@@ -2,9 +2,11 @@
 // server which makes its own links nothing of it.
 #include <vtr/web/detail/given_identity.hpp>
 
+#include <algorithm>
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/crypto/bytes.hpp>
+#include <vtr/net/secret_file.hpp>
 #include <vtr/web/detail/kept_file.hpp>
 #include <vtr/web/https_error.hpp>
 #include <vtr/x509/der.hpp>
@@ -51,6 +53,29 @@ line certified_line(const x509::certificate& leaf) noexcept {
   return out;
 }
 
+// Of a certificate that should have been renewed by now. certbot does it when a third of its days
+// is left, or half of them for one of a few days: at a quarter it has tried for a while. Three
+// weeks are enough for one that a person renews.
+void tell_old(const x509::certificate& leaf, std::int64_t now, line_taker tell) noexcept {
+  constexpr std::int64_t day = 86400;
+  const std::int64_t left = leaf.not_after - now;
+  if (left >= std::min((leaf.not_after - leaf.not_before) / 4, 21 * day))
+    return;
+  line out;
+  out << "it ends in less than ";
+  if (left < day)
+    out << "a day";
+  else
+    out << static_cast<std::uint64_t>(left / day + 1) << " days";
+  out << ": a new one should be here by now, so look why it is not";
+  tell(out.view());
+}
+
+// Where this program may not go. certbot's own folder is such a place.
+constexpr std::string_view own_copy =
+    "certbot's files are for root alone: give this program a copy of both. web-server's guide has "
+    "a script for that, under \"Copy certbot's files for the server\"";
+
 void tell_wrong(const named_text& in, std::size_t at, std::string_view why, line_taker tell) {
   line out;
   out << in.name.substr(0, most_of_a_path) << ", line " << at << ": " << why;
@@ -73,7 +98,8 @@ void given_identity::take(const named_text& chain, const named_text& key,
       line out;
       out << chain.name.substr(0, most_of_a_path) << ": this certificate ended on ";
       add_date(out, why.last_second);
-      out << ", so nobody would believe it: a new one is needed";
+      out << ", so nobody would believe it: a new one is needed, unless this machine's clock is "
+             "wrong";
       tell(out.view());
       raise<state_conflict>(https_error::certificate_ended);
     }
@@ -94,9 +120,16 @@ void given_identity::take(const named_text& chain, const named_text& key,
     early << ", its first day, unless this machine's clock is wrong";
     tell(early.view());
   }
-  if (given_.lacks_signer())
+  if (now)
+    tell_old(leaf, *now, tell);
+  using x509_crypto::chain_order;
+  if (given_.order() == chain_order::lacks_signer)
     tell("the certificate of who signed it is missing, so some programs refuse this server: take "
          "the file with the whole chain, which certbot calls fullchain.pem");
+  if (given_.order() == chain_order::mixed_up)
+    tell("of the certificates behind it, one is missing, at a wrong place or not of this chain, so "
+         "some programs refuse this server: each must have signed the one before it, as in "
+         "certbot's fullchain.pem");
   // The numbered names under .local are the same server's: one line is enough for them.
   bool told_local = false;
   for (const std::string_view name : names) {
@@ -111,6 +144,12 @@ void given_identity::take(const named_text& chain, const named_text& key,
   }
 }
 
+file_fault fault_of(const io_failure& reading) noexcept {
+  if (reading.is(net::secret_file_error::folder_shut))
+    return file_fault::folder_shut;
+  return reading.is(net::secret_file_error::no_file) ? file_fault::no_file : file_fault::shut;
+}
+
 void raise_unusable(file_fault fault, std::string_view path, std::string_view what,
                     line_taker tell) {
   line out;
@@ -121,16 +160,23 @@ void raise_unusable(file_fault fault, std::string_view path, std::string_view wh
     tell(out.view());
     raise<state_conflict>(https_error::no_credentials);
   case file_fault::shut:
-    out << name
-        << " is there, and this program cannot read it: it belongs to another user, or is a folder";
+    out << name << " is there, and this program may not read it";
+    tell(out.view());
+    tell(own_copy);
+    raise<io_failure>(https_error::credentials_shut);
+  case file_fault::folder_shut:
+    out << name << " may be there or not: this program may not look into its folder";
+    tell(out.view());
+    tell(own_copy);
+    raise<io_failure>(https_error::credentials_shut);
+  case file_fault::no_file:
+    out << name << " is not a file, and " << what << " should be there: give the path of the file";
     tell(out.view());
     raise<io_failure>(https_error::credentials_shut);
   case file_fault::too_large:
     break;
   }
-  out << name
-      << " is larger than 32 KiB: a server's own certificate, and then the few that it was signed "
-         "by, are enough";
+  out << name << " is larger than 32 KiB: there is much more in it than " << what;
   tell(out.view());
   raise<malformed_data>(https_error::bad_credentials);
 }

@@ -11,8 +11,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   there, also from a text that is known only when the program runs.
 - `web::https` takes a certificate that an authority signed: `web::from_files` with the
   two files that certbot writes, `web::from_pem` with their texts. A pair that browsers
-  would refuse does not start, and says what is wrong with which file.
-  `examples/porch_lamp_signed.cpp` and a section of the guide show it.
+  would refuse does not start, and says what is wrong with which file; a chain with a gap,
+  and a certificate that should have been renewed by now, are told when it starts.
+  `examples/porch_lamp_signed.cpp` and a section of the guide show it, and
+  `examples/copy_certificate.sh` copies the files for a server that isn't root.
 - Experimental: `web::serve`, a web server in one's own program, over plain HTTP
   (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
   `times`, `tells` and `arenas_from`, and `serve_error`.

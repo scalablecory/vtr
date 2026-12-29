@@ -177,9 +177,10 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_console_test` (5 cases): Ctrl-C and `kill` heard by all who wait, given back
   afterwards, and left alone where they are ignored or the program's own; a line for a pipe
   whose reader has gone.
-- `net_linux_secret_file_test` (8 cases): a file that is written, read and replaced for
+- `net_linux_secret_file_test` (11 cases): a file that is written, read and replaced for
   its user alone, an open folder, a link, threads that write it at once, its lock between
-  threads and programs, what an interrupted write leaves, and what cannot be done.
+  threads and programs, what an interrupted write leaves, and what cannot be done: a shut
+  folder, what is no file, and what helps for whose file.
 - `net_linux_links_netns` (`net_linux_links_test`, 15 cases), in a network namespace: the
   contract suite of a neighborhood; links, cables and addresses that come and go; a sleep,
   by a clock that the test sets on; which links and addresses count; that a link's socket

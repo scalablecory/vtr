@@ -118,10 +118,13 @@ std::optional<secret_file> system_network::read_secret(std::string_view path,
     found = secrets::read(path, out);
     good = true;
   } catch (const failure&) {
-    // A folder, not this user's to open, or a name too long: one error here.
+    // A folder, not this user's to open, or a name too long.
   }
-  if (!good)
-    raise<io_failure>(secret_file_error::cannot_read);
+  if (!good) {
+    const DWORD what = ::GetFileAttributesW(wide(path).c_str());
+    const bool folder = what != INVALID_FILE_ATTRIBUTES && (what & FILE_ATTRIBUTE_DIRECTORY) != 0;
+    raise<io_failure>(folder ? secret_file_error::no_file : secret_file_error::cannot_read);
+  }
   if (!found)
     return std::nullopt;
   // Of the file alone: who asks tells a person to change the file's rights.

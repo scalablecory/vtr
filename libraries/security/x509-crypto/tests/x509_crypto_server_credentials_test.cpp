@@ -22,6 +22,7 @@ using namespace vtr;
 using x509::testing::der_of;
 using x509::testing::now;
 using x509::testing::pem_block;
+using x509_crypto::chain_order;
 using x509_crypto::credentials_refusal;
 using x509_crypto::judged_at;
 using x509_crypto::server_credentials;
@@ -87,13 +88,18 @@ std::vector<std::byte> certificate(std::string_view host, const secret_bytes& ke
 }
 std::string text_of(std::span<const std::byte> der) { return pem_block("CERTIFICATE", der); }
 
-// The same as if somebody else had signed it: the first name in it, its issuer's, is another.
-std::vector<std::byte> signed_by_another(std::vector<std::byte> der, std::string_view host) {
-  const auto name = std::as_bytes(std::span(host));
-  const auto at = std::ranges::search(der, name);
+const secret_bytes mine = key_number(5), other = key_number(9);
+const std::string host = "shop.example";
+
+// The certificate of "<whose>.example" as if "<by>.example" had signed it: the first name in it is
+// its issuer's.
+std::string signed_by(char by, char whose) {
+  const std::string name = std::string(1, whose) + ".example";
+  auto der = certificate(name, mine);
+  const auto at = std::ranges::search(der, std::as_bytes(std::span(name)));
   REQUIRE(!at.empty());
-  at.front() = std::byte{'x'};
-  return der;
+  at.front() = static_cast<std::byte>(by);
+  return text_of(der);
 }
 
 // The refusal of two texts, and that nothing is kept of them.
@@ -118,9 +124,6 @@ struct refusal {
   std::size_t line;
   std::string_view text;
 };
-
-const secret_bytes mine = key_number(5), other = key_number(9);
-const std::string host = "shop.example";
 
 } // namespace
 
@@ -149,17 +152,24 @@ TEST_CASE("one file may have the certificates and the key") {
   CHECK(all->read(both, both, today).has_value());
 }
 
-TEST_CASE("a certificate that somebody else signed is told from a whole chain") {
-  const auto own = certificate(host, mine);
-  const auto foreign = signed_by_another(own, host);
-  const auto lacks = [&](const std::string& chain) {
+TEST_CASE("a chain with a gap or in another order is told from a whole one") {
+  using enum chain_order;
+  const auto order = [&](const std::string& chain) {
     const auto all = std::make_unique<server_credentials>();
     REQUIRE(all->read(chain, key_pem(mine), today).has_value());
-    return all->lacks_signer();
+    return all->order();
   };
-  CHECK(lacks(text_of(foreign)));
-  CHECK(!lacks(text_of(foreign) + text_of(der_of("ica"))));
-  CHECK(!lacks(text_of(own))); // its own signer
+  // The server's own is a's, which b signed, whom c signed, whom d signed; d signed itself.
+  const std::string a = signed_by('b', 'a'), b = signed_by('c', 'b'), c = signed_by('d', 'c'),
+                    d = signed_by('d', 'd'), stranger = signed_by('z', 'y');
+  for (const std::string& whole : {a + b, a + b + c, a + b + c + d, d})
+    CHECK(order(whole) == in_a_row);
+  for (const std::string& gap : {a, a + c, a + c + d, a + stranger})
+    CHECK(order(gap) == lacks_signer);
+  for (const std::string& mixed : {a + c + b, a + stranger + b, a + b + d, a + b + stranger,
+                                   a + b + c + stranger, a + b + d + c, a + b + c + d + stranger})
+    CHECK(order(mixed) == mixed_up);
+  CHECK(std::make_unique<server_credentials>()->order() == in_a_row);
 }
 
 TEST_CASE("the two texts are refused for what they are, with the line") {

@@ -254,7 +254,7 @@ std::optional<secret_file> made_up_network::read_secret(std::string_view path,
     return std::nullopt;
   const made_up_file& file = at->second;
   if (file.locked)
-    raise<io_failure>(secret_file_error::cannot_read);
+    raise<io_failure>(file.why_locked);
   const std::size_t size = std::min(file.bytes.size(), out.size());
   std::copy_n(file.bytes.begin(), size, out.begin());
   return secret_file{.size = size,

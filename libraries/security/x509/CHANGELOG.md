@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - New: `read_p256_key` (`private_key.hpp`), the private key of a server from PEM, as
-  PKCS #8 or SEC 1, with a line and a sentence for every other text; and `read_pem_chain`
+  PKCS #8 or SEC 1, with a line and a sentence for every other text, a certificate request
+  and a key whose lines have become one among them; and `read_pem_chain`
   (`pem_chain.hpp`), `read_pem` without a heap. Both are fuzzed by
   `x509_private_key_fuzz`. `pem_error` is in a header of its own, which `pem.hpp`
   includes, and there without a hosted standard library too.

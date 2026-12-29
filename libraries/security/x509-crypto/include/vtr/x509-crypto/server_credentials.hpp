@@ -53,6 +53,14 @@ struct credentials_error {
   }
 };
 
+// How the certificates of a server stand behind each other. Many programs that ask a server look
+// for a signer nowhere but in what it sends them, and refuse one whose chain is not in_a_row.
+enum class chain_order : std::uint8_t {
+  in_a_row,
+  lacks_signer, // that of who signed the server's own is not there: fullchain.pem has it
+  mixed_up,     // one is missing further up, stands at another place, or has nothing to do here
+};
+
 // It does not move: chain() and leaf() look into it. The key is wiped when it goes.
 class server_credentials {
 public:
@@ -91,12 +99,37 @@ public:
     const auto asked = x509::reference_identity::from_host(host);
     return asked && x509::match_host(leaf_, *asked).has_value();
   }
-  // Whether somebody else signed it, and that one's certificate is missing here: most programs
-  // that ask do not know it, and refuse the server. The file with more in it is fullchain.pem.
-  [[nodiscard]] bool lacks_signer() const noexcept { return count_ == 1 && !leaf_.self_issued(); }
+  // Whether each certificate was signed by the one behind it, by their names. The last one's signer
+  // is not in the file, and is one that programs know.
+  [[nodiscard]] chain_order order() const noexcept {
+    if (count_ == 0 || leaf_.self_issued())
+      return chain_order::in_a_row;
+    if (count_ == 1)
+      return chain_order::lacks_signer;
+    if (!stands_at(leaf_.issuer, 1))
+      return stands_behind(leaf_.issuer, 1) ? chain_order::mixed_up : chain_order::lacks_signer;
+    for (std::size_t i = 1; i + 1 < count_; ++i) {
+      const auto one = x509::parse_trust_anchor(chain_[i]);
+      if (!one || one->self_issued() || !stands_at(one->issuer, i + 1))
+        return chain_order::mixed_up;
+    }
+    return chain_order::in_a_row;
+  }
 
 private:
   using scheme = crypto::ecdsa_p256_sha256;
+
+  // Whether the certificate at `i` is the one of who has this name.
+  bool stands_at(x509::bytes name, std::size_t i) const noexcept {
+    const auto one = x509::parse_trust_anchor(chain_[i]);
+    return one && x509::der::equal(one->subject, name);
+  }
+  bool stands_behind(x509::bytes name, std::size_t i) const noexcept {
+    while (++i < count_)
+      if (stands_at(name, i))
+        return true;
+    return false;
+  }
 
   std::expected<void, credentials_error> take(std::string_view chain, std::string_view key,
                                               std::optional<judged_at> now) noexcept {
@@ -115,7 +148,7 @@ private:
       return refuse(key_text, read.error().line, describe(read.error()));
     const auto signer = scheme::signer::from_private(key_.view());
     if (!signer)
-      return refuse(key_text, 1, "this key is damaged: copy it again");
+      return refuse(key_text, 1, describe(x509::key_error{x509::key_refusal::damaged}));
     const auto belongs = [&](const x509::certificate& one) {
       return std::ranges::equal(one.key.key, signer->public_key());
     };

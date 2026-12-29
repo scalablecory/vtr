@@ -278,7 +278,7 @@ on P-256, or locked with a password; BER, high tag numbers, version 2 certificat
 - `x509_pem_test` (18 cases): files as people have them, each refusal with its line, the
   limits, and `dns_names()`; `x509_pem_fuzz` reads any text, and writes DER as PEM and
   reads it back.
-- `x509_private_key_test` (10 cases): both forms of a private key, whatever else may be
+- `x509_private_key_test` (11 cases): both forms of a private key, whatever else may be
   given in its place, every key cut short, and that nothing of one stays on the stack.
   `x509_private_key_fuzz` reads any text as a key and as a chain, which is compared with
   what `read_pem` says.
