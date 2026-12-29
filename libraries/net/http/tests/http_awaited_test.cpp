@@ -175,16 +175,31 @@ TEST_CASE("http: an awaited handler's stop is requested when its peer resets whi
   CHECK(f.w.now() - reset_at < seconds(1));
 }
 
-TEST_CASE("http: an awaited handler's request with a body is not watched for the peer's drop") {
-  // A failed read would give the connection buffer, and the body the handler sees there,
-  // back to the pool: so the handler runs to its end.
+TEST_CASE("http: an awaited handler stops when its peer half-closes while it waits after a body") {
   afixture f;
   std::string reply;
   const instant start = f.w.now();
   REQUIRE(
       f.run(exchange(f, "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx", &reply)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));           // not the minute it would have slept
+  CHECK(reply.ends_with("\r\n\r\nwaited /watch")); // and its answer still goes out
+}
+
+TEST_CASE("http: an awaited handler stops when its peer resets while it waits after a body") {
+  afixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_text(client, f.client_pool.try_acquire(),
+                       "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx"));
+  REQUIRE(f.run_until([&] { return f.h.calls == 1; }, seconds(1)));
   CHECK(!f.h.stopped);
-  CHECK(f.w.now() - start >= seconds(60));
+  const instant reset_at = f.w.now();
+  client.abort();
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
 }
 
 TEST_CASE("http: an awaited handler cannot detach its request while the peer is watched") {

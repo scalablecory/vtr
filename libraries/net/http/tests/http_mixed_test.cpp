@@ -21,15 +21,18 @@ struct soon {
 };
 
 // Paths under /s/ stream; the others are awaited and answer "awaited <path>". /s/now writes
-// "streamed" and returns; /s/abort... abort() (/s/abort-status600 after setting status 600);
-// /s/status600 sets status 600 and returns, after writing "never sent" (buffered, not
-// flushed) for /s/status600-buffered, or after writing and flushing "sent" for
-// /s/status600-late; /s/wait writes "a", flushes, sleeps a minute unless its stop comes
-// first, then writes "b".
+// "streamed" and returns; /s/echo writes the body it read; /s/unread writes "unread", flushes
+// and sleeps a minute without reading its body; /s/abort... abort() (/s/abort-status600
+// after setting status 600); /s/status600 sets status 600 and returns, after writing "never
+// sent" (buffered, not flushed) for /s/status600-buffered, or after writing and flushing
+// "sent" for /s/status600-late; /s/wait writes "a", flushes, sleeps a minute unless its stop
+// comes first, then writes "b".
 struct mixed {
   exec::executor* ex = nullptr;
   int awaited_calls = 0, streamed_calls = 0;
-  bool stopped = false; // whether the last /s/wait sleep was stopped
+  bool stopped = false;      // whether the last /s/wait sleep was stopped
+  bool reading_body = false; // whether the handler is waiting for a body piece
+  std::string seen;          // the body pieces the last streamed request read
   bool streams(const http::request_head& head) const noexcept {
     return head.target.starts_with("/s/");
   }
@@ -42,13 +45,28 @@ struct mixed {
   template <class Body, class Out>
   task<void> stream(const http::request_head& head, Body& body, Out& out) {
     ++streamed_calls;
+    if (head.target == "/s/unread") {
+      (void)co_await out.write(std::string_view("unread"));
+      (void)co_await out.flush();
+      const auto slept = co_await ex->sleep_for(seconds(60), out.stop());
+      stopped = !slept.has_value();
+      co_return;
+    }
+    seen.clear();
     for (;;) { // a body is read to its end
+      reading_body = true;
       auto piece = co_await body.read();
+      reading_body = false;
       if (!piece || piece->empty())
         break;
+      seen.append(reinterpret_cast<const char*>(piece->data()), piece->size());
     }
     if (head.target == "/s/now") {
       (void)co_await out.write(std::string_view("streamed"));
+      co_return;
+    }
+    if (head.target == "/s/echo") {
+      (void)co_await out.write(seen);
       co_return;
     }
     if (head.target.starts_with("/s/abort")) { // gives up before anything went out
@@ -80,6 +98,17 @@ struct mixed {
 struct mfixture : fixture_t<mixed> {
   mfixture() { h.ex = &ex; }
 };
+
+// Sends `head`, then `more` `after` later, then aborts the client `after` again.
+template <class Pool>
+task<void> send_then_drop(sim::legacy::stream& client, Pool& pool, exec::executor& ex,
+                          std::string_view head, std::string_view more, duration after) {
+  co_await send_text(client, pool.try_acquire(), head);
+  (void)co_await ex.sleep_for(after);
+  co_await send_text(client, pool.try_acquire(), more);
+  (void)co_await ex.sleep_for(after);
+  client.abort();
+}
 
 } // namespace
 
@@ -261,14 +290,140 @@ TEST_CASE("http: a mixed handler's streamed request stops when the server stops"
   CHECK(f.w.now() - stop_at < seconds(5));
 }
 
-TEST_CASE("http: a mixed handler's streamed request with a body is not watched") {
-  // As an awaited request with a body: a failed read would give the buffer back.
+TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes after a body") {
   mfixture f;
   std::string reply;
   const instant start = f.w.now();
   REQUIRE(
       f.run(exchange(f, "POST /s/wait HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx", &reply)));
-  CHECK(!f.h.stopped);
-  CHECK(f.w.now() - start >= seconds(60));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));                       // not the minute it would have slept
+  CHECK(reply.ends_with("\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n")); // what it wrote after goes out
+}
+
+TEST_CASE("http: a mixed handler's streamed request stops when its peer drops during the body") {
+  mfixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_text(client, f.client_pool.try_acquire(),
+                       "POST /s/wait HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc"));
+  REQUIRE(f.run_until([&] { return f.h.streamed_calls == 1; }, seconds(1)));
+  const instant reset_at = f.w.now();
+  client.abort();
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
+}
+
+TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes after a "
+          "chunked body") {
+  mfixture f;
+  std::string reply;
+  const instant start = f.w.now();
+  REQUIRE(f.run(exchange(f,
+                         "POST /s/wait HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "1\r\nx\r\n0\r\n\r\n",
+                         &reply)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));
   CHECK(reply.ends_with("\r\n1\r\na\r\n1\r\nb\r\n0\r\n\r\n"));
+}
+
+TEST_CASE(
+    "http: a mixed handler's streamed request is not stopped by a pipelined next request with "
+    "its body") {
+  mfixture f;
+  std::string reply;
+  REQUIRE(f.run(exchange(f,
+                         "POST /s/wait HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx"
+                         "GET /s/now HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply),
+                seconds(120)));
+  CHECK(!f.h.stopped);
+  const auto ab = reply.find("1\r\na\r\n1\r\nb\r\n0\r\n\r\n");
+  const auto now_at = reply.find("\r\n\r\nstreamed");
+  CHECK(ab != std::string::npos);
+  CHECK(now_at != std::string::npos);
+  CHECK(ab < now_at);
+  CHECK_EQ(f.h.streamed_calls, 2);
+}
+
+TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes during the "
+          "body") {
+  mfixture f;
+  std::string reply;
+  const instant start = f.w.now();
+  REQUIRE(f.run(
+      exchange(f, "POST /s/wait HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc", &reply)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));
+  CHECK(reply.starts_with("HTTP/1.1 400 "));
+}
+
+TEST_CASE("http: a mixed handler's streamed request stops when its peer half-closes while it "
+          "waits for the body") {
+  mfixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_text(client, f.client_pool.try_acquire(),
+                       "POST /s/wait HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n"));
+  REQUIRE(f.run_until([&] { return f.h.reading_body; }, seconds(1)));
+  const instant start = f.w.now();
+  client.shutdown_write();
+  std::string reply;
+  REQUIRE(f.run(read_all(f, client, &reply, seconds(5))));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(5));
+  CHECK(reply.starts_with("HTTP/1.1 400 "));
+}
+
+TEST_CASE("http: a mixed handler reads the body sent in pieces") {
+  mfixture f;
+  std::string reply;
+  const std::string head = "POST /s/echo HTTP/1.1\r\nHost: a\r\nContent-Length: 8\r\n\r\n";
+  REQUIRE(f.run(exchange(f, head + "abcdefgh", &reply, head.size() + 3, milliseconds(1))));
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.ends_with("\r\n\r\nabcdefgh"));
+  CHECK_EQ(f.h.seen, "abcdefgh");
+}
+
+namespace {
+task<void> send_later(mfixture& f, sim::legacy::stream& client, std::string* reply) {
+  co_await send_text(client, f.client_pool.try_acquire(), "GET /s/now HTTP/1.1\r\nHost: a\r\n\r\n");
+  co_await f.ex.sleep_for(milliseconds(1));
+  co_await send_text(client, f.client_pool.try_acquire(), "GET /c HTTP/1.1\r\nHost: a\r\n\r\n");
+  (void)client.shutdown_write();
+  co_await read_all(f, client, reply);
+}
+} // namespace
+
+TEST_CASE("http: a mixed handler's streamed request that finishes leaves the connection open") {
+  mfixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  std::string reply;
+  REQUIRE(f.run(send_later(f, client, &reply)));
+  CHECK(reply.find("streamed") != std::string::npos);
+  CHECK(reply.find("awaited /c") != std::string::npos);
+  CHECK_EQ(f.h.streamed_calls, 1);
+  CHECK_EQ(f.h.awaited_calls, 1);
+}
+
+TEST_CASE("http: a mixed handler's streamed request stops when its peer drops after a partial "
+          "body arrives") {
+  mfixture f;
+  const instant start = f.w.now();
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_then_drop(client, f.client_pool, f.ex,
+                            "POST /s/unread HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n",
+                            "abc", milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.h.streamed_calls == 1; }, seconds(1)));
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - start < seconds(1));
 }

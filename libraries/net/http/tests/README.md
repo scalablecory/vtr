@@ -31,21 +31,24 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
   only when the awaitable completes, its throw a 500 before the head, pipelining, no
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
-  a reset stops the handler, a request with a body is not watched, `detach()` refused
-  while watched.
-- `tests/http_mixed_test.cpp` (`http_mixed_test`, 11 cases): the mixed kind: requests
+  a reset stops the handler, with or without a body, `detach()` refused while watched.
+- `tests/http_mixed_test.cpp` (`http_mixed_test`, 19 cases): the mixed kind: requests
   served by the kind `streams(head)` picks, pipelined in order; a held awaited response
   sent before the close of the streamed request behind it that aborts (with nothing
   buffered, a write buffered, or a status of 600) or finds no response buffer; a streamed
   status outside 200 to 599 left unfinished answered 500, with and without a held response
   in front and a buffered write, in the connection buffer when the response pool is empty,
   and in place of a failed body's status, and ignored once the head went out; a streamed
-  request's `out.stop()` requested at the peer's half-close, its reset and the server's
-  stop; a streamed request with a body not watched.
+  request's `out.stop()` requested at the peer's half-close or reset while it waits, or
+  during its body (a partial body, or after a chunked one), and the server's stop; a
+  pipelined request after its body ends the watch without a stop; a body sent in pieces
+  read whole; a finished streamed request keeping its connection open; a half-close while
+  the handler waits for the body stopping it.
 - `tests/http_pulled_test.cpp` (`http_pulled_test`): the pulling kind: a body many times
-  the connection buffer (length and chunked), a slow reader, an unread body drained and
-  the next request served, 413 mid-body and before the call, the peer closing mid-body,
-  408, and 100-continue sent only when the handler reads.
+  the connection buffer (length and chunked), body pieces sent apart read whole, a slow
+  reader, an unread body drained and the next request served, 413 mid-body and before the
+  call, the peer closing mid-body, 408, 100-continue sent only when the handler reads, and
+  the peer's drop requesting the handler's stop during an upload and after a body.
 - `tests/http_heads_test.cpp` (`http_heads_test`): a head type's image, and a head
   prepared with its status line and Content-Type sent byte for byte as the head written
   without it (with content and without).

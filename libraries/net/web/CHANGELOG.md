@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
+  request has a body (whole or streamed), and a pipelined next request ends the watch
+  without stopping the handler; chunked bodies count too. The README's peer-watch hazard
+  now names the buffer-room bound.
+  Usage guide unchanged: the guide does not state the watch's body rule.
 - A 401 names its challenge at compile time: `web::unauthorized<"Bearer">()` returns
   `web::unauthorized_t<"Bearer">`, and its response carries `WWW-Authenticate`. The bare
   `web::unauthorized()` and `web::status_of<401>` forms are gone; a response with no room

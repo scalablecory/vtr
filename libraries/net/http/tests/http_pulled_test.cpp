@@ -10,22 +10,37 @@
 
 namespace {
 
-// Reads the body unless the path is /ignore (/slow sleeps 10 ms per piece), then answers
-// "read <bytes>" (/throw throws instead); records what it saw.
+// Reads the body unless the path is /ignore or /wait (/slow sleeps 10 ms per piece; /wait
+// and /after wait on the request's stop after or instead of reading), then answers
+// "read <bytes>" (/echo writes the body read; /throw throws instead); records what it saw.
 struct pulling_h {
   static constexpr bool pulls_body = true;
   exec::executor* ex = nullptr;
   int calls = 0;
   std::uint64_t got = 0;   // bytes the last request's handler read
+  std::string seen;        // the bytes the last request's handler read
   bool had_stream = false; // whether it had a body to pull
   bool failed = false;     // whether its body's read failed
+  bool waiting = false;    // whether the handler is in its wait
+  bool stopped = false;    // whether that wait's stop was requested
   task<void> operator()(const http::request& rq, http::response& rs) {
     ++calls;
     got = 0;
+    seen.clear();
     failed = false;
+    waiting = false;
+    stopped = false;
     http::body_stream* body = rq.streamed_body();
     had_stream = body != nullptr;
     CHECK(rq.body.empty());
+    if (rq.path() == "/wait") {
+      waiting = true;
+      const auto slept = co_await ex->sleep_for(seconds(60), rq.stop());
+      waiting = false;
+      stopped = !slept.has_value();
+      (void)rs.write(stopped ? "stopped" : "slept");
+      co_return;
+    }
     if (body != nullptr && rq.path() != "/ignore") {
       for (;;) {
         auto piece = co_await body->read();
@@ -36,12 +51,24 @@ struct pulling_h {
         if (piece->empty())
           break;
         got += piece->size();
+        seen.append(reinterpret_cast<const char*>(piece->data()), piece->size());
         if (rq.path() == "/slow")
           co_await ex->sleep_for(milliseconds(10));
       }
     }
+    if (rq.path() == "/after") {
+      waiting = true;
+      const auto slept = co_await ex->sleep_for(seconds(60), rq.stop());
+      waiting = false;
+      stopped = !slept.has_value();
+    }
     if (rq.path() == "/throw")
       throw std::runtime_error("after the body");
+    if (rq.path() == "/echo") {
+      (void)rs.write("echo ");
+      (void)rs.write(seen);
+      co_return;
+    }
     (void)rs.write("read ");
     (void)rs.write_number(got);
   }
@@ -211,4 +238,43 @@ TEST_CASE("http: a pulling handler that reads sends 100 Continue first") {
   REQUIRE(f.run(exchange(f, head + "0123456789", &reply, head.size(), milliseconds(100))));
   CHECK(reply.starts_with("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\n"));
   CHECK(reply.ends_with("\r\n\r\nread 10"));
+}
+
+TEST_CASE("http: a pulling handler reads the body sent in pieces") {
+  pfixture f;
+  std::string reply;
+  const std::string head = "POST /echo HTTP/1.1\r\nHost: a\r\nContent-Length: 8\r\n\r\n";
+  REQUIRE(f.run(exchange(f, head + "abcdefgh", &reply, head.size() + 3, milliseconds(1))));
+  CHECK(reply.starts_with("HTTP/1.1 200 OK\r\n"));
+  CHECK(reply.ends_with("\r\n\r\necho abcdefgh"));
+  CHECK_EQ(f.h.seen, "abcdefgh");
+}
+
+TEST_CASE("http: a pulling handler's stop is requested when its peer drops during the upload") {
+  pfixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_text(client, f.client_pool.try_acquire(),
+                       "POST /wait HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc"));
+  REQUIRE(f.run_until([&] { return f.h.waiting; }, seconds(1)));
+  const instant reset_at = f.w.now();
+  client.abort();
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
+}
+
+TEST_CASE("http: a pulling handler's stop is requested when its peer drops after the body") {
+  pfixture f;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, f.h, f.cfg,
+                                    f.stats, f.stop.token()));
+  f.ex.spawn(send_text(client, f.client_pool.try_acquire(), post("/after", 1)));
+  REQUIRE(f.run_until([&] { return f.h.waiting; }, seconds(1)));
+  const instant reset_at = f.w.now();
+  client.abort();
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.h.stopped);
+  CHECK(f.w.now() - reset_at < seconds(1));
 }

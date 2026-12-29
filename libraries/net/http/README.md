@@ -131,14 +131,18 @@ between two per request:
   (`awaited_result`): the request as the buffered kind has it, the awaitable awaited from
   one call site (`respond_awaited`), the response held in its buffer until then and sent
   as the buffered kind's (decision 0102). `request::stop()` is the connection's stop
-  joined with the peer's drop, for what the handler awaits: while the awaitable of a
-  request without a body is pending, the connection reads its buffer's spare room
-  (`watch_peer`, one frame from the connection's allocator), and the peer's end of stream
-  or a failed read requests the stop; data (a pipelined request) ends the watch and is
-  kept for the next request; `detach()` is refused meanwhile. A request with a body is not
-  watched (a failed read would give its buffer, and the body, back). `request::with_arena`
-  gives a router the request over an arena of its own for a handler frame (`web`'s
-  coroutine routes that bind the request). `web::router` with a coroutine route is one;
+  joined with the peer's drop, for what the handler awaits: while the awaitable is
+  pending, body or not, the connection watches the peer (`watch_peer`, one frame from the
+  connection's allocator) by reading its buffer's spare room; the peer's end of stream or
+  a failed read requests the stop. The watch reads body bytes into the buffer for the
+  handler (it does not take them away), keeps watching while the body is incomplete, and
+  a pipelined request after the body ends it and stays for the next request; a body
+  reader pauses the watch before it reads and restarts it as it returns to the handler,
+  so one read is outstanding at a time. `detach()` is refused while a read is
+  outstanding; a failed read leaves the buffer, and the body in it, intact.
+  `request::with_arena` gives a router the request over an arena of its own for a handler
+  frame (`web`'s coroutine routes that bind the request). `web::router` with a coroutine
+  route is one;
   its handler frames live in the request's arena. A `vtr::task` returned here is held by
   the connection until it completes, never elided into its frame. A **pulling** awaited
   handler (`pulling_handler`: `static constexpr bool pulls_body = true`) is called once
@@ -178,10 +182,11 @@ between two per request:
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
   `stream()` and `bool streams(const request_head&) const noexcept` is asked once the
   head is parsed; a request it claims takes the streaming path, the others the awaited (or
-  pulling) one. While it streams a request without a body, the connection watches the
-  peer as for an awaited request (`watch_peer`), and its end or a failed read requests
-  `out.stop()`. `web`'s router is one when its table holds an events route; a handler
-  without `streams` compiles neither the choice nor the watch.
+  pulling) one. While it streams a request, body or not, the connection watches the peer
+  as for an awaited request (`watch_peer`), sharing the buffer's reads with its body
+  reader, and its end or a failed read requests `out.stop()`. `web`'s router is one when
+  its table holds an events route; a handler without `streams` compiles neither the choice
+  nor the watch.
 
 A handler with `unix_time()` (a wall clock: `std::int64_t`, or `std::optional<std::int64_t>`
 empty while the clock is not set; `http::dated_handler`) gets a `Date` field on every
@@ -471,7 +476,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `request_parser` against `head_parser` (`http_test`, 14 cases of
   `http_request_parser_test`); the SIMD scans against the portable ones (`http_scan_test`).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
-  (11 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
+  (19 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
   `http_bodies_test`), bodies the client ends early (9 cases of `http_cut_test`), arenas
   and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.

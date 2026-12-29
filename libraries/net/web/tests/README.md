@@ -111,11 +111,12 @@ What each test covers, the evidence behind the README's Verification.
 
 - `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
   frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
-  a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
-  upstream fetch through the `http` client in the state; Date sent only over a wall
-  clock, a served `OPTIONS *` and 501, a prepared head byte for byte the head written
-  without it, a body over a `json_limit` answered 413 with the connection kept, and a
-  declared length over `max_body` the server's 413 and close (13 cases).
+  a dropped or half-closed peer stopping its handler (with or without a body, streamed or
+  whole, chunked too), a request pipelined behind one without stopping it, an upstream
+  fetch through the `http` client in the state; Date sent only over a wall clock, a
+  served `OPTIONS *` and 501, a prepared head byte for byte the head written without it, a
+  body over a `json_limit` answered 413 with the connection kept, and a declared length
+  over `max_body` the server's 413 and close (23 cases).
 - `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
   connection at once, a coroutine handler's throw a 500 with the connection kept, the
   server's stop reaching an awaiting handler, a prepared head decoding to the fields

@@ -58,7 +58,15 @@ accepted").
         carries the challenge and answers `WWW-Authenticate`; `web::status_of<401>` and
         `web::unauthorized()` are refused; `http::reason_phrase` and `respond.cpp` span
         the standard statuses.
-  - [ ] The peer watch covers requests with a body (WEB-4's open part).
+  - [x] The peer watch covers requests with a body (WEB-4's open part): a request's
+        handler stops when its peer drops or half-closes during the upload, after the body
+        or while a streamed body is read, and a pipelined next request ends the watch
+        without stopping it; chunked bodies included. Landed: `watch_peer` reads into the
+        buffer's spare room without taking the body away, the body reader pauses it around
+        its own reads, and `respond_awaited`, `start_watch` and
+        `body_reader::buffered_state` share the buffer; a failed read leaves the buffer
+        and body intact (decision 0102 item 8 amended). Tests: `http_awaited_test`,
+        `http_mixed_test`, `http_pulled_test`, `web_serve_test`.
   - [ ] The README describes fallbacks as they are, and a fallback no longer hides a 405.
 - [ ] 4. A1, one composition class with the application in it ("A1: one composition
       class"): one template replaces `bundle`, `option_services` and `run_with`, over a

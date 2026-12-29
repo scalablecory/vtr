@@ -298,7 +298,7 @@ holds the frame (even when the handler also binds `web::arena&`) and gives its p
 when the frame ends, so what the handler takes never holds its own frame and taking it
 never frees the frame. Cancellation: the `io::cancel_token` parameter
 (`http::request::stop()`) is the server's stop joined with the peer's drop: while a
-coroutine handler's request without a body waits, `http` reads the connection for the
+coroutine handler's request waits, body or not, `http` reads the connection for the
 peer's end of stream or reset (decision 0102 item 8), so what the handler awaits ends then
 rather than at its own deadline.
 
@@ -386,11 +386,12 @@ in this component.
   `any_bytes` (`web::takes_any_bytes`) opts out and sees them all. So a join onto a
   directory that splits on '/' or '\', or takes a leading separator for the root, stays
   inside it; a join that resolves other syntax (a drive letter "C:", a "~") does not.
-- A coroutine handler's peer watch (`http`, decision 0102 item 8): a request with a body
-  is not watched, so a peer that drops after sending one is seen only when the response
-  is written; a client that half-closes after its request is taken for gone (its
-  handler's stop requested; the answer still goes out); a pipelined request ends the
-  watch. While the connection buffer is watched, `request::detach()` is refused.
+- A coroutine handler's peer watch (`http`, decision 0102 item 8): the connection reads
+  its buffer's spare room while the handler waits, body or not, so a request whose body
+  fills the buffer with no room left is not watched while the handler leaves it unread.
+  A client that half-closes after its request is taken for gone (its handler's stop
+  requested; the answer still goes out); a pipelined request ends the watch. While the
+  connection reads its buffer for the watch, `request::detach()` is refused.
 - A coroutine handler that keeps the taken arena past its frame holds its pages until it
   releases it.
 - `web::arena&` is the request's `alloc::arena` itself: a handler that calls its
@@ -432,7 +433,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
-  connection (13 cases of `web_serve_test`); events routes (12 cases of
+  connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.

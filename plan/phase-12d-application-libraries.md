@@ -204,8 +204,10 @@ sessions and cross-origin rules as filters; HTTP caching last.
     - [x] WEB-2: a catch-all binds a... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-3: `basic_fetcher` reports... (done: plan/done/phase-12d-application-libraries.md)
     - [x] WEB-4: a peer that drops does not stop the coroutine handler it started; each... (done: plan/done/phase-12d-application-libraries.md)
-      - [ ] A request with a body is not watched (a failed read gives the buffer that
-            holds the body back to its pool); its handler still runs to its own end.
+      - [x] The peer watch covers a request with a body too: its handler stops when its
+            peer drops or half-closes during the upload, after the body or while a
+            streamed body is read, and a pipelined next request ends the watch without
+            stopping it (phase 12i, B1; decision 0102 item 8 amended).
     - [x] WEB-5: `web_match_fuzz`'s seeds never reach `negotiate.cpp`'s Accept parser... (done: plan/done/phase-12d-application-libraries.md)
       - [ ] The fuzz table has no coroutine route: the coroutine path is reached by
             `web_coro_test`, `web_arena_test` and `web_serve_test` only.
