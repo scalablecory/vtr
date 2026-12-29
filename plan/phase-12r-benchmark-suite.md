@@ -319,8 +319,9 @@ for each core. For the owner: point it at any server and read the table.
           wrong.
     - [ ] With a token and 100 requests at once, 1 % of the shop's answers on Tokio take 1
           or 2 seconds, by HTTP/2 as by HTTP/3, and none do that the databases are not
-          asked for (P99 7 to 14 ms). Not looked into: the shop, or the relays of
-          `conformance.py` through which it was run (2026-12-29). `load
+          asked for (P99 7 to 14 ms). It is not the relays of `conformance.py`: without
+          them the mix by HTTP/2, 10 at once on 32 connections, has P99 1.59 s too
+          (2026-12-29). The cause is not looked into. With the relays: `load
           https://127.0.0.1:PORT/products/1 --trust=server.pem --header "Authorization:
           Bearer <of customer 1>" --http2 --at-once=100 --connections=4`, on a busy
           computer: 3,238 a second, P50 31.6 ms, P90 1.02 s, P99 2.07 s; with `--http3`
