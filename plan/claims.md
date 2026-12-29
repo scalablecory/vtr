@@ -534,6 +534,12 @@ Claude's reading, the protocol both leads follow:
   A48, A49, most of N170). New for your gates: when a public header changes, the step
   `users` compiles the sources that include it, two minutes at most
   (`tools/header_users.py`). What stays: corrections.
+- **PC lead, names that nobody on the way reads** (2026-12-28, phase 11d's EDNS(0) and DNS
+  over TLS, ahead of M7; the lookups shared by decision 0281 answer 11d's security item):
+  `libraries/net/dns`, `net-config`, `network`, and a new directory for the TLS transport.
+  `tls` and `tls-stream` are used as they are; what they lack comes to you as a finding.
+  Not HTTPS or QUIC as transports, not hello-web, `web-host` or its dashboard: these stay
+  free to take.
 - **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
   presets side by side, frame budgets that no build checks, a test on a small stack):
   `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
