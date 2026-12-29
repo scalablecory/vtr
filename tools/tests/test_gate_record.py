@@ -437,6 +437,13 @@ class Estimate(unittest.TestCase):
                 patch.dict(os.environ, VTR_TIDY_JOBS=''):
             self.assertEqual(gate_price.Times(self.root, []).own['lint'], [50, 200, 120])
 
+    def test_the_lint_step_keeps_to_the_limit_of_a_build(self):
+        tidy = gate_price.processors.tidy_jobs
+        with patch.object(os, 'sched_getaffinity', return_value=range(16)):
+            self.assertEqual(tidy({}), 16)
+            self.assertEqual(tidy({'CMAKE_BUILD_PARALLEL_LEVEL': '4'}), 4)
+            self.assertEqual(tidy({'CMAKE_BUILD_PARALLEL_LEVEL': '4', 'VTR_TIDY_JOBS': '6'}), 6)
+
     def test_the_oldest_time_that_is_left_of_many_is_no_build_from_nothing(self):
         self.same_machine.side_effect = FACTOR
         for secs in range(10, 10 + gate_record.KEPT):

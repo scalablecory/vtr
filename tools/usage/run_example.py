@@ -179,7 +179,8 @@ def main(argv=None):
         print(printed, end='')
         return 0
     print('\n'.join(difference(expected, printed)))
-    print('run_example: the output is not %s' % a.expected)
+    print('run_example: the output is not %s; when the new one is right, tools/usage/usage.py '
+          'output TEST writes it, TEST being this test\'s name' % a.expected)
     return 1
 
 

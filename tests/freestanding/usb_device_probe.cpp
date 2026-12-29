@@ -4,8 +4,11 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/usb_device/serial.hpp>
+#include <vtr/usb_device/typing.hpp>
 
 namespace {
 
@@ -42,4 +45,33 @@ extern "C" bool vtr_freestanding_usb_device(const char* text, std::size_t size) 
   device.connect();
   serial.add(std::string_view(text, size));
   return device.poll();
+}
+
+namespace {
+
+vtr::task<void> read_all(vtr::usb_device::typing& keys, vtr::io::cancel_token stop,
+                         std::size_t& out) {
+  const auto line = co_await keys.read_line();
+  const char key = co_await keys.read();
+  const auto maybe_line = co_await keys.read_line(stop);
+  const auto maybe_key = co_await keys.read(stop);
+  out = line.size() + (key != '\n' && maybe_line && maybe_key ? maybe_line->size() : 0);
+}
+
+} // namespace
+
+extern "C" bool vtr_freestanding_usb_typing(std::size_t* read) {
+  static still_clock clock;
+  static no_cable cable;
+  static vtr::usb_device::serial<> serial(
+      {.vendor = vtr::usb_device::test_vendor, .product = vtr::usb_device::test_product}, clock);
+  static vtr::usb_device::device device(cable, serial);
+  static vtr::usb_device::typing keys;
+  static vtr::io::cancel_source stop;
+  static vtr::task<void> reader = read_all(keys, stop.token(), *read);
+  reader.handle().resume();
+  device.poll();
+  if (keys.serve(serial, cable))
+    device.poll();
+  return keys.resume();
 }

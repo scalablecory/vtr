@@ -49,6 +49,7 @@ class Fixture(unittest.TestCase):
                 patch.object(check, 'build', side_effect=lambda p, t, *more: (
                     builds.append((p, t)), self.build_words.append(more)) != ()), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
+                patch.object(check.preset_runs, 'side_by_side', return_value=False), \
                 patch.object(check, 'run_one_test', side_effect=run_one), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
             try:

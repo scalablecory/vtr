@@ -41,6 +41,18 @@ void sim_pico::with(std::uintptr_t base, F&& act) noexcept {
     i2c[n].before(now_ns_, clocks.sys_hz(), pins);
     return act(i2c[n].model.s.bus(), bit(block_reset::i2c0) + n);
   }
+  case at::spi0:
+  case at::spi1: {
+    const unsigned n = base == at::spi1 ? 1 : 0;
+    spi[n].before(now_ns_, clocks.peri_hz());
+    return act(spi[n].model.s.bus(), bit(block_reset::spi0) + n);
+  }
+  case at::adc:
+    if (!held(bit(block_reset::adc)) && clocks.adc_hz() == 0)
+      adc.model.bus_fault();
+    if (clocks.adc_hz() != 48'000'000 && !held(bit(block_reset::adc)))
+      ++adc.unclocked;
+    return act(adc.model.registers.bus(), bit(block_reset::adc));
   case at::pwm:
     return act(pwm.registers.bus(), bit(block_reset::pwm));
   case at::pio0:

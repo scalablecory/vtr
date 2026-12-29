@@ -53,6 +53,20 @@ struct commons<Chip, type_set<T...>> : T... {
     return any;
   }
   void stop() noexcept { (T::stop(), ...); }
+  // `until`, or sooner when one of them has something to do that no interrupt tells.
+  [[nodiscard]] time::instant at_most(time::instant until) const noexcept {
+    ((until = sooner<T>(until)), ...);
+    return until;
+  }
+
+private:
+  template <class One>
+  [[nodiscard]] time::instant sooner(time::instant until) const noexcept {
+    if constexpr (requires(const One& one) { one.next_deadline(); })
+      if (const time::instant due = One::next_deadline(); due < until)
+        return due;
+    return until;
+  }
 };
 struct made {}; // the constructor that the two public ones share
 } // namespace detail
@@ -221,10 +235,12 @@ private:
 template <class Chip, class... Wires>
 void basic_computer<Chip, Wires...>::wait(time::instant until) noexcept {
   rp2350::timer<registers> timer(chip_.at(rp2350::base::timer0));
+  until = commons_.at_most(until);
   if (until != time::instant::max()) {
-    const std::int64_t left = until.ns - clock_.now().ns;
-    if (left <= 0)
+    const time::instant from = clock_.now();
+    if (until <= from) // instant::min() too, from which nothing can be taken away
       return;
+    const std::int64_t left = until.ns - from.ns;
     // An alarm compares 32 bits of the count, so it reaches 35 minutes. It is asked for 16 at
     // most, and the loop calls again.
     constexpr std::uint64_t most_us = 1'000'000'000;
@@ -235,6 +251,11 @@ void basic_computer<Chip, Wires...>::wait(time::instant until) noexcept {
       return;
   }
   chip_.sleep();
+  const auto tell = [](auto& one) {
+    if constexpr (requires { one.woke(); })
+      one.woke();
+  };
+  (tell(part<Wires>()), ...);
   timer.disarm(alarm);
   timer.acknowledge(alarm);
   // A line that is still up is pending again at once: that costs one more round of the loop,

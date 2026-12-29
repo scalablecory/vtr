@@ -149,6 +149,14 @@ class OwnWork(unittest.TestCase):
         self.assertEqual(gate_reach.own_work(self.build).targets,
                          ['a_test', 'b_example', 'libvtr_a.a', 'made', 'vtr/b/b_read'])
 
+    def test_a_directory_of_a_presets_tree_is_built_without_those_below_it(self):
+        path = Path(self.build, 'build.ninja')
+        path.write_text(NINJA.replace('vtr/b/b_read\nbuild vtr/c/c_test',
+                                      'vtr/b/b_read vtr/c/all\nbuild vtr/c/c_test'))
+        self.assertEqual(gate_reach.of_directory(self.build, 'b'), [
+            'vtr/b/b_example', 'vtr/b/b_helper', 'vtr/b/b_read', 'vtr/b/b_test'])
+        self.assertEqual(gate_reach.of_directory(self.build, 'none'), [])
+
     def test_only_the_tests_of_its_own_cmake_files_run(self):
         self.assertEqual(gate_reach.own_work(self.build).tests,
                          ['a words', 'a_plain', 'a_test'])

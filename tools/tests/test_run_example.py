@@ -115,6 +115,13 @@ class Program(unittest.TestCase):
         self.expected.write_text('...\n')
         self.assertEqual(self.run_it('print("hello")')[0], 2)
 
+    def test_another_output_is_said_with_the_command_that_writes_it(self):
+        self.expected.write_text('old\n')
+        status, out = self.run_it('print("new")')
+        self.assertEqual(status, 1)
+        self.assertRegex(out, r'-old\n\+new\nrun_example: the output is not \S+a\.out; when the '
+                              r'new one is right, tools/usage/usage\.py output TEST writes it, ')
+
     def test_write_keeps_what_a_good_run_printed(self):
         self.assertEqual(self.run_it('print("new")', '--write')[0], 0)
         self.assertEqual(self.expected.read_text(), 'new\n')

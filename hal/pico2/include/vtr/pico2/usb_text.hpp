@@ -40,6 +40,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vtr/io/cancel.hpp>
 #include <vtr/pico2/basic_computer.hpp>
 #include <vtr/pico2/last_words.hpp>
 #include <vtr/pico2/parts.hpp>
@@ -52,6 +53,7 @@
 #include <vtr/usb_device/descriptors.hpp>
 #include <vtr/usb_device/device.hpp>
 #include <vtr/usb_device/serial.hpp>
+#include <vtr/usb_device/typing.hpp>
 
 namespace vtr::pico2 {
 
@@ -90,6 +92,16 @@ struct usb_text_t : wiring {
     // Whether somebody reads now, as far as the cable tells.
     [[nodiscard]] bool heard() const noexcept { return text_.heard(); }
 
+    // What somebody types there (vtr/usb_device/typing.hpp): the next line, which the terminal
+    // shows meanwhile, or the next key, which it does not. With a token they give an optional,
+    // which is empty when they were stopped. Panics when another task waits in one of them.
+    [[nodiscard]] auto read_line() noexcept { return listen().read_line(); }
+    [[nodiscard]] auto read_line(io::cancel_token stop) noexcept {
+      return listen().read_line(stop);
+    }
+    [[nodiscard]] auto read() noexcept { return listen().read(); }
+    [[nodiscard]] auto read(io::cancel_token stop) noexcept { return listen().read(stop); }
+
     // For the computer only (parts.hpp). A start that is tried again resets the controller; what
     // was said stays here for the reader.
     void first() noexcept { hush(); }
@@ -110,13 +122,14 @@ struct usb_text_t : wiring {
       chip_.go_on_after_end(&ends);
     }
     bool poll() noexcept {
-      const bool said_before = text_.says_first();
-      device_.poll();
-      if (said_before && !text_.says_first() && !over_)
-        words().forget();
-      return false; // no task waits for text
+      move();
+      return hears_ != nullptr && hears_(*this, false);
     }
     static void stop() noexcept {}
+    void woke() noexcept {
+      if (hears_ != nullptr)
+        (void)hears_(*this, true);
+    }
 
   private:
     using registers = typename Chip::registers;
@@ -127,6 +140,37 @@ struct usb_text_t : wiring {
     static constexpr unsigned most_polls = 20'000;
 
     last_words& words() noexcept { return chip_.words(); }
+    // What the cable wants. It resumes no task: `say` calls it from within one.
+    void move() noexcept {
+      const bool said_before = text_.says_first();
+      device_.poll();
+      if (said_before && !text_.says_first() && !over_)
+        words().forget();
+    }
+    // The reader of what is typed: a static of its own, and called through `hears_`, so that a
+    // program which only says has none of it. A list has one `usb_text`.
+    static usb_device::typing& keys() noexcept {
+      static constinit usb_device::typing it;
+      return it;
+    }
+    usb_device::typing& listen() noexcept {
+      if (hears_ == nullptr)
+        keys().begin_anew(); // another computer object may have been before this one
+      hears_ = &hear;
+      return keys();
+    }
+    // `woke`: the processor has slept until now.
+    static bool hear(part& me, bool woke) noexcept {
+      if (woke) {
+        keys().rested(me.clock_.now());
+        return false;
+      }
+      if (me.over_)
+        keys().no_more();
+      if (keys().serve(me.text_, me.usb_))
+        me.move(); // shows it. A packet that comes meanwhile has its interrupt, and ends the sleep
+      return keys().resume();
+    }
     void hush() noexcept {
       if (speaking != this)
         return;
@@ -149,7 +193,7 @@ struct usb_text_t : wiring {
         text.remove_prefix(piece.size());
       }
       if (line)
-        poll();
+        move();
     }
     // Only for a reader, and only within the budget.
     void make_room(std::size_t much) noexcept {
@@ -161,7 +205,7 @@ struct usb_text_t : wiring {
       unsigned polls = most_polls;
       for (; polls != 0 && text_.room() < much && text_.heard() && (now - begun).ns < budget_ns_;
            --polls) {
-        poll();
+        move();
         now = clock_.now();
       }
       // Without a poll left the time stands still, and nothing is held any more.
@@ -194,7 +238,9 @@ struct usb_text_t : wiring {
     usb_device::device<controller, usb_device::serial<>> device_;
     time::instant budget_at_{};                // when `say` held the core last
     std::int64_t budget_ns_ = longest_hold.ns; // for how long it still may, at that time
-    bool over_ = false, keeps_ = false;        // the program has ended; what it says is kept
+    // Once the program has read what is typed.
+    bool (*hears_)(part&, bool) noexcept = nullptr;
+    bool over_ = false, keeps_ = false; // the program has ended; what it says is kept
   };
 };
 template <const usb_device::identity& Who>

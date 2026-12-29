@@ -340,7 +340,7 @@ finally:
                 ('tools/tests/test_a.py', some), ('cmake/vtr.cmake', whole),
                 ('platforms/a/cmake/b.cmake', whole), ('CMakePresets.json', whole),
                 ('CMakeLists.txt', whole), ('tools/cmake_tests.py', whole),
-                ('tools/mutate/spec.py', whole)):
+                ('tools/cmake_kept.py', whole), ('tools/mutate/spec.py', whole)):
             with self.subTest(path):
                 self.write(path, 'two\n')
                 self.write('README.md', 'two\n')  # a document changes nothing about it

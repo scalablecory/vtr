@@ -1,6 +1,6 @@
 """tools/header_users.py: what a changed public header newly brings, whether the sources of other
-components still compile with it, and which tests of theirs a gate does not run. In a repository of
-the test's own, with the compiler. Mutations: header_users_mutations.json."""
+components still compile with it. In a repository of the test's own, with the compiler. The tests of
+others are test_users_run.py's. Mutations: header_users_mutations.json."""
 import contextlib
 import io
 import os
@@ -24,6 +24,8 @@ USER = '#include <vtr/a/a.hpp>\nusing namespace vtr;\n' \
 
 
 class Users(unittest.TestCase):
+    others = 0, 0  # users_run.takes
+
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -129,8 +131,10 @@ class Users(unittest.TestCase):
         if configured:
             self.write('build/linux-gcc/build.ninja', '')
         with patch.object(header_users, 'users', return_value=([0] * count, [])), \
+                patch.object(header_users.users_run, 'takes', return_value=self.others) as priced, \
                 patch.object(header_users.processors, 'build_jobs', return_value=5):
-            return header_users.takes([A], {HEADER}, self.root)
+            self.priced = priced
+            return header_users.takes({'a': A}, {HEADER}, self.root)
 
     def test_the_time_is_that_of_its_users_up_to_the_limit(self):
         tests, limit = header_users.TESTS, header_users.LIMIT
@@ -138,11 +142,20 @@ class Users(unittest.TestCase):
                                                 tests * 2 + limit))
         self.assertEqual(self.takes(20)[1], tests + 10)
         self.assertEqual(self.takes(9000)[2], tests * 2 + limit)
-        with patch.object(header_users, 'users') as asked:
-            self.assertEqual(header_users.takes([A], {A + '/src/a.cpp'}, self.root)[1], tests)
+        with patch.object(header_users, 'users') as asked, \
+                patch.object(header_users.users_run, 'takes', return_value=(7, 240)):
+            self.assertEqual(header_users.takes({'a': A}, {A + '/src/a.cpp'}, self.root),
+                             ((tests + 7) / 2, tests + 7, tests * 2 + 240))
         asked.assert_not_called()
 
-    def run_main(self, status=0, headers=(HEADER,), changed=(HEADER,), found=(), unknown=()):
+    def test_the_tests_of_others_that_run_are_in_the_price(self):
+        tests, limit = header_users.TESTS, header_users.LIMIT
+        self.others = 40, 240
+        self.assertEqual(self.takes(0, False)[1], tests + limit + 40)
+        self.assertEqual(self.takes(20), ((tests + 50) / 2, tests + 50, tests * 2 + 20 + 240))
+        self.assertEqual(self.priced.call_args.args[0], {'a': A})
+
+    def run_main(self, status=0, headers=(HEADER,), changed=(HEADER,), tests=0):
         with patch.object(header_users.gate, 'gated_dirs', side_effect=lambda names: {
                 n: A if n == 'a' else None for n in names}), \
                 patch.object(header_users.gate, 'changed_since_main', return_value=changed), \
@@ -150,34 +163,28 @@ class Users(unittest.TestCase):
                 patch.object(header_users, 'brought', return_value={
                     (('vtr/b/b.hpp',), ('vtr::secrets',)): [HEADER]}), \
                 patch.object(header_users, 'compiled', return_value=status) as compiled, \
-                patch.object(header_users.component_users, 'of', return_value=(
-                    list(found), list(unknown))), \
+                patch.object(header_users.users_run, 'step', return_value=tests) as step, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            got = header_users.main(['a'])
+            got = header_users.main(['a', '--jobs', '3'])
         self.compiled_with = compiled.call_args and compiled.call_args.args
+        self.steps = [call.args for call in step.call_args_list]
         return got, out.getvalue()
 
-    def test_it_says_what_is_new_and_names_the_tests_that_did_not_run(self):
-        tests = ['t%d_test' % i for i in range(6)]
-        status, out = self.run_main(found=[('kvm-x86_64', ['one_qemu'], 1),
-                                           ('windows-clang', tests, 9)],
-                                    unknown=[('qemu-riscv32', 'why')])
+    def test_it_says_what_is_new_and_then_runs_the_tests_of_others(self):
+        status, out = self.run_main()
         self.assertEqual(status, 0)
         self.assertEqual(self.compiled_with[2], {'vtr::secrets'})
         self.assertEqual(out.splitlines(), [
             '[note] users: %s newly brings namespace vtr::secrets and includes vtr/b/b.hpp: a '
-            'program that says `using namespace vtr;` has that name now' % HEADER,
-            '[note] users: which tests of qemu-riscv32 have a is not known: why',
-            '[note] users: not run, on kvm-x86_64: one_qemu',
-            '[note] users: not run, on windows-clang: t0_test, t1_test, t2_test, t3_test and 2 '
-            'more (one of each program; 9 have a)',
-            '[note] users: not run, the tests of other libraries that use a: tools/check.py test '
-            '--dependents a -p linux-gcc; the commands of those above: tools/check.py list '
-            '--users a'])
+            'program that says `using namespace vtr;` has that name now' % HEADER])
+        self.assertEqual(self.steps, [
+            ({'a': A}, header_users.component_users.of, header_users.ROOT, 3)])
 
-    def test_a_failure_is_the_last_thing_said(self):
-        status, out = self.run_main(1, found=[('kvm-x86_64', ['one_qemu'], 1)])
-        self.assertEqual((status, 'not run' in out), (1, False))
+    def test_a_test_of_others_that_fails_fails_the_step(self):
+        self.assertEqual(self.run_main(tests=1)[0], 1)
+
+    def test_after_a_source_that_does_not_compile_no_test_runs(self):
+        self.assertEqual((self.run_main(1)[0], self.steps), (1, []))
 
     def test_without_a_changed_header_nothing_is_compiled(self):
         status, out = self.run_main(headers=())

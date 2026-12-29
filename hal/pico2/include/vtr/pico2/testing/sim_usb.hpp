@@ -19,7 +19,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 #include <vtr/coro/task.hpp>
 #include <vtr/rp2350/testing/usb_device_model.hpp>
 #include <vtr/time/time.hpp>
@@ -87,6 +89,27 @@ public:
         co_await wait(again);
     }
     co_return got;
+  }
+
+  // Somebody types, or a program sends: up to 64 characters in one packet, and it waits while the
+  // board takes none. False: that took longer than `longest`, and the rest is still here.
+  task<bool> type(std::string what, std::size_t packet = 64,
+                  time::duration longest = time::milliseconds(50)) {
+    using usb_device::testing::answer;
+    std::uint64_t end = at_->cable.now() + ticks_of(longest);
+    for (std::size_t at = 0; at < what.size();) {
+      const auto part = std::string_view(what).substr(at, packet);
+      const answer said = co_await out(2, std::as_bytes(std::span(part)));
+      if (said == answer::ack) {
+        at += part.size();
+        end = at_->cable.now() + ticks_of(longest);
+      } else {
+        if (at_->cable.now() >= end)
+          co_return false;
+        co_await wait(time::microseconds(250));
+      }
+    }
+    co_return true;
   }
 
   // What the computer blames the board for.

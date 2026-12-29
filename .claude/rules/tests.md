@@ -414,7 +414,10 @@ Search this list before writing a fake, a run loop or an RNG:
 - A model lists at its top what it leaves out, each with the test that has it. Its inputs
   include what the new code is for: a model of shared questions asks one name twice, and a
   server there is slower than the first wait. A plain older way to the same answer (the
-  resolver without sharing) is the best judge: run both on one world and compare.
+  resolver without sharing) is the best judge: run both on one world and compare. A model
+  that permits a loss when it is told also bounds how much ordinary input may be lost,
+  else refusing everything passes; and what one sender does all its life (its line end) is
+  drawn once for a world, not for each line.
 - "Nothing was lost" of such a search counts when it reports how often it was in each cell
   of its table of promises and events, with no cell at 0; events come in pairs, one after
   the other; after a failure the same object goes on in at least half of the runs; the
