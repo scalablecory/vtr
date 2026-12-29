@@ -13,8 +13,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   two files that certbot writes, `web::from_pem` with their texts. A pair that browsers
   would refuse does not start, and says what is wrong with which file.
   `examples/porch_lamp_signed.cpp` and a section of the guide show it.
-- Fixed: a table with a `web::filter` did not compile with `web::serve`. `/` leads to no
-  page behind a filter.
 - Experimental: `web::serve`, a web server in one's own program, over plain HTTP
   (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
   `times`, `tells` and `arenas_from`, and `serve_error`.
@@ -33,8 +31,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   before is made anew once, with its key, and browsers ask once more; names in
   `web::called` have about half the room beside it.
 - `/` leads to the first page of a table that has nothing there (302): the first GET
-  without a parameter, a predicate and a stream. The server's lines have that page's
-  address.
+  without a parameter, a predicate, a stream and a `web::filter` before it. The server's
+  lines have that page's address.
+- Fixed: a table with a `web::filter` did not compile with `web::serve`.
 - A line says which port is taken, or not allowed, before `serve` throws.
 - Known hazard (README): Two servers that ask for one name can swap it.
 - `web::password`: only who has the server's password gets in. The server makes it, keeps
@@ -78,5 +77,12 @@ Usage guide unchanged: it is about programs on Linux and Windows.
   network for; it ran portable code, some thirty times slower. On a network without
   `crypto_features` a line says so at the start.
 Usage guide unchanged: a program writes nothing for it.
+- On every core of a Linux machine, under `net::run_on_every_core`, the servers of the
+  cores are one: `web::limits` counts all, there is one key, one password and one name,
+  and each line comes once (`cores_error` for what is refused). A program that stops
+  its `serve` ends it on its own core, and a line says that the others go on.
+- An object that is const can be given to `serve`, for handlers that take it as const.
+- Known hazard (README): On every core, some of what is shared is not seen.
+- Known hazard (README): On every core, one server follows another only after the run.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
 - Known hazard (README): A handler that computes holds up everybody.

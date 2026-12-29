@@ -1,0 +1,15 @@
+$ ./bills &
+serving on http://127.0.0.1:8080/prices
+$ curl localhost:8080/prices
+lamp: 12.50
+$ curl -H "Authorization: Bearer q8Zr2vLw" localhost:8080/me/bill
+Ann: 12.50
+$ curl -H "Authorization: Bearer m3Xk9tPb" localhost:8080/me/bill
+Bob: 7.00
+$ curl localhost:8080/me/bill
+Unauthorized
+$ curl -H "Authorization: Bearer q8Zr2vL" localhost:8080/me/bill
+Unauthorized
+$ fg
+./bills
+^C

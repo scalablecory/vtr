@@ -60,8 +60,10 @@
 #include <vtr/tls/record.hpp>
 #include <vtr/tls/server.hpp>
 #include <vtr/tls_stream/stream.hpp>
+#include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/given_identity.hpp>
 #include <vtr/web/detail/kept_file.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_identity.hpp>
 #include <vtr/web/detail/wiped.hpp>
 #include <vtr/web/from_files.hpp> // IWYU pragma: export
@@ -249,11 +251,15 @@ protected:
       raise<io_failure>(https_error::no_random_numbers);
     chance_.emplace(std::move(*made));
   }
-  template <class Network, class Tell>
-  void look_at_processor(Network& net, Tell& tell) noexcept {
+  template <class Network>
+  void look_at_processor(Network& net) noexcept {
     if constexpr (requires { net.crypto_features(); })
       cpu_ = net.crypto_features();
-    else
+  }
+  template <class Network, class Tell>
+  void look_at_processor(Network& net, Tell& tell) noexcept {
+    look_at_processor(net);
+    if constexpr (!requires { net.crypto_features(); })
       tell(slow_line);
   }
   // Seconds since 1970, where the network knows them.
@@ -309,6 +315,30 @@ public:
     co_return;
   }
 
+  // What the servers of all cores have together (detail/many_cores.hpp): who they are.
+  struct for_all {
+    made_once<kept_identity> identity;
+  };
+  // As `begin`, where the first core that comes finds it out or makes it, for all. False when the
+  // stop came before. Throws: also invalid_argument (cores_error::not_alike).
+  template <class Network, class Tell>
+  task<bool> begin_on_many(Network& net, for_all& all, std::span<const std::string_view> names,
+                           io::cancel_token stop, Tell tell) {
+    bool made_here = false;
+    const auto make = [&](kept_identity& out) {
+      made_here = true;
+      return begin_for_all(net, names, tell, out);
+    };
+    const bool there = co_await all.identity.get(net.loop(), stop, net.core().stop(), make);
+    if (!there || made_here)
+      co_return there;
+    take_chance(net);
+    if (!who_.take(all.identity.secret(), names, {})) // looked at already for the time of day
+      raise<invalid_argument>(cores_error::not_alike);
+    look_at_processor(net);
+    co_return true;
+  }
+
   // As open_as.
   template <io::converted_stream Stream>
   line_owner<Stream> open(Stream below) {
@@ -316,6 +346,12 @@ public:
   }
 
 private:
+  template <class Network, class Tell>
+  task<void> begin_for_all(Network& net, std::span<const std::string_view> names, Tell tell,
+                           kept_identity& out) {
+    co_await begin(net, names, tell);
+    who_.to_keep(out);
+  }
   task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
                         random::entropy_ref chance) {
     wiped<kept_identity> keep;
@@ -349,6 +385,50 @@ public:
   template <class Network, class Tell>
   task<void> begin(Network& net, std::span<const std::string_view> names, Tell tell) {
     take_chance(net);
+    take(net, names, tell, own_);
+    look_at_processor(net, tell);
+    co_return;
+  }
+
+  // What the servers of all cores have together (detail/many_cores.hpp): both, so that the files
+  // are read once, and no core has another certificate than the others.
+  struct for_all {
+    made_once<given_identity> identity;
+  };
+  // As `begin`, where the first core that comes reads them, for all. False when the stop came
+  // before. `all` outlives the connections.
+  template <class Network, class Tell>
+  task<bool> begin_on_many(Network& net, for_all& all, std::span<const std::string_view> names,
+                           io::cancel_token stop, Tell tell) {
+    const auto make = [&](given_identity& out) { return take_for_all(net, names, tell, out); };
+    const bool there = co_await all.identity.get(net.loop(), stop, net.core().stop(), make);
+    if (!there)
+      co_return false;
+    who_ = &all.identity.secret();
+    take_chance(net);
+    look_at_processor(net);
+    co_return true;
+  }
+
+  // As open_as.
+  template <io::converted_stream Stream>
+  line_owner<Stream> open(Stream below) {
+    return open_as(*who_, std::move(below));
+  }
+
+private:
+  template <class Network, class Tell>
+  task<void> take_for_all(Network& net, std::span<const std::string_view> names, Tell tell,
+                          given_identity& out) {
+    take(net, names, tell, out);
+    if constexpr (!requires { net.crypto_features(); })
+      tell(slow_line);
+    co_return;
+  }
+  // Throws: as `begin`.
+  template <class Network, class Tell>
+  void take(Network& net, std::span<const std::string_view> names, Tell& tell,
+            given_identity& out) {
     const line_taker tells{&tell, [](void* self, std::string_view text) noexcept {
                              (*static_cast<Tell*>(self))(text);
                            }};
@@ -362,22 +442,12 @@ public:
           read(net, chain, room.chain(), "the server's certificate", false, tells);
       const std::string_view key_text =
           read(net, key, room.key(), "the server's private key", true, tells);
-      who_.take({chain, chain_text}, {key, key_text}, names, time_of(net), tells);
+      out.take({chain, chain_text}, {key, key_text}, names, time_of(net), tells);
     } else {
-      who_.take({"the certificate's text", given_.chain}, {"the key's text", given_.key}, names,
-                time_of(net), tells);
+      out.take({"the certificate's text", given_.chain}, {"the key's text", given_.key}, names,
+               time_of(net), tells);
     }
-    look_at_processor(net, tell);
-    co_return;
   }
-
-  // As open_as.
-  template <io::converted_stream Stream>
-  line_owner<Stream> open(Stream below) {
-    return open_as(who_, std::move(below));
-  }
-
-private:
   // The text of a file, in `room`. One that is `secret` nobody else may read or change. Throws: as
   // `begin`.
   template <class Network>
@@ -400,7 +470,8 @@ private:
   }
 
   const Given& given_;
-  given_identity who_;
+  given_identity own_; // of a program on one core
+  const given_identity* who_ = &own_;
 };
 
 } // namespace detail

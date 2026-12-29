@@ -391,6 +391,19 @@ public:
   [[nodiscard]] bool is_argument(const void* object) const noexcept {
     return own_->given_.of == nullptr || own_->given_.has(own_->given_.of, object);
   }
+  // True for the first who asks, on all cores: for a mistake of the program's that each core finds
+  // when it starts, and that is told to the person at the console once.
+  [[nodiscard]] bool tells_mistake() const noexcept {
+    return own_->all_ == nullptr || own_->all_->tells_mistake();
+  }
+  // Calls `use()`, which is short and does not throw, while no other core is in such a call: for
+  // the one person at the console, whom servers at several ports tell something.
+  void in_turn(auto&& use) const noexcept {
+    if (own_->all_ == nullptr)
+      use();
+    else
+      own_->all_->in_turn(use);
+  }
 
 private:
   detail::beside_network<System>* own_;

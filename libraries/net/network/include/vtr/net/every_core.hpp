@@ -21,10 +21,12 @@
 //                                       net.loop(), has ended. A shop starts no task of its own:
 //                                       the program does (one_each below shows how)
 //
-// Anything else does not compile. It looks at types and not at what is in a struct or a lambda: a
-// pointer, a reference or a `mutable` member in one passes, and so does a global variable. In a
-// template it sees the types that stand there, but not beside a number: fixed_list<house*, 8>
-// passes (std::array and std::span do not).
+// Anything else does not compile. So does not a guarded object with a part in it that belongs to
+// one core, as a request's arena or a stop token (vtr/net/detail/one_core.hpp says how a type tells
+// that, and which it finds). For the rest it looks at types and not at what is in a struct or a
+// lambda: a pointer, a reference or a `mutable` member in one passes, and so does a global
+// variable. In a template it sees the types that stand there, but not beside a number:
+// fixed_list<house*, 8> passes (std::array and std::span do not).
 //
 // Each system has the call itself: vtr/net/system_network.hpp's network runs on every core with
 // vtr/net/system_cores.hpp.
@@ -47,9 +49,9 @@
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/net/detail/one_core.hpp>
 #include <vtr/net/on_core.hpp>
 #include <vtr/net/run.hpp>
-#include <vtr/sync/sync.hpp>
 
 namespace vtr::net {
 
@@ -99,21 +101,18 @@ inline constexpr bool made_for_threads<std::atomic<T>> = !leads_away<T>;
 template <>
 inline constexpr bool made_for_threads<std::atomic_flag> = true;
 
-// Resumes who waits at once, on the thread that calls.
-template <class T>
-inline constexpr bool for_one_loop =
-    std::same_as<T, io::cancel_token> || std::same_as<T, io::cancel_source> ||
-    std::same_as<T, sync::event> || std::same_as<T, sync::mutex> ||
-    std::same_as<T, sync::semaphore>;
-template <class T, std::size_t N>
-inline constexpr bool for_one_loop<sync::channel<T, N>> = true;
-
 template <class Given, class Network>
 consteval void check_shared() {
   using object = std::remove_reference_t<Given>;
   using plain = std::remove_cv_t<object>;
-  if constexpr (!made_for_threads<plain>) {
-    static_assert(!needs_network<plain, Network> && !for_one_loop<plain>,
+  if constexpr (made_for_threads<plain>) {
+    static_assert(!belongs_to_one_core<plain, Network>,
+                  "net::run_on_every_core: what this sync::guarded holds has a part of one core in "
+                  "it, which that core uses without the guard: a request's arena, a buffer, a stop "
+                  "token, a stream or another part of a network. Keep a copy of the bytes in it, "
+                  "as a std::string, or give net::one_each<...>() in its place");
+  } else {
+    static_assert(!belongs_to_one_core<plain, Network>,
                   "net::run_on_every_core: a stream, a stop token, a lock of vtr/sync/sync.hpp or "
                   "another part of a network belongs to one core. Make it in the program");
     static_assert(!leads_away<plain>,
@@ -150,6 +149,23 @@ template <class T>
 inline constexpr bool is_one_each = false;
 template <class T, class... Kept>
 inline constexpr bool is_one_each<one_for_each<T, Kept...>> = true;
+
+// The network of a program that was given no net::one_each. So a call that takes an object for all
+// cores, as web::serve does, can refuse what the program made on each when it is compiled. Where
+// there is a one_each, core().is_argument() says it at the start.
+template <class System>
+class on_sharing_core : public on_core<System> {
+public:
+  // Whether no argument of the program is such a T that somebody changes.
+  template <class T>
+  static constexpr bool is_no_argument =
+      !std::is_const_v<T> && !made_for_threads<std::remove_cv_t<T>>;
+  using on_core<System>::on_core;
+};
+// The network that a program with these arguments is given.
+template <class System, class... Given>
+using network_of_core = std::conditional_t<(is_one_each<std::remove_cvref_t<Given>> || ...),
+                                           on_core<System>, on_sharing_core<System>>;
 
 // What an on_this_core is made from, where it stays: what one_each makes may be unable to move.
 template <class Kept, class Network>
@@ -271,7 +287,7 @@ consteval void check_program() {
 template <class System, class Program, class... Kept>
 void run_one_core(doors<System>* all, std::size_t index, const Program& program,
                   std::tuple<Kept...>& given) {
-  using network = on_core<System>;
+  using network = network_of_core<System, Kept...>;
   static_assert(!works_beside<network>);
   network net(all, index);
   exec::executor& loop = net.loop();

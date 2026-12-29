@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vtr/json/bounded.hpp>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/password.hpp>
@@ -341,6 +342,50 @@ TEST_CASE("web server refusals: one request too many too") {
         on.stop();
       },
       in_json{}, web::limits{.requests = 1});
+}
+
+namespace {
+// What each core has for itself.
+struct desk {
+  explicit desk(net::testing::made_up_core_network& net) : loop(&net.loop()) {}
+  exec::executor* loop;
+};
+std::string_view lamp_there(const desk&) { return "on"; }
+task<void> news_there(web::event_writer& out, desk& mine) {
+  (void)co_await out.send({.data = "hello"});
+  (void)co_await mine.loop->sleep_for(1_h, out.stop());
+}
+struct api_there : web::routes<web::get<"/lamp", lamp_there>, web::events<"/news", news_there>> {};
+
+task<void> asks_two_cores(made_up_network& net) {
+  caller reader(net);
+  REQUIRE(co_await reader.connect());
+  (void)co_await reader.say(get("/news")); // has the one place
+  (void)co_await reader.hear(100_ms);
+  for (const std::string_view path : {"/lamp", "/news", "/lamp", "/news"}) {
+    const std::string busy = co_await answer_to(net, get(path));
+    CHECK_EQ(brief(busy), R"(503 {"error":"busy"})");
+    CHECK(has(busy, "\r\nRetry-After: 1\r\n"));
+  }
+  CHECK_EQ(brief(co_await answer_to(net, "GET\r\n\r\n")), R"(400 {"error":"bad_request"})");
+  reader.hang_up();
+  (void)co_await net.loop().sleep_for(1_s);
+  for (int core = 0; core < 2; ++core)
+    CHECK_EQ(brief(co_await answer_to(net, get("/none"))), R"(404 {"error":"not_found"})");
+  net.press_ctrl_c();
+}
+} // namespace
+
+TEST_CASE("web server refusals: on several cores they have the form too") {
+  made_up_network net;
+  net::testing::made_up_cores cores(net, 2);
+  const in_json form;
+  net.after(10_ms, [&] { REQUIRE(net.loop().spawn(asks_two_cores(net))); });
+  cores.run(
+      [](auto& at, auto& mine, const auto& say_no) {
+        return web::serve<api_there>(at, mine, say_no, web::limits{.requests = 1});
+      },
+      net::one_each<desk>(), form);
 }
 
 namespace {

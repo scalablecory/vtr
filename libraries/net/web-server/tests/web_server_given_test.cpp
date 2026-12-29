@@ -5,6 +5,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
 #include <vtr/web/found_as.hpp>
@@ -212,6 +213,62 @@ TEST_CASE("web server given: a key that others can read or change is refused") {
   at.net.files()[std::string(chain_file)].others_can_read = true;
   play(at, ask_once, from_files);
   CHECK_EQ(at.got[0], "off");
+}
+
+namespace {
+// What the server of one core answers with, so that one sees which one it was.
+struct desk {
+  explicit desk(net::testing::made_up_core_network& net)
+      : number(static_cast<char>('0' + net.core().index())) {}
+  char number;
+};
+std::string_view which(const desk& mine) { return {&mine.number, 1}; }
+struct which_api : web::routes<web::get<"/which", which>> {};
+
+// Six clients, each of which believes the authority alone.
+task<void> asks_three_cores(made_up_network& net, std::string& got) {
+  for (int i = 0; i < 6; ++i) {
+    web::client web(net);
+    auto page = co_await web.get("https://localhost:8080/which");
+    got += co_await page.text();
+  }
+  net.press_ctrl_c();
+}
+void serve_on_three(made_up_network& net) {
+  net::testing::made_up_cores cores(net, 3);
+  cores.run([](auto& at, auto& mine) { return web::serve<which_api>(at, mine, from_files); },
+            net::one_each<desk>());
+}
+} // namespace
+
+TEST_CASE("web server given: all cores have the certificate, and its lines come once") {
+  made_up_network net;
+  put(net, net.certificate_for("localhost"));
+  std::string got;
+  net.after(100_ms, [&] { REQUIRE(net.loop().spawn(asks_three_cores(net, got))); });
+  serve_on_three(net);
+  std::ranges::sort(got);
+  CHECK_EQ(got, "001122");
+  CHECK(net.told() ==
+        std::vector<std::string>{"its certificate is for localhost, until 2026-09-29",
+                                 "serving on https://127.0.0.1:8080/which, on 3 cores"});
+}
+
+TEST_CASE("web server given: a key of another certificate stops all cores, with one line") {
+  made_up_network net, elsewhere({.seed = 2});
+  put(net, {net.certificate_for("localhost").chain, elsewhere.certificate_for("localhost").key});
+  std::string why;
+  try {
+    serve_on_three(net);
+  } catch (const malformed_data& e) {
+    why = e.what();
+  }
+  CHECK_EQ(why, cannot_use);
+  std::string all;
+  for (const std::string& line : net.told())
+    (all += line) += '\n';
+  CHECK_EQ(all, "privkey.pem, line 1: this key does not belong to the certificate: each new "
+                "certificate has a key of its own, so take both files from one place\n");
 }
 
 TEST_CASE("web server given: what the files said is gone from the memory that they were read to") {

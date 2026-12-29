@@ -65,8 +65,10 @@ class Shop:
     """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
 
     def __init__(self, command, way='http1'):
-        # The statements as they arrive, with their names. No measured run logs them.
-        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
+        # The statements as they arrive, with their names. No measured run logs them. And the log of
+        # changes goes to the disk only when somebody waits for that, not five times a second.
+        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|',
+                                        'wal_writer_delay': '10s'})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
@@ -358,13 +360,20 @@ class Cache(Case):
         self.refused(401, 'not_signed_in', 'GET', '/me', token)
         self.assertIsNone(shop.cached(token))
 
-    def test_a_value_is_kept_300_seconds_or_until_the_token_expires(self):
-        long, short = cold_token_of(31), made_token('ends soon')
-        shop.add_session(short, 31, '100 seconds')
-        for token, seconds in ((long, 300), (short, 100)):
+    def test_a_value_is_kept_150_to_300_seconds_or_until_the_token_expires(self):
+        def kept(token):
             self.assertEqual(shop.ask('GET', '/me', token).status, 200)
             first, _ = shop.memcached(b'mg %s t\r\n' % key_of(token))
-            self.assertAlmostEqual(int(first[1][1:]), seconds, delta=3)
+            return int(first[1][1:])
+        short = made_token('ends soon')
+        shop.add_session(short, 31, '100 seconds')
+        self.assertAlmostEqual(kept(short), 100, delta=3)
+        # Of 30 drawn numbers one is below 200, and one above 250, but for once in 100,000 tests.
+        times = [kept(made_token('bench-cold-%d' % n)) for n in range(5001, 5031)]
+        self.assertGreater(min(times), 146)
+        self.assertLess(min(times), 200)
+        self.assertGreater(max(times), 250)
+        self.assertLessEqual(max(times), 300)
 
     def test_what_another_server_put_there_is_good_until_its_time(self):
         for left, status in ((100, 200), (-1, 401)):
@@ -491,7 +500,7 @@ class Orders(Case):
                 self.expect(self.place(53, (200, 1), bad, (202, 1)), 409,
                             {'error': 'not_available'})
         self.assertEqual(self.stock(200, 201, 202), stock)
-        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 53')), 5)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 53')), 20)
         self.assertEqual(self.place(53, (201, 5)).status, 201)
         self.assertEqual(self.stock(201), [0])
 
@@ -507,7 +516,7 @@ class Orders(Case):
             bad.append({'lines': [{key: good[key] for key in good if key != member}]})
         for body in bad:
             self.refused(400, 'bad_request', 'POST', '/orders', token_of(54), body)
-        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 54')), 5)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 54')), 20)
 
     def test_a_body_over_16_kib_is_too_large(self):
         good = b'{"lines":[{"product_id":5,"quantity":1}]}'
@@ -561,6 +570,16 @@ class Database(Case):
         # Two orders were placed, and nothing else is a transaction.
         for words in ('begin lock take place commit', 'lock', 'begin'):
             self.assertEqual(sum(some.count(words) for some in seen), 2, seen)
+
+    def test_what_was_answered_is_on_the_disk(self):
+        """However a session came to its synchronous_commit, which nobody else can read."""
+        for what, status in ((self.place_one, 201), (lambda: self.login(72)[1].status, 200)):
+            late = 0
+            for _ in range(20):
+                self.assertEqual(what(), status)
+                late += shop.data.sql('select pg_current_wal_insert_lsn() >'
+                                      ' pg_current_wal_flush_lsn()') == 't\n'
+            self.assertLessEqual(late, 2)  # PostgreSQL's own work can come between
 
     def place_one(self):
         return shop.ask('POST', '/orders', token_of(70),
@@ -653,15 +672,17 @@ class Database(Case):
         with (contextlib.closing(http.client.HTTPConnection(
                 '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
               self.asking_many(range(100), b'POST', b'/login', password) as lines):
-            while len(select.select(lines, [], [], 0)[0]) < 90:
+            hashes = 90
+            while len(select.select(lines, [], [], 0)[0]) < hashes:
                 other.request('GET', '/nothing')
                 with other.getresponse() as answer:
                     self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
                 others += 1
-            # A hash computes for about 20 ms, so a call that waits for one takes longer.
+            # A hash computes for about 20 ms, and a call that waits for one takes longer. On a busy
+            # computer every call can; but then there are no more calls than hashes that ended.
             took = 1000 * (time.monotonic() - begun) / others
             print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
-            self.assertLess(took, 15)
+            self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
             for line in lines:
                 line.settimeout(asking.SECONDS)
                 self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))

@@ -3,6 +3,7 @@
 #include "lamp_house.hpp"
 
 #include <vtr/net/testing/expect_failure.hpp>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace lamp_house;
@@ -175,6 +176,31 @@ TEST_CASE("web server: a port that is taken at the address is told as one withou
       web::serve_error::port_taken);
   REQUIRE(net.told().size() == 1u);
   CHECK_EQ(net.told()[0], "port 8443 is in use: by another program, or this one runs already");
+}
+
+namespace {
+std::string_view hall() { return "off"; }
+struct hall_api : web::routes<web::get<"/porch", hall>> {};
+// The server's lines, when each of two cores serves at `place`.
+std::vector<std::string> told_by_two(std::string_view place) {
+  made_up_network net;
+  net::testing::made_up_cores cores(net, 2);
+  const web::at given(place);
+  net.after(1_s, [&] { net.press_ctrl_c(); });
+  try {
+    cores.run([](auto& on, const auto& at) { return web::serve<hall_api>(on, at); }, given);
+  } catch (const state_conflict& e) {
+    CHECK(e.is(web::serve_error::no_such_address));
+  }
+  return {net.told().begin(), net.told().end()};
+}
+} // namespace
+
+TEST_CASE("web server: on several cores the address is told once, there or not") {
+  CHECK(told_by_two("192.0.2.2:8443") ==
+        std::vector<std::string>{"serving on http://192.0.2.2:8443/porch, on 2 cores"});
+  CHECK(told_by_two("192.0.2.99:8443") ==
+        std::vector<std::string>{"192.0.2.99 is no address of this machine"});
 }
 
 namespace {

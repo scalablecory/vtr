@@ -161,6 +161,7 @@ private:
 // router over the server's response_stream for one request, which it must not outlive.
 class event_writer {
 public:
+  using for_one_core = void; // it writes to the connection
   // Over a server's response_stream (http's or http2's), which must outlive the writer.
   template <class Out>
   explicit event_writer(Out& out) noexcept : out_(&out), ops_(&ops_for<Out>) {}

@@ -1,0 +1,133 @@
+// What --result keeps of the runs: one file of JSON, with all that a person needs later to believe
+// its numbers or to doubt them, and the histograms whole. ../compare.py reads it: change both.
+//
+// No value of a --header is in it (one can be a password), and not the computer's name.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/json/json.hpp>
+
+#include "computer.hpp"
+#include "histogram.hpp"
+#include "options.hpp"
+#include "report.hpp"
+#include "tally.hpp"
+
+namespace load::kept {
+
+// A histogram. A time is in the first step whose `up_to_ns` it does not exceed. Two add up step by
+// step.
+struct times {
+  std::vector<std::int64_t> up_to_ns;
+  std::vector<std::uint64_t> counts;
+  std::int64_t most_ns = 0;
+  std::optional<std::int64_t> unfinished_from_ns; // from this step on a time may be longer
+  static constexpr auto json = vtr::json::members();
+};
+[[nodiscard]] times of(const histogram& all);
+
+// From what a program was made, as ../built.py notes it beside the program; empty: not known.
+struct origin {
+  std::string sources;                // the hash of a server's
+  std::string commit;                 // that was checked out
+  std::optional<bool> changed;        // files of the commit had been changed
+  std::vector<std::string> compilers; // each with its version, and what it was told
+  static constexpr auto json = vtr::json::members(vtr::json::or_default(
+      &origin::sources, &origin::commit, &origin::changed, &origin::compilers));
+};
+// The note in this file; all empty when there is none, or it cannot be read.
+[[nodiscard]] origin origin_in(const std::string& file);
+
+struct program {
+  std::string name;
+  origin made_from;
+  std::size_t processors = 0; // that it was given
+  std::size_t threads = 0;
+  static constexpr auto json = vtr::json::members();
+};
+
+struct settings {
+  std::string address, protocol;
+  bool tls = false;
+  std::string scenario; // empty: the page at `address`
+  std::uint32_t count = 0;
+  std::size_t connections = 0, addresses = 0, at_once = 0;
+  double rate = 0;                         // requests a second; 0: as many as are answered
+  std::optional<std::uint32_t> server_cpu; // percent, for which the rate was found
+  std::uint32_t seconds = 0;
+  std::uint32_t warm_up_seconds = 0; // that it took
+  std::vector<std::string> headers;  // their names
+  static constexpr auto json = vtr::json::members();
+};
+
+struct call {
+  std::string name;
+  std::uint64_t done_in_time = 0, not_right = 0;
+  times latency;
+  static constexpr auto json = vtr::json::members();
+};
+
+// The counts are tally's.
+struct run {
+  std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
+  std::uint64_t went_wrong = 0, idle_lost = 0, unanswered = 0, new_connections = 0;
+  std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
+  // Of the shop: those that were new to its cache, and those that the server put there.
+  std::optional<std::uint64_t> new_sessions, cached_sessions;
+  times latency;
+  times tool_late;
+  std::vector<call> calls;
+  static constexpr auto json = vtr::json::members();
+};
+
+// All runs of one load, or why there are none.
+struct load_runs {
+  settings asked;
+  std::string missing;
+  std::vector<std::string> doubts; // flaws()
+  std::string report;              // what the person read, word for word
+  std::vector<run> runs;
+  static constexpr auto json = vtr::json::members();
+};
+
+struct file {
+  std::string format = "vtr load result 1";
+  std::string began; // in UTC, as 2027-01-05T10:20:30Z
+  computer on;
+  program tool, server; // the server's name is empty when nobody here can see it
+  std::vector<load_runs> loads;
+  static constexpr auto json = vtr::json::members();
+};
+
+[[nodiscard]] load_runs of(const options& what, std::span<const tally> runs,
+                           const server_use& server, std::string report,
+                           std::vector<std::string> doubts);
+
+// A file that is to be there after the runs, and is made sure of before them.
+class place {
+public:
+  // Throws: std::runtime_error, with a line for the person, when there is such a file already, or
+  // none can be made there.
+  explicit place(std::string name);
+  place(const place&) = delete;
+  place& operator=(const place&) = delete;
+  ~place(); // without keep() nothing is left
+
+  // Throws: std::runtime_error, as the constructor, when the file cannot be written.
+  void keep(const file& all);
+
+private:
+  void refuse_a_second() const;
+
+  std::string name_;
+  std::filesystem::path part_; // where it is written first
+};
+
+} // namespace load::kept

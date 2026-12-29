@@ -889,6 +889,47 @@ TEST_CASE("web filter: a host sees the state and the cause that a filter takes")
 
 namespace {
 
+struct opening {
+  int hour = 0;
+};
+struct hours {
+  int from = 0;
+  web::result<opening, web::forbidden_t> now() const { return opening{from}; }
+};
+struct minutes {
+  int past = 0;
+};
+web::result<minutes, web::forbidden_t> exactly(const clock_state& clock, opening at) {
+  return minutes{at.hour * 60 + clock.now};
+}
+std::string_view opens(shop& s, const hours& of, opening at, const minutes& all) {
+  s.log += std::to_string(of.from) + ' ' + std::to_string(at.hour) + ' ' + std::to_string(all.past);
+  return "open\n";
+}
+struct hours_api
+    : web::routes<
+          web::group<"", web::filter<&hours::now>, web::filter<exactly>, web::get<"/", opens>>> {};
+// Here no route takes the hours, but the filter alone.
+std::string_view opens_at(shop&, opening) { return "open\n"; }
+struct door_api : web::routes<web::group<"", web::filter<&hours::now>, web::get<"/", opens_at>>> {};
+
+} // namespace
+
+TEST_CASE("web filter: its state objects may be const, beside what other filters pass") {
+  CHECK((web::binds_state<door_api, const hours>));
+  CHECK((web::binds_state<hours_api, const hours>));
+  CHECK((web::binds_state<cause_api, const clock_state>));
+  shop s;
+  const hours of{9};
+  const clock_state clock{12};
+  web::router<hours_api, shop, const hours, const clock_state> app(s, of, clock);
+  client c;
+  c.ask(app, "GET", "/");
+  CHECK_EQ(s.log, "9 9 552");
+}
+
+namespace {
+
 std::string_view lamps_text(const customer&) { return "lamps\n"; }
 struct negotiated_api
     : web::routes<web::group<"", web::filter<who_asks>,

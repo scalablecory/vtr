@@ -51,9 +51,16 @@ Usage guide unchanged: a program says `net::machine_name`, which calls it.
   given, the network of each core, and one thread that accepts and deals the connections
   out (`detail/doors.hpp`, `detail/dealing.hpp`).
 Usage guide unchanged: the call is each system's, and `net-linux`'s guide shows it.
-- For a server that is one on all cores: `together.hpp`, an object that they have at one
+- What belongs to one core, as a request's arena or a stop token, is found in a
+  `sync::guarded`, a template and a plain struct too, and does not compile as an argument
+  of a program on every core. A type says so itself: `using for_one_core = void;`.
+- For a server that is one on all cores: `core().in_turn(...)`, in which one core is at a
+  time; `together.hpp`, an object that they have at one
   port; and `core()` says whether an object is an argument of the program, whether another
-  core has heard of a failed `listen`, and whether a key stopped the program.
+  core has heard of a failed `listen`, whether a key stopped the program, and which core
+  tells of a mistake that each finds. Without a `one_each` the type of a core's network
+  says of a type that no argument has it (`is_no_argument`), so that a server can refuse
+  such an object when it is compiled.
 Usage guide unchanged: `web::serve` asks for these, and a program does not.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.

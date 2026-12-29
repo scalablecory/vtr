@@ -35,6 +35,7 @@ struct options {
   std::uint32_t runs = 3;
   std::size_t threads = 0;      // 0: threads_for() chooses
   std::string trust;            // a file of certificates, or one's fingerprint; empty: the system's
+  std::string result;           // a file for what was measured (result.hpp); empty: none
   bool elsewhere = false;       // the server may be on another computer
   bool built_elsewhere = false; // a server of the suite may be of other or unknown sources
   bool help = false;

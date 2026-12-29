@@ -15,8 +15,9 @@
 //
 // The front page. Who types the address and nothing behind it asks for "/". A table that takes no
 // GET or HEAD there is served with one more route, which leads to its first page (302): the first
-// GET without a parameter, a predicate and a stream, "/porch" here. The line above has the address
-// of that page. With a "/" of its own, a "/{name...}", or no such page, a table is served as it is.
+// GET without a parameter, a predicate, a stream and a web::filter before it, "/porch" here. The
+// line above has the address of that page. With a "/" of its own, a "/{name...}", or no such page,
+// a table is served as it is.
 //
 // Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given, or
 // `web::at` with an address that others reach, which then counts as the same in what follows (a
@@ -31,16 +32,17 @@
 // host and the port that the request asks for; and always those of a name in `web::called`, at any
 // port. So a server behind a proxy at another port is told its name.
 //
-// How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let
-// in. A connection without a request is closed at once, and one with a request, from its first
-// byte on, gets its answer and is closed then. An events stream has no end of its own and is
-// ended. After `web::times::last_answers` (5 s) what is still open is cut off, and each
-// handler's stop token says so. Then `serve` returns. It cannot return before the last handler
-// has, for that uses the program's state: a handler that waits for something without its token
-// holds the end up, and the server says so. A second Ctrl-C ends the program at once.
-// Without a console: on Linux the SIGTERM of `kill` and of a service manager is a Ctrl-C, the
-// second one too; a Windows service and a board have the program's token alone, and what does
-// not listen to it there ends with the process or the power.
+// How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let in.
+// On every core, `stop` ends the server on its own core, and net.core().end_all() on all. A
+// connection without a request is closed at once, and one with a request, from its first byte on,
+// gets its answer and is closed then. An events stream has no end of its own and is ended. After
+// `web::times::last_answers` (5 s) what is still open is cut off, and each handler's stop token
+// says so. Then `serve` returns. It cannot return before the last handler has, for that uses the
+// program's state: a handler that waits for something without its token holds the end up, and the
+// server says so. A second Ctrl-C ends the program at once. Without a console: on Linux the SIGTERM
+// of `kill` and of a service manager is a Ctrl-C, the second one too; a Windows service and a board
+// have the program's token alone, and what does not listen to it there ends with the process or the
+// power.
 //
 // What does not end it. A client that is slow, silent, wrong or gone costs its own connection.
 // A handler that throws is a 500 for its client and a line for the program's user, with the
@@ -57,6 +59,14 @@
 // Over https: the option web::https, in a header of its own (vtr/web/https.hpp). A name for the
 // others at home, http://lamp.local: web::found_as, likewise (vtr/web/found_as.hpp). A password
 // for everybody: web::password (vtr/web/password.hpp).
+//
+// On every core. With net::run_on_every_core in the place of net::run (decision 0289, items 16 to
+// 18) each core makes the same call, and together they are one server: one line, one certificate,
+// one password, one name, and web::limits that count for all. The state objects of handlers and
+// filters are then the cores' together, and stand behind the program in that call: a
+// sync::guarded<house>, a const object, or a net::one_each<shop>, of which each core has its own.
+// One that the program makes itself is refused, by the compiler where it can see it and else at
+// the start.
 //
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.
@@ -75,8 +85,10 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/called.hpp>
 #include <vtr/web/detail/front_page.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/server.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/routes.hpp>
@@ -289,12 +301,39 @@ auto place_in(const std::tuple<Option...>& options) noexcept {
                        .everybody = has_option<from_everywhere, Option...>};
 }
 
+// Whether the program, which runs on every core, has made this object on each of them, or it is a
+// global one without a guard, as its type and the call of net::run_on_every_core show.
+template <class Network, class State>
+inline constexpr bool made_on_each_core = false;
+template <class Network, class State>
+  requires requires { Network::template is_no_argument<State>; }
+inline constexpr bool made_on_each_core<Network, State> =
+    Network::template is_no_argument<State> && !std::same_as<State, cause_source>;
+// The same where only the start shows it, of an object that somebody changes: a line names its
+// type. Throws: invalid_argument (made_on_each).
+template <class Network, class Told, class State>
+void check_argument(Network& net, Told told, State& object) {
+  if constexpr (!std::is_const_v<State> && !std::same_as<State, cause_source>) {
+    if (net.core().is_argument(__builtin_addressof(object)))
+      return;
+    if (net.core().tells_mistake())
+      tell_from_core(net, told, made_on_each_line(text_of_type<State>.data()).view());
+    raise<invalid_argument>(cores_error::made_on_each);
+  }
+}
+
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
   alloc::arena_memory* arenas = nullptr;
   if constexpr ((std::same_as<Option, arenas_from> || ...))
     arenas = &std::get<arenas_from>(options).memory;
+  if constexpr (has_cores<Network>) {
+    const auto told = told_by<Option...>::make(options);
+    std::apply([&](State&... each) { (check_argument(net, told, each), ...); }, state);
+    if constexpr ((std::same_as<Option, arenas_from> || ...))
+      check_argument(net, told, *arenas);
+  }
   // The network's time comes last: the router takes the first date source that it finds.
   using date =
       std::conditional_t<knows_time<Network>, std::tuple<date_from<Network>>, std::tuple<>>;
@@ -365,14 +404,22 @@ task<void> serve(Network& net, Args&&... args) {
                  ...),
                 "web::serve: no handler takes this object (its type is among the template "
                 "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
-                "the table has a parameter for it, or it is const. To end the server give the "
-                "token, stop.token()");
+                "the table has a parameter for it. To end the server give the token, "
+                "stop.token()");
   static_assert(!detail::has_option<at, Args...> || !detail::has_option<port, Args...>,
                 "web::serve: web::at has the port already; leave web::port out");
   static_assert(!detail::has_option<at, Args...> || !detail::has_option<from_everywhere, Args...>,
                 "web::serve: web::at names one address, and web::from_everywhere stands for all of "
                 "them; for all, give web::from_everywhere{} and web::port{8080}, or "
                 "web::at{\"0.0.0.0:8080\"} alone");
+  static_assert(((serve_option<Args> || detail::is_stop_token<Args> ||
+                  !detail::made_on_each_core<Network, std::remove_reference_t<Args>>) &&
+                 ...),
+                "web::serve: net::run_on_every_core was not given this object (its type is among "
+                "the template arguments above), and handlers change it: each core has another one, "
+                "or all change a global one at the same time. Give it there, behind the program: a "
+                "sync::guarded<...> for all cores, or net::one_each<...>() if each is to have its "
+                "own. Or make it const");
   static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
                     !detail::has_option<at, Args...>,
                 "web::serve: web::found_as leads others to every address of this machine, and "

@@ -61,6 +61,7 @@ struct retention_budget {
 // bytes are in the request's arena (request::take_arena).
 class retained {
 public:
+  using for_one_core = void; // its buffer is of a pool of the server's core
   retained() noexcept = default;
   retained(retained&& o) noexcept
       : l_(std::move(o.l_)), b_(std::exchange(o.b_, nullptr)), charged_(o.charged_) {}
@@ -164,6 +165,7 @@ struct detach_state {
 // call. To keep them longer, take_arena() and detach().
 class request {
 public:
+  using for_one_core = void; // the server's, as its arena
   // `arena` is the request's arena (decision 0114 item 4: the connection's, or an HTTP/2
   // stream's), which must outlive the request; `stop` is the connection's (stop());
   // `out_taken`, when given, is set by take_arena() (the server's: after a take it reads
@@ -277,6 +279,7 @@ private:
 // not copied: what it holds past its inline fields (response_more) has one owner.
 class response_fields {
 public:
+  using for_one_core = void; // the server's, which writes it
   // Added fields held in the object itself: a fast-path size, not a limit. Past it, every
   // added field is in the response's response_more (decision 0124 item 1).
   static constexpr unsigned inline_fields = 8;

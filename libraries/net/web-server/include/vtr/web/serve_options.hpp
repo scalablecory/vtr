@@ -181,6 +181,7 @@ struct arenas_from {
 // Who is told what the server has to say, a line at a time, in place of the console:
 // web::tells{[&](std::string_view line) noexcept { log.add(line); }}. The lines are for
 // people: where it serves, which handler failed and with what, and what it waits for at its end.
+// In a program on every core one core calls it at a time, also for servers at several ports.
 template <std::invocable<std::string_view> Listener>
 struct tells {
   using serve_option = void;
