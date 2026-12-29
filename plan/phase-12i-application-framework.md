@@ -23,13 +23,15 @@ accepted").
 
 ## Items, in the proposal's order ("Order")
 
-- [ ] 1. The collector's source, in examples/collector/, written first as a specification,
-      as its author would want to write it ("The second application"): readings POSTed
-      as JSON and in batches larger than memory, tokens with user and operator roles, a
-      list by device and time range, a streamed export, a live feed for authorized users,
-      a background job that drops old readings and forwards summaries by HTTPS POST, its
+- [x] 1. The collector's source, in examples/collector/, written as a specification, as
+      its author would want to write it ("The second application"): readings POSTed as
+      JSON and in batches larger than memory, tokens with user and operator roles, a list
+      by device and time range, a streamed export, a live feed for authorized users, a
+      background job that drops old readings and forwards summaries by HTTPS POST, its
       own `/metrics` counters and log lines, and its settings read at start. It keeps its
-      readings in memory: storage that survives a restart is 12e's (M18).
+      readings in memory: storage that survives a restart is 12e's (M18). The
+      specification is `examples/collector/README.md`, with the source in
+      `examples/collector/collector.cpp`; neither is in a build.
   - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
         building with this?"): the collector is Claude's guess at a typical service; a
         real one named by the owner replaces it, and one with no web server brings
