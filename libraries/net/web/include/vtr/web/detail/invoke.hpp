@@ -478,35 +478,6 @@ struct route_binding {
                 "web: a coroutine handler takes its captures, queries and body bytes by value");
 };
 
-// Calls route `Placed`'s handler with the arguments `arg` gives for its parameters, on
-// `states` (a member handler is called on the state of its class).
-template <class Placed, class Arg, class... S>
-decltype(auto) call_handler(const Arg& arg, S&... states) {
-  using traits = typename Placed::traits;
-  using args = typename traits::args;
-  using R = typename traits::result;
-  using O = typename traits::object;
-  static constexpr bool coroutine = is_handler_task<R>::value;
-  // A coroutine's body is a function of its own as it is: this only builds its frame.
-  static constexpr bool apart = !coroutine && (names_functions<S> || ...);
-  return [&]<std::size_t... J>(std::index_sequence<J...>) -> decltype(auto) {
-    if constexpr (std::is_void_v<O>) {
-      if constexpr (apart)
-        return call_apart<Placed::handler, R, std::tuple_element_t<J, args>...>(
-            arg.template operator()<J>()...);
-      else
-        return Placed::handler(arg.template operator()<J>()...);
-    } else {
-      auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
-      if constexpr (apart)
-        return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
-            object, arg.template operator()<J>()...);
-      else
-        return (object.*Placed::handler)(arg.template operator()<J>()...);
-    }
-  }(std::make_index_sequence<std::tuple_size_v<args>>{});
-}
-
 // Binds route `Placed`'s parameters from the matched segments and calls its handler on
 // `states`. A plain handler runs here and the response is written from what it returns.
 // A coroutine handler's task is built after the binding (its frame in the arena, after
@@ -606,7 +577,25 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       else
         return static_cast<A>(std::get<state_index<U, S...>()>(std::tie(states...)));
     };
-    auto call = [&]() -> decltype(auto) { return call_handler<Placed>(arg, states...); };
+    auto call = [&]() -> decltype(auto) {
+      using O = typename traits::object;
+      // A coroutine's body is a function of its own as it is: this only builds its frame.
+      static constexpr bool apart = !coroutine && (names_functions<S> || ...);
+      if constexpr (std::is_void_v<O>) {
+        if constexpr (apart)
+          return call_apart<Placed::handler, R, std::tuple_element_t<J, args>...>(
+              arg.template operator()<J>()...);
+        else
+          return Placed::handler(arg.template operator()<J>()...);
+      } else {
+        auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
+        if constexpr (apart)
+          return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
+              object, arg.template operator()<J>()...);
+        else
+          return (object.*Placed::handler)(arg.template operator()<J>()...);
+      }
+    };
     if constexpr (coroutine) {
       // Bound: now the frame's arena (frame_arena: the request is bound) and the frame, from
       // the frame's arena when there is one (handler_task's frame_arena_among), else from
