@@ -1306,14 +1306,36 @@ def run_found(args, preset, infos, fresh, several):
                          *([True] if getattr(args, 'keep_going', False) else [])):
                 return 1
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
-    if not repeat and (most > 1 and len(infos) > 1 or preset_runs.room.shared):
-        return worst(test_jobs.run_all(
+    if repeat:
+        return worst([repeat_one_test(args, preset, build_dir, name, command, props)
+                      for name, (command, props) in infos])
+    args.passed = {}  # {test: its seconds}, by tell_test
+    if most > 1 and len(infos) > 1 or preset_runs.room.shared:
+        statuses = test_jobs.run_all(
             build_dir, infos, most,
             lambda t: started(args, preset, build_dir, t[0], *t[1]),
-            lambda t, ran: tell_test(args, preset, t[0], ran), preset_runs.room))
-    run_test = repeat_one_test if repeat else run_one_test
-    return worst([run_test(args, preset, build_dir, name, command, props)
-                  for name, (command, props) in infos])
+            lambda t, ran: tell_test(args, preset, t[0], ran), preset_runs.room)
+    else:
+        statuses = [run_one_test(args, preset, build_dir, name, command, props)
+                    for name, (command, props) in infos]
+    if preset == 'linux-gcc' and args.filter is None:
+        tell_late(preset, args.passed)
+    return worst(statuses)
+
+
+def tell_late(preset, times, own=None):
+    """Says which of the tests, {name: seconds on linux-gcc}, will likely run out of their time in
+    a standalone build. `own`: the component of all of them, when the caller knows it."""
+    def properties(names):
+        given = {n: props for n, (_, props) in ctest_infos(preset, names).items()}
+        tree = os.path.join(ROOT, 'build', preset, 'vtr')
+        # Only a library or driver has such a build.
+        return {n: p for n, p in given.items() if (component_dir(own or os.path.relpath(
+            p.get('WORKING_DIRECTORY') or ROOT, tree).split(os.sep)[0]) or '').startswith(
+                ('libraries/', 'hal/'))}
+    said = standalone_late.note(standalone_late.late(times, properties, ROOT))
+    if said:
+        print('    ' * bool(own) + said)
 
 
 def planned_steps(build_dir, targets):
@@ -1484,6 +1506,8 @@ def tell_test(args, preset, name, ran):
     got = outcome(st, out, args.filter is not None)
     if args.filter is None:  # a FILTER's run is part of the test's
         record_result(preset, name, got, st, out, secs)
+    if got == 'ok' and getattr(args, 'passed', None) is not None:
+        args.passed[name] = secs
     known = got == 'skip' and told_known_skip(preset, name, what, out, secs)
     if not known:
         report_test(args, preset, name, what, got, st, out, secs, log)
@@ -1991,6 +2015,7 @@ import failures  # noqa: E402  the last line of a failed `test` or `gate`
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402 a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
+import standalone_late  # noqa: E402  tests that run out of their time there
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
 import repeat_test  # noqa: E402  `test --repeat`

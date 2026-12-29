@@ -2996,6 +2996,13 @@ Done:
 - [ ] **N177.** `check.py test` and the gate say when a test's time on linux-gcc, times
   what the standalone build takes for others, is over its limit: `crypto_vault_runs` took
   14 s there and ran out of 60 s in the closing gate.
+  - [x] A `[note]` of both names such tests, with their time and limit
+    (`tools/standalone_late.py`; tools batch 28, 2026-12-28). The factor, 5, is measured
+    over the 728 tests with recorded times: it names 17 of them, one of the two that ran
+    out of their time, and 13 that never took half of it. A test whose own time in a
+    standalone build is recorded in a checkout here is judged by that.
+  - [ ] The other of the two is not named: `dwc2_root_watch_test` took 18.5 s of 120 on
+    linux-gcc, and over 6 times as long there. A factor of 7 names both, and 35 others.
 - [ ] **N178.** `tools/usage` lists the `co_await`s of a guide's example, each with the
   names that are read before it and used after it. The verdict is a person's.
 - [ ] **N175.** `check.py test NAME --stack 256K`: runs a test's program with a small
@@ -3047,9 +3054,9 @@ Done:
     pair never met in 50 rounds, while ordinary tests did. An edited `fat_torn_test` on
     linux-gcc and linux-clang took 32 s and not 63 (3 jobs, load about 12).
   - [ ] Nothing is gained where the work fills the jobs already: `json`'s 41 short tests
-    took 16 to 17 s on both presets, side by side or in turn (3 jobs). A build of over 9
-    steps with 7 jobs or fewer takes all of them, so two such builds go one after the
-    other.
+    took 16 to 17 s on both presets, side by side or in turn (3 jobs). With 7 jobs
+    or fewer a build of over 3 steps for each job of half of them (over 3 with 3 jobs)
+    takes them all, so two such builds go one after the other.
   - [x] `check_release.py` given a component's name refuses with `check.py precheck NAME`
     (tools batch 27, 2026-12-28).
 - [ ] **N169.** A check that notices LLVM #230940, where Clang for Windows loses a value
