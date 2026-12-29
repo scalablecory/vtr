@@ -286,6 +286,13 @@ seconds (`times::last_answers`) first. So `run(ending, cut)`: at `ending` GOAWAY
 stream, and the streaming handlers stop; at `cut` the others too. Callers with one signal
 give it as both, and nothing changes for them.
 
+GOAWAY goes in two steps (RFC 9113 6.8), which `connection::shutdown` does already: first
+with the highest number there is and a PING, so that no request on its way is lost without
+a word; after the PING's answer with the last stream that came. A request that comes
+between the two is refused by itself (REFUSED_STREAM), which tells the client that it may
+ask again elsewhere. A test holds both: the last number, and that every stream up to it
+was answered or refused by name.
+
 **No limit that nobody configured** (the owner). What `http2` has now, and what becomes of
 it:
 
@@ -297,9 +304,48 @@ it:
 | windows, 4 buffers of a body that a handler pulls | flow control: the client waits, nothing is refused | stays |
 | 200 resets, 1,000 control frames, 4 PINGs owed | what a hostile client may do | stays, and the README names them |
 
-The first two rows are `http2`'s own storage, which the worker for many connections looks
-at now: that one builds them, or I do, but not both. The rest here does not wait for them:
-the number of places is a template argument until then.
+The first two rows are `http2`'s own storage: the worker for many connections builds them.
+The other rows are built here, and do not wait for them: the number of places is a
+template argument until then.
+
+**What one client can cost that opens streams as fast as it can.** Read from the code and
+added up, not measured:
+
+- *What it pays:* a request whose fields are all in HPACK's tables is about 14 bytes.
+- *What we hold for it:* a page of 4 KiB for its head, a buffer of 4 KiB for its answer,
+  and about 700 bytes for its place: some 9 KiB, and the handler's own frame. With a body
+  also `receive_bytes` (16 KiB) and at most `body_bytes` (64 KiB), but for those the
+  client sends the bytes. So 1.6 MB from one client can hold 1 GB here.
+- *Why HTTP/1.1 did not have this:* there each waiting request costs the client a
+  connection and us a descriptor, of which there are only so many.
+
+| How it keeps them open | What ends each | What bounds their number |
+|---|---|---|
+| it opens no window, so no answer can go | `times::sending`, 30 s | nothing |
+| it never ends the body | `times::head` and `times::body`, 40 s | nothing |
+| the program's handler is slow, or an event stream | the handler alone | nothing |
+| it reads nothing at all | the server stops reading while it cannot write, and closes after 30 s | what fits in between |
+| it opens and resets | at once | 200 (`reset_budget`) |
+
+So no bound of the protocol stops it: the times end what is old, and not how much comes in
+30 seconds. Without a configured limit it goes on until there is no memory. Then the next
+request is refused, which may be another client's; and a system that promises more memory
+than it has (Linux does by default) can end the program before that.
+
+What a person can configure, and what a client over it sees:
+
+| `web::limits` | Counts | Over it |
+|---|---|---|
+| `connections` (there) | all of the server | 503 and closed; over https closed |
+| `requests` (there) | all of the server | 503 |
+| `requests_per_connection` (new, `no_limit`) | one HTTP/2 connection | announced to the client (SETTINGS_MAX_CONCURRENT_STREAMS), so an honest one waits and nothing fails; who ignores it is refused, REFUSED_STREAM, before memory is taken |
+
+`requests` alone does not keep one client from taking all places from the others; the new
+one does, together with `connections`, and gives a sum that a person can work out: 1,000
+connections with 100 requests each are at most 900 MB before bodies and handlers. HTTP/1.1
+has one for each connection in any case. The guide says this beside
+`web::from_everywhere`, with an example, since a server for strangers is the one that
+needs it. A request over `requests` is refused before it gets its page and its buffer.
 
 **h2c's first bytes.** With `web::h2` and without https, up to 24 bytes are read before it
 is known who serves; then the chosen server gets them first.
