@@ -37,7 +37,8 @@ if(VTR_COMPILE_TESTS)
   foreach(n RANGE 12)
     add_test(NAME pico2_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} @${refused_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/pico2_refused.cpp)
-    set_tests_properties(pico2_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(pico2_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/pico2_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(pico2_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "${refused_${n}}")
