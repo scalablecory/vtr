@@ -197,6 +197,9 @@ TEST_CASE("postgres: a statement whose caller left behind one that is wanted kee
         CHECK(later.over && !later.failure);
         CHECK_EQ(here.server.cancels, 0u);
         CHECK_EQ(here.shop.stats().waited, 1u); // the first of all, for the connection
+        CHECK_EQ(here.shop.stats().behind, 2u); // both that came while the slow one ran
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        CHECK_EQ(here.shop.stats().behind, 2u); // that one had the connection for itself
       },
       {.connections = 1});
 }
