@@ -3,9 +3,45 @@
 Phase 11d's first half, decision 0284. Step 1 is this design, before any code; step 2 the
 core, the driver and the composed call. Removed before the report.
 
-- [ ] Step 1: the design, sent to the lead.
-- [ ] Step 2: compliance rows, the sans-I/O core with its fuzz target, the driver, the
-      finished form, the twin, a real peer, a reader, mutants, the gate.
+- [x] Step 1: the design, sent to the lead; accepted with ten changes, which are in "What
+      changed" below and win over the sections after it.
+- [ ] Step 2, in this order: the core with its compliance rows, its model and its fuzz
+      target; EDNS over UDP against dnsmasq; the connection; the composed call; the twin;
+      the real TLS peer. A reader each for the core and the connection, then the mutants.
+
+## What changed
+
+1. **The error says why, and is a case.** Its own error domain, `dns::privacy_error`, has
+   one value for each reason, and `what()` says both: "names could not be looked up in
+   private: the name server's certificate is for another name". `dns::was_not_private(e)`
+   asks for the domain, so it is the one case. A network may have a member that throws why
+   its names failed; `net::connect` calls it where a lookup failed, and nowhere else. No
+   value is added to `net::connect_error`, no byte to `vtr::failure`, and the texts are
+   linked only with `over_tls`.
+2. So a web server that is silent cannot be reported so: `trouble()` does not say it.
+3. **Two connections to a server, never more.** When the resolver repeats a question and
+   its connection has said nothing since the question left, the question goes out on a
+   second connection too. New questions go to the newest. The old one ends when its
+   questions are answered, or 10 s after its last word. No comparison of two clocks.
+4. What `plain` answers without a question (its hosts file) is answered from there. Short
+   names are not completed.
+5. The image program is a device that fetches something. The clock made of an
+   `ntp::answer` is a small type of `network` or `over_tls`, not the program's.
+6. The expert's loop tells "the stream ended" from "this is no DNS". `to_send` is called
+   until it gives nothing. The buffers are `incoming` and `outgoing`.
+7. The outer network is `plain` in both places of the first program.
+8. EDNS is on in the finished resolvers; its price with a server that ignores such
+   questions, 2 s for each new name, stands in the README.
+9. Resuming a session and raw public keys are open items; two findings are filed.
+10. **hello-web for M7.** Its hosts build `dns::resolver<Sockets, executor, 4>` over their
+    stack's sockets, and wrap it (`lease_resolver`, `listed_resolver`,
+    `reported_resolver`). The kept connections stand where `Sockets` stands, so such a
+    host can take them there and leave its wrappers as they are. What the connections need
+    from below is `loop()`, `connect()`, `entropy()`, a clock and authorities, which a
+    host has in other shapes: an adapter of some twenty lines, not a `net::network`. So
+    the kept connections must not ask for more than those, and `over_tls` is what adds the
+    rest. The wrappers call `set_servers` for each new lease; with kept connections the
+    servers are fixed, and that call goes away in this mode.
 
 Nothing here has been compiled. Read against the texts of RFC 6891, 7766, 7828, 7830,
 7858, 7871 (its option for a client's network), 8310, 8467 and 9210; section 11 has what

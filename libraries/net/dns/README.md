@@ -43,6 +43,10 @@ API:
   `connect_status`, `connection`, `connect_config`.
 - `vtr/dns/happy_eyeballs.hpp`: `dns::happy_eyeballs`, RFC 8305's decisions with the time
   passed in, `happy_eyeballs_config`, `destination_precedence`, `destination_scope`.
+- `vtr/dns/question_stream.hpp`: `dns::question_stream`, `stream_question`, `carrier`:
+  many questions over one stream that the caller reads and writes, encrypted or not.
+  `vtr/dns/edns.hpp`: `build_question`, `read_edns`, `parse_edns_response`, the OPT
+  record.
 - `vtr/dns/message.hpp`: the codec. `vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`,
   `parse_search_line`, `parse_ndots`. `vtr/dns/testing/server.hpp`: the scripted server.
 - Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
@@ -52,12 +56,15 @@ API:
   (contract `vtr/io/testing/stream_source_contract.hpp`). The resolver takes each through
   its form in `net::legacy` or `uring::legacy`.
 
-Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`; hosts files, fuzzed by `dns_hosts_fuzz`
+Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`), and what a server puts on a stream (`dns_question_stream_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`; hosts files, fuzzed by `dns_hosts_fuzz`
 Footprint gate: `dns_footprint`
-Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.md`, `rfc9520.md`.
+Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc6891.md`, `rfc7766.md`, `rfc7858.md`, `rfc8305.md`, `rfc9520.md`.
 
 ## Files
 - `include/vtr/dns/message.hpp`: names, the header, the reader and the writer.
+- `include/vtr/dns/edns.hpp`: the OPT record of a question, padded or not, and of an
+  answer.
+- `include/vtr/dns/question_stream.hpp`: many questions over one stream, without the I/O.
 - `include/vtr/dns/resolver.hpp`: the response parser, the resolver, the socket and
   stream source concepts, `named_endpoint`, `named_pool`, declared with their contracts.
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
@@ -450,6 +457,9 @@ outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 lookups and simulated connections, and in each a connect's context given to its lookups;
 `dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`
 (2 cases) what a child's exception records, `dns_resolv_conf_test` the resolv.conf texts.
+`dns_question_stream_test` (17 cases) checks a stream's questions byte for byte and what a
+server may do to it, and runs 20,000 random scripts against a slow model
+(`fuzz/stream_model.hpp`), which `dns_question_stream_fuzz` uses too.
 `dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
 resolv.conf parser, `dns_hosts_fuzz` the hosts reader. The examples run against kernel
 sockets and on the simulated network, `examples/sntp-tool` against dnsmasq and in its twin

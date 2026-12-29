@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `question_stream`, many questions over one stream that the caller reads and
+  writes (RFC 7766), padded and with "tell nobody my network" where it is encrypted (RFC
+  7858, RFC 8467, RFC 7871), and `edns.hpp`, the OPT record of a question and its answer
+  (RFC 6891). `resolver` uses neither yet.
 - `machine_resolver`, so `net::resolver` and the `system_resolver`s of `dns-linux` and
   `dns-windows`: many lookups at once share 12 UDP ports, lookups of one name share one
   question, and of a burst 64 questions leave at once and then one each 0.5 ms. Of a

@@ -68,10 +68,10 @@ struct response {
   // Addresses of the question's type for the name at the end of its CNAME chain.
   std::array<std::array<std::byte, 16>, max_addresses> addresses{};
   std::uint8_t count = 0;
-  std::uint8_t dropped = 0;                  // more than max_addresses
-  std::uint32_t ttl = 0;                     // the least TTL of the chain and the answers
-  std::optional<std::uint32_t> negative_ttl; // NXDOMAIN or no data: from the SOA (RFC 2308 5)
-  bool recursion_available = false;          // RA
+  std::uint8_t dropped = 0;                    // more than max_addresses
+  std::uint32_t ttl = 0;                       // the least TTL of the chain and the answers
+  std::optional<std::uint32_t> negative_ttl{}; // NXDOMAIN or no data: from the SOA (RFC 2308 5)
+  bool recursion_available = false;            // RA
   // No addresses, no SOA and NS records in the authority section: a referral to other
   // servers, not an answer (RFC 2308 2.2).
   bool referral = false;

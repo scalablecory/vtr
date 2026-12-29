@@ -79,10 +79,13 @@ compliance`; `tools/ci.sh deps` fails when it is stale. A new matrix needs only 
 | RFC 6582: The NewReno modification to TCP's fast recovery | [rfc6582.md](rfc6582.md) |
 | RFC 6762: Multicast DNS (responder) | [rfc6762.md](rfc6762.md) |
 | RFC 6763: DNS-Based Service Discovery (advertiser) | [rfc6763.md](rfc6763.md) |
+| RFC 6891: Extension mechanisms for DNS (EDNS(0), a requestor) | [rfc6891.md](rfc6891.md) |
 | RFC 6901: JavaScript Object Notation (JSON) Pointer | [rfc6901.md](rfc6901.md) |
 | RFC 7301: TLS Application-Layer Protocol Negotiation Extension | [rfc7301.md](rfc7301.md) |
 | RFC 7323: TCP extensions for high performance | [rfc7323.md](rfc7323.md) |
 | RFC 7541: HPACK | [rfc7541.md](rfc7541.md) |
+| RFC 7766: DNS transport over TCP (a client of many questions on one stream) | [rfc7766.md](rfc7766.md) |
+| RFC 7858: DNS over TLS (with RFC 8310's profiles, padding of RFC 7830 and 8467, and RFC 7871) | [rfc7858.md](rfc7858.md) |
 | RFC 8200: Internet Protocol, Version 6 | [rfc8200.md](rfc8200.md) |
 | RFC 8259: The JavaScript Object Notation (JSON) Data Interchange Format | [rfc8259.md](rfc8259.md) |
 | RFC 8305: Happy Eyeballs version 2 | [rfc8305.md](rfc8305.md) |
