@@ -5,6 +5,7 @@
 #include <cstdio>
 #include <limits>
 #include <sys/socket.h>
+#include <unistd.h>
 
 namespace vtr::uring {
 
@@ -16,6 +17,23 @@ int held_by(int fd) noexcept {
   ::socklen_t size = sizeof doubled;
   return ::getsockopt(fd, SOL_SOCKET, SO_RCVBUF, &doubled, &size) == 0 ? doubled / 2 : -1;
 }
+
+void ask(int fd, int wanted) noexcept {
+  (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &wanted, sizeof wanted);
+}
+
+// What a socket gets that asks for `wanted`, tried on one of its own: the kernel cuts the
+// request to net.core.rmem_max, which a container cannot always read, and would make a socket
+// smaller that holds more than that. Negative when it cannot be tried.
+int given_for(int wanted) noexcept {
+  const int trial = ::socket(AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0);
+  if (trial < 0)
+    return -1;
+  ask(trial, wanted);
+  const int given = held_by(trial);
+  ::close(trial);
+  return given;
+}
 } // namespace
 
 std::string_view hold_datagrams(int fd, std::size_t bytes, std::span<char> room) noexcept {
@@ -24,8 +42,10 @@ std::string_view hold_datagrams(int fd, std::size_t bytes, std::span<char> room)
   int held = held_by(fd);
   if (held < 0 || held >= wanted)
     return {};
-  (void)::setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &wanted, sizeof wanted);
-  held = held_by(fd);
+  if (given_for(wanted) > held) {
+    ask(fd, wanted);
+    held = held_by(fd);
+  }
   if (held >= wanted || room.empty())
     return {};
   const int size = std::snprintf(

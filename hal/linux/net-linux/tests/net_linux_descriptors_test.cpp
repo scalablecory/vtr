@@ -6,6 +6,8 @@
 
 #include <cerrno>
 #include <cstdio>
+#include <cstring>
+#include <limits>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <string>
@@ -130,7 +132,25 @@ unsigned buffer_of(const system_network::socket_type& socket) {
   REQUIRE(::getsockopt(socket.fd(), SOL_SOCKET, SO_RCVBUF, &held, &size) == 0);
   return static_cast<unsigned>(held);
 }
+// The stand-in's net.core.rmem_max, and how many requests for a buffer it has cut to that.
+int allowed = std::numeric_limits<int>::max();
+int cuts = 0;
 } // namespace
+
+// The C library's, for this whole program, with a limit of the test's own.
+extern "C" int setsockopt(int fd, int level, int name, const void* value,
+                          ::socklen_t size) noexcept {
+  int asked = 0;
+  if (level == SOL_SOCKET && name == SO_RCVBUF && size == sizeof asked) {
+    std::memcpy(&asked, value, sizeof asked);
+    if (asked > allowed) {
+      asked = allowed;
+      ++cuts;
+      value = &asked;
+    }
+  }
+  return static_cast<int>(::syscall(SYS_setsockopt, fd, level, name, value, size));
+}
 
 TEST_CASE("net linux: a server's socket holds as many datagrams as asked, and never fewer") {
   char room[240];
@@ -142,6 +162,28 @@ TEST_CASE("net linux: a server's socket holds as many datagrams as asked, and ne
   CHECK_EQ(buffer_of(socket), before);
   CHECK_EQ(system_network::hold_datagrams(socket, most, room), "");
   CHECK_EQ(buffer_of(socket), 2 * most);
+}
+
+TEST_CASE("net linux: a socket that holds more than the system allows to ask for keeps it") {
+  // As where net.core.rmem_default is above rmem_max. Only the machine's root may set those, so
+  // the stand-in for setsockopt below cuts a request where such a kernel would.
+  char room[240];
+  system_network net;
+  const auto socket = net.bind(loopback);
+  const unsigned before = buffer_of(socket);
+  allowed = static_cast<int>(before / 4); // half of what it holds
+  cuts = 0;
+  const std::string told(system_network::hold_datagrams(socket, 2 * before, room));
+  CHECK_EQ(cuts, 1); // it was tried, and the stand-in is what the library calls
+  CHECK_EQ(buffer_of(socket), before);
+  const std::string start = "while this program is busy, the system holds " +
+                            std::to_string(before / 2 / 1024) + " KiB of";
+  CHECK_EQ(told.substr(0, start.size()), start);
+  // A limit above what it holds, and below what is asked: as much as there is.
+  allowed = static_cast<int>(before);
+  CHECK(!system_network::hold_datagrams(socket, 2 * before, room).empty());
+  CHECK_EQ(buffer_of(socket), 2 * before);
+  allowed = std::numeric_limits<int>::max();
 }
 
 TEST_CASE("net linux: a system that holds fewer datagrams says so, with the setting") {
