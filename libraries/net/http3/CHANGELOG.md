@@ -8,7 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   their own QUIC connection, no longer to every one the server holds. A stop and the
   server's one timer still turn all of them, and each turn still looks through the states
   of all connections (`server`'s list), so the work of a turn grows with their number.
-  Usage guide unchanged: no call and no answer differs.
+- Fixed: a response whose head the heap refused is reset at once, not when its handler
+  ends.
+- Usage guide unchanged: no call and no answer differs.
 - `server_config::idle_timeout` (off unless set, as `stall_timeout`; HTTP/2's is 30 s by
   default): a connection no request uses for that long (`server_connection::idle`: none
   open, everything sent on request streams acknowledged, so a response still in QUIC's

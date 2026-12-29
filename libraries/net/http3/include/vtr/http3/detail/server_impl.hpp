@@ -837,6 +837,7 @@ bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream
   }
   if (!s.h3.respond_head(id, rs.status, {f, count}, length, end)) {
     s.h3.reset(id, error_code::internal_error);
+    wake(s); // the handler may go on for long
     return false;
   }
   ++stats_->responses;

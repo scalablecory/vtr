@@ -101,6 +101,12 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   measures the heap after a first exchange and finds it there again after the reset. A
   request takes as many turns with two quiet connections beside its own as alone, for a
   buffered, an awaited and a streaming handler.
+- `http3_server_alone_test`: one connection, its client quiet, no timer near. A handler
+  rests a second, acts, and the client sees the act within 20 ms (its way is 5): buffered
+  answers, a 204, an invalid status, too many fields, a throw; a streamed answer's end by
+  `finish`, by returning, with trailers, cut short, aborted or thrown out of; a head, a
+  piece, a refusal and each end while the handler rests ten seconds more; credit for an
+  upload of five windows, read a piece a second; a 408 and a 413; and a stop.
 - `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
   4 after one request; that request's handler not stopped (its whole second) and answered,
   serve returning when the client closes, not at `drain_timeout`; a request opened after
