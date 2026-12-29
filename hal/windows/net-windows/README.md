@@ -12,6 +12,8 @@ own. `net-linux` has the same names, so a program's source is the same on both.
 
 - `net::system_network`: a `net::network` (`network`'s concept) over a completion port.
 - `net::run(program)`: makes one, runs the program on it, and gives what it returned.
+- `net::run_on_every_core(program)`: the same on every core that the process may use, with
+  one listener for all (decision 0289).
 - Says why there are no sockets: another program's layer in the place of Windows' own, or
   Windows gives none.
 - Reaches IPv4 addresses on a machine without IPv6.
@@ -25,7 +27,8 @@ own. `net-linux` has the same names, so a program's source is the same on both.
 same.
 
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
-`system_time`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
+`system_time`), `vtr/net/system_cores.hpp` (`run_on_every_core`, `core_network`,
+`usable_cores`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
 `system_group_socket`). In CMake `net-system` stands for it.
 
 Untrusted input: none (Windows parses the network; names are `dns`'s, fuzzed there)
@@ -37,6 +40,9 @@ Footprint gate: none (hosted, on Windows alone)
 - `src/system_network.cpp`: making the port and saying why there is none; what a
   connection asks for; IPv4 connections where there is no IPv6; the time of day; how much
   a UDP socket holds.
+- `include/vtr/net/system_cores.hpp`, `src/system_cores.cpp`: a program on every core: how
+  many there are, the threads, and what the one that accepts sleeps on. What the cores do
+  with it is `network`'s.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
 - `src/neighborhood.cpp`: the links and their addresses, from the IP Helper API, which of
@@ -68,6 +74,10 @@ The constructor throws, and there is then no object: `io_failure` with
 (`network_unreachable`). `resolver()` throws when the system's settings of names cannot be
 read, `authorities()` when it has no list of authorities.
 
+`run_on_every_core` throws what the program throws on the core where it throws first, and
+`out_of_space` when there is no thread, handle or memory for another core; then the
+program has begun on none.
+
 `neighborhood()` throws `io_failure` when Windows does not tell of changes, and
 `out_of_space`. Its `join` and `ask` throw `state_conflict` with `not_found` for a link
 that went, and with `address_in_use` when another program keeps port 5353 to itself;
@@ -82,6 +92,14 @@ off on every stream, connected or accepted: a program that writes a byte at a ti
 as many packets. Connections that nobody has accepted yet wait in a queue as long as
 Windows allows. There is no limit on a program's sockets but memory.
 
+On every core: the processors of the process's affinity or of its CPU sets, and no more
+than the share of time that its job leaves it, rounded up; a thread for each, unbound, and
+one more that accepts. Each core has a port, an event for its bell, and room for 1024
+accepted connections at each port that is listened at; when all are full, the rest wait in
+Windows' queue. With one core there is no thread, bell or room. When a connection goes to
+another core is as `net-linux`'s README says. A job inside of another is asked for its own
+limit of time alone.
+
 A neighborhood gives `net::max_links` of the links that count, and has one socket for each
 `join` and `ask`. Who waits for a change wakes each five seconds for three readings of the
 clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, against
@@ -91,6 +109,13 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 - **Two networks in one program are two loops.** What is made from one cannot be awaited
   on the other.
+- **What the cores share without saying so.** The compiler refuses an argument that is not
+  made for several threads. It does not see a global variable, a pointer in a `const`
+  object, a `mutable` member, or what a lambda captured by reference: [the
+  guide](../../linux/net-linux/USAGE.md#use-every-core) says what to write.
+- **A program that listens anew for ever grows.** On every core, the memory of a port that
+  was closed (about 16 KB for each core) goes back when the run ends, since its last
+  connections may live on. A server that keeps its ports is not touched.
 - **A refusal takes two seconds**, because Windows goes on asking: also from this
   computer, where it was measured. Between two computers it is not measured. A busy
   Windows server refuses too, and is reached by asking again. Give the connection a limit.
@@ -125,8 +150,13 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   busy server; how much a UDP socket holds; the unspecified address; the processor's
   instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
   injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
-  Ctrl-Break heard by all who wait; the second one ends the program.
+- `net_windows_cores_test` (18 cases), on four of the computer's processors: who gets the
+  connections, a core that computes, the stop while clients come, a failure on one core,
+  how many cores there are, and that nothing stays. The same calls in a made-up machine:
+  `network-testing`.
+- `net_windows_console_test` (3 cases), in a console of its own without a window: Ctrl-C
+  and Ctrl-Break heard by all who wait, and on every core; the second one ends the
+  program.
 - `net_windows_secret_file_test` (7 cases): a file that is written, read and replaced for
   its user alone, threads that write it at once, its lock, and what cannot be done; that
   others can open it, by its own rights or its folder's, and that the lines which are told
@@ -138,14 +168,16 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   name from its first question to its end, and a printer that is found.
 - `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
-  the last gives the sizes on Windows (`tests/guide_cost.out`).
+  the last gives the sizes on Windows (`tests/guide_cost.out`). The guide's program on
+  every core, `net_windows_guide_tickets`, is built and not run: it listens for everybody.
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - By hand, once, on a real home network (2026-12-26): a phone opened a program's web page
   by its `.local` name.
-- **Not tested**: a machine with a real layered service provider, or with IPv6 disabled; a
-  refusal from another computer; on a real link, a conflict over a name, and what Windows'
-  own responder answers beside the program; two links at once; a computer that really
-  sleeps, "modern standby" included, for the tests change what its clocks say.
+- **Not tested**: more than 64 processors; a thread that Windows refuses (Linux's test has
+  it, for the same code); a machine with a real layered service provider, or with IPv6
+  disabled; a refusal from another computer; on a real link, a conflict over a name, and
+  what Windows' own responder answers beside the program; two links at once; a computer
+  that really sleeps, "modern standby" included, for the tests change what its clocks say.
 
 ## Benchmarks
 

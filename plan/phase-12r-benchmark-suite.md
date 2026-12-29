@@ -538,8 +538,13 @@ for each core. For the owner: point it at any server and read the table.
           had too little of the machine to say; a request cost 41 us of CPU time on one,
           two and three.
     - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
-  - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
-        the socket to no port.
+  - [x] Windows: `net::run_on_every_core` there, with one accepting thread by the same code
+        as on Linux, and `web::serve` with HTTP/1.1 and https on it (2026-12-29).
+    - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
+          into groups. `net::usable_cores` follows its documents there.
+    - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
+          It calls Windows four times for each: the accept, two for what the socket has of
+          its listener, and one that finds nobody.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
 - [ ] The quiet run, with the owner's word for more than 4 threads: the four questions
       that decision 0289 lists as open.

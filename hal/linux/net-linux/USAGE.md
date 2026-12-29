@@ -232,6 +232,11 @@ the program does, with the shop, in `exec::with_scope`.
   too, and so does a program that throws; the call then throws the same.
 - `net::at_most{4}` before the program: four cores, or fewer where there are fewer.
 
+It takes the cores that the system lets the program have: on Linux those of `taskset` or
+of its container, on Windows those of `start /affinity` or of its job. Of a Windows
+computer with more than 64 processors a program has all from Windows 11 and Server 2022
+on, and before that 64 at most.
+
 **What the compiler does not see.** It looks at the types that you give, not at what the
 program reaches in another way. These compile, and go wrong now and then under load:
 

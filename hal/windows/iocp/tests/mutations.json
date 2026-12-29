@@ -291,8 +291,8 @@
  },
  {
   "file": "hal/windows/iocp/src/net.cpp",
-  "from": "IPPROTO_IPV6, IPV6_V6ONLY, off)",
-  "to": "IPPROTO_IPV6, IPV6_V6ONLY, off + 1)",
+  "from": "(!v6 || set_option(socket, IPPROTO_IPV6, IPV6_V6ONLY, off)",
+  "to": "(!v6 || set_option(socket, IPPROTO_IPV6, IPV6_V6ONLY, off + 1)",
   "test": "iocp_port_test",
   "filter": "iocp: an IPv4 client reaches an IPv6 listener and is seen mapped",
   "preset": "windows-clang",
@@ -435,7 +435,7 @@
  },
  {
   "file": "hal/windows/iocp/src/doorbell.cpp",
-  "from": "canceled_ || on_->rung.load(std::memory_order_relaxed) != 0",
+  "from": "canceled_ || on_->by.rung_.load(std::memory_order_relaxed) != 0",
   "to": "canceled_",
   "test": "iocp_doorbell_test",
   "filter": "iocp doorbell: a canceled wait ends from the loop and leaves later rings",
@@ -453,8 +453,8 @@
  },
  {
   "file": "hal/windows/iocp/src/doorbell.cpp",
-  "from": "rung.exchange(0, std::memory_order_acquire)",
-  "to": "rung.load(std::memory_order_acquire)",
+  "from": "rung_.exchange(0, std::memory_order_acquire)",
+  "to": "rung_.load(std::memory_order_acquire)",
   "test": "iocp_doorbell_test",
   "filter": "iocp doorbell: rings before the wait end it once, with their count",
   "preset": "windows-clang",
@@ -462,8 +462,8 @@
  },
  {
   "file": "hal/windows/iocp/src/doorbell.cpp",
-  "from": "  state_->rung.fetch_add(1, std::memory_order_release);",
-  "to": "  state_->rung.store(1, std::memory_order_release);",
+  "from": "  rung_.fetch_add(1, std::memory_order_release);",
+  "to": "  rung_.store(1, std::memory_order_release);",
   "test": "iocp_doorbell_test",
   "filter": "iocp doorbell: rings before the wait end it once, with their count",
   "preset": "windows-clang",
@@ -471,8 +471,8 @@
  },
  {
   "file": "hal/windows/iocp/src/doorbell.cpp",
-  "from": "  ::SetEvent(state_->event);",
-  "to": "  if (false) ::SetEvent(state_->event);",
+  "from": "  ::SetEvent(event_);",
+  "to": "  if (false) ::SetEvent(event_);",
   "test": "iocp_doorbell_test",
   "filter": "iocp doorbell: rings before the wait end it once, with their count",
   "preset": "windows-clang",
@@ -694,5 +694,12 @@
  {"file": "hal/windows/iocp/src/port.cpp", "from": "    const bool found = poll();\n    if (found || std::exchange(seen, stats_.packets) != stats_.packets) {\n      limit = monotonic_clock{}.now() + let_go_within;\n", "to": "    const bool found = !late && poll();\n    if (found || std::exchange(seen, stats_.packets) != stats_.packets) {\n", "test": "iocp_port_test", "filter": "resumes a slow coroutine", "preset": "windows-clang", "why": "a port with nothing stuck panics after a coroutine that took long"},
  {"file": "hal/windows/iocp/tests/iocp_loopback_only.cpp", "from": "(asks && is_a_clients(at, size))", "to": "((void)asks, is_a_clients(at, size))", "test": "iocp_port_test", "filter": "only in a program that asks name servers", "preset": "windows-clang", "why": "every test program may open a UDP port on all addresses"},
  {"file": "hal/windows/iocp/src/port.cpp", "from": "    if (on_an_open_socket())\n      vtr::panic(\"iocp: a coroutine", "to": "    if (false && on_an_open_socket())\n      vtr::panic(\"iocp: a coroutine", "test": "iocp_port_test", "filter": "starts anew on an open socket", "preset": "windows-clang", "why": "a coroutine that goes on on a socket of its own keeps the port for ever, or Windows gets the blame"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "    raise_unless(set_option(socket_, IPPROTO_IPV6, IPV6_V6ONLY, off));", "to": "    raise_unless(set_option(socket_, IPPROTO_IPV6, IPV6_V6ONLY, on));", "test": "iocp_unattached_test", "filter": "takes IPv4 clients too", "preset": "windows-clang", "why": "a server on every core is not there for IPv4"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "TCP_NODELAY, DWORD{options.nodelay})", "to": "TCP_NODELAY, DWORD{options.nodelay && false})", "test": "iocp_unattached_test", "filter": "writes at once", "preset": "windows-clang", "why": "short answers wait for the client's acknowledgement"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  ::u_long waits = 0;", "to": "  ::u_long waits = 1;", "test": "iocp_unattached_test", "filter": "what it takes waits", "preset": "windows-clang", "why": "who gives the socket to blocking code finds it empty"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  if (::WSAEventSelect(socket_, event, FD_ACCEPT) != 0)", "to": "  if (::WSAEventSelect(socket_, event, FD_CONNECT) != 0)", "test": "iocp_unattached_test", "filter": "its event is set", "preset": "windows-clang", "why": "the accepting thread sleeps while somebody is at the door"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "code == WSAEWOULDBLOCK ? nobody", "to": "code == WSAEINTR ? nobody", "test": "iocp_unattached_test", "filter": "with nobody there ends", "preset": "windows-clang", "why": "an empty queue is taken for a failure, after which the door pauses"},
+ {"file": "hal/windows/iocp/src/net.cpp", "from": "  ::WSADATA data;\n  if (::WSAStartup(MAKEWORD(2, 2), &data) != 0)", "to": "  ::WSADATA data;\n  if (false && ::WSAStartup(MAKEWORD(2, 2), &data) != 0)", "test": "iocp_unattached_test", "filter": "outlives every port", "preset": "windows-clang", "why": "the door closes with the last core's network, with clients at it"},
+ {"file": "hal/windows/iocp/src/doorbell.cpp", "from": "by(given != nullptr ? *given : own.emplace())", "to": "by(given == nullptr ? *given : own.emplace())", "test": "iocp_doorbell_test", "filter": "a ringer keeps the rings", "preset": "windows-clang", "why": "a core is rung by an event that it does not wait for"},
  {"file": "hal/windows/iocp/examples/iocp_first.cpp", "from": " || !order.contains(\"\\r\\n\\r\\n\")", "to": "", "test": "iocp_first_runs", "why": "half an order is taken for a whole one", "preset": "windows-clang"}
 ]

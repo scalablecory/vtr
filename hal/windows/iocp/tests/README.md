@@ -19,8 +19,12 @@ what `rio` sends, whose sockets are bound before. Mutations: `mutations.json`.
   coroutine takes long; a machine without a free port, without IPv6 or without an IPv6
   socket just now, and a Windows that does not let go (**by injection only**); addresses,
   options, packet sources, error codes, and what the guard lets pass.
-- `iocp_doorbell_test` (11 cases): rings before, during and after a wait and from other
-  threads, cancellation, and a doorbell destroyed with its packet at each stage.
+- `iocp_doorbell_test` (12 cases): rings before, during and after a wait and from other
+  threads, cancellation, a doorbell destroyed with its packet at each stage, and a ringer
+  that is there before its port and after it.
+- `iocp_unattached_test` (9 cases): the listener without a port: a client that another
+  thread's port serves, its event, IPv4, a client that gave up, and what an accepted
+  socket has of it.
 - `iocp_limits_test` (6 cases): no descriptor for an accept (**by injection only**), a
   thousand connections at once that nobody accepts, an address not ours, multicast on the
   loopback interface, and a gather over 1 GiB.

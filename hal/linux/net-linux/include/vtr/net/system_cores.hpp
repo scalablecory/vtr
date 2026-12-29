@@ -85,9 +85,16 @@ struct linux_cores {
   };
 
   class bell : public counted_bell {
+    friend struct linux_cores;
+  };
+  class ear {
   public:
-    // On the core that it wakes: until it was rung since the last wait, or the stop.
-    task<void> wait(system_network& net, io::cancel_token stop);
+    ear(system_network& net, bell& hears) noexcept : net_(net), bell_(hears) {}
+    task<void> wait(io::cancel_token stop);
+
+  private:
+    system_network& net_;
+    bell& bell_;
   };
   using watched = ::pollfd;
   struct sleep : counted_bell {

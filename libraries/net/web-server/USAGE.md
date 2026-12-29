@@ -548,9 +548,8 @@ the handler sees it, on every route. A client that keeps back the last byte of a
 ## Use every core
 
 One core is enough for most programs. When your handlers compute, or very many people ask,
-let all cores serve. On Linux that is `net::run_on_every_core` in the
-place of `net::run`. A ferry with 40 seats, of which nobody gets the seat of somebody
-else:
+let all cores serve. That is `net::run_on_every_core` in the place of `net::run`. A ferry
+with 40 seats, of which nobody gets the seat of somebody else:
 
 <!-- example: examples/ferry.cpp -->
 ```cpp

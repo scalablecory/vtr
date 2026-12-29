@@ -64,13 +64,13 @@ std::expected<linux_cores::passed, io::error> linux_cores::door::accept() noexce
 }
 io::ipv6_endpoint linux_cores::door::local_endpoint() const noexcept { return bound_to(fd_); }
 
-task<void> linux_cores::bell::wait(system_network& net, io::cancel_token stop) {
+task<void> linux_cores::ear::wait(io::cancel_token stop) {
   std::array<std::byte, sizeof(std::uint64_t)> count{};
-  const auto got =
-      co_await io::slot_awaiter<uring::read_ops>{net.ring(), lease::borrow(count), fd_, stop};
+  const auto got = co_await io::slot_awaiter<uring::read_ops>{net_.ring(), lease::borrow(count),
+                                                              bell_.fd_, stop};
   // No room in the ring: the core looks for itself each millisecond until there is some.
   if (!got.status && got.status.error() != io::error::canceled)
-    (void)co_await net.loop().sleep_for(time::milliseconds(1), stop);
+    (void)co_await net_.loop().sleep_for(time::milliseconds(1), stop);
 }
 
 void linux_cores::sleep::wait(std::span<door* const> doors, std::span<watched> room,
@@ -91,6 +91,7 @@ void linux_cores::sleep::wait(std::span<door* const> doors, std::span<watched> r
   }
 }
 
+// Mirrored in hal/windows/net-windows/src/system_cores.cpp: change both.
 void linux_cores::tell_still_runs(std::size_t core) noexcept {
   std::fprintf(stderr,
                "net::run_on_every_core: core %zu still runs, 5 s after the stop: its program waits "

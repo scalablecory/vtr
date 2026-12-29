@@ -299,6 +299,28 @@ TEST_CASE("iocp doorbell: destroyed tied, or with its packet queued, it leaves n
   CHECK_EQ(open_handles(), before);
 }
 
+TEST_CASE("iocp doorbell: a ringer keeps the rings from before its port and from after") {
+  iocp::ringer by;
+  by.ring();
+  by.ring();
+  {
+    port p;
+    doorbell bell = doorbell::open(p, by);
+    outcome out;
+    CHECK(drive(p, wait_once(bell, &out)));
+    CHECK_EQ(out.rings, 2u);
+    // The doorbell goes while it is tied, with a ring that it has not seen.
+    leave_tied(p, bell);
+    by.ring();
+  }
+  by.ring(); // no port, no doorbell
+  port p;
+  doorbell bell = doorbell::open(p, by);
+  outcome out;
+  CHECK(drive(p, wait_once(bell, &out)));
+  CHECK_EQ(out.rings, 2u);
+}
+
 TEST_CASE("iocp doorbell: a doorbell destroyed while the port holds its packet") {
   const unsigned before = handles_at_rest();
   {
