@@ -85,7 +85,7 @@ Not built, and proposed with it:
 - A wake that is missing now leaves a connection standing, where the walk repaired it by
   chance. `endpoint::consistent` compares the index, the lists and the timers with what
   the connections say, and the tests ask it after each datagram.
-- An image that serves HTTP/3 has 8.7 KB more code on x86-64 and 10.2 KB on aarch64; one
+- An image that serves HTTP/3 has 8.4 KB more code on x86-64 and 8.2 KB on aarch64; one
   that does not has none.
 - Which closing connection gives its slot to a new client is now the one that began to
   close first, not the one that ends first. Its record keeps its own end.
@@ -97,8 +97,9 @@ Not built, and proposed with it:
 ## Evidence
 
 - `libraries/net/quic/benchmarks/quic_many_bench.cpp`, on an AMD Ryzen 9 5950X under WSL2,
-  Clang 20, load average 1.6, nanoseconds for a received PING at 10, 10,000 and 50,000
-  connections: 683, 326,191 and 2,746,413 before; 606, 1,043 and 1,302 after. The other
+  Clang 20, nanoseconds for a received PING at 10, 10,000 and 50,000 connections: 683,
+  326,191 and 2,746,413 before (load average 1.6); 622, 1,404 and 1,395 after (load average
+  8.9, so the last two are noisy). The other
   operations are in the README of `quic`. It is one operation in a benchmark, no server
   with real clients.
 - `quic_endpoint_churn_test`: random lives of clients, each datagram compared with a model

@@ -150,8 +150,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
   a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
-  `run` 248 bytes with `wait` 800, `send_all` 280 and `send_one` 536 on linux-gcc, 976 in
-  all on linux-clang, which folds them in; `serve` 1976 on linux-gcc, 2832 on linux-clang.
+  `run` 240 bytes with `wait` 688, `send_all` 272 and `send_one` 400 on linux-gcc, 960 in
+  all on linux-clang, which folds them in; `serve` 1968 on linux-gcc, 2784 on linux-clang.
   They come from the driver's `Frames` resource (`vtr::default_frames` by default, the
   allocators' bucketed pool).
 - An endpoint's work for a datagram, a due timer, a `wake(connection)` or a new client
@@ -282,12 +282,13 @@ client" a first Initial that is answered with a Retry.
 
 | connections | PING | `wake(connection)` | unknown ID | new client |
 |---|---|---|---|---|
-| 10 | 606 | 69 | 249 | 10,504 |
-| 1,000 | 727 | 179 | 264 | 10,448 |
-| 10,000 | 1,043 | 295 | 315 | 10,453 |
-| 50,000 | 1,302 | 671 | 675 | 11,499 |
+| 10 | 622 | 69 | 253 | 10,771 |
+| 1,000 | 750 | 192 | 294 | 11,091 |
+| 10,000 | 1,404 | 506 | 381 | 10,904 |
+| 50,000 | 1,395 | 742 | 565 | 10,841 |
 
-AMD Ryzen 9 5950X, WSL2, Clang 20 (`linux-clang`), 2026-12-28, load average 1.6, not
-pinned and without the machine lock. What it opens or seals itself is part of each PING
+AMD Ryzen 9 5950X, WSL2, Clang 20 (`linux-clang`), 2026-12-28, not pinned, without the
+machine lock and beside other builds (load average 8.9), so the rows from 10,000 on, which
+no longer fit the caches, are noisy. What it opens or seals itself is part of each PING
 and unknown ID, 150 ns. `tools/check.py build -p linux-clang quic_many_bench`, then
 `build/linux-clang/vtr/quic/quic_many_bench`, which takes 2 GB of memory.

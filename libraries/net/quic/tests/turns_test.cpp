@@ -738,8 +738,12 @@ TEST_CASE("quic turns: connections that found no buffer send when there is one a
   std::vector<vtr::lease> taken;
   bool scarce = true;
   h.log.on_turn = [&](connection&) {
-    for (vtr::lease l; scarce && !(l = h.pool.try_acquire()).empty();)
-      taken.push_back(std::move(l));
+    while (scarce) {
+      vtr::lease next = h.pool.try_acquire();
+      if (next.empty())
+        break;
+      taken.push_back(std::move(next));
+    }
   };
   const auto sent = [&](std::size_t i) { return h.guests[i]->server.statistics().datagrams_sent; };
   const std::uint64_t before3 = sent(3), before4 = sent(4);
