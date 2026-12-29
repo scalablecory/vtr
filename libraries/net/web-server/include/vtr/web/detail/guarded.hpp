@@ -22,8 +22,10 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/sync/guarded.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/kept_file.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_password.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/detail/sign_in.hpp>
@@ -270,6 +272,33 @@ struct password_in_file {
   }
 };
 
+// The lines about wrong passwords: one at most once a minute, so that somebody who tries many
+// fills no log.
+class wrong_passwords {
+public:
+  template <class Tell>
+  void one(const std::optional<io::ipv6_address>& from, time::instant now, Tell tell) noexcept {
+    if (now < quiet_until_) {
+      ++untold_;
+      last_untold_ = from;
+      return;
+    }
+    quiet_until_ = now + time::minutes(1);
+    tell(wrong_password_line(from, std::exchange(untold_, 0)).view());
+  }
+  // At the server's end: those that no line has told yet.
+  template <class Tell>
+  void end(Tell tell) noexcept {
+    if (const unsigned all = std::exchange(untold_, 0))
+      tell(wrong_password_line(last_untold_, all - 1).view());
+  }
+
+private:
+  time::instant quiet_until_{};
+  unsigned untold_ = 0;                           // wrong ones since the last line
+  std::optional<io::ipv6_address> last_untold_{}; // who sent the last of them
+};
+
 // The server's end of the option: its password, and who tries others.
 template <class Kept>
 class password_guard {
@@ -321,31 +350,52 @@ public:
 
   [[nodiscard]] const sign_in& who() const noexcept { return who_; }
 
-  // A line at most once a minute, so that somebody who tries many fills no log.
+  // What the servers of all cores have together (detail/many_cores.hpp).
+  struct for_all {
+    made_once<kept_password> password;
+    sync::guarded<wrong_passwords> wrong;
+  };
+  // As `begin`, where the first core that comes finds it out or makes it, for all. False when the
+  // stop came before.
+  template <class Network, class Tell>
+  task<bool> begin_on_many(Network& net, for_all& all, std::uint16_t port, bool over_https,
+                           bool for_everybody, io::cancel_token stop, Tell tell) {
+    bool made_here = false;
+    const auto make = [&](kept_password& out) {
+      made_here = true;
+      return begin_for_all(net, port, over_https, for_everybody, tell, out);
+    };
+    const bool there = co_await all.password.get(net.loop(), stop, net.core().stop(), make);
+    if (!there || made_here)
+      co_return there;
+    who_.password.take(all.password.secret());
+    who_.make_cookie(port, over_https);
+    who_.is_in_file = std::same_as<Kept, kept_in_file>;
+    co_return true;
+  }
+
+  // See wrong_passwords.
   template <class Tell>
   void wrong_password(const std::optional<io::ipv6_address>& from, time::instant now,
                       Tell tell) noexcept {
-    if (now < quiet_until_) {
-      ++untold_;
-      last_untold_ = from;
-      return;
-    }
-    quiet_until_ = now + time::minutes(1);
-    tell(wrong_password_line(from, std::exchange(untold_, 0)).view());
+    wrong_.one(from, now, tell);
   }
-  // At the server's end: those that no line has told yet.
   template <class Tell>
   void end(Tell tell) noexcept {
-    if (const unsigned all = std::exchange(untold_, 0))
-      tell(wrong_password_line(last_untold_, all - 1).view());
+    wrong_.end(tell);
   }
 
 private:
+  template <class Network, class Tell>
+  task<void> begin_for_all(Network& net, std::uint16_t port, bool over_https, bool for_everybody,
+                           Tell tell, kept_password& out) {
+    co_await begin(net, port, over_https, for_everybody, tell);
+    out = who_.password.to_keep();
+  }
+
   const Kept& kept_;
   sign_in who_;
-  time::instant quiet_until_{};
-  unsigned untold_ = 0;                           // wrong ones since the last line
-  std::optional<io::ipv6_address> last_untold_{}; // who sent the last of them
+  wrong_passwords wrong_; // of a program on one core
 };
 
 } // namespace vtr::web::detail

@@ -213,17 +213,18 @@ public:
   void run(const Program& program, Args&&... args) {
     net::detail::check_program<made_up_core_network, Program, Args&&...>();
     std::tuple<net::detail::lent<Args>...> given{std::forward<Args>(args)...};
-    using own_type = net::detail::given_here<made_up_core_network, net::detail::lent<Args>...>;
+    using network = net::detail::network_of_core<system, Args...>;
+    using own_type = net::detail::given_here<network, net::detail::lent<Args>...>;
     system::machine = machine_;
     shared all(of_.size());
-    std::list<made_up_core_network> nets;
+    std::list<network> nets;
     std::list<std::optional<own_type>> owns;
     std::vector<task<void>> programs;
     for (std::size_t i = 0; i < of_.size(); ++i) {
-      made_up_core_network& net = nets.emplace_back(&all, i, *machine_);
+      network& net = nets.emplace_back(&all, i, *machine_);
       programs.push_back(one(all, i, net, owns.emplace_back(), of_[i], program, given));
     }
-    turns each{this, &all, &nets, {}};
+    turns<network> each{this, &all, &nets, {}};
     for (auto& program_of : programs)
       program_of.handle().resume();
     exec::executor& loop = machine_->loop();
@@ -249,17 +250,18 @@ private:
     time::duration starts_after{};
   };
   // What the threads of the cores and of the keeper do, one after the other.
+  template <class Network>
   struct turns {
     made_up_cores* of;
     shared* all;
-    std::list<made_up_core_network>* nets;
+    std::list<Network>* nets;
     std::optional<time::instant> due; // the keeper's next look
 
     bool poll() noexcept {
       bool progress = false;
       const time::instant now = system::now();
       std::size_t i = 0;
-      for (made_up_core_network& net : *nets) {
+      for (Network& net : *nets) {
         const std::size_t core = i++;
         all->dealt(core).idle(false);
         if (now < of->of_[core].still_until)
@@ -294,10 +296,9 @@ private:
     }
   };
 
-  template <class Own, class Program, class... Kept>
-  static task<void> one(shared& all, std::size_t index, made_up_core_network& net,
-                        std::optional<Own>& own, const core_state& how, const Program& program,
-                        std::tuple<Kept...>& given) {
+  template <class Network, class Own, class Program, class... Kept>
+  static task<void> one(shared& all, std::size_t index, Network& net, std::optional<Own>& own,
+                        const core_state& how, const Program& program, std::tuple<Kept...>& given) {
     if (how.starts_after != time::duration::zero())
       (void)co_await net.loop().sleep_for(how.starts_after);
     try {

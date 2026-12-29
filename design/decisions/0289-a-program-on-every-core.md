@@ -4,7 +4,7 @@
 - Date: 2026-12-28
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
-  `libraries/net/network-testing/`, `hal/linux/net-linux/`
+  `libraries/net/network-testing/`, `libraries/net/web-server/`, `hal/linux/net-linux/`
 
 ## Context
 

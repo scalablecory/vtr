@@ -37,6 +37,7 @@
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/coro/when_all.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -45,6 +46,7 @@
 #include <vtr/neighbors/machine_name.hpp>
 #include <vtr/net/neighborhood.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_text.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/serve.hpp>
@@ -54,6 +56,8 @@ namespace vtr::web {
 namespace detail {
 template <class Network>
 class server_name;
+template <class Network>
+class server_name_of_all;
 } // namespace detail
 
 // The option. The name is 1 to 50 letters, digits and hyphens; with ".local" at its end it is the
@@ -62,7 +66,9 @@ class server_name;
 struct found_as {
   using serve_option = void;
   template <class Network>
-  using name_on = detail::server_name<Network>;
+  using name_on =
+      std::conditional_t<detail::has_cores<Network>, detail::server_name_of_all<Network>,
+                         detail::server_name<Network>>;
 
   explicit found_as(std::string_view name, net::link_choice where = {});
 
@@ -91,6 +97,13 @@ struct foreign_names : host_check {
   // either nowhere.
   void lead_to(const place_served& at, std::string_view name,
                const std::optional<io::ipv6_address>& host) noexcept;
+
+  // The page as it is, and another core's in its place.
+  [[nodiscard]] const line& page() const noexcept { return page_; }
+  void show(const line& page) noexcept {
+    page_ = page;
+    no_.text = page_.view();
+  }
 
   void* server = nullptr; // whose `tell` it is
   tell_line tell = nullptr;
@@ -179,6 +192,7 @@ public:
     foreign_.tell = tell;
     return foreign_;
   }
+  [[nodiscard]] const line& page() const noexcept { return foreign_.page(); }
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
@@ -297,6 +311,69 @@ private:
   own_hostname hostname_;
   foreign_names foreign_;
   std::optional<name_type> name_; // empty until make() had the port
+};
+
+// The name of the server that all cores are together: one of them has it on the network, for
+// several would take each other for other computers. The page that leads to it is the same on all.
+template <class Network>
+class server_name_of_all {
+public:
+  static constexpr time::duration between_lines_of_names = foreign_names::between_lines;
+  using certified = local_names;
+
+  // The option outlives it.
+  server_name_of_all(Network& net, const found_as& option, const place_served& at) noexcept
+      : net_(&net), option_(&option), at_(at), foreign_(net.loop()) {}
+
+  // Once, before all others. Throws: as server_name's constructor.
+  void joins(core_of_server& mine) {
+    all_ = &mine.all();
+    if (mine.leads())
+      own_.emplace(*net_, *option_, at_);
+  }
+  // As server_name's.
+  host_check& hosts(void* server, foreign_names::tell_line tell) noexcept {
+    if (own_)
+      return own_->hosts(server, tell);
+    foreign_.server = server;
+    foreign_.tell = tell;
+    return foreign_;
+  }
+  template <class Tell>
+  task<void> run(io::cancel_token stop, Tell tell) {
+    if (!own_)
+      return [](io::cancel_token) -> task<void> { co_return; }(stop);
+    return own_->run(stop, tell);
+  }
+  template <class Tell>
+  task<void> tell_changes(io::cancel_token stop, Tell tell) {
+    if (!own_)
+      return share_page(stop);
+    return tell_and_share(stop, tell);
+  }
+
+private:
+  template <class Tell>
+  task<void> tell_and_share(io::cancel_token stop, Tell tell) {
+    co_await when_all(own_->tell_changes(stop, tell), share_page(stop));
+  }
+  // The core with the name hands its page out, the others take it.
+  task<void> share_page(io::cancel_token stop) {
+    while (!stop.requested()) {
+      if (own_)
+        all_->leads_to(own_->page());
+      else if (const line page = all_->page(); !page.view().empty())
+        foreign_.show(page);
+      (void)co_await net_->loop().sleep_for(time::seconds(1), stop);
+    }
+  }
+
+  Network* net_;
+  const found_as* option_;
+  place_served at_;
+  server_of_all* all_ = nullptr;
+  std::optional<server_name<Network>> own_; // on one core
+  foreign_names foreign_;                   // on the others
 };
 
 } // namespace detail

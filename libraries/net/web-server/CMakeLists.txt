@@ -4,15 +4,18 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
-    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors
+    web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
-    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp)
+    src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp src/many_cores.cpp)
 foreach(t web_server_test web_server_front_page_test web_server_end_test web_server_clients_test
-    web_server_caller_test web_server_password_test web_server_sign_in_test)
+    web_server_caller_test web_server_password_test web_server_sign_in_test
+    web_server_together_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+vtr_test(NAME web_server_cores_test SOURCES tests/web_server_cores_test.cpp
+  DEPS web-server web-client tls-connect network-testing random sync)
 vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp

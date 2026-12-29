@@ -74,8 +74,10 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/called.hpp>
 #include <vtr/web/detail/front_page.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/server.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/routes.hpp>
@@ -272,6 +274,27 @@ consteval bool password_in_the_open() noexcept {
   return everybody && !(secures<Arg> || ...) && (unsaid.template operator()<Arg>() || ...);
 }
 
+// Whether the program, which runs on every core, has made this object on each of them, as its type
+// and the call of net::run_on_every_core show.
+template <class Network, class State>
+inline constexpr bool made_on_each_core = false;
+template <class Network, class State>
+  requires requires { Network::template is_no_argument<State>; }
+inline constexpr bool made_on_each_core<Network, State> =
+    Network::template is_no_argument<State> && !std::same_as<State, cause_source>;
+// The same where only the start shows it, of an object that somebody changes: a line names its
+// type. Throws: invalid_argument (made_on_each).
+template <class Network, class Told, class State>
+void check_argument(Network& net, Told told, State& object) {
+  if constexpr (!std::is_const_v<State> && !std::same_as<State, cause_source>) {
+    if (net.core().is_argument(__builtin_addressof(object)))
+      return;
+    if (net.core().tells_mistake())
+      tell_from_core(net, told, made_on_each_line(text_of_type<State>.data()).view());
+    raise<invalid_argument>(cores_error::made_on_each);
+  }
+}
+
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
@@ -279,6 +302,12 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   alloc::arena_memory* arenas = nullptr;
   if constexpr ((std::same_as<Option, arenas_from> || ...))
     arenas = &std::get<arenas_from>(options).memory;
+  if constexpr (has_cores<Network>) {
+    const auto told = told_by<Option...>::make(options);
+    std::apply([&](State&... each) { (check_argument(net, told, each), ...); }, state);
+    if constexpr ((std::same_as<Option, arenas_from> || ...))
+      check_argument(net, told, *arenas);
+  }
   // The network's time comes last: the router takes the first date source that it finds.
   using date =
       std::conditional_t<knows_time<Network>, std::tuple<date_from<Network>>, std::tuple<>>;
@@ -351,6 +380,13 @@ task<void> serve(Network& net, Args&&... args) {
                 "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
                 "the table has a parameter for it, or it is const. To end the server give the "
                 "token, stop.token()");
+  static_assert(((serve_option<Args> || detail::is_stop_token<Args> ||
+                  !detail::made_on_each_core<Network, std::remove_reference_t<Args>>) &&
+                 ...),
+                "web::serve: each core has made this object for itself (its type is among the "
+                "template arguments above), so what one client changes another one may not see. "
+                "Give it to net::run_on_every_core, behind the program: a sync::guarded<...> for "
+                "all cores, or net::one_each<...>() if each is to have its own. Or make it const");
   static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
                     (std::same_as<std::remove_cvref_t<Args>, from_everywhere> || ...) ||
                     !detail::has_loopback<Network>(),

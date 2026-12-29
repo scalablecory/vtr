@@ -229,6 +229,8 @@ public:
   // Somebody pressed Ctrl-C, and a core heard of it. Any thread, before end_all.
   void key_pressed() noexcept { by_key_.store(true, std::memory_order_relaxed); }
   [[nodiscard]] bool by_key() const noexcept { return by_key_.load(std::memory_order_relaxed); }
+  // True once, for who asks first.
+  bool tells_mistake() noexcept { return !mistake_told_.exchange(true, std::memory_order_relaxed); }
   // Any thread: everybody's stop, once for all.
   void end_all() noexcept {
     if (ending_.exchange(true, std::memory_order_acq_rel))
@@ -471,6 +473,7 @@ private:
   sync::guarded<port_list> ports_;
   sync::guarded<std::exception_ptr> first_;
   std::atomic<bool> by_key_{false};
+  std::atomic<bool> mistake_told_{false};
   std::atomic<bool> ending_{false};
   std::atomic<bool> quit_{false};
   typename System::sleep sleep_;
