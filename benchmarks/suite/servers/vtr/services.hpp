@@ -1,0 +1,44 @@
+// What the shop works with: its database, its cache, its passwords, and what it asks its network
+// for. Each core that serves has one of its own.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vtr/crypto/argon2.hpp>
+#include <vtr/memcached/cache.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/passwords/keeper.hpp>
+#include <vtr/postgres/database.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/tls/connection.hpp>
+
+namespace shop {
+
+using namespace vtr;
+
+// Where the shop finds its servers: "127.0.0.1:5432".
+struct places {
+  std::string_view postgres, memcached;
+  std::uint32_t connections = 100; // to PostgreSQL at most
+};
+
+struct services {
+  template <net::network Network>
+  services(Network& net, const places& where)
+      : database(net, {.address = "shop@" + std::string(where.postgres) + "/shop",
+                       .password = "shop",
+                       .connections = where.connections}),
+        sessions(net, {.address = where.memcached, .within = 1_s}),
+        passwords(net.loop(), crypto::argon2_cost::small_machine(), net.entropy()),
+        chance(net.entropy()), clock(net.wall_clock()) {}
+
+  postgres::database database;
+  memcached::cache sessions;
+  passwords::keeper passwords;
+  random::entropy_ref chance;
+  tls::clock_ref clock;
+};
+
+} // namespace shop
