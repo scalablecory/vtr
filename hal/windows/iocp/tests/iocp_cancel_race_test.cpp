@@ -3,6 +3,7 @@
 #include "fixtures.hpp"
 
 #include <atomic>
+#include <cstring>
 #include <thread>
 
 #include <winsock2.h>
@@ -18,6 +19,7 @@ time::instant now() { return iocp::monotonic_clock{}.now(); }
 struct ending {
   bool done = false;
   bool arrived = false;
+  int number = -1; // the datagram's, or -1 for one that is not whole
   io::error code{};
 };
 task<void> receive(iocp::udp_socket& s, lease buffer, ending* out, io::cancel_token stop = {}) {
@@ -25,11 +27,13 @@ task<void> receive(iocp::udp_socket& s, lease buffer, ending* out, io::cancel_to
   out->arrived = c.status.has_value();
   if (!c.status)
     out->code = c.status.error();
+  else if (c.buffer.size() == sizeof out->number)
+    std::memcpy(&out->number, c.buffer.bytes().data(), sizeof out->number);
   out->done = true;
 }
 
-// A thread that sends a datagram for each go(). It has a socket of its own, for a port and its
-// sockets are of one thread.
+// A thread that sends a datagram for each go(), with a number from 0 on. It has a socket of its
+// own, for a port and its sockets are of one thread.
 class sender {
 public:
   explicit sender(const ipv4_endpoint& to) : to_(iocp::to_native(to)) {
@@ -54,10 +58,11 @@ private:
         ::YieldProcessor();
         continue;
       }
-      ++sent;
-      if (::sendto(socket_, "x", 1, 0, reinterpret_cast<const ::sockaddr*>(to_.bytes.data()),
-                   to_.size) != 1)
+      if (::sendto(socket_, reinterpret_cast<const char*>(&sent), sizeof sent, 0,
+                   reinterpret_cast<const ::sockaddr*>(to_.bytes.data()),
+                   to_.size) != int{sizeof sent})
         ++refused_;
+      ++sent;
     }
   }
   iocp::socket_address to_;
@@ -88,6 +93,7 @@ TEST_CASE("iocp: a datagram that meets the cancel of its receive is not lost") {
     stop.request_cancel();
     REQUIRE(turn_until(p, [&] { return first.done; }));
     if (first.arrived) {
+      REQUIRE(first.number == i);
       ++arrived;
       pause = pause > step ? pause - step : pause;
       continue;
@@ -98,7 +104,7 @@ TEST_CASE("iocp: a datagram that meets the cancel of its receive is not lost") {
     ending second;
     start_detached(receive(s, pool.try_acquire(), &second));
     REQUIRE(turn_until(p, [&] { return second.done; })); // else the datagram is lost
-    CHECK(second.arrived);
+    REQUIRE(second.number == i);
   }
   CHECK_EQ(from.refused(), 0);
   // They met: each came first in a good part of the rounds.

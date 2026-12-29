@@ -21,6 +21,7 @@ inline constexpr random::key key{0x0123456789abcdef, 0xfedcba9876543210};
 // The receives a socket was asked for, and those that a port unreachable ended.
 struct tally {
   int receives = 0, refused = 0;
+  time::instant first_refusal{}, last_refusal{};
 };
 // A receive that counts its refusal.
 template <class A>
@@ -33,8 +34,11 @@ struct watched_receive {
   }
   auto await_resume() {
     auto c = receive.await_resume();
-    if (!c.status && c.status.error() == io::error::connection_refused)
-      ++seen->refused;
+    if (!c.status && c.status.error() == io::error::connection_refused) {
+      seen->last_refusal = iocp::monotonic_clock{}.now();
+      if (++seen->refused == 1)
+        seen->first_refusal = seen->last_refusal;
+    }
     return c;
   }
 };
