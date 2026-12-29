@@ -1,0 +1,138 @@
+# 0290: A page is made from pieces of HTML that escape what is put into them
+
+- Status: proposed
+- Date: 2026-12-29
+- Phase: 12r (batch 4)
+- Governs: `libraries/net/web/`
+
+## Context
+
+A handler can answer with a finished page (`web::html`), and with JSON. A page that shows
+what a stranger has written has to be put together by hand, and nothing escapes it. The
+benchmark suite asks for such a page (`/fortunes`, `benchmarks/suite/techempower.md`), as
+most sites do. ASP.NET Core has Razor for it, Tokio's server takes askama.
+
+This is an agent's proposal. The owner has asked for the benchmark's scenarios, not for a
+template.
+
+## Alternatives
+
+- **A template language with loops, conditions and inheritance,** as Razor and askama
+  are. A second language with a compiler of its own, for what C++ says already.
+- **A tree of elements in C++** (`tr(td(id), td(message))`). Right by construction, but a
+  person cannot paste HTML into it, and the compiler works for each element.
+- **An `escape()` to call by hand.** Whoever forgets it once has the hole, and it is the
+  wrong answer in an address.
+- **`charconv::format_to` with an escaping argument.** It knows nothing of where in the
+  HTML an argument stands, which decides what is right there.
+
+## Decision
+
+- **1. A piece** is a literal of HTML that the compiler reads. `{name}` in it is a member
+  of the struct that is given with it, as in `postgres`' rows:
+
+  ```cpp
+  struct fortune { int id; std::string_view message; };
+
+  web::page fortunes(std::span<const fortune> all, web::arena& memory) {
+    web::page out(memory);
+    out.add<"<!DOCTYPE html><html><body><h1>Fortunes</h1>">();
+    if (all.empty())
+      out.add<"<p>There are none today.</p>">();
+    else
+      out.add<"<table>">();
+    for (const fortune& each : all)
+      out.add<"<tr><td><a href=\"/fortunes/{id}\">{id}</a></td><td>{message}</td></tr>">(each);
+    if (!all.empty())
+      out.add<"</table>">();
+    out.add<"</body></html>">();
+    return out;
+  }
+  ```
+
+  Loops and conditions are the program's. A page is a handler's result, 200 and
+  `text/html; charset=utf-8`, and lies in the request's arena.
+- **2. A layout** is a function that takes what goes inside:
+
+  ```cpp
+  struct head { std::string_view title; };
+
+  web::page in_our_layout(web::arena& memory, const head& top, auto inside) {
+    web::page out(memory);
+    out.add<"<!DOCTYPE html><html><head><title>{title}</title></head><body>">(top);
+    inside(out);
+    out.add<"</body></html>">();
+    return out;
+  }
+  ```
+- **3. What is put in is escaped by the place where it stands.** There is no way to ask
+  for less.
+
+  | Place | A number | A text |
+  |---|---|---|
+  | between tags, `<title>` and `<textarea>` included | its digits | `& < > " '` escaped |
+  | in an attribute with quotes, except those below | its digits | the same |
+  | in an address (`href`, `src`, `action`, `formaction`), behind a `/` of its path, its `?` or its `#` | its digits | percent-encoded as one segment or value, so a `/`, `?`, `&` or `#` in it is a part of the word |
+  | the whole address | does not compile | does not compile; `web::link` does (item 4) |
+  | an address before its path (`https://{host}/`, `//{host}`) | does not compile | does not compile |
+  | in a tag's or an attribute's name, an attribute without quotes, `on...`, `style`, `srcset`, `srcdoc`, a comment, `<script>`, `<style>` | does not compile | does not compile |
+
+  The compiler's message names the place and what to write there: for a script, a
+  `data-` attribute that the script reads.
+- **4. An address that a stranger gave** is a `web::link`, which only
+  `web::link::from(text)` makes: a `std::optional`, with `http:`, `https:` or `mailto:`,
+  or a path of this site (one `/` at its front, not two, and no `\`). All else, as
+  `javascript:`, is none, and the program says what it shows then.
+- **5. A word that is `.` or `..`** cannot be a segment: a browser goes up a folder, also
+  for `%2E%2E`. It is left out there, so that the link leads to the list and not
+  elsewhere, and one bad row does not end the page.
+- **6. Each piece begins and ends between tags.** One that ends within a tag, a comment,
+  a `<script>` or an attribute does not compile. So the compiler knows the place of each
+  `{name}` from the piece alone. An element may begin in one piece and end in another; it
+  is not checked that it ends.
+- **7. A brace** in the text is written twice (`{{`). A name that the struct does not
+  have, and a member that is in none of the piece's places when it is the struct's only
+  one, do not compile.
+- **8. No memory:** `add` goes on without a word and the page is answered with 500, as
+  `web::html` is. A page that is cut off is never sent as a whole one.
+- **9. A header of its own** (`web/page.hpp`): a program without it has none of it.
+
+What a person writes wrongly, and what becomes of it:
+
+| Written | What happens |
+|---|---|
+| `{massage}` for `{message}` | does not compile; the message lists the members |
+| a text of one's own that holds HTML, given as a member | shown as text, with its `<b>`: visible at the first look. A piece is written for it |
+| escaped already by the program | escaped twice: visible |
+| `href="{url}"` | does not compile; the message names `web::link` |
+| `href="/items/{path}"` with `a/b` in it | one segment, `a%2Fb`, and the route says 404. Two members with a `/` between them are right |
+| `onclick="buy({id})"` | does not compile, though a number would be safe: the next member is a text |
+| `<td>{id}` without `</td>` | compiles; browsers repair it, an unclosed `<table>` is seen |
+| `out.add<...>` behind the page's `return` | the page has moved; does not compile where the page is a local that was returned |
+| a struct whose text lies in an answer that has gone | copied into the page by `add`, so only the call needs it |
+| a run-time text as a piece | does not compile: a piece is a literal |
+
+## Consequences
+
+A visitor writes HTML as it is and cannot forget to escape. Who wants HTML from a stranger
+(a comment with bold words) finds no door here: that needs a sanitizer, which is another
+library. Checks are of the places, not of HTML as a whole.
+
+## Evidence
+
+- The rules by place are those of the WHATWG's HTML standard for the tokenizer's states,
+  and of its URL standard for `%2e`; each row of item 3 gets a test with a real browser,
+  which reads the finished page and is asked for the text and the addresses.
+- Cost, by a probe that is not the library: twelve rows of `/fortunes` (990 bytes) at -O2
+  on a Ryzen 9 5950X with other programs running (load 14). A shape, not a speed.
+
+  | One piece with a number and a text | GCC 14 | Clang 20 |
+  |---|---|---|
+  | A call for each part, as by hand | 107 bytes; 716 and 805 ns for the twelve | 101 bytes; 618 and 624 ns |
+  | One loop over a table | 92 bytes and a table of 72; 773 and 803 ns | 51 bytes and 72; 691 and 712 ns |
+  | Shared by all pieces: a text, an escaped text, a number | 1,113 bytes | 673 bytes |
+
+  So `add` makes the calls that a person would write, and costs what those cost: some 100
+  bytes for such a piece and its literals. The table saves nothing for a piece this short.
+  When the library is there, the same page by hand and by pieces is a benchmark of it,
+  and pieces that need more code than by hand are a defect.
