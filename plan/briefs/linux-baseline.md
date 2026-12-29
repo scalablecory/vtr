@@ -57,7 +57,7 @@ With ASP.NET Core's server from the PC, both of the last two also get
 |---|---|
 | the builds | not measured on a fresh checkout |
 | `connections.py`: which number of connections suits each server | about 40 minutes, by its own reckoning **[window]** |
-| `suite.py`: ten starts of each server, in turns | about 100 minutes, some two of each start of ASP.NET Core for its warm-up **[window]** |
+| `suite.py`: ten starts of each server, in turns | under two hours: 15 minutes for the checks and the search for the rates, then the starts **[window]** |
 
 **The division** is cores for the server, the load tool and the databases, one thread of
 each core. `1/2/4` takes seven cores. `lscpu` says how many there are. With four the only

@@ -264,9 +264,9 @@ def warm_ups(kept):
     took = {name: [start['warm-up']['seconds'] for start in kept.starts[name]
                    if start and 'warm-up' in start] for name in kept.servers}
     if any(took.values()):
-        yield ('Full load before the first number of each start, until %d s of it brought less '
-               'than %.0f %% more: %s.' % (
-                   warming.PIECE * warming.QUIET, 100 * warming.FASTER, ', '.join(
+        yield ('Each start began with full load that is not in the numbers, until the server had '
+               'gained less than %.0f %% in %d s. That took: %s.' % (
+                   100 * warming.FASTER, warming.PIECE * warming.QUIET, ', '.join(
                        '%s %.0f s%s' % (
                            TITLES[name], statistics.mean(its), '' if min(its) == max(its) else
                            ' in the mean (%d s to %d s)' % (min(its), max(its)))
@@ -280,8 +280,8 @@ def orders(kept):
                       if start and any(file.get('shop') for file in start['rows'].values())]
                for name in kept.servers}
     if any(map(any, written.values())):
-        yield ('Orders that a start had written before its last row, beside the %s that were '
-               'there: %s. Who answers more writes more of them.' % (
+        yield ('Each start began with %s orders in the database. Before its last row its clients '
+               'had made so many more: %s. A faster server gets more of them.' % (
                    '{:,}'.format(database.FIRST_ORDERS), ', '.join(
                        '%s %s' % (TITLES[name], '{:,}'.format(round(statistics.mean(its), -3)))
                        for name, its in written.items() if its)))

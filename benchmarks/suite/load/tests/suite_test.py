@@ -256,8 +256,8 @@ class SuiteTest(InAFolder):
                 self.assertEqual(sum(its[:3] == (name, 2, way) for its in made.pieces), count)
         for _, _, _, options in made.pieces:
             self.assertEqual(options[:4], ('--warm-up', '0', '--seconds', '8'))
-        self.assertIn('Full load before the first number of each start, until 24 s of it brought '
-                      'less than 3 % more: vtr 32 s, Tokio 32 s, ASP.NET Core 72 s.', page)
+        self.assertIn('until the server had gained less than 3 % in 24 s. That took: vtr 32 s, '
+                      'Tokio 32 s, ASP.NET Core 72 s.', page)
         self.assertNotIn('STILL GETTING FASTER', page)
         self.assertIn('requests a second by HTTP/1.1 after 72 s of warm-up,', self.said)
         self.assertFalse([name for name in os.listdir(self.folder) if name.startswith('warming')])
@@ -304,9 +304,11 @@ class SuiteTest(InAFolder):
             its['shop']['new_orders'] = {'vtr': 150_200, 'tokio': 180_400, 'aspnet': 40_000}[
                 name] if row == 'https' else 7
         page, _ = self.run_it(MadeUp(self.folder, starts=1, does=writes))
-        self.assertIn('beside the 200,000 that were there: vtr 150,000, Tokio 180,000, ASP.NET '
-                      'Core 40,000. Who', page)
-        self.assertNotIn('Orders that', self.run_it(MadeUp(self.folder + '-2', starts=1))[0])
+        self.assertIn('Each start began with 200,000 orders in the database. Before its last row '
+                      'its clients had made so many more: vtr 150,000, Tokio 180,000, ASP.NET Core '
+                      '40,000. A', page)
+        none, _ = self.run_it(MadeUp(self.folder + '-2', starts=1))
+        self.assertNotIn('orders in the database', none)
 
     def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
         page, _ = self.run_it(MadeUp(self.folder, starts=5))
