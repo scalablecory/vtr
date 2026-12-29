@@ -78,8 +78,8 @@ with an older commit):
   Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
   connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
   server failed the changed case once, in the run without a mutation before entry 33 of
-  `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
-  has no verdict since.
+  `servers/mutations.json`, whose output nobody read, and then passed 7 of 7, the last
+  time before that entry, which is killed.
 - ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
   run, where ten times the unknown email took less than half of ten times the wrong
   password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30
@@ -187,3 +187,60 @@ also spoils the numbers.
 - The servers take turns, one short run each, round after round, so that a slow drift of
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
+
+## How every program is to end with the suite
+
+What there is (2026-12-29): on Linux the kernel ends the server and the databases when the
+Python program that started them has gone (`database.ends_with_us`), and Ctrl+C ends them
+in order. On Windows `servers/beside/Beside.cs` puts itself and the server into a job
+object with a mask of processors, and all of it ends when its input is closed. Not there
+yet: a limit on memory, one unit for all in WSL, and a number of processors in place of
+the mask.
+
+The design of the rest, not built:
+
+- In WSL the suite starts itself again as the main process of a `systemd-run --user` unit,
+  with its own affinity as the unit's, since a unit does not inherit it. Only so does all
+  end when the suite is killed. Ctrl+C ends the program that asked for the unit and
+  perhaps not the unit, so the inner suite also ends when its input is closed: to be tried
+  first. `--memory` sets the unit's limit.
+- On Windows the job object gets `--memory` and a number of processors too, and it also
+  ends when no line has come for 5 seconds. Not known: whether the end of the input of a
+  Windows program that WSL started reaches it however the suite dies. Hence the 5 seconds.
+
+Each way to end, against everybody who is still there. Each cell is a test:
+
+| | the server | the databases | the Windows side | the page |
+|---|---|---|---|---|
+| the end of the time | ended | ended | ended | written |
+| Ctrl+C, or the terminal closes | ended | ended | input closed: ended | none, and it says so |
+| `kill -9` of the suite | the unit goes with its main process | the same | no line for 5 s: ended | none |
+| the server crashes | gone | ended | ended | the row says so |
+| `load` crashes | ended | ended | ended | the row says so |
+| `--memory` is used up | the unit is ended | the same | the job is ended | the row says so |
+| WSL is shut down | gone | gone | no line for 5 s: ended | none |
+
+## What stands on 2026-12-28
+
+Read in the source; nothing was built or run for it. "One" is a server on one core.
+
+| | HTTP/1.1 | HTTP/2 | HTTP/3 | Every core |
+|---|---|---|---|---|
+| Linux | one: `web::serve`, `web-host` | one: `web-host` | one: `web-host` | HTTP/1.1 alone, in `examples/multicore-http` on `http::serve`: one executor and one `SO_REUSEPORT` listener for each core. No framework, no TLS |
+| Windows | one: `web::serve` over `iocp` | no server; the layers pass their tests over `iocp` | no server; QUIC alone serves over `iocp` | nothing |
+| Hyper-V, no OS | one: `web::serve` on `hyperv-board`, and hello-web | one: hello-web | one: hello-web | nothing serves. The cores start there, each with its timer and doorbell (`hyperv_smp_demo`, four on the real host). `examples/multiqueue-http` serves on up to four cores, on virtio-net under QEMU |
+
+So one source file serves HTTP/1.1 on all three today, on one core, by `web::serve`. The
+largest gap is every core, and it is different work on each:
+
+| Where | What is missing | Whose files | The smallest honest way |
+|---|---|---|---|
+| all | a call that starts a program on each core | `network`, `net-linux`, `net-windows` (the PC's) | a function beside `net::run`, each core with its own network, table and clients |
+| Linux, TCP | `net-linux`'s `listen` does not pass `reuse_port` on | `net-linux` (the PC's); `uring` has it | pass it on |
+| Linux, UDP | `uring::udp_options` has no `reuse_port` | `uring` (the Linux lead's) | a question under the claim: one field, as TCP has it |
+| Windows, TCP | "a port belongs to one thread": an accepted socket joins its listener's port | `iocp` (the PC's) | the accepted socket is joined to the port of the core that it is handed to, in turn, over `mpsc_ring` and `iocp::doorbell` |
+| Windows, UDP | no two sockets on one port | `iocp` (the PC's) | `SIO_CPU_AFFINITY`. First an experiment: whether it divides loopback traffic at all is not known. Else one core receives and hands on |
+| Hyper-V | one adapter, one channel, one core; `net::machine` belongs to one core | `hyperv`, `hyperv-board`, `net-config` (the PC's) | first `multiqueue-http`'s way: the channel's core hands each frame to its owner. Then NetVSC's subchannels, one for each core, the host dividing the flows |
+| Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
+| all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
+| HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |

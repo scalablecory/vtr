@@ -416,7 +416,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
-  what reads a stranger's bytes, when a connection or stream is ended, a client too) ask
+  what reads a stranger's bytes, when a connection or stream is ended, a client too, a
+  program that chooses or judges, whose list of ways to choose wrongly comes first) ask
   the lead for a fresh reader when the first tests are green, before mutants, documents
   and gates, and wait for the answer before the mutation run: a mutant shows that a line
   is tested, never that a case is missing or that the test promises the wrong thing. A

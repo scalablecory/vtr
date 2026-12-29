@@ -64,28 +64,7 @@ profile of the same load.
 
 ## What stands on 2026-12-28
 
-Read in the source; nothing was built or run for it. "One" is a server on one core.
-
-| | HTTP/1.1 | HTTP/2 | HTTP/3 | Every core |
-|---|---|---|---|---|
-| Linux | one: `web::serve`, `web-host` | one: `web-host` | one: `web-host` | HTTP/1.1 alone, in `examples/multicore-http` on `http::serve`: one executor and one `SO_REUSEPORT` listener for each core. No framework, no TLS |
-| Windows | one: `web::serve` over `iocp` | no server; the layers pass their tests over `iocp` | no server; QUIC alone serves over `iocp` | nothing |
-| Hyper-V, no OS | one: `web::serve` on `hyperv-board`, and hello-web | one: hello-web | one: hello-web | nothing serves. The cores start there, each with its timer and doorbell (`hyperv_smp_demo`, four on the real host). `examples/multiqueue-http` serves on up to four cores, on virtio-net under QEMU |
-
-So one source file serves HTTP/1.1 on all three today, on one core, by `web::serve`. The
-largest gap is every core, and it is different work on each:
-
-| Where | What is missing | Whose files | The smallest honest way |
-|---|---|---|---|
-| all | a call that starts a program on each core | `network`, `net-linux`, `net-windows` (the PC's) | a function beside `net::run`, each core with its own network, table and clients |
-| Linux, TCP | `net-linux`'s `listen` does not pass `reuse_port` on | `net-linux` (the PC's); `uring` has it | pass it on |
-| Linux, UDP | `uring::udp_options` has no `reuse_port` | `uring` (the Linux lead's) | a question under the claim: one field, as TCP has it |
-| Windows, TCP | "a port belongs to one thread": an accepted socket joins its listener's port | `iocp` (the PC's) | the accepted socket is joined to the port of the core that it is handed to, in turn, over `mpsc_ring` and `iocp::doorbell` |
-| Windows, UDP | no two sockets on one port | `iocp` (the PC's) | `SIO_CPU_AFFINITY`. First an experiment: whether it divides loopback traffic at all is not known. Else one core receives and hands on |
-| Hyper-V | one adapter, one channel, one core; `net::machine` belongs to one core | `hyperv`, `hyperv-board`, `net-config` (the PC's) | first `multiqueue-http`'s way: the channel's core hands each frame to its owner. Then NetVSC's subchannels, one for each core, the host dividing the flows |
-| Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
-| all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
-| HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](phase-16-performance-loop.md), item 1 |
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What is never claimed from one machine
 
@@ -222,7 +201,8 @@ In benchmarks/suite/load: a program in C++ over `net::network`, one thread and o
 for each core. For the owner: point it at any server and read the table.
 
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
-      item 12), in WSL and on Windows, each with a test:
+      item 12), in WSL and on Windows, each with a test
+      ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
   - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
         Windows on no more than as many;
   - [ ] server, tool and databases are on threads of their own, and where they cannot be
@@ -455,13 +435,12 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 4. The shop on vtr, on one core
 
-*1 done: [in full](done/phase-12r-benchmark-suite.md).*
+*2 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
-- [x] One command measures the three servers and makes the page above.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.

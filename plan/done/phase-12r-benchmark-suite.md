@@ -245,3 +245,4 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
 - [x] vtr's server was read by somebody who has not written it: nothing on the wire is
       left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
       server that remembers a right password nor one that keeps products; now it does.
+- [x] One command measures the three servers and makes the page above.

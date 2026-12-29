@@ -4,6 +4,8 @@
 
 *66 done: [in full](../done/tools.md).*
 
+- [ ] **A77.** `mutate.py` keeps the output of a failed baseline. (12r servers
+  self-review, 2026-12-29.)
 - [ ] **A72.** From the self-review of tools batch 14 (2026-12-25): `mutate.py --compare
   OLD.jsonl NEW.jsonl` prints the counts of two verdict files and each entry that differs
   (was a survivor one before?); a run says at its start when most mutants cannot be
