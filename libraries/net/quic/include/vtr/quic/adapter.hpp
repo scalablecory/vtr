@@ -32,9 +32,13 @@
 // second socket is the connection's API (migrate) and is not wired in this driver.
 #pragma once
 
+#include <coroutine>
 #include <cstdint>
+#include <new>
 #include <optional>
 #include <span>
+#include <type_traits>
+#include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -159,19 +163,28 @@ private:
       waiting_->request_cancel();
   }
 
-  // Sends everything `c` has, one datagram per buffer; with none free, what is left stays
-  // with the connection (the header comment).
-  vtr::task<send_end> send_all(connection& c, io::cancel_token stop);
+  // The connection's next datagram, in a buffer of its own, and where it goes. An empty lease:
+  // there is none, and `ended` says why; what found no buffer stays with the connection.
+  vtr::lease next_datagram(connection& c, endpoint_type& to, send_end& ended) noexcept;
+  // Datagrams of one connection in a row before the others are next.
+  static constexpr int most_datagrams = 64;
 
-  // Whether the next datagram may go: not without a buffer in the socket, or after `stop`. One
-  // that failed for another reason is lost, which concerns only its own connection. It is no
-  // endless loop: a lost datagram counts as sent, so the congestion window ends it.
-  vtr::task<bool> send_one(vtr::lease out, endpoint_type to, io::cancel_token stop);
-
+  // The two things that run and serve await, objects in their frames and no coroutines, so that
+  // neither takes memory once it runs: with a frame for each, one that is refused would end
+  // the server for all its connections.
+  //
+  // Sends one datagram. Its value: whether the next may go: not without a buffer in the socket,
+  // or after `stop`. One that failed for another reason is lost, which concerns only its own
+  // connection. It is no endless loop: a lost datagram counts as sent, so the congestion window
+  // ends it.
+  class sending;
   // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
   // reserve and drops what comes (the header comment). After a failed receive it only waits,
-  // until the next may begin.
-  vtr::task<wait_result> wait(time::instant at, vtr::lease& in, io::cancel_token stop);
+  // until the next may begin. Its value: how it ended.
+  class waiting;
+  // What a receive brought: into `in`, or counted.
+  wait_result received(io::completion<io::datagram_info<endpoint_type>> got, bool dropping,
+                       vtr::lease& in) noexcept;
 
   // After a receive that failed with `why`: when the next may begin.
   void rest(io::error why) noexcept;

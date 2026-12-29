@@ -171,8 +171,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
   a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
-  `run` 240 bytes with `wait` 688, `send_all` 272 and `send_one` 400 on linux-gcc, 960 in
-  all on linux-clang, which folds them in; `serve` 1968 on linux-gcc, 2784 on linux-clang.
+  `run` 712 bytes on linux-gcc and 408 on linux-clang, `serve` 2544 and 1976. Each is one
+  frame, taken by the call: once it runs, the driver asks for no memory but the backlog's.
   They come from the driver's `Frames` resource (`vtr::default_frames` by default, the
   allocators' bucketed pool).
 - An endpoint's work for a datagram, a due timer, a `wake(connection)` or a new client
@@ -311,7 +311,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (24): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
+  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (24): who has a turn at a server of up to 400 connections,

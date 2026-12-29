@@ -48,14 +48,22 @@ vtr::task<void> driver<Socket, Timers, Frames>::run(connection& c, Handler& hand
                                                     io::cancel_token stop) {
   while (!stop.requested() && c.state() != conn_state::closed) {
     handler(c);
-    co_await send_all(c, stop);
+    send_end sent = send_end::more;
+    for (int i = 0; i < most_datagrams && sent == send_end::more && !stop.requested(); ++i) {
+      endpoint_type to{};
+      vtr::lease out = next_datagram(c, to, sent);
+      if (out.empty())
+        break;
+      if (!co_await sending(*this, std::move(out), to, stop))
+        sent = send_end::held;
+    }
     const time::instant at = c.next_timeout();
     if (at <= timers_->now()) {
       c.on_timeout(timers_->now());
       continue;
     }
     vtr::lease in;
-    const wait_result r = co_await wait(at, in, stop);
+    const wait_result r = co_await waiting(*this, at, in, stop);
     if (r == wait_result::datagram)
       c.receive(in.bytes(), to_path(source_), 0, timers_->now());
     else if (r == wait_result::timeout && timers_->now() >= c.next_timeout())
@@ -97,7 +105,15 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
           continue;
         }
       }
-      const send_end sent = co_await send_all(*c, stop);
+      send_end sent = send_end::more;
+      for (int i = 0; i < most_datagrams && sent == send_end::more && !stop.requested(); ++i) {
+        endpoint_type to{};
+        vtr::lease out = next_datagram(*c, to, sent);
+        if (out.empty())
+          break;
+        if (!co_await sending(*this, std::move(out), to, stop))
+          sent = send_end::held;
+      }
       if constexpr (requires { handler.sent(*c); })
         handler.sent(*c);
       if (sent != send_end::all)
@@ -118,7 +134,7 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
     }
     woken_ = false; // whom it was for is ready, and `at` knows
     vtr::lease in;
-    const wait_result r = co_await wait(at, in, stop);
+    const wait_result r = co_await waiting(*this, at, in, stop);
     if (r == wait_result::dropped)
       continue; // no connection saw it, and there is still no buffer
     held = false;
@@ -137,7 +153,7 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         for (std::size_t i = 0; i < o.reply; ++i)
           spare[i] = reply_buf[i];
         out.commit(static_cast<std::uint32_t>(o.reply));
-        co_await send_one(std::move(out), from, stop);
+        (void)co_await sending(*this, std::move(out), from, stop);
       }
     }
     if constexpr (requires { handler.no_turn(); })
@@ -147,123 +163,236 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
-auto driver<Socket, Timers, Frames>::send_all(connection& c, io::cancel_token stop)
-    -> vtr::task<send_end> {
-  for (int i = 0; i < 64 && !stop.requested(); ++i) {
-    vtr::lease out = pool_->try_acquire();
-    if (out.empty()) {
-      ++stats_->no_buffer;
-      co_return send_end::held;
+vtr::lease driver<Socket, Timers, Frames>::next_datagram(connection& c, endpoint_type& to,
+                                                         send_end& ended) noexcept {
+  vtr::lease out = pool_->try_acquire();
+  if (out.empty()) {
+    ++stats_->no_buffer;
+    ended = send_end::held;
+    return out;
+  }
+  const auto d = c.send(out.spare(), timers_->now());
+  if (d.size == 0) {
+    ended = send_end::all;
+    return {};
+  }
+  out.commit(static_cast<std::uint32_t>(d.size));
+  to = from_path<endpoint_type>(d.to);
+  return out;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+class driver<Socket, Timers, Frames>::sending {
+public:
+  sending(driver& by, vtr::lease out, endpoint_type to, io::cancel_token stop)
+      : by_(by), send_(by.sock_->send_to(std::move(out), to, stop)) {}
+  sending(const sending&) = delete;
+  sending& operator=(const sending&) = delete;
+
+  bool await_ready() { return send_.await_ready(); }
+  template <class Promise>
+  auto await_suspend(std::coroutine_handle<Promise> waiter) {
+    return send_.await_suspend(waiter);
+  }
+  bool await_resume() {
+    const auto s = send_.await_resume();
+    if (s.status) {
+      ++by_.stats_->datagrams_out;
+      return true;
     }
-    const auto d = c.send(out.spare(), timers_->now());
-    if (d.size == 0)
-      co_return send_end::all;
-    out.commit(static_cast<std::uint32_t>(d.size));
-    if (!co_await send_one(std::move(out), from_path<endpoint_type>(d.to), stop))
-      co_return send_end::held;
+    const io::error e = s.status.error();
+    if (e == io::error::no_buffer_space)
+      ++by_.stats_->no_buffer; // dropped: exhaustion is not waited out
+    else if (e != io::error::canceled)
+      ++by_.stats_->socket_errors;
+    return !io::is_outcome(e);
   }
-  co_return send_end::more;
-}
+
+private:
+  driver& by_;
+  decltype(std::declval<Socket&>().send_to(std::declval<vtr::lease>(),
+                                           std::declval<endpoint_type>(),
+                                           std::declval<io::cancel_token>())) send_;
+};
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
-vtr::task<bool> driver<Socket, Timers, Frames>::send_one(vtr::lease out, endpoint_type to,
-                                                         io::cancel_token stop) {
-  auto s = co_await sock_->send_to(std::move(out), to, stop);
-  if (s.status) {
-    ++stats_->datagrams_out;
-    co_return true;
-  }
-  const io::error e = s.status.error();
-  if (e == io::error::no_buffer_space)
-    ++stats_->no_buffer; // dropped: exhaustion is not waited out
-  else if (e != io::error::canceled)
-    ++stats_->socket_errors;
-  co_return !io::is_outcome(e);
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
-auto driver<Socket, Timers, Frames>::wait(time::instant at, vtr::lease& in, io::cancel_token stop)
-    -> vtr::task<wait_result> {
-  if (woken_) {
-    woken_ = false;
-    co_return wait_result::timeout;
-  }
-  if constexpr (keeps_backlog)
-    if (!backlog_.empty()) {
-      const time::instant now = timers_->now();
-      time::instant again = now; // others have a turn, and then this goes on
-      if (backlog_.may_give()) {
-        in = pool_->try_acquire();
-        if (!in.empty()) {
-          source_ = backlog_.pop(in);
-          co_return wait_result::datagram;
+class driver<Socket, Timers, Frames>::waiting {
+public:
+  waiting(driver& by, time::instant at, vtr::lease& in, io::cancel_token stop) : by_(by), in_(in) {
+    if (by.woken_) {
+      by.woken_ = false;
+      return;
+    }
+    if constexpr (keeps_backlog)
+      if (!by.backlog_.empty()) {
+        const time::instant now = by.timers_->now();
+        time::instant again = now; // others have a turn, and then this goes on
+        if (by.backlog_.may_give()) {
+          in = by.pool_->try_acquire();
+          if (!in.empty()) {
+            by.source_ = by.backlog_.pop(in);
+            known_ = wait_result::datagram;
+            return;
+          }
+          again = now + time::milliseconds(1); // they wait here for a buffer
         }
-        again = now + time::milliseconds(1); // they wait here for a buffer
+        at = at < again ? at : again;
       }
-      at = at < again ? at : again;
+    begin(at, stop);
+  }
+  waiting(const waiting&) = delete;
+  waiting& operator=(const waiting&) = delete;
+  ~waiting() {
+    if (on_ == what::nothing)
+      return;
+    by_.waiting_ = nullptr;
+    if (on_ == what::time)
+      pause_.~pause_type();
+    else
+      receive_.~receive_type();
+  }
+
+  bool await_ready() {
+    return on_ == what::nothing ||
+           (on_ == what::time ? pause_.await_ready() : receive_.await_ready());
+  }
+  template <class Promise>
+  auto await_suspend(std::coroutine_handle<Promise> waiter) {
+    using handle = std::coroutine_handle<>;
+    constexpr bool transfers =
+        suspends_by_handle<pause_type, Promise> || suspends_by_handle<receive_type, Promise>;
+    using answer = std::conditional_t<transfers, handle, bool>;
+    return on_ == what::time ? suspend<answer>(pause_, waiter) : suspend<answer>(receive_, waiter);
+  }
+  wait_result await_resume() {
+    if (on_ == what::nothing)
+      return known_;
+    if (on_ == what::time) {
+      pause_.await_resume();
+      ended();
+      return wait_result::timeout;
     }
-  const bool resting = timers_->now() < receive_at_;
-  vtr::lease buf;
-  if (resting) {
-    at = at < receive_at_ ? at : receive_at_;
-  } else {
-    if (reserve_.empty())
-      reserve_ = pool_->try_acquire();
-    buf = pool_->try_acquire();
+    auto got = receive_.await_resume();
+    ended();
+    return by_.received(std::move(got), dropping_, in_);
   }
-  const bool dropping = buf.empty();
-  io::linked_cancel_source link(stop);
-  if (resting || (dropping && reserve_.empty())) {
-    // Without a buffer at all, only a timer, wake() or stop ends the wait.
-    stats_->no_buffer += !resting;
-    waiting_ = &link.source();
-    const time::instant soonest = timers_->now() + shortest_pause;
-    co_await io::pause_until(*timers_, at < soonest ? soonest : at, link.token());
-    waiting_ = nullptr;
-    woken_ = false;
-    co_return wait_result::timeout;
+
+private:
+  enum class what : std::uint8_t { nothing, time, datagram };
+  using pause_type = decltype(io::pause_until(std::declval<Timers&>(), time::instant{},
+                                              std::declval<io::cancel_token>()));
+  using receive_type = decltype(std::declval<Socket&>().receive_from(
+      std::declval<vtr::lease>(), std::declval<io::cancel_token>()));
+
+  void begin(time::instant at, io::cancel_token stop) {
+    const bool resting = by_.timers_->now() < by_.receive_at_;
+    vtr::lease buf;
+    if (resting) {
+      at = at < by_.receive_at_ ? at : by_.receive_at_;
+    } else {
+      if (by_.reserve_.empty())
+        by_.reserve_ = by_.pool_->try_acquire();
+      buf = by_.pool_->try_acquire();
+    }
+    dropping_ = buf.empty();
+    link_.emplace(stop);
+    if (resting || (dropping_ && by_.reserve_.empty())) {
+      // Without a buffer at all, only a timer, wake() or stop ends the wait.
+      by_.stats_->no_buffer += !resting;
+      const time::instant soonest = by_.timers_->now() + shortest_pause;
+      ::new (static_cast<void*>(__builtin_addressof(pause_)))
+          pause_type(io::pause_until(*by_.timers_, at < soonest ? soonest : at, link_->token()));
+      on_ = what::time;
+    } else {
+      if (dropping_) {
+        by_.reserve_.clear();
+        buf = std::move(by_.reserve_);
+      }
+      if (at != time::instant::max())
+        until_.emplace(*by_.timers_, link_->source(), at);
+      ::new (static_cast<void*>(__builtin_addressof(receive_)))
+          receive_type(by_.sock_->receive_from(std::move(buf), link_->token()));
+      on_ = what::datagram;
+    }
+    by_.waiting_ = &link_->source();
   }
-  if (dropping) {
-    reserve_.clear();
-    buf = std::move(reserve_);
+  void ended() noexcept {
+    by_.waiting_ = nullptr;
+    by_.woken_ = false;
   }
-  std::optional<typename Timers::deadline> dl;
-  if (at != time::instant::max())
-    dl.emplace(*timers_, link.source(), at);
-  waiting_ = &link.source();
-  auto c = co_await sock_->receive_from(std::move(buf), link.token());
-  waiting_ = nullptr;
-  woken_ = false;
+
+  template <class Awaiter, class Promise>
+  static constexpr bool suspends_by_handle =
+      std::is_convertible_v<decltype(std::declval<Awaiter&>().await_suspend(
+                                std::declval<std::coroutine_handle<Promise>>())),
+                            std::coroutine_handle<>>;
+  // Suspends in one of the two, whose await_suspend may answer in different ways. Touches
+  // nothing of this object afterwards: the coroutine may have run on and ended by then.
+  template <class Answer, class Awaiter, class Promise>
+  static Answer suspend(Awaiter& in, std::coroutine_handle<Promise> waiter) {
+    using answered = decltype(in.await_suspend(waiter));
+    if constexpr (std::is_same_v<answered, Answer>) {
+      return in.await_suspend(waiter);
+    } else if constexpr (std::is_same_v<Answer, bool>) {
+      in.await_suspend(waiter);
+      return true;
+    } else if constexpr (std::is_void_v<answered>) {
+      in.await_suspend(waiter);
+      return std::noop_coroutine();
+    } else if constexpr (std::is_same_v<answered, bool>) {
+      return in.await_suspend(waiter) ? Answer(std::noop_coroutine()) : Answer(waiter);
+    } else {
+      return in.await_suspend(waiter);
+    }
+  }
+
+  driver& by_;
+  vtr::lease& in_;
+  std::optional<io::linked_cancel_source> link_;
+  std::optional<typename Timers::deadline> until_; // of a receive
+  union {                                          // the one that on_ says
+    pause_type pause_;
+    receive_type receive_;
+  };
+  what on_ = what::nothing;                  // nothing: the end was known at once, `known_`
+  bool dropping_ = false;                    // it receives into the reserve
+  wait_result known_ = wait_result::timeout; // when nothing was waited for
+};
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Frames>
+auto driver<Socket, Timers, Frames>::received(io::completion<io::datagram_info<endpoint_type>> got,
+                                              bool dropping, vtr::lease& in) noexcept
+    -> wait_result {
   if constexpr (keeps_backlog)
     backlog_.at_socket();
   if (dropping)
-    reserve_ = std::move(c.buffer);
-  if (!c.status) {
-    if (c.status.error() == io::error::canceled)
-      co_return wait_result::timeout;
+    reserve_ = std::move(got.buffer);
+  if (!got.status) {
+    if (got.status.error() == io::error::canceled)
+      return wait_result::timeout;
     ++stats_->socket_errors;
-    rest(c.status.error());
-    co_return wait_result::failed;
+    rest(got.status.error());
+    return wait_result::failed;
   }
   reported_ = false;
   backoff_ = time::milliseconds(1);
   if (dropping) {
     ++stats_->no_buffer;
-    co_return wait_result::dropped;
+    return wait_result::dropped;
   }
   ++stats_->datagrams_in;
-  if (c.status->truncated) {
+  if (got.status->truncated) {
     ++stats_->truncated; // a datagram larger than the buffer: not QUIC we can read
-    co_return wait_result::failed;
+    return wait_result::failed;
   }
-  source_ = c.status->source;
-  in = std::move(c.buffer);
+  source_ = got.status->source;
+  in = std::move(got.buffer);
   if constexpr (keeps_backlog)
     if (!backlog_.empty() && backlog_.put(source_, in.bytes())) { // older ones go first
       in.clear();
       source_ = backlog_.pop(in);
     }
-  co_return wait_result::datagram;
+  return wait_result::datagram;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Frames>

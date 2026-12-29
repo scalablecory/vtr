@@ -100,7 +100,8 @@ caller releases it. `respond`, `respond_head` and `respond_data` copy their argu
 all of which must outlive `serve`. Each awaited or streaming request is a coroutine whose
 frame comes from the server's `Frames` (the default pool unless the fourth template
 argument names another `frame_allocator_source`; a refused frame: 503 at once, `no_frame`;
-the driver's and `serve`'s frames are the default pool's); each takes one response buffer
+the driver's and `serve`'s frames, one each, are the default pool's and are taken when
+`serve` is called, none after that); each takes one response buffer
 from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
 waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
 (then the stream is reset). With `stall_timeout` set, a response whose octets, queued here
@@ -237,6 +238,8 @@ What each test checks is in `tests/README.md`.
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
+- `http3_refused_frame_test` (2 cases, the same bench): the server's turns ask for no
+  memory for a coroutine, and none that is refused costs a connection.
 - `http3_server_sessions_test` (7 cases, the same bench): a deadline giving turns to its
   own connection alone, each connection's own deadline, a connection's state gone when it
   is made anew or the server ends, and each address's count against a plain table, also

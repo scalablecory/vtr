@@ -11,6 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   room has its ring and keeps it.
 - Usage guide unchanged: its programs answer through `server`, whose calls are the same,
   and give each connection its own memory.
+- Fixed: when there was no memory for a coroutine of the QUIC driver, `serve` threw and the
+  server ended for all its connections. While it serves, the driver asks for none now.
 - Fixed: `serve` did not return after a stop when the last connection's slot went, in its
   closing period, to a new client that was then refused (no TLS session, no entropy).
 - The guide's server tells TLS and QUIC what the processor has for AES

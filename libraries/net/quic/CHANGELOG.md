@@ -27,6 +27,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   lost stayed taken until the idle timeout. `driver::serve` now takes what waits at the
   socket into memory of its own, at most 8 MiB, when the socket can hand it out
   (`io::waiting_datagram_socket`). Hazard "A burst larger than 8 MiB is cut".
+- Fixed: `driver::serve` and `run` called a coroutine for each send and each wait, and one
+  that found no memory ended the server for all its connections. They need no memory once
+  they run.
 - Usage guide unchanged: a server's program is the same; what its driver keeps of a burst
   and whom a full endpoint puts off is in the README.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
