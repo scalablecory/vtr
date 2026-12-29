@@ -2997,8 +2997,7 @@ Done:
     that the other never ran. `--check-spec` could refuse the second. (By reading.)
 - [ ] **N182.** One command for a finished feature's tests, ten minutes at most, three of
   them mutations (the owner, 2026-12-28; `plan/rules.md`). Being designed under the claim
-  "a finished feature's tests in ten minutes"; first the share of faults that a choice
-  finds is measured.
+  "a finished feature's tests in ten minutes".
   - [ ] It tries more seeds of the twins that a batch touched, about 20 s: 600 seeds of
     one twin found the only fault that needed a run at the end, where its own 20 had
     passed on three compilers. (From the DNS over TLS self-review, 2026-12-28.)
