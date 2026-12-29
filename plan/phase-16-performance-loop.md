@@ -117,6 +117,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
           ID for a while, and it refuses the client's next move until one comes: a packet
           was refused in 6 of 100 of those worlds at 5 % loss, in 14 (four IDs) and 42
           (two) at 20 %, in none without loss.
+    - [x] A client with two IDs that turns back to its earlier address within 5 ms, or
+          moves on after coming back to a proven one, is followed (`quic_paths_test`). It
+          was lost before in the first case and refused in the second.
+  - [x] Copies of a client's packets that keep coming from a proven address where nobody
+        is any more do not renew that address's validation (`quic_paths_test`). A 1 MB
+        download with a copy every 20 ms had not ended after 100 s and drew 9.3 MB there;
+        now it takes 6.7 s and 0.57 MB (from another port of the same host 13.4 s and
+        1.1 MB, 40 s and 15.9 MB before).
+    - [ ] It takes 0.5 s without copies: who can send one before each of the client's own
+          packets still slows a connection down, for 3 s an address.
   - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
         any of the last four proves the address, for round trips longer than the PTO
         (`quic_paths_test`).
