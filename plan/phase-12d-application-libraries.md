@@ -1,5 +1,8 @@
 # Phase 12d: Application libraries
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Split from phase 12 (the owner, 2026-12-13). Since 2026-12-17, when the phases were
 aligned with the milestones, it is part of M18, the rest of the libraries
 (`plan/milestones.md`, "The milestones after M4"): what hello-web (M5) takes from it,

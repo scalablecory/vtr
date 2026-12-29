@@ -41,8 +41,8 @@
   {"function": "Power-off", "component": ["x86_64-uefi"]},
   {"function": "Network (virtio-net, where the host has no adapter)", "component": ["virtio", "barrier"],
    "note": "For QEMU and KVM; Hyper-V offers none"},
-  {"function": "Azure's PCI devices (vPCI)", "plan": ["14: Hyper-V vPCI"]},
-  {"function": "Azure's fast network adapter (MANA)", "plan": ["14: MANA"]}
+  {"function": "Azure's PCI devices (vPCI)", "plan": ["28: Hyper-V vPCI"]},
+  {"function": "Azure's fast network adapter (MANA)", "plan": ["28: MANA"]}
  ],
  "exercises": {
   "hyperv_vhdx_qemu": ["Start from UEFI, memory map"],

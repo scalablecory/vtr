@@ -1,4 +1,7 @@
-# Phase 12l: Usage, for every library (M5c)
+# Phase 12l: Usage, for every library
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-23 at the owner's request: "i want to setup a new phase that will, for
 every library in vtr, add usage documentation, examples, etc. for how it should be used
@@ -855,8 +858,6 @@ parts of the same area, each closed as a batch.
         and any text was a host name (both fixed, phase 12h). A sceptical reader's eleven
         findings on this guide and `linklocal`'s are answered in the libraries, the
         examples and the text.
-    - [ ] The finder has met only this repository's responders and crooked peers, not a
-          real printer.
   - [x] `linklocal`: an informed demo, the shortest of the batch. Its main example joins
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
@@ -1500,3 +1501,11 @@ parts of the same area, each closed as a batch.
 - From phase 12g, the theme's guide and example:
   - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
         are the Windows PC's; hello-web's colors.cpp is the example to take.
+
+## The owner's part
+
+What waits for the owner, and holds up nothing.
+
+- From phase 12l, mdns: an informed demo:
+  - [ ] The finder has met only this repository's responders and crooked peers, not a
+        real printer.

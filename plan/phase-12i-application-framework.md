@@ -1,4 +1,7 @@
-# Phase 12i: The application framework (M5b)
+# Phase 12i: The application framework
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-23 from `plan/adhoc/app-host-proposal.md`, which the owner asked for
 that day ("the proposal should turn the framework from a toy into something properly
@@ -32,10 +35,6 @@ accepted").
       readings in memory: storage that survives a restart is 12e's (M18). The
       specification is `examples/collector/README.md`, with the source in
       `examples/collector/collector.cpp`; neither is in a build.
-  - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
-        building with this?"): the collector is Claude's guess at a typical service; a
-        real one named by the owner replaces it, and one with no web server brings
-        `app::run` into scope.
 - [x] 2. A decision record amending decisions 0104 (host options), 0108 (items 8 to 12,
       the NTP clock), 0116 (amendment A1, the host view and metrics) and 0117 (which
       events routes are allowed), for A1 to A3 and B1's second item. It also settles the
@@ -209,9 +208,6 @@ its order is recorded in 12d.
 
 Each waits until the items above have settled the file it changes.
 
-- [ ] JSON strings are read by the octet and keys one by one (WR-A3, S): `read_string`
-      (`libraries/formats/json/include/vtr/json/detail/reader_impl.hpp`) tests each
-      octet four times. Phase 12k left it out because these files change here first.
 - [x] Body routes are matched twice (WR-N13, S): documented at
       `libraries/net/web/include/vtr/web/router.hpp`, line 399 at the review. Closed
       without the change (the PC's lead, 2026-12-25): with decision 0259's matcher the
@@ -219,9 +215,17 @@ Each waits until the items above have settled the file it changes.
       274 with GCC before), and keeping what it found would put that in the coroutine's
       frame for every body route. What would change this: a match that is only a route's
       number and its captures.
-- [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
-      left it out because this phase changes the file.
 - [ ] The host wiring is written once per host, and the Linux host runs on one thread
       (WR-H10, M; not checked line by line). Items 4 and 7 redraw the hosts; after them,
       read the hosts again for what is still repeated and whether the Linux host needs
       more than one thread.
+
+## The owner's part
+
+What waits for the owner, and holds up nothing.
+
+- From phase 12i, 1. The collector's source, in examples/collector/, written as a specification, as its author would want to write it ("The second application"):
+  - [ ] The owner's answer to the proposal's question 2 ("What do you picture people
+        building with this?"): the collector is Claude's guess at a typical service; a
+        real one named by the owner replaces it, and one with no web server brings
+        `app::run` into scope.

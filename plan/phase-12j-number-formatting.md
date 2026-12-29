@@ -1,5 +1,8 @@
 # Phase 12j: Compile-time formats on faster number writers
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 Added on 2026-12-23. The owner's words that day: "Have a background agent review the
 repo at C:\dev\simd-charconv. I had another agent (codex) develop it. i'm interested in
 bringing its code into this repo. Create a phase doc for integrating it". Then, told what

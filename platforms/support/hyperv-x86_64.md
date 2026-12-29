@@ -29,8 +29,8 @@ See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up
 | Reset | **tested at 1ba06fecf, changed since** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_reset_demo`, 2026-12-23 | - |
 | Power-off | **tested at 1ba06fecf, changed since** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md) | `hyperv_smp_demo`, 2026-12-23 | - |
 | Network (virtio-net, where the host has no adapter) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_hyperv_qemu`, `m1_hyperv`. For QEMU and KVM; Hyper-V offers none | - |
-| Azure's PCI devices (vPCI) | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): Hyper-V vPCI |
-| Azure's fast network adapter (MANA) | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): MANA |
+| Azure's PCI devices (vPCI) | **unstarted** | - | - | [28](../../plan/phase-28-clouds-emulated.md): Hyper-V vPCI |
+| Azure's fast network adapter (MANA) | **unstarted** | - | - | [28](../../plan/phase-28-clouds-emulated.md): MANA |
 
 ## Runs on the board
 

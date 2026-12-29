@@ -1,4 +1,7 @@
-# Phase 12q: The website (M5c)
+# Phase 12q: The website
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-25 at the owner's request: "build a plan phase: a Github Pages website.
 it is a showcase of vtr. it should also host the wasm theme studio page. claim the phase
@@ -104,7 +107,6 @@ Claude's reading:
     several rows share has a row that says so. The page and the table of
     `showcases/hello-web.md` have the same seven groups
     (`tools/readme_image_parts.json`); on the page a group opens to its rows.
-  - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of
   the program, chosen, lights up what it did on the recorded screen; a slider gives the page
@@ -459,25 +461,6 @@ Claude's reading:
   - What the first page loads before a visitor scrolls: 457 KB, where it was 919; the
     studio's module (524) and Contour's (61) come when their section is near.
   - `website_page_test` is `website_first_test` and `website_hello_test` now.
-  - [ ] The owner's remarks on it. On hello-web's part (2026-12-26): "in the main static
-    app page it says "There is no operating system under it." bold that sentence. it is
-    exciting. for the code sample, make a compacted version that shows including something
-    low-level and clearly "no-OS" level, the items put route, and a condensed web::run
-    line. it's OK if the example scrolls a little and leaves out a lot. the current sample
-    just isn't very great. then the text description can say something in the spirit of
-    "**There is no operating system under it.** You add the components to your
-    application."" And: "i don't want the GIF to change; that's the thing --- i want the
-    sample to represent something of what they see there but it doesn't need to be
-    complete." On a first version, which also had the line that asks the firmware for the
-    screen: "front page: leave out the gop.hpp bit. it feels too forced. the rest is great
-    though." On the text under the heading: "lets not oversell what it hasn't done yet
-    (booting on physical hardware) -- do still change the line as appropriate though."
-    - [x] The sample is hello-web itself, condensed (`examples/website/sample.py`): its
-      pieces stand in `hello.cpp`, and no site is made when one is gone. The text says
-      that the app boots in a virtual machine, and so do the other pages' summaries.
-    - Claude's reading: "the items put route" is `web::post<"/items", add>`, the program's
-      own; it has no PUT. The heading "down to the bare machine" stays: the sentence under
-      it says that the machine is a virtual one.
   - [ ] The workflow has not run with it: whether the first page's layout and the way over
     the studio hold with a runner's fonts is shown by the wide letters here alone.
 - [x] The root README is the project's front door, and the showing is the site's. The
@@ -579,8 +562,6 @@ Claude's reading:
       an edge and a column, so a program compares the number with a limit of its own.
     - [ ] Corners: a polygon that is filled, and a stroke with a bend that is no curve.
     - [ ] It has not run on a real display.
-  - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
-    printer.
 
 - [x] Contour's page can play at a loud level, beside the steady one, which stays the
   first. The owner (2026-12-26): "Contour should have Z as a mode optionally. this seems
@@ -613,7 +594,6 @@ Claude's reading:
   - An audio block of the player costs 5 % more at the steady level than before, and 2.6
     times as much at the loud one: 3.5 and 8.6 µs of the 2,667 that it lasts (natively,
     two channels, 48 kHz, the machine not quiet). The module grew from 49 to 55 KB.
-  - [ ] Nobody has listened to it on the page.
   - [ ] Tried in Edge alone, not in another browser or on a phone.
 
 - [x] The numbers under the picture of Contour keep their width, so a turned knob moves
@@ -628,3 +608,35 @@ Claude's reading:
     (`tools/browser/page.js`) now names what did not arrive: read that when it fails next.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.
+
+## The owner's part
+
+What waits for the owner, and holds up nothing.
+
+- From phase 12q, A rough first page for the owner to see, on this PC, before the work around it:
+  - [ ] What the owner says of the page as it is now.
+- From phase 12q, hello-web has a page of its own, and the first page previews:
+  - [ ] The owner's remarks on it. On hello-web's part (2026-12-26): "in the main static
+    app page it says "There is no operating system under it." bold that sentence. it is
+    exciting. for the code sample, make a compacted version that shows including something
+    low-level and clearly "no-OS" level, the items put route, and a condensed web::run
+    line. it's OK if the example scrolls a little and leaves out a lot. the current sample
+    just isn't very great. then the text description can say something in the spirit of
+    "**There is no operating system under it.** You add the components to your
+    application."" And: "i don't want the GIF to change; that's the thing --- i want the
+    sample to represent something of what they see there but it doesn't need to be
+    complete." On a first version, which also had the line that asks the firmware for the
+    screen: "front page: leave out the gop.hpp bit. it feels too forced. the rest is great
+    though." On the text under the heading: "lets not oversell what it hasn't done yet
+    (booting on physical hardware) -- do still change the line as appropriate though."
+    - [x] The sample is hello-web itself, condensed (`examples/website/sample.py`): its
+      pieces stand in `hello.cpp`, and no site is made when one is gone. The text says
+      that the app boots in a virtual machine, and so do the other pages' summaries.
+    - Claude's reading: "the items put route" is `web::post<"/items", add>`, the program's
+      own; it has no PUT. The heading "down to the bare machine" stays: the sentence under
+      it says that the machine is a virtual one.
+- From phase 12q, The curves in Contour's pictures are smooth:
+  - [ ] Not seen: other browsers than Edge, a phone, a real screen of more colors, a real
+    printer.
+- From phase 12q, Contour's page can play at a loud level, beside the steady one, which stays the first:
+  - [ ] Nobody has listened to it on the page.

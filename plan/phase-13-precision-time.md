@@ -1,4 +1,7 @@
-# Phase 13: Precision time: the network time protocols (M18)
+# Phase 13: Precision time: the network time protocols
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Goal: an NTP implementation that serves and disciplines time to the limits of the hardware,
 built on the SNTP client and server from phase 7.

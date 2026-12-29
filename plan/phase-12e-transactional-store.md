@@ -1,5 +1,8 @@
 # Phase 12e: a transactional store (files, ordered collections, embeddings)
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 One device-local database, in the role SQLite plays, over a `block_device`: a
 transactional filesystem, ordered key-value collections and embedding (vector)
 collections, all inside one optimistic transaction. The owner's example is the bar: read

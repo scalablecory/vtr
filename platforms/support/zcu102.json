@@ -27,7 +27,7 @@
   {"function": "Ethernet timestamps (PTP)", "plan": ["13f: 6. Precision-time hardware"]},
   {"function": "USB host (DWC3 with xHCI)", "driver": ["xhci"],
    "note": "It runs on QEMU's `virt`; nothing sets up this chip's controller",
-   "plan": ["13f: From 13k's item 16"]},
+   "plan": ["26: From 13k's item 16"]},
   {"function": "Reset and power-off (PSCI)", "component": ["aarch64"],
    "here": "The platform calls PSCI for both; the tests end the emulator another way"},
   {"function": "I2C, SPI, GPIO, CAN, DMA, watchdog and clock chip", "note": "In no plan item"},

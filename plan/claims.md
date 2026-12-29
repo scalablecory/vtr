@@ -141,7 +141,7 @@ Claude's reading, the protocol both leads follow:
     Six lanes for hello-web, clear of success, warning and danger, pass for four brand
     colors in both modes. Coming soon: two members of a set that are one color become an
     error. The calls stay as they are.
-- **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
+- **PC lead, phase 12n's open items** (2026-12-23; in phase 21 now); `platforms/support/`.
 - **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
   `libraries/net/uri`, `field-coding` and `web-json`: decision 0255 has landed; what stays
   is later corrections and what your answers on `web` allow (the notes to you). In
@@ -387,13 +387,13 @@ Claude's reading, the protocol both leads follow:
   - **For you, in `tls` and `tls-connect`** (`plan/reviews/2026-12-28-tls-for-dns.md`): a
     session's ticket has no way out to be used again (TFD-1), and raw public keys are
     missing (TFD-2). RFC 8310 section 9 asks for both.
-- **PC lead, the benchmark suite** (the owner's request of 2026-12-28: a load tool, and one
-  REST application on vtr, Tokio and ASP.NET Core with memcached and Postgres): a new plan
-  file, new directories under `benchmarks/`, and new libraries for a PostgreSQL and a
-  memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
-  uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
-  core of a machine, or in speed, comes to you as a finding or a question here. The plan
-  is phase 12r, placed in M6. The load tool has begun (`benchmarks/suite/load/`).
+- **PC lead, the benchmark suite** (the owner's request of 2026-12-28: a load tool, and
+  one REST application on vtr, Tokio and ASP.NET Core with memcached and Postgres): a new
+  plan file, new directories under `benchmarks/`, and new libraries for a PostgreSQL and a
+  memcached client, which TechEmpower's scenarios (phase 16) use too. The application uses
+  `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every core
+  of a machine, or in speed, comes to you as a finding or a question here. The plan is
+  phase 12r, placed in M6. The load tool has begun (`benchmarks/suite/load/`).
   - **Questions for the Linux lead** (2026-12-28; the first is needed for 12r's batch 7,
     neither is urgent): may `uring::udp_options` get a `reuse_port`, as the TCP options
     have? (The one about `quic`'s search is a claim of its own now, the next.)

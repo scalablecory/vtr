@@ -15,7 +15,7 @@
   {"function": "CPU, page tables and exceptions", "component": ["x86_64"],
    "plan": ["15: The phase 6c platform checks on a real machine"]},
   {"function": "Several cores", "component": ["x86_64-uefi", "x86_64"]},
-  {"function": "NUMA (large servers)", "plan": ["15: 7. NUMA"]},
+  {"function": "NUMA (large servers)", "plan": ["26: 7. NUMA"]},
   {"function": "Clock and timer interrupt (TSC, local APIC)", "component": ["x86_64"]},
   {"function": "Date and time (RTC)", "component": ["uefi"]},
   {"function": "Random numbers (RDRAND)", "component": ["x86_64"]},
