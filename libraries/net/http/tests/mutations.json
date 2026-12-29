@@ -426,8 +426,8 @@
  },
  {
   "file": "libraries/net/http/include/vtr/http/detail/server_head.hpp",
-  "from": "    const auto r = co_await read_more(in, head_phase, stop);",
-  "to": "    char grown[256];\n    grown[in.size() % 256] = 1;\n    const auto r = co_await read_more(in, head_phase, stop);\n    stats_->pipelined += static_cast<unsigned char>(grown[in.size() % 256]);",
+  "from": "    const auto r = co_await read_head(in, head_phase, stop);",
+  "to": "    char grown[256];\n    grown[in.size() % 256] = 1;\n    const auto r = co_await read_head(in, head_phase, stop);\n    stats_->pipelined += static_cast<unsigned char>(grown[in.size() % 256]);",
   "test": "http_frames",
   "filter": "",
   "why": "one_request's frame grows by a 256-byte buffer held across a suspension (killed on linux-gcc and linux-clang)"

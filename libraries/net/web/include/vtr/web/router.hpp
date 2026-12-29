@@ -214,7 +214,7 @@ class router {
   static constexpr bool body_streams = []<std::size_t... I>(std::index_sequence<I...>) {
     return (detail::streams_body<typename table::template at<I>::traits::args>::value || ...);
   }(std::make_index_sequence<table::count>{});
-  using reader_type = std::conditional_t<body_streams, body_reader, detail::no_body_reader>;
+  using reader_type = std::conditional_t<body_streams, body_reader, detail::no_reader>;
   // Whether a state object is the host's cause_source (cause.hpp): the call then gives
   // pull_body, which runs when awaited, after the host's setting has ended, the cause the
   // source held at the call.

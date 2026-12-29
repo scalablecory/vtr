@@ -33,6 +33,26 @@ auto connection<Stream, Timers, Handler, Frames>::read_more(vtr::lease& in, read
   co_return *c.status == 0 ? read_result::eof : read_result::data;
 }
 
+// Reads more of a request's head: the lease, with what `in` already holds, goes to the
+// stream, so a wrapper around it (`web-server`'s watched stream) sees bytes of a request
+// already there and counts the request begun. No body is borrowed while the head is read.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+auto connection<Stream, Timers, Handler, Frames>::read_head(vtr::lease& in, read_phase& ph,
+                                                            io::cancel_token stop)
+    -> vtr::task<read_result> {
+  if (in.tailroom() == 0)
+    co_return read_result::failed;
+  ph.arm();
+  auto c = co_await s_->read(std::move(in), ph.token());
+  in = std::move(c.buffer);
+  if (!c.status) {
+    if (c.status.error() == io::error::canceled && !stop.requested())
+      co_return read_result::timeout;
+    co_return read_result::failed;
+  }
+  co_return *c.status == 0 ? read_result::eof : read_result::data;
+}
+
 // Serves one request from `in` (which may already hold pipelined bytes). Returns whether
 // the connection stays open. Its frame comes from run()'s single-instance pool.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -60,7 +80,7 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
       error = {431, "request head too large"};
       break;
     }
-    const auto r = co_await read_more(in, head_phase, stop);
+    const auto r = co_await read_head(in, head_phase, stop);
     if (r == read_result::timeout && !waiting) {
       ++stats_->timeouts;
       error = {408, "request head timeout"};

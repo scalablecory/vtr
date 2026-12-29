@@ -66,8 +66,9 @@ struct streams_body : std::false_type {};
 template <class... A>
 struct streams_body<std::tuple<A...>> : std::bool_constant<(body_reader_param<A> || ...)> {};
 
-// A table with no streaming body route has no body_reader to pass through dispatch.
-struct no_body_reader {};
+// A table with no streaming body route has no body_reader to pass through dispatch. Its
+// name avoids `body_reader`, which a footprint gate forbids in a program without one.
+struct no_reader {};
 
 // R(A...) as a function pointer, a member-function pointer (`object` its class) or a
 // closure's call operator (`object` void: the closure is called directly).

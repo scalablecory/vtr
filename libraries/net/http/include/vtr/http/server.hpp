@@ -314,6 +314,9 @@ private:
   enum class chunk_step : std::uint8_t { more, done, failed };
   // Reads more input into `in` (appending, up to its capacity).
   auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // Reads more of a request's head into `in`: the lease, with the bytes `in` already holds,
+  // goes to the stream, so a stream wrapper sees a request begun before the read returns.
+  auto read_head(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
   // failure to answer (503 when the arena's memory refused, the parser's status for a bad
