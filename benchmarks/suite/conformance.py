@@ -341,7 +341,7 @@ class Accounts(Case):
 
     def test_other_paths_are_not_found_with_or_without_a_token(self):
         good = token_of(3)
-        for path in ('/', '/nothing', '/me/x', '/orders/1/lines'):
+        for path in ('/nothing', '/me/x', '/orders/1/lines'):
             for token in (good, None, good[1:]):
                 self.refused(404, 'not_found', 'GET', path, token)
 

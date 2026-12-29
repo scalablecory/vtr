@@ -35,8 +35,8 @@ Calls 2 to 8 need `Authorization: Bearer <token>`.
   table does not name is ignored, and a number in quotes is not a number.
 - The token is looked at before the rest of the request: without a good one a call answers
   401, whatever else is wrong. A path that is no call answers 404, with or without one.
-  Whether a call's path with one more slash at its end is still that call is the
-  platform's own affair, and no scenario asks it.
+  What `/` answers, and whether a call's path with one more slash at its end is still that
+  call, is the platform's own affair, and no scenario asks it.
 
 ## Failures
 

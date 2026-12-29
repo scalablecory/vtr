@@ -3,7 +3,7 @@
 // page: 302 with its path (RFC 9110 15.4.3). A page is a GET without a parameter, without a
 // predicate, without a stream, and not behind a web::filter, which may refuse whoever comes. All
 // of it is found out while compiling: a table that has a front page of its own, or no page to
-// lead to, is served as it is, and so is that of a program with an answer_refusal.
+// lead to, is served as it is.
 #pragma once
 
 #include <array>
@@ -13,7 +13,6 @@
 #include <utility>
 #include <vtr/http/handler.hpp>
 #include <vtr/web/filters.hpp>
-#include <vtr/web/refusals.hpp>
 #include <vtr/web/routes.hpp>
 
 namespace vtr::web::detail {
@@ -140,21 +139,18 @@ void lead_to_first_page(http::response& rs) {
 template <class Api>
 struct with_front_page : routes<Api, get<"/", lead_to_first_page<Api>>> {};
 
-// With the types of the program's state objects. One that is a web::refusal_handler says in its own
-// form that there is nothing at "/": other programs read that, and would follow a 302.
-template <class Api, class... State>
-inline constexpr bool needs_front_page =
-    pages_in<Api>.has_first && !pages_in<Api>.has_front && !(refusal_handler<State> || ...);
+template <class Api>
+inline constexpr bool needs_front_page = pages_in<Api>.has_first && !pages_in<Api>.has_front;
 // The table that is served for `Api`.
-template <class Api, class... State>
-using served_table = std::conditional_t<needs_front_page<Api, State...>, with_front_page<Api>, Api>;
+template <class Api>
+using served_table = std::conditional_t<needs_front_page<Api>, with_front_page<Api>, Api>;
 
 // What stands behind the server's address in its lines, so that whoever opens it sees a page: "/",
 // or the first page, if that leaves the line readable.
 inline constexpr std::size_t most_of_a_page = 40;
-template <class Api, class... State>
+template <class Api>
 consteval std::string_view opened_at() {
-  if constexpr (needs_front_page<Api, State...>)
+  if constexpr (needs_front_page<Api>)
     if constexpr (first_page<Api>.size() <= most_of_a_page)
       return first_page<Api>;
   return "/";

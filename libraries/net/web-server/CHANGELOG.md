@@ -6,8 +6,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - An object with `answer_refusal` (`web/refusals.hpp`), given to `web::serve`, writes the
   body of the server's refusals too: a name that is not its own, another site's page, no
-  room. `examples/box_office.cpp` and a section of the guide show it. Beside such an
-  object the server adds no way from `/` to the first page.
+  room. `examples/box_office.cpp` and a section of the guide show it.
 - `web::at{"10.0.0.7:8443"}`: one address of the machine, IPv4 or IPv6, and the port
   there, also from a text that is known only when the program runs.
 - `web::https` takes a certificate that an authority signed: `web::from_files` with the

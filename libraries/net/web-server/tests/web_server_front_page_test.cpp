@@ -133,18 +133,6 @@ TEST_CASE("web server front page: a page behind a filter is not the one, and / m
   CHECK_EQ((front_with<deep<20>::type>()), "302 /porch");
 }
 
-TEST_CASE("web server front page: an API with a form of its own says there that nothing is there") {
-  struct own_form {
-    static std::string_view answer_refusal(const web::refused&) noexcept { return "nothing"; }
-  };
-  made_up_network net;
-  constexpr own_form says;
-  const auto got = web::testing::caller<web::routes<web::get<"/porch", text>>>(net, says).get("/");
-  CHECK_EQ(got.status, 404);
-  CHECK_EQ(got.body, "nothing");
-  CHECK_EQ((web::detail::opened_at<web::routes<web::get<"/porch", text>>, const own_form>()), "/");
-}
-
 TEST_CASE("web server front page: the lines have its address, unless it is long") {
   using web::detail::opened_at;
   CHECK_EQ(opened_at<lamp_api>(), "/porch");
