@@ -10,9 +10,19 @@ set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp ${load_scenarios}
     system_linux.cpp
-    server_process.cpp server_process_linux.cpp built_linux.cpp DEPS ${load_deps} uri)
+    server_process.cpp server_process_linux.cpp built_linux.cpp result.cpp
+    computer_linux.cpp
+    DEPS ${load_deps} uri json)
   set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
+  if(TARGET load) # what a result says of the program that measured
+    string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
+    add_custom_command(TARGET load POST_BUILD
+      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../built.py --note
+        $<TARGET_FILE:load>
+        "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${load_build}}"
+      VERBATIM)
+  endif()
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
@@ -20,13 +30,16 @@ if(NOT WIN32)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
-      load_built_test load_scenario_program_test)
+      load_built_test load_scenario_program_test load_result_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
+  add_test(NAME compare_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/compare_test.py)
+  set_tests_properties(compare_test PROPERTIES TIMEOUT 60 LABELS "build-nothing")
   vtr_example(NAME load_http3_server SOURCES tests/http3_server.cpp
     DEPS ${load_deps} pools network-testing)
   add_test(NAME load_http3_program_test COMMAND ${Python3_EXECUTABLE}

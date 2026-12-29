@@ -786,6 +786,17 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   CHECK(flaws(good, server) == words{"the server stood in line"});
 }
 
+TEST_CASE("load: the file for a result has a name, or there is none") {
+  const auto kept = typed({"localhost", "--result=a.json"});
+  REQUIRE(kept);
+  CHECK_EQ(kept->result, "a.json");
+  const auto told = typed({"localhost"});
+  REQUIRE(told);
+  CHECK(told->result.empty());
+  CHECK_EQ(refusal({"localhost", "--result"}), "--result needs a file after it");
+  CHECK_EQ(refusal({"localhost", "--result="}), "--result needs a file after it");
+}
+
 TEST_CASE("load: a scenario is read with its count and its first session") {
   const auto shop = typed({"localhost:8080", "--scenario", "browse", "--cold-from", "301"});
   REQUIRE(shop);

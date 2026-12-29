@@ -92,4 +92,20 @@ std::string built_otherwise(std::span<const int> processes, bool of_suite) {
   return "";
 }
 
+std::string note_about(std::span<const int> processes) {
+  for (const int each : processes) {
+    std::error_code unseen;
+    const std::string file =
+        files::read_symlink("/proc/" + std::to_string(each) + "/exe", unseen).string() + ".sources";
+    if (files::exists(file, unseen))
+      return file;
+  }
+  return "";
+}
+
+std::string note_about_this() {
+  std::error_code unseen;
+  return files::read_symlink("/proc/self/exe", unseen).string() + ".sources";
+}
+
 } // namespace load

@@ -54,6 +54,7 @@ been told to take others alone refuses the connection.
 | `--scenario NAME` | the requests of a scenario of the benchmark suite, for a server that has them (below) | the page of the address |
 | `--count N` | rows that a request of `queries`, `updates` or `cached-queries` wants, 1 to 500 | 20, 20 and 100 |
 | `--cold-from N` | the first session of the shop that no run has used yet | 1 |
+| `--result FILE` | keeps all that was measured in a new file, for `benchmarks/suite/compare.py` | none |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
 | `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now; with `--scenario` also one of which nobody knows its sources, as one that `benchmarks/suite/servers/build.py` did not build | refused |
 
@@ -104,6 +105,32 @@ TechEmpower's tests: `--help` lists them.
 - **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
   in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
   of 500 requests a second are 7,500.
+
+## Keeping a result, and comparing two
+
+```sh
+load http://localhost:8080 --scenario browse --runs 5 --result before.json
+load http://localhost:8080 --scenario browse --runs 5 --result after.json   # another server
+python3 benchmarks/suite/compare.py before.json after.json
+```
+
+The file (JSON, about 5 KB for each run) has each run's counts and its times whole, as
+counts in steps of under 1 %, so that runs can be put together later. With them it has
+what a doubt would ask for: the processor, the system and its load average before the
+runs, the threads and processors of both sides, the report word for word, and of the
+program and of a server of the suite the commit, whether files had been changed since, and
+the compilers. Of a `--header` it has the name alone.
+
+A file that is there already is never written over, and whether one can be made is tried
+before the runs. When a run ends with an error there is none.
+
+`compare.py` shows the median of the runs on each side with the lowest and highest, and
+says "no difference shown" where these ranges meet. Where they do not, two equal servers
+would look so too in 1 of 10 comparisons with 3 runs of each, and in 1 of 126 with 5 of
+each, so take 5. It says which settings, computers or tools were not the same on both
+sides. More runs of either go before and behind a `vs`: `compare.py a.json b.json vs
+c.json d.json`. The runs of one file come from one start of the server, so what differs
+from start to start shows only with several files.
 
 ## What the numbers mean
 
@@ -251,6 +278,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
   process, so one of another user goes unchecked.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
+- `result.hpp`, `result.cpp`: the file of `--result`, which `benchmarks/suite/compare.py`
+  reads.
+- `computer.hpp`, `computer_linux.cpp`: what such a file says of the computer.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
@@ -264,7 +294,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Verification
 
-- `load_histogram_test` (12 cases): the percentiles against a sorted list of the same
+- `load_histogram_test` (13 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
 - `load_worker_test` (26 cases): whole runs on virtual time with exact answers: the server
@@ -289,7 +319,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (41 cases): what is typed, the first look, and every line of the
+- `load_words_test` (42 cases): what is typed, the first look, and every line of the
   report.
 - `load_scenario_test` (10 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
@@ -318,6 +348,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused, and the sessions that are used once go on in the next run,
   or run out.
+- `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
+  own reading of the percentiles; it writes over nothing and leaves nothing half done.
+- `compare_test`: `compare.py` on made-up results: when it shows a difference, how often
+  chance would, and what it says of two loads that are not the same.
 - `load_built_test`: a server of other sources, or built again since it started, is
   refused.
 - Mutations: `tests/mutations.json`.

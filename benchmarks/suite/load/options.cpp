@@ -238,7 +238,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
         "--connections", "--at-once",   "--rate",   "--server-cpu", "--server-processors",
         "--server-pid",  "--seconds",   "--runs",   "--warm-up",    "--threads",
         "--trust",       "--addresses", "--header", "--scenario",   "--count",
-        "--cold-from"};
+        "--cold-from",   "--result"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -251,6 +251,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       if (i + 1 == words.size())
         return refusal(std::string(name) +
                        (name == "--trust"      ? " needs a file or a fingerprint after it"
+                        : name == "--result"   ? " needs a file after it"
                         : name == "--header"   ? " needs a name, a colon and a value after it"
                         : name == "--scenario" ? " needs a name after it, one of " + all_scenarios()
                                                : std::string(" needs a number after it")));
@@ -258,7 +259,11 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     }
     if (name == "--trust")
       out.trust = value;
-    else if (name == "--header")
+    else if (name == "--result") {
+      if (value.empty())
+        return refusal("--result needs a file after it");
+      out.result = value;
+    } else if (name == "--header")
       keep(headers.emplace_back(), read_header(value));
     else if (name == "--scenario") {
       if (value.empty())
@@ -359,6 +364,7 @@ std::string help_text() {
          "  --trust FILE     for https: the server's own certificate, or that of the authority\n"
          "                   that signed it, as a .pem file; or the certificate's SHA-256\n"
          "                   fingerprint. Without it, the authorities that this system trusts\n"
+         "  --result FILE    keeps all of it in a new file, for benchmarks/suite/compare.py\n"
          "  --elsewhere      the server is on another computer, and you may load it\n"
          "  --built-elsewhere\n"
          "                   a server of the benchmark suite is measured though it was built from\n"

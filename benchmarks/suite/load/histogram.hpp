@@ -10,6 +10,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vtr/time/time.hpp>
 
 namespace load {
@@ -87,6 +88,22 @@ public:
   }
   // The longest, exactly.
   [[nodiscard]] reading most() const noexcept { return {most_, first_unfinished_ != steps}; }
+
+  // Calls `take(last time of the step, how many)` for each step that has some, the shortest first:
+  // with most() and unfinished_from() that is all there is to know.
+  template <class Take>
+  void each_step(Take&& take) const {
+    for (std::size_t i = 0; i < steps; ++i)
+      if (counts_[i] != 0)
+        take(detail::end_of(i), counts_[i]);
+  }
+  // The last time of the first step that holds an unfinished one: percentiles from there on are
+  // "at least". Nothing when all were finished.
+  [[nodiscard]] std::optional<vtr::time::duration> unfinished_from() const noexcept {
+    if (first_unfinished_ == steps)
+      return std::nullopt;
+    return detail::end_of(first_unfinished_);
+  }
 
 private:
   static constexpr std::size_t steps = detail::step_of(longest) + 1;

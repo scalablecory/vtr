@@ -396,7 +396,10 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The law of a closed loop (connections = requests a second x time of each), and
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
-- [ ] A result as a file, and `compare` for two of them.
+- [x] A result as a file (`load --result`, `load_result_test`), and
+      `benchmarks/suite/compare.py` for two of them or for several of each (`compare_test`).
+  - [ ] In a result, which processors each side was bound to, and not only how many; and the
+        versions and processors of the databases, which the baseline command knows.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
         rate that each of them held (0285 item 4).

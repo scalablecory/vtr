@@ -7,6 +7,7 @@
 #include "probe.hpp"
 #include "quic_way.hpp"
 #include "report.hpp"
+#include "result.hpp"
 #include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
@@ -14,10 +15,12 @@
 #include "worker.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -98,6 +101,7 @@ struct bench {
   std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
   load::warmth before = {};                    // how the warm-up went, before all runs and looks
+  std::vector<load::kept::load_runs>* loads = nullptr; // for --result
 };
 
 struct outcome {
@@ -320,15 +324,18 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   }
   use.processors = on.processors;
   use.before = on.before;
-  say(load::report(what, on.threads, on.server.right.same_content, runs, use));
+  std::string text = load::report(what, on.threads, on.server.right.same_content, runs, use);
+  say(text);
+  load::share_result out;
+  out.flaws = load::flaws(what, on.threads, runs, use);
+  if (on.loads != nullptr)
+    on.loads->push_back(load::kept::of(what, runs, use, std::move(text), out.flaws));
   if (!any)
     return std::nullopt;
-  load::share_result out;
   if (!what.server_cpu.empty() && use.shares.empty())
     out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
-  out.flaws = load::flaws(what, on.threads, runs, use);
   out.runs = std::move(runs);
   return out;
 }
@@ -488,12 +495,22 @@ int measure_shares(const load::options& what, const bench& on) {
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
         failed = failed || !result.missing.empty();
-        if (!found.rough.empty())
+        if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);
+          if (on.loads != nullptr)
+            on.loads->back().doubts.push_back(found.rough);
+        }
       } else {
         result.missing = "no right answer came";
         failed = true;
       }
+    } else if (on.loads != nullptr) {
+      load::options at = what;
+      at.server_cpu = {wanted};
+      load::server_use use;
+      use.before = on.before;
+      on.loads->push_back(load::kept::of(at, {}, use, "", {}));
+      on.loads->back().missing = found.missing;
     }
     result.asked = wanted;
     all.push_back(std::move(result));
@@ -576,7 +593,39 @@ bool enough_cold(const load::options& what, const load::scenario* mix) {
   return false;
 }
 
+// What --result needs beside the runs. The server is asked while it is there.
+void describe(load::kept::file& out, const bench& on) {
+  out.tool = {.name = "load",
+              .made_from = load::kept::origin_in(load::note_about_this()),
+              .processors = out.on.for_the_tool,
+              .threads = on.threads};
+  if (!on.process)
+    return;
+  const auto now = on.process->until_now();
+  out.server = {.name = on.process->name(),
+                .made_from = load::kept::origin_in(load::note_about(on.process->numbers())),
+                .processors = on.processors,
+                .threads = now ? now->threads.size() : 0};
+}
+
+// Now, in UTC.
+std::string now_text() {
+  const std::time_t now = std::time(nullptr);
+  std::array<char, 32> text;
+  text[0] = 0;
+  if (const std::tm* const utc = std::gmtime(&now))
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", utc);
+  return text.data();
+}
+
 int measure(const load::options& what) {
+  // Before anything else makes the computer busy, or a run is made whose result has no place.
+  load::kept::file result;
+  result.began = now_text();
+  result.on = load::about_this_computer();
+  std::optional<load::kept::place> kept;
+  if (!what.result.empty())
+    kept.emplace(what.result);
   const std::unique_ptr<load::scenario> mix =
       what.mix.name.empty() ? nullptr : load::make_scenario(what.mix);
   if (!enough_cold(what, mix.get()))
@@ -657,16 +706,24 @@ int measure(const load::options& what) {
     complain("the server has ended");
     return 1;
   }
-  if (!what.server_cpu.empty()) {
+  if (!what.server_cpu.empty())
     if (const std::string odd = odd_processors(what, on); !odd.empty()) {
       complain(odd);
       return 2;
     }
-    on.before = warm(what, on);
-    return measure_shares(what, on);
-  }
+  if (kept)
+    on.loads = &result.loads;
   on.before = warm(what, on);
-  return measure_runs(what, on) ? 0 : 1;
+  if (kept)
+    describe(result, on);
+  const int code = !what.server_cpu.empty() ? measure_shares(what, on)
+                   : measure_runs(what, on) ? 0
+                                            : 1;
+  if (!result.loads.empty()) {
+    kept->keep(result);
+    say("The result is in " + what.result + ".\n");
+  }
+  return code;
 }
 
 } // namespace
