@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A 401 names its challenge at compile time: `web::unauthorized<"Bearer">()` returns
+  `web::unauthorized_t<"Bearer">`, and its response carries `WWW-Authenticate`. The bare
+  `web::unauthorized()` and `web::status_of<401>` forms are gone; a response with no room
+  for the field is a 500 with its reason instead. Every standard status the framework
+  answers has its standard reason phrase on the status line and as a body
+  (`http::reason_phrase` and `respond.cpp`).
 - Changed: a handler gets a request body only through a body parameter: a described type,
   the new `web::body_bytes` (the whole body in the request's arena) or the new
   `web::body_reader&` (a coroutine handler reads pieces as they arrive, so a body larger

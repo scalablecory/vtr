@@ -26,4 +26,4 @@ PUT /rooms/0 {"name": "kitchen", "wanted": 95}
 PUT /rooms/0 (the same as text/plain)
   415 Unsupported Media Type
 PUT /rooms/0 (a body of 535 bytes)
-  413 Client Error
+  413 Content Too Large

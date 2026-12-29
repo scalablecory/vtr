@@ -28,10 +28,12 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
-- Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503 with
-  Retry-After), `web::created(value, location)` (201 with a body and a run-time Location
-  after the prepared head; 500 for a location with a byte no URI holds), and
-  `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
+- Results: text, `web::status`, the named statuses, `web::unauthorized<"Bearer">()` (401
+  with `WWW-Authenticate`), `web::unavailable(seconds)` (503 with Retry-After),
+  `web::created(value, location)` (201 with a body and a run-time Location after the
+  prepared head; 500 for a location with a byte no URI holds), and
+  `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold; a 401
+  names its challenge at compile time (`web::unauthorized_t<"Bearer">`).
 - Body parameters (`bind.hpp`, `body.hpp`): a handler gets the request body only through a
   parameter that asks for one: a described type (`body_parameter`, below),
   `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
@@ -417,9 +419,6 @@ in this component.
 - Routes that overlap by design (a fallback beside a specific route): a compile error.
 - A field predicate's comparisons other than exact (`header`) and media type
   (`content_type`).
-- The reason phrase of a status that `http` does not name: 406, 409, 415, 422 and 507 (the
-  router's own 406 and 415 among them) go out as `HTTP/1.1 507 Status` and the like
-  (`http::reason_phrase`).
 
 ## Verification
 
@@ -429,7 +428,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
   case of `web_match_tables_test`), its paths in an image, 32-bit ones too
   (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
-  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (24
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (29
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s

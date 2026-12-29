@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `reason_phrase` (`parser.hpp`) names every standard HTTP status, the registered
+  extensions (507 among them) and the 1xx, 2xx and 3xx codes it left as "Status": 401,
+  403, 406, 409, 410, 415, 422 and 429 are among the phrases now written in a status line
+  and in a prepared head. `web`'s `src/respond.cpp` mirrors the 4xx and 5xx phrases as
+  response bodies.
+  Usage guide unchanged: it shows statuses whose phrases did not change.
 - `detail::same_authority` (`parser.hpp`, body in `src/authority.cpp`): the Host against
   `:authority` comparison after RFC 3986 6.2 that http2 and http3 each held a copy of,
   now one copy both link (hello_web 2,624 bytes smaller on kvm-x86_64).

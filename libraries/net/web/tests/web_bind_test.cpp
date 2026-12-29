@@ -72,6 +72,23 @@ std::string_view limit(web::required_query<"n", std::uint8_t> n) {
 std::string_view country(code c) { return c.text[0] == 'n' ? "north" : "south"; }
 web::status teapot() { return {418}; }
 web::not_found_t gone() { return web::not_found(); }
+web::unauthorized_t<"Bearer"> unverified() { return web::unauthorized<"Bearer">(); }
+web::result<std::string_view, web::unauthorized_t<"Bearer">,
+            web::unauthorized_t<"Basic realm=\"x\"">>
+auth(std::uint32_t id) {
+  if (id == 1)
+    return web::unauthorized<"Bearer">();
+  if (id == 2)
+    return web::unauthorized<"Basic realm=\"x\"">();
+  return "ok"sv;
+}
+web::insufficient_storage_t full() { return web::insufficient_storage(); }
+web::unauthorized_t<"Bearer"> full_response(vtr::http::response& rs) {
+  for (int i = 0; i < 9; ++i)
+    (void)rs.add_field("X-Fill", "v");
+  rs.content_type = "text/x";
+  return web::unauthorized<"Bearer">();
+}
 web::result<std::string_view, web::not_found_t> find(std::uint32_t id) {
   if (id == 1)
     return "one"sv;
@@ -110,9 +127,11 @@ using api = web::routes<
     web::get<"/target", target_of>, web::get<"/raw", raw>, web::get<"/nothing", nothing>,
     web::get<"/page", page>, web::get<"/search", search>, web::get<"/limit", limit>,
     web::get<"/country/{c}", country>, web::get<"/teapot", teapot>, web::get<"/gone", gone>,
-    web::get<"/find/{id}", find>, web::get<"/any/{id}", any_status>, web::post<"/create", created>,
-    web::get<"/big", too_big>, web::get<"/boom", boom>, web::get<"/ping", [] { return "pong"; }>,
-    todos::routes, web::group<"/v1", web::group<"/inner", web::get<"/{id}", find>>>>;
+    web::get<"/unverified", unverified>, web::get<"/auth/{id}", auth>, web::get<"/full", full>,
+    web::get<"/full-response", full_response>, web::get<"/find/{id}", find>,
+    web::get<"/any/{id}", any_status>, web::post<"/create", created>, web::get<"/big", too_big>,
+    web::get<"/boom", boom>, web::get<"/ping", [] { return "pong"; }>, todos::routes,
+    web::group<"/v1", web::group<"/inner", web::get<"/{id}", find>>>>;
 
 struct app {
   counter count;
@@ -352,6 +371,110 @@ TEST_CASE("web: a result answers its value or its declared status") {
   static_assert(std::is_constructible_v<web::result<int>, web::status>);
 }
 
+TEST_CASE("web: a 401 carries its WWW-Authenticate challenge and its standard reason") {
+  fixture f;
+  app a;
+  const auto got = f.send(a.handler, "GET", "/unverified");
+  CHECK_EQ(got.status, 401);
+  CHECK_EQ(got.body, "Unauthorized\n"sv);
+  CHECK(got.has_www_authenticate);
+  CHECK_EQ(got.www_authenticate, "Bearer"sv);
+  REQUIRE(got.head != nullptr);
+  CHECK(std::string_view(got.head).starts_with("HTTP/1.1 401 Unauthorized\r\n"));
+}
+
+TEST_CASE("web: a result answers its unauthorized alternative with its challenge") {
+  fixture f;
+  app a;
+  const auto bearer = f.send(a.handler, "GET", "/auth/1");
+  CHECK_EQ(bearer.status, 401);
+  CHECK_EQ(bearer.body, "Unauthorized\n"sv);
+  CHECK_EQ(bearer.www_authenticate, "Bearer"sv);
+  const auto basic = f.send(a.handler, "GET", "/auth/2");
+  CHECK_EQ(basic.status, 401);
+  CHECK_EQ(basic.www_authenticate, "Basic realm=\"x\""sv);
+  const auto ok = f.send(a.handler, "GET", "/auth/3");
+  CHECK_EQ(ok.status, 200);
+  CHECK_EQ(ok.body, "ok"sv);
+  static_assert(std::is_constructible_v<web::result<int, web::unauthorized_t<"Bearer">>,
+                                        web::unauthorized_t<"Bearer">>);
+  static_assert(!std::is_constructible_v<web::result<int, web::unauthorized_t<"Bearer">>,
+                                         web::unauthorized_t<"Basic">>);
+  static_assert(!std::is_constructible_v<web::result<int>, web::unauthorized_t<"Bearer">>);
+}
+
+TEST_CASE("web: a 401 with no room for its challenge is a 500 instead") {
+  fixture f;
+  app a;
+  const auto got = f.send(a.handler, "GET", "/full-response");
+  CHECK_EQ(got.status, 500);
+  CHECK_EQ(got.body, "Internal Server Error\n"sv);
+  CHECK_EQ(got.content_type, "text/plain; charset=utf-8"sv);
+  CHECK(!got.has_www_authenticate);
+}
+
+TEST_CASE("web: a 507 has its standard reason on the status line and as the body") {
+  fixture f;
+  app a;
+  const auto got = f.send(a.handler, "GET", "/full");
+  CHECK_EQ(got.status, 507);
+  CHECK_EQ(got.body, "Insufficient Storage\n"sv);
+  REQUIRE(got.head != nullptr);
+  CHECK(std::string_view(got.head).starts_with("HTTP/1.1 507 Insufficient Storage\r\n"));
+}
+
+TEST_CASE("web: every status the framework answers has its standard reason body") {
+  struct status_body {
+    std::uint16_t code;
+    std::string_view body;
+  };
+  static constexpr status_body cases[] = {
+      {400, "Bad Request\n"},
+      {401, "Unauthorized\n"},
+      {402, "Payment Required\n"},
+      {403, "Forbidden\n"},
+      {404, "Not Found\n"},
+      {405, "Method Not Allowed\n"},
+      {406, "Not Acceptable\n"},
+      {407, "Proxy Authentication Required\n"},
+      {408, "Request Timeout\n"},
+      {409, "Conflict\n"},
+      {410, "Gone\n"},
+      {411, "Length Required\n"},
+      {412, "Precondition Failed\n"},
+      {413, "Content Too Large\n"},
+      {414, "URI Too Long\n"},
+      {415, "Unsupported Media Type\n"},
+      {416, "Range Not Satisfiable\n"},
+      {417, "Expectation Failed\n"},
+      {421, "Misdirected Request\n"},
+      {422, "Unprocessable Content\n"},
+      {423, "Locked\n"},
+      {424, "Failed Dependency\n"},
+      {425, "Too Early\n"},
+      {426, "Upgrade Required\n"},
+      {428, "Precondition Required\n"},
+      {429, "Too Many Requests\n"},
+      {431, "Request Header Fields Too Large\n"},
+      {451, "Unavailable For Legal Reasons\n"},
+      {500, "Internal Server Error\n"},
+      {501, "Not Implemented\n"},
+      {502, "Bad Gateway\n"},
+      {503, "Service Unavailable\n"},
+      {504, "Gateway Timeout\n"},
+      {505, "HTTP Version Not Supported\n"},
+      {506, "Variant Also Negotiates\n"},
+      {507, "Insufficient Storage\n"},
+      {508, "Loop Detected\n"},
+      {510, "Not Extended\n"},
+      {511, "Network Authentication Required\n"},
+  };
+  for (const status_body& item : cases)
+    CHECK_EQ(web::detail::reason_of(item.code), item.body);
+  CHECK_EQ(web::detail::reason_of(418), "Client Error\n");
+  CHECK_EQ(web::detail::reason_of(599), "Server Error\n");
+}
+
 TEST_CASE("web: a body larger than the response buffer is 500") {
   fixture f;
   app a;
@@ -382,7 +505,7 @@ TEST_CASE("web: groups nest, their prefixes joined") {
   app a;
   CHECK_EQ(f.send(a.handler, "GET", "/v1/inner/1").body, "one"sv);
   CHECK_EQ(f.send(a.handler, "GET", "/v1/1").status, 404);
-  CHECK_EQ(web::route_count<api>, 22u);
+  CHECK_EQ(web::route_count<api>, 26u);
 }
 
 namespace {

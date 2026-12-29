@@ -107,7 +107,9 @@ if(VTR_COMPILE_TESTS)
     "captures of different kinds" "captures of different kinds"
     "each is the more specific" "each is the more specific"
     "an empty segment" "differ in number" "a catch-all" "match the same requests"
-    "each is the more specific" "at most one json_limit" "binds no whole body")
+    "each is the more specific" "at most one json_limit" "binds no whole body"
+    "no matching function for call to" "web::unauthorized: a 401 names its challenge"
+    "web::status_of: a 401 names its challenge")
   list(LENGTH web_refused_expect web_refused_cases)
   math(EXPR web_refused_last "${web_refused_cases} - 1")
   foreach(n RANGE ${web_refused_last})

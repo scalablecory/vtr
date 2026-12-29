@@ -52,9 +52,12 @@ accepted").
         request a handler binds has an empty body in every table.
   - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
         decision 0117's early head stays; events routes gain captures.
-  - [ ] A valid 401: `web::unauthorized<"Bearer">` names its challenge, the bare form
-        goes, and the status line uses the standard reason for every status the framework
-        answers.
+  - [x] A valid 401: `web::unauthorized<"Bearer">` names its challenge at compile time,
+        the bare forms are gone, and every standard status the framework answers has its
+        standard reason on the status line and as a body. Landed: `web::unauthorized_t`
+        carries the challenge and answers `WWW-Authenticate`; `web::status_of<401>` and
+        `web::unauthorized()` are refused; `http::reason_phrase` and `respond.cpp` span
+        the standard statuses.
   - [ ] The peer watch covers requests with a body (WEB-4's open part).
   - [ ] The README describes fallbacks as they are, and a fallback no longer hides a 405.
 - [ ] 4. A1, one composition class with the application in it ("A1: one composition

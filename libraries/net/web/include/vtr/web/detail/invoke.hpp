@@ -264,6 +264,12 @@ struct retries : std::false_type {};
 template <class T, class... E>
 struct retries<result<T, E...>> : std::bool_constant<(std::same_as<E, unavailable_t> || ...)> {};
 
+// Whether a web::result declares an unauthorized_t outcome.
+template <class R>
+struct challenges : std::false_type {};
+template <class T, class... E>
+struct challenges<result<T, E...>> : std::bool_constant<(is_unauthorized<E>::value || ...)> {};
+
 template <class T>
 struct is_created_with : std::false_type {};
 template <class T>
@@ -296,6 +302,8 @@ void write_outcome(http::response& rs, const R& r) noexcept {
     write_status(rs, r.code);
   } else if constexpr (is_status_of<R>::value) {
     write_status(rs, R::code);
+  } else if constexpr (is_unauthorized<R>::value) {
+    write_unauthorized(rs, R::challenge);
   } else if constexpr (std::same_as<R, unavailable_t>) {
     write_unavailable(rs, r.retry_after_s);
   } else if constexpr (is_result<R>::value) {
@@ -307,6 +315,11 @@ void write_outcome(http::response& rs, const R& r) noexcept {
     if constexpr (retries<R>::value)
       if (const auto u = r.unavailable()) {
         write_unavailable(rs, u->retry_after_s);
+        return;
+      }
+    if constexpr (challenges<R>::value)
+      if (r.code() == 401) {
+        write_unauthorized(rs, r.challenge());
         return;
       }
     write_status(rs, r.code());

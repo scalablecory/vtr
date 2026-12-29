@@ -11,11 +11,12 @@ What each test covers, the evidence behind the README's Verification.
   with a wall clock, detach and forward against a budget, streamed uploads of 100 KB
   through a 16 KiB buffer (length and chunked with trailers), streamed responses (chunked
   with trailers, declared length, HTTP/1.0, HEAD), unread bodies drained, lazy
-  100-continue, one buffer held under a slow handler, zero-copy lease writes, and
-  pipelined responses held and sent together (not when the next request is incomplete).
+  100-continue, one buffer held under a slow handler, zero-copy lease writes, pipelined
+  responses held and sent together (not when the next request is incomplete).
 - `tests/http_date_test.cpp` (`http_date_test`): the Date field's sources, a head's
-  version as an access log names it, and `detail::same_authority`, the Host against
-  `:authority` comparison http2 and http3 share, in both argument orders.
+  version as an access log names it, `detail::same_authority`, the Host against
+  `:authority` comparison http2 and http3 share, in both argument orders, and the standard
+  statuses' reason phrases.
 - `tests/http_scan_test.cpp` (`http_scan_test`): the scans against their portable versions
   at every alignment, and the line count past the 255 blocks its SIMD counters hold.
 - `tests/http_request_parser_test.cpp` (`http_request_parser_test`, 14 cases):

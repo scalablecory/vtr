@@ -30,6 +30,8 @@ struct answer {
   bool has_location = false;
   std::string vary; // the Vary field's value, if any
   bool has_vary = false;
+  std::string www_authenticate; // the WWW-Authenticate field's value, if any
+  bool has_www_authenticate = false;
   const char* head = nullptr; // the prepared head's image the response uses, if any
 };
 
@@ -77,6 +79,9 @@ struct fixture {
         } else if (x.name == "Vary") {
           a.vary = a.has_vary ? a.vary + ", " + std::string(x.value) : std::string(x.value);
           a.has_vary = true;
+        } else if (x.name == "WWW-Authenticate") {
+          a.www_authenticate = std::string(x.value);
+          a.has_www_authenticate = true;
         }
       used = arena.used();
       held = arena.held();

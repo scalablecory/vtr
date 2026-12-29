@@ -67,7 +67,10 @@ What each test covers, the evidence behind the README's Verification.
   request ends, a handler's own mark and rewind), results, response overflow, lambdas,
   controllers, nested groups, derived tables, a handler's throw and `on_failure`,
   integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
-  `cause_source` or none (24 cases).
+  `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
+  including a result's alternative and one with no room for the field turned into a 500;
+  a 507's reason on the status line and as the body, and every standard status's reason
+  body (29 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory
@@ -148,9 +151,10 @@ What each test covers, the evidence behind the README's Verification.
 
 ## Compile-time refusals
 
-- `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
+- `web_refused_0` to `web_refused_20`: a valid table compiles, and one table per
   conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
-  one route and one on a route that binds no whole body.
+  one route and one on a route that binds no whole body; the removed bare
+  `web::unauthorized()` form, an empty challenge, and `web::status_of<401>` each fail.
 - `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
   (decision 0108 item 13), so a handler naming a version's own request or response type
   (`http2::response&`) fails with its diagnostic.
