@@ -3,9 +3,14 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Split from phase 12 (the owner, 2026-12-13). It is part of M18, the rest of the
-libraries (`plan/milestones.md`, "The milestones after M4"). Its image-update and
-configuration items use phase 12's `fat` and 13f's raw flash (M8).
+What it takes to run a vtr service for years: to look into it, to update it, to configure
+it, and to keep it safe. The image-update and configuration items use `fat` and 13f's raw
+flash.
+
+**Reached when** every item below is done, or closed by the lead with its reason; and what
+deployment and operations leave to decide has its decision records.
+
+## Items
 
 - [ ] Production operability: crash dumps, watchdogs, graceful drain, image update and
       rollback, configuration and secret provisioning. The mechanisms behind these
@@ -93,7 +98,7 @@ configuration items use phase 12's `fat` and 13f's raw flash (M8).
       the 24-hour soak of the M1 composition deferred from M1b (owner, 2026-12-07);
       `tools/soak/summary.py` reads the result.
 
-## Security
+### Security
 
 TLS and crypto work has no other open phase once phase 10 closed (the owner,
 2026-12-14; `plan/reviews/2026-12-14-plan-reorganization.md`, change 5). The items after
@@ -118,7 +123,7 @@ the first moved word for word at phase 10's close
   - [ ] A test that observes these wipes (none can today: they are `crypto::wipe`'s
         volatile stores).
 
-## Carried over from phase 12
+### Carried over from phase 12
 
 Moved word for word at phase 12's close (the owner, 2026-12-14).
 
@@ -126,5 +131,3 @@ Moved word for word at phase 12's close (the owner, 2026-12-14).
   - [ ] Linked into a bootable image and run on QEMU (storage-demo uses fat; a
         freestanding instantiation compiles and needs only memcpy, memset, memcmp,
         memmove, strlen).
-
-Decisions to close: deployment and operations.

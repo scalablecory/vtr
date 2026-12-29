@@ -38,10 +38,10 @@ Claude's reading:
   page appears in their name. They are told in a few lines what to press as soon as part 1
   is ready. It waits for no other phase, and not for the studio's open items.
 - Not asked for, so not here: a blog, an API reference, visitor counts, a domain of its own.
-- Placed in M5c, beside the usage guides and the studio (decided by the lead). It does not
-  hold up M5. The alternative was a milestone of its own.
 
-## Part 1: the first page and the studio, ready to be online
+## Items
+
+### Part 1: the first page and the studio, ready to be online
 
 *5 done: [in full](done/phase-12q-website.md).*
 
@@ -84,7 +84,7 @@ Claude's reading:
       finger does not have, and the x that takes a line out of the snippet is 21 pixels
       high (the color's own button does the same).
 
-## Part 2: more to see
+### Part 2: more to see
 
 *5 done: [in full](done/phase-12q-website.md).*
 
@@ -154,7 +154,7 @@ Claude's reading:
     code change: `make_site.py` could hold its source lines against `hello.cpp`.
   - [ ] Scrolling in the frame was not tried on a telephone, only its look at 390 wide.
 
-## Part 3: what the owner asked for next (2026-12-25)
+### Part 3: what the owner asked for next (2026-12-25)
 
 *1 done: [in full](done/phase-12q-website.md).*
 

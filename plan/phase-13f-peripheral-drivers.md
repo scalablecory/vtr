@@ -3,18 +3,14 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Part of M8, the Raspberry Pi drivers on QEMU and register models (`plan/milestones.md`,
-"The milestones after M4"), after 13j's rest and 13i. On 2026-12-17, when the phases were
-aligned with the milestones, 13h's two open correctness questions on driver barriers and
-the ECM deadline (A5) moved here, since they touch these drivers and must land before
-them. Split from phase 13b (the owner, 2026-12-13). [Phase
-13b](done/phase-13b-emulated-devices.md) keeps the boot path, the devices the board
-compositions use and the compositions themselves. This phase holds every other driver that
-can be stood up before hardware. Nothing in 13b waits on an item here, and most items are
-independent of each other (the order below names the exceptions), so they run in parallel,
-at most two build-heavy agents at once.
+Every driver, bus and protocol that can be stood up before hardware and that no board's own
+phase has: BCM2837 is in [25](phase-25-pi-3b-emulated.md), the other boards' parts in
+[26](phase-26-boards-emulated.md). It comes after 13j's rest and 13i. Most items are
+independent of each other; the order below names the exceptions.
 
-13b's goal, inputs and rules apply unchanged: how each driver is tested before hardware
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+The goal, inputs and rules of [phase 13b](done/phase-13b-emulated-devices.md) apply: how each driver is tested before hardware
 (a QEMU device model first, a simulated register model from a public specification
 second, hardware only in phase 15), and Linux, Circle and other GPL sources as
 behavioral references only.
@@ -32,7 +28,9 @@ Each open item's sources, register subset, model and test plan, and a recommende
 are in [research/drivers-13f.md](../research/drivers-13f.md) (2026-12-13): read the
 item's section before starting it.
 
-## Carried from 13b
+## Items
+
+### Carried from 13b
 
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
 under the delegation; each item's history is in the 13b file):
@@ -138,7 +136,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         - [x] The slot kept until a controller that ignores the cancel lets go is tested
               for `lan95xx` too, over the simulated host.
 
-## Drivers called a second time
+### Drivers called a second time
 
 - [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
       every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
@@ -185,7 +183,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [x] `gpio::edge_latch::end(error)` ends a wait with a driver's error, and the pin stays
       armed. `rp1` needs no awaiter of its own any more.
 
-## Portable buses and protocols
+### Portable buses and protocols
 
 - [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's
       ECAM):
@@ -375,7 +373,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         so measure it there first; change it when USB networking runs on the 4B (the Pi 5,
         15g, has the same controller kind).
 
-## Measurement
+### Measurement
 
 - [ ] PMU cycle and event counting for measurement, as a counter concept of its own (a
       cycle count is not a `time::clock`; research/drivers-13f.md).
@@ -455,7 +453,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         - [ ] The sector cache that exFAT and FAT keep twice, shared and ordered (M): only
               if a write benchmark asks for it.
 
-## Precision-time hardware
+### Precision-time hardware
 
 Moved from 13k on 2026-12-14 (the owner; the 13f, 13k and 15 boundary in
 `plan/rules.md`): GPIO PPS capture and the GEM's TSU are public registers (UG1085, the

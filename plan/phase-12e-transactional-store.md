@@ -10,17 +10,20 @@ a file, create a new file from it, add an object for it, add its embeddings, and
 the source file as processed, in one transaction that commits or does not.
 
 `vtr::txstore` (a new libraries/storage/txstore/), with the generic reductions it needs in
-`vtr::reduce` (a new libraries/core/reduce/, accelerated in `hal/`). Added on 2026-12-13 from
-a discussion with the owner. The owner's terms: performance and flexibility are the
-goals, the design choices are Claude's, and it is done before hardware bring-up (phase
-15). It is part of M18, the rest of the libraries (`plan/milestones.md`, "The milestones
-after M4"); it runs after phase 13j, so it is written exception-first, and on phase 12's
-block and SD work. No code exists yet; the first item is the decision
-record.
+`vtr::reduce` (a new libraries/core/reduce/, accelerated in `hal/`). The owner's terms
+(2026-12-13): performance and flexibility are the goals, the design choices are Claude's,
+and it is done before hardware bring-up (phase 15). It runs after phase 13j, so it is
+written exception-first. No code exists yet; the first item is the decision record.
 
 The design (the owner's numbered decisions, Claude's, the API, the storage engine,
 threading, the embedding index, what measurement settles, known limits, references and
-the log) is in [design/txstore.md](../design/txstore.md), moved there on 2026-12-14.
+the log) is in [design/txstore.md](../design/txstore.md).
+
+**Reached when** the owner's example runs as one transaction on Linux, in the simulated
+twin and in the `rpi-zero-2w` image on QEMU; the crash tests, the serializability test
+and the recall tests pass; the single-threaded and multi-threaded builds both pass, the
+latter under TSan; the benchmarks have their first numbers; both components pass their
+gates and the adversarial review is clean or its findings are carried.
 
 ## Items
 
@@ -93,9 +96,3 @@ jobs (the `measure` skill), not ctest.
       owner's example, the pay-for-use tests (an image using only files links no
       embedding code; `sizeof` of the hot types), `check.py gate` for both components,
       and the adversarial review with its findings fixed or carried.
-
-Exit criteria: the owner's example runs as one transaction on Linux, in the simulated
-twin and in the `rpi-zero-2w` image on QEMU; the crash tests, the serializability test
-and the recall tests pass; the single-threaded and multi-threaded builds both pass, the
-latter under TSan; the benchmarks have their first numbers; both components pass their
-gates and the adversarial review is clean or its findings are carried.

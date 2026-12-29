@@ -30,9 +30,8 @@ one that did, and the closing review has nothing open.
 
 ## First, what already waits
 
-The largest gains known are measured, built and waiting for the Linux lead. They are not
-items here, but they come first, because they change what every item below measures. They
-are patches in `plan/briefs/windows-pc-patches/`, and phase 13g has their open items.
+The largest gains known came first, because they change what every item below measures. All
+four are on main since 868971133 (2026-12-23); phase 16 has what is open of them.
 
 | Patch | Measured, large answers |
 |---|---|
@@ -473,8 +472,6 @@ instead, and 12k runs one worker.
         against 634.2 ns.
 - From phase 11, Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept):
   - [ ] QPACK images, with HTTP/3.
-- From phase 11, HTTP/3 with QPACK:
-  - [ ] QPACK images with HTTP/3 (the prepared-header item above).
 
 ### Benchmarks carried from 13k (from phase 12h)
 
@@ -499,7 +496,9 @@ instead, and 12k runs one worker.
   - [ ] Live events are written in pieces, one awaited write a piece (WR-N14, S). Phase 12k
         left it out because this phase changes the file.
 
-## Findings that other phases already have
+## Notes
+
+### Findings that other phases already have
 
 They get evidence from the review, not an item. "Open" was checked on 2026-12-23. The
 items over there do not cite these ids yet, so the review index counts them as not cited.
@@ -527,7 +526,7 @@ bytes out of order.
 Fixed: WR-N16, WR-H13, WR-A8, WR-A11, WR-H14; WR-N1 (the quic-ring-copy patch, applied
 at 868971133: `libraries/net/quic/src/buffers.cpp` copies in one or two pieces).
 
-## Left out, and why
+### Left out, and why
 
 - **`mfence` in `dma_mb`:** a guess of 10 to 20 cycles each, some 20 ns of a request's 6
   us or more.
@@ -545,7 +544,7 @@ at 868971133: `libraries/net/quic/src/buffers.cpp` copies in one or two pieces).
   that no fuzz target reaches an open QUIC connection or checks that a repair keeps the
   data. The last two are gaps in tests, and worth an item in 11 and 13f.
 
-## Risks
+### Risks
 
 - **A measurement ends most of it.** That is a result; the phase is then short.
 - **Two sessions on one path.** Items 4, 7 and 10 touch what M5 is changing. The table
@@ -556,7 +555,7 @@ at 868971133: `libraries/net/quic/src/buffers.cpp` copies in one or two pieces).
   where Claude expects exits to cost more. So the verdicts of items 4 and 5 are taken on
   the Linux machine, and the PC's numbers only show the direction.
 
-## The owner's answers (2026-12-23)
+### The owner's answers (2026-12-23)
 
 The lead put two questions with its recommendations; the owner said "i'll go with your
 recommendations for phase 12k. merge and edit as you see fit."

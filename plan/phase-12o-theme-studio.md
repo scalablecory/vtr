@@ -14,10 +14,10 @@ Shown the lead's proposal (the items below, placed in M5c), the owner: "i love a
 this. put it into the plan." (2026-12-24). That is said of the proposal as a whole; its
 details stay Claude's reading.
 
+**Reached when** the studio builds from the tree as static files, runs the theme library in
+the browser, and its tests pass on the outer tier.
+
 Claude's reading:
-- The theming library is 12g (j6a) (M5): this phase starts once it has landed.
-- Placed in M5c, beside the other showcases of one library (decided by the lead). The
-  alternative was M5, with hello-web.
 - The page and the compiler cannot disagree. The checks the page runs are the theme
   library's own, compiled to WebAssembly, so a theme the page passes gives a snippet that
   compiles and passes its `static_assert`s.
@@ -214,8 +214,3 @@ What waits for the owner, and holds up nothing.
 
 - From phase 12o, Items:
   - [ ] Hosting the page publicly is the owner's decision when it is ready.
-
-## Reached when
-
-The studio builds from the tree as static files, runs the theme library in the browser,
-and its tests pass on the outer tier.

@@ -7,14 +7,13 @@ Hardware bring-up on the Raspberry Pi 3B, by phase 15's method (its introduction
 bring-up image turns the subsystems on in order, the contract suites run on the board as
 the third backend, each README's "To verify on hardware" list is walked, and what the
 board shows is fixed in the model first, then the driver). It writes no new drivers or
-features: the code is 13b's, 13f's and 13k's (M8). It needs the owner's board. Split
-from phase 15 on 2026-12-17, one phase per hardware target; the items moved word for
-word, phase 15's every-board items became one item each per target, and its lists that
-named several boards were split by board, each line kept.
+features: the code is phase [25](phase-25-pi-3b-emulated.md)'s. It needs the owner's board.
 
-The Raspberry Pi boards go by dependency depth: 3B (M13), then Zero 2 W (M14), 4B (M15)
-and 5 (M16). The 3B is the first Arm board, so the checks any Arm board can answer are
-here.
+The Raspberry Pi boards go by dependency depth: 3B, then Zero 2 W, 4B and 5. The 3B is the
+first Arm board, so the checks any Arm board can answer are here.
+
+**Reached when** its bring-up image runs to its last step on the board and every item below
+is done.
 
 ## Items
 

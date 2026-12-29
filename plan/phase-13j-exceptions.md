@@ -8,11 +8,11 @@ RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an 
 designed around them, and error values remain only where this phase's taxonomy says an
 error value is the right design. The owner's direction (2026-12-13): the whole library
 uses exceptions, appropriately, and the phase is done before any hardware work (phase
-15). It is part of M8, first, so that the Raspberry Pi drivers are written
-exception-first (`plan/milestones.md`, "The milestones after M4"); the traces hello-web's
-error page needs (T1, T2, T3, T6 and T9) moved to 12g (M5) on 2026-12-17. E1 to E8 ran
-in the priority lane right after 13h, before 12d's `web`, so that 13i, 12d and later
-work is written exception-first rather than converted.
+15). E1 to E8 have landed, so new work is written exception-first; what is open is the
+conversion of the code written before.
+
+**Reached when** every library throws by decision 0096 (E9), every item below is done, or
+closed by the lead with its reason, and the phase's review has nothing open.
 
 Background:
 - [research/cxx-exceptions-hot-paths.md](../research/cxx-exceptions-hot-paths.md):

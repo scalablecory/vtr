@@ -182,11 +182,8 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
       `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
       `/cached-queries`.
-  - [ ] A client for a database, a library of its own: none is written or planned. Likely
-        PostgreSQL's protocol, whose rules on pipelining the tests spell out. A decision
-        record first, then the new-library gates, its parser fuzzed. It is by far the
-        largest part. The alternative is to close M6 with the two tests above and leave
-        this for M18's storage; the lead decides that when the record has its size.
+  - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+    pipelining.
   - [ ] What the application still needs from `web`: HTML from a template with its text
         escaped, a list that grows, a cache that evicts. Look for what is there first.
 - [ ] The numbers, by the `measure` skill: requests a second and latency for each test and

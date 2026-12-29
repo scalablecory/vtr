@@ -45,10 +45,10 @@ phase 13h by backlog item).
 | [2026-12-11-p12-storage.md](2026-12-11-p12-storage.md) | Phase 12: block, virtio-blk, nvme, partition, fat, exfat | 2026-12-11 | 23 (P12S-) | 0 |
 | [2026-12-11-p13-time.md](2026-12-11-p13-time.md) | Phase 13: precision time | 2026-12-11 | 15 (P13T-) | 0 |
 | [2026-12-11-p13b-devices.md](2026-12-11-p13b-devices.md) | Phase 13b: devices and boards | 2026-12-11 | 14 (P13B-) | 7: P13B-3, 5, 8 (phase 15d); P13B-7 (phase 15f); P13B-2 (phase 15g); P13B-6 (phase 15h); P13B-9 (phase 25) |
-| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 1: P9A-16 (phase 12c) |
+| [2026-12-11-p9-apps.md](2026-12-11-p9-apps.md) | Phase 9: DNS, mDNS, DHCP, HTTP | 2026-12-11 | 19 (P9A-) | 0 |
 | [2026-12-11-p9-devices.md](2026-12-11-p9-devices.md) | Phase 9: virtio-net and flow steering | 2026-12-11 | 13 (P9D-) | 0 |
-| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 1: P9V6-16 (phase 12c) |
-| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 2: P9R-3, 10 (phase 12c) |
+| [2026-12-11-p9-ipv6.md](2026-12-11-p9-ipv6.md) | Phase 9: IPv6 | 2026-12-11 | 20 (P9V6-) | 0 |
+| [2026-12-11-p9-rules.md](2026-12-11-p9-rules.md) | Phase 9: the architectural rules across the phase | 2026-12-11 | 18 (P9R-) | 0 |
 | [2026-12-11-p9-tcp.md](2026-12-11-p9-tcp.md) | Phase 9: TCP | 2026-12-11 | 12 (P9T-) | 0 |
 | [2026-12-11-section-refactor.md](2026-12-11-section-refactor.md) | Section extraction and transitions in the audio model | 2026-12-11 | 3 (RF-) | 1: RF-03 (not cited) |
 | [2026-12-11-wav-composition.md](2026-12-11-wav-composition.md) | WAV and file-audio composition | 2026-12-11 | unnumbered | not counted |
@@ -93,7 +93,7 @@ phase 13h by backlog item).
 | [2026-12-26-http2.md](2026-12-26-http2.md) | `libraries/net/http2`: HPACK, the connection core, the server and client adapters | 2026-12-26 | 7 (H2R-) | 0 |
 | [2026-12-26-tls-stream-out-of-memory.md](2026-12-26-tls-stream-out-of-memory.md) | `libraries/security/tls-stream`: a stream whose sender gets no | 2026-12-26 | 1 (TSM-) | 1: TSM-1 (phase 12m) |
 | [2026-12-27-ipv6-endpoint-zone.md](2026-12-27-ipv6-endpoint-zone.md) | `io::ipv6_endpoint` and link-local IPv6 addresses | 2026-12-27 | 1 (EPZ-) | 1: EPZ-01 (phase 12m) |
-| [2026-12-27-quic-bad-link.md](2026-12-27-quic-bad-link.md) | `quic` and `http3` over a link that loses packets | 2026-12-27 | 1 (QBL-) | 1: QBL-01 (phase 12m) |
+| [2026-12-27-quic-bad-link.md](2026-12-27-quic-bad-link.md) | `quic` and `http3` over a link that loses packets | 2026-12-27 | 1 (QBL-) | 1: QBL-01 (phase 30) |
 | [2026-12-28-tls-for-dns.md](2026-12-28-tls-for-dns.md) | `tls` and `tls-connect` under DNS over TLS | 2026-12-28 | 2 (TFD-) | 2: TFD-1, 2 (phase 11d) |
 | [2026-12-28-uring-doorbell-end.md](2026-12-28-uring-doorbell-end.md) | `uring::doorbell`: its end while a wait is pending | 2026-12-28 | 1 (UDB-) | 1: UDB-1 (not cited) |
 <!-- end generated -->

@@ -27,3 +27,12 @@ Each pass of 2026-12-19 filed the same reminders again as open items. Their text
 - upkeep: "All three original intermittent HTTPS causal failures": done on 2026-12-21; phase 12g's record has the cause and the repair
 - upkeep: "Carry recurring tool-file ResourceWarnings": twice, as the other ResourceWarnings
 - upkeep: "Owner decisions remain proposed-record acceptance": twice; phase 13h's A4 and approvals
+
+## What the plan had twice, or asked no work for (2026-12-28)
+
+- 12k: "QPACK images with HTTP/3 (the prepared-header item above).": twice; the item above it, "QPACK images, with HTTP/3.", stays in phase 12k
+- 13h: "The workflows run on GitHub (they need the owner's push).": twice; they run on every push now, and phase 13h's "The GitHub workflows (`ci.yml`, `scheduled.yml`) pass" has what is left
+- 13h: "The GitHub workflows run: not pushed": twice, as the line above
+- 13h: "QEMU 11 in CI: the GitHub workflows": twice, as the line above; the item that stays names the QEMU build and its cache
+- 16: "A client for a database, a library of its own": twice; phase 12r's sections 3 and 9 write the client for PostgreSQL
+- 12c: "Hazards recorded, no fix possible in the design": asks for no work; the text stands in phase 12c, ticked as closed without a change

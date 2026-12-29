@@ -3,28 +3,21 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-M19 (the owner, 2026-12-17; `plan/milestones.md`, "The milestones after M4"): 13g's
-clouds section on QEMU, then AWS and Azure with the owner's accounts: the images, their
-metadata and network configuration, the two-NIC instance, and the measurements that need
-a cloud host's NIC. On 2026-12-17, when the phases were aligned with the milestones,
-13g's clouds section and the VM targets the cloud images need (decision 0036's Arm items,
-virtio-console, microvm) moved here word for word, so this phase holds all of M19 in two
-parts: the code on QEMU, then the instances.
+Bring-up on AWS and Azure, with the owner's cloud accounts: the images, their metadata and
+network configuration, the two-NIC instance, and the measurements that need a cloud host's
+NIC. It follows the bring-up rule of the hardware phases (the owner, 2026-12-13): the code is
+done on QEMU, in [phase 28](phase-28-clouds-emulated.md) ("the part above" in the items),
+before this phase starts, and this phase turns it on and tests it on real instances, writing
+no new drivers or features. Fixes for what the instances show come with a test that fails
+without them. Items are independent and are done as access allows.
 
-It is the last milestone. Hyper-V's VMBus and NetVSC, which Azure needs, are M9's (13g).
-
-## On instances
-
-Bring-up on the cloud providers, with the owner's cloud accounts. It follows the
-bring-up rule of the hardware phases (the owner, 2026-12-13): the code is done in the
-part above before this part starts, and this part turns it on and tests it on real
-instances, writing no new drivers or features. Fixes for what the instances show come
-with a test that fails without them. Items are independent and are done as access
-allows.
+**Reached when** every item below is checked.
 
 Secure Boot (Azure's Trusted Launch) and x86 instance types' legacy-BIOS default are
 set per instance: Standard security and UEFI boot mode. The procedures and the evidence
 are in `research/vm-and-cloud-13g.md`.
+
+## Items
 
 - [ ] AWS: the image (above) boots on an instance with ENA and NVMe, x86-64 and
       Graviton; the metadata and network configuration work against the real IMDSv2.
@@ -48,10 +41,3 @@ are in `research/vm-and-cloud-13g.md`.
         (`research/benchmarks/m2.md`, "Phase 9 follow-up").
 
       Fix what is in vtr and rerun.
-
-Exit criteria:
-- the application runs on `virt` with GICv3 and ACPI, and on `microvm`, in ctest, with
-  an out-of-band channel on each;
-- ENA and MANA pass their contract suites against their models;
-- the cloud images boot on QEMU;
-- every item on instances is checked.

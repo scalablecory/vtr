@@ -3,31 +3,25 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-From the ad-hoc branch `research/smartvektor-patents` (merged 2026-12-12, f7be1444;
-plan document [`plan/adhoc/smartvektor-patents.md`](adhoc/smartvektor-patents.md), its
-close-out and self-review beside it). Placed by Claude under the delegation, 2026-12-12.
-The branch's 29 open items are carried here, none left only in its document.
-
-What landed: eleven experimental portable components in `libraries/media/`
+Contour and the libraries under it: eleven portable components in `libraries/media/`
 (`signal-filter`, `audio-sample`, `wav`, `filter-design`, `audio-process`, `contour`,
-`signal-envelope`, `gain-curve`, `audio-dynamics`, `audio-meter`, `audio-transition`), the
-hosted `examples/contour-wav` application, decisions 0082 to 0085 (proposed), and the
-artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-machine
-performance baselines, the extreme-modulation alias gap, and listening validation are
-open (rows below).
+`signal-envelope`, `gain-curve`, `audio-dynamics`, `audio-meter`, `audio-transition`),
+`examples/contour-wav` and `examples/contour-windows`, decisions 0082 to 0085 (proposed), and
+the artifact tooling in `tools/audio-artifacts/`. None is called implemented: quiet-machine
+performance baselines, the extreme-modulation alias gap, and listening validation are open.
+Where it comes from: [`plan/adhoc/smartvektor-patents.md`](adhoc/smartvektor-patents.md).
 
-This phase is part of M18 (the rest of the libraries; `plan/milestones.md`, "The
-milestones after M4"). Nothing in it needs a board; items that need a DigiZoid ZO unit or
-calibrated captures say so, and obtaining hardware is not a prerequisite for the software
-work. Items that need the owner's listening say so: listening selects a sound,
-measurements bound the artifacts, and neither stands in for the other. The owner's
-listening and sound choices are in "The owner's part" at the end (moved back from phase
-15 on 2026-12-17): each item here is done when its measurements and a candidate are
-ready for that listening.
+**Reached when** every item below is done: its measurements are taken, and what a person has
+to hear is ready for the owner's part.
 
-The order is the close-out's ("Limitations and recommended order of further work"):
+Nothing here needs a board; items that need a DigiZoid ZO unit or calibrated captures say
+so, and obtaining hardware is not a prerequisite for the software work. Listening selects a
+sound, measurements bound the artifacts, and neither stands in for the other. The order is
+the close-out's ("Limitations and recommended order of further work").
 
-## 1. Measure the practical bass use first
+## Items
+
+### 1. Measure the practical bass use first
 
 - [ ] Compare the supplied bass preset (120 Hz band, 20 ms detection, 5 ms relief rise,
       at most 3 dB) and faster punch settings against matched, converged references,
@@ -45,7 +39,7 @@ The order is the close-out's ("Limitations and recommended order of further work
       `research/projects/contour/bass-dynamics-implementation.md`). Partial: the quiet
       baselines and the alias gap below.
 
-## 2. Extreme-modulation alias control, with a measured budget
+### 2. Extreme-modulation alias control, with a measured budget
 
 - [ ] Resolve the confirmed near-Nyquist/microsecond modulation aliasing without
       quietly shrinking the accepted parameter surface. First set alias, passband,
@@ -64,7 +58,7 @@ The order is the close-out's ("Limitations and recommended order of further work
       tested for the current components; rate-changing composition and the alias gap
       are open.
 
-## 3. Quiet-machine CPU baselines
+### 3. Quiet-machine CPU baselines
 
 - [ ] First benchmark numbers on a quiet machine (CLAUDE.md "Measure on a quiet
       machine"; three attempts refused at load 10 to 13). Cover active, tracking and
@@ -86,7 +80,7 @@ The order is the close-out's ("Limitations and recommended order of further work
       target from the baselines above, then hoist the per-frame checks to the block only
       if a stage misses it.
 
-## 4. The general streaming design, apart from the shipped subset
+### 4. The general streaming design, apart from the shipped subset
 
 - [ ] Follow through on the 2026-12-12 self-review, with an API review before the code:
       - named workspaces and immutable geometry;
@@ -139,7 +133,7 @@ The order is the close-out's ("Limitations and recommended order of further work
       - Give each freestanding QEMU smoke test its image as a `build-target:`
         prerequisite.
 
-## 5. Sound and physical targets, chosen explicitly
+### 5. Sound and physical targets, chosen explicitly
 
 *1 done: [in full](done/phase-13d-audio.md).*
 
@@ -263,7 +257,7 @@ The order is the close-out's ("Limitations and recommended order of further work
       Needs a ZO unit's behaviour or bill of materials, or calibrated captures. Exact
       hardware fidelity is unproven.
 
-## 6. Contour in Windows' own audio path
+### 6. Contour in Windows' own audio path
 
 The owner (2026-12-25): "add to the plan: the contour library as an EFX CAPX APO". What
 follows is Claude's reading and plan for it.
@@ -436,11 +430,10 @@ after the installer and the virtual machine); Microsoft's signature, which their
 not need, but which handing Contour out to others does (decision 0254, risk 1); and how it
 sounds.
 
-## The owner's part (from phase 15)
+## The owner's part
 
-Moved back from phase 15's "The owner's items" on 2026-12-17, when the phases were
-aligned with the milestones: the owner's listening and sound choices, each stopped above
-at a candidate with its measurements ready. They are M18's, like the rest of this phase.
+The owner's listening and sound choices, each stopped above at a candidate with its
+measurements ready.
 
 - From phase 15, The owner's items:
   - [ ] Listening (phase 13d): the owner's listening and sound choices, each item stopped

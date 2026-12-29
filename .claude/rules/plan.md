@@ -22,13 +22,19 @@ are in `plan/rules.md`; this file is where things are recorded.
 - `plan/done/dropped.md`: items that left the plan without being done, each with its
   reason (done already, doubled, overtaken); an owner's wish is never dropped.
 - `plan/history.md`: what landed when a phase or milestone changed status.
-- `plan/milestones.md`: milestone definitions. `plan/rules.md`: the every-phase rules.
+- `plan/milestones.md`: milestone definitions. `plan/rules.md`: the every-phase rules,
+  with those on memory, limits and bodies in `plan/rules-memory.md`, of the same rank.
+- `plan/claims.md`: who changes what now. A claim that is over goes word for word to
+  `plan/done/claims.md`.
+- "Details" files in `plan/adhoc/`, one for a phase (`plan/adhoc/phase-12m-details.md`):
+  the whole text of open items too long for their phase file. The item links to it, so
+  read it before the work.
 - `plan/decisions-and-risks.md`: open decisions and risks.
 - `plan/upkeep.md`: repository upkeep outside the phases.
 - `plan/tools.md`: the index of the requests for tools, which stand in `plan/tools/`, a
-  file for each bucket. The Windows PC's sessions number theirs
-  from 60 up in each bucket (E60, J60); every other session stays below 60. A worker files
-  a new request as `N-new` (its bucket's letter), and the lead numbers it at the merge.
+  file for each bucket. The Windows PC's sessions number theirs from 60 up in each bucket
+  (E60, J60); every other session stays below 60. A worker files a new request as `N-new`
+  (its bucket's letter), and the lead numbers it at the merge.
 - `plan/reviews/`: review reports. `plan/self-reviews/`: author retrospectives.
 
 Prose lines are wrapped at 90 characters (no check bounds them; tables are not wrapped).
