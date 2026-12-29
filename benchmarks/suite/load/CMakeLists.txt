@@ -20,7 +20,7 @@ if(NOT WIN32)
     server_process_linux.cpp DEPS async-io time random)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
-  foreach(name load_program_test load_https_test load_server_cpu_test)
+  foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)

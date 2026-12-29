@@ -232,6 +232,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the program's own instructions and processor time for a request (about 3,200 and 7,800
   of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
   each.
+- `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
