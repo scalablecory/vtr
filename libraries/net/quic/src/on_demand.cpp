@@ -118,6 +118,19 @@ bool connection::take_rings_for(level at, std::span<const std::byte> payload,
   return true;
 }
 
+bool connection::kept(detail::recv_buffer::insert_result r) noexcept {
+  using enum detail::recv_buffer::insert_result;
+  if (r == ok)
+    return true;
+  if (r == no_room) {
+    ++stats_.range_overflows;
+    dropped_fragment_ = true;
+    return true;
+  }
+  fail(transport_error::internal_error); // take_rings_for did not see what the frame needs
+  return false;
+}
+
 void connection::give_idle_rings() noexcept {
   for (auto& s : mem_.streams)
     s.give_receive_ring();

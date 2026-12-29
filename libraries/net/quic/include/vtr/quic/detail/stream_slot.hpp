@@ -59,7 +59,8 @@ struct recv_buffer {
   std::uint64_t highest = 0; // one past the largest offset received
   range_set<buffer_ranges> have;
 
-  enum class insert_result : std::uint8_t { ok, beyond, no_room };
+  // beyond: past the ring's end; no_room: one gap too many to remember; no_ring: there is none.
+  enum class insert_result : std::uint8_t { ok, beyond, no_room, no_ring };
   insert_result insert(std::uint64_t off, std::span<const std::byte> d) noexcept;
   [[nodiscard]] std::size_t contiguous() const noexcept;
   // The first contiguous piece (the ring may split it in two).

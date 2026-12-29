@@ -187,6 +187,8 @@ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
     highest = end;
   if (end <= read || d.empty())
     return insert_result::ok;
+  if (mem == nullptr)
+    return insert_result::no_ring;
   std::size_t skip = 0;
   if (off < read) {
     skip = static_cast<std::size_t>(read - off);

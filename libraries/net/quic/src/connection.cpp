@@ -508,8 +508,8 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
     return false;
   }
   const bool processed = process_payload(l, plain, h, p, pn, next_phase, now);
-  if (taken)
-    give_idle_rings(); // for bytes that were there already
+  if (taken || !crypto_rx_.empty())
+    give_idle_rings(); // for bytes that were there already, or that TLS has read
   return processed;
 }
 
@@ -720,11 +720,7 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
     return false;
   }
-  if (r == detail::recv_buffer::insert_result::no_room) {
-    ++stats_.range_overflows;
-    dropped_fragment_ = true;
-  }
-  if (!deliver_crypto(l))
+  if (!kept(r) || !deliver_crypto(l))
     return false;
   // RFC 9001 4.1.3: once TLS reads at a later level (its read keys are in), this level's
   // flow has ended; data past what TLS consumed (with a gap, which TLS never sees) is a
@@ -769,7 +765,6 @@ bool connection::deliver_crypto(level l) noexcept {
       return false;
     }
   }
-  give_crypto_ring();
   return after_tls();
 }
 
@@ -1033,11 +1028,8 @@ bool connection::on_stream(const frame& f) noexcept {
     s->final_size = end;
     s->rx_state = detail::recv_state::size_known;
   }
-  const auto r = s->rx.insert(f.offset, f.data);
-  if (r == detail::recv_buffer::insert_result::no_room) {
-    ++stats_.range_overflows;
-    dropped_fragment_ = true;
-  }
+  if (!kept(s->rx.insert(f.offset, f.data)))
+    return false;
   if (s->rx_state == detail::recv_state::size_known &&
       s->rx.read + s->rx.contiguous() == s->final_size)
     s->rx_state = detail::recv_state::data_recvd;

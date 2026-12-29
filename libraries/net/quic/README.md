@@ -280,7 +280,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- `quic_on_demand_test` (19): what a connection with memory on demand holds and until
+- `quic_on_demand_test` (24): what a connection with memory on demand holds and until
   when, and its pools without a buffer. Seven of these suites also run over such
   connections (`quic_connection_on_demand_test` and the like).
 - One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when

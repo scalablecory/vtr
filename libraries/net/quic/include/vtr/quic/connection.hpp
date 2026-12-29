@@ -498,6 +498,9 @@ private:
   // when one is missing, and then none was taken. `out_taken` when one was.
   bool take_rings_for(level at, std::span<const std::byte> payload, bool& out_taken) noexcept;
   bool take_ring_for(const frame& f, bool& out_taken) noexcept; // one of its STREAM frames
+  // What became of a frame's bytes: false when there was no ring for them after all, which
+  // fails the connection. Bytes for which there was no room make the packet count as lost.
+  bool kept(detail::recv_buffer::insert_result r) noexcept;
   // Gives back the rings that hold no received bytes.
   void give_idle_rings() noexcept;
   void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them

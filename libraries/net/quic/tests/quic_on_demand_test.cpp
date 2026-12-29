@@ -149,6 +149,82 @@ TEST_CASE("quic on demand: each new stream of a packet gets its own bytes, in an
   CHECK_EQ(e.server_rings(), 0u);
 }
 
+TEST_CASE("quic on demand: an ACK that ends a stream does not let the STREAM frame behind it past "
+          "the limit that the client was told") {
+  lean_pair e;
+  e.quiet();
+  REQUIRE(e.h.client.write(0, pattern(10, 1), io::write_option::flush_and_shutdown_write));
+  e.quiet();
+  CHECK_EQ(read_all(e.h.server, 0), 10u);
+  sniffer down = sniff(e, dir::to_client);
+  e.h.tap = [&](dir d, std::vector<std::byte>& bytes) {
+    (void)down(d, bytes);
+    return false; // the client hears nothing, and says nothing
+  };
+  REQUIRE(e.h.server.write(0, pattern(10, 2), io::write_option::flush_and_shutdown_write));
+  e.h.flush();
+  REQUIRE(!down.packets.empty());
+  CHECK(!e.h.server.send_acknowledged(0));
+  const std::uint64_t last[] = {down.packets.back().pn, down.packets.back().pn};
+  const std::uint64_t limit = e.h.scfg->max_streams_bidi;
+  e.to_server(join(frames([&](writer& w) { write_ack(w, 0, last); }),
+                   stream_frame(4 * limit, 0, 20, false)));
+  CHECK(e.h.server.send_acknowledged(0)); // the ACK counted, and the stream is over
+  CHECK(e.server_failed(transport_error::stream_limit_error));
+}
+
+TEST_CASE("quic on demand: two CRYPTO frames of one packet are both read, and leave no ring") {
+  lean_pair e;
+  e.quiet();
+  e.to_client(frames([](writer& w) { // two tickets, a frame each
+    write_crypto(w, 0, hex("04000000"));
+    write_crypto(w, 4, hex("04000000"));
+  }));
+  CHECK(e.h.client.state() == conn_state::established);
+  CHECK_EQ(e.client_rings(), 0u);
+  // Both were read: a third goes on behind them, and needs a ring no longer than its packet.
+  e.to_client(frames([](writer& w) { write_crypto(w, 8, hex("04000000")); }));
+  CHECK_EQ(e.client_rings(), 0u);
+  // Behind a gap it stays, until the packet that fills the gap.
+  e.to_client(frames([](writer& w) { write_crypto(w, 16, hex("04000000")); }));
+  CHECK_EQ(e.client_rings(), 1u);
+  e.to_client(frames([](writer& w) { write_crypto(w, 12, hex("04000000")); }));
+  CHECK_EQ(e.client_rings(), 0u);
+  CHECK(e.h.client.state() == conn_state::established);
+}
+
+TEST_CASE("quic on demand: a STREAM frame behind the RESET_STREAM of its stream leaves no ring") {
+  lean_pair e;
+  e.quiet();
+  e.deafen_client();
+  e.to_server(join(frames([](writer& w) { write_reset_stream(w, 0, 7, 20); }),
+                   stream_frame(0, 1, 19, true)));
+  CHECK_EQ(e.server_rings(), 0u); // also before the program reads that it was reset
+  CHECK(was_reset(e.h.server, 0));
+  CHECK(e.h.server.state() == conn_state::established);
+}
+
+TEST_CASE("quic on demand: a packet that breaks a rule leaves no ring for the frames behind it") {
+  lean_pair e;
+  e.quiet();
+  e.deafen_client();
+  // A reset of a stream on which only the server sends, then the first bytes of a new one.
+  e.to_server(join(frames([](writer& w) { write_reset_stream(w, 3, 7, 0); }),
+                   stream_frame(4, 0, 10, false)));
+  CHECK(e.server_failed(transport_error::stream_state_error));
+  CHECK_EQ(e.server_rings(), 0u); // at once, not when the closing period is over
+}
+
+TEST_CASE("quic on demand: bytes without a ring to lie in end the connection, not the program") {
+  // No packet is known that comes so far: take_rings_for finds each ring before the first frame
+  // counts. So the ring is taken away here, from a connection that does not look for one.
+  established<> e;
+  for (auto& slot : e.h.ss.front().streams)
+    slot.rx.mem = nullptr;
+  e.to_server(stream_frame(0, 1, 10, false));
+  CHECK(e.server_failed(transport_error::internal_error));
+}
+
 TEST_CASE("quic on demand: a refused packet does not count as the peer's key update") {
   lean_pair e;
   e.quiet();
