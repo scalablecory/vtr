@@ -273,3 +273,20 @@ not pinned, under the machine lock with the 1-minute load average 0.10 to 0.24.
 | a GET answered and read back over the in-memory QUIC link | 43590.9 |
 
 The GET includes QUIC's costs over the harness's in-memory link.
+
+Many connections: `hello_web`, a Linux process on one core, asked by the load tool with four
+threads over loopback (`build/linux-clang/vtr/load/load https://127.0.0.1:8443/ --http3
+--connections N --rate 2000 --threads 4`; without `--rate` in the closed loop). AMD Ryzen 9
+5950X, 32 hardware threads, Clang 20.1.2, load average under 1 before each run, the median of
+three.
+
+| Connections | Asked | Answered a second | P50 | P99 | Lost with their connection | Peak memory |
+|---|---|---|---|---|---|---|
+| 100 | 2,000/s | 1,989 | 103 us | 165 us | none | 17.9 MB |
+| 10,000 | 2,000/s | 1,989 | 110 us | 175 us | none | 606.6 MB |
+| 40,000 | 2,000/s | 1,797 | 11.5 ms | over 3.79 s | 8.5 % | 2,395.2 MB |
+| 10,000 | closed loop | 31,347 | 47.7 ms | 57.9 ms | 7.4 % | 709.6 MB |
+| 40,000 | closed loop | 21,007 | 287 ms | over 25 s | 0.18 %, and 4.7 % unanswered | 2,703.9 MB |
+
+So 10,000 connections are served as 100 are. 40,000 are partial: requests get lost at a rate
+that leaves the core room. In a closed loop the one UDP socket drops datagrams.

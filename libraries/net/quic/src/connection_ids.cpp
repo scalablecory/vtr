@@ -221,10 +221,14 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
   if (f.retire_prior_to > peer_retire_prior_to_) {
     peer_retire_prior_to_ = f.retire_prior_to;
     peer_retired_.remove_below(peer_retire_prior_to_);
-    for (auto& c : peer_cids_) {
+    for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
+      auto& c = peer_cids_[i];
       if (c.live && c.seq < peer_retire_prior_to_) {
         c.live = false;
         name_token(c);
+        for (std::size_t p = 0; p < paths_.size(); ++p)
+          if (p != active_ && paths_[p].peer_cid == i)
+            paths_[p].peer_cid = peer_cids_.size(); // nothing goes there until it has another
         if (!queue_retire(c.seq))
           return false;
       }
@@ -248,20 +252,27 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
   c.cid = f.cid;
   c.has_token = true;
   c.token = f.reset_token;
-  // A path whose ID was retired moves to a live one, perhaps the new one in the same slot.
-  for (auto& pa : paths_) {
-    if (!pa.live || (peer_cids_[pa.peer_cid].live && peer_cids_[pa.peer_cid].used))
-      continue;
-    for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
-      if (peer_cids_[i].live && !peer_cids_[i].used) {
-        pa.peer_cid = i;
-        peer_cids_[i].used = true;
-        name_token(peer_cids_[i]);
-        break;
-      }
+  // A path whose ID was retired moves to a live one, perhaps the new one in the same slot. The
+  // active one first: it must not go on with the old one (5.1.2), and there may be one only.
+  const auto& in_use = peer_cids_[paths_[active_].peer_cid];
+  if (!in_use.live || !in_use.used)
+    (void)take_peer_cid(active_);
+  for (std::size_t p = 0; p < paths_.size(); ++p)
+    if (paths_[p].live && paths_[p].peer_cid == peer_cids_.size())
+      (void)take_peer_cid(p);
+  return true;
+}
+
+bool connection::take_peer_cid(std::size_t p) noexcept {
+  for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
+    if (peer_cids_[i].live && !peer_cids_[i].used) {
+      paths_[p].peer_cid = i;
+      peer_cids_[i].used = true;
+      name_token(peer_cids_[i]);
+      return true;
     }
   }
-  return true;
+  return false;
 }
 
 bool connection::track_retire(std::uint64_t seq) noexcept {
@@ -315,6 +326,18 @@ bool connection::retire_peer_cid(std::size_t i) noexcept {
   return true;
 }
 
+void connection::retire_unused_ids() noexcept {
+  for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
+    if (!peer_cids_[i].live || !peer_cids_[i].used)
+      continue;
+    bool in_use = false;
+    for (const auto& pa : paths_)
+      in_use |= pa.live && pa.peer_cid == i;
+    if (!in_use)
+      (void)retire_peer_cid(i); // else tried again the next time
+  }
+}
+
 std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept {
   // 9.5: never one ID to two peer addresses, except that a peer whose packets keep their
   // DCID did not move on purpose (a NAT rebinding): it MAY keep the current one.
@@ -322,15 +345,7 @@ std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte
     ++stats_.cid_reused;
     return peer_cids_.size();
   }
-  for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
-    if (peer_cids_[i].live && !peer_cids_[i].used) {
-      paths_[p].peer_cid = i;
-      peer_cids_[i].used = true;
-      name_token(peer_cids_[i]);
-      return i;
-    }
-  }
-  return peer_cids_.size() + 1;
+  return take_peer_cid(p) ? paths_[p].peer_cid : peer_cids_.size() + 1;
 }
 
 bool connection::on_retire_connection_id(const frame& f, std::span<const std::byte> dcid) noexcept {

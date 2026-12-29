@@ -43,8 +43,8 @@ detail::sent_packet* connection::slot_for_record(level l, instant) noexcept {
     auto& old = s.ring[s.head];
     ++stats_.evicted_records;
     requeue(l, old);
-    if (old.in_flight)
-      cc_.on_discarded(old.size);
+    if (new_reno* const window = window_of(old); window != nullptr && old.in_flight)
+      window->on_discarded(old.size);
     if (old.ack_eliciting && s.ack_eliciting_in_flight)
       --s.ack_eliciting_in_flight;
     old.live = false;
