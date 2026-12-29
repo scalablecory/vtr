@@ -283,7 +283,7 @@ TEST_CASE("load: open files and threads that become more and more are told, and 
   // One more now and then, and many at once and then no more.
   long_run healthy(1200);
   for (std::size_t i = 0; i < pieces; ++i) {
-    healthy.its.looks[i].threads += i / 20;
+    healthy.its.looks[i].threads += i / 15;
     healthy.its.looks[i].holds.files += i < 46 ? 0 : 100;
   }
   CHECK(!has(healthy.text(), "in number"));

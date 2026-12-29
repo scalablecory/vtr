@@ -4,6 +4,7 @@
 #include "../trend.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -148,6 +149,12 @@ TEST_CASE("load: what is held grows when its lowest points rise to the end") {
   CHECK(load::grows(each_of([](double i) { return 100 + i + saw(i, 30); }), 10, 0).up.has_value());
   CHECK(!load::grows(each_of([](double i) { return 100 + saw(i, 30); }), 10, 0).up);
   CHECK(!load::grows(each_of([](double i) { return 200 - i; }), 10, 0).up);
+  // It collects later and later, and always down to the same.
+  CHECK(!load::grows(each_of([](double i) { return 100 + saw(i, 1) * i; }), 10, 0).up);
+  // A heap that took more in the later half alone, in five pieces each.
+  constexpr std::array<double, 12> took = {0, 0, 0, 0, 0, 0, 0, 2, 3, 5, 4, 5};
+  const auto later = [&](double i) { return 100 + 10 * took[static_cast<std::size_t>(i) / 5]; };
+  CHECK(!load::grows(each_of(later), 10, 0).up);
   // One step, wherever it is.
   for (int at = 1; at < 60; ++at)
     CHECK(!load::grows(each_of([&](double i) { return i < at ? 100.0 : 130.0; }), 10, 0).up);
