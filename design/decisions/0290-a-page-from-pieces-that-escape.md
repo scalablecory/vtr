@@ -34,8 +34,8 @@ template.
   ```cpp
   struct fortune { int id; std::string_view message; };
 
-  web::page fortunes(std::span<const fortune> all, web::arena& memory) {
-    web::page out(memory);
+  web::page fortunes(std::span<const fortune> all, http::response& answer) {
+    web::page out(answer);
     out.add<"<!DOCTYPE html><html><body><h1>Fortunes</h1>">();
     if (all.empty())
       out.add<"<p>There are none today.</p>">();
@@ -51,14 +51,16 @@ template.
   ```
 
   Loops and conditions are the program's. A page is a handler's result, 200 and
-  `text/html; charset=utf-8`, and lies in the request's arena.
+  `text/html; charset=utf-8`. It is written once, into the buffers that go to the
+  connection (`http::response::write`), and not copied again; `web::page` itself holds the
+  response and whether there was room.
 - **2. A layout** is a function that takes what goes inside:
 
   ```cpp
   struct head { std::string_view title; };
 
-  web::page in_our_layout(web::arena& memory, const head& top, auto inside) {
-    web::page out(memory);
+  web::page in_our_layout(http::response& answer, const head& top, auto inside) {
+    web::page out(answer);
     out.add<"<!DOCTYPE html><html><head><title>{title}</title></head><body>">(top);
     inside(out);
     out.add<"</body></html>">();
@@ -73,16 +75,19 @@ template.
   | between tags, `<title>` and `<textarea>` included | its digits | `& < > " '` escaped |
   | in an attribute with quotes, except those below | its digits | the same |
   | in an address (`href`, `src`, `action`, `formaction`), behind a `/` of its path, its `?` or its `#` | its digits | percent-encoded as one segment or value, so a `/`, `?`, `&` or `#` in it is a part of the word |
-  | the whole address | does not compile | does not compile; `web::link` does (item 4) |
+  | the whole address | does not compile | does not compile |
   | an address before its path (`https://{host}/`, `//{host}`) | does not compile | does not compile |
   | in a tag's or an attribute's name, an attribute without quotes, `on...`, `style`, `srcset`, `srcdoc`, a comment, `<script>`, `<style>` | does not compile | does not compile |
 
   The compiler's message names the place and what to write there: for a script, a
   `data-` attribute that the script reads.
-- **4. An address that a stranger gave** is a `web::link`, which only
-  `web::link::from(text)` makes: a `std::optional`, with `http:`, `https:` or `mailto:`,
-  or a path of this site (one `/` at its front, not two, and no `\`). All else, as
-  `javascript:`, is none, and the program says what it shows then.
+- **4. A `bool` switches an attribute** of which it is the whole value, so that a form's
+  tag is written once: `<input type="checkbox" checked="{done}">` has `checked=""` when
+  `done` is true, and no such attribute when it is false. That holds for the attributes
+  that HTML calls boolean (`checked`, `selected`, `disabled`, `required`, `readonly`,
+  `multiple`, `hidden`, `open`, `autofocus`). In `aria-...` and `data-...` it is `true` or
+  `false`. Anywhere else a `bool` does not compile, nor does another type in a boolean
+  attribute, where even the text `false` would mean yes.
 - **5. A word that is `.` or `..`** cannot be a segment: a browser goes up a folder, also
   for `%2E%2E`. It is left out there, so that the link leads to the list and not
   elsewhere, and one bad row does not end the page.
@@ -91,8 +96,7 @@ template.
   `{name}` from the piece alone. An element may begin in one piece and end in another; it
   is not checked that it ends.
 - **7. A brace** in the text is written twice (`{{`). A name that the struct does not
-  have, and a member that is in none of the piece's places when it is the struct's only
-  one, do not compile.
+  have does not compile.
 - **8. No memory:** `add` goes on without a word and the page is answered with 500, as
   `web::html` is. A page that is cut off is never sent as a whole one.
 - **9. A header of its own** (`web/page.hpp`): a program without it has none of it.
@@ -104,7 +108,8 @@ What a person writes wrongly, and what becomes of it:
 | `{massage}` for `{message}` | does not compile; the message lists the members |
 | a text of one's own that holds HTML, given as a member | shown as text, with its `<b>`: visible at the first look. A piece is written for it |
 | escaped already by the program | escaped twice: visible |
-| `href="{url}"` | does not compile; the message names `web::link` |
+| `href="{url}"` | does not compile; the message says that a whole address from a stranger can be a script, and that what stands behind a `/` compiles |
+| `<input {checked}>` | does not compile; the message shows `checked="{checked}"` |
 | `href="/items/{path}"` with `a/b` in it | one segment, `a%2Fb`, and the route says 404. Two members with a `/` between them are right |
 | `onclick="buy({id})"` | does not compile, though a number would be safe: the next member is a text |
 | `<td>{id}` without `</td>` | compiles; browsers repair it, an unclosed `<table>` is seen |
@@ -116,13 +121,15 @@ What a person writes wrongly, and what becomes of it:
 
 A visitor writes HTML as it is and cannot forget to escape. Who wants HTML from a stranger
 (a comment with bold words) finds no door here: that needs a sanitizer, which is another
-library. Checks are of the places, not of HTML as a whole.
+library. Nor has a page a link to an address that a stranger typed, until a program needs
+one: then a type that checks it. Checks are of the places, not of HTML as a whole.
 
 ## Evidence
 
 - The rules by place are those of the WHATWG's HTML standard for the tokenizer's states,
-  and of its URL standard for `%2e`; each row of item 3 gets a test with a real browser,
-  which reads the finished page and is asked for the text and the addresses.
+  and of its URL standard for `%2e`. A real browser reads a finished page and is asked for
+  a text between tags, a quoted attribute and an address behind its `/`; tests of the
+  tokenizer have the other rows.
 - Cost, by a probe that is not the library: twelve rows of `/fortunes` (990 bytes) at -O2
   on a Ryzen 9 5950X with other programs running (load 14). A shape, not a speed.
 

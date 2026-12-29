@@ -1,4 +1,4 @@
-# 0291: A cache in the program: bounded, one for each core, by SIEVE
+# 0291: A cache in the program: bounded, one for all cores, by SIEVE
 
 - Status: proposed
 - Date: 2026-12-29
@@ -12,68 +12,76 @@ from "a cache library that people of the platform use, with a limit of its size 
 to choose what goes", and forbids a plain map. vtr has none. A program that keeps what is
 dear to make in a `std::map` today grows until its memory is gone.
 
-This is an agent's proposal, for one of seven scenarios: it takes a published algorithm
-and invents none.
+The owner, 2026-12-29, about the servers on every core: "I want to make sure these are
+still just a single TCP/QUIC port and not like running 4 completely isolated servers".
+The lead's reading: a visitor must not get another answer because of the core that they
+reached.
+
+The rest is an agent's proposal, for one of seven scenarios: it takes a published
+algorithm and invents none.
 
 ## Alternatives
 
 - **memcached** (`vtr::memcached`): a round trip for each look-up, and a second program.
   It is right for what several machines share.
-- **One cache for all cores, behind a lock or in lock-free parts.** ASP.NET Core's and
-  Tokio's servers have that. One copy of each row, and one `remove` for all. But every hit
-  of every core touches shared memory, on a microcontroller it buys nothing, and it is
-  the harder library by far. Turned down for now; a program that wants one copy can keep a
-  cache in `sync::guarded`.
-- **LRU.** A hit moves its entry, and one pass over many keys throws out all that is
-  used often.
+- **A cache for each core.** The first proposal, and the fastest. After a price has
+  changed, one core removes it and the others show the old one; a row lies there as often
+  as there are cores. Not the plain way, for the owner's words above.
+- **One `sync::guarded` around all of it.** The least code. On four and more cores a
+  request with many look-ups waits for the others (the table below).
+- **Hits that read without a lock,** by a version for each group of entries. No better
+  than 64 parts at the median and better at P99, but for values alone that are copied as
+  plain bytes, and so a second implementation beside one for texts.
+- **LRU.** A hit moves its entry, and in every draw below it finds less.
 - **S3-FIFO**: lower misses than twelve others over 6,594 traces by its authors' own
   measurement, with two queues, a list of what went, and three numbers to set.
-- **W-TinyLFU**: a sketch of frequencies beside it, more memory and more to get wrong.
 
 ## Decision
 
-- **1. The algorithm is SIEVE** (Zhang and others, NSDI 2024): one queue, one bit for each
-  entry, one hand. A hit sets the bit. When there is no room the hand goes from the oldest
-  on, clears set bits and takes out the first entry without one.
-- **2. The hand takes 64 steps at most** for one entry, then the next one goes whatever
-  its bit says. SIEVE as published can walk through all entries at once when all were
-  used, and one request would pay for that. This is ours, so the check of item 9 has it
-  with and without.
-- **3. It is used as `memcached::cache` is** (decision 0288), so that who knows one knows
+- **1. One object for all cores,** `cache::shared<Key, Value>`, of a type that is made for
+  threads. It is given to `net::run_on_every_core` like any other that the cores share.
+  What one core fills in, all find; what one removes is gone for all when the call
+  returns.
+- **2. It is used as `memcached::cache` is** (decision 0288), so that who knows one knows
   both:
 
   ```cpp
-  cache::store<int, world> worlds(net, {.entries = 80'000}); // of all cores together
+  cache::shared<int, world> worlds({.entries = 10'000});
+  net::run_on_every_core(serve, worlds, ...);
 
   auto row = worlds.get(id);
   if (!row) {
     const auto read = co_await database.one<world>("select ... where id = $1", id);
     if (read)
-      worlds.fill(row, *read, 5_min);
+      worlds.fill(row, *read);
   }
   ```
 
-  `get` gives a copy of the value, or the right to fill. `fill` does nothing and says
-  false when the key was removed since that `get`: then what was read may be the old
-  value. There is no `set`.
-- **4. The limit is the whole program's,** in entries or in cost
-  (`{.cost = 64_MiB}`, with the cost of each value given to `fill`), and has no default.
-  The cache takes `net.core().share_of` of it, as `postgres::database` does with its
-  connections. Without a network it is the limit of this one object.
-- **5. Every value has an end,** given to `fill`, or `cache::for_good` in words. The
-  reason is item 6. One that is over is not found, and goes when its turn comes.
-- **6. `remove_here(key)` removes on this core alone,** and its name says so. The copies
-  of other cores live until their end. A program for which that is wrong, as with a
-  sign-out, keeps the value in memcached.
-- **7. One value over the whole limit** is not kept, and `fill` says false. The memory is
-  the general heap's, one piece for each entry; when there is none `fill` says false, too.
-- **8. Several who miss one key at once** each find out by themselves, as with
-  `memcached`. To let them wait for the first is left out, for the reason in 0288.
-- **9. The check before the merge:** hit rates of this code, SIEVE without the bound, LRU
-  and a plain FIFO, over keys drawn by Zipf's law (0.6, 0.8, 1.0), alike, and by Zipf's
-  law with a pass over all keys between; for 1 and 10 % of the keys. When the bound costs
-  more than half a point anywhere, or LRU is better anywhere by more than that, this
-  record says so beside its reason.
+  `get` gives a copy of the value, or the right to fill. There is no `set`.
+- **3. A `fill` that comes too late does nothing** and says false: when the key was
+  removed on any core since that `get`, what was read may be the old value. What is
+  compared is a count of removals for each part (item 4), so a removal of another key
+  there can refuse a `fill`, too. That costs one more question to the database, and never
+  a wrong answer.
+- **4. It has 64 parts,** by the key's hash, each a `sync::guarded` with a queue of its
+  own. The number is not a setting. The limit is common to all: `.entries = 10'000` is
+  10,000, wherever the keys fall. A count that all parts share is changed when an entry
+  comes or goes, and not by a hit. When all are taken, the part that wants one gives up
+  one of its own, or when it has none, the next part that has.
+- **5. What goes is chosen by SIEVE as published** (Zhang and others, NSDI 2024), in each
+  part: a hit sets a bit, and a hand goes from the oldest on, clears set bits and takes
+  out the first entry without one.
+- **6. The limit is in entries,** and has no default.
+- **7. One core pays for no lock:** `cache::store<Key, Value>` is one such part with the
+  same calls and no guard, for a program on one core. It is not for several, and
+  `run_on_every_core` refuses it. Given as `net::one_each<cache::store<...>>` it is the
+  cache for each core, for who has measured that they need it; that is the same class and
+  no other interface, and its page says what a `remove` does not reach then.
+- **8. No memory:** `fill` says false. Several who miss one key at once each find out by
+  themselves, for the reason in 0288.
+- **9. No value has an end.** What another program changes is found as it was until its
+  entry goes. The cache would need a clock for an end, which a type without a network does
+  not have. Who needs one takes memcached, or keeps the time in the value.
 
 What a person writes wrongly, and what becomes of it:
 
@@ -81,37 +89,68 @@ What a person writes wrongly, and what becomes of it:
 |---|---|
 | a reference to the value kept across a `co_await` | there is none, `get` gives a copy; a large value is put in as a `std::shared_ptr<const T>` |
 | a `std::string_view` or a span as value | does not compile: the cache would keep what is gone |
-| the limit left out | does not compile |
-| the limit meant for each core | an eighth of what was wanted on 8 cores: `stats()` has the entries, the limit of this core and the hits |
-| no `net` given in a program on every core | the limit counts for each core: 8 times the memory. The first line of the guide says when |
-| the database is written, then `remove_here` | right here; elsewhere the old value until its end. The name and the time say it, and nothing stops it |
+| the limit left out, or 0 | does not compile; is refused when it is made |
+| `cache::store` given to all cores | does not compile; the message names `cache::shared` |
+| removed first, then the database written | another request can fill in the old value between the two. The guide writes first and removes then |
+| the price changed by another program | the old one until its entry goes: item 9, and the first hazard of the README |
 | `fill` without a `get` | does not compile |
 | `fill` forgotten | never a hit: `stats()` shows it |
-| one cache for two kinds of thing with the same key type | does not compile when their values differ |
-| shared by all cores as it is | does not compile: `run_on_every_core` refuses what is not guarded |
+| the caches of two kinds of thing swapped | does not compile when their values differ |
 
 What nobody can know: a good limit. The guide says to look at `stats()` and at the memory
 that there is.
 
 ## Consequences
 
-**In the comparison.** Each core keeps its own rows, so all 10,000 on 8 cores need a limit
-of 80,000, and lie there 8 times. The contract allows it: it asks for a limit, a choice,
-and a statement for each row that is missing, all of which hold on each core, and says
-nothing of one copy. A core has all rows only after it was asked for them, so the first
-seconds ask PostgreSQL up to 8 times as often; the warm-up covers that, and the counters
-show when it is over. The page of the comparison says that vtr has a cache for each core
-and the others one for all threads, with the memory of each server measured.
+**In the comparison** all three servers have one cache for all threads, with the same
+limit of 10,000, and each row lies there once.
 
-A limit of 10,000 for all cores would be the others' number and not their cache: each core
-would then keep 1,250 rows, and seven of eight look-ups would go to the database.
+**The longest walk.** When every entry was used since the hand last came by, the next one
+that comes walks past all of its part. Without parts that was 20 us for 10,000 entries,
+0.2 ms for 100,000 and 3 ms for a million, once, after which the bits are clear. A part
+has a 64th of them: by these numbers some 0.05 ms for a million, under that part's guard
+alone. To be measured with the library.
 
 ## Evidence
 
-- SIEVE: [the paper's
-  page](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo), read
-  2026-12-29: on more than 45 % of 1,559 traces fewer misses than nine other algorithms,
-  the next best on 15 %; made for web caches. The authors' page names no case in which it
-  is bad; item 9 looks for one, the pass over all keys.
-- S3-FIFO: [its authors' page](https://s3fifo.com/), read 2026-12-29.
-- Not measured yet: item 9, and the bytes of an entry.
+By a probe that is not the library, with Clang 20 at -O2 on a Ryzen 9 5950X, each thread
+on a processor of its own among other programs (load 12 to 14). Shapes, not speeds: two
+runs, both given.
+
+**What the look-ups of one request cost,** nine hits in ten, 10 us of other work between
+two requests; median / P99 in ns.
+
+| Look-ups, cores | A cache for each core | One guard | 16 parts | 64 parts | Hits without a lock |
+|---|---|---|---|---|---|
+| 1, on 1 | 160 / 620, 140 / 670 | 160 / 660, 180 / 970 | 240 / 800, 190 / 610 | 250 / 830, 130 / 460 | 100 / 420, 90 / 330 |
+| 1, on 4 | 110 / 470, 110 / 450 | 100 / 520, 90 / 470 | 100 / 350, 100 / 380 | 120 / 440, 100 / 400 | 60 / 270, 60 / 180 |
+| 1, on 8 | 60 / 400, 60 / 200 | 140 / 1,230, 90 / 580 | 120 / 650, 100 / 380 | 110 / 500, 100 / 430 | 60 / 190, 60 / 290 |
+| 100, on 1 | 1,390 / 4,890, 1,320 / 2,350 | 2,080 / 4,770, 2,020 / 3,230 | 3,200 / 14,490, 2,950 / 14,480 | 3,360 / 16,130, 2,990 / 5,430 | 1,740 / 4,140, 1,760 / 2,450 |
+| 100, on 4 | 1,410 / 3,190, 1,320 / 2,600 | 3,210 / 38,599, 3,580 / 37,390 | 4,790 / 20,570, 5,750 / 15,150 | 4,510 / 15,900, 4,680 / 14,550 | 2,250 / 6,900, 2,540 / 6,470 |
+| 100, on 8 | 1,400 / 3,000, 1,320 / 2,540 | 3,880 / 2,134,202, 3,540 / 1,588,127 | 7,020 / 653,955, 8,270 / 50,690 | 5,410 / 271,357, 5,810 / 23,250 | 3,550 / 15,170, 4,000 / 12,919 |
+
+One look-up costs a tenth of a microsecond either way, and one guard would do. With a
+hundred for each request, as `/cached-queries` has, one guard has the better median and a
+P99 of about 2 ms on 8 cores: a thread that loses its processor while it is in the guard
+holds up all others, and on this machine that happens. With 64 parts P99 was 0.02 and 0.27
+ms. The median of 5 to 6 us instead of 1.4 is what one copy for all costs a request of a
+hundred look-ups, 0.05 us each. On a quiet machine the difference between one guard and 64
+parts may vanish; that is measured before the parts are built, and if it does, the parts
+go. The count that the parts share (item 4) was not in the probe.
+
+**Hit rates,** 2,500,000 draws of 100,000 keys by Zipf's law, behind 500,000 to fill:
+
+| Skew, entries | SIEVE | LRU | SIEVE, with passes | LRU, with passes |
+|---|---|---|---|---|
+| 1.0, 1,000 | 60.6 % | 50.6 % | 60.2 % | 50.6 % |
+| 1.0, 10,000 | 78.7 % | 73.7 % | 78.7 % | 73.3 % |
+| 0.8, 1,000 | 31.9 % | 20.5 % | 32.0 % | 20.5 % |
+| 0.8, 10,000 | 54.9 % | 46.9 % | 55.6 % | 46.6 % |
+
+"With passes" has one over all keys after every 500,000 draws. In no row is LRU better.
+This is one queue; the library's 64 are drawn again when they are there.
+
+Published: SIEVE, [the paper's
+page](https://www.usenix.org/conference/nsdi24/presentation/zhang-yazhuo): on more than
+45 % of 1,559 traces fewer misses than nine other algorithms, the next best on 15 %, made
+for web caches. S3-FIFO, [its authors' page](https://s3fifo.com/). Both read 2026-12-29.
