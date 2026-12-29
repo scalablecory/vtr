@@ -1,5 +1,6 @@
 // The QUIC connection: setup, receiving (packets, frames, TLS) and streams. Closing and
-// the timers are in closing.cpp, sending and loss recovery in send.cpp.
+// the timers are in closing.cpp, its paths in paths.cpp, sending and loss recovery in
+// send.cpp.
 #include <algorithm>
 #include <new>
 #include <vtr/crypto/bytes.hpp>
@@ -240,23 +241,6 @@ bool connection::sink::set_read_secret(level l, cipher_suite s,
 
 // ---------------------------------------------------------------------------------------
 // Receiving
-
-std::size_t connection::find_path(const path_address& a, std::uint8_t local) const noexcept {
-  for (std::size_t i = 0; i < paths_.size(); ++i)
-    if (paths_[i].live && paths_[i].addr == a && paths_[i].local == local)
-      return i;
-  return paths_.size();
-}
-
-std::size_t connection::add_path(const path_address& a, std::uint8_t local) noexcept {
-  const std::size_t i = 1 - active_;
-  paths_[i] = path{};
-  paths_[i].live = true;
-  paths_[i].addr = a;
-  paths_[i].local = local;
-  paths_[i].peer_cid = paths_[active_].peer_cid;
-  return i;
-}
 
 void connection::receive(std::span<std::byte> d, const path_address& from, std::uint8_t local,
                          instant now) noexcept {
@@ -847,113 +831,6 @@ void connection::on_close_frame(const frame& f, instant now) noexcept {
   close_.code = f.error_code;
   close_.frame = f.frame_kind;
   enter_draining(now);
-}
-
-// ---------------------------------------------------------------------------------------
-// Paths (the connection's IDs: connection_ids.cpp)
-
-void connection::start_validation(std::size_t p, instant now) noexcept {
-  paths_[p].verified = false;
-  challenge(p, now);
-}
-
-void connection::challenge(std::size_t p, instant now) noexcept {
-  auto& pa = paths_[p];
-  if (!cfg_.entropy.fill(pa.challenge)) {
-    ++stats_.path_failures;
-    return;
-  }
-  pa.challenge_pending = true;
-  pa.challenge_outstanding = true;
-  // 8.2.4: three times the larger of the PTO and the PTO with the initial RTT.
-  const duration fresh = initial_rtt + std::max(initial_rtt * 2, granularity);
-  pa.challenge_deadline = now + std::max(pto(), fresh) * 3;
-  pa.challenge_wait = pto();
-  pa.challenge_next = now + pa.challenge_wait;
-}
-
-void connection::on_path_response(const frame& f, instant now) noexcept {
-  for (std::size_t i = 0; i < paths_.size(); ++i) {
-    auto& pa = paths_[i];
-    if (!pa.live || !pa.challenge_outstanding || pa.challenge != f.path_data)
-      continue;
-    pa.challenge_outstanding = false;
-    pa.challenge_pending = false;
-    pa.verified = true;
-    pa.validated = true;
-    pa.challenge_deadline = instant::max();
-    ++stats_.paths_validated;
-    if (migrating_ && i != active_) {
-      // The client's new path works: move to it (9.2) and retire the old ID.
-      const std::size_t old = active_;
-      active_ = i;
-      migrating_ = false;
-      ++stats_.migrations;
-      migrated_event_ = true;
-      if (paths_[old].peer_cid != pa.peer_cid)
-        (void)retire_peer_cid(paths_[old].peer_cid); // kept live if nothing can track it
-      paths_[old].live = false;
-      cc_.reset(cfg_.max_datagram_size);
-      rtt_.reset();
-    }
-    (void)now;
-  }
-}
-
-void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept {
-  if (has_nonprobing_ && pn < largest_nonprobing_)
-    return; // only the highest-numbered non-probing packet moves us (9.3)
-  has_nonprobing_ = true;
-  largest_nonprobing_ = pn;
-  if (p == active_ || role_ == role::client)
-    return;
-  const std::size_t old = active_;
-  active_ = p;
-  ++stats_.migrations;
-  migrated_event_ = true;
-  // 9.3.3: the previous path is challenged, still the fallback while it answers. A copy
-  // that an off-path attacker forwards looks like a rebinding, also from an address that
-  // was validated; the peer's answer on the previous path (a non-probing packet) moves the
-  // connection back. One that was not validated yet is still being challenged.
-  if (paths_[old].verified)
-    challenge(old, now); // by the RTT there, so before the reset
-  if (!paths_[old].addr.same_host(paths_[p].addr)) {
-    // 9.4: another host resets congestion control and the RTT estimate, also one where the
-    // peer was before. (A fall back needs none: they are new since the move away.)
-    cc_.reset(cfg_.max_datagram_size);
-    rtt_.reset();
-  }
-  // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
-  if (!paths_[p].verified) {
-    start_validation(p, now);
-  } else {
-    // Back on a path that was validated: no second validation (9.3 permits it), whose
-    // failure would end a connection that works.
-    paths_[p].challenge_outstanding = false;
-    paths_[p].challenge_pending = false;
-    paths_[p].challenge_deadline = instant::max();
-  }
-}
-
-bool connection::migrate(std::uint8_t local) noexcept {
-  if (role_ != role::client || !confirmed_ || peer_tp_.disable_active_migration || migrating_ ||
-      state_ != conn_state::established)
-    return false;
-  std::size_t fresh = peer_cids_.size();
-  for (std::size_t i = 0; i < peer_cids_.size(); ++i)
-    if (peer_cids_[i].live && !peer_cids_[i].used) {
-      fresh = i;
-      break;
-    }
-  if (fresh == peer_cids_.size())
-    return false; // 9.5: a new local address needs a new connection ID
-  const std::size_t p = add_path(paths_[active_].addr, local);
-  paths_[p].peer_cid = fresh;
-  peer_cids_[fresh].used = true;
-  paths_[p].validated = true; // the server's address is not in question
-  migrating_ = true;
-  start_validation(p, now_);
-  return true;
 }
 
 // ---------------------------------------------------------------------------------------

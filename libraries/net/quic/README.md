@@ -105,6 +105,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `src/streams.cpp`: a stream's slot, writing, reading and ending a stream.
 - `src/on_demand.cpp`: the rings and the handshake's buffer from pools, and back.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
+- `src/paths.cpp`: the network paths, their validation, and a move to another address.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
