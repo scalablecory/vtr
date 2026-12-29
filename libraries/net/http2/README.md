@@ -259,8 +259,8 @@ not make more handlers run than that. So does the slot of a streaming handler th
 on after its response. A new stream that finds all of them held, though the client keeps
 to the limit, stays unread until one is free. When none is after 100 ms (`room_wait`), it
 and those after it are refused with REFUSED_STREAM (RFC 9113 8.7, counted in
-`refused_no_slot`) until there is room again. The connection ends only after every task
-has ended, so no task outlives what it borrows.
+`refused_no_slot`) until there is room again. Each such handler is waited for once. The
+connection ends only after every task has ended, so no task outlives what it borrows.
 
 `serve()`'s connection task takes its frame from the `frames` given (`alloc::default_pool`
 when none). A refused one (decision 0124) closes that connection at once, before its
@@ -334,7 +334,8 @@ Every limit is a template argument or a config value; the defaults:
   slow reader within its window does not: its window holds its sender back.
 - **Handlers that do not listen to their stop hold up their client.** One that takes back
   as many requests as it may have, and asks for others at once, waits up to 100 ms, with
-  all its streams, and those others are then refused until a handler has ended.
+  all that it sends, and those others are then refused until a handler has ended. Such a
+  handler costs its connection these 100 ms once.
 - **No whole-request deadline unless one is configured.** `server_config::request_timeout`
   has no default: unset, a client that keeps a stream open and sends a frame before each
   `read_timeout` holds its request buffer (at most `max_request_buffers` per connection)
@@ -381,7 +382,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the end
   with two signals (7 cases of `http2_ending_test`); clients at their limit on streams,
-  and a head that waits while the server is busy (7 cases of `http2_room_test`); an object
+  and a head that waits while the server is busy (9 cases of `http2_room_test`); an object
   for each request (8 cases of `http2_for_one_test`); the handler's own refusals (5 cases
   of `http2_refusal_test`); the window deadline, its wait told, and control frames before
   DATA (12 cases of `http2_window_test`); dry pools (`http2_pool_test`); each frame of a

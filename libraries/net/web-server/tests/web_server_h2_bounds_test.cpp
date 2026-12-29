@@ -33,10 +33,16 @@ web::handler_task<std::string_view> film(web::arena&, house& home) {
   (void)co_await home.loop->sleep_for(2_s);
   co_return film_text;
 }
+// Two events in each millisecond: each wakes the connection's loop.
+task<void> ticks(web::event_writer& out, house& home) {
+  while (co_await out.send({.data = "t"}))
+    if (!(co_await home.loop->sleep_for(500_us, out.stop())).has_value())
+      break;
+}
 struct api
     : web::routes<web::get<"/busy", busy>, web::get<"/large", large>, web::get<"/porch", porch>,
                   web::get<"/broken", broken>, web::put<"/note", note>, web::get<"/think", think>,
-                  web::get<"/film", film>> {};
+                  web::get<"/film", film>, web::events<"/ticks", ticks>> {};
 
 // The same frame for stream `id`, for ids over 127.
 std::string on_stream(std::string frame, std::uint32_t id) {
@@ -301,6 +307,29 @@ TEST_CASE("web server h2: a head that stops in the middle has its time while a h
       web::h2{}, web::times{.head = 4_s, .last_answers = 1_min});
   CHECK_EQ(how_many(frames_in(at.got[0]), frame_type::goaway), 0u);
   CHECK_EQ(how_many(frames_in(at.got[1]), frame_type::goaway), 1u);
+}
+
+TEST_CASE("web server h2: half a head has its time beside a stream that sends all the while") {
+  scene at;
+  play<api>(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(preface() + settings + request("/ticks", 1));
+        (void)co_await on.sleep(50_ms);
+        (void)co_await one.say(request("/porch", 3).substr(0, 12));
+        const time::instant begun = on.net.loop().now();
+        heard = co_await one.hear(5_ms); // for as long as events come: the window has some 3.6 s
+        closed = one.closed;
+        lasted = on.net.loop().now() - begun;
+        on.stop();
+      },
+      web::h2{}, web::times{.head = 2_s});
+  CHECK(how_many(frames_in(heard), frame_type::data) > 2000); // to the end
+  CHECK(closed);
+  CHECK(lasted >= 2_s);
+  CHECK(lasted < 2500_ms);
 }
 
 TEST_CASE("web server h2: a client that never sends its settings has times::head") {

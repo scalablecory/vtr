@@ -16,7 +16,8 @@ namespace {
 // /listens waits a minute or until its stop, /tidies the same and then 60 ms more; /deaf takes ten
 // seconds, whatever it is told. /s/brief and /s/long are streamed, answer at once and in full, and
 // then work on: for 60 ms and for ten seconds. /s/aborts gives up its response, /s/stuck waits
-// until its client takes it, and both then work for 60 ms. All others answer at once.
+// until its client takes it, and both then work for 60 ms. /s/ticks sends a letter every 30 ms.
+// All others answer at once.
 struct room_h {
   exec::executor* ex = nullptr;
   int running = 0, most = 0;
@@ -44,6 +45,13 @@ struct room_h {
     (void)co_await out.write(std::string_view("streamed"));
     if (path == "/s/aborts") {
       out.abort();
+    } else if (path == "/s/ticks") { // for 1.2 seconds
+      for (int i = 0; i < 40; ++i) {
+        (void)co_await out.write(std::string_view("t"));
+        (void)co_await out.flush();
+        (void)co_await ex->sleep_for(milliseconds(30));
+      }
+      (void)co_await out.finish();
     } else if (path == "/s/stuck") { // the first piece is taken at once, and the second waits
       (void)co_await out.flush();
       (void)co_await out.write(std::string_view("more"));
@@ -158,6 +166,36 @@ TEST_CASE("h2 room: handlers that do not end are waited for once, and each new s
   }
 }
 
+TEST_CASE("h2 room: a handler that does not end is waited for once, though another stream sends "
+          "meanwhile and there is room in between") {
+  room_fixture f(2);
+  const auto deaf = f.open_all(1, "/deaf");
+  REQUIRE(f.until([&] { return f.h.running == 1; }));
+  f.take_back(deaf);
+  const auto ticks = f.open_all(1, "/s/ticks");
+  const instant asked = f.w.now();
+  const auto next = f.open_all(1, "/now");
+  REQUIRE(f.until([&] { return f.ended(next); }));
+  CHECK_EQ(f.refused(next), 1u);
+  CHECK(f.w.now() - asked >= milliseconds(100));
+  CHECK(f.w.now() - asked < milliseconds(130));
+  CHECK(!f.ended(ticks));
+  REQUIRE(f.until([&] { return f.ended(ticks) && f.h.running <= 1; }));
+  for (int round = 0; round < 5; ++round) { // room for one, which is taken, and nobody waits
+    const auto listens = f.open_all(1, "/listens");
+    const instant again = f.w.now();
+    const auto more = f.open_all(1, "/now");
+    REQUIRE(f.until([&] { return f.ended(more); }));
+    CHECK_EQ(f.refused(more), 1u);
+    CHECK(f.w.now() - again < milliseconds(10));
+    f.take_back(listens); // whose own slot is still waited for
+    const auto last = f.open_all(1, "/now");
+    REQUIRE(f.until([&] { return f.ended(last); }));
+    CHECK_EQ(f.refused(last), 0u);
+  }
+  CHECK_EQ(f.h.most, 2);
+}
+
 TEST_CASE("h2 room: a streaming handler whose response was given up holds its slot, and the next "
           "request waits for it") {
   for (const char* path : {"/s/aborts", "/s/stuck"}) {
@@ -191,6 +229,23 @@ TEST_CASE("h2 room: no stream waits for a slot after the server's stop") {
   CHECK_EQ(f.sstats.refused_stopping, 1u);
 }
 
+TEST_CASE("h2 room: a slot that was free for a while does not hide the other, which a handler "
+          "holds beyond its stream") {
+  for (const bool given_back : {true, false}) {
+    room_fixture f(2);
+    const auto first = f.open_all(1, given_back ? "/tidies" : "/s/brief");
+    REQUIRE(f.until([&] { return given_back ? f.h.running == 1 : f.ended(first); }));
+    if (given_back)
+      f.take_back(first);
+    const auto waits = f.open_all(1, "/listens"); // takes the free slot
+    const auto next = f.open_all(1, "/now");
+    REQUIRE(f.until([&] { return f.ended(next); }));
+    CHECK_EQ(f.refused(next), 0u);
+    CHECK(!f.ended(waits));
+    CHECK_EQ(f.h.most, 2);
+  }
+}
+
 TEST_CASE("h2 room: one slot that comes back is enough for requests that are answered in turn") {
   room_fixture f(3);
   const auto deaf = f.open_all(2, "/deaf");
@@ -209,6 +264,12 @@ task<void> send(raw_peer& p, std::vector<std::byte> bytes) {
   lease part = lease::borrow(std::span(bytes));
   part.commit(static_cast<std::uint32_t>(bytes.size()));
   (void)co_await io::write_all(*p.stream, std::move(part));
+}
+task<void> send_in_pieces(exec::executor& ex, raw_peer& p, std::vector<std::byte> bytes) {
+  for (const std::byte one : bytes) {
+    co_await send(p, {one});
+    (void)co_await ex.sleep_for(microseconds(300));
+  }
 }
 task<void> begin(raw_peer& p) { (void)co_await flush(p); } // the preface and SETTINGS
 task<void> pass_a_second(exec::executor& ex) { (void)co_await ex.sleep_for(seconds(1)); }
@@ -232,16 +293,12 @@ TEST_CASE("h2 head: what came while the server was busy elsewhere is read before
     REQUIRE(head.size() > 12);
     REQUIRE(f.run(send(p, {head.begin(), head.begin() + 5})));
     REQUIRE(f.run(pass_a_second(f.ex)));
-    // Two parts more while nothing runs: a read is there for the first of them alone.
-    const auto busy = [&f](duration d) {
-      for (const instant end = f.w.now() + d; f.w.now() < end;)
-        f.w.wait(end);
-    };
-    start_detached(send(p, {head.begin() + 5, head.begin() + 9}), nullptr);
-    busy(seconds(1));
+    // No timer goes off in these eleven seconds: the head's end is noticed after them, and what
+    // the client sent meanwhile is read then, piece by piece, for longer than one last look.
+    for (const instant end = f.w.now() + seconds(11); f.w.now() < end;)
+      f.w.wait(end);
     if (whole)
-      start_detached(send(p, {head.begin() + 9, head.end()}), nullptr);
-    busy(seconds(10));
+      f.ex.spawn(send_in_pieces(f.ex, p, {head.begin() + 5, head.end()}));
     REQUIRE(f.run_until([&] { return f.h.most == 1 || f.sstats.timeouts == 1; }, seconds(5)));
     CHECK_EQ(f.h.most, whole ? 1 : 0);
     CHECK_EQ(f.sstats.timeouts, whole ? 0u : 1u);

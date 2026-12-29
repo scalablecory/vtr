@@ -144,10 +144,12 @@ HTTP/2 on it, with the option `web::h2`:
   Without it nothing bounds them that nobody configured, but for the places a connection
   has room for. The guide says what that means for a server that is open to everybody.
   What counts is the handlers that run: a client that takes its requests back does not get
-  room for others before those handlers have ended.
+  room for others before those handlers have ended. The others wait for that, 100 ms at
+  most, and are refused then.
 - **26.** `times::head` holds over HTTP/2 for the client's first settings and for each
   head to its last part, and its end is the connection's: what comes behind a head that is
-  not whole cannot be read. A connection that gets no memory for a frame stops its
+  not whole cannot be read. Only the time in which the server waits for the client counts,
+  not that in which it sends. A connection that gets no memory for a frame stops its
   handlers, waits for them and ends. The program goes on.
 - **25.** The end has two signals. At the first a connection says with GOAWAY that it
   takes no more, event streams stop, and other requests are answered. After

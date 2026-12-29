@@ -19,6 +19,13 @@ for it, if that can be known surely.
 It needs a fresh reader when it is code. Until then the refusal says what helps for whose
 file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
 
+## One server after another at one port
+
+On every core, as a set-up page before the real one: a core that comes back early joins the
+server that others still have, or `serve` throws. Proposal: the n-th `serve` at an address
+on one core belongs to the n-th on the others. One core's end as the end of all was built
+without that and taken out (decision 0289 item 19).
+
 ## What the page says of the two servers
 
 - Of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows brings

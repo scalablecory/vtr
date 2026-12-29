@@ -397,8 +397,9 @@ public:
   // Connection buffers a pulled body (a streaming or pulling handler's) holds at most: the
   // stream's receive window advertised is at most this many buffers' worth.
   static constexpr std::uint32_t body_buffers = 4;
-  // How long a new stream waits, unread, for the slot of a handler that was told to stop: enough
-  // for one that listens. The connection reads nothing meanwhile.
+  // How long new streams wait, unread, for the slot of a handler that outlived its stream: enough
+  // for one that listens to its stop. The connection reads nothing meanwhile. Each such handler is
+  // waited for once, from the first stream that finds no slot.
   static constexpr time::duration room_wait = time::milliseconds(100);
 
 private:
@@ -461,6 +462,9 @@ private:
     vtr::lease* rb = nullptr; // the response buffer `rs` writes into
     bool ended = false;       // the task is at its end: answer, then destroy it
     bool orphaned = false;    // the stream was reset: no answer, the response dropped
+    // Until when new streams may wait for this slot, whose handler outlived its stream; set once,
+    // by the first that does (wait_room). Zero: none has.
+    time::instant room_until{};
   };
   struct not_running {};
   // A pulled body (body_reader) and a streaming handler's response (response_stream),
@@ -613,8 +617,8 @@ private:
   // outlived their streams, and may still wait for one. Its HEADERS stays unread then
   // (connection::hold_new_streams).
   [[gnu::noinline]] bool hold_for_room() noexcept;
-  // Waits for a handler's end, or until such a stream has waited for room_wait. While the slots
-  // stay held after that, new streams are refused at once.
+  // Waits for a handler's end, or until none that outlived its stream has any of its room_wait
+  // left. While they hold their slots after that, new streams are refused at once.
   vtr::task<void> wait_room();
   // Requests the stop of every handler still running. Out of line: once per connection, its
   // loop over the slots is not run()'s to carry.
@@ -795,8 +799,6 @@ private:
     // A slot may be held by a handler whose stream has ended: reset, or answered in full. Set where
     // that begins, cleared by hold_for_room when it finds none.
     bool outlived = false;
-    // Until when a new stream is held for such a slot; zero: none has been since there was room.
-    time::instant room_until{};
   };
   [[no_unique_address]] std::conditional_t<tasked, waking, not_running> wake_{};
   [[no_unique_address]] std::conditional_t<pulled, parked_data, not_running> parked_{};

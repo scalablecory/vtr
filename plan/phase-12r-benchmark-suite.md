@@ -470,7 +470,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] One address of the machine and a port (`web::at`, `web_server_at_test`).
   - [x] How many statements wait behind others (`database_stats::behind`,
         `postgres_care_test`).
-  - [ ] Over HTTP/2 and HTTP/3 what the server refuses itself has no body.
+  - [x] Over HTTP/2 what the server refuses itself has a body (`http2_refusal_test`).
+    - [ ] Over HTTP/3 it has none.
   - [x] A server given by its address needs no resolver (`network_test`).
     - [ ] `tls-connect` (`reach`) and `web-client` (`reach_by_own_names`) still make one.
 
@@ -506,11 +507,8 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] One server after another at the same port in one run, as a set-up page before
-          the real one: a core that comes back early joins the server that others still
-          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
-          belongs to the n-th on the others. One core's end as the end of all was built
-          without that and taken out (decision 0289 item 19).
+    - [ ] One server after another at the same port in one run ([the case and a
+          proposal](adhoc/phase-12r-details.md#one-server-after-another-at-one-port)).
     - [ ] The name of `web::found_as` goes with the core that has it when that core alone
           ends its server; a line says so. Another core could take it, and until then the
           page for a foreign name could lead to an address.
@@ -520,16 +518,14 @@ for each core. For the owner: point it at any server and read the table.
           `web::found_as` with real threads, memory that runs out while it serves, more
           than 8 cores (`net_linux_cores_test` and `net_windows_cores_test` ran on 8 by
           hand, 2026-12-29).
-    - [x] Its numbers on up to 4 processors, on a quiet machine (`web-server`'s README): a
-          page that computes for some 40 us is answered 1.95 times as often on two and
-          3.91 times on four, and the threads were busy to within 1 percent of each other.
+    - [x] Its numbers on up to 4 processors, on a quiet machine: 3.91 times as many
+          answers on four, for a page that computes (`web-server`'s README).
       - [ ] A page that costs its handler nothing was answered 2.44 times as often on two
             processors as on one. More than twice is not explained: something slows the
             server when it has one processor alone.
       - [ ] More than 4 processors (the owner's word), and Windows.
-    - [x] A thread is not bound to its processor (decision 0289 item 13): bound ones were
-          as fast, alone (91,158 requests a second against 91,211) and beside another
-          program on one of the four (78,974 against 78,831).
+    - [x] A thread is not bound to its processor: bound ones were as fast (decision 0289,
+          item 13 and the numbers in its Evidence).
   - [x] Windows: net::run_on_every_core there, with one accepting thread by the same code as on Linux... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
           into groups. `net::usable_cores` follows its documents there.
@@ -551,6 +547,13 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] `web::h2` and `web::h3` for `web::serve`, on every core, and the shop with both; the
       other two servers have both.
+  - [x] `web::h2`: over https, and without it for a client that begins with HTTP/2's own
+        words, on every core (decision 0289 items 23 to 26; `web_server_h2_test`).
+    - [ ] A quiet connection of HTTP/2 holds some 110 KiB, so 10,000 of them a gigabyte.
+          `http2`'s storage on demand is work that has begun elsewhere (phase 16, R1).
+    - [ ] Its numbers, on a quiet machine, and of how many connections at once.
+  - [ ] `web::h3`: a socket for each core at one port.
+  - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 
 ### 9. The rest of the two clients

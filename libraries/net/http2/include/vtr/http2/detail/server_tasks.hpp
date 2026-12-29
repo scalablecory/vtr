@@ -80,32 +80,39 @@ void server_connection<Stream, Timers, Handler, Storage>::wake() noexcept {
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::hold_for_room() noexcept {
   std::uint32_t held = 0;
-  bool outlived = false;
+  bool outlived = false, unwaited = false;
+  time::instant last{};
   for (const auto& c : ctx_) {
     held += c.id != 0 ? 1 : 0;
-    outlived |= c.run.orphaned || c.sent;
+    if (!c.run.orphaned && !c.sent)
+      continue;
+    outlived = true;
+    unwaited |= c.run.room_until == time::instant{};
+    last = std::max(last, c.run.room_until);
   }
   bool hold = false;
-  if (held < c_->stream_limit()) {
+  if (held < c_->stream_limit())
     wake_.outlived = outlived;
-    wake_.room_until = {};
-  } else {
-    // Full, and not of open streams alone: the flag, which brought us here, falls with the last
-    // slot that outlived its stream. After the stop every new stream is refused.
-    hold = !c_->shutting_down() &&
-           (wake_.room_until == time::instant{} || t_->now() < wake_.room_until);
-  }
+  else // After the stop every new stream is refused.
+    hold = !c_->shutting_down() && (unwaited || t_->now() < last);
   c_->hold_new_streams(hold);
   return hold;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::wait_room() {
-  if (wake_.room_until == time::instant{})
-    wake_.room_until = t_->now() + room_wait;
+  const time::instant until = t_->now() + room_wait;
+  time::instant last{};
+  for (auto& c : ctx_) {
+    if (!c.run.orphaned && !c.sent)
+      continue;
+    if (c.run.room_until == time::instant{})
+      c.run.room_until = until;
+    last = std::max(last, c.run.room_until);
+  }
   io::cancel_source src;
   wake_.reading = &src; // a handler's end (wake) ends the wait
-  co_await io::pause_until(*t_, wake_.room_until, src.token());
+  co_await io::pause_until(*t_, last, src.token());
   wake_.reading = nullptr;
 }
 

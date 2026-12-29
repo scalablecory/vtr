@@ -99,7 +99,7 @@ What each test checks; the README's Verification is the summary.
   that writes without a pause; a body still arriving at `ending` served, one complete
   after `cut` begun with its stop requested; a parked pulled body arriving whole; a
   buffered handler.
-- `http2_room_test` (7 cases): a client within its limit on streams, whose slots are held
+- `http2_room_test` (9 cases): a client within its limit on streams, whose slots are held
   by handlers of streams that it took back, that were answered in full, or whose response
   was given up: answered when the handlers end within 100 ms, else refused, after one such
   wait and until there is room; after the server's stop refused at once. A head whose rest
