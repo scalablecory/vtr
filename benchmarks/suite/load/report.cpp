@@ -59,6 +59,11 @@ row times(std::string_view name, std::span<const tally> runs, auto read) {
   return out;
 }
 
+// How often it was, when that is more than once for some of so many requests.
+std::string in_all(std::uint64_t times, std::uint64_t requests) {
+  return times > requests ? ", " + with_commas(times) + " times in all" : "";
+}
+
 std::string share(std::uint64_t part, std::uint64_t whole) {
   const double percent = 100.0 * static_cast<double>(part) / static_cast<double>(whole);
   std::array<char, 32> text;
@@ -89,13 +94,18 @@ void add_failures(std::string& out, const tally& all) {
                     "on, and do not count as done.");
   if (!all.reset_with.empty())
     out += "The server's reason, the last time: " + std::string(all.reset_with) + ".\n";
-  line(all.refused, "were refused by the server before it had begun with them. They were sent "
-                    "again, and the time of all tries is in the times above.");
-  line(all.dropped, "were dropped: the server ended the connection without a word and without an "
-                    "answer. They were sent again, and the time of both tries is in the times "
-                    "above.");
-  line(all.sent_again, "were sent again, as the server had said that it ends the connection. That "
-                       "is ordinary.");
+  line(all.refused_requests, "were refused by the server before it had begun with them" +
+                                 in_all(all.refused, all.refused_requests) +
+                                 ". They were sent again, after a pause when it refused one after "
+                                 "another, and all that is in the times above.");
+  line(all.dropped_requests, "were dropped" + in_all(all.dropped, all.dropped_requests) +
+                                 ": the server ended the connection without a word and without an "
+                                 "answer. They were sent again, and the time of all tries is in "
+                                 "the times above.");
+  line(all.sent_again_requests, "were sent again" +
+                                    in_all(all.sent_again, all.sent_again_requests) +
+                                    ", as the server had said that it ends the connection. That "
+                                    "is ordinary.");
   if (all.broken_off != 0)
     out += with_commas(all.broken_off) +
            (all.broken_off == 1 ? " connection was" : " connections were") +
@@ -105,9 +115,11 @@ void add_failures(std::string& out, const tally& all) {
            (all.broke_rules == 1 ? " connection was" : " connections were") +
            " ended by this program, since the server broke a rule: " + std::string(all.broke_rule) +
            ".\n";
-  line(all.thrown_back, "were thrown back by that. They were sent again, and the time of both "
-                        "tries is in the times above.");
-  line(all.idle_dropped,
+  line(all.thrown_back_requests, "were thrown back by that" +
+                                     in_all(all.thrown_back, all.thrown_back_requests) +
+                                     ". They were sent again, and the time of all tries is in the "
+                                     "times above.");
+  line(all.idle_requests,
        "were sent again: their connection ended just after it had been idle for 100 ms or longer. "
        "The server ends such connections by itself, or it dropped the request: this program "
        "cannot tell.");
@@ -124,6 +136,67 @@ void add_failures(std::string& out, const tally& all) {
     out += with_commas(all.failed_connects) + (all.failed_connects == 1 ? " time" : " times") +
            " the server did not take a connection. Why, the last time: " +
            std::string(all.not_taken_since) + ".\n";
+}
+
+// What the numbers of the runs are weakened by.
+struct doubts {
+  tally all;
+  double share = 0;   // the median, when it is known
+  double busiest = 0; // of all runs
+  bool rate_not_held = false, tool_late = false;
+  bool share_moved = false;
+  bool one_thread_full = false; // while the server's processors are not
+  bool server_in_line = false;
+  double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
+};
+
+// Whether the times and the requests are the server's own, and what else is in them.
+void add_whose_times(std::string& out, const options& what, std::size_t runs, const doubts& in,
+                     const server_use& server) {
+  const tally& all = in.all;
+  const std::string own =
+      "P50 " + time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990));
+  if (what.rate > 0) {
+    const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs;
+    if (in.rate_not_held)
+      out += "The rate was not held: " + with_commas(all.due_in_time / all_seconds) +
+             " requests were due a second, and " + with_commas(all.ended_in_time / all_seconds) +
+             " ended, so the times grow with the length of the run.\n";
+    out += "A time counts from the moment that a request was due. Of it the tool itself took at "
+           "least " +
+           own + ".\n";
+    if (in.tool_late)
+      out += "That is over a tenth: these times are the tool's as much as the server's.\n";
+    return;
+  }
+  if (in.tool_late)
+    out += "Of these times the tool itself took at least " + own +
+           ". That is over a tenth: they are the tool's as much as the server's, and the server "
+           "may be able to do more.\n";
+  const bool known = !server.shares.empty();
+  const bool full = known && (in.share >= full_server || in.one_thread_full);
+  if (known ? full : !in.tool_late)
+    out += "The server had all that it could do, so these are the times of a full server. --rate "
+           "or --server-cpu shows those at a set load.\n";
+  else if (known && !in.tool_late && !in.server_in_line) // else a line of its own says why
+    out += "The server's processors were not full: it waited for something else, as a disk or a "
+           "database, or for more --connections.\n";
+}
+
+// What the system lost of what came for a server of HTTP/3.
+void add_lost_datagrams(std::string& out, const options& what, const server_use& server) {
+  if (what.speaks != protocol::http3)
+    return;
+  if (!server.datagrams_lost)
+    out += "Whether datagrams for the server got lost is not known: this program sees that only of "
+           "a server on the same Linux system.\n";
+  else if (*server.datagrams_lost != 0)
+    out += with_commas(*server.datagrams_lost) +
+           (*server.datagrams_lost == 1 ? " datagram" : " datagrams") +
+           " that came for the server found no more room in its sockets, and the system threw " +
+           (*server.datagrams_lost == 1 ? "it" : "them") +
+           " away. This program sent the same again after a while, and that wait is in the times "
+           "above.\n";
 }
 
 // So that a server that keeps its connections is not compared unawares with one that does not.
@@ -152,28 +225,15 @@ void add_silent(std::string& out, std::size_t connections, std::span<const tally
          " at a time. Fewer would do: try --connections " + served + ".\n";
 }
 
-// What the numbers of the runs are weakened by.
-struct doubts {
-  tally all;
-  double share = 0;   // the median, when it is known
-  double busiest = 0; // of all runs
-  bool rate_not_held = false, tool_late = false;
-  bool share_moved = false;
-  bool one_thread_full = false; // while the server's processors are not
-  bool server_in_line = false;
-  double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
-};
 doubts doubts_of(const options& what, std::size_t threads, std::span<const tally> runs,
                  const server_use& server) {
   doubts out;
   for (const tally& each : runs)
     out.all.add(each);
   const tally& all = out.all;
-  if (what.rate > 0) {
-    out.rate_not_held = !held(all);
-    out.tool_late = all.lateness.within(500).time * 10 > all.latency.within(500).time ||
-                    all.lateness.within(990).time * 10 > all.latency.within(990).time;
-  }
+  out.rate_not_held = what.rate > 0 && !held(all);
+  out.tool_late = all.lateness.within(500).time * 10 > all.latency.within(500).time ||
+                  all.lateness.within(990).time * 10 > all.latency.within(990).time;
   if (!server.shares.empty()) {
     out.share = median(server.shares);
     if (!server.busiest.empty())
@@ -280,8 +340,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
   std::vector<std::string> out;
   if (in.all.went_wrong() != 0)
     out.push_back(with_commas(in.all.went_wrong()) + " went wrong");
-  if (in.all.idle_dropped != 0)
-    out.push_back(with_commas(in.all.idle_dropped) + perhaps_dropped);
+  if (in.all.idle_requests != 0)
+    out.push_back(with_commas(in.all.idle_requests) + perhaps_dropped);
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
   if (!server.before.steady)
@@ -344,7 +404,7 @@ std::string run_line(const options& what, std::size_t number, const tally& seen)
          with_commas(a_second(what, seen.done_in_time)) + " requests a second, P50 " +
          time_text(seen.latency.within(500)) + ", P99 " + time_text(seen.latency.within(990)) +
          (seen.went_wrong() != 0 ? "; " + with_commas(seen.went_wrong()) + " went wrong" : "") +
-         (seen.idle_dropped != 0 ? "; " + with_commas(seen.idle_dropped) + perhaps_dropped : "") +
+         (seen.idle_requests != 0 ? "; " + with_commas(seen.idle_requests) + perhaps_dropped : "") +
          "\n";
 }
 
@@ -446,26 +506,8 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   add_failures(out, all);
   add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);
-  if (what.rate > 0) {
-    const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs.size();
-    if (in.rate_not_held)
-      out += "The rate was not held: " + with_commas(all.due_in_time / all_seconds) +
-             " requests were due a second, and " + with_commas(all.ended_in_time / all_seconds) +
-             " ended, so the times grow with the length of the run.\n";
-    out += "A time counts from the moment that a request was due. Of it the tool itself took at "
-           "least P50 " +
-           time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990)) +
-           ".\n";
-    if (in.tool_late)
-      out += "That is over a tenth: these times are the tool's as much as the server's.\n";
-  } else if (!server.shares.empty() && in.share < full_server && !in.one_thread_full) {
-    if (!in.server_in_line) // else it waited for its processors: a line below says so
-      out += "The server's processors were not full: it waited for something else, as a disk or a "
-             "database, or for more --connections.\n";
-  } else {
-    out += "The server had all that it could do, so these are the times of a full server. --rate "
-           "or --server-cpu shows those at a set load.\n";
-  }
+  add_lost_datagrams(out, what, server);
+  add_whose_times(out, what, runs.size(), in, server);
   if (!server.unknown.empty())
     out += "How much the server computed is not known: " + server.unknown + ".\n";
   if (!server.shares.empty())

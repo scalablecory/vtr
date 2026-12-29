@@ -34,8 +34,9 @@ Footprint gate: none (hosted, on Windows alone)
 ## Files
 
 - `include/vtr/net/system_network.hpp`: the object, its errors and `run`.
-- `src/system_network.cpp`: making the port and saying why there is none; what a connection
-  asks for; IPv4 connections where there is no IPv6; the time of day.
+- `src/system_network.cpp`: making the port and saying why there is none; what a
+  connection asks for; IPv4 connections where there is no IPv6; the time of day; how much
+  a UDP socket holds.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
 - `src/neighborhood.cpp`: the links and their addresses, from the IP Helper API, which of
@@ -119,11 +120,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 ## Verification
 
-- `net_windows_test` (9 cases): the contract suite of `network`, over `::1` and over
+- `net_windows_test` (10 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; the unspecified address; the processor's instructions for AES-GCM; no IPv6,
-  no sockets and another program's layer (**by injection only**). Mutations:
-  `tests/mutations.json`.
+  busy server; how much a UDP socket holds; the unspecified address; the processor's
+  instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
+  injection only**). Mutations: `tests/mutations.json`.
 - `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
   Ctrl-Break heard by all who wait; the second one ends the program.
 - `net_windows_secret_file_test` (7 cases): a file that is written, read and replaced for

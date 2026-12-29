@@ -9,6 +9,7 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+#include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
@@ -24,10 +25,23 @@ load::part four_at_once() {
   return what;
 }
 
-// A network whose every socket says that it had no room for seven datagrams.
+// What a server answers that refuses a request after so long.
+http3_reply refusal(time::duration takes = 1_ms) {
+  http3_reply out;
+  out.takes = takes;
+  out.reset = true;
+  out.reset_code = http3::code(h3::request_rejected);
+  return out;
+}
+
+// A network whose every socket says first that it had no room for five datagrams, and then for
+// twelve.
 struct leaky : network {
   struct socket_type : network::socket_type {
-    [[nodiscard]] static std::uint64_t datagrams_lost() noexcept { return 7; }
+    bool asked = false;
+    [[nodiscard]] std::uint64_t datagrams_lost() noexcept {
+      return std::exchange(asked, true) ? 12 : 5;
+    }
   };
   socket_type bind(const io::ipv6_endpoint& at) { return {network::bind(at)}; }
 };
@@ -164,8 +178,151 @@ TEST_CASE("load: a request that a server of HTTP/3 rejects goes out again, in th
   CHECK_EQ(told.right, told.asked);
   CHECK(near(static_cast<double>(told.refused), static_cast<double>(told.asked), 2));
   CHECK(near(ms(told.latency.within(500)), 11, 0.2));
-  CHECK_EQ(told.went_wrong(), told.refused);
+  CHECK_EQ(told.went_wrong(), told.refused_requests);
   CHECK(has(words_of(told), " were refused by the server before it had begun with them."));
+}
+
+TEST_CASE("load: a server that refuses every time is asked ever more slowly, and is not silent") {
+  http3_behaviour how;
+  how.answer = [](std::uint64_t) { return refusal(); };
+  http3_served seen;
+  const load::tally told = run_http3(http3_part(), how, seen);
+  CHECK_EQ(seen.connections, 1u);
+  CHECK(told.refused > 15); // each 101 ms in 2 seconds
+  CHECK(told.refused < 45); // and in the two after them
+  CHECK_EQ(told.asked, 1u);
+  CHECK_EQ(told.refused_requests, 1u);
+  CHECK_EQ(told.unanswered, 1u);
+  CHECK_EQ(told.never_sent, 0u);
+  CHECK_EQ(told.silent, 0u);
+  CHECK(told.went_wrong() <= told.asked);
+  CHECK(has(words_of(told), "\n1 request (100.0 %) were refused by the server before it had begun "
+                            "with them, " +
+                                std::to_string(told.refused) + " times in all."));
+}
+
+TEST_CASE(
+    "load: the pause after refusals is in the request's time, and an answer ends its growth") {
+  // Six refusals, of which the last four bring a pause of 1, 2, 4 and 8 ms, and the answer.
+  http3_behaviour how;
+  how.answer = [](std::uint64_t number) { return number % 50 < 6 ? refusal() : http3_reply{}; };
+  http3_served seen;
+  const load::tally told = run_http3(http3_part(), how, seen);
+  CHECK_EQ(told.right, told.asked);
+  CHECK(told.refused > 100);
+  // But for the one that was under way when the measured time began.
+  CHECK(told.refused <= told.refused_requests * 6);
+  CHECK(told.refused > told.refused_requests * 6 - 6);
+  CHECK(near(ms(told.latency.most()), 22, 0.6));
+  CHECK(ms(told.lateness.most()) < 0.1); // the pause is no delay of this program's
+}
+
+TEST_CASE("load: whatever goes wrong and however often, no request counts as wrong twice") {
+  load::tally all;
+  for (std::uint64_t seed = 0; seed < 12; ++seed) {
+    std::uint64_t mix = 0;
+    (void)random::seeded_source(seed).fill(std::as_writable_bytes(std::span(&mix, 1)));
+    http3_behaviour how;
+    how.answer = [mix](std::uint64_t number) {
+      const std::uint64_t kind = ((number * 2'654'435'761U + mix) >> 7) % (mix % 2 == 0 ? 12 : 40);
+      http3_reply out;
+      if (kind <= 3)
+        return refusal();
+      out.reset = kind == 4;
+      if (kind == 5)
+        out.raw = h3_frame(http3::frame_type::data, "x"); // without a head
+      if (kind == 6)
+        out.content = "hellO";
+      return out;
+    };
+    how.goes_after = mix % 3 == 0 ? 13 : 0;
+    how.goes_with = http3::code(mix % 5 < 2 ? h3::excessive_load : h3::no_error);
+    how.drops_at = mix % 7 < 3 ? 17 : 0;
+    load::part what = http3_part();
+    what.at_once = 1 + mix % 6;
+    what.connections = 2;
+    what.measured = 300_ms;
+    http3_served seen;
+    const load::tally told = run_http3(what, how, seen, {.rate = mix % 11 < 5 ? 300.0 : 0.0});
+    CHECK_EQ(ends_of(told), told.asked);
+    CHECK(told.right_late <= told.right);
+    CHECK(told.changed_late <= told.changed);
+    CHECK(told.went_wrong() <= told.asked);
+    for (const auto& [requests, times] : {std::pair(told.refused_requests, told.refused),
+                                          std::pair(told.dropped_requests, told.dropped),
+                                          std::pair(told.sent_again_requests, told.sent_again),
+                                          std::pair(told.thrown_back_requests, told.thrown_back)}) {
+      CHECK(requests <= times);
+      CHECK_EQ(requests == 0, times == 0);
+      CHECK(requests <= told.asked);
+    }
+    all.add(told);
+  }
+  // Each kind was there, and more often than it had requests.
+  CHECK(all.refused > all.refused_requests);
+  CHECK(all.dropped > all.dropped_requests);
+  CHECK(all.thrown_back > all.thrown_back_requests);
+  CHECK(all.sent_again_requests > 0);
+  CHECK(all.right_late > 0);
+}
+
+TEST_CASE("load: an answer beside the refusals ends the pause at once") {
+  // The first request is answered after 50 ms. By then the other one has been refused eight times,
+  // and would go out again after 71 ms.
+  http3_behaviour how;
+  how.answer = [](std::uint64_t number) {
+    http3_reply slow;
+    slow.takes = 50_ms;
+    return number == 0 ? slow : number < 9 ? refusal() : http3_reply{};
+  };
+  load::part what = http3_part();
+  what.at_once = 2;
+  what.settles = {};
+  http3_served seen;
+  const load::tally told = run_http3(what, how, seen);
+  CHECK_EQ(told.refused, 8u);
+  CHECK_EQ(told.right, told.asked);
+  CHECK(near(ms(told.latency.most()), 51, 1.5));
+
+  // With a rate, where no new request wakes the connection either; and those that come due while
+  // it rests are not late by this program.
+  what.at_once = 8;
+  how.answer = [](std::uint64_t number) {
+    http3_reply slow;
+    slow.takes = 300_ms;
+    return number == 0 ? slow : number <= 20 ? refusal() : http3_reply{};
+  };
+  http3_served rare;
+  const load::tally due = run_http3(what, how, rare, {.rate = 6});
+  CHECK_EQ(due.refused, 20u);
+  CHECK_EQ(due.right, due.asked);
+  CHECK(near(ms(due.latency.within(900)), 247.5, 3)); // due 53 ms after the first one
+  CHECK(ms(due.lateness.most()) < 0.1);
+}
+
+TEST_CASE("load: a connection on which a request is refused has not been idle") {
+  http3_behaviour how;
+  how.answer = [](std::uint64_t number) {
+    return number % 3 != 2 ? refusal(60_ms) : http3_reply{};
+  };
+  http3_served seen;
+  const load::tally told = run_http3(http3_part(), how, seen);
+  CHECK(told.refused > 20);
+  CHECK_EQ(told.idle_sent, 0u);
+}
+
+TEST_CASE("load: a refused request that then gets no stream has been sent all the same") {
+  http3_behaviour how;
+  how.keeps_streams = true;
+  how.streams = 1;
+  how.answer = [](std::uint64_t) { return refusal(); };
+  load::part what = http3_part();
+  what.settles = {};
+  http3_served seen;
+  const load::tally told = run_http3(what, how, seen);
+  CHECK_EQ(seen.requests, 1u);
+  CHECK_EQ(told.unanswered, 1u);
+  CHECK_EQ(told.never_sent, 0u);
 }
 
 TEST_CASE("load: a request that an old connection gives back goes out on the new one at once") {
@@ -269,7 +426,7 @@ TEST_CASE("load: datagrams that this program had no room for are told as its own
   what.connections = 2;
   http3_served seen;
   const load::tally told = run_http3<leaky>(what, {}, seen);
-  CHECK_EQ(told.datagrams_lost, 14u);
+  CHECK_EQ(told.datagrams_lost, 14u); // not the five of each before the measured time
   CHECK_EQ(told.right, told.asked);
   CHECK(has(words_of(told), "\n14 datagrams of the server got lost in this program, which did not "
                             "read them in time. "));

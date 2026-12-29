@@ -286,6 +286,7 @@ TEST_CASE("load: requests dropped after a long idle time are dropped, but for on
   told.settle();
   CHECK_EQ(told.idle_dropped, 0u);
   CHECK(near(static_cast<double>(told.dropped), static_cast<double>(told.right) / 19, 30));
+  CHECK_EQ(told.dropped_requests, told.dropped);
   CHECK_EQ(told.went_wrong(), told.dropped);
   // As many as can cross with the end of an idle connection.
   load::tally rare;
@@ -312,6 +313,45 @@ TEST_CASE("load: requests dropped after a long idle time are dropped, but for on
   const load::tally slow = run(what, how, {.rate = 2});
   CHECK(slow.dropped > 50);
   CHECK_EQ(slow.idle_dropped, 0u);
+}
+
+TEST_CASE("load: a page that changes hides no request that was dropped before its answer") {
+  // Of 100 right answers 60 are other pages, 5 of them after a drop and 3 after an idle time.
+  load::tally told;
+  told.asked = 100;
+  told.right = 40;
+  told.right_late = 2;
+  told.right_after_idle = 1;
+  told.changed = 60;
+  told.changed_late = 5;
+  told.changed_after_idle = 3;
+  told.dropped = told.dropped_requests = 7;
+  told.idle_sent = 1000;
+  told.idle_dropped = told.idle_requests = 4;
+  load::tally sum; // two threads
+  sum.add(told);
+  sum.add(told);
+  told.settle(); // as few as can have crossed with the end
+  CHECK_EQ(told.went_wrong(), 7u);
+  CHECK_EQ(told.right_after_idle, 4u);
+  sum.idle_sent = 10;
+  sum.settle();
+  CHECK_EQ(sum.right, 200u);
+  CHECK_EQ(sum.went_wrong(), 22u);
+  CHECK_EQ(sum.dropped_requests, 22u);
+}
+
+TEST_CASE("load: a broken answer loses those behind it in a pipeline, and is a word all the same") {
+  load::part what = a_part();
+  what.at_once = 4;
+  behaviour how;
+  how.answer = [](std::uint64_t) { return std::string("what?\r\n\r\n"); };
+  const load::tally told = run(what, how);
+  CHECK(told.malformed > 5);
+  CHECK_EQ(told.lost, 3 * told.malformed); // nobody knows whether the server did them
+  CHECK_EQ(told.thrown_back + told.dropped, 0u);
+  CHECK_EQ(ends_of(told), told.asked);
+  CHECK_EQ(told.silent, 0u);
 }
 
 TEST_CASE("load: connections that never get an answer while others do are counted") {

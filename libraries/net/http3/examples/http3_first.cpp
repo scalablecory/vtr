@@ -21,6 +21,7 @@
 #include <vtr/crypto/secret.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/http3/server.hpp>
+#include <vtr/net/system_network.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/random/getrandom.hpp>
@@ -153,9 +154,12 @@ int main(int argc, char** argv) {
                                 .certificates = chain->encoded(),
                                 .key = *key};
   tls_config.alpn = alpn;
+  // What the processor has for AES, told to TLS and to QUIC: portable code is much slower.
+  tls_config.cpu = vtr::net::system_network::crypto_features();
   // A long answer's stream borrows a larger send ring while it has more to send.
   vtr::paged_buffer_pool<> send_rings{32768};
   quic::config quic_config{.entropy = vtr::random::entropy_ref(entropy), .static_key = reset_key};
+  quic_config.cpu = tls_config.cpu;
   quic_config.max_streams_bidi = 8; // requests at once on one connection
   quic_config.max_streams_uni = 4;  // the client's control and QPACK streams, one spare
   quic_config.send_rings = &send_rings;

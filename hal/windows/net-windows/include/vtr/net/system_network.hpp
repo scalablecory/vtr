@@ -101,6 +101,11 @@ public:
   }
   // As iocp::udp6_socket::bind.
   socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(port_, at); }
+  // For a server that has one socket for all its clients: asks Windows to hold `bytes` of the
+  // datagrams that come while the program is busy; a new socket holds 64 KiB. Empty, or in
+  // `room` a line for a person when it holds fewer. Windows has no setting that forbids it.
+  [[nodiscard]] static std::string_view hold_datagrams(const socket_type& on, std::size_t bytes,
+                                                       std::span<char> room) noexcept;
   [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
   // Throws: as dns::system_resolver's constructor (settings or a file that cannot be read).
   [[nodiscard]] resolver_type resolver() { return resolver_type(port_, loop_, chance_); }

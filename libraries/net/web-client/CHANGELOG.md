@@ -39,5 +39,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The connection of an answer without a body, to a HEAD or a DELETE, is kept too.
 - `options.extra = {{"Accept", "text/plain"}}` no longer compiles: the list was gone after
   its line. Write it in the call, or keep an array; none is `web::fields()`.
+- https uses the processor's instructions for AES where the network says that it has them,
+  as a system's does: a small request on a kept connection takes 31,400 instructions of
+  the client, not 386,400.
+  Usage guide unchanged: no program has to do anything for it.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

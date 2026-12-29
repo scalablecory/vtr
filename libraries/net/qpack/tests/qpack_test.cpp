@@ -5,6 +5,8 @@
 #include "qpack_fixture.hpp"
 
 #include <array>
+#include <string>
+#include <vector>
 #include <vtr/testing/testing.hpp>
 
 using namespace qpack_fixture;
@@ -23,7 +25,45 @@ bool refused(const std::expected<qp::decoded, qp::error>& r) {
   return !r && r.error() == qp::error::decompression_failed;
 }
 
+// find_static by looking at every entry.
+qp::table_match searched(std::string_view name, std::string_view value) {
+  qp::table_match m;
+  for (std::uint64_t i = qp::static_count; i-- > 0;)
+    if (vtr::field_coding::equal_lower(qp::static_table[i].name, name)) {
+      m.name = i;
+      if (qp::static_table[i].value == value)
+        m.full = i;
+    }
+  return m;
+}
+
 } // namespace
+
+TEST_CASE("qpack static table: a lookup finds the first entries that a walk over the table does") {
+  std::vector<std::string> names{"", "x", std::string(33, 'a'), std::string(300, 'a')};
+  std::vector<std::string> values{"no such value"};
+  for (const qp::field_line& e : qp::static_table) {
+    std::string upper(e.name), other(e.name);
+    for (char& c : upper)
+      c = c >= 'a' && c <= 'z' ? static_cast<char>(c - 32) : c;
+    other.back() = '_';
+    names.insert(names.end(), {std::string(e.name), upper, other, std::string(e.name) + "x"});
+    values.emplace_back(e.value);
+  }
+  std::size_t full = 0, by_name = 0, neither = 0;
+  for (const std::string& name : names)
+    for (const std::string& value : values) {
+      const qp::table_match found = qp::find_static(name, value), want = searched(name, value);
+      if (found.full != want.full || found.name != want.name)
+        CHECK_EQ(name + ": " + value, "");
+      full += found.full != qp::table_match::none;
+      by_name += found.full == qp::table_match::none && found.name != qp::table_match::none;
+      neither += found.name == qp::table_match::none;
+    }
+  CHECK(full >= 2 * qp::static_count);
+  CHECK(by_name > 1000u);
+  CHECK(neither > 1000u);
+}
 
 TEST_CASE("qpack RFC 9204 B.1 to B.5: the decoder follows every instruction and section") {
   decoding d(220);
