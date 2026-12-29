@@ -30,6 +30,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   challenge the one it left (RFC 9000 9.3.3), so a single datagram, copied and sent from
   the client's earlier address, could end a client that only read. Back on another host it
   also kept the congestion window and the RTT of the path it left (9.4).
+- Fixed: while a client's old address was dead, the challenges sent there took from the one
+  congestion window and put off the probe timer of the new path, so that 3,000 bytes
+  written 1 s after a move could arrive 2.1 s later. Such packets count in neither now
+  (RFC 9000 9.4), carry no ACK, and come after twice the wait each time.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

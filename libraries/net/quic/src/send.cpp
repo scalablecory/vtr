@@ -324,12 +324,16 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
   ++s.next_pn;
   s.largest_sent = pn;
   ++stats_.packets_sent;
-  if (rec.in_flight || rec.ack_eliciting)
+  // A packet that probes the other path has no record: neither its loss nor its bytes say
+  // anything of the active path, whose window and timer go on without it (9.4). Its frames
+  // are not sent again; `challenge_next` is the timer of a PATH_CHALLENGE.
+  if (!probe && (rec.in_flight || rec.ack_eliciting))
     record(l, rec, now);
-  else
+  else if (!probe)
     note_ack_only(s, pn, now);
   if (b.eliciting) {
-    s.probe = false;
+    if (!probe)
+      s.probe = false;
     if (idle_restart_on_send_) {
       restart_idle(now);
       idle_restart_on_send_ = false;
@@ -547,7 +551,8 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
         [&](writer& w) { write_connection_close(w, app_frame, code, close_.frame, reason); });
     return;
   }
-  if (!s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
+  // Not where a path is only probed: nobody may be there to read it.
+  if (!probe && !s.received.empty() && (s.ack_pending || s.unacked_eliciting > 0))
     write_ack_frame(b, l, now_);
   auto& pa = paths_[p];
   if (l == level::application) {
@@ -559,7 +564,6 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
     if (pa.challenge_pending &&
         b.put([&](writer& w) { write_path_frame(w, frame_type::path_challenge, pa.challenge); })) {
       pa.challenge_pending = false;
-      ++pa.challenges_sent;
       b.eliciting = true;
     }
   }

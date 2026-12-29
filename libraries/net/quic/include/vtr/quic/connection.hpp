@@ -388,8 +388,8 @@ private:
     std::array<std::byte, 8> challenge{};        // its data, from the entropy source
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
-    std::uint8_t challenges_sent = 0;
-    bool response_pending = false; // a PATH_RESPONSE is owed, echoing `response`
+    duration challenge_wait{};                   // from the last one to that
+    bool response_pending = false;               // a PATH_RESPONSE is owed, echoing `response`
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
     std::size_t peer_cid = 0;             // index into peer_cids_

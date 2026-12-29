@@ -865,11 +865,11 @@ void connection::challenge(std::size_t p, instant now) noexcept {
   }
   pa.challenge_pending = true;
   pa.challenge_outstanding = true;
-  pa.challenges_sent = 0;
   // 8.2.4: three times the larger of the PTO and the PTO with the initial RTT.
   const duration fresh = initial_rtt + std::max(initial_rtt * 2, granularity);
   pa.challenge_deadline = now + std::max(pto(), fresh) * 3;
-  pa.challenge_next = now + pto();
+  pa.challenge_wait = pto();
+  pa.challenge_next = now + pa.challenge_wait;
 }
 
 void connection::on_path_response(const frame& f, instant now) noexcept {
@@ -911,18 +911,18 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   active_ = p;
   ++stats_.migrations;
   migrated_event_ = true;
+  // 9.3.3: the previous path is challenged, still the fallback while it answers. A copy
+  // that an off-path attacker forwards looks like a rebinding, also from an address that
+  // was validated; the peer's answer on the previous path (a non-probing packet) moves the
+  // connection back. One that was not validated yet is still being challenged.
+  if (paths_[old].verified)
+    challenge(old, now); // by the RTT there, so before the reset
   if (!paths_[old].addr.same_host(paths_[p].addr)) {
     // 9.4: another host resets congestion control and the RTT estimate, also one where the
     // peer was before. (A fall back needs none: they are new since the move away.)
     cc_.reset(cfg_.max_datagram_size);
     rtt_.reset();
   }
-  // 9.3.3: the previous path is challenged, still the fallback while it answers. A copy
-  // that an off-path attacker forwards looks like a rebinding, also from an address that
-  // was validated; the peer's answer on the previous path (a non-probing packet) moves the
-  // connection back. One that was not validated yet is still being challenged.
-  if (paths_[old].verified)
-    challenge(old, now);
   // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
   if (!paths_[p].verified) {
     start_validation(p, now);

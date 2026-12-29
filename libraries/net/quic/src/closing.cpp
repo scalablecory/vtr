@@ -201,20 +201,20 @@ void connection::on_timeout(instant now) noexcept {
     }
   }
   for (std::size_t i = 0; i < paths_.size(); ++i) {
-    auto& p = paths_[i];
-    if (!p.live || !p.challenge_outstanding)
+    auto& pa = paths_[i];
+    if (!pa.live || !pa.challenge_outstanding)
       continue;
-    if (now >= p.challenge_deadline) {
-      p.challenge_outstanding = false;
-      p.challenge_pending = false;
-      p.challenge_deadline = instant::max();
+    if (now >= pa.challenge_deadline) {
+      pa.challenge_outstanding = false;
+      pa.challenge_pending = false;
+      pa.challenge_deadline = instant::max();
       ++stats_.path_failures;
       if (i == active_) {
         // 9.3.2: back to the last validated address, or end the connection silently.
         const std::size_t other = 1 - i;
         if (paths_[other].live && paths_[other].verified) {
           active_ = other;
-          p.live = false;
+          pa.live = false;
           migrated_event_ = true;
           set_loss_timer(now); // none ran while the new path's limit held us back
         } else {
@@ -225,12 +225,21 @@ void connection::on_timeout(instant now) noexcept {
           return;
         }
       } else {
-        p.live = false;
+        pa.live = false;
         migrating_ = false;
       }
-    } else if (now >= p.challenge_next) {
-      p.challenge_pending = true; // another PATH_CHALLENGE, once per PTO
-      p.challenge_next = now + pto();
+    } else if (now >= pa.challenge_next) {
+      // Another PATH_CHALLENGE, never sooner than the probe timer would have it (9.4, RFC
+      // 9002 6.2.1): after twice the wait each time, but on the active path after a PTO
+      // while the peer acknowledges what is sent there.
+      if (i == active_) {
+        const auto expired = std::min(pto_count_ + (now >= loss_timer_ ? 1u : 0u), 30u);
+        pa.challenge_wait = pto() * (std::int64_t{1} << expired);
+      } else {
+        pa.challenge_wait = pa.challenge_wait * 2;
+      }
+      pa.challenge_pending = true;
+      pa.challenge_next = now + pa.challenge_wait;
     }
   }
   if (prev_read_ != nullptr && now >= prev_read_expiry_)
