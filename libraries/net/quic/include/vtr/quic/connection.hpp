@@ -29,6 +29,7 @@
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection_user.hpp> // IWYU pragma: export
 #include <vtr/quic/detail/seat.hpp>
+#include <vtr/quic/detail/stream_slot.hpp> // IWYU pragma: export
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
 #include <vtr/quic/protection.hpp>
@@ -45,7 +46,6 @@ inline constexpr std::size_t max_local_cids = 8;         // IDs we issue that ar
 inline constexpr std::size_t max_peer_cids = 8;          // the peer's IDs we hold
 inline constexpr std::size_t max_pending_retires = 16;   // RETIRE_CONNECTION_ID owed
 inline constexpr std::size_t received_ranges = 16;       // packet number ranges per space
-inline constexpr std::size_t buffer_ranges = 8;          // byte ranges per stream direction
 // A server's early resends of its handshake flight per connection (RFC 9002 6.2.3's "for a
 // limited number of times"): a client that lost it repeats its Initial at each PTO.
 inline constexpr std::uint8_t max_handshake_speedups = 3;
@@ -180,119 +180,6 @@ enum class stream_error : std::uint8_t {
 };
 
 namespace detail {
-
-// Bytes we send on one stream (or one CRYPTO level), kept until acknowledged.
-struct send_buffer {
-  std::byte* mem = nullptr;
-  std::uint32_t cap = 0;
-  std::uint64_t base = 0;         // everything below is acknowledged and freed
-  std::uint64_t end = 0;          // written by the application
-  std::uint64_t next = 0;         // the first byte never sent
-  range_set<buffer_ranges> acked; // above base
-  range_set<buffer_ranges> lost;  // to send again
-
-  [[nodiscard]] std::size_t room() const noexcept {
-    return cap - static_cast<std::size_t>(end - base);
-  }
-  std::size_t write(std::span<const std::byte> d) noexcept;
-  // The next range to send: lost bytes first, then new ones below `limit`. False if none.
-  [[nodiscard]] bool next_range(std::uint64_t limit, std::size_t max, std::uint64_t& off,
-                                std::size_t& len, bool& resend) const noexcept;
-  void sent(std::uint64_t off, std::size_t len, bool resend) noexcept;
-  // Returns false when the acknowledgement could not be recorded (sent again instead).
-  bool on_ack(std::uint64_t lo, std::uint64_t hi) noexcept;
-  void on_lost(std::uint64_t lo, std::uint64_t hi) noexcept;
-  void copy_out(std::uint64_t off, std::span<std::byte> dst) const noexcept;
-  [[nodiscard]] bool has_lost() const noexcept { return !lost.empty(); }
-  // Goes on in the larger ring `m`; the bytes kept move there.
-  void move_to(std::byte* m, std::uint32_t c) noexcept;
-  void reset(std::byte* m, std::uint32_t c) noexcept {
-    *this = send_buffer{};
-    mem = m;
-    cap = c;
-  }
-};
-
-// Bytes we receive on one stream (or CRYPTO level), reassembled in a ring of `cap` bytes
-// starting at `read`.
-struct recv_buffer {
-  std::byte* mem = nullptr;
-  std::uint32_t cap = 0;
-  std::uint64_t read = 0;    // consumed
-  std::uint64_t highest = 0; // one past the largest offset received
-  range_set<buffer_ranges> have;
-
-  enum class insert_result : std::uint8_t { ok, beyond, no_room };
-  insert_result insert(std::uint64_t off, std::span<const std::byte> d) noexcept;
-  [[nodiscard]] std::size_t contiguous() const noexcept;
-  // The first contiguous piece (the ring may split it in two).
-  [[nodiscard]] std::span<const std::byte> peek() const noexcept;
-  std::size_t consume(std::span<std::byte> dst) noexcept;
-  void skip(std::size_t n) noexcept;
-  void reset(std::byte* m, std::uint32_t c) noexcept {
-    *this = recv_buffer{};
-    mem = m;
-    cap = c;
-  }
-};
-
-enum class send_state : std::uint8_t {
-  none,
-  ready,
-  send,
-  data_sent,
-  data_recvd,
-  reset_sent,
-  reset_recvd
-};
-enum class recv_state : std::uint8_t {
-  none,
-  recv,
-  size_known,
-  data_recvd,
-  data_read,
-  reset_recvd,
-  reset_read
-};
-
-struct stream_slot {
-  bool used = false;
-  stream_id id = 0;
-  send_state tx_state = send_state::none;
-  recv_state rx_state = recv_state::none;
-  send_buffer tx;
-  recv_buffer rx;
-  std::uint64_t tx_limit = 0;   // the peer's MAX_STREAM_DATA
-  std::uint64_t rx_limit = 0;   // our advertised MAX_STREAM_DATA
-  std::uint64_t final_size = 0; // receive side, once known
-  std::uint64_t fin_at = 0;     // send side: the final size once shut down
-  bool fin = false;             // send side shut down
-  bool fin_pending = false;     // FIN still to be sent (again)
-  bool fin_acked = false;
-  bool flush = false;           // send what is buffered without waiting for a full packet
-  std::uint64_t reset_code = 0; // our RESET_STREAM
-  std::uint64_t stop_code = 0;  // our STOP_SENDING
-  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM or STOP_SENDING
-  bool max_data_pending = false, blocked_pending = false, reset_pending = false,
-       stop_pending = false;
-  std::uint64_t blocked_at = 0;
-  // Events not yet polled.
-  bool ev_opened = false, ev_readable = false, ev_writable = false, ev_reset = false,
-       ev_stop = false;
-  bool was_blocked = false; // a write found no room or credit: report writable later
-  // The ring from config::send_rings that `tx` works in, and the storage's, which waits
-  // meanwhile. Both empty while tx has the storage's.
-  vtr::lease lent;
-  std::span<std::byte> own_ring;
-
-  // Takes a ring of `rings` if this one is what holds the stream back: a ring's worth was
-  // acknowledged, and less than `packet` bytes wait to be sent.
-  void grow(buffer_pool& rings, std::size_t packet) noexcept;
-  // Gives a lent ring back. What `tx` held is gone.
-  void shrink() noexcept;
-  // A fresh slot over the storage's rings.
-  void clear() noexcept;
-};
 
 enum class frame_kind : std::uint8_t {
   crypto,

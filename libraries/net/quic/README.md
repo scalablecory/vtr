@@ -64,8 +64,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information, and the
-  stream send and receive buffers.
+  `connection_storage`), its `config`, `stats`, events and close information.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -74,6 +73,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   whose turn it is.
 - `include/vtr/quic/detail/seat.hpp`: what an endpoint keeps of a connection, inside the
   connection, and what the connection tells it.
+- `include/vtr/quic/detail/stream_slot.hpp`: a stream's send and receive buffers and the
+  states of its two directions.
 - `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`; `wake(connection)`
@@ -92,7 +93,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
+  and the events.
+- `src/streams.cpp`: writing, reading and ending a stream.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
