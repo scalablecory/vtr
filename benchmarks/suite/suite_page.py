@@ -271,6 +271,11 @@ def warm_ups(kept):
                            TITLES[name], statistics.mean(its), '' if min(its) == max(its) else
                            ' in the mean (%d s to %d s)' % (min(its), max(its)))
                        for name, its in took.items() if its)))
+    waited = [start['warm-up']['disturbed'] for starts in kept.starts.values()
+              for start in starts if start and 'warm-up' in start]
+    if any(waited):
+        yield ('In %d of %d starts other programs were on the load tool\'s processors at the end '
+               'of that, so it may have ended too soon.' % (sum(waited), len(waited)))
 
 
 def orders(kept):

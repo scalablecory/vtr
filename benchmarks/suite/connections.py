@@ -94,8 +94,8 @@ def note_of(chosen, late, rate):
     its, best = late[chosen], late[other]
     if max(best) >= min(its) or statistics.mean(best) > CLEARLY * statistics.mean(its):
         return ''
-    return ('At %s requests a second, half of what it can do, its P99 is %s with these settings '
-            'and %s with %s, which answers fewer requests a second at full load.' % (
+    return ('At %s requests a second, about half of what it can do, its P99 is %s with these '
+            'settings and %s with %s, which answers fewer requests a second at full load.' % (
                 compare.rate_text(rate), compare.time_text(statistics.mean(its)),
                 compare.time_text(statistics.mean(best)), text(other)))
 

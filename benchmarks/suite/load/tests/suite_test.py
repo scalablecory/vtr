@@ -274,6 +274,17 @@ class SuiteTest(InAFolder):
         self.assertLess(page.index(line), page.index('Times by'))
         self.assertIn('ASP.NET Core 53 s in the mean (32 s to 240 s).', page)
 
+    def test_warm_ups_on_a_busy_computer_are_counted(self):
+        made = MadeUp(self.folder, starts=2)
+        # A rate that ends with 1 has the tool wait: in the last piece here, or in the first.
+        made.course = lambda name, start, way, number: 5001 if (name, start, number) in (
+            ('vtr', 1, 3), ('tokio', 1, 0)) else 5000
+        page, _ = self.run_it(made)
+        self.assertIn('In 1 of 6 starts other programs were on the load tool\'s processors at the '
+                      'end of that, so it may have ended too soon.\n', page)
+        quiet_page, _ = self.run_it(MadeUp(self.folder + '-2', starts=1))
+        self.assertNotIn('ended too soon', quiet_page)
+
     def test_a_warm_up_without_a_result_is_a_failure_with_its_reason(self):
         made = MadeUp(self.folder, starts=1)
         made.course = lambda name, start, way, number: None if (name, way, number) == (

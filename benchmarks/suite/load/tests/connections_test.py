@@ -204,8 +204,8 @@ class Test(unittest.TestCase):
                     servers=('vtr',))
                 self.assertEqual(chosen['vtr']['arguments'], list(fast))
                 self.assertEqual(chosen['vtr']['note'], noted * (
-                    'At 1,000 requests a second, half of what it can do, its P99 is 2.00 ms with '
-                    'these settings and 1.20 ms with --connections 32, which answers fewer '
+                    'At 1,000 requests a second, about half of what it can do, its P99 is 2.00 ms '
+                    'with these settings and 1.20 ms with --connections 32, which answers fewer '
                     'requests a second at full load.'))
                 self.assertEqual('which answers fewer' in said, noted)
 
