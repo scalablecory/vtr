@@ -6,6 +6,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
+- A network may say why it cannot look names up (`raise_why_no_names()`), and `connect`
+  throws that in the place of `names_silent` and `names_failed`. `dns-over-tls` has it.
+- `told_time.hpp`: a clock for certificates, from what a time server said once.
+Usage guide unchanged: a program that has a clock and its own names sees neither;
+`dns-over-tls`' guide shows both.
 - The concept promises that bytes which have arrived win over a cancel, and the contract
   suite has a case for it. `testing/system_network_checks.hpp` has what a system's own
   network must pass: its time of day in nanoseconds, too (`has_fine_time`).

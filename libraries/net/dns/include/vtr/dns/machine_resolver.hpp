@@ -36,11 +36,13 @@ namespace vtr::dns {
 // The sockets, the buffers, the list of servers and the calls. Who derives from it has
 // `look_up(host_text, type, stop)`, a task of a dns::result or of a type derived from it, and
 // makes this its friend. `Order` is silent_last or silent_last_renewed (server_order.hpp).
-template <class Sockets, class Streams, io::timer_service Timers, class Order = silent_last>
+// `Ports` is how its questions leave: over shared UDP ports, or over kept connections
+// (kept_connections, resolver.hpp), whose `Sockets` opens them and whose `Streams` is no_streams.
+template <class Sockets, class Streams, io::timer_service Timers, class Order = silent_last,
+          class Ports = detail::shared_ports<Sockets, Timers>>
 class machine_resolver {
-  using ports_type = detail::shared_ports<Sockets, Timers>;
-  using resolver_type = resolver<ports_type, Timers, 8, alloc::default_pool, Streams, Order>;
-  static_assert(resolver_type::shares_ports);
+  using resolver_type = resolver<Ports, Timers, 8, alloc::default_pool, Streams, Order>;
+  static_assert(resolver_type::shares_ports || kept_connections_source<Ports>);
 
 public:
   using endpoint = typename resolver_type::endpoint;
@@ -95,20 +97,28 @@ protected:
     unsigned& count_;
   };
 
-  // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it
-  // is 512 at most. Its lookups never have more than `most_ports` UDP sockets open; with fewer
-  // than two for each server a port may take questions without end (detail/shared_ports.hpp).
+  // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it is
+  // 1,232 at most, asked for by EDNS (edns.hpp). Its lookups never have more than `most_ports` UDP
+  // sockets open; with fewer than two for each server a port may take questions without end
+  // (detail/shared_ports.hpp).
   machine_resolver(Timers& timers, Sockets sockets, Streams streams, const random::key& seed,
                    std::uint32_t buffer_size, std::size_t most_ports = detail::usual_ports)
       : timers_(&timers), sockets_(std::move(sockets), timers, most_ports),
         streams_(std::move(streams)), buffers_(buffer_size),
         resolver_(sockets_, streams_, timers, buffers_, {.seed = seed}) {}
+  // Over kept connections, which have buffers of their own: nothing is taken from the pool here.
+  machine_resolver(Timers& timers, Sockets opens, const random::key& seed)
+    requires kept_connections_source<Ports>
+      : timers_(&timers), sockets_(std::move(opens), timers), buffers_(512),
+        resolver_(sockets_, timers, buffers_, {.seed = seed}) {}
   // Its lookups have ended before.
   ~machine_resolver() { VTR_ASSERT(lookups_ == 0); }
 
   [[nodiscard]] Timers& timers() const noexcept { return *timers_; }
   [[nodiscard]] time::instant now() const noexcept { return timers_->now(); }
   [[nodiscard]] const Sockets& sockets() const noexcept { return sockets_.source(); }
+  [[nodiscard]] Ports& ports() noexcept { return sockets_; }
+  [[nodiscard]] const Ports& ports() const noexcept { return sockets_; }
   [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
     return resolver_.secret_for(purpose);
   }
@@ -188,7 +198,7 @@ private:
   std::size_t server_count_ = 0;
   unsigned lookups_ = 0;             // under way
   detail::same_questions questions_; // of the lookups under way
-  ports_type sockets_;
+  Ports sockets_;
   Streams streams_;
   paged_buffer_pool<> buffers_;
   resolver_type resolver_;

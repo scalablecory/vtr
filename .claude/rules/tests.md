@@ -411,6 +411,9 @@ Search this list before writing a fake, a run loop or an RNG:
   seed never comes from an address, a clock or a process number: its failure could not be
   run again. Seeds vary the dice, not the world: beside the search stands a list of worlds
   (how many servers, calls at once, what is dead and for how long, servers that disagree).
+- A call that waits for something which itself waits (a lookup on a machine that has no
+  address yet) has both longest waits written side by side, and one case, without dice, in
+  which the inner wait ends just before its own limit.
 - A model lists at its top what it leaves out, each with the test that has it. Its inputs
   include what the new code is for: a model of shared questions asks one name twice, and a
   server there is slower than the first wait. A plain older way to the same answer (the

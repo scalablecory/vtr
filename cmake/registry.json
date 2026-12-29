@@ -29,7 +29,7 @@
   "components": {
     "portable": ["core", "wide", "wide-text", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "throw-trace", "cxxabi", "c-functions", "allocators", "arena", "async-io", "executor", "sync", "log", "gheap", "pci", "acpi",
-                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "network", "neighbors", "net-config", "uri", "field-coding", "qpack", "http", "http2", "web", "web-client", "web-server", "web-json", "ntp", "ntp-keeper",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "dns-over-tls", "mdns", "network", "neighbors", "net-config", "uri", "field-coding", "qpack", "http", "http2", "web", "web-client", "web-server", "web-json", "ntp", "ntp-keeper",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "serial-port", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
@@ -46,7 +46,7 @@
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "rp2350-pico2", "hyperv-x86_64", "wasm"],
     "wasm": ["core", "wide", "fmath", "charconv", "color", "theme", "wasm",
              "audio", "audio-dynamics", "audio-meter", "audio-process", "audio-sample", "contour", "filter-design", "gain-curve", "raster", "signal-envelope", "signal-filter", "signal-resample", "wav"],
-    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "color", "coro", "core", "crypto", "dhcp", "dns", "executor", "field-coding", "fmath", "gheap", "gheap-windows", "http", "http2", "http3", "iocp", "ioring", "iphelper",
+    "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "color", "coro", "core", "crypto", "dhcp", "dns", "dns-over-tls", "executor", "field-coding", "fmath", "gheap", "gheap-windows", "http", "http2", "http3", "iocp", "ioring", "iphelper",
                 "json", "log", "log-windows", "mdns", "ntp", "passwords", "pools", "qpack", "quic", "random", "random-windows", "rio", "secrets", "secrets-windows", "stability", "sync", "telemetry", "theme", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide", "wide-text",
                 "audio", "audio-dynamics", "audio-effect", "audio-effect-windows", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "raster", "signal-envelope", "signal-filter", "signal-resample", "wav",
@@ -73,7 +73,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "hyperv-board": "hyperv", "neighbors": "netstack", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "net-windows": "netstack", "network": "netstack", "network-testing": "netstack", "ntp-keeper": "ntp", "random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-over-tls": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "hyperv-board": "hyperv", "neighbors": "netstack", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "net-windows": "netstack", "network": "netstack", "network-testing": "netstack", "ntp-keeper": "ntp", "random-linux": "random", "random-windows": "random",
                "secrets-linux": "secrets", "secrets-windows": "secrets",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-connect": "tls", "tls-stream": "tls", "web-client": "web", "web-json": "web", "web-server": "web", "wide-text": "wide","x509-linux": "x509", "x509-windows": "x509"},

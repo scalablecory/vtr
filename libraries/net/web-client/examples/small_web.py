@@ -16,11 +16,12 @@ import threading
 
 ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/netns').is_dir())
 sys.path[:0] = [str(ROOT / 'tools/netns'), str(ROOT / 'libraries/net/dns/examples')]
+import netns  # noqa: E402
 import run_dir  # noqa: E402
 import small_network  # noqa: E402
 
 AUTHORITIES = '/etc/ssl/certs/ca-certificates.crt'
-PORTS = {'http': 80, 'https': 443, 'imaps': 993}
+PORTS = {'http': 80, 'https': 443, 'imaps': 993, 'domain-s': 853}
 _where = None  # the directory of the certificates, in which the examples run
 
 
@@ -133,14 +134,15 @@ def _write_for_windows(sites):
     (_where / 'small_web.txt').write_text('\n'.join(lines) + '\n')
 
 
-def enter(sites, tickets=2):
+def enter(sites, tickets=2, at=None):
     """Starts this script again in the network, and there a server for each of `sites`: an origin
     as 'https://name' with its pages, each a path with (status, fields, body), or as
-    'imaps://name' with a function that talks to a client over two files. A name that begins with
-    'false.' or 'our.' has a certificate of an authority that the system does not trust. The
-    examples find that authority as `ours.pem`. An https server sends as many `tickets` as OpenSSL
-    does unless told, by themselves after the handshake: they may come with the answer or before
-    it, so a program that counts its reads wants none."""
+    'imaps://name' or 'domain-s://name' (DNS over TLS) with a function that talks to a client over
+    two files. A name that begins with 'false.' or 'our.' has a certificate of an authority that
+    the system does not trust. The examples find that authority as `ours.pem`. An https server
+    sends as many `tickets` as OpenSSL does unless told, by themselves after the handshake: they
+    may come with the answer or before it, so a program that counts its reads wants none. `at` has
+    the address of a name that is to have a certain one, on Linux."""
     global _where
     if _for_windows():
         _where = pathlib.Path(run_dir.make('small_web'))
@@ -149,14 +151,17 @@ def enter(sites, tickets=2):
         _write_for_windows(sites)
         return
     hosts = {site.split('://')[1]: f'127.0.0.{at}' for at, site in enumerate(sites, 2)}
+    hosts.update(at or {})
     small_network.enter({host: [(small_network.A, address)] for host, address in hosts.items()})
+    for address in (at or {}).values():
+        netns.sh('ip', 'addr', 'add', f'{address}/32', 'dev', 'lo')
     _where = pathlib.Path(run_dir.make('small_web'))
     for name in ('authority', 'ours'):
         _authority(name)
     small_network.put_file(AUTHORITIES, (_where / 'authority.pem').read_text())
     for site, what in sites.items():
         scheme, host = site.split('://')
-        handler = _line_handler(what) if scheme == 'imaps' else _web_handler(what)
+        handler = _line_handler(what) if callable(what) else _web_handler(what)
         server = _Server((hosts[host], PORTS[scheme]), handler)
         if scheme != 'http':
             server.socket = _context(host, tickets).wrap_socket(

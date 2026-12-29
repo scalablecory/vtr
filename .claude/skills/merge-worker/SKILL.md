@@ -228,7 +228,9 @@ needs one. A sentence in a record that says what somebody loses is a finding unt
 number beside it says how often. A batch of leftover open items is weighed first against
 the plan's order: what would a user of vtr miss without it? A true finding about a rare
 fault is no reason for a design; refusing or taking out comes first (the owner,
-2026-12-28: "Maybe this is getting an inappropriate level of focus"). For an interface,
+2026-12-28: "Maybe this is getting an inappropriate level of focus"). The brief names the
+program in the tree that will call the result, and for a rare fault what a user loses by
+a refusal; without either there is no brief. For an interface,
 ask for the first ten lines of the user's program, with each name in them explained,
 before the table of calls. For input, name one ordinary amount: "a script that sends 200
 commands gets 200 answers". For a tool that warns by a prediction, say how many wrong

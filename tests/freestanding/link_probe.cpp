@@ -40,6 +40,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dhcp/dhcp.hpp>
 #include <vtr/dns/message.hpp>
+#include <vtr/dns/question_stream.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/ethernet/frame.hpp>
 #include <vtr/ethernet/resolver.hpp>
@@ -269,6 +270,25 @@ int browsing_calls() {
   quiet_network net{&loop, std::span(message).first(w.size())};
   return exec::run(loop, looks_for_a_printer(net));
 }
+
+// One question over a stream, which the server cannot read: it sends the header back.
+int stream_calls() {
+  using namespace vtr;
+  static std::array<std::byte, 2048> incoming, outgoing;
+  random::generator random(random::key{1, 2});
+  dns::question_stream line(incoming, dns::carrier::encrypted, random);
+  dns::stream_question www("www.example.com", dns::type_aaaa);
+  line.ask(www);
+  if (line.to_send(outgoing).size() != 2 + 128)
+    return 28;
+  outgoing[1] = std::byte{12};               // its length
+  outgoing[4] = std::byte{0x81};             // an answer
+  outgoing[5] = std::byte{0x81};             // a format error
+  outgoing[7] = outgoing[13] = std::byte{0}; // no question, no OPT record
+  std::memcpy(line.space().data(), outgoing.data(), 14);
+  const bool said = line.received(14) && www.answer();
+  return said && www.answer()->code == dns::rcode::format_error ? 0 : 29;
+}
 } // namespace
 
 int vtr::platform::app_main() noexcept {
@@ -277,6 +297,8 @@ int vtr::platform::app_main() noexcept {
   if (const int failed = network_calls(); failed != 0)
     return failed;
   if (const int failed = browsing_calls(); failed != 0)
+    return failed;
+  if (const int failed = stream_calls(); failed != 0)
     return failed;
   // Exercise the header-only kernel at runtime too: inclusion alone cannot prove
   // its expected/error and floating arithmetic paths link on constrained targets.

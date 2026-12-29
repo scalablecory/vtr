@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <exception>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
@@ -415,28 +416,48 @@ bool machine<Card>::may_come(needed what) const noexcept {
   return what == needed::ipv4 ? four : what == needed::ipv6 ? six : four || six;
 }
 
-// Until the machine has it, or it is clear that it won't for now; false when `stop` came first.
-// A machine without any address waits for one as long as its patience lasts, and not at all when
-// nobody asks for one any more.
+// Whether it is clear that the machine won't have it for now. One without any address waits for one
+// as long as its patience lasts, and not at all when nobody asks for one any more.
 template <machine_card Card>
-task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_address to) {
+bool machine<Card>::in_vain(needed what, const io::ipv6_address& to,
+                            time::instant patient_until) const noexcept {
   const needed asked_for = what != needed::way_to ? what
                            : to.is_v4_mapped()    ? needed::ipv4
                                                   : needed::ipv6;
+  // To itself it needs no cable, only its own address there, which is checked for a second.
+  const bool to_itself = what == needed::way_to && is_own(to);
+  return phase_ != phase::working || (given_up_on_cable() && !to_itself) ||
+         loop_->now() >= patient_until || (own_address() && !may_come(asked_for));
+}
+
+// Until the machine has it, or waits in vain; false when `stop` came first.
+template <machine_card Card>
+task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_address to) {
   const time::instant patient_until = loop_->now() + config_.patience;
   for (bool waited = false; !stop.requested(); waited = true) {
     if (phase_ == phase::working && has(what, to))
       co_return true;
-    // To itself it needs no cable, only its own address there, which is checked for a second.
-    const bool to_itself = what == needed::way_to && is_own(to);
-    const bool in_vain = phase_ != phase::working || (given_up_on_cable() && !to_itself) ||
-                         loop_->now() >= patient_until || (own_address() && !may_come(asked_for));
     // Never at once: who tries again as soon as it fails would let nothing else run.
-    if (in_vain && waited)
+    if (in_vain(what, to, patient_until) && waited)
       co_return true;
     (void)co_await loop_->sleep_for(detail::machine_look_period, stop);
   }
   co_return false;
+}
+
+template <machine_card Card>
+task<void> machine<Card>::wait_for_way(std::span<const io::ipv6_endpoint> to_any,
+                                       io::cancel_token stop) {
+  const auto has_way = [this](const io::ipv6_endpoint& to) {
+    return has(needed::way_to, to.address());
+  };
+  const time::instant patient_until = loop_->now() + config_.patience;
+  const auto hopeless = [&](const io::ipv6_endpoint& to) {
+    return in_vain(needed::way_to, to.address(), patient_until);
+  };
+  while (!stop.requested() && !std::ranges::any_of(to_any, has_way) &&
+         !std::ranges::all_of(to_any, hopeless))
+    (void)co_await loop_->sleep_for(detail::machine_look_period, stop);
 }
 
 // Nothing is known of the name servers of this network yet.

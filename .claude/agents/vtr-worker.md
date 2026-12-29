@@ -25,8 +25,14 @@ the lead's messages are lost with it. This file stays.
 ## Limits that always hold
 
 - **Time.** The tiers bind your own runs too, mutations, fuzzing and repeats included: 5
-  minutes for a loop while developing, 20 for the whole end of a batch. A run that would
-  take longer is cut or split, not waited for. Independent parts run at the same time.
+  minutes for a loop while developing, **10 for the whole end of a batch, 3 of them
+  mutations** (the owner, 2026-12-28: "i don't want any feature ever waiting more than
+  10min to run tests when it's completed"). This wins over every gate and order below: a
+  full `check.py gate` or a whole spec runs at the end only when all of it fits. Else run
+  what finds most first, stop at the time, and report what did not run: lint of the
+  changed files; the changed components' tests on one compiler, those nearest the change
+  first; new mutation entries; one ASan test that uses the new code. A build of only these
+  targets is not counted. The full suites are the owner's and a milestone's.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
@@ -127,6 +133,8 @@ the lead's messages are lost with it. This file stays.
   (not in a comment); after a refactoring with the same output to the byte, those whose
   lines changed. Fuzzing: 60 s, always with the target's name (without one, every target
   is built). Repeats: 5. Never `ci.sh standalone`. No second gate on an unchanged commit.
+  Entries and clang-tidy run with each piece, since three minutes at the end hold about 25
+  entries.
 - **`main` as a git ref means `origin/main`**, fetched first, here and in the brief: the
   local `main` of a worktree is stale. So `--since origin/main` too. Never move that ref.
 - **Never two builds of one preset at the same time**; different presets may run together.
@@ -404,7 +412,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   first, each with its new place. After the repairs, one line for each finding: where else
   the same sentence is true, looked at or not. A finding that loses a user's data or hides
   a failure is repaired in the batch, however low the reader ranked it; the first repair
-  to consider is to refuse, or to take the feature out. When a repair needs a new
+  to consider is to refuse, or to take the feature out, and for a fault that harms
+  somebody else's data the answer names the refusal and its cost first. A count over
+  faults that a search invents says nothing of worth. When a repair needs a new
   mechanism, or a third repair of one symptom begins, stop and tell the lead what a user
   would miss without the feature (`INTENT.md`, "Turned down"). For a fast path that may
   answer before the full one, give the reader the list of what may come first, with the

@@ -94,6 +94,7 @@ phase 13h by backlog item).
 | [2026-12-26-tls-stream-out-of-memory.md](2026-12-26-tls-stream-out-of-memory.md) | `libraries/security/tls-stream`: a stream whose sender gets no | 2026-12-26 | 1 (TSM-) | 1: TSM-1 (phase 12m) |
 | [2026-12-27-ipv6-endpoint-zone.md](2026-12-27-ipv6-endpoint-zone.md) | `io::ipv6_endpoint` and link-local IPv6 addresses | 2026-12-27 | 1 (EPZ-) | 1: EPZ-01 (phase 12m) |
 | [2026-12-27-quic-bad-link.md](2026-12-27-quic-bad-link.md) | `quic` and `http3` over a link that loses packets | 2026-12-27 | 1 (QBL-) | 1: QBL-01 (phase 12m) |
+| [2026-12-28-tls-for-dns.md](2026-12-28-tls-for-dns.md) | `tls` and `tls-connect` under DNS over TLS | 2026-12-28 | 2 (TFD-) | 2: TFD-1, 2 (phase 11d) |
 | [2026-12-28-uring-doorbell-end.md](2026-12-28-uring-doorbell-end.md) | `uring::doorbell`: its end while a wait is pending | 2026-12-28 | 1 (UDB-) | 1: UDB-1 (not cited) |
 <!-- end generated -->
 

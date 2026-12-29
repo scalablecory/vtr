@@ -40,7 +40,9 @@ inline constexpr std::uint16_t server_port = 53;
 inline constexpr std::uint16_t type_ns = 2, type_cname = 5, type_soa = 6;
 inline constexpr std::uint16_t flag_rd = 0x0100, flag_tc = 0x0200, flag_ra = 0x0080;
 inline constexpr std::size_t max_addresses = 4; // kept per answer; more are dropped
-inline constexpr unsigned max_cname_chain = 8;
+// The most CNAMEs followed in one answer. A server that looks names up itself has a bound of its
+// own, and gives no answer to a longer chain; this one is to be no lower than theirs.
+inline constexpr unsigned max_cname_chain = 16;
 
 enum class rcode : std::uint8_t {
   no_error = 0,
@@ -68,10 +70,10 @@ struct response {
   // Addresses of the question's type for the name at the end of its CNAME chain.
   std::array<std::array<std::byte, 16>, max_addresses> addresses{};
   std::uint8_t count = 0;
-  std::uint8_t dropped = 0;                  // more than max_addresses
-  std::uint32_t ttl = 0;                     // the least TTL of the chain and the answers
-  std::optional<std::uint32_t> negative_ttl; // NXDOMAIN or no data: from the SOA (RFC 2308 5)
-  bool recursion_available = false;          // RA
+  std::uint8_t dropped = 0;                    // more than max_addresses
+  std::uint32_t ttl = 0;                       // the least TTL of the chain and the answers
+  std::optional<std::uint32_t> negative_ttl{}; // NXDOMAIN or no data: from the SOA (RFC 2308 5)
+  bool recursion_available = false;            // RA
   // No addresses, no SOA and NS records in the authority section: a referral to other
   // servers, not an answer (RFC 2308 2.2).
   bool referral = false;
@@ -94,7 +96,9 @@ inline bool rdata_name(std::span<const std::byte> msg, std::span<const std::byte
 
 // Parses the response to query (`id`, `q`, `type`). nullopt if it is not one: not a
 // response, another ID or opcode, or a question section that does not repeat the query
-// (RFC 5452 9.1); or malformed. TTLs with the top bit set count as 0 (RFC 2181 8).
+// (RFC 5452 9.1); or malformed: a record, or a CNAME's name, that does not fit. A whole
+// answer that is of no use is told: after more than max_cname_chain CNAMEs, or a loop of
+// them, `code` is server_failure. TTLs with the top bit set count as 0 (RFC 2181 8).
 inline std::optional<response> parse_response(std::span<const std::byte> msg, std::uint16_t id,
                                               const name& q, std::uint16_t type) noexcept;
 
@@ -175,6 +179,31 @@ concept socket_source = requires(S& s) {
   typename S::socket_type;
   { s.open() } -> std::same_as<io::result<typename S::socket_type>>;
 } && io::datagram_socket<typename S::socket_type>;
+
+// In the place of sockets: connections that are kept, over which many questions go. Its
+// `socket_type` is one question, made with the source, the server, the name and the type, and
+// asked from then on (vtr/dns/kept_connections.hpp of dns-over-tls has one):
+// - `again()`: it is asked again, for whatever that is worth on a connection;
+// - `is_over()`: it has its `answer()`, or nobody will give one, and no wait can change that. Then
+//   `ran_short()` says that this machine had no memory for it;
+// - while a `waiting(question, source)` lives, `source` is canceled when it is over.
+template <class S>
+concept kept_connections_source =
+    requires {
+      typename S::socket_type;
+      requires io::endpoint<typename S::socket_type::endpoint_type>;
+    } && requires(typename S::socket_type& asked, const typename S::socket_type& made,
+                  io::cancel_source& wake) {
+      { asked.again() } noexcept;
+      { made.is_over() } noexcept -> std::same_as<bool>;
+      { made.answer() } noexcept -> std::same_as<const response*>;
+      { made.ran_short() } noexcept -> std::same_as<bool>;
+      typename S::socket_type::waiting;
+    };
+
+// How a resolver reaches its servers: either of the two.
+template <class S>
+concept question_source = socket_source<S> || kept_connections_source<S>;
 
 // A source of TCP connections (RFC 7766), for an answer that came back truncated over UDP:
 // `connect(server, token)` is awaitable and gives io::result<stream_type>, a byte stream to
@@ -284,8 +313,9 @@ inline const config& checked(const config& c);
 // stream_source for the TCP retry of a truncated answer (RFC 7766 5), or no_streams. `Order`:
 // as_given, or silent_last, which asks a dead server after the others, or silent_last_renewed,
 // which has look_before_each too (server_order.hpp). The member functions' bodies are in
-// detail/resolver_impl.hpp and detail/in_turn_impl.hpp, included at the end.
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
+// detail/resolver_impl.hpp, detail/in_turn_impl.hpp and, over connections that are kept,
+// detail/over_connections_impl.hpp, included at the end.
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
           class Frames = vtr::alloc::default_pool, class Streams = no_streams,
           class Order = as_given>
 class resolver {
@@ -295,6 +325,9 @@ class resolver {
   static constexpr bool has_order =
       std::is_same_v<Order, silent_last> || std::is_same_v<Order, silent_last_renewed>;
   static_assert(has_order || std::is_same_v<Order, as_given>);
+  // Whether the source has questions of its own form, those with an OPT record: edns.hpp's
+  // with_edns.
+  static constexpr bool has_edns = requires { typename Sockets::questions; };
 
 public:
   using lives_on_network = void; // net::needs_network
@@ -395,12 +428,25 @@ private:
   // A lookup's last question, until its server replies. Asked next, the same server gets the same
   // packet again, so its answer to the first one still counts when it comes late. Another server
   // gets a question of its own, from another port (RFC 5452 9.2).
+  //
+  // With EDNS a lookup's first question to a server has an OPT record, and no later one has:
+  // whatever a server without EDNS does with it, the repetition is one that it knows. It goes
+  // with the same ID from the same port, so an answer to either counts. A server that says it does
+  // not know the record is asked again at once, by ask() itself.
+  struct opt_record {
+    bool wanted = false;   // the lookup's word for a new question, which ask() takes back then
+    bool in_first = false; // this question's first packet has one
+    bool is_new = false;   // that packet has not left
+    bool in_last = false;  // it has, and none without the record
+  };
+  struct no_opt_record {};
   struct question {
     std::optional<socket_type> socket; // none: nothing is open. The rest belongs to it
     endpoint to{};
     time::instant first_sent{};
     std::uint32_t flushes = 0; // flushes_ then: the answer is kept only without a flush since
     std::uint16_t id = 0;
+    [[no_unique_address]] std::conditional_t<has_edns, opt_record, no_opt_record> opt{};
   };
 
   vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
@@ -493,6 +539,11 @@ private:
   template <class W>
   vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
                          time::duration wait, io::cancel_token stop, W watch);
+  // The same over kept connections (detail/over_connections_impl.hpp).
+  template <class W>
+  vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
+                         time::duration wait, io::cancel_token stop, W watch)
+    requires kept_connections_source<Sockets>;
 
   // A question that is about to be asked again listens while it stands in line for that: until its
   // answer is here, `until`, or `wake`.
@@ -507,6 +558,44 @@ private:
       return false;
   }
 
+  // The next packet of `last`. Always inline, so that a resolver without EDNS has the code that a
+  // call of build_query has.
+  [[gnu::always_inline]] static std::size_t write_question(std::span<std::byte> out, question& last,
+                                                           const name& q,
+                                                           std::uint16_t type) noexcept {
+    if constexpr (has_edns) {
+      last.opt.in_last = std::exchange(last.opt.is_new, false);
+      if (last.opt.in_last)
+        return Sockets::questions::build(out, last.id, q, type);
+    }
+    return build_query(out, last.id, q, type);
+  }
+  // What `message` answers to it. Nullopt also for a late word that its first packet was not
+  // understood, when one without the record is out.
+  [[gnu::always_inline]] static std::optional<response>
+  read_answer(std::span<const std::byte> message, const question& last, const name& q,
+              std::uint16_t type) noexcept {
+    if constexpr (has_edns) {
+      auto told = Sockets::questions::parse(message, last.id, q, type);
+      if (told && last.opt.in_first && !last.opt.in_last &&
+          Sockets::questions::not_understood(message, *told))
+        told.reset();
+      return told;
+    } else {
+      return parse_response(message, last.id, q, type);
+    }
+  }
+  // Whether `answer`, which says `told`, is a server's word that it does not know the OPT record.
+  // Then the buffer is back, and the next question has none, so this is so once for a server.
+  static bool without_record_now(question& last, vtr::lease& answer, const response& told) noexcept
+    requires has_edns
+  {
+    if (!last.opt.in_last || !Sockets::questions::not_understood(answer.bytes(), told))
+      return false;
+    last.opt.wanted = false;
+    answer.reset();
+    return true;
+  }
   // What a response (not truncated) makes of the attempt.
   attempt judge(const response& r, std::uint16_t type, time::instant sent) noexcept;
 
@@ -639,5 +728,6 @@ private:
 
 } // namespace vtr::dns
 
-#include <vtr/dns/detail/in_turn_impl.hpp>  // IWYU pragma: export
-#include <vtr/dns/detail/resolver_impl.hpp> // IWYU pragma: export
+#include <vtr/dns/detail/in_turn_impl.hpp>          // IWYU pragma: export
+#include <vtr/dns/detail/over_connections_impl.hpp> // IWYU pragma: export
+#include <vtr/dns/detail/resolver_impl.hpp>         // IWYU pragma: export

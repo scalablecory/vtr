@@ -159,7 +159,8 @@ allocated.
   that: `not_running`, `no_cable`, `no_address`, `no_name_server`. A machine with an IPv6
   address alone waits as long for an IPv4 one as a machine with none, `patience` (40 s)
   after the start or the cable's return, when nothing else will do: for a name without an
-  IPv6 address, or a server whose IPv6 address refuses. `listen` and `bind` throw
+  IPv6 address, or a server whose IPv6 address refuses. `wait_for_way` waits so for who
+  connects with less patience, and throws nothing. `listen` and `bind` throw
   `invalid_argument` for a place that is not this machine. `start` throws `out_of_space`,
   and nothing is begun then. A connection that the machine ends throws
   `connection_aborted`.

@@ -177,6 +177,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   expect its names. Wanted: the table is read, and each name asked of the servers that it
   says.
 - "Questions go out as they are" breaks 4: who set Windows to encrypt them did it for a
-  reason. Wanted: it says so when it is made, or encrypts them too.
+  reason. A program can name a private server for
+  [dns::over_tls](../../../libraries/net/dns-over-tls/README.md), but does not learn that
+  Windows has one. Wanted: it says so when it is made, or encrypts them too.
 - "a real change of network" breaks 5: no test has seen one. Wanted: a run in the virtual
   machine, whose network a test may change.
