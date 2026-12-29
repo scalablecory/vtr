@@ -4,9 +4,9 @@ What the servers of the benchmark suite (decision 0285, phase 12r) all do, exact
 that three people who never talk write the same thing. A small online shop: people look at
 products, order some, and look at their orders.
 
-Status: a draft. None of its SQL has run yet, since this machine has no PostgreSQL. It is
-frozen as version 1 when the first server passes the conformance test. After that a change
-is a new version, and results of two versions are not compared.
+Status: a draft. Its schema and each of its statements have run once on PostgreSQL 16.16,
+with a few rows. It is frozen as version 1 when the first server passes the conformance
+test. After that a change is a new version, and results of two versions are not compared.
 
 ## The eight calls
 

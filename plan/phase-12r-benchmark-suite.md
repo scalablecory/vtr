@@ -262,20 +262,28 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
-  - [ ] HTTP/1.1 with pipelining. An order is never sent behind another request, nor
+  - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
+        `benchmarks/suite/load`, a program of its own that needs no suite.
+  - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
+        Linux alone.
+  - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
   - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
         batches and cannot start a request at a set moment. By TLS alone.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
-- [ ] Every answer's status and length is checked, and of one in a hundred all of it.
-      Wrong answers, errors and refusals are counted apart, and are no requests done.
+- [x] Every answer's status, length and content is checked against the first answer. Wrong
+      answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
       said, with what stopped it.
-- [ ] It says when it is the limit itself (0285 item 6).
-- [ ] Its judges: `wrk` within the spread of both; a server in C with a set delay, whose
-      percentiles are known; a simulated network with exact ones, a server that stands
-      still for a second among them, which a closed loop hides and an open one must show.
+- [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
+      time, or a delay of its own over a tenth of the times that it tells.
+- [ ] Its judges, for HTTP/1.1: a server on plain sockets with a set delay
+      (`load_program_test`), and a simulated network with exact times
+      (`load_worker_test`), a server that stands still for a second among them, which the
+      closed loop hides and the open one shows.
+  - [ ] `wrk` beside it on a quiet computer, within the spread of both. Tried on a busy
+        one (`benchmarks/suite/load/README.md`).
 - [ ] A result as a file, and `compare` for two of them.
 
 ### 2. The contract, the database and the first two servers
@@ -379,8 +387,15 @@ for each core. For the owner: point it at any server and read the table.
 
 ## For the owner alone
 
-- [ ] What may be installed on this PC. All but the Windows parts go into one folder in
-      WSL, without root, and are gone when it is deleted.
+- [x] What may be installed on this PC (the owner, 2026-12-28): "yes, install postgres,
+      memcached, rust and the library packages". The question was "may I download and set
+      up Postgres, memcached, Rust for Linux and the library packages for the Rust and C#
+      servers?", all in one folder in WSL that can simply be deleted, without
+      administrator rights; the Windows builds also put packages into their usual Rust and
+      .NET folders. The folder is `~/.local/opt/vtr-bench`. The yes does not cover the
+      table's rows for Rust on Windows, a .NET SDK for Linux and MsQuic, nor `perf`, a
+      service, or anything that needs root (Claude's reading): each of them is asked for
+      when it is needed.
 
   | What | Download | Where | For |
   |---|---|---|---|
@@ -390,6 +405,21 @@ for each core. For the owner: point it at any server and read the table.
   | crates and packages of decision 0285 item 2 | not known before the first build | the folder; on Windows the user's caches | Tokio, ASP.NET Core |
   | .NET for Linux | none of its own: the Windows SDK can publish for Linux, and fetches the runtime as a package (not tried). Else the SDK, 240 MB | WSL | ASP.NET Core on Linux |
   | MsQuic 2.6.0 for Linux | 2.8 MB, from Microsoft's packages | WSL | ASP.NET Core's HTTP/3 on Linux, batch 8 |
+
+  What is there since 2026-12-28, pinned by its SHA-256. PostgreSQL ran on a Unix socket
+  alone, from its packages taken apart (`initdb -L`, `LD_LIBRARY_PATH`), and took every
+  statement of `benchmarks/suite/contract.md`; memcached answered on 127.0.0.1; `rustc`
+  compiled a program. The folder has 0.7 GB, 0.6 of them Rust.
+
+  | File | SHA-256 |
+  |---|---|
+  | `postgresql-16_16.16-0ubuntu0.24.04.1_amd64.deb` | `bf1f4e1f6b755ce4da092cfb0abe4ff997d3e72083f8232b6eaa1e20b1ad792c` |
+  | `postgresql-client-16_16.16-0ubuntu0.24.04.1_amd64.deb` | `035f46ef7c74e717ee1136f6483640ddd7295b516086d5c1df9bf5f840044587` |
+  | `libpq5_16.16-0ubuntu0.24.04.1_amd64.deb` | `d6277585db71a9e280b94129cd391df0f983c2dbc970da7c845e8f81e4cd6fe3` |
+  | `memcached_1.6.24-1ubuntu0.3_amd64.deb` | `64cacd463443178cd2bdfad36e604295c860cfe6f835b76bc886b2ad802178d3` |
+  | `libevent-2.1-7t64_2.1.12-stable-9ubuntu2.3_amd64.deb` | `8f358cc7ed3386eafe4a6be830d4b1552e35951466791c41e182d14850d9ff77` |
+  | `rustup-init` for x86_64 Linux | `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` |
+  | `channel-rust-1.101.0.toml`, which has the sums of Rust's parts | `b750ac42a1da37e4f7cb272b27926dccfd7832a5c502ec5706a4bb9c6e1f441f` |
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.

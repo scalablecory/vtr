@@ -1,0 +1,10 @@
+0ZHTTP/1.1 200 OK
+Content-Length: 5
+
+helloHTTP/1.1 100 Continue
+
+HTTP/1.1 503 Busy
+Content-Length: 4
+Connection: close
+
+busy

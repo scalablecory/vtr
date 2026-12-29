@@ -550,7 +550,7 @@ Claude's reading, the protocol both leads follow:
   memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
   uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
   core of a machine, or in speed, comes to you as a finding or a question here. The plan
-  is phase 12r, placed in M6; nothing of it is built yet.
+  is phase 12r, placed in M6. The load tool has begun (`benchmarks/suite/load/`).
   - **Questions for the Linux lead** (2026-12-28; the first is needed for 12r's batch 7,
     neither is urgent): may `uring::udp_options` get a `reuse_port`, as the TCP options
     have? And `quic`'s endpoint finds a connection by looking through all of them, "fine

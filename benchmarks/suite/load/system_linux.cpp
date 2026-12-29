@@ -1,0 +1,57 @@
+#include "system.hpp"
+
+#include <algorithm>
+#include <cstdio>
+#include <ctime>
+
+#include <sched.h>
+#include <sys/prctl.h>
+#include <sys/resource.h>
+
+namespace load {
+
+std::size_t processors() noexcept {
+  ::cpu_set_t mine;
+  CPU_ZERO(&mine);
+  // A computer with more than a cpu_set_t holds is refused: count it as one.
+  if (::sched_getaffinity(0, sizeof mine, &mine) != 0)
+    return 1;
+  return static_cast<std::size_t>(std::max(1, CPU_COUNT(&mine)));
+}
+
+std::size_t most_connections() noexcept {
+  constexpr std::size_t for_the_rest = 256; // each thread's ring, the standard streams
+  std::size_t files = 1024;
+  ::rlimit limit{};
+  if (::getrlimit(RLIMIT_NOFILE, &limit) == 0) {
+    ::rlimit raised = limit;
+    raised.rlim_cur = limit.rlim_max;
+    if (::setrlimit(RLIMIT_NOFILE, &raised) == 0)
+      limit = raised;
+    files = limit.rlim_cur == RLIM_INFINITY ? std::size_t{1} << 30 : limit.rlim_cur;
+  }
+  // What the kernel gives when it does not say another.
+  unsigned first = 32768;
+  unsigned last = 60999;
+  if (std::FILE* const range = std::fopen("/proc/sys/net/ipv4/ip_local_port_range", "re")) {
+    unsigned a = 0;
+    unsigned b = 0;
+    // NOLINTNEXTLINE(cert-err34-c): two numbers that the kernel wrote
+    if (std::fscanf(range, "%u %u", &a, &b) == 2 && b >= a) {
+      first = a;
+      last = b;
+    }
+    std::fclose(range);
+  }
+  return std::min<std::size_t>(files > for_the_rest ? files - for_the_rest : 1, last - first + 1);
+}
+
+vtr::time::duration thread_time() noexcept {
+  ::timespec now{};
+  ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
+  return vtr::time::seconds(now.tv_sec) + vtr::time::nanoseconds(now.tv_nsec);
+}
+
+void wake_on_time() noexcept { (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL); }
+
+} // namespace load

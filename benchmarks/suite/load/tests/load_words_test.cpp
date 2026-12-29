@@ -1,0 +1,313 @@
+// What a person types and what they read: the command line, the first look at a server, and the
+// report.
+#include "../options.hpp"
+#include "../probe.hpp"
+#include "../report.hpp"
+#include "stub_server.hpp"
+
+#include <cstdint>
+#include <expected>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+#include <vtr/net/run.hpp>
+#include <vtr/net/testing/server.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::literals;
+using net::testing::step;
+
+namespace {
+
+std::expected<load::options, std::string> typed(std::vector<const char*> words) {
+  return load::read_options(words);
+}
+std::string refusal(std::vector<const char*> words) {
+  const auto read = typed(std::move(words));
+  return read ? "taken" : read.error();
+}
+bool has(std::string_view text, std::string_view part) {
+  return text.find(part) != std::string_view::npos;
+}
+
+using network = net::testing::made_up_network;
+
+std::expected<load::found, std::string> look_at(network& net, const char* address,
+                                                bool elsewhere = false) {
+  auto what = typed({address});
+  REQUIRE(what);
+  what->elsewhere = elsewhere;
+  return net::run(net, [&](network& on) { return load::look(on, *what); });
+}
+
+using looked = std::expected<load::found, std::string>;
+
+task<looked> look_and_stop(network& net, const load::options& what,
+                           const load::testing::behaviour& how, load::testing::served& seen,
+                           exec::open_scope& scope) {
+  scope.start(load::testing::serve(net, 8080, how, seen, scope.token()));
+  auto told = co_await load::look(net, what);
+  scope.cancel();
+  co_return told;
+}
+task<looked> look_with_server(network& net, const load::options& what,
+                              const load::testing::behaviour& how) {
+  load::testing::served seen;
+  co_return co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return look_and_stop(net, what, how, seen, scope); });
+}
+
+// A server on this machine, and the look at it.
+std::expected<load::found, std::string> look_here(const load::testing::behaviour& how) {
+  network net;
+  const auto what = typed({"http://localhost:8080/"});
+  REQUIRE(what);
+  return net::run(net, [&](network& on) { return look_with_server(on, *what, how); });
+}
+
+// Ten seconds in which `right` requests a second were answered, each in this time.
+load::tally ten_seconds(std::uint64_t right, time::duration took) {
+  load::tally seen;
+  seen.asked = seen.right = seen.done_in_time = right * 10;
+  for (std::uint64_t i = 0; i < seen.right; ++i) {
+    seen.latency.add(took);
+    seen.lateness.add(1_us);
+  }
+  seen.computed = 1_s;
+  return seen;
+}
+std::string told(const load::options& what, std::vector<load::tally> runs, bool same = true) {
+  return load::report(what, 1, same, runs);
+}
+
+} // namespace
+
+TEST_CASE("load: an address is read as a browser has it") {
+  const auto all =
+      typed({"HTTP://[::1]:8080/a/b?c=d", "--connections", "10", "--at-once=4", "--rate", "2500.5",
+             "--seconds", "7", "--warm-up", "0", "--runs", "1", "--threads", "2", "--elsewhere"});
+  REQUIRE(all);
+  CHECK_EQ(all->to.host, "::1");
+  CHECK_EQ(all->to.port, 8080);
+  CHECK_EQ(all->to.request(), "GET /a/b?c=d HTTP/1.1\r\nHost: [::1]:8080\r\n\r\n");
+  CHECK_EQ(all->connections, 10u);
+  CHECK_EQ(all->at_once, 4u);
+  CHECK_EQ(all->rate, 2500.5);
+  CHECK_EQ(all->seconds, 7u);
+  CHECK_EQ(all->warm_up, 0u);
+  CHECK_EQ(all->runs, 1u);
+  CHECK_EQ(all->threads, 2u);
+  CHECK(all->elsewhere);
+  const auto least = typed({"localhost"});
+  REQUIRE(least);
+  CHECK_EQ(least->to.port, 80);
+  CHECK_EQ(least->to.request(), "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n");
+  CHECK_EQ(least->rate, 0.0);
+  CHECK(!least->elsewhere);
+  const auto short_form = typed({"localhost:8080"});
+  REQUIRE(short_form);
+  CHECK_EQ(short_form->to.host, "localhost");
+  CHECK_EQ(short_form->to.port, 8080);
+}
+
+TEST_CASE("load: what cannot be done is refused with the reason") {
+  CHECK(has(refusal({}), "which server?"));
+  CHECK(has(refusal({"--rate", "5"}), "which server?"));
+  CHECK(has(refusal({"https://localhost/"}), "https is not there yet"));
+  CHECK(has(refusal({"ftp://localhost/"}), "does not begin with http://"));
+  CHECK(has(refusal({"http://"}), "names no server"));
+  CHECK(has(refusal({"http://a b/"}), "is no address"));
+  CHECK(has(refusal({"http://me:word@localhost/"}), "leave it out"));
+  CHECK(has(refusal({"http://localhost:0/"}), "is no port"));
+  CHECK(has(refusal({"http://localhost:65536/"}), "is no port"));
+  CHECK(has(refusal({"localhost", "8080"}), "one address at a time"));
+  CHECK(has(refusal({"localhost", "--conections", "8"}), "there is no --conections"));
+  CHECK(has(refusal({"localhost", "--rate"}), "needs a number"));
+  CHECK(has(refusal({"localhost", "--rate", "50%"}), "A share of the server's processors"));
+  for (const char* const bad : {"0", "-5", "nan", "inf", "10k", "", "1e9", "0x10"})
+    CHECK(has(refusal({"localhost", "--rate", bad}), "--rate takes requests a second"));
+  for (const char* const name :
+       {"--connections", "--at-once", "--seconds", "--runs", "--threads"}) {
+    for (const char* const bad : {"0", "-1", "1.5", "many", "", "99999999999999999999"})
+      CHECK(has(refusal({"localhost", name, bad}), "takes a whole number from 1"));
+  }
+  CHECK(has(refusal({"localhost", "--warm-up", "-1"}), "takes a whole number from 0"));
+  const auto help = typed({"--help"});
+  REQUIRE(help);
+  CHECK(help->help);
+}
+
+TEST_CASE("load: a quarter of the processors make the load, and no more than have a connection") {
+  load::options what;
+  CHECK_EQ(load::threads_for(what, 32), 8u);
+  CHECK_EQ(load::threads_for(what, 3), 1u);
+  what.threads = 6;
+  CHECK_EQ(load::threads_for(what, 4), 6u);
+  what.connections = 5;
+  CHECK_EQ(load::threads_for(what, 4), 5u);
+}
+
+TEST_CASE("load: the first look keeps the right answer, or finds that there is none") {
+  const auto same = look_here({});
+  REQUIRE(same);
+  CHECK_EQ(same->right.status, 200);
+  CHECK_EQ(same->right.content, "hello");
+  CHECK(same->right.same_content);
+  CHECK_EQ(same->at.port(), 8080);
+
+  load::testing::behaviour changes;
+  changes.answer = [](std::uint64_t number) {
+    return "HTTP/1.1 404 No\r\nContent-Length: 1\r\n\r\n" + std::to_string(number);
+  };
+  const auto other = look_here(changes);
+  REQUIRE(other);
+  CHECK_EQ(other->right.status, 404);
+  CHECK(!other->right.same_content);
+
+  load::testing::behaviour slow;
+  slow.takes = 6_s;
+  const auto late = look_here(slow);
+  REQUIRE(!late);
+  CHECK(has(late.error(), "gave no answer in 5 seconds"));
+
+  load::testing::behaviour odd;
+  odd.answer = [](std::uint64_t) { return std::string("+PONG\r\n\r\n"); };
+  const auto strange = look_here(odd);
+  REQUIRE(!strange);
+  CHECK(has(strange.error(), "gave no HTTP/1.1 answer"));
+}
+
+TEST_CASE("load: a page longer than the room for a head is kept whole") {
+  load::testing::behaviour how;
+  const std::string page(3 * load::answer_reader::head_room, 'x');
+  how.answer = [&page](std::uint64_t) {
+    return "HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(page.size()) + "\r\n\r\n" + page;
+  };
+  const auto told = look_here(how);
+  REQUIRE(told);
+  CHECK(told->right.content == page);
+}
+
+TEST_CASE("load: nobody there is said at once, and so is a name that nobody has") {
+  network net;
+  const auto nobody = look_at(net, "localhost:81");
+  REQUIRE(!nobody);
+  CHECK_EQ(nobody.error(), "localhost:81: nobody answers there");
+  const auto no_name = look_at(net, "nowhere.example");
+  REQUIRE(!no_name);
+  CHECK_EQ(no_name.error(), "nowhere.example: there is no such name");
+}
+
+TEST_CASE("load: a server on another computer gets no request unless --elsewhere is said") {
+  network net;
+  net::testing::server far(
+      net, "far.example", 80,
+      {step::hears("\r\n\r\n"), step::says(std::string(load::testing::good_answer))});
+  const auto refused = look_at(net, "far.example");
+  REQUIRE(!refused);
+  CHECK(has(refused.error(), "is another computer"));
+  CHECK_EQ(far.heard(), "");
+  const auto taken = look_at(net, "far.example", true);
+  REQUIRE(taken);
+  CHECK_EQ(taken->right.content, "hello");
+}
+
+TEST_CASE("load: numbers are written with three digits that count") {
+  const auto text = [](time::duration time, bool at_least = false) {
+    return load::time_text({time, at_least});
+  };
+  CHECK_EQ(text(0_ns), "0.00 us");
+  CHECK_EQ(text(7_us), "7.00 us");
+  CHECK_EQ(text(9'996_ns), "10.0 us");
+  CHECK_EQ(text(99'960_ns), "100 us");
+  CHECK_EQ(text(999_us), "999 us");
+  CHECK_EQ(text(999'600_ns), "1.00 ms");
+  CHECK_EQ(text(12'340_us), "12.3 ms");
+  CHECK_EQ(text(2100_ms, true), "> 2.10 s");
+  CHECK_EQ(text(100_s), "100 s");
+  CHECK_EQ(load::with_commas(0), "0");
+  CHECK_EQ(load::with_commas(999), "999");
+  CHECK_EQ(load::with_commas(1000), "1,000");
+  CHECK_EQ(load::with_commas(1'234'567), "1,234,567");
+}
+
+TEST_CASE("load: the table has the median of the runs, the lowest and the highest") {
+  load::options what = *typed({"localhost:8080"});
+  const std::string text =
+      told(what, {ten_seconds(3000, 3_ms), ten_seconds(1000, 1_ms), ten_seconds(2000, 7_ms)});
+  CHECK(has(text, "http://localhost:8080/\n"
+                  "HTTP/1.1, 64 connections, 1 at once on each, as many requests as are answered\n"
+                  "3 runs of 10 s after 2 s of warm-up, 1 thread makes the load\n"));
+  CHECK(has(text, "                         median       lowest      highest\n"
+                  "requests a second         2,000        1,000        3,000\n"
+                  "latency P50             3.00 ms      1.00 ms      7.00 ms\n"));
+  CHECK(has(text, "the times of a full server"));
+  CHECK(!has(text, "busy"));
+  CHECK(!has(text, "not count as done"));
+  CHECK(!has(text, "differed"));
+  CHECK(has(told(what, {ten_seconds(10, 1_ms)}, false), "The first two answers differed"));
+  CHECK_EQ(load::run_line(what, 2, ten_seconds(1234, 1_ms)),
+           "run 2 of 3: 1,234 requests a second, P50 1.00 ms, P99 1.00 ms\n");
+}
+
+TEST_CASE("load: a rate that was not held, and what went wrong, stand under the table") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  const std::string held = told(what, {ten_seconds(1000, 1_ms)});
+  CHECK(!has(held, "not held"));
+  CHECK(!has(held, "over a tenth"));
+  CHECK(has(held, "Of it the tool itself took P50 1.00 us, P99 1.00 us."));
+
+  load::tally seen = ten_seconds(810, 1_ms);
+  seen.wrong_status = 3;
+  seen.wrong_content = 100;
+  seen.lost = 1000;
+  seen.unanswered = 797;
+  seen.asked = 10'000;
+  seen.failed_connects = 12;
+  seen.other_status = 500;
+  const std::string text = told(what, {seen});
+  CHECK(
+      has(text, "The rate was not held: the server did 810 of 1,000 a second, so the times grow"));
+  CHECK(has(text, "\n3 requests (0.03 %) were answered with another status than the first answer "
+                  "had, as 500. They"));
+  CHECK(!has(text, "fewer --connections"));
+  CHECK(has(text, "\n100 requests (1.0 %) were answered with another content"));
+  CHECK(has(text, "\n1,000 requests (10.0 %) were lost"));
+  CHECK(has(text, "\n797 requests (8.0 %) had no answer"));
+  CHECK(has(text, "\n12 times the server did not take a connection"));
+}
+
+TEST_CASE("load: a server that refuses at once has not held the rate, and its times do not grow") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  load::tally seen = ten_seconds(400, 1_ms);
+  seen.wrong_status = 6000;
+  seen.asked = 10'000;
+  seen.other_status = 503;
+  const std::string text = told(what, {ten_seconds(1000, 1_ms), seen});
+  CHECK(has(text, "The rate was not held: the server did 700 of 1,000 a second.\n"));
+  CHECK(has(text, "it may take fewer --connections"));
+}
+
+TEST_CASE("load: the tool says when it is late or full itself") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  load::tally late = ten_seconds(1000, 1_ms);
+  for (int i = 0; i < 200; ++i)
+    late.lateness.add(900_us);
+  CHECK(has(told(what, {late}), "these times are the tool's as much as the server's"));
+  load::tally full = ten_seconds(1000, 1_ms);
+  full.computed = 7'100_ms;
+  CHECK(has(told(what, {full}), "busy for 71 % of the time"));
+  full.computed = 6'900_ms;
+  CHECK(!has(told(what, {full}), "busy"));
+}
+
+TEST_CASE("load: without a right answer there is no table of zeros") {
+  const load::options what = *typed({"localhost"});
+  load::tally none;
+  none.asked = none.lost = 50;
+  const std::string text = told(what, {none, none, none});
+  CHECK(has(text, "No right answer came.\n150 requests (100.0 %) were lost"));
+  CHECK(!has(text, "latency"));
+}

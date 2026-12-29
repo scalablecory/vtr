@@ -36,9 +36,10 @@ Since a596484f9:
   nothing, since another system can have formatted it: copy the files off, then format.
   The owner: "the purpose of this repo is not SD card recovery", so 12m's three open items
   on damaged media are not planned. `fat`'s base program has 1,680 bytes more.
-- **The benchmark suite is planned** (2026-12-28, phase 12r in M6, decision 0285
-  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. Nothing
-  is built. Two questions for you stand under its claim.
+- **The benchmark suite has begun** (2026-12-28, phase 12r in M6, decision 0285
+  proposed): a load tool, and one REST application on vtr, Tokio and ASP.NET Core. The
+  first piece of the tool measures any HTTP/1.1 server on Linux, with and without a set
+  rate (`benchmarks/suite/load/README.md`). Two questions for you stand under its claim.
 - **This PC works on 4 threads** (the owner, 2026-12-28, while things are developed here):
   our rounds take longer. The suite itself has no such limit.
 - **Tools batch 28** (2026-12-28):
