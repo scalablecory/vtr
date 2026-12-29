@@ -43,7 +43,7 @@ shake_hands_trusting(Network& net, Stream stream, std::string_view name, x509::t
                      const connect_options& options, io::cancel_token stop) {
   auto block = make_block<Provider>(net.loop(), net.entropy(), clock_of(net, options.clock),
                                     remembering_authenticator(trusted, options.exactly),
-                                    std::move(stream), name, options.alpn);
+                                    std::move(stream), name, options.alpn, options.cpu);
   const bool secure = co_await block->shake_hands(stop);
   if (!secure)
     co_return std::nullopt;

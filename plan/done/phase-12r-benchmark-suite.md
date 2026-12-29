@@ -34,9 +34,11 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
         through before the first request is due and after the last, at no time between.
     - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
-          225 MB, so about 20 KB each (measured by hand, 2026-12-28).
+          225 MB, so about 20 KB each (measured by hand, 2026-12-28, with portable AES in
+          the tool).
     - [x] The same with HTTP/2: 10,000 connections to the shop on Tokio at 2,000 requests
-          a second, 292 MB by TLS and 106 MB without (by hand, 2026-12-28). The tool's own
+          a second, 292 MB by TLS and 106 MB without (by hand, 2026-12-28; by TLS with
+          portable AES in the tool). The tool's own
           part of the times was large (P99 4.6 ms without TLS), on a computer that other
           programs used as well.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong

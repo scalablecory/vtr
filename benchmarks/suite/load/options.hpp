@@ -13,7 +13,7 @@
 
 namespace load {
 
-// Requests at once on a connection of HTTP/2 (contract.md, the table of limits).
+// Requests at once on a connection of HTTP/2 or HTTP/3 (contract.md, the table of limits).
 inline constexpr std::size_t most_streams = 100;
 
 // One run or several, all the same.
