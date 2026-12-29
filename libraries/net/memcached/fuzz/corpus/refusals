@@ -1,0 +1,4 @@
+@SERVER_ERROR out of memory storing object
+NS O1
+EX O2
+CLIENT_ERROR bad

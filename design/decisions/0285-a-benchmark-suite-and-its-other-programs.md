@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-28
 - Phase: 12r
-- Governs: `benchmarks/suite/`, `libraries/net/postgres/`
+- Governs: `benchmarks/suite/`, `libraries/net/postgres/`, `libraries/net/memcached/`
 
 ## Context
 

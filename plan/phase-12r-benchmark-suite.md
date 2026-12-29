@@ -472,8 +472,14 @@ for each core. For the owner: point it at any server and read the table.
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
-- [ ] libraries/net/memcached (0285 item 8) with `get`, `set` and `delete`, likewise, with
-      a real memcached.
+- [x] libraries/net/memcached (0285 item 8) with `get`, `fill`, `find` and `remove` over
+      one connection for each core, and its fuzz target. What was removed does not come
+      back, in every order of a few steps (`memcached_orders_test`), under faults by
+      chance (`memcached_random_test`) and with a real memcached that is stopped, killed
+      and started again (`memcached_peer_test`); decision 0288 says how.
+  - [ ] Later: whoever asks while another fills waits for it a short time, bounded by
+        `within`. A price that everybody asks for ends for all at one moment, and today
+        all of them go to the database.
 
 ### 4. The shop on vtr, on one core
 
@@ -567,7 +573,8 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
       benchmarks of both.
   - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
-  - [ ] postgres: the benchmark's numbers, on a quiet machine.
+  - [x] memcached: guide, examples, `memcached_bench`.
+  - [ ] postgres, memcached: the benchmarks' numbers, on a quiet machine.
   - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
         number in `core::failure` costs hello_web 96 bytes without being used.)
   - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in
