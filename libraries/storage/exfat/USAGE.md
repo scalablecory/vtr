@@ -632,8 +632,8 @@ the volume: 760 bytes, 4096 for its sectors, 8192 for its letters
   cut while it was written. exFAT keeps a copy of it, which can be of files that somebody
   has replaced since. Mount it again first: a card that was loose for a moment is whole
   then. If it stays so, `volume.mount_from_copies` opens it by the copy, to be read only:
-  copy the files off, and look at each. A person who knows that nothing else has formatted
-  this card since can have its start written again, with `exfat::repair_from_copies`.
+  copy the files off, and look at each. Then format the card. No repair writes its start
+  again: the card may hold somebody else's files by now, and nothing on it tells.
 - **`io` from `repair`,** again after a second try, means that the card can no longer keep
   what is written to one of its own sectors. Everything on it can still be read: copy the
   files off, and take another card.

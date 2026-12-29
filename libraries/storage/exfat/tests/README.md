@@ -130,8 +130,8 @@ stays unreadable. In the end both boot regions say the same but for VolumeFlags 
 PercentInUse. Single cases: a bitmap that stays bad (read only, with `io`), both regions
 unreadable (`io`), and a backup with two FATs (`unsupported`).
 
-A card opened from its second boot region refuses a plain repair with nothing written, and
-the search then asks for the repair by name.
+A card without its first boot region gives its photos by the second one, and refuses each
+repair with nothing written: the search ends there.
 
 Not covered, and why: a torn directory, FAT or data sector (exFAT has no copy: "Known
 hazards").
@@ -140,10 +140,9 @@ hazards").
 
 `tests/exfat_copies_test.cpp`: what the second boot region must never do. A disk that
 became another system's keeps every byte; a first region that failed once is not written
-over; a card that was changed for another during a repair is not written; and a repair
-asked for by name writes sector 0 back as it was on a whole card, and nothing on one whose
-bitmap calls the files' clusters free. With the bitmap's own cluster free the card does
-not mount. A sector 0 that stays bad when it is written leaves every other sector alone.
+over; a card that was changed for another during a repair is not written; and without
+sector 0 no repair writes anything, neither to a whole card nor to one whose bitmap calls
+the files' clusters free. With the bitmap's own cluster free the card does not mount.
 
 ## exfat_mend_test
 

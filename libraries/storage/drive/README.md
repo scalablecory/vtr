@@ -158,10 +158,13 @@ tells.
   It stays open when one file cannot be read. Over exFAT it is also the way past a lost
   sector of the root directory, with which every other call fails with "the disk failed to
   read or write": the other files are there, and `list()` says that it is not whole.
-- `repair_from_copies()` is for a person who also says that nobody else has used the card
-  since. It writes the first block from its copy, when the whole volume fits the copy and
-  nothing on the disk speaks for another owner; else `copy_unproven`, and nothing was
-  written.
+- **No repair writes the first block from its copy.** Nothing on a disk without it proves
+  that it is still yours, so `repair()` and `repair_from_copies()` refuse
+  (`first_block_lost`), and nothing was written. Copy the files off with
+  `open_from_copies()`, then format: `erase_whole_disk()` needs no block that can be read.
+  On exFAT that is so for each of the first twelve blocks.
+- `repair_from_copies()` repairs a drive that is open by its copies, when its first block
+  is there, and leaves it open for writing.
 - `reads_copy()` says that the last call met such a block: the card is failing.
 - `last_repair()` counts and names the files that only FAT's second table could place.
 - To be sure of the second table takes a look at the whole volume. A call does that by
@@ -302,15 +305,11 @@ what a failed flush lost.
   copy" above says what else can be read, and when the card takes changes again. FAT12 and
   FAT16, on small cards, have no copy of the first block.
 - **An old copy of a first block can speak for a volume that is gone,** when the block
-  itself cannot be read. Only `open_from_copies()` and `repair_from_copies()` listen to
-  it. The second one looks for somebody else before it writes: the marks of
-  `partition/foreign_marks.hpp` (Linux's file systems, LVM, swap and others), FAT, exFAT,
-  NTFS, xfs, APFS and LUKS, at the volume's own beginning and, on a whole disk, where a
-  first partition begins: at the blocks 63, 1056, 2048, 8192, 32768, 65536 and 131072 of
-  512 bytes. Also a GPT. **That is a help to a person who is mistaken, and no proof:** a
-  disk whose partitions all begin elsewhere, or hold a system that is not in that list,
-  passes and loses its table. A volume of the user's own with the image of a disk in just
-  such a place is refused.
+  itself cannot be read. Only `open_from_copies()` listens to it, and never writes: the
+  files that it lists can be an earlier owner's, and their bytes the present one's.
+- **A name behind a lost sector of a directory may be a deleted file's.** The list of a
+  drive that is open by its copies says so (`entry::may_be_deleted`), and that names may
+  be missing (`is_whole()`). Show such files apart: their bytes can be another file's.
 - **A disk that says yes to a flush and does nothing.** After a power cut a file that a
   call had made safe can be gone, old, or have bytes that nobody wrote to it, and no
   program can see it. On exFAT every file can go: when the directory was growing, the card
@@ -373,8 +372,10 @@ tests are the same cases over exFAT.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
 - `drive_unreadable_test` (17 cases): "A second copy", on a drive open and closed.
-  `drive_copies_test` (8 cases): what a copy must not do, on a disk that is another
-  system's now, or with another card in the place; the call that each refusal names.
+  `drive_copies_test` (10 cases): what a copy must not do, on a disk that may be another
+  system's now, or with another card in the place; the call that each refusal names; the
+  names and marks in the list of a damaged card. `drive_rescue_test` (1 case): a search
+  over cards that lost sectors: each file comes back or is said to be lost.
 - `drive_bad_days_test` (4 cases): `sim::search`es over what can happen to a card for some
   days, held against what the program was told; a card with another owner before; one that
   is exchanged for a copy of it; a disk whose flush lies.

@@ -92,7 +92,10 @@ What others do (read 2026-12-24):
   pass it on by itself: not now. A slice knows its device and not the other slices, so the
   device would need a count of its failed flushes that each volume compares (Linux's
   `errseq_t`), in every device or in a wrapper that every shared one goes through.
-- **10. A volume mounted read-only** writes and flushes nothing, and has none of this.
+- **10. A volume mounted read-only** writes and flushes nothing, and has none of this. One
+  whose first block is lost is only ever mounted so, by the copy of that block, and
+  `repair_from_copies()` refuses it: nothing on a disk proves that it is still this
+  volume's.
 - **11. Who abandons after `io` can still save the metadata.** The volume names the
   sectors that it sent and that no flush covered (`take_unsafe()`), until its next mount.
   When it is mounted again, `write_again()` reads each and makes it one to be written, and
