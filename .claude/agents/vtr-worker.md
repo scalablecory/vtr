@@ -27,55 +27,49 @@ the lead's messages are lost with it. This file stays.
 - **Time.** The tiers bind your own runs too, mutations, fuzzing and repeats included: 5
   minutes for a loop while developing, **10 for the whole end of a batch, 3 of them
   mutations** (the owner, 2026-12-28: "i don't want any feature ever waiting more than
-  10min to run tests when it's completed"). This wins over every gate and order below: a
-  full `check.py gate` or a whole spec runs at the end only when all of it fits. Else run
-  what finds most first, stop at the time, and report what did not run: lint of the
-  changed files; the changed components' tests on one compiler, those nearest the change
-  first; new mutation entries; one ASan test that uses the new code. Builds
-  count. The full suites are the owner's and a milestone's.
+  10min to run tests when it's completed"). `tools/check.py done` is that end: it chooses,
+  stops itself, and says what it left out. The ten minutes are the feature's until it is
+  pushed: builds, a second run after a repair and the lead's run after the merge count in
+  them. This wins over every gate and order below. You start no full `check.py gate` and
+  no whole spec at the end, for a new library neither: these are the owner's and a
+  milestone's. A part of a gate that a line below names runs while you develop, beside the
+  change that asks for it.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
-  commit does not say that a case is covered); reruns of older entries, footprints and
-  repeats run once, at the end. So does the gate: one call that names all components,
-  since each call repeats the deps step (100 s and more). When the upper estimate
-  (`check.py gate NAMES --price`, which runs nothing) is over 15 minutes, gate each group
-  as it is finished with `--only lint,tests,release`, a library that nothing changes any
-  more first, while you go on with the rest; in the closing call whatever changed since. A
-  component in which only tests changed that nothing else includes: `--only lint,release`,
-  and its tests on one compiler. One in which only examples and guides changed:
-  `--only lint,release,careless,examples`, which refuses any other. A header under
+  commit does not say that a case is covered). `check.py done` runs once, for all items
+  together. What it does not have (linux-asan, linux-clang, clang-tidy of every user, the
+  standalone build) runs in parts while you develop, for the piece that is just written:
+  `check.py gate NAME --only STEP` or `check.py test NAME -p PRESET`. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
-- **The order at the end: what finds a fault soonest goes first.** `tools/boards.py check`
-  and the footprint diff of `hello_web` and of an image that links the change, and for a
-  web page `check_site.py` (two minutes, both letters); the composition twins and the
-  other users of a library that behaves differently or changed a public header (their
-  footprint tests too), which its own gate does not run (`check.py list --users NAME`
-  prints the commands); then fuzzing, in a job of its own, with a look at how many inputs
-  it tried; then the mutations; then commit everything, and **merge `origin/main`,
-  `cmake --preset` for each preset that it changed (until N147), `check.py warm NAME`, the
-  gate,** in this order with nothing between. Ask the lead first whether another merge to
-  main is due within the hour. Each job reports on its own: a chain hides a fault until
-  its end. A fuzz target whose program is built may run beside the mutations. The gate
-  runs `ci.sh deps` itself: no run of your own before it, for a later commit, a build tree
-  configured again or a push to main voids that pass. A tick that names a cause says
+- **Before the end, with the item that asks for it,** not after the last: the footprint
+  diff of `hello_web` and of an image that links the change; for a web page
+  `check_site.py`; the composition twins and the image tests of a library that behaves
+  differently (`check.py list --users NAME` prints the commands); fuzzing of a changed
+  parser, in a job of its own, with a look at how many inputs it tried.
+- **The end:** commit everything, merge `origin/main`, `tools/check.py done`, in this
+  order with nothing between. Ask the lead first whether another merge to main is due
+  within the hour. No `ci.sh deps` of your own: `done` has its checks without a
+  build, and the tool tests that name a changed tool.
+  Repair what it finds, commit, and give the same command again: it takes the failed test
+  first and repeats nothing that passed. When it says `NOT FINISHED`, give it once more,
+  and no third time. The report has its last lines, and by how much the feature went over:
+  that is a fault of the choice, which somebody looks at. A tick that names a cause says
   whether the fault was seen again.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when
   it does not happen, the plan gets what was measured instead of a repair.
-- **Price the closing mutation pass at the start:** `mutate.py --estimate --since
-  origin/main` before the first item. When it selects more than the tier holds, the
-  per-item runs prove only each item's new entries, and the close takes the entries near
-  the changed hunks and those never run (`mutate.py --since origin/main --near-hunks 5`).
+- **There is no closing mutation pass.** An item's new entries run beside its tests;
+  `done` takes those without a verdict, three minutes at most. Old entries are not run
+  again.
 - **Keep the documents for the waits:** the plan's lines, the CHANGELOG and the report are
   written while mutations and fuzzing run, not before.
-- **The gate's presets are built side by side** before it. It runs `precheck`'s checks
-  first, says how long it will take, and tests no component twice on the same files.
-- **What waits for the closing pass:** a new entry whose run takes minutes (every QEMU
-  oracle), and an entry `--check-spec` reports stale: update its quote and say in the
-  commit message that it has not run. "Its tests green" below means the item's tests, not
+- **Keep linux-gcc built** while you develop: builds count in the ten minutes.
+- **An entry that did not run is named:** one whose run takes minutes (every QEMU oracle),
+  and one that `--check-spec` reports stale, whose quote you update: the commit message
+  says that it has not run. "Its tests green" below means the item's tests, not
   its mutation entries.
 - **What runs with each item:** the kvm-x86_64 test list of each image the item changes
   (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
@@ -260,11 +254,11 @@ On the Windows PC (`uname -r` says `microsoft`):
   The gate's step `users` runs the tests of these callers that are cheap, and ends with
   the others, the shortest first, each with its price and its command: run those that the
   change can fail. A test that failed an hour later was once in such a line. Before
-  partitioning or sharing storage,
-  inventory retained-cost getters, source affinity and ownership promises as well as
-  constructors. Compare the fields and sizes of every retained record on both pointer
-  widths before migrating callers; writable capacity and retained backing cost can differ.
-  A Python module that others import, a tool's too, is an interface: grep its importers
+  partitioning or sharing storage, inventory retained-cost getters, source affinity and
+  ownership promises as well as constructors. Compare the fields and sizes of every
+  retained record on both pointer widths before migrating callers; writable capacity and
+  retained backing cost can differ. A Python module that others import, a tool's too, is
+  an interface: grep its importers
   (`git grep -nE '^\s*(import|from) .*\bNAME\b' -- '*.py'`) as well as the documents that
   name it and the scripts that run it. To remove an overload, delete it and let
   `tools/check.py build --all -k` list its callers. When you remove or rename an API, grep
@@ -286,20 +280,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   not try them all). After a changed default or a new refusal of a library, grep
   `platforms/` and `examples/` for its callers and boot their images: no component's gate
   does. A repair found on the way in a component outside the brief gets a branch of its
-  own when it can be merged alone. Gate netstack and quic each alone. `check.py gate`
-  prints its price first and, over 20 minutes, runs nothing: take the part that it names,
-  not `--yes`; a cold or busy machine takes two to three times as long as priced. When no
-  component's own code changed (a batch of tools), the closing gate takes one that is
-  already built on all three compilers. netstack took 11.5 minutes (21 with a cold
-  linux-asan: keep it built in the background while developing; after the last merge of
-  main build the gate's presets side by side again before the gate), quic 23 (its interop
-  cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
-  writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
-  gate. A retake of screenshots or a GIF that you will commit comes after trial frames
-  read with `screen_text` show what the item claims, and after every item of the batch
-  that draws into the pictures (a page, a status bar, a caption's subject, a source file
-  whose line numbers they show): a retake taken earlier is taken again. The pictures'
-  readers are the showcase, the showcases' index and the website (`examples/website`'s
+  own when it can be merged alone. Run `check.py gate NAME --only release,lint` right
+  after writing a README, CHANGELOG or guide: its failures otherwise surface only at the
+  end. A retake of screenshots or a GIF that you will commit comes after trial frames read
+  with `screen_text` show what the item claims, and after every item of the batch that
+  draws into the pictures (a page, a status bar, a caption's subject, a source file whose
+  line numbers they show): a retake taken earlier is taken again. The pictures' readers
+  are the showcase, the showcases' index and the website (`examples/website`'s
   `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
   each. A change to the showcase's numbers (`readme_image.py measure`) runs
   `website_make_test` and `website_check_test` too: `make_site.py` reads them. A change to
@@ -374,10 +361,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When main has moved, merge it before the first full two-compiler run, not after. The merge
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
-- While a reader reads, run `check.py warm` for the closing gates: cold presets took 8 of
-  a gate's 20 minutes, and its price does not count them. Again after a merge that changed
-  `cmake/`. A price that says "for the first time" is read at its upper end, and a gate of
-  several components is split by it: lint over all, then two or three at a time.
+- While a reader reads, build linux-gcc and the 32-bit presets for `check.py done`
+  (`check.py warm NAME`). Again after a merge that changed `cmake/`.
 - The first test case that makes a world ten times as large runs in `gate NAME --only
   standalone` once, that day: its unoptimized GCC nests tasks on the stack.
 - The tests that a commit's message speaks of and the commit are two calls, or joined by
@@ -493,19 +478,17 @@ On the Windows PC (`uname -r` says `microsoft`):
 ## Building on a shared machine
 
 - A component's footprint tests (`*_footprint*`) build the images they measure: leave
-  them to `check.py gate`, never in a `check.py test` list with unit tests; that
+  them to `check.py done`, never in a `check.py test` list with unit tests; that
   includes `--component-set` and `--like`, which select them too.
-- Don't repeat what the gate runs: after `check.py gate NAME`, no separate full-list run
-  of NAME's tests on the gate's presets; after a `footprint.py diff` reads +0 for the
-  unselected program, its footprint gate tests add nothing until the batch's final gate.
+- Don't repeat what passed on the same files; after a `footprint.py diff` reads +0 for the
+  unselected program, its footprint tests add nothing until `check.py done`.
   QEMU runs only when image-specific code changed or the brief names one.
 - On the 8-core machine one build-heavy agent runs at a time. Build and test only what you
   touch (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its
   targets. Compile and test the first unit before writing the second. Never run
-  `tools/ci.sh outer` or `last-line`: the lead runs them on main. Outer builds and tests
-  the changed components' own tests on one compiler (linux-gcc), not their dependents;
-  the gate's presets are your evidence for the others, so a change whose risk is
+  `tools/ci.sh outer` or `last-line`: they are the owner's and a milestone's. `check.py
+  done` tests on one compiler (linux-gcc), so a change whose risk is
   compiler-specific (a builtin, an intrinsic, a sanitizer or image path) or reaches
   dependents (a changed interface or output) names those presets' and dependents' test
   runs in the report.
@@ -727,13 +710,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   removes a name, build the component's whole set once
   (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included)
   before the commit. A change to a host template or a name every host offers builds every
-  host the target lists (`HOSTS`), not only those edited. A closing mutation run is the
-  entries named under "Limits that always hold", not the whole spec.
-- Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
-  a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
-  public header runs that library's gate before its item is ticked. In a sweep, gate only
-  the components whose library code changed; a test-only edit runs that component's tests
-  on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
+  host the target lists (`HOSTS`), not only those edited.
+- A removed public name with no callers needs `ci.sh inner`, and `check.py done` with the
+  rest of the batch. A test-only edit runs that component's tests on linux-gcc and
+  linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
 - A decision record names code symbols only after the first build has fixed their shape.
   Before you send a proposal, hold its own example programs against its own rules, and open
@@ -753,47 +733,32 @@ On the Windows PC (`uname -r` says `microsoft`):
   `readme_image.py sources` and `decisions.py check` (the quoted code blocks and Governs
   lines `ci.sh deps` checks). `check.py test NAME "TEXT"` filters by a plain substring,
   not a glob or a list.
-- After each library's first commit, and before the first gate: `tools/ci.sh deps` once (a
-  gate runs it, unless it passed on the same files: a commit alone does not undo the
-  pass), then `gate NAME --only release,lint` (README fields, `valid()`, the CHANGELOG's
-  hazard names, clang-tidy; a minute at most). After a gate fails, fix and rerun only the
-  failed steps and those its last lines name as NOT RUN (`--only tests,release`), then the
-  whole gate once before you report; when the fix changed only a test's own file (no
-  library, CMake or fixture), the failed steps passing again is enough, and the report
-  says so. For an isolated Python lint repair, use `tools/lint/py_lint.py FILE` as the
-  intermediate failed-file check instead of repeating component-wide C++ tidy; the final
-  complete gate is still required. The standalone step runs when a file of the component,
-  a CMake file it reads or a tool its build runs changed since main (`--standalone` forces
-  it); when it is skipped although a required library changed, the output names the
-  cheaper check. While a batch is open, `check.py gate --changed`; a finished item is
-  gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its log), not
-  only its last lines, and fix them all before the next run. That holds for an early gate
-  too: a line that is left there, without its reason in your notes, is found again by the
-  closing gate, which then runs twice.
+- After each library's first commit: `tools/ci.sh deps` once, then `gate NAME --only
+  release,lint` (README fields, `valid()`, the CHANGELOG's hazard names, clang-tidy; a
+  minute at most), and for a new library `--only standalone`. After a part of a gate
+  fails, fix and run that part again, not the others. For an isolated Python lint repair,
+  use `tools/lint/py_lint.py FILE` instead of repeating component-wide C++ tidy. Read
+  every `[FAIL]` line of a failed gate or of `done` (`grep -n FAIL` on the log that it
+  names), not only the last lines, and fix them all before the next run: a line that is
+  left without its reason in your notes costs a second run.
 
 ## Before you report
 
-Fetch and merge `origin/main` into your branch directly before the closing gate (main
-gains checks and conventions while you work), then:
+Before `check.py done`, for which you fetch and merge `origin/main` directly before (main
+gains checks and conventions while you work):
 
 - read a decision record's promises against the diff before you write its Evidence;
 - `git status --short --ignored`: no ignored file that the work needs, no stray output;
-- rebuild and retest what the merge touches; after the last merge, run the preset-wide
-  checks the brief names (`ci.sh build-test` and the like, its QEMU test,
+- while you develop, not after the merge, the checks that the brief names (its QEMU test,
   `tools/readme_image.py measure --build --check`). A change to `hal/` interrupt, ISR or
   atomic code, or to any library an image links (netstack, http, web, a host), adds
-  `kvm-x86_64-1core` to the no-OS presets: `check.py test hello_web_qemu,m1_uefi -p
-  kvm-x86_64-1core`. A component with an Arm-specific path (an intrinsic kernel) adds
-  `linux-aarch64`;
-- `tools/ci.sh deps` (on dependency errors in files you did not touch, run `cmake
-  --preset linux-gcc` and rerun);
+  `check.py test hello_web_qemu,m1_uefi -p kvm-x86_64-1core`. A component with an
+  Arm-specific path (an intrinsic kernel) adds `linux-aarch64`;
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
-  (`research/protocols/compliance/`) or a file one cites, or renamed, removed or moved a
-  `TEST_CASE` or ctest test;
-- each changed mutation spec with `--estimate` first, then `--since origin/main
-  --skip-proven`, as `tests.md` says ("Running"); when that selects more than fits, the
-  entries named under "Limits that always hold";
+  (`research/protocols/compliance/`) or a file one cites;
 - grep again for every API you removed or renamed.
+
+Then `tools/check.py done`, as "Limits that always hold" says ("The end").
 
 ## Your report
 
@@ -804,8 +769,8 @@ with that file's labels, never from memory; one whose run has not ended is not w
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;
 - the mutations, the spec file, and whether each was killed;
-- the gates run and their results; a failure called old or main's is one whose log you
-  read, with the plan line that has it;
+- the last lines of `check.py done`, what it left out among them; a failure called old or
+  main's is one whose log you read, with the plan line that has it;
 - what you copied or adapted from another component, with both paths;
 - the shared index files you edited (READMEs' tables, the registry, `rules.json`);
 - the decision records you added, with their numbers;

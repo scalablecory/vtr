@@ -1,0 +1,449 @@
+"""`check.py done [--plan]`: what a finished feature runs, once, for all that its branch changed,
+committed or not. Ten minutes at most, builds and mutations included (the owner, 2026-12-28;
+plan/rules.md, "A finished feature waits 10 minutes at most for its tests").
+
+  1. The tests that failed the last time. Then, side by side and for FRONT seconds at most,
+     `merge.py check`, what needs no build and the tool tests that name a changed tool, the test
+     cases that matrices quote, and `precheck` of the changed components. Then the sources of
+     other components that include a changed header, compiled without being built.
+  2. Tests that read a changed file, on linux-gcc, in the order of STEPS, the quick ones first in
+     each step. A changed file that no test there reads brings in the tests of its component on
+     another preset that is configured here.
+  3. The branch's mutation entries without a verdict, MUTATIONS seconds at most.
+  4. Seeds that never ran, for the tests of a changed component that ran and use sim::search.
+
+This is `ci.sh sample` with an order of its own: what a test reads, whether it passed at these
+inputs, its price, the packing, the stop and the record are those of tools/ci/history/. `sample`
+asks of the whole tree what has waited longest, `done` what reads this change.
+
+The ten minutes are the feature's, from finished to pushed. Each run is noted beside the history
+with its commit, and a later run on a commit that holds that one, in any worktree, gets what is
+left; so does the lead's run after the merge, where the features of several branches add up. It
+repeats nothing that passed at the same inputs, nor takes up again what was left out for want of
+time, until its inputs change; but a test that failed, or whose own source changed, is never left
+out: a run that does not reach it is not finished. A run gets AGAIN seconds at least, for a repair,
+and says how far the feature is over. The notes of a commit that is amended or rebased are lost.
+
+--plan prints the choice and runs nothing. It ends with 0, 1 for a fault, 3 when something that it
+had picked was not reached: then the same command goes on there."""
+import collections
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+
+import check
+import gate
+import header_users
+import merge_state
+import processors
+from ci.history import history, pack, store
+from mutate import spec as specs
+from mutate import unproven
+
+GCC = 'linux-gcc'
+ELSEWHERE = ('windows-clang', 'wasm', 'kvm-x86_64')
+# Seconds.
+TOTAL, AGAIN = 600, 180
+FRONT, USERS, MUTATIONS, SEEDS = 150, 45, 180, 30
+STOP = history.STOP_GRACE  # what is running gets this long to end, inside the ten minutes
+PRICED = 150  # tests whose build is priced, the first by their order: 14 s for 200
+NOT_FINISHED = 3
+
+WITNESSES = 10  # tests that read of the change only a script of tools/: hundreds call check.py
+
+STEPS = ('failed', 'sizes', 'own', 'killers', 'component', 'users', 'tools')
+MUST = ('failed', 'own')  # without these a feature is not finished
+WHAT = {'failed': 'failed the last time', 'sizes': 'budgets and costs', 'own': 'changed tests',
+        'killers': 'killed a planted fault in a changed file', 'component': 'of the components',
+        'users': 'of users', 'tools': 'that call a changed tool'}
+SIZES = re.compile(r'(?:_cost_runs|_frames|_footprint\w*|_name_sizes?)$')
+DOCUMENT = re.compile(r'(?:^|[/_-])mutations\.json$|\.md$')
+TOOL = re.compile(r'^tools/.*\.py$')
+OF_TESTS = re.compile(r'/(?:tests|examples|sim)/')
+SEARCH = re.compile(r'\bsim::search\b')
+BROKEN_SEED = re.compile(r'runs, and [1-9]\d* broke a rule|in the run of seed')
+FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: FAILED', re.I)
+
+
+# -- the choice
+
+def own_source(item, path):
+    """Whether `path` is the source of the test `item` by its name, or its program's. What a test
+    reads does not tell: that has every file of its component's tests/."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    return ext in ('.cpp', '.py') and bool(OF_TESTS.search('/' + path)) and stem in {
+        item.name, *(os.path.basename(t) for t in item.targets or ())}
+
+
+def step(item, inputs, code, dirs, kills):
+    """Which of STEPS the test `item` is of: it reads `inputs`, `code` changed, in the component
+    directories `dirs`."""
+    ours = any((item.definer or '') == d or (item.definer or '').startswith(d + '/')
+               for d in dirs)
+    if item.facts.failed_last:
+        return 'failed'
+    if ours and SIZES.search(item.name):
+        return 'sizes'
+    if ours and any(own_source(item, f) for f in inputs & code):
+        return 'own'
+    if kills.get(item.name):
+        return 'killers'
+    if ours:
+        return 'component'
+    return 'tools' if all(TOOL.search(f) for f in inputs & code) else 'users'
+
+
+def killers(entries, code):
+    """The tests that kill one of the mutation `entries` in a file of `code`."""
+    found = collections.Counter()
+    for m in entries:
+        if m.get('file') in code and m.get('test'):
+            found.update(m['test'].split(','))
+    return found
+
+
+def order(items, steps):
+    """`items` in the order of their step, the quick ones first."""
+    return sorted(items, key=lambda it: (STEPS.index(steps[it.key]), it.facts.median or 2.0,
+                                         it.name))
+
+
+def pick(ordered, steps, work, seconds, jobs):
+    """(those that fit in `seconds` together, the others). One that would take more than half of
+    the time is left to a longer run, but for those of MUST: they are picked whatever they take,
+    so a run that does not reach them is not finished."""
+    packer, taken, over, witnesses = pack.Packer(work, jobs), [], [], WITNESSES
+    for it in ordered:
+        fits = it.key in work and (steps[it.key] != 'tools' or witnesses) and \
+            pack.predicted([it.key], work, jobs) <= seconds / 2 and packer.fits(it.key, seconds)
+        if not fits and steps[it.key] in MUST:
+            fits = True
+            if it.key in work:
+                packer.take(it.key)
+        witnesses -= bool(fits and steps[it.key] == 'tools')
+        (taken if fits else over).append(it)
+    return taken, over
+
+
+class Choice:
+    """What the ten minutes hold: `picks` and `over`, history.Items; `steps`, {key: its step};
+    `passed`, how many tests passed at these inputs already; `kept`, how many an earlier run left
+    out; `late`, the branch's entries without a verdict; `unread`, changed files that no known
+    test reads."""
+
+    def __init__(self, root, db, seconds, rows, make=history.History):
+        base = merge_state.base_of(root)
+        self.files = set(merge_state.changed(root, base))
+        self.code = {f for f in self.files if not DOCUMENT.search(f)}
+        found = {gate.component_of(f, root) for f in self.code} - {None}
+        self.names = sorted(n for n, _ in found)
+        self.dirs = sorted(d for _, d in found)
+        self.steps, self.work = {}, {}
+        self.passed = self.kept = 0
+        self.read, self.left = set(), {}
+        # A script of tools/ has its tests in tools/tests/, which `merge.py check` runs.
+        self.unread = {f for f in self.code if not TOOL.search(f)}
+        entries = []
+        for s in specs.tracked_specs(root):
+            entries += json.loads(specs.read_text(os.path.join(root, s)))
+        kills, self.h, due = killers(entries, self.code), {}, []
+        for preset in (GCC,) + ELSEWHERE:
+            if preset != GCC and not (self.unread and self.dirs and check.configured_here(preset)):
+                continue
+            state = self.h[GCC].state if self.h else None
+            h = self.h[preset] = make(root, db, preset, state)
+            due += [(h, it) for it in self.reads(h, kills)]
+        before = {k: fp for r in rows for k, fp in r['left'].items()}
+        again = {it.key for _, it in due if it.current and before.get(it.key) == it.current and
+                 self.steps[it.key] not in MUST}
+        self.kept = len(again)
+        self.due = order([it for _, it in due if it.key not in again], self.steps)
+        for preset, h in self.h.items():
+            self.work.update(h.work([it for it in self.due[:PRICED] if it.preset == preset]))
+        self.late = [history.Item(history.entry_key(root, m, GCC), 'mutation', GCC,
+                                  '%s#%d' % (s, i), spec=s, index=i, entry=m)
+                     for s, i, m in self.unjudged(root, base)]
+        self.mutations = 0.0
+        if self.late:
+            h = self.h[GCC]
+            h.current(self.late)
+            h.facts(self.late)
+            self.mutations = min(MUTATIONS, pack.predicted(
+                [it.key for it in self.late], h.work(self.late)))  # in seconds times cost.JOBS
+        self.fit(seconds)
+
+    def fit(self, seconds):
+        """Picks what `seconds` hold beside the mutations and the new seeds."""
+        jobs = processors.build_jobs()
+        self.for_tests = max(0.0, seconds - self.mutations - SEEDS)
+        self.picks, self.over = pick(self.due, self.steps, self.work, self.for_tests, jobs)
+        self.likely = pack.predicted([it.key for it in self.picks], self.work, jobs)
+        # What waited is due again when its inputs change; what this run left keeps its note.
+        self.left = {it.key: it.current for it in self.over if it.current}
+
+    def reads(self, h, kills):
+        """The tests of `h` that read the change and did not pass at these inputs."""
+        out = []
+        state = h.state.of(h.preset)
+        for it in h.load(('ctest',)):
+            got = state.inputs(it.name)
+            if got is None or not got[0] & self.code:
+                continue
+            step_ = step(it, got[0], self.code, self.dirs, kills)
+            if h.preset != GCC and (step_ in ('users', 'tools') or not got[0] & self.unread):
+                continue
+            self.read |= got[0]
+            self.steps[it.key] = step_
+            if it.facts.at_current and it.facts.last['outcome'] in store.GOOD:
+                self.passed += 1
+            else:
+                out.append(it)
+        self.unread -= self.read
+        return out
+
+    @staticmethod
+    def unjudged(root, base):
+        entries = {(s, i): m for s, i, m in unproven.branch_entries(root, base)}
+        return [(s, i, entries[s, i]) for s, i, _ in unproven.unproven(root, base)[0]]
+
+    def searches(self, root):
+        """[(test, its program)] of the picks of a changed component that search over seeds."""
+        out = []
+        for it in self.picks:
+            state = self.h[it.preset].state.of(it.preset)
+            if it.preset == GCC and self.steps[it.key] not in ('users', 'tools') and any(
+                    own_source(it, f) and SEARCH.search(specs.read_text(os.path.join(root, f)))
+                    for f in state.inputs(it.name)[0]):
+                out.append((it.name, state.info[it.name][0]))
+        return out
+
+
+def some(names, most=8):
+    names = list(names)
+    more = ', and %d more' % (len(names) - most) if len(names) > most else ''
+    return ', '.join(names[:most]) + more
+
+
+def minutes(seconds):
+    return '%d min %02d s' % divmod(round(seconds), 60)
+
+
+def tell_choice(c, out):
+    out('done: %s: %d files of code changed' % (some(c.names) or 'no component', len(c.code)))
+    out('  tests: %d of the %d that read the change and have not passed at it (%d have); likely '
+        '%s of %s' % (len(c.picks), len(c.picks) + len(c.over) + c.kept, c.passed,
+                      minutes(c.likely), minutes(c.for_tests)))
+    for s in STEPS:
+        found = [it.name if it.preset == GCC else '%s on %s' % (it.name, it.preset)
+                 for it in c.picks if c.steps[it.key] == s]
+        if found:
+            out('    %3d %s: %s' % (len(found), WHAT[s], some(found)))
+    out('  mutation entries of the branch without a verdict: %d, likely %s' % (
+        len(c.late), minutes(c.mutations)))
+
+
+# -- the ten minutes of a feature
+
+def note_path(root):
+    return os.path.join(os.path.dirname(store.default_path(root)), 'done.jsonl')
+
+
+def runs_of(root, path):
+    """The noted runs of this feature: on a commit that HEAD holds and origin/main does not."""
+    try:
+        with open(path, encoding='utf-8') as f:
+            rows = [json.loads(line) for line in f if line.strip()]
+    except (OSError, ValueError):
+        return []
+    new = set(merge_state.out(root, 'rev-list', 'HEAD', '^' + merge_state.MAIN).split())
+    return [r for r in rows if r['head'] in new]
+
+
+def allowance(rows, branch):
+    """(the seconds of a run after the runs `rows`, those that they took, the seconds of all
+    the features in them): one feature for each branch but this one, which may have merged them."""
+    spent = sum(r['seconds'] for r in rows)
+    total = TOTAL * (len({r['branch'] for r in rows} - {branch}) or 1)
+    return min(TOTAL, max(AGAIN, total - spent)), spent, total
+
+
+# -- the run
+
+class Run:
+    """Runs commands until `end` (time.monotonic) and keeps what they said."""
+
+    def __init__(self, root, end, run_until=history.run_until):
+        self.root, self.end, self.run_until = root, end, run_until
+        self.failed, self.unreached = [], []
+        self.logs = os.path.join(root, 'build', 'ci-logs')
+        os.makedirs(self.logs, exist_ok=True)
+
+    def left(self):
+        return self.end - STOP - time.monotonic()
+
+    def command(self, what, cmd, seconds, env=None):
+        """Runs `cmd` for `seconds` at most: (its status or None when it was stopped or had no
+        time, what it printed)."""
+        log = os.path.join(self.logs, 'done-%s.log' % what.replace(' ', '-'))
+        open(log, 'w', encoding='utf-8').close()
+        seconds = min(seconds, self.left())
+        if seconds < 1:
+            return None, ''
+        status, stopped = self.run_until(
+            cmd, time.monotonic() + seconds,
+            dict(os.environ, VTR_HISTORY_SOURCE='done', **(env or {})), log)
+        with open(log, encoding='utf-8', errors='replace') as f:
+            return None if stopped else status, f.read()
+
+    def script(self, what, cmd, seconds):
+        """The same, of a script of tools/ that must pass."""
+        status, said = self.command(what, [sys.executable, os.path.join(
+            self.root, 'tools', cmd[0]), *cmd[1:]], seconds)
+        lines, near = [], 0  # each line of a fault with the two after it, where its reason is
+        for line in said.splitlines():
+            near = 3 if FAILED.search(line) else near - 1
+            if near > 0 and (near == 3 or not line.startswith('[')):
+                lines.append(line)
+        bad = status or (status is None and lines)  # one that was stopped can have told a fault
+        if bad:
+            self.failed.append(what)
+            print('\n'.join(lines[:20] or said.splitlines()[-5:]))
+        elif status is None:
+            self.unreached.append(what)
+        print('done: %s: %s' % (what, 'FAILED, build/ci-logs/done-%s.log' % what.replace(
+            ' ', '-') if bad else 'not finished' if status is None else 'passed'), flush=True)
+
+    def front(self, names):
+        jobs = [('checks without a build', ['merge.py', 'check']),
+                ('quoted test cases', ['compliance/compliance.py', 'cases'])]
+        if names:
+            jobs.append(('precheck', ['check.py', 'precheck', ','.join(names)]))
+        threads = [threading.Thread(target=self.script, args=(*job, FRONT)) for job in jobs]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+
+    def seeds(self, tests):
+        """Each of the programs `tests` with 300 seeds that nobody ran, while there is time."""
+        end, ran = time.monotonic() + SEEDS, 0
+        first = 1000 + int(time.time()) // 60 * 1000 % 10**9
+        for name, cmd in tests:
+            status, said = self.command('seeds', cmd, end - time.monotonic(), {
+                'VTR_SEEDS': '%d-%d' % (first, first + 299)})
+            ran += status is not None
+            broken = BROKEN_SEED.search(said)
+            if broken:
+                self.failed.append('%s with new seeds' % name)
+                print('[FAIL] %s: VTR_SEEDS=%d-%d: %s' % (name, first, first + 299,
+                                                          said[broken.start():][:300]))
+        if tests:
+            print('done: 300 new seeds each: %d of %d tests' % (ran, len(tests)), flush=True)
+
+
+def outcomes(db, root, since):
+    """{key: the last outcome} of what `done` ran here since the time `since`."""
+    return dict(db.execute(
+        'SELECT item, outcome FROM results WHERE at >= ? AND source = ? AND worktree = ? '
+        'ORDER BY at, id', (since, 'done', os.path.realpath(root))))
+
+
+def run(root, c, db, r, front):
+    """Runs the choice `c`: (the picks and entries that have no result, whether the checks of
+    `front` passed)."""
+    started = time.time()
+
+    def tests(what, wanted, seconds):
+        for preset in c.h:
+            names = [it.name for it in c.picks if it.preset == preset and wanted(it)]
+            if names:
+                r.script('%s on %s' % (what, preset), ['check.py', 'test', '-p', preset,
+                                                       ','.join(names)], seconds)
+
+    def failed(it):
+        return c.steps[it.key] == 'failed'
+    tests('failed tests', failed, r.left())  # a repair is for these
+    before = len(r.failed + r.unreached)
+    if front:
+        r.front(c.names)
+        if any(f.endswith(('.hpp', '.h')) for f in c.code) and c.names:
+            r.script('users compiled', ['header_users.py', ','.join(c.names), '--sources',
+                                        '--limit', str(USERS)], USERS + 20)
+    front = len(r.failed + r.unreached) == before
+    planned = len(c.picks)
+    c.fit(r.left())  # what the checks before took is known now
+    if len(c.picks) != planned:
+        print('done: there is time for %d tests now, not %d' % (len(c.picks), planned))
+    tests('tests', lambda it: not failed(it), r.left() - min(c.mutations, r.left() / 2))
+    by_spec, end = {}, time.monotonic() + MUTATIONS
+    for it in c.late:
+        by_spec.setdefault(it.spec, []).append(str(it.index))
+    for spec, indices in by_spec.items():
+        r.script('mutations of %s' % os.path.basename(spec), [
+            'mutate.py', '--spec', spec, '--only', ','.join(indices), '--yes', '--quiet'],
+            end - time.monotonic())
+    if c.picks:
+        r.seeds(c.searches(root))
+    got = outcomes(db, root, started)
+    return [it for it in c.picks + c.late if got.get(it.key, 'notrun') == 'notrun'], front
+
+
+def tell_end(c, r, missing, seconds, spent, total, out=print):
+    left = collections.Counter(c.steps[it.key] for it in c.over)
+    out('left out: ' + '; '.join(
+        ['%d tests (%s)' % (len(c.over), ', '.join('%d %s' % (left[s], WHAT[s]) for s in STEPS
+                                                   if left[s]))] * bool(c.over) +
+        ['%d tests that an earlier run had left out' % c.kept] * bool(c.kept) +
+        ['%s, which no known test reads' % some(sorted(c.unread), 4)] * bool(c.unread) +
+        ['linux-clang, ASan, the standalone build, fuzzing, old mutation entries']))
+    if missing:
+        out('not reached: %d of %d picks: %s' % (len(missing), len(c.picks) + len(c.late),
+                                                 some(it.name for it in missing)))
+    unfinished = r.unreached or missing
+    out('done: %s in %s%s; the feature has had %s of its %s%s' % (
+        'FAILED (%s)' % some(r.failed) if r.failed else 'NOT FINISHED (%s)' % some(
+            r.unreached or ['see above']) if unfinished else 'passed', minutes(seconds),
+        ', not finished either' if r.failed and unfinished else '', minutes(spent + seconds),
+        minutes(total), ', %s OVER' % minutes(spent + seconds - total)
+        if spent + seconds > total else ''))
+    return 1 if r.failed else NOT_FINISHED if unfinished else 0
+
+
+def cmd_done(args, root=check.ROOT):
+    began = time.monotonic()
+    if subprocess.run(['git', 'rev-parse', '--verify', '-q', merge_state.MAIN], cwd=root,
+                      capture_output=True).returncode:
+        print('[FAIL] done: there is no %s to compare with' % merge_state.MAIN)
+        return check.DID_NOT_RUN
+    if not (check.refreshed(GCC) if check.configured_here(GCC) else check.configure(GCC)):
+        return check.DID_NOT_RUN
+    notes, branch = note_path(root), merge_state.out(
+        root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+    rows, tree = runs_of(root, notes), merge_state.content(root)
+    seconds, spent, total = allowance(rows, branch)
+    front = not any(r['tree'] == tree and r['front'] for r in rows)
+    db = store.connect(store.default_path(root))
+    c = Choice(root, db, seconds - (time.monotonic() - began) - STOP - front * (FRONT + USERS),
+               rows)
+    tell_choice(c, print)
+    if args.plan:
+        print('done --plan: ran nothing; a run now has %s, and the choice took %d s of it' % (
+            minutes(seconds), time.monotonic() - began))
+        return 0
+    r = Run(root, began + seconds)
+    missing, front = run(root, c, db, r, front)
+    took = time.monotonic() - began
+    status = tell_end(c, r, missing, took, spent, total)
+    with open(notes, 'a', encoding='utf-8') as f:
+        f.write(json.dumps({
+            'at': time.time(), 'branch': branch, 'seconds': took, 'tree': tree,
+            'head': merge_state.out(root, 'rev-parse', 'HEAD').strip(),
+            'front': front, 'left': c.left}) + '\n')
+    if c.code:  # what `merge.py push` asks for
+        merge_state.save(root, 'tested', merge_state.content(root, True),
+                         {'done': 'passed' if not status else 'failed'}, add=True)
+    return status

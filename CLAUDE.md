@@ -135,7 +135,8 @@ UEFI and QEMU: `.claude/rules/toolchain.md`.
 tools/check.py test core_test[,tcp_test] ["case"] [-p PRESET]  # build and run tests
 tools/check.py build -p PRESET TARGET[,..] [-k]  # name targets: none builds the whole tree
 tools/check.py lint [--fix] [--format-only F...]
-tools/check.py gate NAME                   # every new-library gate for one component
+tools/check.py done [--plan]               # a finished feature's tests, ten minutes at most
+tools/check.py gate NAME [--only STEP]     # the full checks of one component, or a part
 tools/mutate.py F --from A --to B TEST     # does TEST fail when A becomes B?
 tools/probe.py scratch.cpp                 # an experiment on the headers
 tools/ci.sh inner NAME | outer | status outer
@@ -144,14 +145,17 @@ The rest (compliance, perf, soak, release, `wait.py`, the lab) is in `tools/READ
 presets in `README.md`. Build through `tools/check.py`, not raw `cmake` or `ctest`, and
 don't filter its output (it is short).
 
-Three tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a
+Tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a
 failure of the objective and wasted time, not thoroughness; test for realistic gains, not
-meaningless validation. **Inner**, under 5 minutes, while developing. **Outer**, under 20
-minutes, before a feature is called done: the changed components' own tests on one
-compiler (linux-gcc), with format, deps, compliance and clang-tidy of what changed; a
-change to `cmake/`, `tools/ci/` or the root CMake files tests every component. **Last
-line**, under 60 minutes, only before a milestone (next: M5b): linux-gcc's
-whole tree (the dependents), every other compiler and preset (linux-clang, the
+meaningless validation. **Inner**, under 5 minutes, while developing. **Done**, under 10
+minutes for a finished feature until it is pushed, builds and 3 minutes of mutations
+included (the owner, 2026-12-28): `tools/check.py done` chooses the tests nearest the
+change, stops itself and says what it left out. The full checks are for the owner and a
+milestone; no feature waits for them: `gate`; **outer**, under 20 minutes, the changed
+components' own tests on one compiler (linux-gcc), with format, deps, compliance and
+clang-tidy of what changed, and every component after a change to `cmake/`, `tools/ci/`
+or the root CMake files; and **last line**, under 60 minutes, only before a milestone
+(next: M5b): linux-gcc's whole tree (the dependents), every other compiler and preset (linux-clang, the
 sanitizers, FMA, kvm-x86_64 and the other images, cross targets), the full tidy, fuzzing,
 standalone and release checks. The libraries are tested alone well enough that one
 compiler gives confidence in a change (the owner, 2026-12-23). A test over a minute
@@ -171,9 +175,8 @@ budget and `status` reports the last run's time against it.
   captures or logs. Long jobs run in the background; act on the completion notice.
 - **Share the machine:** 8 cores, one build-heavy agent at a time (the owner, 2026-12-22);
   measure performance only on a quiet machine, with the load recorded.
-- **Done means gated, and gates are not enough:** `check.py gate` before a library's item
-  is ticked; a feature is done when `ci.sh status outer` passes, a milestone when `status
-  last-line` does. "Implemented", "met" and
+- **Done means tested, and tests are not enough:** a feature is done when `check.py done`
+  passes, a milestone when `ci.sh status last-line` does. "Implemented", "met" and
   "done" cover every input and failure in scope (`plan/rules.md`, "What implemented
   means"); less is `partial: <gap>`.
 - **Production-grade quality is the standing bar** (the owner, 2026-12-12), experimental

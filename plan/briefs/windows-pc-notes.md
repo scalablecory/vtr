@@ -21,8 +21,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 Since a596484f9:
 
 - **Ten minutes for a finished feature's tests** (the owner, 2026-12-28; `plan/rules.md`):
-  mutations 3 of them, the long suites for the owner and for milestones. The command for
-  it is being designed here; a question for you stands under its claim.
+  mutations 3 of them, the long suites for the owner and for milestones. The command is
+  `tools/check.py done` (`--plan` prints its choice alone). It stands on your
+  `tools/ci/history/`, unchanged. `CLAUDE.md`, `vtr-worker.md` and `merge-worker` say so
+  now: no closing gate, and no `deps` or `outer` before a push. A question for you stands
+  under its claim.
 - **DNS over TLS, and EDNS(0)** (2026-12-28, 11d, decision 0284): `dns::over_tls` wraps a
   network, and every call that takes a name then asks in private or fails and says why; it
   never falls back. Over UDP the finished resolvers now offer 1,232 bytes, so a question

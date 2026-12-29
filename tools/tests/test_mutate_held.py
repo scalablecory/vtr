@@ -15,7 +15,7 @@ import sys
 import tempfile
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mutate_tree  # noqa: E402
@@ -143,8 +143,9 @@ class Callers(Checkout):
     def test_check_py(self):
         check = load('vtr_check', 'check.py')
         for args in (['build', 'x'], ['test', 'x'], ['gate', 'x'], ['precheck', 'x'],
-                     ['warm', 'x']):
+                     ['warm', 'x'], ['done']):
             with patch.object(check, 'ROOT', str(self.root)), \
+                    patch.dict(sys.modules, done=Mock(**{'cmd_done.return_value': 7})), \
                     patch.object(sys, 'argv', ['check.py', *args]):
                 self.refused(check.main)
         for args, module, runs in (
