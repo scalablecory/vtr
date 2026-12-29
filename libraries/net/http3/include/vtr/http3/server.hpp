@@ -104,6 +104,7 @@
 #include <vtr/allocators/allocator.hpp>
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/frame.hpp>
@@ -112,12 +113,14 @@
 #include <vtr/http/parser.hpp>
 #include <vtr/http/peer.hpp>
 #include <vtr/http3/connection.hpp>
+#include <vtr/http3/detail/address_shares.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
+#include <vtr/time/timer_heap.hpp>
 
 namespace vtr::http3 {
 
@@ -331,32 +334,30 @@ private:
 
   // The driver's turn for one QUIC connection (detail/server_impl.hpp).
   void on_turn(quic::connection& c) noexcept;
-  session* live_of(const quic::connection& c) noexcept;
   session* open_session(quic::connection& c) noexcept;
+  void leave(session& s) noexcept;
   void close_session(session& s) noexcept;
-  void sweep() noexcept;
-  void free_dead() noexcept;
   void free_session(session& s) noexcept;
   void count_answers(session& s) noexcept;
   void on_reset(session& s, quic::stream_id id) noexcept;
   void stop_run(session& s, quic::stream_id id) noexcept;
-  // The stall deadline (server_config::stall_timeout): each turn's sweep of its connection,
-  // and the one timer that wakes the driver at the earliest deadline of all.
-  void watch_stalls(session& s) noexcept;
-  // The bound on a connection no request uses (server_config::idle_timeout), at each turn.
-  void watch_idle(session& s) noexcept;
-  void arm_stall(time::instant at) noexcept;
-  static void stall_fired(io::cancel_registration* r) noexcept;
-  // The stop's drain (the header comment's "Stop"): begun by serve's stop, a turn's part of
-  // it for `c` (its state `s`, or none), and whether every slot has ended.
+  // The deadlines. A turn asks its connection for each bound that is set (stall_timeout,
+  // idle_timeout, a stop's close) and puts the first in alarms_; the one timer runs for the
+  // first of all, and gives a turn to those that are due and to no other.
+  [[nodiscard]] time::instant watch_stalls(session& s) noexcept;
+  [[nodiscard]] time::instant watch_idle(session& s) noexcept;
+  void set_alarm(session& s, time::instant at) noexcept;
+  void arm_timer() noexcept;
+  static void timer_fired(io::cancel_registration* r) noexcept;
+  // The stop's drain (the header comment's "Stop"): begun by serve's stop; a turn's part of
+  // it for a connection's state, and for the connection.
   void watch_stop(quic::endpoint& ep, io::cancel_token stop) noexcept;
   void end_serve() noexcept;
   static void stop_requested(io::cancel_registration* r) noexcept;
   void begin_drain() noexcept;
-  void drain(quic::connection& c, session* s) noexcept;
-  [[nodiscard]] bool slots_ended() const noexcept;
-  // Live connections from the address `c` comes from (server_config's per-address limit).
-  [[nodiscard]] std::size_t from_address(const quic::connection& c) const noexcept;
+  [[nodiscard]] static bool open(const quic::connection& c) noexcept;
+  [[nodiscard]] time::instant drain(session& s) noexcept;
+  void end_drained(quic::connection& c) noexcept;
   void wake_writers(session& s) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).
@@ -384,7 +385,7 @@ private:
                                                   alloc::arena& arena, io::cancel_token stop);
   void stream_failed(run& r, const http::request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
-  // Every connection has a turn: for what concerns all of them (a stop, the one timer).
+  // Every connection has a turn: for what concerns all of them (a stop, and its end).
   void wake_all() noexcept { driver_.wake(); }
   // Only `s`'s has: what every request does, whose cost must not grow with the connections.
   void wake(const session& s) noexcept;
@@ -403,26 +404,30 @@ private:
   quic::endpoint* ep_ = nullptr; // serve's, while it runs
   bool draining_ = false;        // serve's stop came: GOAWAY sent, new connections closed
   time::instant drain_until_{};  // then: past it, every connection still open is closed
+  bool drain_over_ = false;      // it is past, and every connection was given a turn for it
   struct stop_alarm : io::cancel_registration { // on serve's stop: begin_drain
     server* self = nullptr;
   };
   stop_alarm stop_reg_;
-  session* sessions_ = nullptr; // every connection's state, live or ending
+  using session_list = intrusive_list<session>;
+  session_list sessions_; // every connection's state, live or ending
   std::size_t session_count_ = 0;
-  std::size_t running_ = 0;                // handler tasks not yet ended
+  time::timer_heap alarms_;       // the live ones that have a deadline
+  detail::address_shares shares_; // with max_connections_per_address: the live ones' addresses
+  std::size_t running_ = 0;       // handler tasks not yet ended
   std::coroutine_handle<> serve_waiter_{}; // serve, waiting for the last task to end
   [[no_unique_address]] alloc::held_allocator<Frames> frames_; // the handler tasks' frames
-  // The server's one timer (arm_stall), for the stall and idle deadlines and the drain's end:
-  // `stall_timer_` cancels `stall_source_` at `stall_at_`, whose registration wakes the
-  // driver. Armed only with stall_timeout or idle_timeout set or while draining; in this order so
-  // the timer goes before the registration and its source.
-  struct stall_alarm : io::cancel_registration {
+  // The server's one timer (arm_timer), for alarms_ and the drain's end: `timer_` cancels
+  // `timer_source_` at `timer_at_`, whose registration calls timer_fired. Armed only with
+  // stall_timeout or idle_timeout set or while draining; in this order so the timer goes
+  // before the registration and its source.
+  struct alarm : io::cancel_registration {
     server* self = nullptr;
   };
-  io::cancel_source stall_source_;
-  stall_alarm stall_reg_;
-  std::optional<typename Timers::deadline> stall_timer_;
-  time::instant stall_at_{};
+  io::cancel_source timer_source_;
+  alarm alarm_reg_;
+  std::optional<typename Timers::deadline> timer_;
+  time::instant timer_at_{};
 };
 
 } // namespace vtr::http3

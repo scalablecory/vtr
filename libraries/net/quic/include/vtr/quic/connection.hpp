@@ -407,6 +407,22 @@ struct accept_info {
   bool address_validated = false;   // by a Retry token
 };
 
+// What a protocol over QUIC keeps for a connection (HTTP/3's session derives from it), reached
+// from the connection without a search: connection::set_user.
+class connection_user {
+public:
+  // The connection ends here: it is destroyed, or made anew for another client, which needs
+  // no turn of the driver's and gives no event. It is not to be touched any more, not from
+  // inside this call either, and it has forgotten this user, who may be destroyed here.
+  virtual void connection_gone() noexcept = 0;
+
+protected:
+  connection_user() = default;
+  connection_user(const connection_user&) = default;
+  connection_user& operator=(const connection_user&) = default;
+  ~connection_user() = default;
+};
+
 class connection {
 public:
   explicit connection(const connection_memory& mem) noexcept;
@@ -498,6 +514,12 @@ public:
   // idle period, keeps a quiet connection open. False (and nothing sent) unless the
   // connection is established.
   bool ping() noexcept;
+
+  // Who uses the connection, or null. Its user sets it and clears it before its own end; the
+  // connection clears it at reset() and in its destructor, and tells the user then
+  // (connection_user::connection_gone). A close alone clears nothing: that is an event.
+  void set_user(connection_user* user) noexcept { user_ = user; }
+  [[nodiscard]] connection_user* user() const noexcept { return user_; }
 
   [[nodiscard]] conn_state state() const noexcept { return state_; }
   [[nodiscard]] bool handshake_confirmed() const noexcept { return confirmed_; }
@@ -850,7 +872,8 @@ private:
   std::uint64_t integrity_limit() const noexcept;
 
   // State.
-  detail::seat seat_{*this}; // in the endpoint that has us; it writes it
+  detail::seat seat_{*this};        // in the endpoint that has us; it writes it
+  connection_user* user_ = nullptr; // set_user
   sink sink_;
   connection_memory mem_; // the caller's storage (constructor): streams and sent records
   // Placeholders until start_common copies the caller's config (an entropy source that

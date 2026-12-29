@@ -35,41 +35,35 @@ inline bool split_lines(std::string_view lines, http::field* out, std::size_t& c
 }
 } // namespace detail
 
-// One QUIC connection's HTTP/3: its server_connection and its requests' handlers. Live
-// while its QUIC connection is the one it was made for; after that it holds only what its
-// running handlers need, and goes when the last ends.
+// One QUIC connection's HTTP/3: its server_connection and its requests' handlers. Live from its
+// connection's handshake to its end, and reached from it (quic::connection::user); after that
+// it holds only what its running handlers need, and goes when the last ends. Its timer node
+// is its next deadline, in the server's alarms_ (set_alarm).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-struct server<Socket, Timers, Handler, Frames>::session {
-  session(quic::connection& c, alloc::arena_memory& memory, const config& cfg) noexcept
-      : quic(&c), h3(c, memory, cfg) {
-    const quic::path_address p = c.peer_address();
-    peer = p.host_len == 4 ? io::ipv6_endpoint(quic::from_path<io::ipv4_endpoint>(p))
-                           : quic::from_path<io::ipv6_endpoint>(p);
-    const auto id = c.original_dcid();
-    id_size = static_cast<std::uint8_t>(id.size() < odcid.size() ? id.size() : odcid.size());
-    std::memcpy(odcid.data(), id.data(), id_size);
+struct server<Socket, Timers, Handler, Frames>::session final : quic::connection_user,
+                                                                time::timer_node,
+                                                                list_hook {
+  session(server& in, quic::connection& c, const config& cfg, const io::ipv6_endpoint& from,
+          detail::address_shares::share* counted_in) noexcept
+      : self(&in), quic(&c), h3(c, *in.memory_, cfg), peer(from), share(counted_in) {
+    c.set_user(this);
   }
-  // Whether `c` is still the connection this was made for (an endpoint's slot is reused).
-  [[nodiscard]] bool serves(const quic::connection& c) const noexcept {
-    const quic::conn_state st = c.state();
-    if (st == quic::conn_state::idle || st == quic::conn_state::handshaking ||
-        st == quic::conn_state::closed)
-      return false;
-    const auto id = c.original_dcid();
-    return id.size() == id_size && std::memcmp(id.data(), odcid.data(), id_size) == 0;
+  // The connection was taken for another client, or destroyed.
+  void connection_gone() noexcept override {
+    quic = nullptr;
+    self->leave(*this);
   }
   // For http::peer_handler: the client's address (an IPv4 one mapped).
   [[nodiscard]] io::ipv6_endpoint peer_endpoint() const noexcept { return peer; }
 
-  quic::connection* quic;
+  server* self;
+  quic::connection* quic; // null once not live
   server_connection h3;
-  session* next = nullptr;
   run* runs = nullptr;     // this connection's handler tasks (an intrusive list)
   std::size_t running = 0; // their number
   bool live = true;        // false once its QUIC connection ended or was replaced
-  io::ipv6_endpoint peer{};
-  std::array<std::byte, 20> odcid{}; // the QUIC connection's original DCID, which names it
-  std::uint8_t id_size = 0;
+  io::ipv6_endpoint peer;
+  detail::address_shares::share* share; // where it counts while live; null without that bound
   std::uint64_t counted = 0; // of h3's answered_here and stream_errors, what count_answers
                              // has added to the server's protocol_answers
   // The idle bound (watch_idle): `idle` while the turns find no request using it, since
@@ -163,17 +157,17 @@ server<Socket, Timers, Handler, Frames>::server(Socket& socket, Timers& timers,
                                                 quic::driver_stats& driver_stats,
                                                 Frames& frames) noexcept
     : timers_(&timers), responses_(&responses), h_(&handler), memory_(&memory), cfg_(&cfg),
-      stats_(&stats), driver_(socket, timers, datagrams, driver_stats), frames_(frames) {
+      stats_(&stats), driver_(socket, timers, datagrams, driver_stats), shares_(memory),
+      frames_(frames) {
   VTR_ASSERT(cfg.valid()); // a contract: the composition's configuration
-  stall_reg_.self = this;
+  alarm_reg_.self = this;
   stop_reg_.self = this;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 server<Socket, Timers, Handler, Frames>::~server() {
   VTR_ASSERT(running_ == 0); // serve has returned
-  while (sessions_ != nullptr)
-    free_session(*sessions_);
+  sessions_.for_each([this](session& s) { leave(s); }); // or its frame went without that
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -184,8 +178,6 @@ vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& e
   co_await driver_.serve(ep, t, stop_);
   end_serve();
   co_await all_ended{this};
-  while (sessions_ != nullptr)
-    free_session(*sessions_);
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -198,8 +190,6 @@ vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& e
   co_await driver_.serve(ep, t, stop_);
   end_serve();
   co_await all_ended{this};
-  while (sessions_ != nullptr)
-    free_session(*sessions_);
 }
 
 // serve's start: the drive_ source fresh, `stop` watched (begin_drain at once if it came).
@@ -207,7 +197,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::watch_stop(quic::endpoint& ep,
                                                          io::cancel_token stop) noexcept {
   ep_ = &ep;
-  draining_ = false;
+  draining_ = drain_over_ = false;
   if (drive_.requested())
     drive_.reset();
   stop_ = drive_.token();
@@ -215,12 +205,12 @@ void server<Socket, Timers, Handler, Frames>::watch_stop(quic::endpoint& ep,
     begin_drain();
 }
 
-// serve's end, the driver stopped: every handler's stop requested.
+// serve's end, the driver stopped: every handler's stop requested. A state without handlers goes
+// now, the others with their last (run_ended).
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::end_serve() noexcept {
   stop_reg_.unregister(); // (fired already, unless the driver stopped otherwise)
-  for (session* s = sessions_; s != nullptr; s = s->next)
-    close_session(*s);
+  sessions_.for_each([this](session& s) { leave(s); });
   ep_ = nullptr;
 }
 
@@ -228,39 +218,22 @@ void server<Socket, Timers, Handler, Frames>::end_serve() noexcept {
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexcept {
-  sweep();
-  session* state = live_of(c);
+  session* state = static_cast<session*>(c.user());
   quic::event e;
   while (c.poll_event(e)) {
     if (e.kind == quic::event_kind::connected) {
-      if (state != nullptr)
-        close_session(*state);
-      state = nullptr;
-      if (draining_) [[unlikely]] { // the stop came first: no new connection is served
-        c.close(code(error_code::no_error));
-        continue;
-      }
-      if (cfg_->max_connections_per_address != 0 &&
-          from_address(c) >= cfg_->max_connections_per_address) [[unlikely]] {
-        ++stats_->address_refusals; // its address holds its share: refused at once
-        c.close(code(error_code::excessive_load));
-        continue;
-      }
       state = open_session(c);
-      if (state == nullptr) { // no memory for the connection's state: refused at once
-        ++stats_->refused_connections;
-        c.close(code(error_code::internal_error));
-        continue;
-      }
-      ++stats_->connections;
+      if (state == nullptr)
+        continue; // refused, and closed
     }
     if (state != nullptr)
       state->h3.on_quic_event(e);
   }
   if (state != nullptr) {
+    time::instant next = time::instant::max(); // this connection's next deadline
     // Before the events: a claimed request it resets is reported by poll below.
-    if (state->live && cfg_->stall_timeout != time::duration{}) [[unlikely]]
-      watch_stalls(*state);
+    if (cfg_->stall_timeout != time::duration{}) [[unlikely]]
+      next = watch_stalls(*state);
     event ev;
     while (state->live && state->h3.poll(ev)) {
       if (ev.kind == event_kind::request)
@@ -274,15 +247,21 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
       else if (ev.kind == event_kind::closed)
         close_session(*state);
     }
-    if (state->live)
-      wake_writers(*state);
-    if (state->live && cfg_->idle_timeout != time::duration{} && !draining_) [[unlikely]]
-      watch_idle(*state);
     count_answers(*state);
+    if (state->live) {
+      wake_writers(*state);
+      if (draining_) [[unlikely]]
+        next = std::min(next, drain(*state));
+      else if (cfg_->idle_timeout != time::duration{}) [[unlikely]]
+        next = std::min(next, watch_idle(*state));
+      set_alarm(*state, next);
+    } else if (state->running == 0) {
+      free_session(*state);
+    }
   }
   if (draining_) [[unlikely]]
-    drain(c, state);
-  free_dead();
+    end_drained(c);
+  arm_timer();
 }
 
 // --- The stop's drain --------------------------------------------------------------------
@@ -298,7 +277,7 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
   draining_ = true;
   drain_until_ = timers_->now() + cfg_->drain_timeout;
-  if (slots_ended()) {
+  if (ep_->in_use() == 0) {
     drive_.request_cancel();
     return;
   }
@@ -307,56 +286,50 @@ void server<Socket, Timers, Handler, Frames>::begin_drain() noexcept {
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::wake(const session& s) noexcept {
-  driver_.wake(*s.quic);
+  if (s.live)
+    driver_.wake(*s.quic);
 }
 
-// A turn of `c` while draining (`s`, its live state or none): its GOAWAY, then its close once the
-// client has acknowledged it and every answer, or else past the drain's end; once `c` has ended and
-// so has every other slot, the driver stops (nothing is left to send: a closed slot sends nothing).
+// Whether `c` is neither ended nor in its closing period, whose end is QUIC's own.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::drain(quic::connection& c, session* s) noexcept {
-  const quic::conn_state st = c.state();
-  if (st == quic::conn_state::idle || st == quic::conn_state::closed) {
-    if (slots_ended())
-      drive_.request_cancel();
-    return;
-  }
-  if (st == quic::conn_state::closing || st == quic::conn_state::draining)
-    return; // its CONNECTION_CLOSE went or came: it ends at its closing period's end
+bool server<Socket, Timers, Handler, Frames>::open(const quic::connection& c) noexcept {
+  return c.state() == quic::conn_state::handshaking || c.state() == quic::conn_state::established;
+}
+
+// A turn of `s` while draining, before the drain's end: its GOAWAY, then its close once the client
+// has acknowledged it and every answer. Its next deadline.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+time::instant server<Socket, Timers, Handler, Frames>::drain(session& s) noexcept {
   const time::instant now = timers_->now();
-  time::instant wake = drain_until_;
-  if (s != nullptr && s->live) {
-    s->h3.shutdown(); // once: it sends GOAWAY at most once
-    // Every answer acknowledged: nothing the client has not received is dropped. A
-    // closing period's grace lets a client stack that drops unread data at
-    // CONNECTION_CLOSE hand its application the rest; a client that closes first ends it.
-    if (!s->acked && s->h3.answers_acknowledged()) {
-      s->acked = true;
-      s->acked_close_at = now + c.closing_period();
-    }
-    if (s->acked) {
-      if (now >= s->acked_close_at && now < drain_until_) {
-        ++stats_->acknowledged_closes;
-        c.close(code(error_code::no_error));
-        return;
-      }
-      wake = std::min(wake, s->acked_close_at);
-    }
+  if (!open(*s.quic))
+    return time::instant::max();
+  s.h3.shutdown(); // once: it sends GOAWAY at most once
+  // Every answer acknowledged: nothing the client has not received is dropped. A closing
+  // period's grace lets a client stack that drops unread data at CONNECTION_CLOSE hand its
+  // application the rest; a client that closes first ends it.
+  if (!s.acked && s.h3.answers_acknowledged()) {
+    s.acked = true;
+    s.acked_close_at = now + s.quic->closing_period();
   }
-  if (now >= drain_until_) {
+  if (!s.acked || now >= drain_until_)
+    return time::instant::max(); // its answers' acknowledgements give it turns, or it ends now
+  if (now < s.acked_close_at)
+    return s.acked_close_at;
+  ++stats_->acknowledged_closes;
+  s.quic->close(code(error_code::no_error));
+  return time::instant::max();
+}
+
+// The end of a turn of `c` while draining: past the drain's end it is closed; once it has ended
+// and so has every other slot, the driver stops (nothing is left to send).
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::end_drained(quic::connection& c) noexcept {
+  if (open(c) && timers_->now() >= drain_until_) {
     ++stats_->drain_closes;
     c.close(code(error_code::no_error)); // its closing period starts at the next send
-    return;
+  } else if (ep_->in_use() == 0) {
+    drive_.request_cancel();
   }
-  arm_stall(wake); // (kept for an earlier stall deadline; re-armed after it)
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-bool server<Socket, Timers, Handler, Frames>::slots_ended() const noexcept {
-  for (const quic::connection* c : ep_->slots())
-    if (c->state() != quic::conn_state::idle && c->state() != quic::conn_state::closed)
-      return false;
-  return true;
 }
 
 // Adds what `s`'s connection answered or reset itself since the last call to
@@ -369,44 +342,77 @@ void server<Socket, Timers, Handler, Frames>::count_answers(session& s) noexcept
   s.counted = now;
 }
 
-// The live state of `c`, or nullptr.
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-auto server<Socket, Timers, Handler, Frames>::live_of(const quic::connection& c) noexcept
-    -> session* {
-  for (session* s = sessions_; s != nullptr; s = s->next)
-    if (s->live && s->quic == &c)
-      return s;
-  return nullptr;
-}
-
+// The state of `c`, whose handshake has completed; or null, and `c` closed at once: the stop came
+// first, its address has its share of connections, or there is no memory.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 auto server<Socket, Timers, Handler, Frames>::open_session(quic::connection& c) noexcept
     -> session* {
-  void* at = memory_->take(memory_->ctx, sizeof(session), alignof(session));
-  if (at == nullptr)
+  if (draining_) [[unlikely]] {
+    c.close(code(error_code::no_error));
     return nullptr;
-  session* s = nullptr;
-  if constexpr (pulled) {
-    config protocol = cfg_->protocol;
-    protocol.offer_heads = true;
-    s = new (at) session(c, *memory_, protocol);
-  } else {
-    s = new (at) session(c, *memory_, cfg_->protocol);
   }
-  s->next = sessions_;
-  sessions_ = s;
+  const quic::path_address path = c.peer_address();
+  const io::ipv6_endpoint peer = path.host_len == 4
+                                     ? io::ipv6_endpoint(quic::from_path<io::ipv4_endpoint>(path))
+                                     : quic::from_path<io::ipv6_endpoint>(path);
+  const std::size_t most = cfg_->max_connections_per_address;
+  detail::address_shares::share* share = nullptr;
+  if (most != 0) [[unlikely]] {
+    share = shares_.find(peer.address());
+    if (share != nullptr && share->live >= most) {
+      ++stats_->address_refusals;
+      c.close(code(error_code::excessive_load));
+      return nullptr;
+    }
+  }
+  void* const at = most != 0 && share == nullptr
+                       ? nullptr
+                       : memory_->take(memory_->ctx, sizeof(session), alignof(session));
+  if (at == nullptr) {
+    if (share != nullptr)
+      shares_.give(*share);
+    ++stats_->refused_connections;
+    c.close(code(error_code::internal_error));
+    return nullptr;
+  }
+  if (share != nullptr)
+    ++share->live;
+  config protocol = cfg_->protocol;
+  if constexpr (pulled)
+    protocol.offer_heads = true;
+  auto* const s = new (at) session(*this, c, protocol, peer, share);
+  sessions_.push_back(*s);
   ++session_count_;
+  ++stats_->connections;
   return s;
 }
 
+// `s` ends without an event of its QUIC connection: freed now, or with its last handler.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::leave(session& s) noexcept {
+  close_session(s);
+  if (s.running == 0)
+    free_session(s);
+}
+
 // Its QUIC connection is no longer this one's: the server_connection is told it closed
-// (so nothing touches the QUIC connection again), and every handler's stop is requested.
+// (so nothing touches the QUIC connection again), and every handler's stop is requested, which
+// resumes none of them here.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::close_session(session& s) noexcept {
   if (!s.live)
     return;
   s.live = false;
   s.h3.on_quic_event(quic::event{.kind = quic::event_kind::closed});
+  if (s.quic != nullptr)
+    s.quic->set_user(nullptr);
+  s.quic = nullptr;
+  set_alarm(s, time::instant::max());
+  if (s.share != nullptr) {
+    --s.share->live;
+    shares_.give(*s.share);
+    s.share = nullptr;
+  }
   for (run* r = s.runs; r != nullptr; r = r->next) {
     r->gone = true;
     if (r->stop != nullptr)
@@ -416,32 +422,10 @@ void server<Socket, Timers, Handler, Frames>::close_session(session& s) noexcept
   }
 }
 
-// Ends the state of every connection that closed, or whose slot another took, without a
-// turn of its own (the driver turns only connections that are open).
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::sweep() noexcept {
-  for (session* s = sessions_; s != nullptr; s = s->next)
-    if (s->live && !s->serves(*s->quic))
-      close_session(*s);
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::free_dead() noexcept {
-  for (session* s = sessions_; s != nullptr;) {
-    session* next = s->next;
-    if (!s->live && s->running == 0)
-      free_session(*s);
-    s = next;
-  }
-}
-
+// Of one that is no longer live and has no handler left.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::free_session(session& s) noexcept {
-  for (session** p = &sessions_; *p != nullptr; p = &(*p)->next)
-    if (*p == &s) {
-      *p = s.next;
-      break;
-    }
+  session_list::erase(s);
   --session_count_;
   count_answers(s);
   s.~session();
@@ -489,16 +473,15 @@ void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stre
 }
 
 // Resets `s`'s stalled responses (stall_timeouts; a claimed one's handler is stopped when
-// the turn's poll reports it, event_kind::stalled) and arms the timer for its next
-// deadline.
+// the turn's poll reports it, event_kind::stalled). The next one's deadline.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept {
+time::instant server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept {
   const stall_sweep sweep = s.h3.expire_stalled(timers_->now(), cfg_->stall_timeout);
   if (sweep.expired != 0) {
     stats_->stall_timeouts += sweep.expired;
     wake(s); // the resets go out
   }
-  arm_stall(sweep.next);
+  return sweep.next;
 }
 
 // A turn of `s` with idle_timeout set: a turn that finds a request using it stops its idle
@@ -506,68 +489,83 @@ void server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept 
 // closes first, its close (H3_NO_ERROR) one idle_timeout later. Not at the GOAWAY's
 // acknowledgment: what the client's QUIC acknowledged its application may still be reading
 // (a slow download's end), and a close can drop it there. A request the client opened after
-// the GOAWAY is refused (its ID is past the GOAWAY's), so none is cut.
+// the GOAWAY is refused (its ID is past the GOAWAY's), so none is cut. Its next deadline.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::watch_idle(session& s) noexcept {
+time::instant server<Socket, Timers, Handler, Frames>::watch_idle(session& s) noexcept {
   const time::instant now = timers_->now();
   if (!s.idle_goaway) {
     if (!s.h3.idle()) { // (a running handler's request is claimed: its record is there)
       s.idle = false;
-      return;
+      return time::instant::max();
     }
     if (!s.idle) {
       s.idle = true;
       s.idle_since = now;
     }
-    if (now < s.idle_since + cfg_->idle_timeout) {
-      arm_stall(s.idle_since + cfg_->idle_timeout);
-      return;
-    }
+    if (now < s.idle_since + cfg_->idle_timeout)
+      return s.idle_since + cfg_->idle_timeout;
     s.h3.shutdown();
     s.idle_goaway = true;
     s.idle_since = now;
     ++stats_->idle_closes;
   }
-  if (now >= s.idle_since + cfg_->idle_timeout) {
-    s.quic->close(code(error_code::no_error));
-    return;
-  }
-  arm_stall(s.idle_since + cfg_->idle_timeout);
+  if (now < s.idle_since + cfg_->idle_timeout)
+    return s.idle_since + cfg_->idle_timeout;
+  s.quic->close(code(error_code::no_error));
+  return time::instant::max();
 }
 
-// The one timer: armed at `at` unless one runs for an earlier time. A timer that fired, or
-// whose stall moved on, only wakes the driver once more (every connection's turn arms the
-// next).
+// `s` has a turn at `at` (max: none for that), instead of when it said before.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::arm_stall(time::instant at) noexcept {
+void server<Socket, Timers, Handler, Frames>::set_alarm(session& s, time::instant at) noexcept {
+  if (s.armed()) {
+    if (s.when == at)
+      return;
+    alarms_.erase(s);
+  }
   if (at == time::instant::max())
     return;
-  const bool running = stall_timer_.has_value() && !stall_source_.requested();
-  if (running && stall_at_ <= at)
+  s.when = at;
+  alarms_.insert(s);
+}
+
+// The one timer runs for the first of the alarms and the drain's end, or for an earlier time,
+// at which a deadline was that has moved since.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::arm_timer() noexcept {
+  time::instant at = alarms_.next();
+  if (draining_ && !drain_over_) [[unlikely]]
+    at = std::min(at, drain_until_);
+  if (at == time::instant::max())
     return;
-  stall_timer_.reset();
-  stall_reg_.unregister();
-  if (stall_source_.requested())
-    stall_source_.reset(); // (fired: its registration went with the call)
-  (void)stall_source_.token().register_callback(stall_reg_, &stall_fired);
-  stall_timer_.emplace(*timers_, stall_source_, at);
-  stall_at_ = at;
+  const bool running = timer_.has_value() && !timer_source_.requested();
+  if (running && timer_at_ <= at)
+    return;
+  timer_.reset();
+  alarm_reg_.unregister();
+  if (timer_source_.requested())
+    timer_source_.reset(); // (fired: its registration went with the call)
+  (void)timer_source_.token().register_callback(alarm_reg_, &timer_fired);
+  timer_.emplace(*timers_, timer_source_, at);
+  timer_at_ = at;
 }
 
+// Who is due has a turn. The timer cannot be set anew from in here, only at the end of a turn,
+// so when nobody is due, his deadline having moved, the next one has a turn all the same.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::stall_fired(io::cancel_registration* r) noexcept {
-  static_cast<stall_alarm*>(r)->self->wake_all(); // every connection turns, and sweeps
-}
-
-template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-std::size_t
-server<Socket, Timers, Handler, Frames>::from_address(const quic::connection& c) const noexcept {
-  const quic::path_address p = c.peer_address();
-  std::size_t count = 0;
-  for (const session* s = sessions_; s != nullptr; s = s->next)
-    if (s->live && s->quic->peer_address().same_host(p))
-      ++count;
-  return count;
+void server<Socket, Timers, Handler, Frames>::timer_fired(io::cancel_registration* r) noexcept {
+  server& self = *static_cast<alarm*>(r)->self;
+  const time::instant now = self.timers_->now();
+  if (self.draining_ && !self.drain_over_ && (now >= self.drain_until_ || self.alarms_.empty()))
+      [[unlikely]] {
+    self.drain_over_ = now >= self.drain_until_;
+    return self.wake_all(); // also those still in their handshake, which have no alarm
+  }
+  time::timer_node* due = self.alarms_.pop_expired(now);
+  if (due == nullptr)
+    due = self.alarms_.first();
+  for (; due != nullptr; due = self.alarms_.pop_expired(now))
+    self.wake(static_cast<session&>(*due));
 }
 
 // --- Requests ----------------------------------------------------------------------------
