@@ -200,6 +200,44 @@ In this order, each a commit:
 What stays is about 40 KB after 1 to 3 and 30 KB after 4 (estimates from `sizeof`): 0.4 GB
 and 2 GB for 10,000 and 50,000, instead of 3.6 and 18. That is between HTTPS and HTTP/2.
 
+### 6a. Rings and the handshake's memory on demand, in detail
+
+`connection_memory` gets two pools, both or neither. Neither: today's fixed storage, as it
+is. With them (`lean_connection_storage`), a stream has a ring only while bytes lie in it,
+and the memory of the handshake is one buffer.
+
+- **A packet without a ring is refused whole.** After decryption and the duplicate check,
+  before the key phase, any frame or any count changes, the payload is read once for STREAM
+  and CRYPTO frames with bytes that a ring must hold. Each stream without one gets it then;
+  a stream that the packet opens has it put in a free slot under its ID. One refusal gives
+  all of the packet's back, and the packet is as lost: no ACK, no idle restart, nothing
+  counted but the refusal. What a packet did not use (a stream already read to there) goes
+  back at its end. A CONNECTION_CLOSE in such a packet is lost with it; the idle timeout
+  ends that connection.
+- **No standstill.** The first refusal starts a clock, a packet that got its rings stops it,
+  and so does a pause of the whole time without a refusal (a client that gave up; its
+  repeats come at doubling distances, so the clock always runs out before such a pause). A
+  refusal after `config::ring_timeout` (10 s) closes the connection with INTERNAL_ERROR.
+  Who holds rings and does nothing with them is the stall bound's of HTTP/3, not QUIC's.
+  Refused packets do not feed the idle timeout. A write that gets no ring says so at once
+  (`stream_error::no_memory`): HTTP/3 resets that request.
+- **One limit for all bytes.** Both pools are the program's: `paged_buffer_pool` over
+  `alloc::limited` is the limit for all connections together. The header says so.
+- **When each part of the handshake ends.** Initial keys and records: the first Handshake
+  packet, received (server) or sent (client). Handshake keys and records: the handshake
+  confirmed (server: the client's Finished; client: HANDSHAKE_DONE). The buffer goes when
+  both have ended, or the connection is closed. A late Handshake packet finds no keys and is
+  dropped, as today. Tickets are CRYPTO bytes of the 1-RTT level, which has its ring from
+  the streams' pool: until the last byte is acknowledged, sent again as long as it is lost.
+  A client takes one for a ticket that arrives, for as long as TLS has not read it. The TLS
+  session of a server goes when the handshake is complete, told to the factory by the
+  endpoint outside every call of the session; CRYPTO bytes from a client after that are
+  `unexpected_message`, which needs no session. A client keeps its session. The read key of
+  the phase before a key update lies in a ring too, for three PTOs; without one, late
+  packets of that phase are lost.
+- **The price** of taking and giving back: counted with `insn.py` for a small request before
+  and after. If it shows, the connection keeps one empty ring until its next turn ends.
+
 ### 7. HTTP/3 and the web host
 
 The session is reached by a pointer in `connection` (8 bytes, for its user), its list is
