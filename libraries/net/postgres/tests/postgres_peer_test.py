@@ -45,7 +45,7 @@ def late(both, program, address):
 
 
 def a_busy_one(both, child, begin):
-    """A process that works on a statement. All may be between two of them at one moment; not for
+    """A process with a statement or an open transaction. None may have one at some moment; not for
     a quarter of a second, with 60 callers."""
     asked = time.monotonic()
     while not (found := pids(both)):
@@ -53,7 +53,7 @@ def a_busy_one(both, child, begin):
             sessions = both.sql("select pid, state, wait_event, clock_timestamp() - state_change "
                                 "from pg_stat_activity where usename = 'shop';")
             raise AssertionError(
-                'no statement ran from %.2f to %.2f s; the program %s; sessions:\n%s' % (
+                'no session had work from %.2f to %.2f s; the program %s; sessions:\n%s' % (
                     asked - begin, time.monotonic() - begin,
                     'runs' if child.poll() is None else 'ended with %d' % child.returncode,
                     sessions or 'none'))
