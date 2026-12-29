@@ -146,6 +146,7 @@ TEST_CASE("web: an attribute that is there or is not has one value, and it goes 
   CHECK_EQ(places<"<input checked=\"{a}\"><option SELECTED='{b}'>{c}">(), "bbt");
   CHECK_EQ(written<"<input  checked=\"{a}\" id=x>">(), "<input checked=\"\" id=x>");
   CHECK_EQ(written<"<input id='x'hidden=\"{a}\"/>">(), "<input id='x' hidden=\"\"/>");
+  CHECK_EQ(written<"<input id=a&b hidden=\"{a}\">">(), "<input id=a&b hidden=\"\">");
   constexpr const auto& two = page_read<"<input checked=\"{a}\"\n disabled='{b}'>">;
   CHECK_EQ(std::string_view(two.text + two.parts[0].from, two.parts[0].size), "<input");
   CHECK_EQ(two.parts[1].size, 0);

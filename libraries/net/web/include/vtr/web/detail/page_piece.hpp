@@ -199,7 +199,7 @@ private:
     while (back > literal_ && (is_page_letter(out_.text[back - 1]) ||
                                is_digit(out_.text[back - 1]) || out_.text[back - 1] == '#'))
       --back;
-    if (back > literal_ && out_.text[back - 1] == '&')
+    if (place != page_place::boolean && back > literal_ && out_.text[back - 1] == '&')
       return fail(page_fault::half_reference, at_, end_of_value());
     end_literal();
     auto& part = out_.parts[out_.count++];
@@ -484,7 +484,7 @@ private:
     if (done.is == page_address::segment::whole)
       out_.parts[done.part].place = page_place::whole_segment;
     return done.is != page_address::segment::could_be_dots ||
-           fail(page_fault::dots, done.from, done.to);
+           fail(link.is_odd() ? page_fault::address_text : page_fault::dots, done.from, done.to);
   }
 
   std::string_view in_;
