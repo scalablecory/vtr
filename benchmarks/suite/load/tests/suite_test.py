@@ -61,6 +61,8 @@ class MadeUp(suite.Suite):
         if '--result' not in options:
             return 0
         file = options[options.index('--result') + 1]
+        if os.path.exists(file):  # the load tool writes over nothing
+            return 2
         rate = float(options[options.index('--rate') + 1]) if '--rate' in options else 0
         seconds = int(options[options.index('--seconds') + 1])
         self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
@@ -88,7 +90,9 @@ def quiet(*_):
     return ''
 
 
-class SuiteTest(unittest.TestCase):
+class InAFolder(unittest.TestCase):
+    """A quiet computer, and a folder for what is measured."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -110,6 +114,8 @@ class SuiteTest(unittest.TestCase):
         self.said = said.getvalue()
         return page, whole
 
+
+class SuiteTest(InAFolder):
     def test_the_servers_take_turns_and_each_start_has_each_row(self):
         made = MadeUp(self.folder, starts=3)
         self.run_it(made)
@@ -235,13 +241,12 @@ class SuiteTest(unittest.TestCase):
         self.assertIn('vtr is not in this comparison: in 1 of 1 starts there was no result: load: '
                       'something.', page)
 
-    def test_a_server_that_cannot_be_measured_has_the_reason(self):
-        page, whole = self.run_it(made := MadeUp(self.folder, division='2/2/4',
-                                                 ways=('http1', 'https', 'h3')))
-        self.assertNotIn('vtr', made.made)
-        self.assertFalse(whole)
-        self.assertIn("vtr is not in this comparison: vtr's shop runs on 1 processor so far, and "
-                      'here a server has 2: --division 1/... measures it.', page)
+    def test_each_server_is_measured_on_more_than_one_processor_too(self):
+        page, whole = self.run_it(made := MadeUp(self.folder, starts=1, division='2/2/4'))
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])
+        self.assertTrue(whole)
+        self.assertIn('Processors: the server on 0,2, the load tool on 4,6, the databases on '
+                      '8,10,12,14. A server on 2 says nothing of one on many.', page)
 
     def test_a_way_that_a_server_does_not_speak_is_a_row_with_the_reason(self):
         page, whole = self.run_it(MadeUp(self.folder, starts=1, ways=('http1', 'https', 'h3')))
@@ -334,10 +339,57 @@ class SuiteTest(unittest.TestCase):
                 (False, 2, 'the garbage collector for workstations')):
             suite.keep_json(program + '.runtimeconfig.json', {'runtimeOptions': {
                 'includedFrameworks': [frame], 'configProperties': {'System.GC.Server': servers}}})
-            told = suite.runtime_of(program, processors)
-            self.assertTrue(told.startswith('Microsoft.NETCore.App 10.0.16; '), told)
+            told = suite.collector_of(program, processors)
             self.assertTrue(told.endswith(says), told)
-        self.assertEqual(suite.runtime_of(os.path.join(self.folder, 'other'), 2), '')
+        self.assertEqual(suite.collector_of(os.path.join(self.folder, 'other'), 2), '')
+
+    def test_a_database_without_the_work_is_a_failure(self):
+        def lacks(name, _, row, its):
+            if name == 'vtr' and row == 'https':
+                its['loads'][0].update(failed=True, doubts=['the database does not have the work'])
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=lacks))
+        self.assertIn('vtr is not in this comparison: in 1 of 1 starts the load tool found: the '
+                      'database does not have the work.', page)
+
+    def test_a_start_that_is_not_there_yet_is_named(self):
+        made = MadeUp(self.folder, starts=2)
+        self.run_it(made)
+        os.remove(made.path('tokio-02.json'))
+        self.assertIn('Tokio is not in this comparison: 1 of 2 starts; the same command goes on.',
+                      '\n'.join(suite.suite_page.page(made.kept())))
+
+    def test_the_times_are_those_by_tls_when_it_was_measured(self):
+        page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
+        self.assertIn('\nTimes by HTTPS, all servers at the same rate:\n', page)
+        self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
+        self.assertTrue(made.asked)
+
+    def test_programs_that_computed_meanwhile_are_named(self):
+        suite.wait_for_quiet = lambda *_: '3.2 processors of other programs (cc1plus)'
+        page, _ = self.run_it(MadeUp(self.folder, starts=1))
+        self.assertIn('Other programs computed before these starts: vtr 1: 3.2 processors of '
+                      'other programs (cc1plus); Tokio 1:', page)
+
+    def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
+        for each, first in ((9, 'Tokio answers'),
+                            (10, 'THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in 20 of 180 runs')):
+            def waited(name, turn, row, its, many=each):
+                if name != 'aspnet' and row == 'http1' and turn < many:
+                    its['loads'][0]['doubts'] = ['the tool stood in line']
+            made = MadeUp(os.path.join(self.folder, str(each)), does=waited)
+            page, _ = self.run_it(made)
+            self.assertTrue(page.startswith(first), page[:200])
+
+    def test_a_server_that_ends_its_connections_after_some_requests_is_named(self):
+        def ends(name, _, row, its):
+            if name == 'vtr' and row in ('http1', 'https'):
+                run = its['loads'][0]['runs'][0]
+                run.update(ended_in_time=300_000, new_connections=250)
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=ends))
+        self.assertIn('vtr: by HTTP/1.1 its clients connected anew once in 1,200 requests, and '
+                      'that is in its numbers.', page)
+        self.assertRegex(page, 'vtr: by HTTPS .* requests, each time with a TLS handshake, and')
+        self.assertEqual(page.count('connected anew'), 2)
 
     def test_names_that_are_unknown_or_twice_are_refused(self):
         for words in (['--servers', 'tokio,tokio'], ['--ways', 'http9'], ['--starts', '0'],

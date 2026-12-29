@@ -27,12 +27,14 @@ class MadeUp(connections.Sweep):
         base = suite.Suite(folder, suite.Division(division, list(range(0, 16, 2))), list(servers),
                            ['http1'], 1, {name: __file__ for name in suite.SERVERS}, [])
         base.load, base.look, base.ask = __file__, lambda: None, self.ask
+        base.running = self.running
         super().__init__(base, 2)
         self.rate_of, self.tried = rate_of, []
 
     @contextlib.contextmanager
-    def running(self, name, arguments, environment):
-        yield types.SimpleNamespace(words=(*arguments, *environment))
+    def running(self, name):
+        its = self.base.given[name]
+        yield types.SimpleNamespace(words=(*its['arguments'], *its['environment']))
 
     def ask(self, name, shop, way, said, *options):
         said.write('load: something\n')
@@ -61,6 +63,8 @@ class Test(unittest.TestCase):
         connections.readable.read = suite.read_json  # what is made up lacks the pieces of a run
         self.addCleanup(setattr, suite, 'wait_for_quiet', suite.wait_for_quiet)
         suite.wait_for_quiet = lambda: ''
+        self.addCleanup(setattr, connections.lock, 'measuring', connections.lock.measuring)
+        connections.lock.measuring = lambda *_, **__: contextlib.nullcontext()
 
     def run_it(self, *args, **options):
         self.sweep = MadeUp(self.folder, *args, **options)

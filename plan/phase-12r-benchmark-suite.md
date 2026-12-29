@@ -368,14 +368,14 @@ for each core. For the owner: point it at any server and read the table.
   - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
   - [x] A long run has its course, says what rose all through it and how small a rise would
         not show (load_trend_test, load_course_test, load_long_run_test).
-    - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
-          server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
+    - [x] `suite_long.py` runs each server so, and one with a doubt a second time
+          (`suite_long_test`): one run in ten of a steady server looks slower.
+    - [ ] Its 20 minutes of each server on a quiet computer. Then the hour.
   - [ ] A server that answers products from its memory passes (`load/shop.cpp`, `stock`):
         try PostgreSQL's count of reads of `products` against those that were answered.
-  - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
-  - [ ] Two servers at the same share of their processors do not answer as many requests,
-        so their times do not compare: `compare` has a second table, both at the lowest
-        rate that each of them held (0285 item 4).
+  - [x] Three servers take turns as A B C, C B A (`suite_test`).
+  - [x] The page compares times at one rate that each server holds, and not at the same
+        share of their processors, where the rates differ (0285 item 4; `suite_test`).
 
 ### 2. The contract, the database and the first two servers
 
@@ -383,8 +383,8 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
-  - [ ] The baseline command asks it before it starts a server. It runs `conformance.py`
-        first, and has a fresh database for each server and protocol.
+  - [x] The baseline command asks it before it starts a server. It runs `conformance.py`
+        first, and has a fresh database for each start.
   - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
     are.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
@@ -451,6 +451,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
+  - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
 - [ ] One command measures the three servers and makes the page above.
 - [x] vtr's server was read by somebody who has not written it: nothing on the wire is
       left out, and what is slow is phase 16's item 13. `conformance.py` found neither a

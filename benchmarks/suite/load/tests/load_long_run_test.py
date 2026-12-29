@@ -17,13 +17,21 @@ from running import command, found, main, server
 
 
 class LongRun(unittest.TestCase):
-    def broken_off(self, args, end):
+    def broken_off(self, args, end, ctrl_c=signal.default_int_handler):
         """Of a tool on a server with these arguments: its code, its words, what it complains of and
-        the load of its file. `end` gets the tool and the server's process."""
+        the load of its file. `end` gets the tool and the server's process. `ctrl_c` is SIG_IGN for
+        a tool that is started deaf to it."""
         with tempfile.TemporaryDirectory() as folder, server(5000) as (port, worker):
             name = os.path.join(folder, 'one.json')
-            with subprocess.Popen(command(port, *args, '--result', name), stdout=subprocess.PIPE,
-                                  stderr=subprocess.PIPE, text=True) as running:
+            # A shell starts what runs behind it deaf to Ctrl+C, and a child is what its parent is.
+            ours = signal.signal(signal.SIGINT, ctrl_c)
+            try:
+                running = subprocess.Popen(  # pylint: disable=consider-using-with
+                    command(port, *args, '--result', name), stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE, text=True)
+            finally:
+                signal.signal(signal.SIGINT, ours)
+            with running:
                 try:
                     said = end(running, worker)
                     begun = time.monotonic()
@@ -95,6 +103,20 @@ class LongRun(unittest.TestCase):
         self.assertRegex(one['missing'], '^%s$' % why)
         self.assertEqual(one['runs'], [])
         self.assertIn(len(one['until_then']), range(1, 5))
+
+    def test_a_tool_that_was_started_deaf_to_ctrl_c_goes_on(self):
+        def end(running, worker):
+            time.sleep(3)
+            running.send_signal(signal.SIGINT)
+            time.sleep(1.5)
+            os.kill(worker, signal.SIGKILL)
+            return ''
+
+        code, out, wrong, _ = self.broken_off(['--connections=4', '--seconds=57'], end,
+                                              signal.SIG_IGN)
+        self.assertEqual(code, 1, out + wrong)
+        self.assertIn('the server ended between ', wrong)
+        self.assertNotIn('you ended', wrong)
 
 
 if __name__ == '__main__':

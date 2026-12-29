@@ -210,13 +210,20 @@ void connection::on_timeout(instant now) noexcept {
       pa.challenge_deadline = instant::max();
       ++stats_.path_failures;
       if (i == active_) {
-        // 9.3.2: back to the last validated address, or end the connection silently.
-        pa.live = false;
+        // 9.3.2: back to the last validated address, or end the connection silently. From an
+        // address that was validated once, only to one whose validation is not going on too:
+        // without it the connection stays, and works perhaps, until the peer moves.
         const path* last = nullptr;
         for (const auto& other : paths_)
-          if (other.live && other.verified && other.peer_cid < peer_cids_.size() &&
+          if (&other != &pa && other.live && other.verified && other.peer_cid < peer_cids_.size() &&
+              !(pa.verified && other.challenge_outstanding) &&
               (last == nullptr || other.inactive_since > last->inactive_since))
             last = &other;
+        if (last == nullptr && pa.verified) {
+          pa.doubtful = true;
+          continue;
+        }
+        pa.live = false;
         if (last != nullptr) {
           active_ = static_cast<std::size_t>(last - paths_.data());
           measures_follow(i, active_);

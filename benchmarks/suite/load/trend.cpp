@@ -13,6 +13,9 @@ namespace {
 // errors over a limit gets over it in four runs of five.
 constexpr double sure = 3;
 constexpr double mostly = 0.84;
+// The error is an estimate, and neighbours that are alike make it too small: of rises that are so
+// many times as large, 4 of 5 are named also then (load_trend_test).
+constexpr double to_be_sure = 1.5;
 
 struct line {
   double slope = 0; // for a piece
@@ -98,7 +101,7 @@ trend rose(std::span<const double> each, const allowed_rise& may) {
   const double risen = its.slope * pieces;
   const double error = its.error * pieces;
   const double least = std::max(may.steady * usual, sure * error);
-  out.unseen = (least + mostly * error) / usual;
+  out.unseen = to_be_sure * (least + mostly * error) / usual;
   if (risen > least) {
     const double begin = its.begin - its.slope * static_cast<double>(each.size() / 4);
     out.up = change{begin, begin + risen};
@@ -129,7 +132,7 @@ trend grows(std::span<const double> each, double least, double part) {
   const double error = its.error * in_a_run;
   const double small = std::max(least, part * median({all.begin(), all.end()}));
   const double enough = std::max(small, sure * error);
-  out.unseen = enough + mostly * error;
+  out.unseen = to_be_sure * (enough + mostly * error);
   const double highest = *std::ranges::max_element(all.first(5));
   if (grown > enough) {
     const double early = line_through(all.first(5)).slope;

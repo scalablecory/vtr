@@ -16,18 +16,15 @@ the fastest without it.
 The same command goes on in a folder that was begun. Keep the computer quiet, as for suite.py.
 It ends with 0 when each server has its settings, and with 1 when one has none.
 """
-import argparse
 import contextlib
 import os
-import signal
 import statistics
 import sys
 
-import conformance
+import suite  # first: it says where lock is
 import database
+import lock
 import readable
-import suite
-import suite_page
 
 WARM_UP, SECONDS = 15, 6
 START = 9  # seconds for the start and end of a server and its databases, about
@@ -66,8 +63,7 @@ class Sweep:
     """`base` is a suite.Suite: its folder, division, programs and load tool."""
 
     def __init__(self, base, rounds):
-        self.base, self.rounds = base, rounds
-        self.names = [name for name in base.servers if name not in base.cannot()]
+        self.base, self.rounds, self.names = base, rounds, base.servers
 
     def minutes(self):
         """What is left, about."""
@@ -75,33 +71,14 @@ class Sweep:
                    for name in self.names) * self.rounds
         return runs * (START + WARM_UP + SECONDS + 2) / 60
 
-    @contextlib.contextmanager
-    def running(self, name, arguments, environment):
-        speaks = suite.SERVERS[name].speaks
-        conformance.without = [way for way in suite_page.WAYS if way not in speaks]
-        allowed = os.sched_getaffinity(0)
-        os.sched_setaffinity(0, self.base.division.server)
-        try:
-            shop = suite.Measured([self.base.programs[name], *arguments],
-                                  'h3' if 'h3' in speaks else 'http1', self.base.division,
-                                  self.base.cold)
-            shop.environment = environment
-            try:
-                shop.start()
-                os.sched_setaffinity(0, self.base.division.tool)
-                yield shop
-            finally:
-                shop.stop()
-        finally:
-            os.sched_setaffinity(0, allowed)
-
     def rate(self, name, arguments, environment, turn):
         """Requests a second. A result that is there is not measured again."""
         words = [*arguments, *('%s=%s' % one for one in environment.items())]
         file = self.base.path('%s %s, round %d' % (name, ' '.join(words), turn + 1))
         if not os.path.exists(file + '.json'):
-            with self.running(name, arguments, environment) as shop, \
-                    open(file + '.txt', 'w', encoding='utf-8') as said:
+            self.base.given[name] = {'arguments': list(arguments), 'environment': environment}
+            with (self.base.running(name) as shop,
+                  open(file + '.txt', 'w', encoding='utf-8') as said):
                 self.base.ask(name, shop, 'http1', said, '--warm-up', str(WARM_UP), '--seconds',
                               str(SECONDS), '--result', file + '.json')
         if not os.path.exists(file + '.json'):
@@ -151,15 +128,17 @@ class Sweep:
         print(self.base.division.text())
         print('about %.0f minutes when nothing is there yet; requests a second:' % self.minutes(),
               flush=True)
-        if busy := suite.wait_for_quiet():
-            print('NOT QUIET:', busy)
         chosen, failed = {}, False
-        for name in self.names:
-            try:
-                chosen[name] = self.of(name)
-            except (suite.Cannot, database.Missing, readable.Unreadable) as why:
-                print('%s has no settings: %s' % (name, why), flush=True)
-                failed = True
+        with (lock.measuring('the settings of the servers', max_load=2.0, wait=suite.PATIENCE)
+              if self.rounds > 1 else contextlib.nullcontext()):  # one round only tries it
+            if busy := suite.wait_for_quiet():
+                print('NOT QUIET:', busy)
+            for name in self.names:
+                try:
+                    chosen[name] = self.of(name)
+                except (suite.Cannot, database.Missing, readable.Unreadable) as why:
+                    print('%s has no settings: %s' % (name, why), flush=True)
+                    failed = True
         suite.keep_json(self.base.path('settings.json'), chosen)
         for name, its in chosen.items():
             print('%-7s is fastest with %s' % (name, ' '.join(
@@ -167,29 +146,16 @@ class Sweep:
         return not failed
 
 
-def main():
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
-    parser = argparse.ArgumentParser(description=__doc__,
-                                     formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('folder', metavar='FOLDER')
-    parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
-    parser.add_argument('--servers', default=','.join(SETTINGS))
+def asked_for(words):
+    parser = suite.options_of(__doc__)
     parser.add_argument('--rounds', type=int, default=2)
-    said = parser.parse_args()
+    said = parser.parse_args(words)
     if said.rounds < 1:
-        parser.error('--rounds takes 1 or more')
-    words = [said.folder, '--servers', said.servers, '--ways', 'http1']
-    if said.division:
-        words += ['--division', said.division]
-    try:
-        return 0 if Sweep(suite.asked_for(words), said.rounds).run() else 1
-    except (suite.Cannot, database.Missing) as why:
-        print('connections: %s' % why, file=sys.stderr)
-        return 2
-    except KeyboardInterrupt:
-        print('\nconnections: ended by you. The same command goes on.', file=sys.stderr)
-        return 130
+        raise suite.Cannot('--rounds takes 1 or more')
+    if said.settings:
+        raise suite.Cannot('--settings is what this program looks for')
+    return Sweep(suite.Suite(ways=['http1'], starts=1, **suite.made_of(said)), said.rounds)
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(suite.main(asked_for))

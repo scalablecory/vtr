@@ -101,6 +101,8 @@ struct piece {
   std::optional<std::uint64_t> server_memory, server_files, server_threads;
   std::optional<double> databases_processors;
   std::optional<std::uint64_t> databases_memory;
+  // Of the time in which their threads wanted a processor, how much they stood in line for one.
+  std::optional<double> server_in_line, tool_in_line;
   static constexpr auto json = vtr::json::members();
 };
 
@@ -113,7 +115,7 @@ struct run {
   std::optional<std::uint64_t> new_sessions, cached_sessions;
   // What the server held at the end (holding), when it was seen.
   std::optional<std::uint64_t> server_memory, server_files;
-  std::optional<double> databases_share; // of their processors, when they were seen
+  std::optional<double> databases_share, databases_busiest_thread; // when they were seen
   times latency;
   times tool_late;
   std::vector<call> calls;

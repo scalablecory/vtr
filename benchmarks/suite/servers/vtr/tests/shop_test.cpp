@@ -4,7 +4,9 @@
 #include "../shop.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <optional>
@@ -16,7 +18,8 @@
 #include <vtr/crypto/password.hpp>
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/memcached/testing/cache_server.hpp>
-#include <vtr/net/run.hpp>
+#include <vtr/net/every_core.hpp>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/postgres/testing/database_server.hpp>
 #include <vtr/random/entropy.hpp>
@@ -223,12 +226,18 @@ struct data {
 
 // Everything that takes part, and a customer's calls.
 struct scene {
-  scene(network& on, data& has) : net(on), database(on, has.knows), cache(on), web(on), kept(has) {}
+  scene(network& on, data& has) : net(on), database(on, has.knows), cache(on), kept(has) {
+    for (int i = 0; i < 4; ++i)
+      web.emplace_back(on);
+  }
 
   network& net;
   postgres::testing::database_server<network> database;
   memcached::testing::cache_server<network> cache;
-  web::client<network, network::resolver_type> web;
+  // Each keeps a connection, and the core with the fewest gets the next: so the shop's cores have
+  // one each when all have asked.
+  std::deque<web::client<network, network::resolver_type>> web;
+  std::size_t device = 0; // which of them asks
   data& kept;
   std::string scheme = "Bearer", token;
 
@@ -237,8 +246,8 @@ struct scene {
     const std::string bearer = scheme + " " + token;
     const http::field with[] = {{"Authorization", bearer}, {"Content-Type", "application/json"}};
     const std::string address = "http://127.0.0.1:8080" + path;
-    auto got = co_await web.request(method, address, std::string_view(body),
-                                    {.extra = std::span<const http::field>(with)});
+    auto got = co_await web[device].request(method, address, std::string_view(body),
+                                            {.extra = std::span<const http::field>(with)});
     co_return std::to_string(got.status()) + " " + std::string(co_await got.text());
   }
   task<std::string> get(std::string path) { return ask("GET", std::move(path)); }
@@ -258,14 +267,39 @@ private:
   std::size_t seen_ = 0;
 };
 
-task<void> open_shop(network& net, scene& at, exec::open_scope& scope,
-                     const std::function<task<void>(scene&)>& day) {
-  struct closes {
-    exec::open_scope& scope;
-    ~closes() { scope.cancel(); }
-  } const behind{scope};
-  scope.start(at.database.serve(scope));
-  scope.start(at.cache.serve(scope));
+using a_day = std::function<task<void>(scene&)>;
+
+// What goes on outside of the shop: its two servers, and the customer once it is open.
+task<void> outside(scene& at, const a_day& day) {
+  co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
+    struct evening {
+      scene& at;
+      exec::open_scope& scope;
+      ~evening() {
+        at.net.press_ctrl_c();
+        scope.cancel();
+      }
+    } const then{at, scope};
+    scope.start(at.database.serve(scope));
+    scope.start(at.cache.serve(scope));
+    (void)co_await at.net.loop().sleep_for(10_ms);
+    co_await day(at);
+  });
+}
+
+struct weather {
+  std::uint64_t seed = 1; // any but 1: a network that cuts everything into pieces
+  std::size_t cores = 1;
+  std::function<void(net::testing::made_up_cores&)> on_cores = [](auto&) {};
+};
+const auto opens = [](auto& net, auto&... all) { return shop::serve(net, all...); };
+
+// A day of the shop, from its opening to its end.
+template <class Program = decltype(opens)>
+void with_shop(data& has, const a_day& day, const weather& in = {},
+               const Program& program = opens) {
+  network net({.seed = in.seed, .in_pieces = in.seed != 1});
+  scene at(net, has);
   std::string where = at.database.address(); // shop@[::1]:49152/shop
   where = where.substr(5, where.size() - 10);
   const std::string cache = at.cache.address();
@@ -274,25 +308,11 @@ task<void> open_shop(network& net, scene& at, exec::open_scope& scope,
                             .certificate = {},
                             .key = {},
                             .servers = {.postgres = where, .memcached = cache, .connections = 4}};
-  io::cancel_source evening;
-  co_await exec::with_scope([&](exec::open_scope& inner) -> task<void> {
-    inner.start(shop::serve(net, asked, evening.token()));
-    struct ends {
-      io::cancel_source& it;
-      ~ends() { it.request_cancel(); }
-    } const then{evening};
-    co_await day(at);
-  });
-}
-
-// A day of the shop, from its opening to its end.
-void with_shop(data& has, const std::function<task<void>(scene&)>& day, std::uint64_t seed = 1) {
-  network net({.seed = seed, .in_pieces = seed != 1});
-  net::run(net, [&](network& on) -> task<void> {
-    scene at(on, has);
-    co_await exec::with_scope(
-        [&](exec::open_scope& scope) { return open_shop(on, at, scope, day); });
-  });
+  shop::post_office others;
+  net::testing::made_up_cores cores(net, in.cores);
+  in.on_cores(cores);
+  REQUIRE(net.loop().spawn(outside(at, day)));
+  cores.run(program, net::one_each<shop::services>(asked.servers), others, asked);
 }
 
 // --- the days --------------------------------------------------------------------------------
@@ -469,6 +489,173 @@ task<void> has_no_database(scene& at) {
   CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
 }
 
+task<void> is_known_everywhere(scene& at) {
+  (void)co_await at.sign_in();
+  for (at.device = 0; at.device < 3; ++at.device)
+    CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
+  at.device = 1;
+  CHECK_EQ(co_await at.ask("POST", "/logout"), "204 ");
+  for (at.device = 0; at.device < 3; ++at.device)
+    CHECK_EQ(co_await at.get("/me"), R"(401 {"error":"not_signed_in"})");
+}
+
+// The number behind this name in the counters.
+std::uint64_t number_in(const std::string& counters, std::string_view name) {
+  const std::size_t at = counters.find(name);
+  REQUIRE(at != std::string::npos);
+  return std::stoull(counters.substr(at + name.size()));
+}
+constexpr std::string_view postgres_open = R"("postgres":{"open":)";
+constexpr std::string_view memcached_open = R"("memcached":{"open":)";
+
+task<void> counts_all_cores(scene& at) {
+  (void)co_await at.sign_in();
+  // One core after the other opens its connections.
+  for (at.device = 0; at.device < 3; ++at.device) {
+    CHECK((co_await at.get("/products/1")).starts_with("200 "));
+    const std::string all = co_await at.get("/counters");
+    CHECK(all.starts_with("200 "));
+    CHECK_EQ(number_in(all, memcached_open), at.device + 1);
+    CHECK(number_in(all, postgres_open) >= at.device + 1);
+  }
+  // So many statements at once that each core opens all that it may.
+  const auto looks = [&](std::size_t i) -> task<void> {
+    at.device = i % 3; // read as the question is asked, before another can change it
+    CHECK((co_await at.get("/products/1")).starts_with("200 "));
+  };
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    for (std::size_t i = 0; i < 60; ++i)
+      scope.start(looks(i));
+  });
+  at.device = 0;
+  const std::string first = co_await at.get("/counters");
+  CHECK_EQ(number_in(first, memcached_open), 3u);
+  CHECK_EQ(number_in(first, postgres_open), 4u); // the shop's, not each core's
+  for (at.device = 1; at.device < 3; ++at.device)
+    CHECK_EQ(co_await at.get("/counters"), first);
+
+  // Many ask at once, at one core and at different ones, and while another's answers come.
+  std::vector<std::string> got;
+  const auto one = [&](std::size_t i) -> task<void> {
+    web::client<network, network::resolver_type>& from = at.web[i % 3];
+    for (std::size_t time = 0; time < 20; ++time) {
+      (void)co_await at.net.loop().sleep_for(time::microseconds(static_cast<int>(7 * i * time)));
+      auto answer = co_await from.request("GET", "http://127.0.0.1:8080/counters", {}, {});
+      got.emplace_back(co_await answer.text());
+    }
+  };
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    for (std::size_t i = 0; i < 12; ++i)
+      scope.start(one(i));
+  });
+  CHECK_EQ(got.size(), 240u);
+  for (const std::string& each : got)
+    CHECK_EQ("200 " + each, first);
+}
+
+task<void> waits_for_the_last_core(scene& at) {
+  CHECK_EQ(co_await at.get("/counters"), R"(503 {"error":"busy"})");
+  (void)co_await at.net.loop().sleep_for(6_s);
+  CHECK((co_await at.get("/counters")).starts_with("200 "));
+}
+
+task<void> hears_nothing_of_a_core(scene& at) {
+  for (int i = 0; i < 2; ++i) {
+    const time::instant begun = at.net.loop().now();
+    CHECK_EQ(co_await at.get("/counters"), R"(503 {"error":"busy"})");
+    const time::duration took = at.net.loop().now() - begun;
+    CHECK(took >= 1_s);
+    CHECK(took < 1100_ms);
+  }
+
+  // Many at once do not wait for one another.
+  int busy = 0;
+  const auto one = [&]() -> task<void> {
+    busy += co_await at.get("/counters") == R"(503 {"error":"busy"})" ? 1 : 0;
+  };
+  const time::instant begun = at.net.loop().now();
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    for (int i = 0; i < 20; ++i)
+      scope.start(one());
+  });
+  CHECK_EQ(busy, 20);
+  CHECK(at.net.loop().now() - begun < 1100_ms);
+}
+
+// The day ends a tenth of a second after somebody asked for the counters.
+task<void> goes_home_early(scene& at, std::optional<time::duration>& waited) {
+  REQUIRE(at.net.loop().spawn([](scene& in, std::optional<time::duration>& took) -> task<void> {
+    const time::instant begun = in.net.loop().now();
+    CHECK_EQ(co_await in.get("/counters"), R"(503 {"error":"busy"})");
+    took = in.net.loop().now() - begun;
+  }(at, waited)));
+  (void)co_await at.net.loop().sleep_for(100_ms);
+}
+
+// The first core is the shop, and the others have a box out of which they take nothing.
+const auto one_serves = [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
+  if (net.core().first()) {
+    co_await shop::serve(net, with, others, asked);
+    co_return;
+  }
+  shop::letter_box unread(net);
+  others.with([&](auto& boxes) { boxes.emplace(net.core().index(), unread.make_sender()); });
+  (void)co_await net.ctrl_c();
+};
+
+// Of the second core, which answers the first question together with the second one, and with
+// numbers that nobody should see.
+task<void> answers_too_late(auto& net, shop::post_office& others) {
+  shop::letter_box box(net);
+  others.with([&](auto& boxes) { boxes.emplace(1, box.make_sender()); });
+  auto first = co_await box.receive();
+  auto second = co_await box.receive();
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  first->answer = {{100, 100, 100, 100}, {100, 100, 100, 100}, {}};
+  second->answer = {{7, 11, 13, 17}, {5, 19, 23, 29}, {}};
+  others.with([&](auto& boxes) {
+    for (const shop::letter& each : {*first, *second})
+      (void)boxes.at(0).try_send(each);
+  });
+  (void)co_await net.ctrl_c();
+}
+task<void> hears_two_answers(scene& at) {
+  CHECK_EQ(co_await at.get("/counters"), R"(503 {"error":"busy"})");
+  // The first core has not used either server yet.
+  CHECK_EQ(co_await at.get("/counters"),
+           R"(200 {"postgres":{"open":7,"behind":11,"waited":13,"waited_ns":17},)"
+           R"("memcached":{"open":5,"behind":19,"waited":23,"waited_ns":29},"busy_ns":[]})");
+}
+
+// Two at the first core, each of which asks again as soon as it knows.
+task<void> asks_and_asks(auto& net, shop::services& with, shop::post_office& others) {
+  const shop::connection_counters each{1, 2, 3, 4};
+  const auto answer = [&](io::cancel_token stop) {
+    return with.counting.answer(others, [&] { return shop::counters{each, each, {}}; }, stop);
+  };
+  int right = 0;
+  const auto ask = [&]() -> task<void> {
+    (void)co_await net.loop().sleep_for(1_ms); // the other has begun
+    for (int i = 0; i < 20; ++i) {
+      const shop::counters all = co_await with.counting.of_all(others, {each, each, {}});
+      right += all.postgres.open == 2 && all.memcached.waited_ns == 8 ? 1 : 0;
+    }
+  };
+  co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
+    scope.start(answer(net.core().stop()));
+    if (net.core().first()) {
+      scope.start(ask());
+      scope.start(ask());
+    }
+    (void)co_await net.ctrl_c();
+    scope.cancel();
+  });
+  if (net.core().first())
+    CHECK_EQ(right, 40);
+}
+task<void> looks_on(scene& at) { (void)co_await at.net.loop().sleep_for(5_s); }
+
 } // namespace
 
 TEST_CASE("shop: a customer signs in, looks around and buys") {
@@ -478,8 +665,48 @@ TEST_CASE("shop: a customer signs in, looks around and buys") {
 TEST_CASE("shop: the same over a network that cuts everything into pieces") {
   for (std::uint64_t seed = 2; seed < 6; ++seed) {
     data has;
-    with_shop(has, buys, seed);
+    with_shop(has, buys, {.seed = seed, .cores = seed % 3 + 1});
   }
+}
+TEST_CASE("shop: all cores are one shop, also for who comes in on one and leaves on another") {
+  data has;
+  with_shop(has, is_known_everywhere, {.cores = 3});
+}
+TEST_CASE("shop: the counters are those of all cores, whichever is asked") {
+  data has;
+  with_shop(has, counts_all_cores, {.cores = 3});
+}
+TEST_CASE("shop: a core that has not begun is missed, and no sum is given without it") {
+  data has;
+  with_shop(has, waits_for_the_last_core,
+            {.cores = 3, .on_cores = [](auto& cores) { cores.starts_late(1, 5_s); }});
+}
+TEST_CASE("shop: so is one that does not answer, for a second") {
+  data has;
+  with_shop(has, hears_nothing_of_a_core, {.cores = 2}, one_serves);
+}
+TEST_CASE("shop: a stop does not wait for a core that does not answer") {
+  data has;
+  std::optional<time::duration> waited;
+  with_shop(has, [&](scene& at) { return goes_home_early(at, waited); }, {.cores = 2}, one_serves);
+  REQUIRE(waited.has_value());
+  CHECK(*waited >= 100_ms);
+  CHECK(*waited < 200_ms);
+}
+TEST_CASE("shop: an answer that comes too late is not taken for one to the next question") {
+  data has;
+  with_shop(has, hears_two_answers, {.cores = 2},
+            [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
+              return net.core().first() ? shop::serve(net, with, others, asked)
+                                        : answers_too_late(net, others);
+            });
+}
+TEST_CASE("shop: two who ask one core for the counters at once each get a whole sum") {
+  data has;
+  with_shop(has, looks_on, {.cores = 2},
+            [](auto& net, auto& with, auto& others, const auto&) -> task<void> {
+              return asks_and_asks(net, with, others);
+            });
 }
 TEST_CASE("shop: a token is worth nothing after the logout") {
   data has;

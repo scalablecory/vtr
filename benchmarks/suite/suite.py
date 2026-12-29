@@ -65,15 +65,14 @@ class Cannot(Exception):
 
 
 class Server:
-    """`speaks` has the ways of asking.WAYS; `most` is on how many processors it can be measured,
-    and `ours` that vtr's own build makes it."""
+    """`speaks` has the ways of asking.WAYS, and `ours` that vtr's own build makes it."""
 
-    def __init__(self, program, speaks, most=None, ours=False):
-        self.program, self.speaks, self.most, self.ours = program, speaks, most, ours
+    def __init__(self, program, speaks, ours=False):
+        self.program, self.speaks, self.ours = program, speaks, ours
 
 
 SERVERS = {
-    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), most=1, ours=True),
+    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), ours=True),
     'tokio': Server('build/suite/tokio/release/shop', tuple(suite_page.WAYS)),
     'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
                      tuple(suite_page.WAYS)),
@@ -269,28 +268,26 @@ def load_failed(file):
     return ''
 
 
-def runtime_of(program, processors):
-    """What .NET was told, by the file beside the program: its versions and its garbage collector.
-    Empty for others. On one processor .NET leaves the collector for servers out."""
+def collector_of(program, processors):
+    """Which garbage collector .NET uses for it, by the file beside the program. Empty for others,
+    which have none. On one processor .NET leaves the collector for servers out."""
     told = read_json(os.path.splitext(program)[0] + '.runtimeconfig.json')
     if told is None:
         return ''
-    options = told['runtimeOptions']
-    config = options.get('configProperties', {})
+    config = told['runtimeOptions'].get('configProperties', {})
     collector = 'the garbage collector for workstations'
     if config.get('System.GC.Server'):
         collector = 'the garbage collector for servers' if processors > 1 else (
             'set to the garbage collector for servers, in whose place .NET takes the one for '
             'workstations on one processor')
-    return '%s; %s' % (', '.join('%s %s' % (each['name'], each['version'])
-                                 for each in options.get('includedFrameworks', [])), collector)
+    return collector
 
 
 def about(noted, known):
     """The lines on a server: `noted` is what the folder has of the program that was measured,
     `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
-    if noted['runtime']:
-        yield noted['runtime']
+    if noted['collector']:
+        yield noted['collector']
     yield 'started with ' + ' '.join([*('%s=%s' % each for each in noted['environment'].items()),
                                       *noted['arguments']])
     same = known.get('sources') == noted['sources']
@@ -345,18 +342,17 @@ class Suite:
         """Refuses a folder of another measurement: a page never mixes two."""
         now = {**self.settings(), 'the load tool': digest(self.load),
                **{'the program of ' + name: digest(self.programs[name])
-                  for name in self.servers if name not in self.cannot()}}
+                  for name in self.servers}}
         kept = read_json(self.path('suite.json'))
         if kept is None:
             os.makedirs(self.folder, exist_ok=True)
             if os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            keep_json(self.path('programs.json'), {name: {
+            keep_json(self.path('programs.json'), {'tree': built.checked_out(), 'servers': {name: {
                 'sources': '' if name in self.elsewhere else built.sources(name),
-                'runtime': runtime_of(self.programs[name], len(self.division.server)),
-                **self.given[name], 'ours': SERVERS[name].ours}
-                                                   for name in self.servers})
+                'collector': collector_of(self.programs[name], len(self.division.server)),
+                **self.given[name], 'ours': SERVERS[name].ours} for name in self.servers}})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -364,14 +360,6 @@ class Suite:
             raise Cannot('%s was begun with another measure, and one page never mixes two. Not '
                          'the same: %s. Take a new folder, or the options that it was begun with' %
                          (self.folder, ', '.join(other)))
-
-    def cannot(self):
-        """The servers that this division cannot measure, each with the reason."""
-        many = len(self.division.server)
-        return {name: "%s's shop runs on %d processor%s so far, and here a server has %d: "
-                      '--division %d/... measures it' % (
-                          suite_page.TITLES[name], most, 's' * (most > 1), many, most)
-                for name in self.servers if (most := SERVERS[name].most) and most < many}
 
     def spoken(self, name):
         return [way for way in self.ways if way in SERVERS[name].speaks]
@@ -389,7 +377,7 @@ class Suite:
                 conformance.Shop, 'settings'):
             problems.append('conformance.py cannot start a server with settings of a file yet')
         for name in self.servers:
-            if name in self.cannot() or name in self.elsewhere:
+            if name in self.elsewhere:
                 continue
             if SERVERS[name].ours:
                 problems.append(not_built(SERVERS[name].program))
@@ -527,11 +515,15 @@ class Suite:
         keep_json(base + '.json', note)
         return note
 
+    def seconds_of(self, rate):
+        """How long a row is measured."""
+        return RATE_SECONDS if rate else FULL_SECONDS
+
     def one_row(self, name, shop, file, way, rate):
         """Why it failed; empty: it did not."""
         with open(file + '.txt', 'w', encoding='utf-8') as said:
             self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
-                     str(RATE_SECONDS if rate else FULL_SECONDS),
+                     str(self.seconds_of(rate)),
                      *(['--rate', str(rate)] if rate else []), '--result', file + '.json')
         if not os.path.exists(file + '.json'):
             return 'there was no result: ' + last_line(file + '.txt')
@@ -581,7 +573,8 @@ class Suite:
     def kept(self):
         """What the folder holds, for the page."""
         out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
-        judged = read_json(self.judged) or {}
+        judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
+        out.tree = programs['tree']
         for name in self.servers:
             for way in self.ways:
                 if way not in SERVERS[name].speaks:
@@ -594,10 +587,8 @@ class Suite:
                 if not isinstance(rate, int):
                     out.without[name, suite_page.share_row(int(share))] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
-            out.about[name] = list(about(read_json(self.path('programs.json'))[name],
+            out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else judged.get(name, {})))
-        for name, why in self.cannot().items():
-            out.without[name, None] = why
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -619,7 +610,7 @@ class Suite:
         kept = read_json(self.path('suite.json')) or {}
         return self.settings().items() <= kept.items() and all(
             (read_json(self.base(name, turn) + '.json') or {'failed': 'not there'})['failed'] == ''
-            for name in self.servers if name not in self.cannot() for turn in range(self.starts))
+            for name in self.servers for turn in range(self.starts))
 
     def run(self):
         """Whether each row has a number."""
@@ -629,8 +620,8 @@ class Suite:
             print(self.division.text())
             with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE) if self.starts > 1
                   else contextlib.nullcontext()):  # a trial has no verdict that others could spoil
-                names = [name for name in self.servers if name not in self.cannot()
-                         and self.spoken(name) and not self.conforms(name)]
+                names = [name for name in self.servers
+                         if self.spoken(name) and not self.conforms(name)]
                 rates = {name: self.rates_of(name) for name in names}
                 common = min((its['75'] for its in rates.values()
                               if isinstance(its.get('75'), int)), default=None)
@@ -675,21 +666,23 @@ def names_of(text, known, option):
     return names
 
 
-def asked_for(words):
-    parser = argparse.ArgumentParser(description=__doc__,
+def options_of(about_it):
+    """The options that suite_long.py has too."""
+    parser = argparse.ArgumentParser(description=about_it,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('folder', metavar='FOLDER')
     parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
     parser.add_argument('--servers', default=','.join(SERVERS))
-    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
-    parser.add_argument('--starts', type=int, default=10)
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH',
                         help='a server that was built elsewhere')
     parser.add_argument('--settings', metavar='FILE',
                         help='the arguments and environment of each server, as JSON')
-    said = parser.parse_args(words)
-    if said.starts < 1:
-        raise Cannot('--starts takes 1 or more')
+    return parser
+
+
+def made_of(said):
+    """What both take of those options: the folder, the division, the servers, their programs,
+    those of them that were built elsewhere, and their settings."""
     programs = {name: os.path.join(ROOT, its.program) for name, its in SERVERS.items()}
     elsewhere = []
     for each in said.program:
@@ -698,17 +691,28 @@ def asked_for(words):
             raise Cannot('--program takes a server and its program, as vtr=/a/folder/shop')
         programs[name] = os.path.abspath(path)
         elsewhere.append(name)
-    return Suite(os.path.abspath(said.folder),
-                 Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
-                 names_of(said.servers, SERVERS, 'servers'),
-                 names_of(said.ways, suite_page.WAYS, 'ways'), said.starts, programs, elsewhere,
-                 settings_in(said.settings) if said.settings else None)
+    return {'folder': os.path.abspath(said.folder),
+            'division': Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
+            'servers': names_of(said.servers, SERVERS, 'servers'), 'programs': programs,
+            'elsewhere': elsewhere, 'given': settings_in(said.settings) if said.settings else None}
 
 
-def main():
+def asked_for(words):
+    parser = options_of(__doc__)
+    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
+    parser.add_argument('--starts', type=int, default=10)
+    said = parser.parse_args(words)
+    if said.starts < 1:
+        raise Cannot('--starts takes 1 or more')
+    return Suite(ways=names_of(said.ways, suite_page.WAYS, 'ways'), starts=said.starts,
+                 **made_of(said))
+
+
+def main(asked=asked_for):
+    """`asked` makes a Suite of the words."""
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     try:
-        return 0 if asked_for(sys.argv[1:]).run() else 1
+        return 0 if asked(sys.argv[1:]).run() else 1
     except (Cannot, database.Missing, readable.Unreadable, lock.Busy) as why:
         print('suite: %s' % why, file=sys.stderr)
         return 2

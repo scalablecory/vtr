@@ -117,6 +117,25 @@ costs that no trace asks for stay in 12k, 12j and 17.
           ID for a while, and it refuses the client's next move until one comes: a packet
           was refused in 6 of 100 of those worlds at 5 % loss, in 14 (four IDs) and 42
           (two) at 20 %, in none without loss.
+    - [x] A client with two IDs that turns back to its earlier address within 5 ms, or
+          moves on after coming back to a proven one, is followed (`quic_paths_test`). It
+          was lost before in the first case and refused in the second.
+  - [x] Copies of a client's packets that keep coming from a proven address where nobody
+        is any more do not renew that address's validation (`quic_paths_test`). A 1 MB
+        download with a copy every 20 ms had not ended after 100 s and drew 9.3 MB there;
+        now it takes 6.7 s and 0.57 MB (from another port of the same host 13.4 s and
+        1.1 MB, 40 s and 15.9 MB before).
+    - [ ] It takes 0.5 s without copies: who can send one before each of the client's own
+          packets still slows a connection down. And a copy still draws far more than its
+          size: 1.77 MB went to the dead address for 5 KB of copies, one every 40 ms.
+    - [ ] Dearer since then: one copy per round trip from a new host. 1 MB takes 3.24 s
+          and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms, where 3.0 MB and not 1.1
+          go to that host in 20 runs. None stays unfinished. The cause, by its reader: the
+          open validation sends no new challenge for a returning copy, so stream data
+          takes its allowance. Owe a new challenge, keep the deadline: 2.21 s and 8.69 s.
+    - [ ] The random worlds of moves (`fourteen`, `tenworlds`) as a test in the tree, and
+          a path's state as one enum in place of flags.
+    - [ ] `quic_on_demand_fuzz` bounds one input's work: 4,749 inputs in 60 s prove little.
   - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
         any of the last four proves the address, for round trips longer than the PTO
         (`quic_paths_test`).
@@ -191,6 +210,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
+- [ ] 14. For the suite, from the self-reviews of vtr's shop (2026-12-29):
+  - [ ] `race.sh` in `benchmarks/suite`: a server's program built with linux-tsan, all calls
+        at once from many clients, SIGTERM, `conformance.py`; it prints the number of
+        reports and how long the end took, with a planted race as its control.
+  - [ ] `conformance.py` keeps a list of servers that cheat (a password remembered, a row
+        kept, a statement left out), each refused by a named case.
+  - [ ] The contract: for each input of a call its wrong forms with their status, and for
+        each counter one sentence of what it counts and one of what it leaves out.
+  - [ ] A script counts the lines of the three shops for the README's table and says when
+        the table is stale.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
