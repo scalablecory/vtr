@@ -50,7 +50,8 @@ task<void> serve(net::system_network& net, listener_type& door, tls::testing::id
       how == manner::old || how == manner::refuses) {
     std::byte hello[4096];
     try {
-      (void)co_await below->read(vtr::lease::borrow(hello), stop);
+      const auto got = co_await below->read(vtr::lease::borrow(hello), stop);
+      saw.heard.assign(reinterpret_cast<const char*>(hello), got.status ? *got.status : 0);
       if (how == manner::plain)
         co_await say_raw(*below, "HTTP/1.0 400 Bad Request\r\n\r\n");
       if (how == manner::old) // a record with the alert protocol_version
@@ -86,7 +87,8 @@ task<void> serve(net::system_network& net, listener_type& door, tls::testing::id
 }
 
 // A client that says hello and hears the answer.
-task<std::string> greet(secure stream) {
+template <class Stream>
+task<std::string> greet(Stream stream) {
   std::string hello = "hello\n", heard(64, '\0');
   (void)co_await io::write_all(stream, bytes_of(hello));
   const auto got =
@@ -266,6 +268,50 @@ TEST_CASE("tls connect: the server chooses of what the client can speak") {
   };
   CHECK_EQ(chosen(old), "http/1.1");
   CHECK_EQ(chosen({}), "");
+}
+
+namespace {
+using one_of_each = tls::provider<tls::suite_list<tls::aes_128_gcm_sha256>,
+                                  tls::group_list<tls::x25519>, tls::default_schemes>;
+
+template <class... Provider>
+task<std::string> greet_over(net::system_network& net, std::uint16_t port,
+                             tls::connect_options options) {
+  auto to = co_await net.connect({loopback, port});
+  co_return co_await greet(
+      co_await tls::over<Provider...>(net, std::move(*to), "server.test", options));
+}
+// How many ciphers and key exchanges the client's first message names.
+template <class... Provider>
+std::pair<std::size_t, std::size_t> offered() {
+  meeting one;
+  one.how = manner::hangs_up;
+  (void)one.run([&](auto& net, auto&, std::uint16_t port) {
+    return greet_over<Provider...>(net, port, one.theirs.options());
+  });
+  // Behind the headers of a record and of a message, 5 and 4 bytes.
+  tls::client_hello hello;
+  const auto sent = std::as_bytes(std::span(one.saw.heard));
+  REQUIRE(sent.size() > 9);
+  REQUIRE(tls::parse_client_hello(sent.subspan(9), hello).has_value());
+  const tls::extension* const groups = hello.extensions.find(tls::ext::supported_groups);
+  REQUIRE(groups != nullptr);
+  const auto named = tls::parse_supported_groups(groups->data);
+  REQUIRE(named.has_value());
+  CHECK(hello.cipher_suites.contains(tls::aes_128_gcm_sha256::code));
+  CHECK(named->contains(tls::x25519::code));
+  return {hello.cipher_suites.size(), named->size()};
+}
+} // namespace
+
+TEST_CASE("tls connect: a program that names one cipher and one key exchange offers no other") {
+  CHECK_EQ(offered<one_of_each>(), std::pair(1uz, 1uz));
+  CHECK_EQ(offered<>(), std::pair(tls::default_suites::size, tls::default_groups::size));
+  meeting one;
+  CHECK_EQ(one.run([&](auto& net, auto&, std::uint16_t port) {
+    return greet_over<one_of_each>(net, port, one.theirs.options());
+  }),
+           "hello\n");
 }
 
 TEST_CASE("tls connect: a certificate out of its dates") {

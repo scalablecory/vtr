@@ -37,31 +37,33 @@ clock_ref clock_of(Network& net, const time_source& option) {
     raise_error(connect_error::no_clock);
 }
 
-template <class Network, class Stream>
-task<std::optional<secure_stream<Stream>>>
+template <tls_provider Provider, class Network, class Stream>
+task<std::optional<secure_stream<Stream, Provider>>>
 shake_hands_trusting(Network& net, Stream stream, std::string_view name, x509::trusted_view trusted,
                      const connect_options& options, io::cancel_token stop) {
-  auto block = make_block(net.loop(), net.entropy(), clock_of(net, options.clock),
-                          remembering_authenticator(trusted, options.exactly), std::move(stream),
-                          name, options.alpn);
+  auto block = make_block<Provider>(net.loop(), net.entropy(), clock_of(net, options.clock),
+                                    remembering_authenticator(trusted, options.exactly),
+                                    std::move(stream), name, options.alpn);
   const bool secure = co_await block->shake_hands(stop);
   if (!secure)
     co_return std::nullopt;
-  co_return secure_stream<Stream>(std::move(block));
+  co_return secure_stream<Stream, Provider>(std::move(block));
 }
 
 // Empty when `stop` came first. `options` lives until the task has ended.
-template <class Network, class Stream>
-task<std::optional<secure_stream<Stream>>>
+template <tls_provider Provider, class Network, class Stream>
+task<std::optional<secure_stream<Stream, Provider>>>
 shake_hands(Network& net, Stream stream, std::string_view name, const connect_options& options,
             io::cancel_token stop) {
   if (options.authorities.given() || options.exactly.given()) {
     const auto known = options.authorities.given().value_or(x509::trusted_view());
-    co_return co_await shake_hands_trusting(net, std::move(stream), name, known, options, stop);
+    co_return co_await shake_hands_trusting<Provider>(net, std::move(stream), name, known, options,
+                                                      stop);
   }
   if constexpr (knows_authorities<Network>) {
     const auto known = net.authorities(); // read when the server is there
-    co_return co_await shake_hands_trusting(net, std::move(stream), name, known, options, stop);
+    co_return co_await shake_hands_trusting<Provider>(net, std::move(stream), name, known, options,
+                                                      stop);
   } else {
     raise_error(connect_error::no_authorities);
   }
@@ -74,7 +76,7 @@ connect_and_shake(Network& net, Names& names, std::string_view host, std::uint16
   auto open = co_await reach(net, names, host, port, stop);
   if (!open)
     co_return std::nullopt;
-  co_return co_await shake_hands(net, std::move(*open), host, options, stop);
+  co_return co_await shake_hands<default_provider>(net, std::move(*open), host, options, stop);
 }
 
 // The time is over. Throws: the network's own trouble (net::trouble_of), else connect_error

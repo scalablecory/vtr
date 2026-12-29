@@ -8,8 +8,11 @@
 // (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
 // FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
 // connections and hands each to a child, which answers, "apart" for one that hands them to a
-// process that is no child of it, and "two" for one that listens on 127.0.0.2 as well. It ends when
-// its input is closed.
+// process that is no child of it, "two" for one that listens on 127.0.0.2 as well, "h2" for one
+// that speaks HTTP/2 without TLS (RFC 9113) and nothing else, and "strays" for one that binds
+// itself to one processor and has a thread that may run on all; "late" for the same whose thread
+// comes with the eighth connection; and "cold" for one that computes five times as long in the
+// first 3 seconds after its first request. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -26,6 +29,7 @@
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <poll.h>
+#include <sched.h>
 #include <sys/epoll.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
@@ -55,12 +59,63 @@ void compute(std::int64_t ns) {
 struct answer {
   std::int64_t due;
   int to;
-  std::uint64_t guest; // which connection of that number
+  std::uint64_t guest;      // which connection of that number
+  std::uint32_t stream = 0; // of HTTP/2
 };
 struct connection {
   std::uint64_t guest;
   std::string heard;
+  bool greeted = false; // its preface of HTTP/2 has come
 };
+
+// A frame of HTTP/2 (RFC 9113 4.1).
+std::string frame(std::uint8_t type, std::uint8_t flags, std::uint32_t stream,
+                  std::string_view payload) {
+  std::string out;
+  const auto size = static_cast<std::uint32_t>(payload.size());
+  for (const std::uint32_t byte :
+       {size >> 16, size >> 8, size, std::uint32_t{type}, std::uint32_t{flags}, stream >> 24,
+        stream >> 16, stream >> 8, stream})
+    out += static_cast<char>(byte);
+  return out.append(payload);
+}
+constexpr std::uint8_t data_frame = 0, headers_frame = 1, settings_frame = 4;
+constexpr std::uint8_t end_stream = 1, end_headers = 4, ack = 1;
+std::string http2_answer(std::uint32_t stream) {
+  return frame(headers_frame, end_headers, stream, "\x88") + // :status 200 (RFC 7541, appendix A)
+         frame(data_frame, end_stream, stream, "plain answer");
+}
+// Takes the whole frames that have come. Calls `asked` with the stream of each request, and returns
+// what is to be said at once. A request is one HEADERS frame, as the load tool sends it.
+template <class Asked>
+std::string hear_http2(connection& from, Asked asked) {
+  constexpr std::string_view preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+  std::string out;
+  std::size_t at = 0;
+  if (!from.greeted) {
+    if (from.heard.size() < preface.size())
+      return out;
+    from.greeted = true;
+    at = preface.size();
+    out = frame(settings_frame, 0, 0, "");
+  }
+  const auto number = [&](std::size_t place, int bytes) {
+    std::uint32_t value = 0;
+    for (; bytes != 0; --bytes)
+      value = value << 8 | static_cast<unsigned char>(from.heard[place++]);
+    return value;
+  };
+  while (from.heard.size() - at >= 9 && from.heard.size() - at - 9 >= number(at, 3)) {
+    const std::uint32_t type = number(at + 3, 1);
+    if (type == headers_frame)
+      asked(number(at + 5, 4));
+    if (type == settings_frame && number(at + 4, 1) != ack)
+      out += frame(settings_frame, ack, 0, "");
+    at += 9 + number(at, 3);
+  }
+  from.heard.erase(0, at);
+  return out;
+}
 
 [[noreturn]] void fail(const char* what) {
   std::perror(what);
@@ -134,6 +189,15 @@ int split(int door, bool apart) {
   return ends[1];
 }
 
+void bind_to_first(const ::cpu_set_t& processors) {
+  ::cpu_set_t one;
+  CPU_ZERO(&one);
+  for (int i = 0; i < CPU_SETSIZE && CPU_COUNT(&one) == 0; ++i)
+    if (CPU_ISSET(i, &processors))
+      CPU_SET(i, &one);
+  ::sched_setaffinity(0, sizeof one, &one);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -167,6 +231,13 @@ int main(int argc, char** argv) {
   if (form == "threads")
     for (int i = 0; i < 7; ++i)
       std::thread([] { ::pause(); }).detach();
+  ::cpu_set_t everywhere;
+  if (::sched_getaffinity(0, sizeof everywhere, &everywhere) != 0)
+    fail("sched_getaffinity");
+  if (form == "strays")
+    std::thread([] { ::pause(); }).detach();
+  if (form == "strays" || form == "late")
+    bind_to_first(everywhere);
   std::printf("%u %d\n", static_cast<unsigned>(ntohs(at.sin_port)), static_cast<int>(::getpid()));
   std::fflush(stdout);
 
@@ -204,8 +275,11 @@ int main(int argc, char** argv) {
       while (!due.empty() && due.front().due <= now && due.front().to == next.to &&
              due.front().guest == next.guest) {
         if (work > 0)
-          compute(work);
-        all += text;
+          compute(form == "cold" && now < first + 3'000'000'000 ? 5 * work : work);
+        if (due.front().stream != 0)
+          all += http2_answer(due.front().stream);
+        else
+          all += text;
         due.pop_front();
       }
       const auto to = guests.find(next.to);
@@ -231,8 +305,13 @@ int main(int argc, char** argv) {
           continue;
         const int on = 1;
         ::setsockopt(guest, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-        guests[guest] = {++counted, {}};
+        guests[guest] = {.guest = ++counted, .heard = {}};
         watch(guest);
+        if (form == "late" && counted == 8)
+          std::thread([everywhere] {
+            ::sched_setaffinity(0, sizeof everywhere, &everywhere);
+            ::pause();
+          }).detach();
         continue;
       }
       char room[16384];
@@ -252,10 +331,17 @@ int main(int argc, char** argv) {
         first = now;
       connection& from = guests[fd];
       from.heard.append(room, static_cast<std::size_t>(got));
+      if (form == "h2") {
+        const std::string said = hear_http2(from, [&](std::uint32_t stream) {
+          due.push_back({now + delay, fd, from.guest, stream});
+        });
+        (void)::send(fd, said.data(), said.size(), MSG_NOSIGNAL);
+        continue;
+      }
       std::size_t used = 0;
       for (std::size_t end = 0; (end = from.heard.find("\r\n\r\n", used)) != std::string::npos;
            used = end + 4)
-        due.push_back({now + delay, fd, from.guest});
+        due.push_back({.due = now + delay, .to = fd, .guest = from.guest});
       from.heard.erase(0, used);
     }
   }

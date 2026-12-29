@@ -136,6 +136,11 @@ TEST_CASE("load: what cannot be done is refused with the reason") {
       CHECK(has(refusal({"localhost", name, bad}), "takes a whole number from 1"));
   }
   CHECK(has(refusal({"localhost", "--warm-up", "-1"}), "takes a whole number from 0"));
+  CHECK_EQ(refusal({"localhost", "--at-once", "101", "--http2"}),
+           "with HTTP/2 at most 100 requests are at once on a connection, for every server alike: "
+           "ASP.NET Core takes no more. Give more --connections");
+  CHECK(typed({"localhost", "--at-once", "100", "--http2"}).has_value());
+  CHECK(typed({"localhost", "--at-once", "101"}).has_value());
   const auto help = typed({"--help"});
   REQUIRE(help);
   CHECK(help->help);
@@ -270,10 +275,11 @@ TEST_CASE("load: numbers are written with three digits that count") {
 TEST_CASE("load: the table has the median of the runs, the lowest and the highest") {
   load::options what = *typed({"localhost:8080"});
   const std::string text =
-      told(what, {ten_seconds(3000, 3_ms), ten_seconds(1000, 1_ms), ten_seconds(2000, 7_ms)});
+      told(what, {ten_seconds(3000, 3_ms), ten_seconds(1000, 1_ms), ten_seconds(2000, 7_ms)}, true,
+           {.before = {.seconds = 17, .steady = true}});
   CHECK(has(text, "http://localhost:8080/\n"
                   "HTTP/1.1, 64 connections, 1 at once on each, as many requests as are answered\n"
-                  "3 runs of 10 s after 2 s of warm-up, 1 thread makes the load\n"));
+                  "3 runs of 10 s after 17 s of warm-up, 1 thread makes the load\n"));
   CHECK(has(text, "                         median       lowest      highest\n"
                   "requests a second         2,000        1,000        3,000\n"
                   "latency P50             3.00 ms      1.00 ms      7.00 ms\n"));
@@ -284,6 +290,19 @@ TEST_CASE("load: the table has the median of the runs, the lowest and the highes
   CHECK(has(told(what, {ten_seconds(10, 1_ms)}, false), "The first two answers differed"));
   CHECK_EQ(load::run_line(what, 2, ten_seconds(1234, 1_ms)),
            "run 2 of 3: 1,234 requests a second, P50 1.00 ms, P99 1.00 ms\n");
+}
+
+TEST_CASE("load: a server that still changed at the end of the warm-up is told, and marked") {
+  const load::options what = *typed({"localhost"});
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  const std::string_view line = "At the end of the warm-up the server's times or answers still";
+  for (const bool steady : {true, false}) {
+    const load::server_use server{.before = {.seconds = 60, .steady = steady}};
+    CHECK_EQ(has(told(what, runs, true, server), line), !steady);
+    const auto marks = load::flaws(what, 1, runs, server);
+    CHECK_EQ(std::count(marks.begin(), marks.end(), "not warmed up"), steady ? 0 : 1);
+  }
+  CHECK(has(told(what, runs), "3 runs of 10 s without a warm-up, 1 thread makes the load\n"));
 }
 
 TEST_CASE("load: of an even number of runs the median is the mean of the middle two") {
@@ -459,7 +478,8 @@ TEST_CASE("load: so little computing that somebody else must do the work is not 
   CHECK(!load::believable(99_ms, 1'000'000, 10));
   CHECK(load::believable(0_s, 0, 1));
   const load::options what = *typed({"localhost"});
-  const load::server_use other{.name = "shop", .processors = 4, .shares = {}, .too_little = true};
+  const load::server_use other{
+      .name = "shop", .processors = 4, .shares = {}, .unknown = load::too_little_text()};
   const std::string text = told(what, {ten_seconds(1000, 1_ms)}, true, other);
   CHECK(has(text, "How much the server computed is not known: the server's processes computed less "
                   "than a microsecond for each request, so another process does its work. Name "

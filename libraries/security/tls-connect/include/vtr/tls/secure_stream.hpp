@@ -25,19 +25,22 @@
 #include <vtr/io/concepts.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/tls/detail/secure_block.hpp>
+#include <vtr/tls/provider.hpp>
 
 namespace vtr::tls {
 
 // A TLS 1.3 connection over a `Stream`. One read and one write at a time, which end before it
-// goes. An object that was moved from can only be destroyed or assigned to.
-template <io::converted_stream Stream>
+// goes. An object that was moved from can only be destroyed or assigned to. `Provider` has the
+// ciphers and the key exchanges that it can agree on (vtr/tls/provider.hpp).
+template <io::converted_stream Stream, tls_provider Provider = default_provider>
 class secure_stream {
 public:
   // The bytes of one connection, but for the frames of the calls that wait.
-  static constexpr std::size_t memory = sizeof(detail::secure_block<Stream>);
+  static constexpr std::size_t memory = sizeof(detail::secure_block<Stream, Provider>);
 
   // For tls::over, which has shaken hands.
-  explicit secure_stream(detail::block_owner<Stream> made) noexcept : block_(std::move(made)) {}
+  explicit secure_stream(detail::block_owner<Stream, Provider> made) noexcept
+      : block_(std::move(made)) {}
 
   auto read(vtr::lease buffer, io::cancel_token stop = {}) {
     return block_->state().read(std::move(buffer), stop);
@@ -81,7 +84,7 @@ public:
   }
 
 private:
-  detail::block_owner<Stream> block_;
+  detail::block_owner<Stream, Provider> block_;
 };
 
 } // namespace vtr::tls

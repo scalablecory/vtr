@@ -32,9 +32,10 @@ struct outgoing {
 
 // What becomes of a request whose connection ended before its answer did.
 enum class fate : std::uint8_t {
-  lost,      // its answer had begun, or this server answers nothing
-  announced, // it goes out again: the server had said that the connection ends
-  dropped,   // it goes out again: the server had said nothing
+  lost,        // its answer had begun, or this server answers nothing
+  announced,   // it goes out again: the server had said that the connection ends
+  thrown_back, // it goes out again: the server had ended the connection with an error
+  dropped,     // it goes out again: the server had said nothing
 };
 
 // One connection's HTTP/1.1.
@@ -100,6 +101,13 @@ public:
   [[nodiscard]] bool over() const noexcept {
     return reader_.broken() || odd_ || (reader_.said_close() && !reader_.in_content());
   }
+  // Whether it takes a new request. Here it does until it is over: the answer that says that the
+  // connection ends is its last one.
+  [[nodiscard]] static constexpr bool takes_more() noexcept { return true; }
+  // Whether the server has said that it will not do a request that is sent.
+  [[nodiscard]] static constexpr bool gave_back(const mark&) noexcept { return false; }
+  // The name of the error with which the server ends the connection; empty: it has said none.
+  [[nodiscard]] static constexpr std::string_view ended_with() noexcept { return {}; }
   // The server ended the connection.
   template <class Asked>
   void closed(Asked& asked) {

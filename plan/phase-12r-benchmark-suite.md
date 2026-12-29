@@ -278,6 +278,11 @@ for each core. For the owner: point it at any server and read the table.
       histogram of its own whose error is under 1 %; the largest and least of the runs.
   - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
         `benchmarks/suite/load`, a program of its own that needs no suite.
+  - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree
+        within 5 % (or as well as they do by chance), by the same rule for all servers;
+        the report says how long it took and whether the server became steady
+        (`load_histogram_test`, `load_program_test`). It is one for all runs and shares,
+        and no server is started again between them.
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
@@ -298,16 +303,33 @@ for each core. For the owner: point it at any server and read the table.
           wrong; and 101 streams refused, since Kestrel takes 100.
     - [x] h2c and HTTP/2 by TLS against the shop on Tokio, by hand (2026-12-28), the same
           check: no request lost or wrong.
-    - [ ] h2c against ASP.NET Core's server, once it has the port of `--listen-h2c`.
+    - [x] h2c against ASP.NET Core's server, by hand (2026-12-29): a page of the shop with
+          1, 10 and 100 streams at once and with a rate, no request lost or wrong. The
+          default warm-up went on for 20 s there.
     - [ ] HTTP/3.
     - [ ] A script that repeats all of it.
   - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
         batches and cannot start a request at a set moment. By TLS, and without it with
         prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
         the number of streams (`load_http2_test`, `load_http2_fuzz`).
-    - [ ] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
-          them the tool has to make a new one: now its requests would hang, and be told as
-          unanswered. At 10,000 a second on one connection that is 30 hours.
+    - [x] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
+          them the tool makes a new one (`load_http2_test`, with a limit of 50).
+    - [x] At most 100 requests at once on a connection, Kestrel's own limit, for every
+          server; `--at-once` over it is refused with that reason (`load_words_test`).
+    - [x] After a GOAWAY new requests go to a new connection at once, and the old one ends
+          its streams; one with an error is told by its name and counts as the server's
+          failure; the lowest stream limit of the run is told (`load_http2_test`).
+          HTTP/3 takes the same shape (`benchmarks/suite/load/link.hpp`).
+    - [x] A test that sees a slow tool on a busy computer: its instructions and processor
+          time for a request, for HTTP/1.1 and HTTP/2 (`load_program_test`).
+    - [ ] The same for HTTP/3.
+    - [ ] The tool's work for a request grows with the streams on a connection (11,000
+          instructions at 100): the tool looks through the requests, and
+          `http2::connection` through its slots. Harmless with the limit of 100.
+  - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
+        them on the server's side everywhere; the report names them, and
+        `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
+    - [ ] The same for QUIC, with HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
@@ -340,6 +362,11 @@ for each core. For the owner: point it at any server and read the table.
         up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
         looked at for longer, and the report says how much of the rate a point is
         (`load_share_test`).
+  - [x] A server whose threads may run on other processors than it was started on (MsQuic
+        binds its own to all of the computer) gets no share: both numbers are told, with
+        `--server-processors` as the way out. Looked at again after each run, since such
+        threads can come with the load (`load_share_test`, `load_server_cpu_test`). With
+        MsQuic itself it is to be seen with HTTP/3.
   - [ ] No test sees that such a look takes four times as long: the search says so
         (`share_search::longer`, tested), and `rate_for` in `main.cpp` does it, untested.
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is

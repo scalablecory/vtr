@@ -45,6 +45,12 @@ struct http2_behaviour {
   // It says after so many requests on a connection that it does no later one, and ends it when
   // these are answered; 0: never.
   std::uint64_t goes_after = 0;
+  // With another code than NO_ERROR it does not answer those either, and ends it at once.
+  vtr::http2::error_code goes_with = vtr::http2::error_code::no_error;
+  // After so many requests on a connection its settings say that it takes `fewer` at once; 0:
+  // never.
+  std::uint64_t fewer_after = 0;
+  std::uint32_t fewer = 0;
   std::uint64_t drops_at = 0; // the request of this number on a connection ends it without a word
   std::size_t pings = 0;      // of the server, in one piece before each answer
   const vtr::tls::testing::identity* who = nullptr; // as behaviour::who
@@ -134,10 +140,18 @@ private:
       seen_->fields += std::string(field.name) + ": " + std::string(field.value) + "\n";
     ++open_;
     seen_->most_open = std::max(seen_->most_open, open_);
+    if (here_ == how_->fewer_after) {
+      std::array<std::byte, 15> settings{};
+      vtr::http2::write_frame_header(settings.data(), {6, vtr::http2::frame_type::settings, 0, 0});
+      settings[10] = std::byte{3}; // SETTINGS_MAX_CONCURRENT_STREAMS
+      vtr::http2::write_u32(&settings[11], how_->fewer);
+      add(settings);
+      news_.set();
+    }
     if (here_ == how_->goes_after) {
       std::array<std::byte, 17> bye;
-      add(std::span(bye).first(
-          vtr::http2::write_goaway(bye.data(), what.stream, vtr::http2::error_code::no_error)));
+      add(std::span(bye).first(vtr::http2::write_goaway(bye.data(), what.stream, how_->goes_with)));
+      news_.set();
     }
     scope.start(answers(what.stream, how_->answer(seen_->requests++), scope.token()));
     return true;
@@ -182,7 +196,8 @@ private:
         if (now.empty()) {
           if (connection_.failed()) // the guest does not speak HTTP/2, and has been told
             break;
-          if (how_->goes_after != 0 && here_ == how_->goes_after && open_ == 0)
+          if (how_->goes_after != 0 && here_ == how_->goes_after &&
+              (open_ == 0 || how_->goes_with != vtr::http2::error_code::no_error))
             break;
           news_.reset();
           const auto more = co_await news_.wait(scope.token());
