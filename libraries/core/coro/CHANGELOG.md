@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `when_all` of a `std::vector` of tasks (`vtr/coro/when_all_range.hpp`), for a
+  number that is known only when the program runs. The results come in a vector with the
+  same allocator; a failure is treated as in the older `when_all`. In an image, a
+  `std::span` of tasks that return nothing.
+
 - With `VTR_ASYNC_FRAMES`, the promise's wrapper around an awaiter whose `await_suspend`
   may throw keeps the awaiting frame current while it runs and gives the core back after
   it returns, so a throw there walks from that frame; one that cannot throw leaves first,

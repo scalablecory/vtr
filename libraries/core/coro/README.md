@@ -15,7 +15,8 @@ cancellation: those are `executor`'s and `async-io`'s.
 - Frames from any allocator of the `allocators` family, passed by type; the default pool
   otherwise.
 - `when_all`, which gives the results of several tasks in their order, without a
-  scheduler.
+  scheduler; also of as many as a program finds out while it runs, from a `std::vector`
+  with any allocator, or, in an image, a `std::span`.
 - `callback`, which waits for anything that calls back, without an allocation; a late or a
   second call does nothing.
 - `start`, for a task that nobody waits for, and a handler for what it throws.
@@ -23,7 +24,8 @@ cancellation: those are `executor`'s and `async-io`'s.
 - Under Clang 20 and later, an awaited call's frame inside its caller's.
 
 API: `vtr/coro/task.hpp` (`task<T>`: awaited once, as an rvalue), `vtr/coro/when_all.hpp`
-(`when_all`), `vtr/coro/callback.hpp` (`callback`), `vtr/coro/start.hpp` (`start`),
+(`when_all`), `vtr/coro/when_all_range.hpp` (`when_all` of a vector or a span),
+`vtr/coro/callback.hpp` (`callback`), `vtr/coro/start.hpp` (`start`),
 `vtr/coro/fixed_frames.hpp` (`fixed_frames`), `vtr/coro/frame.hpp` (where a frame comes
 from, in order: an `std::allocator_arg` parameter, the object's
 `coroutine_frame_allocator()`, the default pool), and for what starts tasks itself
@@ -31,7 +33,8 @@ from, in order: an `std::allocator_arg` parameter, the object's
 header's comments are the reference.
 
 Examples: `examples/coro_example.cpp` (a page that waits for two answers at once and then
-for a third), `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
+for a third), `examples/coro_basket.cpp` (as many answers as a list is long),
+`examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
 (frames in memory of the program's own), `examples/coro_errors.cpp` (failures, and an
 answer that never comes), `examples/coro_give_up.cpp` (tasks that their owner gives up: a
 shop's pages and a lamp that fades), `examples/coro_page_test.cpp` (a test) and
@@ -53,6 +56,9 @@ Footprint gate: `coro_footprint`.
   `frame_allocator_owner`, `default_frames`, the frame trailer.
 - `include/vtr/coro/when_all.hpp`: `when_all`, with and without results, separate so code
   that does not use it carries none of it.
+- `include/vtr/coro/when_all_range.hpp`: `when_all` of a number of tasks that is known
+  only at run time: a `std::span` of `task<void>` everywhere, a `std::vector` in hosted
+  programs.
 - `include/vtr/coro/join.hpp`: what a call that waits for several tasks is built from
   (`join_row`, `join_one`), for `when_all` here and the executor's `when_all` and races;
   `nothing`, the result of a task that returns none.
@@ -84,6 +90,11 @@ operations do not allow it: abandoning one is a usage error, and panics. Destroy
 whose `when_all` still runs destroys the children that have not ended, the last one first,
 and with them what each waits in, under the same rules; no child may be the one who
 destroys it. Coroutine lambdas with captures are not used.
+
+`when_all` of a vector takes the tasks over, and gives the results in a vector with the
+same allocator; both take their room before any task runs. Of a span it takes the tasks
+out, so the places are empty afterwards, and their room must outlive the wait. In both,
+finished tasks keep their frames until the last one has ended.
 
 So an owner gives a task up by destroying it, by assigning to it, or by going itself with
 the task as its member, and each thing that is waited for lets go or panics by name. Not
@@ -127,7 +138,8 @@ coro throws one failure of its own, and carries what a task's body lets escape (
   value instead: `make_detached` returns a null handle and `start_detached` false, the
   task destroyed unstarted and the hook not called. `when_all` throws it when a wrapper's
   frame is refused: no child has run, and every task and the wrappers already made are
-  freed.
+  freed; the tasks of a span stay in it, as they were. For the results of a vector it
+  throws what the vector's allocator throws, also before any task runs.
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
@@ -276,8 +288,8 @@ is in phase 12g's T3 line):
 ## Not supported
 
 - Generators and async generators (no `co_yield`).
-- `when_all` over a range of tasks, whose number is known only when it runs:
-  `exec::with_scope` starts them in a loop.
+- `when_all` that keeps only so many of a vector's tasks going at a time: it starts all.
+  Results from a span: its tasks return nothing, and write where their caller says.
 - Giving up a task from inside its own run (Ownership, above).
 - Awaiting what `callback` returned later than at once, or from an awaiter of the
   program's own: the compiler refuses it. One `done` given to several sources waits for
@@ -295,6 +307,8 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   order; a variable that its task's locals assign to; a result aligned to 64 bytes.
 - `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
   early.
+- `coro_when_all_range_test` (13 cases): the same for a vector and a span, and an empty
+  task in one.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
 - `coro_callback_test` (14 cases): answers, failures, late calls, a place used again.
