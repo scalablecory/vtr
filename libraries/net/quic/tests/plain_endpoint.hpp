@@ -1,6 +1,6 @@
 // What an endpoint has to do with a datagram, found the slow and plain way: by looking at every
 // slot, every connection ID and every record. It keeps no state, so it cannot be out of step with
-// the connections. The endpoint under test is asked the same (endpoint_churn_test.cpp).
+// the connections. The endpoint under test is asked the same (quic_endpoint_churn_test.cpp).
 //
 // It leaves open what the endpoint may choose: which free slot a client gets, which closing
 // connection goes into a record, and which unvalidated handshake makes room. It says nothing of
