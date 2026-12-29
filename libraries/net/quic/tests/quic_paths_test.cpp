@@ -712,10 +712,12 @@ TEST_CASE(
     "path no RTT and no window (9.4)") {
   struct world {
     bool moves;
-    bool lost; // the client says that it got the last packet only
+    bool lost;   // the client says that it got the last packet only
+    bool proven; // it answers the challenge to its new address before that
   };
-  for (const auto& [moves, lost] :
-       {world{true, false}, world{false, false}, world{true, true}, world{false, true}}) {
+  for (const auto& [moves, lost, proven] :
+       {world{true, false, false}, world{true, false, true}, world{true, true, false},
+        world{false, false, false}, world{false, true, false}}) {
     established<> pair;
     auto& net = pair.h;
     auto& server = net.server;
@@ -735,13 +737,26 @@ TEST_CASE(
     REQUIRE(moved_to(net, net.client_addr[local]));
     CHECK_EQ(server.congestion().window(), initial_window);
     const auto smoothed = server.rtt().smoothed();
+    if (proven) {
+      (void)net.flush();
+      const auto asked = std::find_if(log.all.begin(), log.all.end(), [&](const seen& x) {
+        return x.challenge && x.to == net.client_addr[local];
+      });
+      REQUIRE(asked != log.all.end());
+      const auto before = server.statistics().paths_validated;
+      pair.to_server(
+          frames([&](writer& w) { write_path_frame(w, frame_type::path_response, asked->data); }),
+          0, local);
+      REQUIRE(server.statistics().paths_validated == before + 1);
+    }
+    const auto on_its_way = server.congestion().in_flight();
     const std::uint64_t range[2] = {last, lost ? last : first};
     pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }), 0, local);
     REQUIRE(server.state() == conn_state::established);
     if (moves) {
       CHECK_EQ(server.congestion().window(), initial_window);
       if (!lost) // else what is repeated is on its way already
-        CHECK_EQ(server.congestion().in_flight(), 0u);
+        CHECK_EQ(server.congestion().in_flight(), on_its_way);
       CHECK(!server.rtt().has_sample());
     } else if (lost) {
       CHECK(server.congestion().window() < initial_window);
