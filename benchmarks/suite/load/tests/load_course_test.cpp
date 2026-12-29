@@ -5,6 +5,7 @@
 #include "../report.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -27,18 +28,6 @@ bool has(std::string_view text, std::string_view part) {
 }
 
 constexpr std::size_t pieces = 60;
-
-// The value of each piece of a run, by its number.
-template <class Value>
-std::vector<double> each_of(Value value) {
-  std::vector<double> out;
-  for (std::size_t i = 0; i < pieces; ++i)
-    out.push_back(value(static_cast<double>(i)));
-  return out;
-}
-double saw(double i, double height) {
-  return height * static_cast<double>(static_cast<int>(i) % 5);
-}
 
 // A run of so many seconds in which each piece has 1,000 answers after 2 ms, and a server that
 // uses one processor and holds 80 MB, 40 files and 8 threads.
@@ -67,9 +56,9 @@ struct long_run {
     for (int i = 0; i < count; ++i)
       seen.pieces[piece].latency.add(took);
   }
-  [[nodiscard]] std::string text() const { return load::course_text(what, seen, its); }
+  [[nodiscard]] std::string text() const { return load::course_text(what.seconds, seen, its); }
   [[nodiscard]] std::vector<std::string> flaws() const {
-    return load::course_flaws(what, seen, its);
+    return load::course_flaws(what.seconds, seen, its);
   }
 };
 
@@ -84,36 +73,19 @@ TEST_CASE("load: a run is cut into ten pieces or more, and one that is short is 
   CHECK_EQ(load::pieces_of(86'400), 60u);
 }
 
-TEST_CASE("load: what stays the same or only goes up and down has not risen") {
-  CHECK(!load::rose(each_of([](double) { return 5.0; }), 0.05));
-  CHECK(!load::rose(each_of([](double i) { return 100 + saw(i, 10); }), 0.05));
-  // The first quarter is no part of it.
-  CHECK(!load::rose(each_of([](double i) { return i < 15 ? 50.0 : 100.0; }), 0.05));
-  CHECK(!load::rose(each_of([](double i) { return i < 45 ? 100.0 : 104.0; }), 0.05));
-  const auto up = load::rose(each_of([](double i) { return i < 45 ? 100.0 : 106.0; }), 0.05);
-  REQUIRE(up);
-  CHECK_EQ(up->before, 100.0);
-  CHECK_EQ(up->after, 106.0);
-  // More than so much, but one piece of the second quarter had it too.
-  CHECK(!load::rose(each_of([](double i) { return i == 20 || i >= 45 ? 106.0 : 100.0; }), 0.05));
-  CHECK(!load::rose(each_of([](double i) { return i < 45 ? 100.0 : 50.0; }), 0.05));
+TEST_CASE("load: the last piece ends with the run, whatever its length") {
+  for (std::uint32_t seconds = 20; seconds <= 86'400; ++seconds) {
+    const std::size_t all = load::pieces_of(seconds);
+    if (load::end_of_piece(seconds, all, all) != seconds) {
+      CHECK_EQ(seconds, 0u); // 57 was one, by a sum of rounded parts
+      break;
+    }
+  }
+  CHECK_EQ(load::end_of_piece(1200, 60, 1), 20.0);
+  CHECK_EQ(load::end_of_piece(57, 50, 0), 0.0);
 }
 
-TEST_CASE("load: what is held grows when it had not stopped to at the end") {
-  const auto line = load::grows(each_of([](double i) { return 100 + i; }), 10);
-  REQUIRE(line);
-  CHECK_EQ(line->before, 122.0);
-  CHECK_EQ(line->after, 152.0);
-  CHECK(!load::grows(each_of([](double i) { return 100 + i; }), 30)); // not by more than that
-  // A program that collects its garbage, with what it does not find.
-  CHECK(load::grows(each_of([](double i) { return 100 + i + saw(i, 3); }), 10).has_value());
-  CHECK(!load::grows(each_of([](double i) { return 100 + saw(i, 30); }), 10));
-  // It grew, and was full in the third quarter.
-  CHECK(!load::grows(each_of([](double i) { return i < 32 ? 100 + i : 132.0; }), 9));
-  CHECK(!load::grows(each_of([](double i) { return 200 - i; }), 10));
-}
-
-TEST_CASE("load: a server that stays as it is has a table and no word under it") {
+TEST_CASE("load: a server that stays as it is has a table and what may have gone unseen") {
   long_run one(1200);
   const std::string text = one.text();
   CHECK(has(text, "over the run   a second        P50        P99    CPUs     memory   files  "
@@ -123,8 +95,14 @@ TEST_CASE("load: a server that stays as it is has a table and no word under it")
                   "    to 120 s         50    2.00 ms    2.00 ms    1.00    80.0 MB      40        "
                   "8\n"));
   CHECK(has(text, "\n  to 1,200 s "));
-  CHECK_EQ(static_cast<int>(std::count(text.begin(), text.end(), '\n')), 12);
+  CHECK(has(text, "\nThe fewest answers came from 0 to 20 s: 50 a second, P99 2.00 ms.\n"
+                  "A steady rise of less than this over the whole run may have gone unseen: P50 "
+                  "3.0 %, P99 10.0 %, the server's memory 1.00 MB, which is 72.0 MB a day.\n"));
+  CHECK_EQ(static_cast<int>(std::count(text.begin(), text.end(), '\n')), 14);
   CHECK(one.flaws().empty());
+  one.what.seconds = 599; // too short to say it of the memory
+  CHECK(has(one.text(), "unseen: P50 3.0 %, P99 10.0 %.\n"));
+  one.what.seconds = 1200;
   one.its.databases = true;
   CHECK(has(one.text(), "threads   databases' CPUs, memory\n"));
   CHECK(has(one.text(), "        8           0.50     300 MB\n"));
@@ -143,10 +121,11 @@ TEST_CASE("load: a server that is slower at the end is told by what became slowe
   long_run one(100);
   for (std::size_t i = 45; i < pieces; ++i)
     one.answers(i, 800, 3_ms);
-  CHECK(has(one.text(), "\nThe answers became slower during the run. From its second quarter to "
-                        "its last went requests a second from 600 to 480, P50 from 2.00 ms to 3.00 "
-                        "ms, P99 from 2.00 ms to 3.00 ms and the server's CPU for a request from "
-                        "1.67 ms to 2.08 ms.\n"));
+  CHECK(has(one.text(),
+            "\nThe answers became slower toward the end of the run. From its second "
+            "quarter to its last went requests a second from 600 to 480, P50 from 2.00 ms to 3.00 "
+            "ms, P99 from 2.00 ms to 3.00 ms and the server's CPU for a request from "
+            "1.67 ms to 2.08 ms.\n"));
   REQUIRE(one.flaws().size() == 1);
   CHECK_EQ(one.flaws()[0], "the answers became slower");
 
@@ -163,6 +142,69 @@ TEST_CASE("load: a server that is slower at the end is told by what became slowe
     last.answers(i, 0, 1_ms);
   CHECK(has(last.text(), "requests a second from 50 to 0"));
   CHECK(has(last.text(), "\n  to 1,200 s          0          -          -"));
+
+  // All through the run, by a twentieth: that is another sentence, over the whole of it.
+  long_run even(1200);
+  for (std::size_t i = 0; i < pieces; ++i)
+    even.answers(i, 1000,
+                 vtr::time::nanoseconds(static_cast<std::int64_t>(100'000'000 + i * 100'000)));
+  const std::string text = even.text();
+  CHECK(has(text, "\nThe answers became slower all through the run. From its beginning to its end, "
+                  "by a line through its last three quarters, went P50 from "));
+  CHECK(!has(text, "toward the end"));
+  CHECK(!has(text, "unseen: P50"));
+  CHECK(has(text, "unseen: the server's memory "));
+  CHECK_EQ(even.flaws().size(), 1u);
+}
+
+TEST_CASE("load: the piece in which a server stood still is named, and a doubt") {
+  long_run one(1200);
+  one.answers(32, 20, 9_ms);
+  CHECK(has(one.text(),
+            "\nThe fewest answers came from 640 to 660 s: 1 a second, P99 9.00 ms. That "
+            "is less than half of the usual 50: the server stood still for a while, or "
+            "something else on this computer did not let it work.\n"));
+  REQUIRE(one.flaws().size() == 1);
+  CHECK_EQ(one.flaws()[0], "hardly an answer from 640 to 660 s");
+  one.answers(32, 0, 9_ms);
+  CHECK(has(one.text(), "from 640 to 660 s: 0 a second. That is"));
+  one.answers(32, 500, 9_ms);
+  CHECK(has(one.text(), "from 640 to 660 s: 25 a second, P99 9.00 ms.\n"));
+  CHECK(one.flaws().empty());
+  // Of twenty in a piece there are now and then eight.
+  long_run few(1200);
+  for (std::size_t i = 0; i < pieces; ++i)
+    few.answers(i, i == 7 ? 8 : 20, 2_ms);
+  CHECK(few.flaws().empty());
+}
+
+TEST_CASE(
+    "load: a run that ended before its time has the course until then, in a last short line") {
+  long_run one(1200);
+  one.seen.pieces.resize(25);
+  one.its.looks.resize(25);
+  const std::string text = load::course_text(500, one.seen, one.its);
+  CHECK(has(text, "\n     to 40 s         50 "));
+  CHECK(has(text, "\n    to 480 s         50 "));
+  CHECK(has(text, "\n    to 500 s         50    2.00 ms    2.00 ms    1.00    80.0 MB"));
+  // Of a few pieces nothing is said but what they were.
+  one.seen.pieces.resize(3);
+  one.its.looks.resize(3);
+  one.its.looks[2].holds.memory = 900'000'000;
+  CHECK(!has(load::course_text(60, one.seen, one.its), "unseen"));
+  CHECK(load::course_flaws(60, one.seen, one.its).empty());
+}
+
+TEST_CASE("load: what a server held at the end is the middle of the last quarter's looks") {
+  long_run one(1200);
+  one.its.looks.back().holds = {.memory = 500'000'000, .files = 7};
+  const load::holding last = {.memory = 510'000'000, .files = 9};
+  CHECK_EQ(load::held_at_the_end(one.its, last).memory, 80'000'000u);
+  CHECK_EQ(load::held_at_the_end(one.its, last).files, 9u);
+  for (std::size_t i = 45; i < pieces; ++i)
+    one.its.looks[i].holds.memory = 90'000'000;
+  CHECK_EQ(load::held_at_the_end(one.its, last).memory, 90'000'000u);
+  CHECK_EQ(load::held_at_the_end({}, last).memory, 510'000'000u);
 }
 
 TEST_CASE("load: databases that need more for a request are named beside the slower server") {
@@ -174,11 +216,11 @@ TEST_CASE("load: databases that need more for a request are named beside the slo
   CHECK(one.flaws().empty());
   for (std::size_t i = 45; i < pieces; ++i)
     one.answers(i, 1000, 4_ms);
-  CHECK(has(one.text(), "went P50 from 2.00 ms to 4.00 ms and P99 from 2.00 ms to 4.00 ms. So did "
-                        "the databases' CPU for a request from 10.0 ms to 16.0 ms: they have more "
-                        "rows to look through, and the times may be theirs.\n"));
+  CHECK(has(one.text(), "went P50 from 2.00 ms to 4.00 ms and P99 from 2.00 ms to 4.00 ms.\nThe "
+                        "databases' CPU for a request went from 10.0 ms to 16.0 ms in that time: "
+                        "they have more rows to look through, and the times may be theirs.\n"));
   one.its.databases = false;
-  CHECK(!has(one.text(), "So did"));
+  CHECK(!has(one.text(), "databases"));
   // The databases' memory is not the server's.
   long_run other(1200);
   other.its.databases = true;
@@ -192,43 +234,60 @@ TEST_CASE("load: a server that keeps something of each request is told with how 
   for (std::size_t i = 0; i < pieces; ++i)
     one.its.looks[i].holds.memory += i * 100'000; // for 1,000 requests
   const std::string text = one.text();
-  CHECK(has(text, "\nThe server's memory still grew at the end: between the second quarter and the "
-                  "last it went from 82.2 MB to 85.2 MB, which is 300 KB a minute, or 100.0 bytes "
-                  "for each request.\n"));
-  CHECK(!has(text, "In a run this short"));
+  CHECK(has(text, "\nThe server's memory still grew at the end: where it was lowest it went from "
+                  "79.8 MB to 85.8 MB over the run, which is 300 KB a minute, or 100.0 bytes for "
+                  "each request.\nThat can also be a server that fills its pools, or has not "
+                  "collected its garbage yet: --seconds 3600 tells.\n"));
+  CHECK(has(text, "unseen: P50 3.0 %, P99 10.0 %.\n")); // no word on memory beside it
   REQUIRE(one.flaws().size() == 1);
   CHECK_EQ(one.flaws()[0], "the server's memory still grew");
   // In a shorter run it is told, and is no doubt.
-  one.what.seconds = 599;
-  CHECK(has(one.text(), "for each request.\nIn a run this short that can be a server that has not "
-                        "filled its pools yet: --seconds 1200 tells.\n"));
+  one.what.seconds = 60;
+  CHECK(has(one.text(), "for each request.\nThat can also be a server that fills its pools, or has "
+                        "not collected its garbage yet: --seconds 1200 tells.\n"));
   CHECK(one.flaws().empty());
 
   long_run little(1200);
   for (std::size_t i = 0; i < pieces; ++i)
-    little.its.looks[i].holds.memory += i * 30'000; // under a megabyte between the quarters
+    little.its.looks[i].holds.memory += i * 16'000; // under a megabyte over the run
   CHECK(little.flaws().empty());
   long_run large(1200);
   for (std::size_t i = 0; i < pieces; ++i)
-    large.its.looks[i].holds.memory = 1'000'000'000 + i * 600'000; // under 2 %
+    large.its.looks[i].holds.memory = 1'000'000'000 + i * 160'000; // under 1 %
   CHECK(large.flaws().empty());
+
+  // Pools that fill are told too, and are no doubt.
+  long_run filling(1200);
+  for (std::size_t i = 0; i < pieces; ++i)
+    filling.its.looks[i].holds.memory +=
+        static_cast<std::uint64_t>(1e8 * (1 - std::exp(-static_cast<double>(i) / 20)));
+  CHECK(has(filling.text(), "\nThe server's memory grew, and less and less: where it was lowest "));
+  CHECK(filling.flaws().empty());
 }
 
-TEST_CASE("load: open files and threads that become more are told, one of them too") {
+TEST_CASE("load: open files and threads that become more and more are told, and a few are not") {
   long_run one(1200);
   for (std::size_t i = 0; i < pieces; ++i)
     one.its.looks[i].holds.files += i;
   CHECK(has(one.text(), "\nThe server's open files still grew in number at the end: they went from "
-                        "62 to 92.\n"));
+                        "38 to 98.\n"));
   REQUIRE(one.flaws().size() == 1);
   CHECK_EQ(one.flaws()[0], "the server's open files still grew");
   long_run other(1200);
-  for (std::size_t i = 45; i < pieces; ++i)
-    ++other.its.looks[i].threads;
-  CHECK(has(other.text(), "\nThe server's threads still grew in number at the end: they went from "
-                          "8 to 9.\n"));
+  for (std::size_t i = 0; i < pieces; ++i)
+    other.its.looks[i].threads += i / 6;
+  CHECK(
+      has(other.text(), "\nThe server's threads still grew in number at the end: they went from "));
   REQUIRE(other.flaws().size() == 1);
   CHECK_EQ(other.flaws()[0], "the server's threads still grew");
+  // One more now and then, and many at once and then no more.
+  long_run healthy(1200);
+  for (std::size_t i = 0; i < pieces; ++i) {
+    healthy.its.looks[i].threads += i / 20;
+    healthy.its.looks[i].holds.files += i < 46 ? 0 : 100;
+  }
+  CHECK(!has(healthy.text(), "in number"));
+  CHECK(healthy.flaws().empty());
 }
 
 TEST_CASE("load: the report has the course of each run, and the doubts of all once") {
@@ -267,10 +326,10 @@ TEST_CASE("load: the line of a run that goes on, and what is known of a server t
       load::progress_text(one.what, {.until = 240, .part = 120, .answers = 0, .waited_ns = 0}, {}),
       "  240 of 1,200 s: 0 requests a second\n");
   one.its.looks.back().holds = {.memory = 4'200'000'000, .files = 1024};
-  CHECK_EQ(load::ended_text(140, one.its),
-           "the server ended 140 s into the run, so there are no numbers. Its memory went from "
-           "70.0 MB to 4.20 GB by the last look before that, and its open files from 40 to 1,024");
-  CHECK_EQ(load::ended_text(0, {}), "the server ended 0 s into the run, so there are no numbers");
+  CHECK_EQ(load::ended_text(120, 140, one.its),
+           "the server ended between 120 and 140 s of the run. Its memory went from 70.0 MB to "
+           "4.20 GB by the last look before that, and its open files from 40 to 1,024");
+  CHECK_EQ(load::ended_text(0, 0, {}), "the server ended before the measured time began");
 }
 
 TEST_CASE("load: sizes are written with three digits that count") {

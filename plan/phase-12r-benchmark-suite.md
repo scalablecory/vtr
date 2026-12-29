@@ -362,13 +362,13 @@ for each core. For the owner: point it at any server and read the table.
 - [x] A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] How much the starts of one server differ on a quiet computer: it decides how many
         the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % seventeen;
-        the main line, the requests a second of `browse`, seven and twelve. Beside the
-        other work of 2026-12-29 they differed by 36 %, and nothing under twice as many
-        requests would have shown.
+        the main line, the requests a second of `browse`, seven and twelve. Twelve of
+        Tokio on a quiet PC differed by 0.62 % (memory by 11 %). ASP.NET Core's are to be
+        measured.
   - [x] In a result, the versions and processors of the databases (load_result_test).
   - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
-  - [x] A long run has its course, and says what still grew at its end (load_course_test,
-        load_long_run_test); tried for two minutes on Tokio and ASP.NET Core.
+  - [x] A long run has its course, says what rose all through it and how small a rise would
+        not show (load_trend_test, load_course_test, load_long_run_test).
     - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
           server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
   - [ ] Three servers take turns as A B C, C B A, so that each two of them do.

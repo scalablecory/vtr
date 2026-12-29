@@ -150,6 +150,14 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
   return out;
 }
 
+void add_broken(load_runs& to, std::string why, const tally& seen, const course& its) {
+  to.ended = std::move(why);
+  to.until_then = pieces_of_run(seen, its);
+  to.failed = true;
+  if (to.runs.empty())
+    to.missing = to.ended;
+}
+
 place::place(std::string name) : name_(std::move(name)), part_(name_ + ".part") {
   refuse_a_second();
   if (!std::ofstream(part_, std::ios::binary))

@@ -82,7 +82,7 @@ struct part {
   std::size_t pieces = 0; // of the measured time, each with a tally of its own (tally::pieces)
   bool warms = false;     // this run warms the server up (scenario::next)
   // For another thread that watches the run: where each request's end is told, and what ends the
-  // run before its time, without a tally. They outlive the worker.
+  // run before its time, with nothing in the tally but the pieces. They outlive the worker.
   pulse* beats = nullptr;
   const std::atomic<bool>* enough = nullptr;
   // Set when that thread has looked at the server for the last time: until then, and for no longer
@@ -140,8 +140,11 @@ public:
   vtr::task<tally> run(Line line) {
     co_await vtr::exec::with_scope(
         [&](vtr::exec::open_scope& scope) { return drive(scope, line); });
-    if (is_enough())
-      co_return tally{};
+    if (is_enough()) {
+      tally ended;
+      ended.pieces = std::move(seen_.pieces);
+      co_return ended;
+    }
     for (const link& each : links_)
       each.count_unanswered();
     // Those that never got a place, for all threads: the first one here counts them.

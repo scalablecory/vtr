@@ -2,7 +2,6 @@
 #include "built.hpp"
 #include "cold.hpp"
 #include "course.hpp"
-#include "course_watch.hpp"
 #include "http1.hpp"
 #include "http2.hpp"
 #include "http3.hpp"
@@ -12,6 +11,7 @@
 #include "quic_way.hpp"
 #include "report.hpp"
 #include "result.hpp"
+#include "run_watch.hpp"
 #include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
@@ -42,13 +42,12 @@
 
 using namespace vtr;
 using namespace vtr::literals;
+using load::bench;
+using load::outcome;
+using load::say;
+using load::signals;
 
 namespace {
-
-void say(std::string_view text) {
-  std::fwrite(text.data(), 1, text.size(), stdout);
-  std::fflush(stdout);
-}
 
 void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
 
@@ -91,125 +90,6 @@ task<load::tally> part_by(Net& net, const load::part& mine, const load::belief& 
                           start_line& line) {
   return mine.page.secure ? one_secure_part<Wire>(net, mine, whom, line)
                           : one_part<Wire>(net, mine, line);
-}
-
-// The server that is measured, and what measures it.
-struct bench {
-  load::found server;
-  load::belief whom;                                  // for https
-  std::optional<load::server_process> process;        // when this computer shows it
-  std::optional<load::server_process> databases = {}; // the shop's, when they are the same user's
-  std::size_t databases_processors = 0;               // on which those may run
-  std::size_t processors = 0; // that the server was given, from the start on
-  std::size_t threads = 1;    // that make the load
-  load::warmth before = {};   // how the warm-up went, before all runs and looks
-  std::vector<load::kept::load_runs>* loads = nullptr; // for --result
-  // Of the last load, warm-up or run: tally::left_open. Only the thread of main() uses it.
-  mutable std::uint64_t left_open = 0;
-};
-
-// What the threads of a long run tell while they work, what ends it before its time, and in every
-// run whether the server has been looked at, so that the connections may end.
-struct signals {
-  explicit signals(std::size_t threads) : pulses(threads) {}
-  std::vector<load::pulse> pulses;
-  std::atomic<bool> enough{false};
-  std::atomic<bool> looked{false};
-
-  // The answers so far, and their times together.
-  [[nodiscard]] std::pair<std::uint64_t, std::int64_t> sum() const noexcept {
-    std::pair<std::uint64_t, std::int64_t> all{0, 0};
-    for (const load::pulse& each : pulses) {
-      all.first += each.answers.load(std::memory_order_relaxed);
-      all.second += each.waited_ns.load(std::memory_order_relaxed);
-    }
-    return all;
-  }
-};
-
-struct outcome {
-  load::tally seen;
-  std::optional<load::holding> holds; // of the server, at the end
-  load::course course;                // of a long run
-  std::string broken_off;      // why a long run ended before its time; then it has no numbers
-  std::optional<double> share; // of the server's processors, in the measured time
-  load::server_work work;      // when there is a share
-  std::optional<double> databases_share;       // of the databases' processors, the same
-  std::optional<std::uint64_t> datagrams_lost; // as load::server_use's
-};
-
-// Looks at the server at the end of each piece of a long run, tells the person how it goes, and
-// ends the run when the server has ended or the cold sessions are used up.
-void follow(const load::options& what, const bench& on, std::chrono::steady_clock::time_point from,
-            signals& threads, outcome& out) {
-  const std::size_t pieces = load::pieces_of(what.seconds);
-  load::course_watch its(on.process ? &*on.process : nullptr,
-                         on.databases ? &*on.databases : nullptr);
-  bool there = its.begin();
-  auto [answers, waited] = threads.sum();
-  const std::size_t each_line = what.seconds < 60 ? pieces + 1 : pieces / 10;
-  const double piece = static_cast<double>(what.seconds) / static_cast<double>(pieces);
-  double until = 0;
-  const load::scenario* const mix = on.server.right.of;
-  for (std::size_t i = 1; there && i <= pieces; ++i) {
-    until = piece * static_cast<double>(i);
-    std::this_thread::sleep_until(from +
-                                  std::chrono::nanoseconds(static_cast<std::int64_t>(until * 1e9)));
-    there = its.look();
-    if (mix != nullptr && mix->cold() && mix->cold()->too_few)
-      break; // need_cold() says it
-    if (there && i % each_line == 0) {
-      const auto [all_answers, all_waited] = threads.sum();
-      say(load::progress_text(what,
-                              {.until = until,
-                               .part = piece * static_cast<double>(each_line),
-                               .answers = all_answers - std::exchange(answers, all_answers),
-                               .waited_ns = all_waited - std::exchange(waited, all_waited)},
-                              its.so_far()));
-    }
-  }
-  out.course = its.so_far();
-  if (!there)
-    out.broken_off = load::ended_text(until, out.course);
-  if (!there || until < what.seconds)
-    threads.enough.store(true);
-}
-
-// Watches the server from `start` on for `measured`, in which this thread sleeps, and notes what
-// it used and lost. One that has ended has no share.
-void watch(const load::options& what, const bench& on, std::int64_t start, signals& threads,
-           outcome& out) {
-  using clock = std::chrono::steady_clock; // the one of net::run's loops
-  const clock::time_point from{std::chrono::nanoseconds(start)};
-  const auto used = [&] { return on.process ? on.process->until_now() : std::nullopt; };
-  const auto databases_used = [&] {
-    return on.databases ? on.databases->until_now() : std::nullopt;
-  };
-  const auto lost = [&] {
-    return what.speaks == load::protocol::http3 ? load::losses_until_now(on.server.at.port())
-                                                : load::datagram_losses{};
-  };
-  std::this_thread::sleep_until(from);
-  const auto before = used();
-  const auto databases_before = databases_used();
-  const auto lost_before = lost();
-  if (load::pieces_of(what.seconds) != 0) {
-    follow(what, on, from, threads, out);
-    if (threads.enough.load())
-      return;
-  }
-  std::this_thread::sleep_until(from + std::chrono::seconds(what.seconds));
-  const auto after = used();
-  if (const auto now = databases_used(); databases_before && now && on.databases_processors != 0)
-    out.databases_share = load::work_between(*databases_before, *now).processors /
-                          static_cast<double>(on.databases_processors);
-  if (on.process)
-    out.holds = on.process->holds();
-  out.datagrams_lost = load::lost_between(lost_before, lost());
-  if (!before || !after)
-    return;
-  out.work = load::work_between(*before, *after);
-  out.share = out.work.processors / static_cast<double>(on.processors);
 }
 
 // What each thread does of this load. `seed` is another one for each run.
@@ -295,8 +175,8 @@ void need_cold(const bench& on) {
 }
 
 // One run of all threads, measured after so many seconds of the same load: its connections are
-// new, and the server that warmed up has to get used to them. Throws: as together() and
-// need_cold(); std::runtime_error, with a line for the person, when the server ends in a long run.
+// new, and the server that warmed up has to get used to them. A long one can end before its time
+// (outcome::broken_off). Throws: as together() and need_cold().
 outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
                 std::uint32_t settles) {
   std::optional<load::arrivals> due;
@@ -320,8 +200,10 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
     watch(what, on, start + time::seconds(settles).ns, threads, all);
     threads.looked.store(true);
   });
-  if (!all.broken_off.empty())
-    throw std::runtime_error(all.broken_off);
+  if (!all.broken_off.empty()) {
+    all.seen.pieces.resize(all.looked_at);
+    return all;
+  }
   need_cold(on);
   all.seen.settle();
   return all;
@@ -396,6 +278,8 @@ outcome one_counted_run(const load::options& what, const bench& on, std::uint32_
   const load::shop_counts before = counts();
   const std::uint64_t left_open = on.left_open;
   outcome out = one_run(what, on, number, settles);
+  if (!out.broken_off.empty())
+    return out;
   const load::shop_counts after = counts();
   for (std::string& each : load::not_kept(*mix, out.seen, before, after, left_open))
     use.not_kept.push_back((what.runs > 1 ? "after run " + std::to_string(number) + ": " : "") +
@@ -448,8 +332,16 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   load::server_use use;
   use.datagrams_lost = 0;
   bool any = false;
+  std::optional<load::end_on_request> until_asked;
+  if (load::pieces_of(what.seconds) != 0)
+    until_asked.emplace();
+  std::optional<outcome> broken;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
     outcome one = one_counted_run(what, on, number, use);
+    if (!one.broken_off.empty()) {
+      broken = std::move(one);
+      break;
+    }
     any = any || one.seen.right != 0;
     if (one.share) {
       use.shares.push_back(*one.share);
@@ -468,17 +360,22 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
       use.holds.push_back(*one.holds);
     if (one.databases_share)
       use.databases_shares.push_back(*one.databases_share);
-    use.courses.push_back(std::move(one.course));
+    if (one.databases_share)
+      use.databases_busiest.push_back(one.databases_busiest);
+    use.courses.push_back(std::move(one.its_course));
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
     runs.push_back(std::move(one.seen));
   }
+  until_asked.reset();
   if (use.shares.size() != runs.size() || !use.unknown.empty()) {
     use.shares.clear(); // the server has ended, or was started again, or is somebody else
     use.holds.clear();
   }
-  if (use.databases_shares.size() != runs.size())
+  if (use.databases_shares.size() != runs.size()) {
     use.databases_shares.clear();
+    use.databases_busiest.clear();
+  }
   use.databases_processors = on.databases_processors;
   if (on.process) {
     use.name = on.process->name();
@@ -486,12 +383,32 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   }
   use.processors = on.processors;
   use.before = on.before;
-  std::string text = load::report(what, on.threads, on.server.right.same_content, runs, use);
-  say(text);
+  load::options made = what;
+  made.runs = static_cast<std::uint32_t>(runs.size());
+  std::string text;
   load::share_result out;
-  out.flaws = load::flaws(what, on.threads, runs, use);
-  if (on.loads != nullptr)
-    on.loads->push_back(load::kept::of(what, on.threads, runs, use, std::move(text), out.flaws));
+  if (!runs.empty()) {
+    text = load::report(made, on.threads, on.server.right.same_content, runs, use);
+    out.flaws = load::flaws(made, on.threads, runs, use);
+  }
+  if (broken) {
+    text += "\n" + load::broken_text(*broken, runs.size() + 1);
+    out.flaws.push_back("a run ended before its time: " + broken->broken_off);
+  }
+  say(text);
+  if (on.loads != nullptr) {
+    on.loads->push_back(load::kept::of(made, on.threads, runs, use, std::move(text), out.flaws));
+    if (broken)
+      load::kept::add_broken(on.loads->back(), broken->broken_off, broken->seen,
+                             broken->its_course);
+  }
+  if (broken) {
+    complain(broken->broken_off);
+    out.runs = std::move(runs);
+    out.missing = "a run ended before its time";
+    out.failed = out.ended = true;
+    return out;
+  }
   if (!any)
     return std::nullopt;
   if (!what.server_cpu.empty() && use.shares.empty())
@@ -684,6 +601,8 @@ int measure_shares(const load::options& what, const bench& on) {
     }
     result.asked = wanted;
     all.push_back(std::move(result));
+    if (all.back().ended)
+      break;
   }
   if (all.size() > 1)
     say(load::summary(what, on.process->name(), on.processors, all));

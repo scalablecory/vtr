@@ -130,15 +130,18 @@ class Side:
         return [] if any(None in each for each in its) else list(map(statistics.median, its))
 
     def full_before_the_server(self):
-        """Which of the databases and the load tool could do no more in most of the starts, while
-        the server could, with the server's part that was idle; empty: neither."""
-        for who, name in (('databases', 'the databases were full'),
-                          ('tool', 'the load tool was full')):
-            its = [load for load in self.loads if load['full'] == who]
-            if 2 * len(its) > len(self.loads):
-                return '%s, and the server had %.0f %% idle' % (
-                    name, 100 * max(0, 1 - statistics.fmean(Side(its).seen('server_share'))))
-        return ''
+        """That the databases or the load tool could do no more in most of the starts, while the
+        server could, with the server's part that was idle; empty: neither."""
+        names = {'databases': 'the databases were full', 'tool': 'the load tool was full'}
+        its = [load for load in self.loads if load['full'] in names]
+        if 2 * len(its) <= len(self.loads):
+            return ''
+        who = [load['full'] for load in its]
+        told = names[who[0]] if len(set(who)) == 1 else ' and '.join(
+            '%s in %d of %d starts' % (names[each], who.count(each), len(self.loads))
+            for each in names)
+        return '%s, and the server had %.0f %% idle' % (
+            told, 100 * max(0, 1 - statistics.fmean(Side(its).seen('server_share'))))
 
     def times(self, per_mille, call=None):
         """Of each start the median of its runs, whether one of the starts' may be longer, and why

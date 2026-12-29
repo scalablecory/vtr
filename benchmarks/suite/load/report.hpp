@@ -69,6 +69,9 @@ struct server_use {
   // databases computed, one for each run; none: not seen.
   std::size_t databases_processors = 0;
   std::vector<double> databases_shares = {};
+  // As `busiest`, of the databases' threads; one for each share. A full one can be what the others
+  // wait for though processors are idle: memcached has a few threads and no more.
+  std::vector<double> databases_busiest = {};
 };
 
 // Over this part of standing in line the server's times are not its own.
@@ -165,6 +168,7 @@ struct share_result {
   std::uint32_t asked = 0; // percent
   std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
   bool failed = false;     // the database does not have the work (server_use::not_kept)
+  bool ended = false;      // a run ended before its time, so nothing more can be measured
   double share = 0;        // that was measured, the median of the runs
   double busiest = 0;      // of its threads, the same
   std::vector<tally> runs;

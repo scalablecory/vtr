@@ -132,6 +132,10 @@ struct load_runs {
   std::vector<std::string> doubts; // flaws()
   std::string report;              // what the person read, but for the address
   std::vector<run> runs;
+  // Of a run after those that ended before its time, by the server or by the person: why, and its
+  // pieces until then. Then this load has failed.
+  std::string ended;
+  std::vector<piece> until_then;
   static constexpr auto json = vtr::json::members();
 };
 
@@ -153,6 +157,8 @@ struct file {
 [[nodiscard]] load_runs of(const options& what, std::size_t threads, std::span<const tally> runs,
                            const server_use& server, std::string report,
                            std::vector<std::string> doubts);
+// With a run that ended before its time (load_runs::ended), of which there are these pieces.
+void add_broken(load_runs& to, std::string why, const tally& seen, const course& its);
 
 // A file that is to be there after the runs, and is made sure of before them.
 class place {

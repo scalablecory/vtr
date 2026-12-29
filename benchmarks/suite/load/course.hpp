@@ -1,18 +1,11 @@
 // How a long run went from its beginning to its end. A server that keeps a little of each request
 // answers as well as any other in ten seconds, and is out of memory or slow after hours. So the
-// measured time of a long run is cut into pieces, and what is so at the end is held against what
-// was so before.
-//
-// The first quarter of a run counts for nothing here: a server goes on filling its pools and
-// caches after a warm-up. The last quarter is compared with the second, by their medians, and a
-// difference counts when the median of the last lies beyond every piece of the second: what goes
-// up and down, as the memory of a program that collects its garbage, does not get there by chance.
+// measured time of a long run is cut into pieces, and what goes one way all through them is named
+// (trend.hpp), with how little of it would have gone unseen.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
-#include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -25,6 +18,9 @@ namespace load {
 // Into how many pieces a run of so many seconds is cut: a multiple of 10, or 0, as of a run that
 // is too short to say how it went.
 [[nodiscard]] std::size_t pieces_of(std::uint32_t seconds) noexcept;
+// When so many of all `pieces` are over, in seconds. The last one ends with the run, exactly.
+[[nodiscard]] double end_of_piece(std::uint32_t seconds, std::size_t pieces,
+                                  std::size_t number) noexcept;
 
 // What was seen of the server at the end of a piece, and what it used in it.
 struct course_look {
@@ -41,25 +37,20 @@ struct course {
   std::vector<course_look> looks;         // one for each piece
 };
 
-// The medians of the second quarter and of the last.
-struct change {
-  double before = 0, after = 0;
-};
-// Of values that are to stay the same, one for each piece: they rose by more than this part.
-[[nodiscard]] std::optional<change> rose(std::span<const double> each, double by);
-// Of something that is held: it grew by more than `least`, and had not stopped to, since from the
-// third quarter to the last it grew at least half as much as from the second to the third.
-[[nodiscard]] std::optional<change> grows(std::span<const double> each, double least);
+// What a server held at the end of a run, where the last look says less than several: one that
+// collects its garbage has now much and now little. So the memory is the median of the last
+// quarter. `last` is what a single look at the end saw, and the answer without a course.
+[[nodiscard]] holding held_at_the_end(const course& its, const holding& last);
 
 // Of a run of this many seconds or longer, a server that still grows is a doubt. In a shorter one
 // it is only told.
-inline constexpr std::uint32_t long_enough_for_growth = 600;
+inline constexpr double long_enough_for_growth = 600;
 
-// A table of the run in ten lines, and under it what was not the same at its end; both empty
-// without pieces.
-[[nodiscard]] std::string course_text(const options& what, const tally& seen, const course& its);
-// The same doubts in a few words each, as flaws() has them.
-[[nodiscard]] std::vector<std::string> course_flaws(const options& what, const tally& seen,
+// A table of so many seconds in ten lines or little more, and under it the piece with the fewest
+// answers, what went one way, and what may have done so unseen; all empty without pieces.
+[[nodiscard]] std::string course_text(double seconds, const tally& seen, const course& its);
+// The doubts of it in a few words each, as flaws() has them.
+[[nodiscard]] std::vector<std::string> course_flaws(double seconds, const tally& seen,
                                                     const course& its);
 
 // What came of all requests in a part of a run, for the person who waits for its end.
@@ -72,8 +63,9 @@ struct progress {
 // "  120 of 1,200 s: 12,345 requests a second, 1.23 ms on average, and the server holds 84.2 MB".
 [[nodiscard]] std::string progress_text(const options& what, const progress& now,
                                         const course& its);
-// For a server that ended so many seconds after the measured time had begun.
-[[nodiscard]] std::string ended_text(double seconds, const course& its);
+// For a server that was there at the first of these moments, in seconds of the measured time, and
+// not at the second. Both are 0 when it ended before that began.
+[[nodiscard]] std::string ended_text(double there, double gone, const course& its);
 
 // "84.2 MB", of a million bytes each.
 [[nodiscard]] std::string size_text(double bytes);

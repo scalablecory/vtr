@@ -666,12 +666,31 @@ TEST_CASE("load: databases or a tool that were full before the server take its p
   use.databases_shares = {0.84};
   CHECK(who() == full_one::elsewhere);
   CHECK(!has(told(what, runs, true, use), "databases were full"));
-  runs[0].used.computed = 8_s; // of ten
+  runs[0].used.computed = 8_s; // of ten: busy, and could do more
+  CHECK(who() == full_one::elsewhere);
+  text = told(what, runs, true, use);
+  CHECK(!has(text, "waited for something else"));
+  CHECK(flaw("the tool was busy"));
+  runs[0].used.computed = 8'600_ms;
   CHECK(who() == full_one::tool);
   text = told(what, runs, true, use);
   CHECK(has(text, "\nTHIS PROGRAM WAS FULL, AND THE SERVER HAD 60 % idle: "));
   CHECK(flaw("the tool was full, and not the server"));
   CHECK(!flaw("the tool was busy"));
+
+  // memcached's threads, or the one of a connection to PostgreSQL, while other processors idle.
+  use.databases_busiest = {0.97};
+  CHECK(who() == full_one::tool); // that is sure, and the thread may be of no concern
+  runs[0].used.computed = 2_s;
+  CHECK(who() == full_one::databases);
+  text = told(what, runs, true, use);
+  CHECK(has(text, "\nONE THREAD OF THE DATABASES WAS FULL, AND THE SERVER HAD 60 % idle: it "
+                  "computed for 97 % of the time, "));
+  CHECK(!has(text, "THE DATABASES WERE FULL"));
+  CHECK(flaw("the databases were full, and not the server"));
+  use.databases_busiest = {0.89};
+  CHECK(who() == full_one::elsewhere);
+  use.databases_busiest = {};
 
   // A server that did all that was asked for need not be full, and a full database slows it all
   // the same.

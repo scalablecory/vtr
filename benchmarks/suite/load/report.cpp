@@ -14,6 +14,9 @@ namespace {
 
 // Over this share of its time the tool may be what limits the requests.
 constexpr double busy_share = 0.7;
+// From this one on it is what limits them, when the server is not full: that is full_server's too,
+// so that neither is called full at less than the other.
+constexpr double full_tool = full_server;
 // Behind the number of requests whose connection ended after an idle time.
 constexpr const char* perhaps_dropped = " perhaps dropped";
 constexpr const char* perhaps_lost = " perhaps lost by the server";
@@ -157,6 +160,7 @@ struct doubts {
   bool server_in_line = false;
   double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
   double databases = 0;                   // the median share, when it is known
+  double databases_busiest = 0;           // of their threads, the same
   full_one full = full_one::nobody;
 };
 
@@ -219,7 +223,8 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
   if (known ? in.full == full_one::server : !in.tool_late)
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
-  else if (known && !in.tool_late && !in.server_in_line) // else a line of its own says why
+  else if (known && !in.tool_late && !in.server_in_line &&
+           in.tool_busy == 0) // else a line of its own says why
     out += "The server's processors were not full: it waited for something else, as a disk or a "
            "database, or for more --connections.\n";
 }
@@ -299,21 +304,31 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
     out.tool_busy = busy;
   if (!server.databases_shares.empty())
     out.databases = median(server.databases_shares);
+  if (!server.databases_busiest.empty())
+    out.databases_busiest = median(server.databases_busiest);
   if (server.shares.empty() || (what.rate > 0 && !out.rate_not_held))
     return out;
   if (out.share >= full_server || out.one_thread_full)
     out.full = full_one::server;
   else if (out.databases >= full_server)
     out.full = full_one::databases;
-  else
-    out.full = out.tool_busy > 0 ? full_one::tool : full_one::elsewhere;
+  else if (out.tool_busy >= full_tool)
+    out.full = full_one::tool;
+  else // last, since that thread need not be one that the server waits for
+    out.full = out.databases_busiest > full_thread ? full_one::databases : full_one::elsewhere;
   return out;
 }
 
 // That these numbers are not the server's, when another was full before it.
 void add_who_was_full(std::string& out, const doubts& in, const server_use& server) {
   const std::string idle = whole_percent(std::max(0.0, 1 - in.share)) + " idle";
-  if (in.full == full_one::databases)
+  if (in.full == full_one::databases && in.databases < full_server)
+    out += "ONE THREAD OF THE DATABASES WAS FULL, AND THE SERVER HAD " + idle +
+           ": it computed for " + whole_percent(in.databases_busiest) +
+           " of the time, however idle their other processors were. memcached has few threads, and "
+           "a connection to PostgreSQL has one. So these numbers may say what the databases can "
+           "do, and not what the server can.\n";
+  else if (in.full == full_one::databases)
     out +=
         "THE DATABASES WERE FULL, AND THE SERVER HAD " + idle + ": they computed for " +
         whole_percent(in.databases) + " of the time of " +
@@ -470,7 +485,7 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
   if (in.all.datagrams_lost != 0)
     out.push_back("the tool lost datagrams");
   for (std::size_t i = 0; i < runs.size(); ++i)
-    for (std::string& each : course_flaws(what, runs[i], course_of(server, runs.size(), i)))
+    for (std::string& each : course_flaws(what.seconds, runs[i], course_of(server, runs.size(), i)))
       if (std::find(out.begin(), out.end(), each) == out.end())
         out.push_back(std::move(each));
   return out;
@@ -625,7 +640,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   for (std::size_t i = 0; i < runs.size(); ++i)
     if (!runs[i].pieces.empty())
       out += (runs.size() > 1 ? "run " + std::to_string(i + 1) + "\n" : "") +
-             course_text(what, runs[i], course_of(server, runs.size(), i)) + "\n";
+             course_text(what.seconds, runs[i], course_of(server, runs.size(), i)) + "\n";
   if (!server.growth_text.empty())
     out += server.growth_text + "\n";
 

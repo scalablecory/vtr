@@ -40,6 +40,9 @@ def run(rate, ns):
             'latency': times(ns, rate * 10), 'tool_late': times(1000, 1), 'calls': calls}
 
 
+PIECE = {'done': 500, 'wrong': 0, 'p50_ns': 1, 'p99_ns': 2, 'server_memory': 50_000_000}
+
+
 def result(rates, ns=1_000_000, **asked):
     """The file of one start, whose runs have these rates."""
     rates = [rates] if isinstance(rates, int) else rates
@@ -454,6 +457,12 @@ class Compare(unittest.TestCase):
             both = self.no_verdict(full(who, 0.7, 5), full(who, 0.4, 5))
             self.assertIn('before %s, and the server had 30 %% idle; after %s, and the server had '
                           '60 %% idle' % (told, told), both)
+        # Neither in most of the starts, but one or the other.
+        mixed = full('databases', 0.4, 3)
+        mixed[2]['loads'][0]['full'] = 'tool'
+        self.assertIn('after the databases were full in 2 of 5 starts and the load tool was full '
+                      'in 1 of 5 starts, and the server had 60 % idle',
+                      self.no_verdict(starts(CLOSE), mixed))
         # In two of five starts it does not set the page's middle; and nobody or something else
         # that was full is no word against the servers' numbers.
         for files in (full('databases', 0.4, 2), full('', 0.4, 5), full('elsewhere', 0.4, 5)):
@@ -607,6 +616,16 @@ class Compare(unittest.TestCase):
                          'loads[0].runs[0] has the calls GET /me, GET /me, and the first run '
                          'GET /me, GET /me')
         self.assertEqual(self.damaged(lambda each: each.update(loads=[])), 'it has no load')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].pop('course')),
+                         'the file.loads[0].runs[0].course is missing')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].update(
+            course=[{**PIECE, 'done': 1000}, {**PIECE, 'p99_ns': '5'}])),
+            'the file.loads[0].runs[0].course[1].p99_ns is not a whole number that is not negative')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].update(
+            course=[{**PIECE, 'done': 400}] * 2)),
+            'the pieces of loads[0].runs[0] have 800 answers, and the run 1000')
+        self.assertEqual(self.damaged(lambda each: each['loads'][0].update(until_then=[{}])),
+                         'the file.loads[0].until_then[0].done is missing')
         for share in (float('inf'), float('nan')):
             self.assertEqual(self.damaged(lambda each, share=share: runs(each)[0].update(
                 server_share=share)), 'the file.loads[0].runs[0].server_share is not a number')
@@ -630,7 +649,9 @@ class Compare(unittest.TestCase):
             self.assertIn('is no result of the load tool, or not a whole one', self.refused(
                 good, self.file('b', text)))
         self.assertIn('cannot be read: No such file', self.refused(good, self.folder + '/none'))
-        self.assertIn('has the form "2"', self.refused(good, self.file('b', '{"format": "2"}')))
+        self.assertIn('is of another load tool ("2") than this program reads ("%s"): measure again '
+                      'with the present one' % readable.FORMAT,
+                      self.refused(good, self.file('b', '{"format": "2"}')))
         self.assertIn('which two?', self.refused(good))
         self.assertIn('which two?', self.refused(good, good, good))
         self.assertIn('one file is named twice', self.refused(good, 'vs', good))
