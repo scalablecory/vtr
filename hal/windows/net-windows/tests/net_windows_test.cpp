@@ -6,7 +6,10 @@
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
+#include <vtr/testing/much_faster.hpp>
 #include <vtr/testing/testing.hpp>
+
+#include <cpuid.h>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -85,6 +88,25 @@ TEST_CASE("net windows: what is written goes at once, on both ends") {
 TEST_CASE("net windows: the system's network passes the suite, over IPv6 and over IPv4") {
   CHECK(net::testing::passes_suite<system_network>(loopback6));
   CHECK(net::testing::passes_suite<system_network>(loopback4));
+}
+
+TEST_CASE("net windows: a processor with AVX2 has the instructions for AES-GCM too") {
+  // Windows does not say whether it has AES; every x86-64 processor with AVX2 does.
+  if (!::IsProcessorFeaturePresent(PF_AVX2_INSTRUCTIONS_AVAILABLE))
+    SKIP("this processor has no AVX2");
+  const crypto::cpu_features has = system_network::crypto_features();
+  CHECK(has.aes);
+  CHECK(has.clmul);
+}
+
+TEST_CASE("net windows: the processor is asked for its instructions once") {
+  volatile unsigned leaf = 1;
+  volatile bool seen = false;
+  CHECK(testing::much_faster([&] { seen = system_network::crypto_features().aes; },
+                             [&] {
+                               unsigned a = 0, b = 0, c = 0, d = 0;
+                               seen = __get_cpuid(leaf, &a, &b, &c, &d) != 0 && c != 0;
+                             }));
 }
 
 TEST_CASE("net windows: the time is the system's") {

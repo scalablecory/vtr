@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `network_adapter::crypto_features`: what the processor has for AES-GCM, which
+  `net::machine` passes on.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - `board::off()`: "Shut Down" in Hyper-V Manager as a token, so that a device's program
   ends and gives its address back. `wants_restart()` says whether the host wants the
   machine to start again. `hv::testing::board` has both.

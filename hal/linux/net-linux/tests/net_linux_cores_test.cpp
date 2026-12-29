@@ -419,6 +419,28 @@ TEST_CASE("net-linux cores: Ctrl-C is heard by every core") {
   CHECK_EQ(heard.load(), waiting.load());
 }
 
+TEST_CASE("net-linux cores: one core alone tells Ctrl-C from the program's own end") {
+  for (const bool by_key : {false, true}) {
+    std::atomic<int> waiting = 0;
+    std::atomic<bool> told = !by_key;
+    const std::atomic<bool> pressed = by_key;
+    net::run_on_every_core(
+        net::at_most{1},
+        [](auto& net, std::atomic<int>& before, std::atomic<bool>& key,
+           const std::atomic<bool>& press) -> task<void> {
+          ++before;
+          if (press)
+            REQUIRE(net.loop().spawn(press_when(net, before)));
+          else
+            net.core().end_all();
+          CHECK(co_await net.ctrl_c());
+          key = net.core().stopped_by_key();
+        },
+        waiting, told, pressed);
+    CHECK_EQ(told.load(), by_key);
+  }
+}
+
 TEST_CASE("net-linux cores: one core runs on the caller's thread and starts none") {
   const int before = threads_now();
   std::atomic<int> during = 0;

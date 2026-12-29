@@ -11,6 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   simulated office, and the card alone.
 - The guide's plant pot is also a virtual machine of Hyper-V (`plant_pot_hyperv.cpp`),
   switched off by "Shut Down".
+- `board_card::crypto_features`: what the processor has for AES-GCM, which `net::machine`
+  passes on.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - Known hazards: The signals are the process's. A program that never asks for `off()`
   needs two presses. A card that nothing looks at and nobody receives from does not
   recover. A cable that is out for less than a quarter of a second. A device's name in a

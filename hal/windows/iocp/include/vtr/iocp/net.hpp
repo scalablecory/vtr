@@ -175,6 +175,10 @@ public:
   basic_tcp_listener() noexcept = default;
   // Binds and listens, the port held exclusively (SO_EXCLUSIVEADDRUSE: without it another
   // program may bind the same port and take its connections). Port 0 picks one.
+  // `backlog`: how many connections may wait for an accept, up to 65,535, and more is taken as
+  // that. Windows' own `listen` gives 200 to whoever asks for more, with SOMAXCONN too; this
+  // asks in the form that gets them (SOMAXCONN_HINT). Those beyond it are refused, and Windows
+  // tries them again for two seconds.
   // Throws: state_conflict (address_in_use) for a port taken; invalid_argument
   // (address_unavailable) for an address not ours; out_of_space when Windows finds no port
   // for port 0 in several tries; io_failure for the rest.

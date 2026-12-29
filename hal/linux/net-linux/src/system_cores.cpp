@@ -74,21 +74,19 @@ task<void> linux_cores::bell::wait(system_network& net, io::cancel_token stop) {
     (void)co_await net.loop().sleep_for(time::milliseconds(1), stop);
 }
 
-linux_cores::sleep::sleep() = default;
-linux_cores::sleep::~sleep() = default;
-void linux_cores::sleep::wait(std::span<door* const> doors,
+void linux_cores::sleep::wait(std::span<door* const> doors, std::span<watched> room,
                               std::optional<time::duration> most) noexcept {
-  watched_.assign(1, {.fd = fd_, .events = POLLIN, .revents = 0});
-  for (const door* one : doors)
-    watched_.push_back({.fd = one->fd_, .events = POLLIN, .revents = 0});
+  room[0] = {.fd = fd_, .events = POLLIN, .revents = 0};
+  for (std::size_t i = 0; i < doors.size(); ++i)
+    room[i + 1] = {.fd = doors[i]->fd_, .events = POLLIN, .revents = 0};
   ::timespec span{};
   if (most) {
     span.tv_sec = static_cast<std::time_t>(most->ns / 1'000'000'000);
     span.tv_nsec = static_cast<long>(most->ns % 1'000'000'000);
   }
   // A failure is as a wake: the keeper looks round and waits again.
-  if (::ppoll(watched_.data(), watched_.size(), most ? &span : nullptr, nullptr) > 0 &&
-      watched_[0].revents != 0) {
+  if (::ppoll(room.data(), doors.size() + 1, most ? &span : nullptr, nullptr) > 0 &&
+      room[0].revents != 0) {
     std::uint64_t rung = 0;
     (void)!::read(fd_, &rung, sizeof rung);
   }

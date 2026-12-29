@@ -30,9 +30,12 @@ Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
   100.
 Usage guide unchanged: `ntp::ask` reads it, and a program does not.
-- A listener's queue is as long as Windows allows (it was 128). `system_network::why_full`
+- A listener's queue is as long as Windows allows, 65,535 (it was 128). `system_network::why_full`
   says for a person why an accept found no room.
 Usage guide unchanged: a program calls `listen` as before.
+- `system_network::crypto_features`: the processor's instructions for AES-GCM, as
+  `net-linux` has it.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - Known hazard (README): A VPN can count as a link.
 - Known hazard (README): A neighbor's direct answer can miss the program.
 - Known hazard (README): Two networks in one program are two loops.

@@ -63,5 +63,9 @@ Usage guide unchanged: it is about programs on Linux and Windows.
   program without its last lines when it came at once.
 - When no connection gets in for want of a descriptor or of memory, a line says so on
   Linux and Windows, with the limit that is reached and what raises it.
+- `web::https` encrypts with the processor's instructions for AES-GCM, which it asks the
+  network for; it ran portable code, some thirty times slower. On a network without
+  `crypto_features` a line says so at the start.
+Usage guide unchanged: a program writes nothing for it.
 - Known hazard (README): With `web::found_as` a name of the DNS needs `web::called`.
 - Known hazard (README): A handler that computes holds up everybody.

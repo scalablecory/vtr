@@ -40,6 +40,7 @@ Footprint gate: `desk_board_footprint`, `desk_board_no_signals_footprint`.
 - `include/vtr/desk/board.hpp`: the board, with Ctrl-C and without.
 - `include/vtr/desk/network_card.hpp`, `src/network_card.cpp`: the card.
 - `include/vtr/desk/ctrl_c.hpp`, `src/ctrl_c.cpp`: the signals as a token.
+- `src/processor.cpp`: `board_card::crypto_features`, `net-linux`'s answer.
 - `include/vtr/desk/error.hpp`: why there is no card or no board.
 - `include/vtr/desk/detail/trouble.hpp`, `src/trouble.cpp`: the sentences, and who has a
   device.
@@ -122,14 +123,15 @@ time (Benchmarks).
 device; each refusal at the start with its sentence; a cable that is out, a device that is
 down, deleted, renamed, replaced, taken by another, with and without a receive that waits;
 offloads that another program left; news that Linux dropped; a card that ends while
-something waits. `desk_board_test_netns` (16 cases): Ctrl-C and `kill`, one press and two,
+something waits. `desk_board_test_netns` (17 cases): Ctrl-C and `kill`, one press and two,
 handlers from before and from meanwhile, two networks after another and beside each other,
-a Linux without io_uring. `plant_pot_first_runs` and `who_speaks_runs` are the guide's
-sessions with dnsmasq, `plant_pot_hour_runs` its hour in the office, and `plant_pot_qemu`
-of `examples/plant-pot` the image. Each runs in a network namespace of its own. The first
-programs of `dhcp`, `dhcp6`, `linklocal`, `mdns` and `net-config` run on this board too,
-with dnsmasq and Avahi. `desk_board_troubles_netns`: 25 troubles of the pot's network, its
-server and its switch, with times in `tests/README.md`. Mutations: `tests/mutations.json`.
+a Linux without io_uring, the processor's instructions for AES-GCM. `plant_pot_first_runs`
+and `who_speaks_runs` are the guide's sessions with dnsmasq, `plant_pot_hour_runs` its
+hour in the office, and `plant_pot_qemu` of `examples/plant-pot` the image. Each runs in a
+network namespace of its own. The first programs of `dhcp`, `dhcp6`, `linklocal`, `mdns`
+and `net-config` run on this board too, with dnsmasq and Avahi.
+`desk_board_troubles_netns`: 25 troubles of the pot's network, its server and its switch,
+with times in `tests/README.md`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

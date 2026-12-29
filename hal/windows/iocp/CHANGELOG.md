@@ -34,6 +34,8 @@ Usage guide unchanged: a program gives the port to the box and never calls it.
 - A UDP socket's `handle()`, for a library that makes operations of its own over it
   (`net-windows`).
 Usage guide unchanged: a program has no use for it.
+- A listener's queue holds as many as `backlog` says, up to 65,535; it held 200 at most.
+Usage guide unchanged: its order desk has a handful of clients, and asks for no number.
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
   With `report_unreachable`, one peer's port unreachable ends another peer's receive;

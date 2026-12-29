@@ -1,6 +1,22 @@
 [
  {
   "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "  state_->processor = these;",
+  "to": "  (void)these;",
+  "test": "network_testing_test",
+  "filter": "no instructions for AES-GCM until",
+  "why": "a test that asks for the processor's instructions runs the portable code"
+ },
+ {
+  "file": "libraries/net/network-testing/include/vtr/net/testing/made_up_cores.hpp",
+  "from": "    return machine_->crypto_features();",
+  "to": "    return {};",
+  "test": "network_testing_test",
+  "filter": "no instructions for AES-GCM until",
+  "why": "a program on several made-up cores is not told of the instructions"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
   "from": "how.in_pieces ? 1u << world.random().below(8) : 0;",
   "to": "how.in_pieces ? 100 : 0;",
   "test": "network_testing_test",

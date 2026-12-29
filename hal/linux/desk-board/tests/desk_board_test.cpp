@@ -18,6 +18,7 @@ namespace {
 
 static_assert(net::board<desk::board> && net::board<desk::plain_board>);
 static_assert(net::machine_card<desk::network_card>); // a board of the program's own may have it
+static_assert(net::knowing_card<desk::board_card>);
 
 std::vector<std::string> printed;
 void keep(std::string_view line) noexcept { printed.emplace_back(line); }
@@ -46,6 +47,15 @@ void run_until(Board& board, io::cancel_token off, bool& ended) {
 }
 
 } // namespace
+
+TEST_CASE("desk board: its machine tells the processor's instructions for AES-GCM") {
+  const crypto::cpu_features has = net::machine<desk::board_card>::crypto_features();
+#if defined(__x86_64__)
+  CHECK_EQ(has.aes, __builtin_cpu_supports("aes") != 0);
+#else
+  CHECK_EQ(has.aes, has.clmul);
+#endif
+}
 
 TEST_CASE("desk board: Ctrl-C ends the program's work, and the network ends after it") {
   for (const int signal : {SIGINT, SIGTERM}) {

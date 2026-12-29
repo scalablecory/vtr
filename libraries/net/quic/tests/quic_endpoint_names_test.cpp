@@ -332,6 +332,58 @@ TEST_CASE("quic endpoint: a new endpoint takes over the connections of the old o
   CHECK(next.consistent());
 }
 
+namespace {
+
+struct counting_user final : connection_user {
+  int told = 0;
+  counting_user() noexcept
+      : connection_user(
+            [](connection_user& self) noexcept { ++static_cast<counting_user&>(self).told; }) {}
+};
+
+} // namespace
+
+TEST_CASE("quic endpoint: a connection made anew or destroyed tells its user, once, and a close "
+          "does not") {
+  rig r;
+  client_side a(1), b(2);
+  connection& one = r.come(a);
+  connection& two = r.come(b);
+  CHECK(one.user() == nullptr);
+  counting_user first, second;
+  one.set_user(&first);
+  two.set_user(&second);
+  CHECK(one.user() == &first);
+  std::array<std::byte, 1500> d{};
+  one.close(0);
+  REQUIRE(one.send(d, r.now).size != 0);
+  CHECK_EQ(first.told, 0);
+  one.reset();
+  CHECK_EQ(first.told, 1);
+  CHECK(one.user() == nullptr);
+  one.reset(); // it has none any more
+  CHECK_EQ(first.told, 1);
+  CHECK_EQ(second.told, 0);
+  r.second.reset(); // the connection itself
+  CHECK_EQ(second.told, 1);
+}
+
+TEST_CASE("quic endpoint: how many connections it has, and the place of each") {
+  rig r;
+  client_side a(1), b(2);
+  CHECK_EQ(r.ep->in_use(), 0u);
+  std::array<std::byte, 1500> reply{};
+  auto d = r.initial(a);
+  REQUIRE(r.ep->receive(d, a.at, r.now, reply).accepted);
+  CHECK_EQ(r.ep->in_use(), 1u); // in its handshake
+  connection& other = r.come(b);
+  CHECK_EQ(r.ep->in_use(), 2u);
+  for (std::size_t i = 0; i < 2; ++i)
+    CHECK_EQ(endpoint::slot_of(*r.slots[i]), i);
+  other.reset();
+  CHECK_EQ(r.ep->in_use(), 1u);
+}
+
 TEST_CASE("quic endpoint: its connections may end before it, and live on after it") {
   rig r;
   client_side a(1), b(2);
