@@ -7,6 +7,7 @@ publish = false
 [dependencies]
 arc-swap = "1"
 argon2 = { version = "0.6", features = ["getrandom"] }
+askama = { version = "0.16", default-features = false, features = ["derive", "std"] }
 axum = { version = "0.8.9", default-features = false, features = ["http1", "http2", "json", "macros", "query", "tokio"] }
 base64 = "0.22"
 bytes = "1"
@@ -25,6 +26,7 @@ httpdate = "1"
 hyper-util = { version = "0.1", features = ["http1", "http2", "server-auto", "service", "tokio"] }
 memcache-async = { version = "0.10.1", default-features = false, features = ["with-tokio"] }
 mimalloc = "0.1"
+moka = { version = "0.12", features = ["future"] }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 rand = "0.10"
 rustls = "0.23"

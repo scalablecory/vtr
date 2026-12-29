@@ -19,13 +19,35 @@ for it, if that can be known surely.
 It needs a fresh reader when it is code. Until then the refusal says what helps for whose
 file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
 
+## The standard for the two other servers
+
+The owner, 2026-12-29, asked about askama and moka: "You can use those rust packages. The
+Tokio and ASP servers should be written with high perf idiomatic design that those
+projects would consider a fair implementation."
+
+Claude's reading: the yes is for these two and what they depend on; another package, a
+newer Rust or a newer .NET is a new question. The standard is in
+`benchmarks/suite/contract.md`: the projects' own guidance and their TechEmpower entries
+are what a reader holds the servers against, and the answers and the work in the databases
+stay the same for all.
+
 ## What the page says of the two servers
 
 - Of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows brings
   2.5.12), and that MsQuic makes a worker for each processor of the machine however few it
   was given; that the contract's characters in JSON turn off the fast path of its
   serializer; that its Argon2id is libsodium's, with AVX-512 where the processor has it,
-  and Rust's has AVX2.
+  and Rust's has AVX2. On one processor .NET leaves out its garbage collector for servers.
+  Npgsql 11 no longer has multiplexing, which TechEmpower's entry used with version 10. It
+  runs on .NET 10, the release with long support, though 11 is out.
+- Its `/fortunes` is a Razor component, the way that comes with the platform;
+  TechEmpower's entry uses the package RazorSlices, which is faster. The row says so until
+  the owner has said whether the package may be used (asked 2026-12-29).
+- Of both: each password hash takes 19 MiB anew from the system's or the allocator's
+  memory, where vtr keeps its own.
+- The connections to PostgreSQL and the other settings with which each server was
+  measured. They are the ones with which it is fastest, looked for in the same way for
+  each: `benchmarks/suite/connections.py`.
 - Of Tokio: one task receives for all connections of HTTP/3, as a usual service has it,
   which is a limit on many cores; a logout sends memcached two commands; and over HTTP/1.1
   it closes a connection whose request body it has not read, so that a client which still
@@ -33,8 +55,8 @@ file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
   one.
 - Enyim, the memcached client that most programs on .NET use, starts five timers for each
   look-up and cancels none. The difference of `/me` and a call without a token shows what
-  it costs. After one timeout it also leaves memcached alone for some seconds, so that
-  every token is asked of PostgreSQL.
+  it costs, so the page is to have that call beside `/me`. After one timeout it also
+  leaves memcached alone for some seconds, so that every token is asked of PostgreSQL.
 
 ## What the first page looks like
 

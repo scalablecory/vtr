@@ -1,4 +1,8 @@
 [
+ {"file": "benchmarks/suite/connections.py", "from": "statistics.mean(rates[setting])", "to": "max(rates[setting])", "test": "connections_test", "why": "one lucky round makes a setting the best"},
+ {"file": "benchmarks/suite/connections.py", "from": "return min(more) > max(plain)", "to": "return max(more) > max(plain)", "test": "connections_test", "why": "one lucky round is enough for a setting that is tried last"},
+ {"file": "benchmarks/suite/connections.py", "from": "for i in reversed(order) if turn % 2 else order:", "to": "for i in order:", "test": "connections_test", "why": "each round begins with the same setting, which a computer that becomes slower favors"},
+ {"file": "benchmarks/suite/connections.py", "from": "        if kept not in (None, measure):", "to": "        if False:", "test": "connections_test", "why": "results of two divisions are mixed"},
  {
   "file": "benchmarks/suite/load/histogram.hpp",
   "from": "1, total_ / 1000 * per_mille + (total_ % 1000 * per_mille + 999) / 1000);",

@@ -20,6 +20,7 @@ use axum::{
     routing::{get, post},
 };
 use clap::Parser;
+use tokio::runtime;
 
 use crate::{cache::Cache, error::Failure, passwords::Passwords, store::Store};
 
@@ -52,10 +53,14 @@ struct Options {
     /// The most connections to PostgreSQL
     #[arg(long, default_value_t = 100, value_parser = clap::value_parser!(u16).range(2..))]
     connections: u16,
-    /// How many of these are lent to one order at a time; the others are shared by all single
-    /// statements. A quarter when it is not said
+    /// How many of these are lent to one who writes at a time; the others are shared by all who
+    /// read. A quarter when it is not said
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     lent: Option<u16>,
+    /// One thread for all connections, instead of one for each processor. For a server that has
+    /// one processor
+    #[arg(long)]
+    current_thread: bool,
     /// The answers to pipelined requests of HTTP/1.1 leave together. hyper calls this
     /// experimental, so it is for TechEmpower's /plaintext alone
     #[arg(long)]
@@ -66,6 +71,7 @@ pub struct Shop {
     store: Store,
     cache: Cache,
     passwords: Passwords,
+    worlds: techempower::CachedWorlds,
 }
 
 /// It lives as long as the program, so no request counts references to it.
@@ -87,13 +93,20 @@ fn router(shop: AppState) -> Router {
         .with_state(shop)
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn Error>> {
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .init();
     let options = Options::parse();
+    let mut runtime = if options.current_thread {
+        runtime::Builder::new_current_thread()
+    } else {
+        runtime::Builder::new_multi_thread() // as #[tokio::main] has it
+    };
+    runtime.enable_all().build()?.block_on(serve(options))
+}
 
+async fn serve(options: Options) -> Result<(), Box<dyn Error>> {
     // Each connection is a file, and the usual limit of 1,024 is meant for programs that use
     // select().
     #[cfg(unix)]
@@ -101,13 +114,14 @@ async fn main() -> Result<(), Box<dyn Error>> {
 
     let lent = options.lent.unwrap_or((options.connections / 4).max(1));
     let Some(shared @ 1..) = options.connections.checked_sub(lent) else {
-        return Err("--lent leaves no connection for the single statements".into());
+        return Err("--lent leaves no connection for those who read".into());
     };
 
     let shop: AppState = Box::leak(Box::new(Shop {
         store: Store::new(options.postgres, shared.into(), lent.into()).await?,
         cache: Cache::new(options.memcached)?,
         passwords: Passwords::new()?,
+        worlds: techempower::CachedWorlds::new(),
     }));
     let server = serve::Server::new(router(shop), options.pipeline_flush);
 

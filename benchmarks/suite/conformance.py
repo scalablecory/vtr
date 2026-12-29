@@ -5,7 +5,8 @@
                  [--built-elsewhere] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
-names, asks every call, and stops all three. What an answer has to be comes from the database, by
+names, asks every call, and stops all three. ARGs are for the server; without --connections among
+them it gets 20 to PostgreSQL. What an answer has to be comes from the database, by
 queries of this file's own. What the server sent to PostgreSQL is read from its log. The contract
 has two parts, the shop and TechEmpower's tests (techempower.md), and --part asks for one alone.
 --without h2c,h2,h3,/cached-queries,/fortunes, or some of them, is for a server that does not have
@@ -63,6 +64,8 @@ without = ()  # what the server does not have, as --without names it
 
 class Shop:
     """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
+    settings = ('--connections', '20')  # of a server whose command has no --connections
+    environment = {}  # more for the server's own
 
     def __init__(self, command, way='http1'):
         # The statements as they arrive, with their names. No measured run logs them. And the log of
@@ -100,7 +103,8 @@ class Shop:
                 files = self.certificate, key
             command = [*self.command, '--listen', http,
                        *self.data.for_a_server(self.relay.port, self.cache_relay.port),
-                       '--connections', '20', '--listen-tls', safe,
+                       *(() if '--connections' in self.command else self.settings),
+                       '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
             if self.clear_port in ports:
                 command += ['--listen-h2c', clear]
@@ -109,7 +113,7 @@ class Shop:
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                    env={**os.environ, 'HOME': self.home},
+                    env={**os.environ, **self.environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
@@ -709,24 +713,30 @@ class Database(Case):
     def test_password_hashes_hold_up_no_other_call(self):
         def password(customer):
             return written({'email': 'customer%d@shop.test' % customer, 'password': 'wrong'})
-        others, begun = 0, time.monotonic()
-        with (contextlib.closing(http.client.HTTPConnection(
-                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
-              self.asking_many(range(100), b'POST', b'/login', password) as lines):
-            hashes = 90
-            while len(select.select(lines, [], [], 0)[0]) < hashes:
+        with contextlib.closing(http.client.HTTPConnection(
+                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other:
+
+            def ask():
                 other.request('GET', '/nothing')
                 with other.getresponse() as answer:
                     self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
-                others += 1
-            # A hash computes for about 20 ms, and a call that waits for one takes longer. On a busy
-            # computer every call can; but then there are no more calls than hashes that ended.
-            took = 1000 * (time.monotonic() - begun) / others
-            print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
-            self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
-            for line in lines:
-                line.settimeout(asking.SECONDS)
-                self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
+            # Its connection is there before the others come. On Windows one that was made behind
+            # their 100 waited half a second for its first answer in 1 run of 12.
+            ask()
+            others, hashes, begun = 0, 90, time.monotonic()
+            with self.asking_many(range(100), b'POST', b'/login', password) as lines:
+                while len(select.select(lines, [], [], 0)[0]) < hashes:
+                    ask()
+                    others += 1
+                # A hash computes for about 20 ms, and a call that waits for one takes longer. On a
+                # busy computer every call can; but then there are no more calls than hashes that
+                # ended.
+                took = 1000 * (time.monotonic() - begun) / others
+                print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
+                self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
+                for line in lines:
+                    line.settimeout(asking.SECONDS)
+                    self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
 
     @staticmethod
     def left_and_sold(product):
@@ -960,9 +970,14 @@ class Neighbors(Case):
                 yield
 
         def deletes_wait():
-            (row,) = shop.rows("select count(*) from pg_stat_activity where usename = 'shop'"
-                               " and wait_event_type = 'Lock'")
-            return row['count'] == 8
+            """All eight, or as many as the server has connections for: the others wait for one."""
+            counts = []
+            for _ in range(2):
+                (row,) = shop.rows("select count(*) from pg_stat_activity where usename = 'shop'"
+                                   " and wait_event_type = 'Lock'")
+                counts.append(row['count'])
+                time.sleep(0.2)
+            return 0 < counts[0] == counts[1]
         for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
             with concurrent.futures.ThreadPoolExecutor(8) as pool, self.subTest(call=call):
                 try:
