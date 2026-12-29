@@ -1,4 +1,5 @@
 // The eight calls of the shop, and the counters: what each takes and gives stands in its signature.
+// The table at the end has those of techempower.hpp too.
 #pragma once
 
 #include <cstdint>
@@ -11,6 +12,7 @@
 #include "services.hpp"
 #include "sessions.hpp"
 #include "store.hpp"
+#include "techempower.hpp"
 
 namespace shop {
 
@@ -86,6 +88,7 @@ using small = web::json_limit<16 * 1024>;
 
 struct api
     : web::routes<web::post<"/login", login, small>, web::get<"/counters", count>,
+                  techempower::tests,
                   web::group<"", web::filter<who_asks>, web::post<"/logout", logout>,
                              web::get<"/me", who_am_i>, web::get<"/products", products>,
                              web::get<"/products/{id}", look>, web::post<"/orders", place, small>,

@@ -62,11 +62,8 @@ int main(int argc, char** argv) try {
     std::println(stderr, "{}", usage);
     return 2;
   }
-  if (const auto most = asked->servers.connections; most < cores) {
-    std::println(stderr,
-                 "shop: --connections {} is fewer than its {} processors: give at least {}, or "
-                 "start it with fewer, as in: taskset -c 0-{} shop ...",
-                 most, cores, cores, most - 1);
+  if (const auto why = shop::too_few_connections(asked->servers.connections, cores); !why.empty()) {
+    std::println(stderr, "shop: {}", why);
     return 2;
   }
   shop::post_office others;

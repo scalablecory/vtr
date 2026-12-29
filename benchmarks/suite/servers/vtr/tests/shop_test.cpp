@@ -139,6 +139,34 @@ struct data {
                      whole_number(it->second.price, 4), whole_number(it->second.stock, 4)}});
              });
     knows_of_orders();
+    knows_the_world();
+  }
+
+  // TechEmpower's table: 10,000 rows whose numbers say which they are, until they are changed.
+  std::map<std::int64_t, std::int64_t> changed;
+  std::int64_t number_of(std::int64_t id) const {
+    const auto it = changed.find(id);
+    return it == changed.end() ? 100000 + id : it->second;
+  }
+  void knows_the_world() {
+    knows.on("select id, randomnumber from world where id = $1",
+             {{"id", int4}, {"randomnumber", int4}}, [this](const auto& given) {
+               const std::int64_t id = given.whole(0);
+               if (id < 1 || id > 10000)
+                 return reply{};
+               return reply::of({{whole_number(id, 4), whole_number(number_of(id), 4)}});
+             });
+    knows.on("with locked as ( "
+             "select id from world where id = any($1::int[]) order by id for no key update "
+             ") update world w set randomnumber = n.number "
+             "from unnest($1::int[], $2::int[]) as n(id, number) join locked using (id) "
+             "where w.id = n.id",
+             {}, [this](const auto& given) {
+               const auto ids = list(given.text(0)), numbers = list(given.text(1));
+               for (std::size_t i = 0; i < ids.size(); ++i)
+                 changed[ids[i]] = numbers[i];
+               return reply::done("UPDATE " + std::to_string(ids.size()));
+             });
   }
 
   void knows_of_orders() {
@@ -489,6 +517,95 @@ task<void> has_no_database(scene& at) {
   CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
 }
 
+// The ids in an answer of rows, when it is written as it has to be and has the numbers that the
+// table has now.
+std::optional<std::vector<std::int64_t>> rows_in(const std::string& answer, const data& kept) {
+  constexpr std::string_view before = R"({"id":)";
+  std::vector<std::int64_t> ids;
+  std::string same = "200 [";
+  for (std::size_t at = answer.find(before); at != std::string::npos;
+       at = answer.find(before, at + 1)) {
+    ids.push_back(std::stoll(answer.substr(at + before.size())));
+    same += (ids.size() == 1 ? "" : ",") + std::string(before) + std::to_string(ids.back()) +
+            R"(,"randomNumber":)" + std::to_string(kept.number_of(ids.back())) + "}";
+  }
+  if (answer != same + "]")
+    return std::nullopt;
+  return ids;
+}
+
+task<void> answers_the_tests(scene& at) { // without a token
+  CHECK_EQ(co_await at.get("/plaintext"), "200 Hello, World!");
+  CHECK_EQ(co_await at.get("/json"), R"(200 {"message":"Hello, World!"})");
+  CHECK_EQ(at.statements(), 0u);
+  const std::string one = co_await at.get("/db");
+  const auto its_id = rows_in("200 [" + one.substr(4) + "]", at.kept);
+  REQUIRE(its_id.has_value());
+  CHECK_EQ(its_id->size(), 1u);
+  CHECK_EQ(at.statements(), 1u);
+
+  const std::string nines(30, '9');
+  const std::pair<std::string, std::size_t> counts[] = {{"", 1},
+                                                        {"?queries=", 1},
+                                                        {"?queries=x", 1},
+                                                        {"?queries=0", 1},
+                                                        {"?queries=-7", 1},
+                                                        {"?queries=1.5", 1},
+                                                        {"?queries=2", 2},
+                                                        {"?queries=20", 20},
+                                                        {"?queries=500", 500},
+                                                        {"?queries=501", 500},
+                                                        {"?queries=" + nines, 500},
+                                                        {"?queries=-" + nines, 1},
+                                                        {"?queries=" + nines + "x", 1}};
+  for (const auto& [asked, count] : counts) {
+    const auto read = rows_in(co_await at.get("/queries" + asked), at.kept);
+    REQUIRE(read.has_value());
+    CHECK_EQ(read->size(), count);
+    CHECK_EQ(at.statements(), count); // one for each row
+    CHECK(at.kept.changed.empty());
+
+    auto written = rows_in(co_await at.get("/updates" + asked), at.kept);
+    REQUIRE(written.has_value());
+    CHECK_EQ(written->size(), count);
+    CHECK_EQ(at.statements(), count + 1);
+    std::ranges::sort(*written);
+    CHECK(std::ranges::adjacent_find(*written) == written->end()); // no row twice
+    CHECK_EQ(at.kept.changed.size(), count);
+    for (const auto& [id, number] : std::exchange(at.kept.changed, {}))
+      CHECK(number >= 1 && number <= 10000);
+  }
+}
+
+task<void> draws_from_all(scene& at) {
+  std::vector<std::int64_t> ids;
+  for (int i = 0; i < 10; ++i) {
+    const auto some = rows_in(co_await at.get("/queries?queries=500"), at.kept);
+    REQUIRE(some.has_value());
+    ids.insert(ids.end(), some->begin(), some->end());
+  }
+  std::ranges::sort(ids);
+  CHECK(ids.front() < 100);
+  CHECK(ids.back() > 9900);
+  ids.erase(std::ranges::unique(ids).begin(), ids.end());
+  CHECK(ids.size() > 3500); // of 5,000 draws about 3,935 differ
+}
+
+task<void> has_no_world(scene& at) {
+  // Every fifth statement fails, and the others of its request with it.
+  at.kept.knows.on("select id, randomnumber from world where id = $1",
+                   {{"id", int4}, {"randomnumber", int4}}, [asked = 0](const auto& given) mutable {
+                     if (++asked % 5 == 0)
+                       return reply::refuse("XX000", "the disk of db7 is broken");
+                     return reply::of({{whole_number(given.whole(0), 4), whole_number(1, 4)}});
+                   });
+  for (const char* const path : {"/queries?queries=20", "/updates?queries=20"})
+    CHECK_EQ(co_await at.get(path), R"(503 {"error":"busy"})");
+  CHECK(at.kept.changed.empty());
+  CHECK(at.kept.knows.log.size() >= 40);
+  CHECK((co_await at.get("/queries?queries=4")).starts_with("200 "));
+}
+
 task<void> is_known_everywhere(scene& at) {
   (void)co_await at.sign_in();
   for (at.device = 0; at.device < 3; ++at.device)
@@ -735,6 +852,25 @@ TEST_CASE("shop: no copy in the cache is good for longer than its session") {
 TEST_CASE("shop: a connection on which nothing comes is closed after two minutes") {
   data has;
   with_shop(has, waits_for_more);
+}
+TEST_CASE("shop: the tests of TechEmpower read and write as many rows as they are asked for") {
+  data has;
+  with_shop(has, answers_the_tests);
+}
+TEST_CASE("shop: the rows of the tests are drawn from the whole table") {
+  data has;
+  with_shop(has, draws_from_all);
+}
+TEST_CASE("shop: a test of which one row fails is busy, and writes nothing") {
+  data has;
+  with_shop(has, has_no_world);
+}
+TEST_CASE("shop: fewer connections than processors are refused, with what to do") {
+  CHECK_EQ(shop::too_few_connections(4, 8),
+           "--connections 4 is fewer than its 8 processors: give at least 8, or start it with "
+           "fewer, as in: taskset -c 0-3 shop ...");
+  CHECK_EQ(shop::too_few_connections(8, 8), "");
+  CHECK_EQ(shop::too_few_connections(9, 8), "");
 }
 TEST_CASE("shop: a database in trouble is busy, and the client does not hear why") {
   data has;
