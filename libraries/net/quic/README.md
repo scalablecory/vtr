@@ -182,6 +182,15 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   Handshake level); a larger one fails the handshake with internal_error.
 - Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
   slots; `connect` and `accept` refuse a config that does not.
+- When a peer's stream has ended, it may open another once a MAX_STREAMS tells it so. That
+  goes at once when the peer has less than half of its streams left to open, by the
+  streams that we have seen, or says that it is blocked (STREAMS_BLOCKED). Otherwise it
+  goes with the next packet that the peer acknowledges anyway; after a second also with an
+  ACK alone, the answer to a PING for example; and after ten seconds in a packet of its
+  own, though the peer is silent. RFC 9000 4.6 forbids to wait for STREAMS_BLOCKED: a peer
+  can have opened streams that it has sent nothing on. A full congestion window holds it
+  back like data, and a lost one is sent again. A connection that falls idle with less
+  than all of its streams told sends one such packet, which starts its idle timeout anew.
 - `max_udp_payload_size` (advertised, RFC 9000 18.2) is `max_datagram_size` up to 65527,
   or 0 for `max_datagram_size`; `connect` and `accept` refuse another. It is the largest
   datagram the caller's receive buffers hold whole: a peer may send up to it. A server
@@ -256,7 +265,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- One behaviour a case: `quic_streams_test` (27, stream and flow-control frames, when
+- One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,

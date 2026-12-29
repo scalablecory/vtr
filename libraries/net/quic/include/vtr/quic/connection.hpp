@@ -759,9 +759,9 @@ private:
   detail::stream_slot* peer_stream(stream_id id, transport_error& err) noexcept;
   // An unused slot, reset for stream `id` (its buffers kept); null when none is free.
   detail::stream_slot* new_slot(stream_id id) noexcept;
-  // How many streams the peer may have opened since the start, by those that ended (4.6); it is
-  // told by the next packet that it acknowledges anyway, or, once it has less than half of
-  // its streams left to open or says that it is blocked, by one of its own (owe_streams).
+  // How many streams the peer may have opened since the start, by those that ended (4.6). It is
+  // told by the next packet that it acknowledges anyway (after a second by any), or by one of its
+  // own: with less than half of them left to open, when blocked, or after ten seconds.
   std::uint64_t streams_allowed(bool uni) const noexcept;
   void owe_streams(bool uni) noexcept;
   void on_streams_blocked(const frame& f) noexcept;
@@ -968,6 +968,7 @@ private:
   // sent yet), once per limit.
   bool max_streams_bidi_pending_ = false, max_streams_uni_pending_ = false;
   bool peer_blocked_bidi_ = false, peer_blocked_uni_ = false; // it said so at local_max_*_
+  instant credit_since_ = instant::max(); // a stream ended that the peer was not told of; max: none
   bool streams_blocked_bidi_pending_ = false, streams_blocked_uni_pending_ = false;
   std::uint64_t streams_blocked_bidi_at_ = ~std::uint64_t{0},
                 streams_blocked_uni_at_ = ~std::uint64_t{0};

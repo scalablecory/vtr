@@ -111,7 +111,7 @@ connections, which send once there is one.
 
 ## quic_streams_test
 
-27 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
+29 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
 (which opens one side's 1-RTT packets, loses those a rule picks, and adds frames to the
 side's own next packet so the connection goes on): STREAM_DATA_BLOCKED for a send-only
 stream, STOP_SENDING for streams not yet opened, empty STREAM frames, repeated and changed
@@ -126,11 +126,14 @@ acknowledged, false for a stream without its FIN though `unacknowledged` is 0, t
 RESET_STREAM is acknowledged and for a stream gone; `streams_acknowledged` false while
 octets or a FIN alone are unacknowledged on any stream of the kind asked about, not asking
 about a reset stream's unsent octets nor a stream opened with nothing written. When
-MAX_STREAMS goes, to a client that may have four streams: with the next answer and not with
-an ACK alone while it has half of them left; at once when it has fewer, also when it opened
-them after another ended, and when it says that it is blocked by streams it sent nothing
-on, but not for a STREAMS_BLOCKED at an old limit. A stream past the limit that it was told
-is refused, though another has ended.
+MAX_STREAMS goes, to a client that may have four streams: with the next answer and not
+with an ACK alone while it has half of them left; at once when it has fewer, also when it
+opened them after another ended, and when it says that it is blocked by streams it sent
+nothing on, but not for a STREAMS_BLOCKED at an old limit; to a client that is blocked and
+does not say so, with an ACK of its PINGs after a second, and after ten when it is silent;
+behind a full congestion window later, without a spin. Those and the lost MAX_STREAMS run
+for both kinds of streams, the full window for one-way streams. A stream past the limit
+that it was told is refused, though another has ended.
 
 ## quic_handshake_test
 

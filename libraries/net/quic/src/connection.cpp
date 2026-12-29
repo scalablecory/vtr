@@ -1351,6 +1351,7 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
   if (!is_local(s.id, role_)) {
     const bool uni = is_uni(s.id);
     ++(uni ? peer_closed_uni_ : peer_closed_bidi_);
+    credit_since_ = std::min(credit_since_, now_);
     owe_streams(uni);
   }
   s.shrink();

@@ -9,6 +9,8 @@ namespace vtr::quic {
 namespace {
 constexpr std::size_t lvl(level l) noexcept { return static_cast<std::size_t>(l); }
 constexpr std::uint64_t none = ~std::uint64_t{0};
+// How long credit for streams waits for a packet that the peer acknowledges anyway.
+constexpr duration credit_rides_after = time::seconds(1);
 } // namespace
 
 struct connection::builder {
@@ -518,6 +520,8 @@ void connection::add_max_streams(builder& b, bool uni) noexcept {
   (uni ? local_max_uni_ : local_max_bidi_) = limit;
   (uni ? max_streams_uni_pending_ : max_streams_bidi_pending_) = false;
   (uni ? peer_blocked_uni_ : peer_blocked_bidi_) = false;
+  if (streams_allowed(!uni) == (uni ? local_max_bidi_ : local_max_uni_))
+    credit_since_ = instant::max();
 }
 
 void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noexcept {
@@ -605,8 +609,9 @@ void connection::add_frames(builder& b, level l, std::size_t p, bool probe) noex
   (void)add_crypto(b, l);
   if (l == level::application) {
     add_stream_frames(b);
-    // The peer acknowledges this packet anyway, so credit that is not urgent goes with it.
-    if (b.eliciting) {
+    // The peer acknowledges this packet anyway, so credit that is not urgent goes with it. Once
+    // it has waited, it goes with an ACK alone too, which costs the peer an acknowledgement.
+    if (b.eliciting || credit_since_ <= now_ - credit_rides_after) {
       if (streams_allowed(false) > local_max_bidi_)
         add_max_streams(b, false);
       if (streams_allowed(true) > local_max_uni_)
