@@ -468,5 +468,76 @@
   "test": "load_words_test",
   "filter": "no more than have a connection",
   "why": "a thread is started that has no connection"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "    exactly = {};\n    return true;",
+  "to": "    return false;",
+  "test": "load_secure_test",
+  "filter": "a server is believed by",
+  "why": "an authority's file is taken for the server's own certificate alone"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "  options.alpn = http11;",
+  "to": "  (void)http11;",
+  "test": "load_secure_test",
+  "filter": "a server is believed by",
+  "why": "the server is not told that HTTP/1.1 is wanted, and may choose another"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.cpp",
+  "from": "  out.exactly = vtr::tls::exact_certificate(read->encoded().front());",
+  "to": "  (void)0;",
+  "test": "load_secure_test",
+  "filter": "right under whatever name",
+  "why": "the server's own certificate counts only for the names in it"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "    if (what.to.secure && whom.empty())",
+  "to": "    if (what.to.secure && whom.empty() && false)",
+  "test": "load_secure_test",
+  "filter": "the system's authorities count",
+  "why": "no server with a public certificate is taken"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": "  if (why.is(connect_error::expired) || why.is(connect_error::not_yet_valid))",
+  "to": "  if (why.is(connect_error::not_yet_valid))",
+  "test": "load_secure_test",
+  "filter": "the system's authorities count",
+  "why": "the person is told to type what does not help"
+ },
+ {
+  "file": "benchmarks/suite/load/worker.hpp",
+  "from": "      if (way && of_->in_measured(of_->loop_->now()))",
+  "to": "      if (way)",
+  "test": "load_secure_test",
+  "filter": "and its handshakes too",
+  "why": "the first connections are told as new ones"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  add_new_connections(out, all, what.to.secure);",
+  "to": "  add_new_connections(out, all, false);",
+  "test": "load_secure_test",
+  "filter": "the report names TLS",
+  "why": "the handshakes are not told"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  to.port = to.secure ? 443 : 80;",
+  "to": "  to.port = 80;",
+  "test": "load_secure_test",
+  "filter": "https is port 443",
+  "why": "an https address without a port goes to the wrong one"
+ },
+ {
+  "file": "benchmarks/suite/load/main.cpp",
+  "from": "            return what.to.secure ? one_secure_part(net, parts[i], what.to.host, on.whom, line)",
+  "to": "            return what.to.secure && on.threads == 0\n                       ? one_secure_part(net, parts[i], what.to.host, on.whom, line)",
+  "test": "load_https_test",
+  "why": "the load goes out without TLS, though the first look had it"
  }
 ]

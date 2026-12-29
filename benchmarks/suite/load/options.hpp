@@ -15,8 +15,11 @@ namespace load {
 struct target {
   std::string host; // a name, or an address without brackets
   std::uint16_t port = 80;
+  bool secure = false;    // https: TLS 1.3
   std::string authority;  // host and port as in the Host field
   std::string path = "/"; // with the query
+  // The whole address, as a browser shows it.
+  [[nodiscard]] std::string address() const;
   // The bytes of one request.
   [[nodiscard]] std::string request() const;
 };
@@ -35,6 +38,7 @@ struct options {
   std::uint32_t warm_up = 2; // seconds before them, of each run
   std::uint32_t runs = 3;
   std::size_t threads = 0; // 0: threads_for() chooses
+  std::string trust;       // a file of certificates, or one's fingerprint; empty: the system's
   bool elsewhere = false;  // the server may be on another computer
   bool help = false;
 };

@@ -2,6 +2,7 @@
 #include "options.hpp"
 #include "probe.hpp"
 #include "report.hpp"
+#include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
 #include "system.hpp"
@@ -16,6 +17,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -50,10 +52,17 @@ task<load::tally> one_part(Net& net, const load::part& mine, start_line& line) {
   auto ready = [&] { return everybody_ready(net, line); };
   co_return co_await work.run(ready);
 }
+template <class Net>
+task<load::tally> one_secure_part(Net& net, const load::part& mine, std::string_view host,
+                                  const load::belief& whom, start_line& line) {
+  load::secure_network<Net> safe(net, host, whom);
+  co_return co_await one_part(safe, mine, line);
+}
 
 // The server that is measured, and what measures it.
 struct bench {
   load::found server;
+  load::belief whom;                           // for https
   std::optional<load::server_process> process; // when this computer shows it
   std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
@@ -113,7 +122,10 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) 
       running.emplace_back([&, i] {
         load::wake_on_time();
         try {
-          seen[i] = net::run([&](auto& net) { return one_part(net, parts[i], line); });
+          seen[i] = net::run([&](auto& net) {
+            return what.to.secure ? one_secure_part(net, parts[i], what.to.host, on.whom, line)
+                                  : one_part(net, parts[i], line);
+          });
         } catch (...) {
           failed[i] = std::current_exception();
           // The others do not wait for this one.
@@ -350,7 +362,12 @@ int measure(const load::options& what) {
     return 2;
   }
   const std::size_t threads = load::threads_for(what, load::processors());
-  const auto server = net::run([&](auto& net) { return load::look(net, what); });
+  auto whom = load::read_trust(what.trust);
+  if (!whom) {
+    complain(whom.error());
+    return 2;
+  }
+  const auto server = net::run([&](auto& net) { return load::look(net, what, *whom); });
   if (!server) {
     std::fprintf(stderr, "load: %s\n", server.error().c_str());
     return 1;
@@ -358,7 +375,8 @@ int measure(const load::options& what) {
   if (server->right.status >= 300)
     say("The server answers with status " + std::to_string(server->right.status) +
         ". Is it the right page?\n");
-  bench on{.server = *server, .process = std::nullopt, .threads = threads};
+  bench on{
+      .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
   auto process = what.server_pid.empty() ? load::server_process::behind(server->at)
                                          : load::server_process::named(what.server_pid);
   if (process) {

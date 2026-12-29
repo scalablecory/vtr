@@ -250,13 +250,15 @@ contract. Tokio's is a second look at the same. Their page tries the tool, the c
 and the search for a share of the CPU before vtr's clients rest on them.
 
 **The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The numbers stay as they are, since other
-texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
-before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
-have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3
-(batch 8) come before the profiles (batch 6), and with them batch 7, which changes the
-same files. The alternative was profiles first: they would help to make HTTP/1.1 faster
-while the suite could not yet compare what most people's browsers speak.
+HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
+lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
+name, so each page has its row, as "not measured", until it is. The numbers stay as they
+are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
+this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
+Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
+and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
+changes the same files. The alternative was profiles first: they would help to make
+HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
 
 ### 1. The load tool
 
@@ -280,8 +282,14 @@ for each core. For the owner: point it at any server and read the table.
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
-  - [ ] HTTPS for HTTP/1.1. The report names the protocol that was spoken, here and for
-        the two below, and never takes another one in silence.
+  - [x] HTTPS for HTTP/1.1, by TLS 1.3 (`load_secure_test`, and `load_https_test` against
+        OpenSSL). The server's certificate is checked: by the system's authorities, or by
+        what `--trust` names, and a refusal says what to type. The report names the
+        protocol, and how many handshakes fell into the measured time.
+  - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
+        vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
+        The report names the protocol that was spoken, for the two below too, and never
+        takes another one in silence.
   - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
         batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
         the number of streams, as for HTTP/3.

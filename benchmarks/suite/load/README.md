@@ -15,7 +15,7 @@ The first command gives the server its next request as soon as it has answered o
 shows how much the server can do. The second asks for 10,000 requests a second, whatever
 the server does, and shows how long people wait at that load. The third finds the rates at
 which the server uses 25, 50 and 75 % of its processors, and measures at each. The program
-runs on Linux and speaks plain HTTP/1.1.
+runs on Linux and speaks HTTP/1.1, and with `https://` HTTP/1.1 by TLS 1.3.
 
 | Option | Meaning | Without it |
 |---|---|---|
@@ -28,9 +28,19 @@ runs on Linux and speaks plain HTTP/1.1.
 | `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
+| `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
+
+A server that you run yourself mostly has a certificate that no authority signed. Name it:
+
+```sh
+load https://localhost:8443/ --trust server.pem
+load https://localhost:8443/ --trust 3F:A0:...   # as openssl x509 -fingerprint -sha256 prints it
+```
+
+vtr's hello-web makes a new certificate at each start and prints this fingerprint.
 
 ## What the numbers mean
 
@@ -48,6 +58,10 @@ To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
   server dropped it or ended the idle connection at that very moment. The second is rare.
   So when more than one in a hundred such requests went that way they count as dropped,
   and when fewer did a line says what is known.
+- **New connections** that were made in the measured time have a line with their number,
+  with https each a TLS handshake. A server that ends its connections often does that work
+  beside its answers, and people wait for it: compare it with one that keeps them only
+  when that is what you want to know.
 - **Connections that never had an answer** while others did have a line: the server takes
   no more at a time, and `--connections` with the number in the line would do.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
@@ -105,7 +119,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `main.cpp`: the threads of a run, and their common start.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
-- `worker.hpp`: one thread's connections and requests, over any `net::network`.
+- `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
+- `worker.hpp`: one thread's connections and requests, over a plain or a secure network.
 - `answers.hpp`: reads and judges the answers of a connection.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
@@ -132,6 +147,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   clock, connections that end, nobody there, a server that never answers.
 - `load_words_test` (29 cases): what is typed, the first look, and every line of the
   report.
+- `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
+  and runs by TLS on virtual time with their handshakes counted on both sides.
+- `load_https_test`: the program against Python's https server, which is OpenSSL.
 - `load_share_test` (9 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used; and the listening socket.

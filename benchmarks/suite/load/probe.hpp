@@ -22,6 +22,7 @@
 
 #include "answers.hpp"
 #include "options.hpp"
+#include "secure.hpp"
 
 namespace load {
 
@@ -91,21 +92,44 @@ vtr::task<bool> ask(Stream& way, std::string request, right_answer& right,
   co_return whole;
 }
 
+// Behind the reason why the server's certificate is refused: how a person says that it is right.
+inline std::string what_to_type(const options& what, const vtr::authentication_failure& why) {
+  using vtr::tls::connect_error;
+  if (why.is(connect_error::expired) || why.is(connect_error::not_yet_valid))
+    return ""; // that counts for whoever is trusted
+  const std::string begin = "load " + what.to.address() + " --trust ";
+  if (!what.trust.empty())
+    return ". --trust " + what.trust +
+           " does not vouch for it. A server that makes a new certificate at each start, as vtr's "
+           "hello-web, has a new fingerprint each time";
+  return ". If this server is yours, name its certificate file, or the SHA-256 fingerprint that it "
+         "prints when it starts, as vtr's hello-web does:\n  " +
+         begin + "FILE.pem\n  " + begin + "3F:A0:...";
+}
+
 } // namespace detail
 
+// `whom` is what --trust says; when nothing was said it becomes the system's list, and when it
+// names a file it is settled which of its two meanings that has. It serves the workers then.
 // The error is a line for the person who runs the tool.
 template <vtr::net::network Net>
-vtr::task<std::expected<found, std::string>> look(Net& net, const options& what) {
+vtr::task<std::expected<found, std::string>> look(Net& net, const options& what, belief& whom) {
   const auto refused = [](std::string why) -> std::expected<found, std::string> {
     return std::unexpected(std::move(why));
   };
+  // Read once: each connection of the load would read the system's list anew.
+  if constexpr (vtr::tls::knows_authorities<Net>) {
+    if (what.to.secure && whom.empty())
+      whom.authorities = net.authorities();
+  }
   found out;
   right_answer second;
-  for (right_answer* const into : {&out.right, &second}) {
+  for (right_answer* into = &out.right; into != nullptr;) {
     vtr::io::cancel_source late;
     const vtr::exec::executor::deadline limit(net.loop(), late, net.loop().now() + probe_within);
     std::string why;
     bool whole = false;
+    bool another = false; // the server's certificate is not the one that `whom` has
     try {
       auto names = net.resolver();
       auto way = co_await vtr::net::connect(net, names, what.to.host, what.to.port);
@@ -113,16 +137,28 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what)
       if (!what.elsewhere && !detail::is_here(net, out.at.address()))
         co_return refused(what.to.host + " is another computer. Load can keep others from using "
                                          "a server: with --elsewhere you say that you may");
-      whole = co_await detail::ask(way, what.to.request(), *into, late.token());
+      if (what.to.secure) {
+        auto safe = co_await secured(net, std::move(way), what.to.host, whom, late.token());
+        if (safe)
+          whole = co_await detail::ask(*safe, what.to.request(), *into, late.token());
+      } else {
+        whole = co_await detail::ask(way, what.to.request(), *into, late.token());
+      }
+    } catch (const vtr::authentication_failure& e) {
+      why = e.what() + detail::what_to_type(what, e);
+      another = e.is(vtr::tls::connect_error::other_certificate);
     } catch (const vtr::failure& e) {
       why = e.what();
     }
+    if (another && whom.ask_authorities())
+      continue; // once: from now on `whom` has no certificate of a server
     if (!why.empty())
       co_return refused(what.to.authority + ": " + why);
     if (!whole)
       co_return refused(what.to.authority +
                         (limit.expired() ? " took the connection, and gave no answer in 5 seconds"
                                          : " took the connection, and gave no HTTP/1.1 answer"));
+    into = into == &out.right ? &second : nullptr;
   }
   if (second.status != out.right.status || second.content != out.right.content) {
     out.right.same_content = false;

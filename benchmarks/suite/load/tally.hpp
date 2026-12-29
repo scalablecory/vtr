@@ -42,10 +42,12 @@ struct tally {
   // with that: nobody can say of one which it was. settle() says it of many.
   std::uint64_t idle_sent = 0;
   std::uint64_t idle_dropped = 0;
-  std::uint64_t failed_connects = 0; // in the whole run
-  std::uint64_t silent = 0;          // connections that had requests, and never an answer
-  thread_use used;                   // by the tool's threads in the measured time
-  std::uint16_t other_status = 0;    // the last wrong one; 0: there was none
+  std::uint64_t connected_in_time = 0; // connections made in the measured time, with TLS its
+                                       // handshake too
+  std::uint64_t failed_connects = 0;   // in the whole run
+  std::uint64_t silent = 0;            // connections that had requests, and never an answer
+  thread_use used;                     // by the tool's threads in the measured time
+  std::uint16_t other_status = 0;      // the last wrong one; 0: there was none
   // The answers of `changed`, until settle() has decided what they are.
   histogram changed_latency;
   std::uint64_t changed_in_time = 0;
@@ -68,6 +70,7 @@ struct tally {
     dropped += other.dropped;
     idle_sent += other.idle_sent;
     idle_dropped += other.idle_dropped;
+    connected_in_time += other.connected_in_time;
     failed_connects += other.failed_connects;
     silent += other.silent;
     used.computed += other.used.computed;

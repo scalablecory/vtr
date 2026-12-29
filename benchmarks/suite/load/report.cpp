@@ -101,6 +101,18 @@ void add_failures(std::string& out, const tally& all) {
     out += with_commas(all.failed_connects) + " times the server did not take a connection.\n";
 }
 
+// So that a server that keeps its connections is not compared unawares with one that does not.
+void add_new_connections(std::string& out, const tally& all, bool secure) {
+  const std::uint64_t made = all.connected_in_time;
+  if (made == 0)
+    return;
+  out += with_commas(made) + (made == 1 ? " new connection was" : " new connections were") +
+         " made in the measured time" + (secure ? ", each with a TLS handshake" : "") + ", for " +
+         with_commas(all.ended_in_time) +
+         " requests. That is work of the server, and in the times of the requests that waited for "
+         "it.\n";
+}
+
 // A run in which some connections had answers and others never one.
 void add_silent(std::string& out, std::size_t connections, std::span<const tally> runs) {
   std::uint64_t most = 0;
@@ -266,8 +278,8 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
 
-  std::string out = "\nhttp://" + what.to.authority + what.to.path + "\nHTTP/1.1, " +
-                    with_commas(what.connections) +
+  std::string out = "\n" + what.to.address() + "\nHTTP/1.1" +
+                    (what.to.secure ? " by TLS 1.3, " : ", ") + with_commas(what.connections) +
                     (what.connections == 1 ? " connection, " : " connections, ") +
                     with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
@@ -321,6 +333,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   out += "\n";
 
   add_failures(out, all);
+  add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);
   if (what.rate > 0) {
     const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs.size();

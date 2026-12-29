@@ -39,7 +39,8 @@ std::expected<load::found, std::string> look_at(network& net, const char* addres
   auto what = typed({address});
   REQUIRE(what);
   what->elsewhere = elsewhere;
-  return net::run(net, [&](network& on) { return load::look(on, *what); });
+  load::belief nobody;
+  return net::run(net, [&](network& on) { return load::look(on, *what, nobody); });
 }
 
 using looked = std::expected<load::found, std::string>;
@@ -48,7 +49,8 @@ task<looked> look_and_stop(network& net, const load::options& what,
                            const load::testing::behaviour& how, load::testing::served& seen,
                            exec::open_scope& scope) {
   scope.start(load::testing::serve(net, 8080, how, seen, scope.token()));
-  auto told = co_await load::look(net, what);
+  load::belief nobody;
+  auto told = co_await load::look(net, what, nobody);
   scope.cancel();
   co_return told;
 }
@@ -116,8 +118,7 @@ TEST_CASE("load: an address is read as a browser has it") {
 TEST_CASE("load: what cannot be done is refused with the reason") {
   CHECK(has(refusal({}), "which server?"));
   CHECK(has(refusal({"--rate", "5"}), "which server?"));
-  CHECK(has(refusal({"https://localhost/"}), "https is not there yet"));
-  CHECK(has(refusal({"ftp://localhost/"}), "does not begin with http://"));
+  CHECK(has(refusal({"ftp://localhost/"}), "does not begin with http:// or https://"));
   CHECK(has(refusal({"http://"}), "names no server"));
   CHECK(has(refusal({"http://a b/"}), "is no address"));
   CHECK(has(refusal({"http://me:word@localhost/"}), "leave it out"));

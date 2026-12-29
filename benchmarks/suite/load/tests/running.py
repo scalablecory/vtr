@@ -24,9 +24,9 @@ def server(*args):
                 running.kill()
 
 
-def load(port, *args):
+def load(port, *args, scheme='http'):
     """The tool's run: one of a second, on one thread, unless args say otherwise."""
-    words = [PROGRAMS['load'], 'http://127.0.0.1:%d/' % port, '--threads=1', '--runs=1',
+    words = [PROGRAMS['load'], '%s://127.0.0.1:%d/' % (scheme, port), '--threads=1', '--runs=1',
              '--seconds=1', '--warm-up=0', *args]
     return subprocess.run(words, capture_output=True, text=True, timeout=30, check=False)
 

@@ -25,6 +25,7 @@
 #pragma once
 
 #include <algorithm>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -42,7 +43,7 @@
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
-#include <vtr/net/network.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 
@@ -69,8 +70,16 @@ struct part {
   thread_use (*thread_until_now)() = nullptr;           // what this thread has used so far
 };
 
+// What a worker needs of a network, plain or secure (secure.hpp): its loop, and connections.
+template <class N>
+concept connects = vtr::io::converted_stream<typename N::stream_type> &&
+                   requires(N& net, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
+                     { net.loop() } noexcept -> std::same_as<vtr::exec::executor&>;
+                     net.connect(to, stop); // a task of a stream, or of none when it was stopped
+                   };
+
 // One thread's connections and what they do. It is run once. `net` outlives it.
-template <vtr::net::network Net>
+template <connects Net>
 class worker {
   using instant = vtr::time::instant;
   using duration = vtr::time::duration;
@@ -232,6 +241,8 @@ private:
         }
       }
       of_->door_.release();
+      if (way && of_->in_measured(of_->loop_->now()))
+        ++of_->seen_.connected_in_time;
       if (!way && !stop.requested())
         ++of_->seen_.failed_connects;
       co_return way;
