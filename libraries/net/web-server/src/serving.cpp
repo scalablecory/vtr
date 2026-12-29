@@ -226,6 +226,15 @@ line waiting_line(unsigned running) noexcept {
   return out;
 }
 
+line full_line(unsigned open, io::error why, std::string_view reason) noexcept {
+  if (reason.empty())
+    reason = why == io::error::no_descriptors ? "the system gives this program no more of them"
+                                              : "there is no memory for another one";
+  line out;
+  out << "no more connections get in for now, with " << std::uint64_t{open} << " open: " << reason;
+  return out;
+}
+
 std::optional<serve_error> why_no_listener(const failure& below, std::uint16_t port) noexcept {
   if (below.code() == errc::address_in_use)
     return serve_error::port_taken;

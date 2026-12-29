@@ -88,9 +88,11 @@ public:
   // Windows goes on asking where it is refused, so connection_refused takes two seconds.
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   // As iocp::tcp6_listener::listen. On an address that others can reach, Windows' firewall
-  // may ask the person at the screen whether they may.
+  // may ask the person at the screen whether they may. Its queue is the longest that Windows
+  // allows.
   listener_type listen(const io::ipv6_endpoint& at) {
-    return listener_type::listen(port_, at, 128, {.nodelay = true});
+    constexpr int somaxconn = 0x7fffffff; // winsock2.h's: "a maximum reasonable value"
+    return listener_type::listen(port_, at, somaxconn, {.nodelay = true});
   }
   // As iocp::udp6_socket::bind.
   socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(port_, at); }
