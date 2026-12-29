@@ -551,6 +551,22 @@ datagram_recv_ops::result_type datagram_recv_ops::finish(io_backend&, table_type
   return {info, std::move(s.buffer)};
 }
 
+std::size_t take_waiting(datagram_end* e,
+                         std::span<io::waiting_datagram<io::ipv4_endpoint>> into) noexcept {
+  if (e == nullptr || e->closed)
+    return 0;
+  std::size_t taken = 0;
+  for (; taken < into.size() && !e->q.empty(); ++taken, e->q.pop_front()) {
+    const queued_datagram& d = e->q.front();
+    auto& out = into[taken];
+    out.size = std::min(out.room.size(), d.bytes.size());
+    std::copy_n(d.bytes.begin(), out.size, out.room.begin());
+    out.source = d.from;
+    out.truncated = d.bytes.size() > out.size;
+  }
+  return taken;
+}
+
 static passage passage_of(io::ipv4_endpoint from, io::ipv4_endpoint to,
                           std::span<const std::byte> bytes, int copies) noexcept {
   const auto number = [](io::ipv4_endpoint end) {

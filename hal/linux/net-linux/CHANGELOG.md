@@ -56,6 +56,9 @@ limits.
 - `system_network::crypto_features`: the processor's instructions for AES-GCM, for who sets
   up TLS or QUIC. Without them these run portable code, some thirty times slower.
 Usage guide unchanged: a library that has TLS asks, and a program does not.
+- `system_socket::receive_waiting`: what has already come, many datagrams at once
+  (`io::waiting_datagram_socket`).
+Usage guide unchanged: the driver of QUIC asks for it, and a program does not.
 - `system_network::hold_datagrams`: how much a UDP socket holds while the program is busy,
   for a server with one socket for all its clients, with a line for the person when the
   system allows less.

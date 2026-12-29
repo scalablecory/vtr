@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `receive_waiting` of the UDP sockets (`waiting.hpp`): what has already come, up to
+  16 datagrams for one system call, without a wait.
+  Usage guide unchanged: it is for a server with thousands of clients at one socket.
 - New: `doorbell_for(ring)`, by which a `sync::mailbox` or `sync::workers` finds the ring's
   doorbell (decision 0283).
   Usage guide unchanged: a program gives the ring to the box and never calls it.

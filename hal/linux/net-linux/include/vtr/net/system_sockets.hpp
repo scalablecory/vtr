@@ -149,6 +149,10 @@ public:
                                      io::cancel_token stop = {}) noexcept {
     return {socket_.owner(), std::move(buffer), {socket_.fd(), ipv6_, to}, stop};
   }
+  // What has already come (io::waiting_datagram_socket).
+  std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
+    return uring::detail::take_waiting(socket_.fd(), into);
+  }
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept;
   void close() noexcept { socket_.close(); }
   [[nodiscard]] int fd() const noexcept { return socket_.fd(); }
@@ -170,5 +174,6 @@ static_assert(io::gather_write_stream<system_stream>);
 static_assert(io::abortable_stream<system_stream>);
 static_assert(io::stream_listener<system_listener>);
 static_assert(io::datagram_socket<system_socket>);
+static_assert(io::waiting_datagram_socket<system_socket>);
 
 } // namespace vtr::net
