@@ -67,6 +67,10 @@ struct slot_board : net::testing::office_board {
   }
 };
 using slot_machine = net::machine<adapter_slot>;
+// A machine whose card says nothing of the processor has no function that answers for it.
+template <class Machine>
+concept tells_processor = requires { Machine::crypto_features(); };
+static_assert(!tells_processor<slot_machine>);
 
 // As office_with_lab, with that card.
 struct office_with_slot {

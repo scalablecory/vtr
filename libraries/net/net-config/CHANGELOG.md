@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `machine::crypto_features`, where the card says what the processor has for AES-GCM
+  (`knowing_card`), as a system's network has it.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - `machine::wait_for_way` waits for an address from which one of several others can be
   reached, as `connect` does for its own: for who connects with less patience than the
   machine has, as `dns::over_tls` with its name servers.

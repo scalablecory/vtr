@@ -46,7 +46,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 ## Files
 - `include/vtr/net_config/machine.hpp`: `machine`, and the concepts `board` and
   `machine_card` for what it is made from; `changing_card` for a card whose adapter may be
-  replaced by one with another hardware address.
+  replaced by one with another hardware address; `knowing_card` for one that says what the
+  processor has for AES-GCM.
 - `include/vtr/net_config/machine_config.hpp`: `machine_config`, and
   `machine_config_error` for a field that is refused.
 - `include/vtr/net_config/detail/machine_impl.hpp`: its member functions.

@@ -58,6 +58,7 @@ Footprint gate: `net-linux_footprint`
 - `src/group_socket.cpp`: the sockets on port 5353 of one link, one of each family.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
+- `src/processor.cpp`: `crypto_features`, what the processor has for AES-GCM.
 - `src/secret_file.cpp`: `read_secret`, `write_secret` and `lock_secret`, a small file
   that only its user can read, replaced whole, by one writer at a time: the calls of
   `secrets`. Linked by who calls them (`web-server`, for its key). A program that is
@@ -135,8 +136,6 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - **A program that listens anew for ever grows.** On every core, the memory of a port that
   was closed (about 16 KB for each core) goes back when the run ends, since its last
   connections may live on. A server that keeps its ports is not touched.
-- **On every core, memory that runs out as a port is opened ends the program.** The thread
-  that accepts keeps a list of the ports, and has nobody to tell when it cannot grow.
 - **A container's link does not count by itself.** It has no device, as those of a VPN
   have none: name it with `link_choice::only`, or say `virtual_links`. Where a container
   sees the `/sys` of its computer, a link is judged by the computer's of the same name.
@@ -154,14 +153,15 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 ## Verification
 
-- `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
+- `net_linux_test` (7 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; the unspecified address.
-- `net_linux_cores_test` (18 cases), with real threads: connections evenly on four cores,
+  busy server; the unspecified address; the processor's instructions for AES-GCM.
+- `net_linux_cores_test` (19 cases), with real threads: connections evenly on four cores,
   thousands that come and go, a core that computes or has enough to do, a program that
   throws, what outlives it, Ctrl-C, one core without a thread, the affinity, no thread to
   be had, descriptors that run out. `net_linux_threads_test` (1 case): when the last
-  thread cannot be started no program begins. Step by step in `network-testing`
+  thread cannot be started no program begins. `net_linux_cores_memory_test` (1 case):
+  memory refused as each core opens a port. Step by step in `network-testing`
   (`network_testing_cores_test`).
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.

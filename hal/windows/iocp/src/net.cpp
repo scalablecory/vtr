@@ -60,6 +60,14 @@ bool bind_socket(native_socket socket, const socket_address& at) noexcept {
 // buffers or in use, with thousands of ports free; each try makes it choose again.
 constexpr int port_tries = 8;
 
+// What ::listen is told for a queue of so many. It takes a plain number for 200 at most,
+// SOMAXCONN too; only winsock2.h's SOMAXCONN_HINT, a negative number, asks for more. Windows
+// takes one over 65,535 as that.
+constexpr int queue_of(int backlog) noexcept {
+  constexpr int most_plain = 200;
+  return backlog <= most_plain ? backlog : SOMAXCONN_HINT(backlog);
+}
+
 // Throws: state_conflict (address_in_use), also when another program holds the port
 // exclusively (WSAEACCES); invalid_argument (address_unavailable); out_of_space when Windows
 // finds none for any_port in every try; io_failure.
@@ -372,7 +380,7 @@ basic_tcp_listener<E> basic_tcp_listener<E>::listen(port& p, const E& ep, int ba
   const native_socket socket = listener.socket_.socket();
   raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));
   bind_or_raise(socket, to_native(ep), ep.port() == 0);
-  if (::listen(socket, backlog) != 0)
+  if (::listen(socket, queue_of(backlog)) != 0)
     raise_last();
   return listener;
 }

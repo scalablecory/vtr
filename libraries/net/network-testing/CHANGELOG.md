@@ -40,4 +40,7 @@ Usage guide unchanged: it shows no machine that sleeps.
   made-up ones, in one order and in the network's time.
 Usage guide unchanged: it is `net-linux`'s, and gets this with the call that runs a program on
 every core.
+- `made_up_network::crypto_features`, as a system's network has it: none, until the test
+  says so with `processor_has`.
+Usage guide unchanged: a library that has TLS asks, and a program does not.
 - Hazard named: "A program that is stuck ends the whole test program".

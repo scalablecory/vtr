@@ -5,7 +5,11 @@
 #include <sys/socket.h>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
+#include <vtr/testing/much_faster.hpp>
 #include <vtr/testing/testing.hpp>
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
 
 using namespace vtr;
 using net::system_network;
@@ -37,6 +41,28 @@ TEST_CASE("net linux: a burst of connects reaches a server of this computer that
 TEST_CASE("net linux: the unspecified address is this computer") {
   CHECK(net::run([](auto& net) { return net::testing::unspecified_is_here(net); }));
 }
+
+TEST_CASE("net linux: the processor's instructions for AES-GCM are what the compiler sees too") {
+  const crypto::cpu_features has = system_network::crypto_features();
+#if defined(__x86_64__)
+  CHECK_EQ(has.aes, __builtin_cpu_supports("aes") != 0);
+  CHECK_EQ(has.clmul, __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3"));
+#else
+  CHECK_EQ(has.aes, has.clmul); // Arm processors have both or neither
+#endif
+}
+
+#if defined(__x86_64__)
+TEST_CASE("net linux: the processor is asked for its instructions once") {
+  volatile unsigned leaf = 1;
+  volatile bool seen = false;
+  CHECK(testing::much_faster([&] { seen = system_network::crypto_features().aes; },
+                             [&] {
+                               unsigned a = 0, b = 0, c = 0, d = 0;
+                               seen = __get_cpuid(leaf, &a, &b, &c, &d) != 0 && c != 0;
+                             }));
+}
+#endif
 
 TEST_CASE("net linux: the time is the system's") {
   CHECK(net::testing::has_the_time<system_network>());

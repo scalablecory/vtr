@@ -3,12 +3,12 @@
 // index that depends on a secret is then a "conditional jump depends on uninitialised value" or
 // "use of uninitialised value" error, and ctest runs this under `valgrind --error-exitcode` so any
 // such error fails the test. Outputs are marked defined again before they are compared (the
-// comparison itself is public). Covered: the hashes, HMAC, HKDF, the AEADs, the HMAC-DRBG (its seed
-// secret), X25519 and P-256/P-384 ECDH (private keys), ECDSA and Ed25519 signing (private keys,
-// nonces), key generation, keys as hexadecimal, the box (key, content), hmac::verify (secret, tag),
-// Argon2id and the passphrase box (passphrase, pepper, content) but for the places in memory that
-// it takes from its blocks. Public verdicts (a scalar in range, a nonzero r or s, a public key),
-// and those places, pass through detail::declassify.
+// comparison itself is public). Covered: the hashes, HMAC, HKDF, PBKDF2 (password), the AEADs, the
+// HMAC-DRBG (its seed secret), X25519 and P-256/P-384 ECDH (private keys), ECDSA and Ed25519
+// signing (private keys, nonces), key generation, keys as hexadecimal, the box (key, content),
+// hmac::verify (secret, tag), Argon2id and the passphrase box (passphrase, pepper, content) but for
+// the places in memory that it takes from its blocks. Public verdicts (a scalar in range, a nonzero
+// r or s, a public key), and those places, pass through detail::declassify.
 //
 // `--planted` runs a deliberately leaky comparison instead; ctest expects that run to
 // fail, which shows the check can fail. Without valgrind the client requests are no-ops
@@ -29,6 +29,7 @@
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/crypto/passphrase_box.hpp>
+#include <vtr/crypto/pbkdf2.hpp>
 #include <vtr/crypto/sha2.hpp>
 #include <vtr/crypto/x25519.hpp>
 #include <vtr/random/entropy.hpp>
@@ -99,6 +100,9 @@ void macs_and_kdf() {
   auto prk = crypto::hkdf_extract<crypto::sha256>({}, key);
   std::byte okm[80];
   const bool ok = crypto::hkdf_expand<crypto::sha256>(prk, msg, okm);
+  std::byte stretched[33];
+  crypto::pbkdf2<crypto::sha256>(stretched, key, "salt", 3);
+  reveal(stretched);
   // Comparing two secret tags with equal() must not branch on them either.
   auto t_copy = t;
   const bool same = crypto::equal(t, t_copy);
@@ -107,7 +111,7 @@ void macs_and_kdf() {
   reveal(okm);
   bool same_public = same;
   reveal(same_public);
-  expect(ok && same_public, "hmac, hkdf, equal");
+  expect(ok && same_public && stretched[0] != stretched[1], "hmac, hkdf, pbkdf2, equal");
 }
 
 void aead() {

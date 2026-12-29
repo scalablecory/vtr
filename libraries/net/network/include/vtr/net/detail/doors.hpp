@@ -15,14 +15,17 @@
 //   bell                     wakes a core's loop: ring() from any thread, any number of times
 //   sleep                    what the keeper waits in:
 //     ring()                 from any thread
-//     wait(doors, timeout)   until a ring, somebody at one of these doors, or the time is over
+//     wait(doors, room, timeout)  until a ring, somebody at one of these doors, or the time is over
+//   watched                  what `wait` may write for each door, and one for itself: `room` has
+//                            one more than there are doors, or many
 //   drop(passed)             closes what no core took
 //   now()                    a time::instant for the keeper's pauses
 //   tell_still_runs(core)    a line for the person who runs the program: this core does not end
 //   tell_dropped(count, at)  another: so many connections at that port were closed unanswered,
 //                            because the program ended while they were on their way to a core
 //
-// All of it lives until every core's thread and the keeper's have ended.
+// All of it lives until every core's thread and the keeper's have ended. The keeper asks for no
+// memory: it could tell nobody that there is none.
 #pragma once
 
 #include <array>
@@ -33,6 +36,7 @@
 #include <exception>
 #include <expected>
 #include <list>
+#include <new>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -43,6 +47,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/net/detail/dealing.hpp>
+#include <vtr/net/together.hpp>
 #include <vtr/sync/guarded.hpp>
 #include <vtr/time/time.hpp>
 
@@ -93,6 +98,10 @@ public:
         return {};
       return why_.load(std::memory_order_relaxed);
     }
+    // How many connections were open there, on all cores, when the last accept failed.
+    [[nodiscard]] std::uint64_t open_then() const noexcept {
+      return open_then_.load(std::memory_order_relaxed);
+    }
     // Connections that were accepted and that no program got, because their core or all left.
     [[nodiscard]] std::uint64_t dropped() const noexcept {
       return dropped_.load(std::memory_order_relaxed);
@@ -108,13 +117,16 @@ public:
     std::atomic<std::uint64_t> most_{UINT64_MAX};
     std::atomic<bool> failed_{false};
     std::atomic<io::error> why_{};
+    std::atomic<std::uint64_t> open_then_{0};
     std::atomic<std::uint64_t> dropped_{0};
     // Under the guard of `ports_`.
+    held_together* held_ = nullptr; // what its cores have together; the last of them ends it
     std::vector<bool> listens_;
     std::size_t listeners_ = 0;
     bool closed_ = false; // all have left, and the keeper closes it
     bool gone_ = false;   // it has; the keeper writes this, under the guard
     // The keeper's alone.
+    port* next_ = nullptr; // that the keeper knows
     std::optional<dealer_type> dealer_;
     bool listened_ = false;      // some core has a listener there, which may not accept yet
     std::optional<passed> hand_; // accepted, and no core had room
@@ -122,7 +134,13 @@ public:
   };
 
   // Throws: std::bad_alloc, and what the system's bells throw.
-  explicit doors(std::size_t cores) : dealt_(cores), bells_(cores), finished_(cores) {}
+  explicit doors(std::size_t cores) : dealt_(cores), bells_(cores), finished_(cores) {
+    room_.watched.resize(1);
+    ports_.with([&](port_list& all) {
+      for (refused& one : all.refusals)
+        one.heard.resize(cores);
+    });
+  }
   doors(const doors&) = delete;
   doors& operator=(const doors&) = delete;
 
@@ -135,36 +153,71 @@ public:
     return dealt_[core];
   }
   // The port at `at`, which the first core that asks opens; with port 0, the `nth` of each core
-  // are one. Throws: state_conflict (address_in_use) when this core listens there already; what
-  // the system's door throws.
-  port& listen(std::size_t core, const io::ipv6_endpoint& at, std::size_t nth) {
+  // are one. What the first one's try throws, the others' first call for that port throws too, so
+  // that no core goes without a port that the rest have; who calls once more tries it anew.
+  // `not_the_first` is set when another core has heard of what this throws.
+  // Throws: state_conflict (address_in_use) when this core listens there already; out_of_space
+  // (no_buffer_space) without memory; what the system's door throws.
+  port& listen(std::size_t core, const io::ipv6_endpoint& at, std::size_t nth,
+               bool* not_the_first = nullptr) {
     struct found {
       port* it;
     };
-    const found one = ports_.with([&](std::list<port>& all) {
-      for (port& there : all) {
+    const found one = ports_.with([&](port_list& all) {
+      for (port& there : all.ports) {
         if (there.gone_ || there.asked_ != at || there.nth_ != nth)
           continue;
         if (there.listens_[core])
           io::raise_failure(io::error::address_in_use);
         there.closed_ = false; // all had left, and the keeper has not closed it yet
-        if (there.listeners_ == 0)
-          there.most(UINT64_MAX); // that was the limit of those
+        if (there.listeners_ == 0) {
+          there.most(UINT64_MAX); // that was the limit of those, and what they had together
+          if (held_together* const theirs = std::exchange(there.held_, nullptr))
+            theirs->its_port = nullptr;
+        }
         there.listens_[core] = true;
         ++there.listeners_;
         return found{&there};
       }
-      port& made = all.emplace_back(cores(), at, nth);
-      made.listens_[core] = true;
-      ++made.listeners_;
-      return found{&made};
+      return found{&open(all, core, at, nth, not_the_first)};
     });
     news();
     return *one.it;
   }
+  // The T of all who listen there, which the first makes (net::together). Throws: as that.
+  template <class T>
+  held_as<T>* hold(port& there) {
+    struct found {
+      held_as<T>* it;
+    };
+    return ports_
+        .with([&](port_list&) {
+          if (there.held_ == nullptr) {
+            auto* const made = new held_as<T>(cores());
+            made->its_port = &there;
+            there.held_ = made;
+            return found{made};
+          }
+          if (there.held_->type != &held_as<T>::tag)
+            raise<invalid_argument>(errc::invalid_argument);
+          ++there.held_->users;
+          return found{static_cast<held_as<T>*>(there.held_)};
+        })
+        .it;
+  }
+  // Whether nobody has it any more.
+  bool let_go(held_together& it) noexcept {
+    return ports_.with([&](port_list&) {
+      if (--it.users != 0)
+        return false;
+      if (it.its_port != nullptr)
+        static_cast<port*>(it.its_port)->held_ = nullptr;
+      return true;
+    });
+  }
   // The core has left its seat there.
   void leave(std::size_t core, port& there) noexcept {
-    ports_.with([&](std::list<port>&) {
+    ports_.with([&](port_list&) {
       there.listens_[core] = false;
       there.closed_ = --there.listeners_ == 0;
     });
@@ -173,6 +226,9 @@ public:
   // Something for the keeper to look at.
   void news() noexcept { sleep_.ring(); }
 
+  // Somebody pressed Ctrl-C, and a core heard of it. Any thread, before end_all.
+  void key_pressed() noexcept { by_key_.store(true, std::memory_order_relaxed); }
+  [[nodiscard]] bool by_key() const noexcept { return by_key_.load(std::memory_order_relaxed); }
   // Any thread: everybody's stop, once for all.
   void end_all() noexcept {
     if (ending_.exchange(true, std::memory_order_acq_rel))
@@ -205,8 +261,8 @@ public:
   // Until quit().
   void keep() noexcept {
     while (!quit_.load(std::memory_order_acquire)) {
-      const std::optional<time::duration> most = round(); // first: it writes `asked_`
-      sleep_.wait(asked_, most);
+      const std::optional<time::duration> most = round(); // first: it writes `room_`
+      sleep_.wait(room_.asked, room_.watched, most);
     }
     close_all();
   }
@@ -216,9 +272,9 @@ public:
     news();
   }
   // All that is due now. How long the keeper may then sleep, if nobody rings and nobody comes to
-  // one of the doors in `asked_`; nothing for as long as it likes.
+  // one of the doors in `asked()`; nothing for as long as it likes.
   std::optional<time::duration> round() noexcept {
-    asked_.clear();
+    room_.asked.clear();
     std::optional<time::duration> until;
     const auto within = [&](time::duration span) {
       if (!until || span < *until)
@@ -226,7 +282,7 @@ public:
     };
     take_note();
     const time::instant now = System::now();
-    for (port* one : known_) {
+    for (port* one = known_; one != nullptr; one = one->next_) {
       if (one->gone_)
         continue;
       if (now >= one->pause_)
@@ -243,7 +299,7 @@ public:
       if (now < one->pause_)
         within(one->pause_ - now);
       else
-        asked_.push_back(&one->door_);
+        room_.asked.push_back(&one->door_); // there is room for all
     }
     if (ending() && !told_) {
       if (!since_)
@@ -256,17 +312,80 @@ public:
     return until;
   }
   // The doors at which it waits after a round.
-  [[nodiscard]] std::span<typename System::door* const> asked() const noexcept { return asked_; }
+  [[nodiscard]] std::span<typename System::door* const> asked() const noexcept {
+    return room_.asked;
+  }
   // When the keeper has ended.
   void close_all() noexcept {
     take_note();
-    ports_.with([&](std::list<port>& all) {
-      for (port& one : all)
+    ports_.with([&](port_list& all) {
+      for (port& one : all.ports)
         close(one);
     });
   }
 
 private:
+  // What the keeper writes in each round. A core that opens a port makes a larger one.
+  struct keepers_room {
+    std::vector<typename System::door*> asked; // where it waits for somebody
+    std::vector<typename System::watched> watched;
+  };
+  // A port that could not be opened.
+  struct refused {
+    io::ipv6_endpoint asked{};
+    std::size_t nth = 0;
+    std::exception_ptr why;  // null when there is none
+    std::vector<bool> heard; // which cores it was thrown to
+  };
+  // Under the guard of `ports_`.
+  struct port_list {
+    std::list<port> ports;
+    keepers_room next;               // the keeper takes it when it is larger than its own
+    std::array<refused, 8> refusals; // the last ones, in a ring
+    std::size_t next_refusal = 0;
+  };
+
+  // As `listen`, for a port that is not open.
+  port& open(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth,
+             bool* not_the_first) {
+    for (refused& one : all.refusals) {
+      if (!one.why || one.asked != at || one.nth != nth)
+        continue;
+      if (one.heard[core]) {
+        one.why = nullptr; // what comes of this try is what counts
+        break;
+      }
+      one.heard[core] = true;
+      if (not_the_first != nullptr)
+        *not_the_first = true;
+      std::rethrow_exception(one.why);
+    }
+    try {
+      return make(all, core, at, nth);
+    } catch (...) {
+      refused& one = all.refusals[all.next_refusal++ % all.refusals.size()];
+      one.asked = at;
+      one.nth = nth;
+      one.why = std::current_exception();
+      one.heard.assign(cores(), false);
+      one.heard[core] = true;
+      throw;
+    }
+  }
+  port& make(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth) try {
+    const std::size_t count = all.ports.size() + 1;
+    keepers_room larger;
+    larger.asked.reserve(count);
+    larger.watched.resize(count + 1);
+    port& made = all.ports.emplace_back(cores(), at, nth);
+    all.next = std::move(larger);
+    made.listens_[core] = true;
+    ++made.listeners_;
+    return made;
+  } catch (const std::bad_alloc&) {
+    raise<out_of_space>(errc::no_buffer_space);
+  }
+
   auto ring_core() noexcept {
     return [this](std::size_t core) noexcept { bells_[core].ring(); };
   }
@@ -277,11 +396,13 @@ private:
 
   // Which ports there are, and which are to be closed.
   void take_note() noexcept {
-    ports_.with([&](std::list<port>& all) {
-      for (port& one : all) {
+    ports_.with([&](port_list& all) {
+      if (all.next.watched.size() > room_.watched.size())
+        std::swap(all.next, room_);
+      for (port& one : all.ports) {
         if (!one.dealer_) {
           one.dealer_.emplace(one.seats_, dealt_);
-          known_.push_back(&one);
+          one.next_ = std::exchange(known_, &one);
         }
         one.listened_ = one.listeners_ != 0;
         if (one.closed_)
@@ -332,6 +453,7 @@ private:
     }
     one.pause_ = System::now() + accept_pause;
     one.why_.store(why, std::memory_order_relaxed);
+    one.open_then_.store(one.dealer_->held(), std::memory_order_relaxed);
     one.failed_.store(true, std::memory_order_release);
     ring_all(); // whoever asks first tells it
   }
@@ -346,15 +468,16 @@ private:
   std::vector<typename dealer_type::core_type> dealt_;
   std::vector<typename System::bell> bells_;
   std::vector<std::atomic<bool>> finished_;
-  sync::guarded<std::list<port>> ports_;
+  sync::guarded<port_list> ports_;
   sync::guarded<std::exception_ptr> first_;
+  std::atomic<bool> by_key_{false};
   std::atomic<bool> ending_{false};
   std::atomic<bool> quit_{false};
   typename System::sleep sleep_;
   // The keeper's alone.
-  std::vector<port*> known_;
-  std::vector<typename System::door*> asked_; // where it waits for somebody
-  std::optional<time::instant> since_;        // when it saw the stop
+  port* known_ = nullptr; // the newest, before the others
+  keepers_room room_;
+  std::optional<time::instant> since_; // when it saw the stop
   bool told_ = false;
 };
 
