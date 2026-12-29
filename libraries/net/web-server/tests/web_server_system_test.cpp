@@ -190,7 +190,8 @@ template <class Network>
 task<void> ask_much(Network& net, std::string path, const std::string& address,
                     io::cancel_source& stop) {
   const std::string known = certificate_in(path);
-  web::client web(net, {.exactly = std::as_bytes(std::span(known))});
+  system_network& all_said = net; // the client always uses the instructions
+  web::client web(all_said, {.exactly = std::as_bytes(std::span(known))});
   auto answer = co_await web.get(address);
   std::size_t bytes = 0;
   while (const auto part = co_await answer.read())
@@ -244,9 +245,8 @@ TEST_CASE("web server: https uses the processor's instructions, or says that it 
     CHECK_EQ(std::ranges::count_if(said_mute, slow), 1);
   }
   std::filesystem::remove_all(directory);
-  // The client takes as long as the server where both run portable code.
   std::printf("%.1f ms with the instructions, %.1f ms without\n", with, without);
-  CHECK(with < without * 3 / 4);
+  CHECK(with < without / 2);
 }
 
 TEST_CASE("web server: it serves on this system's sockets, and ends") {

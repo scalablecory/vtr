@@ -385,6 +385,96 @@ enough for you, say `web::password_over_http` in place of `web::password`.
 nobody else does; Windows does not ask again. To undo that, open "Allow an app through
 Windows Firewall" in the settings, press "Change settings", and tick the program.
 
+## Tell your customers apart
+
+One password is one lock for all. Where each person has something of their own, a filter
+finds out who asks, and the handlers behind it get that person:
+
+<!-- example: examples/bills.cpp -->
+```cpp
+// A shop's prices for everybody, and each customer's bill for that customer alone:
+//   GET /prices    GET /me/bill, with "Authorization: Bearer <the customer's token>"
+#include <array>
+#include <print>
+#include <span>
+#include <string_view>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/serve.hpp>
+
+using namespace vtr;
+
+struct customer {
+  std::string_view name, bill;
+};
+struct account {
+  std::string_view token;
+  customer owner;
+};
+struct shop {
+  std::array<account, 2> accounts{{{"q8Zr2vLw", {"Ann", "Ann: 12.50\n"}}, // from a database
+                                   {"m3Xk9tPb", {"Bob", "Bob: 7.00\n"}}}};
+};
+
+// The filter: which customer asks, or the answer 401.
+web::result<customer, web::unauthorized_t<"Bearer">> who_asks(const shop& s,
+                                                              web::field<"authorization"> given) {
+  constexpr std::string_view scheme = "Bearer ";
+  if (!given.value.starts_with(scheme))
+    return web::unauthorized<"Bearer">();
+  const auto token = std::as_bytes(std::span(given.value.substr(scheme.size())));
+  for (const account& each : s.accounts)
+    if (crypto::equal(token, std::as_bytes(std::span(each.token)))) // its time tells no guesser
+      return each.owner;
+  return web::unauthorized<"Bearer">();
+}
+
+std::string_view prices() { return "lamp: 12.50\n"; }
+std::string_view bill(const customer& asking) { return asking.bill; }
+
+struct shop_api : web::routes<web::get<"/prices", prices>,
+                              web::group<"/me", web::filter<who_asks>, // before all in this group
+                                         web::get<"/bill", bill>>> {};
+
+int main() try {
+  const shop corner;
+  net::run([&](auto& net) { return web::serve<shop_api>(net, corner); });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/bills.out -->
+```text
+$ ./bills &
+serving on http://127.0.0.1:8080/prices
+$ curl localhost:8080/prices
+lamp: 12.50
+$ curl -H "Authorization: Bearer q8Zr2vLw" localhost:8080/me/bill
+Ann: 12.50
+$ curl -H "Authorization: Bearer m3Xk9tPb" localhost:8080/me/bill
+Bob: 7.00
+$ curl localhost:8080/me/bill
+Unauthorized
+$ curl -H "Authorization: Bearer q8Zr2vL" localhost:8080/me/bill
+Unauthorized
+$ fg
+./bills
+^C
+```
+
+`who_asks` runs before each route of its group. Either it returns a customer, whom every
+handler there can take as a parameter, or its answer goes out and no handler runs. A route
+that you add to the group later has the same guard. `/prices` stands outside, so everybody
+sees it.
+
+A token is as good as a password to whoever hears it: serve other machines over
+[https](#let-the-phones-in-the-house-use-it-over-https). Make each
+token of 16 bytes or more from `net.entropy()`, not a short one as here. The table works
+with `net::run_on_every_core` as it is, because the shop is `const`.
+
 ## Go on with your own work meanwhile
 
 A kettle warms its water whether or not somebody asks. Both run in the same thread, and
@@ -551,9 +641,19 @@ each core would have a ferry of its own, and the compiler says what to write. Wi
 `net::one_each` in the call it cannot see the second mistake. Then the server says so when
 it starts, on your computer with one core as on the one with 32.
 
-What neither of them sees is a global variable that a handler changes, or a pointer in a
-`const` object. [net-linux's guide](../../../hal/linux/net-linux/USAGE.md#use-every-core)
-has the whole list.
+**What came with a request stays with it.** Its bytes lie in memory of the core that
+answers it. To keep a name that a client sent for everybody, copy it into a `std::string`
+in the `guarded`. A `web::arena` or a stop token in there does not compile. A
+`std::string_view` does, and leads to bytes that are gone when the request is.
+
+**The server ends as one.** Ctrl-C ends it on all cores, and so does
+[work beside it](#go-on-with-your-own-work-meanwhile) that returns on one of them:
+`web::serve` then returns on every core, and each goes on behind it. `net.core().first()`
+is true on one core alone, for work that is to be done once.
+
+What the compiler does not see is a global variable that a handler changes, or a pointer
+in a `const` object. [net-linux's
+guide](../../../hal/linux/net-linux/USAGE.md#use-every-core) has the whole list.
 
 ## When it goes wrong
 
@@ -631,8 +731,8 @@ same calls without the password. `told()` has the lines about handlers that fail
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only,
-and one password for everybody is the only lock it has.
+It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only.
+One password for everybody comes with it; accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

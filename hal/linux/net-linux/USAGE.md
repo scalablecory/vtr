@@ -219,16 +219,19 @@ What the cores have together stands behind the program:
 | `net::one_each<shop>(settings)` | each a `shop` of its own; what one changes there, the others do not see |
 
 Anything else does not compile, and the compiler's message says which of the three to
-take. `with()` is short and waits for nothing, because another core stands still
-meanwhile. A core's own `shop` is there until the program, and what was spawned on
-`net.loop()`, has ended. The shop itself starts nothing that goes on: the program does,
-with the shop, in `exec::with_scope`.
+take. Nor does a `guarded` with something in it that belongs to one core: a stream, a stop
+token, a buffer that was read into. `with()` is short and waits for nothing, because
+another core stands still meanwhile. A core's own `shop` is there until the program, and
+what was spawned on `net.loop()`, has ended. The shop itself starts nothing that goes on:
+the program does, with the shop, in `exec::with_scope`.
 
 - `net.core().share_of(90)`: this core's part of a number that is meant for the whole
   program, such as the connections to a database.
 - `net.core().first()`: true on one of them, for what is to happen once.
 - `net.core().stop()` and `end_all()`: the stop of all cores. `net.ctrl_c()` stops all
   too, and so does a program that throws; the call then throws the same.
+- `door.end_all()`: closes one door on all cores, whose `accept` then gives `closed`, and
+  leaves the rest of the program alone.
 - `net::at_most{4}` before the program: four cores, or fewer where there are fewer.
 
 **What the compiler does not see.** It looks at the types that you give, not at what the
@@ -241,6 +244,9 @@ program reaches in another way. These compile, and go wrong now and then under l
   Give the rolls themselves.
 - A lambda as an argument that captures something by reference, `[&prices]`. Give
   `prices` itself.
+- Something of one core in a `guarded`, when a class of yours with a constructor or
+  private members holds it. In a plain struct and in a template it is seen. Copy what it
+  has, as a `std::string`.
 - A `mutable` member, such as a cache that a `const` function fills. Each core gets its
   own cache with `net::one_each`, or all share one in a `sync::guarded`.
 

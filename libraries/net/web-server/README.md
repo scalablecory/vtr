@@ -44,6 +44,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/porch_lamp_name.cpp` (the same as `lamp.local`),
 `examples/porch_lamp_https.cpp` (for other machines, over https),
 `examples/porch_lamp_home.cpp` (with a name, https and a password),
+`examples/bills.cpp` (customers who are told apart by a filter),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/ferry.cpp` (a server on every core),
 `examples/porch_lamp_test.cpp` (testing such a program).
@@ -135,13 +136,19 @@ is that of all cores together, for connections and for requests. The first core 
 reads the key and the password, or finds that it cannot, and the others wait for it; one
 of them has the name of `web::found_as`. A line is told once for all: where they serve,
 with the number of cores; failed handlers, one a second; what is open at the end, summed.
-A core that is not ready after one second is not waited for, and the line says so.
+A core that is not ready after one second is not waited for, and the line says so. It ends
+as one too: a `serve` that is stopped on one core ends those of all cores at that port, as
+Ctrl-C does, and each returns. A core that calls `serve` there only afterwards has it
+return at once; after that a new round begins, so a program may serve again on every core.
 
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
 core (`net::one_each`). One that the program makes itself on each core would show each
-client the core's own: it does not compile, and where a `net::one_each` is beside it, it
-is refused at the start with a line that names its type, also on a machine with one core.
+client the core's own, and a global one is in no guard that the server knows of: neither
+compiles, and where a `net::one_each` is beside it, or the type is made for threads, it is
+refused at the start with a line that names its type, also on a machine with one core. A
+request's arena, body or stop token in a `sync::guarded` does not compile either: its own
+core uses what is behind it without the guard.
 
 ### Errors
 
@@ -243,9 +250,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **A handler that computes holds up everybody** on its core: with `net::run` that is
   every connection, with `net::run_on_every_core` those that the core has. They do not
   move.
-- **On every core, some of what is shared is not seen.** A global variable, a pointer
-  inside a const object, a `mutable` member and what a type with `shared_by_threads` does
-  not guard are used by several threads at once, and nobody is told.
+- **On every core, some of what is shared is not seen.** A global variable that a handler
+  names itself, a pointer inside a const object, a `mutable` member, what a type with
+  `shared_by_threads` does not guard, and a request's arena in a guarded class with a
+  constructor or private members are used by several threads at once, and nobody is told.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
   alone, on Windows for the user, the system and administrators. At each start the server
   warns when others can read or change it, or own it, and says what helps: on Windows two
@@ -295,12 +303,14 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_cores_test` (23 cases), whole servers on the cores of a made-up machine: who
+- `web_server_cores_test` (26 cases), whole servers on the cores of a made-up machine: who
   answers, each limit, each line, the key, the password, the name, a core that is late,
-  one that throws, what is refused. `web_server_together_test` (13 cases): the same counts
-  and lines step by step. `web_server_threads_test` (4 cases, Linux): with real threads.
-- `web_server_refused_1` to `web_server_refused_13`: an object that no handler takes, one
-  that each core made or that a handler or filter would change though it is const, an
+  one that throws, one whose program ends the server, what is refused.
+  `web_server_together_test` (15 cases): the same counts and lines step by step.
+  `web_server_threads_test` (6 cases, Linux): with real threads.
+- `web_server_refused_1` to `web_server_refused_16`: an object that no handler takes, one
+  that each core made, a global one, a request's arena or body that all cores would keep,
+  one that a handler or filter would change though it is const, an
   option that is there twice, a name for a server that others cannot reach, and a password
   that goes over http unsaid do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,

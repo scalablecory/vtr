@@ -107,6 +107,18 @@ The web server on it:
   the core which it happened to reach. The compiler refuses it where the call has no
   `one_each`; otherwise the start does, by the object's address and with its type's name,
   on one core too, so that it does not depend on the machine where it is tried.
+- **19.** A `serve` that is stopped on one core by its own program ends the servers of all
+  cores at that port, and no other port's. So a program that ends its server when its own
+  work is done means the same on one core and on all. The alternative was to end that
+  core's alone and to say so in a line: the program would then end only on a machine with
+  one core. Each core has each such end once, also one that comes late.
+- **20.** What belongs to one core is refused inside of a `sync::guarded` too, for its
+  core uses it without the guard: a request's arena, a buffer, a stop token, a part of a
+  network. The type says so (`for_one_core`), and it is found in templates and in plain
+  structs. In a class with a constructor or private members nothing can be seen, which the
+  guide says.
+- **21.** What the program gives to be called, as `web::tells`, is called by one core at a
+  time, whatever port it serves.
 
 What of decision 0029 is amended, for hosted programs that run this way:
 

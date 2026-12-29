@@ -241,6 +241,7 @@ namespace {
 
 // Whether two are in it at the same time.
 struct listener {
+  std::chrono::microseconds takes{200};
   std::atomic<int> inside = 0;
   std::atomic<bool> crowded = false;
   std::atomic<unsigned> lines = 0;
@@ -249,7 +250,7 @@ struct listener {
   void hears() noexcept {
     if (inside.fetch_add(1) != 0)
       crowded = true;
-    std::this_thread::sleep_for(std::chrono::microseconds(200));
+    std::this_thread::sleep_for(takes);
     inside.fetch_sub(1);
     ++lines;
   }
@@ -286,7 +287,50 @@ TEST_CASE("web server threads: one core ends the server of all, again and again,
       net::at_most{cores},
       [](auto& net, auto& seen, auto& to) { return two_servers(net, seen, to); }, all, who);
   CHECK(who.lines != 0U); // "serving on", of each server to which all cores came in time
-  CHECK(!who.crowded);    // the function of web::tells is called from one core at a time
+}
+
+namespace {
+
+std::uint16_t free_port() {
+  system_network net;
+  return net.listen({io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1)), 0})
+      .local_endpoint()
+      .port();
+}
+task<void> serve_late(net::core_network& net, all_seen& all, listener& who, std::uint16_t port,
+                      time::duration after) {
+  (void)co_await net.loop().sleep_for(after);
+  const auto hears = [&who](std::string_view) noexcept { who.hears(); };
+  co_await web::serve<api>(net, all, web::port{port}, web::tells{hears});
+}
+// The last core to come to a server tells that it serves: core 1 for the one, core 2 for the other,
+// at the same time.
+task<void> two_lines(net::core_network& net, all_seen& all, listener& who, std::uint16_t other) {
+  const auto end = [](net::core_network& on, listener& until) -> task<void> {
+    for (int ms = 0; ms < 5000 && until.lines < 2U; ++ms)
+      (void)co_await on.loop().sleep_for(1_ms);
+    on.core().end_all();
+  };
+  const std::size_t me = net.core().index();
+  co_await when_all(serve_late(net, all, who, 0, me == 1 ? 50_ms : 0_ms),
+                    serve_late(net, all, who, other, me == 2 ? 50_ms : 0_ms), end(net, who));
+}
+
+} // namespace
+
+TEST_CASE("web server threads: the lines of two servers come one after the other") {
+  if (net::usable_cores() < cores)
+    SKIP("fewer than three processors here");
+  all_seen all;
+  listener who{.takes = std::chrono::milliseconds(100)};
+  net::run_on_every_core(
+      net::at_most{cores},
+      [](auto& net, auto& seen, auto& to, const std::uint16_t& port) {
+        return two_lines(net, seen, to, port);
+      },
+      all, who, free_port());
+  CHECK_EQ(who.lines.load(), 2U);
+  CHECK(!who.crowded);
 }
 
 TEST_CASE("web server threads: it starts and ends many times, with clients that stay") {

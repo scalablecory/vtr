@@ -265,10 +265,11 @@ TEST_CASE("servers together: when the core that makes a secret has gone, another
   made_once<secret> one;
   int times = 0;
   std::string got;
+  io::cancel_source stop; // for one that would wait for ever
   net::run(net, [&](auto&) {
     task<void> first = get(net, one, {}, times, got);
     first.handle().resume(); // and it ends in the middle
-    return get(net, one, {}, times, got);
+    return at_once(get(net, one, stop.token(), times, got), press(net, stop));
   });
   CHECK(got == "k");
   CHECK_EQ(times, 2);

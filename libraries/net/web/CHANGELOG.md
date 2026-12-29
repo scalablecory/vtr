@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `body_reader` and `event_writer` say that they belong to one core (`for_one_core`), so
+  `net::run_on_every_core` refuses to give one to all.
+  Usage guide unchanged: a program does not write it.
 - A router takes a state object that is const (`router<Table, const S>`), for handlers
   with a `const S&` and const member functions; one that could change it does not compile,
   and the message says so. `binds_state<Table, const S>` is that of `S`.

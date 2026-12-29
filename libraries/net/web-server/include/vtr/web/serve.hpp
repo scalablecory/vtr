@@ -31,16 +31,17 @@
 // host and the port that the request asks for; and always those of a name in `web::called`, at any
 // port. So a server behind a proxy at another port is told its name.
 //
-// How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let
-// in. A connection without a request is closed at once, and one with a request, from its first
-// byte on, gets its answer and is closed then. An events stream has no end of its own and is
-// ended. After `web::times::last_answers` (5 s) what is still open is cut off, and each
-// handler's stop token says so. Then `serve` returns. It cannot return before the last handler
-// has, for that uses the program's state: a handler that waits for something without its token
-// holds the end up, and the server says so. A second Ctrl-C ends the program at once.
-// Without a console: on Linux the SIGTERM of `kill` and of a service manager is a Ctrl-C, the
-// second one too; a Windows service and a board have the program's token alone, and what does
-// not listen to it there ends with the process or the power.
+// How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let in.
+// On every core one core's `stop` ends the server on all, and each core's `serve` returns. A
+// connection without a request is closed at once, and one with a request, from its first byte on,
+// gets its answer and is closed then. An events stream has no end of its own and is ended. After
+// `web::times::last_answers` (5 s) what is still open is cut off, and each handler's stop token
+// says so. Then `serve` returns. It cannot return before the last handler has, for that uses the
+// program's state: a handler that waits for something without its token holds the end up, and the
+// server says so. A second Ctrl-C ends the program at once. Without a console: on Linux the SIGTERM
+// of `kill` and of a service manager is a Ctrl-C, the second one too; a Windows service and a board
+// have the program's token alone, and what does not listen to it there ends with the process or the
+// power.
 //
 // What does not end it. A client that is slow, silent, wrong or gone costs its own connection.
 // A handler that throws is a 500 for its client and a line for the program's user, with the

@@ -254,7 +254,8 @@ task<void> three_rounds(made_up_core_network& net, ends_heard& heard, time::dura
     heard.with([&](std::string& it) { it += got ? 'v' : '?'; });
     (void)co_await net.loop().sleep_for(1_ms);
     listener.end_all();
-    listener.end_all(); // of a listener that is closed: nothing
+    if (me == 0)
+      listener.end_all(); // of a listener that is closed: nothing
   }
 }
 

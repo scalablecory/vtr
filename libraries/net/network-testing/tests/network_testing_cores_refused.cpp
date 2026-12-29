@@ -110,8 +110,8 @@ int main() {
   sync::guarded<std::vector<vtr::lease>> bodies;
   cores.run(program, bodies);
 #elif VTR_CASE == 17
-  sync::guarded<std::map<int, net::testing::made_up_core_network*>> networks;
-  cores.run(program, networks);
+  sync::guarded<std::map<int, io::cancel_source*>> stops;
+  cores.run(program, stops);
 #elif VTR_CASE == 18
   const last_seen last;
   cores.run(program, last);

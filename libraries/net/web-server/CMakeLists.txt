@@ -98,6 +98,8 @@ else()
     DEPS web-server net-linux uring
     OUTPUT examples/porch_lamp_home.out DRIVER examples/porch_lamp_home.py)
 endif()
+vtr_example(NAME bills SOURCES examples/bills.cpp DEPS web-server crypto net-linux uring
+  OUTPUT examples/bills.out DRIVER examples/bills.py)
 vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
   OUTPUT examples/kettle.out DRIVER examples/kettle.py)
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
