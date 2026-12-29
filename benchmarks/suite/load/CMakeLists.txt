@@ -8,7 +8,8 @@ set(load_deps network http http2 http3 qpack quic dns random arena executor sync
   time crypto tls tls-connect x509 net-system)
 set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(NOT WIN32)
-  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp ${load_scenarios}
+  vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
+    secure.cpp ${load_scenarios}
     system_linux.cpp
     server_process.cpp server_process_linux.cpp built_linux.cpp result.cpp
     computer_linux.cpp cold_linux.cpp kept_work.cpp python_linux.cpp
@@ -18,7 +19,8 @@ if(NOT WIN32)
   set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
   vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
-    python_linux.cpp cold_linux.cpp report.cpp options.cpp result.cpp ${load_scenarios}
+    python_linux.cpp cold_linux.cpp report.cpp course.cpp trend.cpp options.cpp result.cpp
+    ${load_scenarios}
     DEPS ${load_deps} uri json)
   if(TARGET load) # what a result says of the program that measured
     string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
@@ -31,11 +33,15 @@ if(NOT WIN32)
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
+  vtr_test(NAME load_course_test SOURCES tests/load_course_test.cpp server_process.cpp
+    server_process_linux.cpp options.cpp report.cpp course.cpp trend.cpp secure.cpp
+    ${load_scenarios}
+    DEPS ${load_deps} uri)
   vtr_test(NAME load_system_test SOURCES tests/load_system_test.cpp system_linux.cpp DEPS time)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
-      load_built_test load_scenario_program_test load_result_test)
+      load_no_share_test load_long_run_test load_built_test load_scenario_program_test load_result_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
@@ -66,9 +72,11 @@ vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
+vtr_test(NAME load_trend_test SOURCES tests/load_trend_test.cpp options.cpp report.cpp course.cpp
+  trend.cpp secure.cpp ${load_scenarios} DEPS ${load_deps} uri)
 vtr_test(NAME load_scenario_test SOURCES tests/load_scenario_test.cpp ${load_scenarios}
   DEPS crypto)
-set(load_words options.cpp report.cpp secure.cpp ${load_scenarios})
+set(load_words options.cpp report.cpp course.cpp trend.cpp secure.cpp ${load_scenarios})
 vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp ${load_words}
   DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_mix_test SOURCES tests/load_mix_test.cpp ${load_words}

@@ -7,7 +7,6 @@ Usage: load_https_test.py LOAD PLAIN_SERVER
 import contextlib
 import http.server
 import pathlib
-import re
 import socket
 import ssl
 import subprocess
@@ -19,7 +18,7 @@ ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/n
 sys.path.insert(0, str(ROOT / 'tools/netns'))
 import run_dir  # noqa: E402
 
-from running import load, main, number  # noqa: E402
+from running import found, load, main, number  # noqa: E402
 
 WHERE = pathlib.Path(run_dir.make('load_https'))
 
@@ -126,9 +125,8 @@ class Https(unittest.TestCase):
             done = load(port, '--connections=2', '--trust', said.strip().split('=')[1],
                         scheme='https')
         self.assertEqual(done.returncode, 0, done.stderr)
-        made, asked = re.search(r'^([0-9,]+) new connections were made in the measured time, each '
-                                r'with a TLS handshake, for ([0-9,]+) requests', done.stdout,
-                                re.M).groups()
+        made, asked = found(r'^([0-9,]+) new connections were made in the measured time, each with '
+                            r'a TLS handshake, for ([0-9,]+) requests', done.stdout).groups()
         made, asked = (int(each.replace(',', '')) for each in (made, asked))
         self.assertTrue(abs(asked - 5 * made) <= 20, done.stdout)
 

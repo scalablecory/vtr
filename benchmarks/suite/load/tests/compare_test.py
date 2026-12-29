@@ -35,8 +35,12 @@ def run(rate, ns):
              for name in ('GET /me', 'POST /orders')]
     return {'asked': rate * 10, 'right': rate * 10, 'done_in_time': rate * 10, 'due_in_time': 0,
             'ended_in_time': rate * 10, 'went_wrong': 0, 'unanswered': 0, 'new_connections': 0,
-            'server_share': 0.5, 'server_busiest_thread': 0.6, 'latency': times(ns, rate * 10),
-            'tool_late': times(1000, 1), 'calls': calls}
+            'server_share': 0.5, 'server_busiest_thread': 0.6, 'databases_share': 0.3,
+            'server_memory': 50_000_000, 'server_files': 40, 'course': [],
+            'latency': times(ns, rate * 10), 'tool_late': times(1000, 1), 'calls': calls}
+
+
+PIECE = {'done': 500, 'wrong': 0, 'p50_ns': 1, 'p99_ns': 2, 'server_memory': 50_000_000}
 
 
 def result(rates, ns=1_000_000, **asked):
@@ -50,10 +54,12 @@ def result(rates, ns=1_000_000, **asked):
             'tool': program,
             'server': {**program, 'name': 'shop (process 7)', 'runs_on': '8-15',
                        'arguments': ['./shop', '--listen', '127.0.0.1:20000']},
-            'shop': {'contract': '1', 'data': 'd', 'bytes': 146_000_000, 'new_orders': 0,
+            'shop': {'runs_on': '16-17', 'postgres': '16.4', 'memcached': '1.6.24',
+                     'contract': '1', 'data': 'd', 'bytes': 146_000_000, 'new_orders': 0,
                      'cold_used': 0, 'cold': 200_000},
-            'loads': [{'asked': {**ASKED, **asked}, 'missing': '', 'failed': False, 'doubts': [],
-                       'report': '', 'runs': [run(rate, ns) for rate in rates]}]}
+            'loads': [{'asked': {**ASKED, **asked}, 'missing': '', 'failed': False,
+                       'full': 'server', 'doubts': [], 'report': '',
+                       'runs': [run(rate, ns) for rate in rates]}]}
 
 
 def in_turns(first, second, order='ABBA'):
@@ -434,6 +440,50 @@ class Compare(unittest.TestCase):
         self.assertFalse(whole)
         self.assertEqual(sum('% more; ' in each for each in lines), 1)
 
+    def test_numbers_that_the_databases_or_the_tool_set_are_not_the_servers(self):
+        def full(who, share, number):
+            files = starts([200] * 5)
+            for each in files[:number]:
+                (load,) = each['loads']
+                load['full'] = who
+                for its in load['runs']:
+                    its['server_share'] = share
+            return files
+        for who, told in (('databases', 'the databases were full'),
+                          ('tool', 'the load tool was full')):
+            why = self.no_verdict(starts(CLOSE), full(who, 0.4, 3))
+            self.assertIn('these numbers are not the servers\' own: after %s, and the server had '
+                          '60 %% idle' % told, why)
+            both = self.no_verdict(full(who, 0.7, 5), full(who, 0.4, 5))
+            self.assertIn('before %s, and the server had 30 %% idle; after %s, and the server had '
+                          '60 %% idle' % (told, told), both)
+        # Neither in most of the starts, but one or the other.
+        mixed = full('databases', 0.4, 3)
+        mixed[2]['loads'][0]['full'] = 'tool'
+        self.assertIn('after the databases were full in 2 of 5 starts and the load tool was full '
+                      'in 1 of 5 starts, and the server had 60 % idle',
+                      self.no_verdict(starts(CLOSE), mixed))
+        # In two of five starts it does not set the page's middle; and nobody or something else
+        # that was full is no word against the servers' numbers.
+        for files in (full('databases', 0.4, 2), full('', 0.4, 5), full('elsewhere', 0.4, 5)):
+            self.assertIn('% more; ', self.line(self.said(starts(CLOSE), files),
+                                                'requests a second'))
+
+    def test_what_a_server_and_its_databases_took_has_rows(self):
+        other = changed(starts(CLOSE), lambda each: each['loads'][0]['runs'][0].update(
+            server_memory=1_234_000_000, databases_share=0.9))
+        lines = self.said(starts(CLOSE), other)
+        self.assertRegex(self.line(lines, "server's memory"), r' 50\.0 MB +1\.23 GB ')
+        self.assertRegex(self.line(lines, "databases' CPU"), r' 30\.0 % +90\.0 % ')
+        self.assertIn('  databases: 146 MB, of version 1 of the contract, PostgreSQL 16.4 and '
+                      'memcached 1.6.24 on processors 16-17', lines)
+        # A tool that could not see them has no row.
+        unseen = [changed(starts(CLOSE), lambda each: each['loads'][0]['runs'][0].update(
+            server_memory=None, databases_share=None)) for _ in range(2)]
+        text = '\n'.join(self.said(*unseen))
+        self.assertNotIn("databases' CPU", text)
+        self.assertNotIn("server's memory", text)
+
     # What may be why.
 
     def test_what_else_changed_stands_beside_the_verdict(self):
@@ -451,6 +501,9 @@ class Compare(unittest.TestCase):
                 ('tool', {'runs_on': '16-23'}, 'which processors the tool has'),
                 ('tool', {'made_from': origin(commit='b' * 40)}, 'sources of the tool'),
                 ('tool', {'made_from': origin(compilers=[])}, 'compiler of the tool'),
+                ('shop', {'runs_on': '18-19'}, 'which processors the databases have'),
+                ('shop', {'postgres': '17.1'}, 'version of PostgreSQL'),
+                ('shop', {'memcached': '1.6.31'}, 'version of memcached'),
                 ('shop', {'bytes': 300_000_000}, 'size of the database'),
                 ('shop', {'new_orders': 1}, 'databases that had been used before')):
             other = changed(starts([200] * 5), lambda each, part=part, its=its: each.update(
@@ -563,6 +616,16 @@ class Compare(unittest.TestCase):
                          'loads[0].runs[0] has the calls GET /me, GET /me, and the first run '
                          'GET /me, GET /me')
         self.assertEqual(self.damaged(lambda each: each.update(loads=[])), 'it has no load')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].pop('course')),
+                         'the file.loads[0].runs[0].course is missing')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].update(
+            course=[{**PIECE, 'done': 1000}, {**PIECE, 'p99_ns': '5'}])),
+            'the file.loads[0].runs[0].course[1].p99_ns is not a whole number that is not negative')
+        self.assertEqual(self.damaged(lambda each: runs(each)[0].update(
+            course=[{**PIECE, 'done': 400}] * 2)),
+            'the pieces of loads[0].runs[0] have 800 answers, and the run 1000')
+        self.assertEqual(self.damaged(lambda each: each['loads'][0].update(until_then=[{}])),
+                         'the file.loads[0].until_then[0].done is missing')
         for share in (float('inf'), float('nan')):
             self.assertEqual(self.damaged(lambda each, share=share: runs(each)[0].update(
                 server_share=share)), 'the file.loads[0].runs[0].server_share is not a number')
@@ -586,7 +649,9 @@ class Compare(unittest.TestCase):
             self.assertIn('is no result of the load tool, or not a whole one', self.refused(
                 good, self.file('b', text)))
         self.assertIn('cannot be read: No such file', self.refused(good, self.folder + '/none'))
-        self.assertIn('has the form "2"', self.refused(good, self.file('b', '{"format": "2"}')))
+        self.assertIn('is of another load tool ("2") than this program reads ("%s"): measure again '
+                      'with the present one' % readable.FORMAT,
+                      self.refused(good, self.file('b', '{"format": "2"}')))
         self.assertIn('which two?', self.refused(good))
         self.assertIn('which two?', self.refused(good, good, good))
         self.assertIn('one file is named twice', self.refused(good, 'vs', good))

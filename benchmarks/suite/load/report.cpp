@@ -14,6 +14,9 @@ namespace {
 
 // Over this share of its time the tool may be what limits the requests.
 constexpr double busy_share = 0.7;
+// From this one on it is what limits them, when the server is not full: that is full_server's too,
+// so that neither is called full at less than the other.
+constexpr double full_tool = full_server;
 // Behind the number of requests whose connection ended after an idle time.
 constexpr const char* perhaps_dropped = " perhaps dropped";
 constexpr const char* perhaps_lost = " perhaps lost by the server";
@@ -156,6 +159,9 @@ struct doubts {
   bool one_thread_full = false; // while the server's processors are not
   bool server_in_line = false;
   double tool_in_line = 0, tool_busy = 0; // parts of the time; 0: not much
+  double databases = 0;                   // the median share, when it is known
+  double databases_busiest = 0;           // of their threads, the same
+  full_one full = full_one::nobody;
 };
 
 // A line for each call of a scenario, over all runs. One that nobody made has none.
@@ -211,12 +217,14 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
     out += "Of these times the tool itself took at least " + own +
            ". That is over a tenth: they are the tool's as much as the server's, and the server "
            "may be able to do more.\n";
+  if (in.full == full_one::databases || in.full == full_one::tool)
+    return; // add_who_was_full() says it
   const bool known = !server.shares.empty();
-  const bool full = known && (in.share >= full_server || in.one_thread_full);
-  if (known ? full : !in.tool_late)
+  if (known ? in.full == full_one::server : !in.tool_late)
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
-  else if (known && !in.tool_late && !in.server_in_line) // else a line of its own says why
+  else if (known && !in.tool_late && !in.server_in_line &&
+           in.tool_busy == 0) // else a line of its own says why
     out += "The server's processors were not full: it waited for something else, as a disk or a "
            "database, or for more --connections.\n";
 }
@@ -235,6 +243,10 @@ void add_lost_datagrams(std::string& out, const options& what, const server_use&
            (*server.datagrams_lost == 1 ? "it" : "them") +
            " away. This program sent the same again after a while, and that wait is in the times "
            "above.\n";
+}
+
+course course_of(const server_use& server, std::size_t runs, std::size_t number) {
+  return server.courses.size() == runs ? server.courses[number] : course{};
 }
 
 // So that a server that keeps its connections is not compared unawares with one that does not.
@@ -290,10 +302,60 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
   const double busy = computed / (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
   if (busy > busy_share)
     out.tool_busy = busy;
+  if (!server.databases_shares.empty())
+    out.databases = median(server.databases_shares);
+  if (!server.databases_busiest.empty())
+    out.databases_busiest = median(server.databases_busiest);
+  if (server.shares.empty() || (what.rate > 0 && !out.rate_not_held))
+    return out;
+  if (out.share >= full_server || out.one_thread_full)
+    out.full = full_one::server;
+  else if (out.databases >= full_server)
+    out.full = full_one::databases;
+  else if (out.tool_busy >= full_tool)
+    out.full = full_one::tool;
+  else // last, since that thread need not be one that the server waits for
+    out.full = out.databases_busiest > full_thread ? full_one::databases : full_one::elsewhere;
   return out;
 }
 
+// That these numbers are not the server's, when another was full before it.
+void add_who_was_full(std::string& out, const doubts& in, const server_use& server) {
+  const std::string idle = whole_percent(std::max(0.0, 1 - in.share)) + " idle";
+  if (in.full == full_one::databases && in.databases < full_server)
+    out += "ONE THREAD OF THE DATABASES WAS FULL, AND THE SERVER HAD " + idle +
+           ": it computed for " + whole_percent(in.databases_busiest) +
+           " of the time, however idle their other processors were. memcached has few threads, and "
+           "a connection to PostgreSQL has one. So these numbers may say what the databases can "
+           "do, and not what the server can.\n";
+  else if (in.full == full_one::databases)
+    out +=
+        "THE DATABASES WERE FULL, AND THE SERVER HAD " + idle + ": they computed for " +
+        whole_percent(in.databases) + " of the time of " +
+        processors_text(server.databases_processors) +
+        ". So these numbers say what the databases can do, and nothing of what the server can.\n";
+  else if (in.full == full_one::tool)
+    out += "THIS PROGRAM WAS FULL, AND THE SERVER HAD " + idle +
+           ": so these numbers say what this program can ask for, and nothing of what the server "
+           "can do. Give it more --threads, and processors for them.\n";
+  else if (in.databases >= full_server)
+    out += "The databases were full too: they computed for " + whole_percent(in.databases) +
+           " of the time of " + processors_text(server.databases_processors) +
+           ", and the wait for them is in the times above.\n";
+}
+
 } // namespace
+
+full_one who_was_full(const options& what, std::size_t threads, std::span<const tally> runs,
+                      const server_use& server) {
+  return doubts_of(what, threads, runs, server).full;
+}
+
+std::string_view name_of(full_one who) noexcept {
+  constexpr std::array<std::string_view, 5> names = {"", "server", "databases", "tool",
+                                                     "elsewhere"};
+  return names[static_cast<std::size_t>(who)];
+}
 
 bool believable(vtr::time::duration computed, std::uint64_t requests,
                 std::size_t at_once) noexcept {
@@ -343,13 +405,17 @@ std::string percent(double share) {
 
 limit what_stops(double wanted, const server_look& last, const server_look& most,
                  double tool_busy) noexcept {
-  if (most.busiest > full_thread && most.share <= full_server)
+  // A look varies by less than that. What a server can do is no reason for less than it did.
+  const bool was_over = most.share > wanted + 0.05;
+  if (!was_over && most.busiest > full_thread && most.share <= full_server)
     return limit::thread;
   if (line_is_why(last.share, last.in_line, wanted))
     return limit::line;
-  if (most.share > full_server)
+  if (!was_over && most.share > full_server)
     return limit::processors;
-  return tool_busy > busy_share ? limit::tool : limit::elsewhere;
+  if (tool_busy > busy_share)
+    return limit::tool;
+  return was_over ? limit::held_up : limit::elsewhere;
 }
 
 std::string full_text(std::uint32_t wanted, double share, std::size_t processors, limit why) {
@@ -406,12 +472,22 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back("the server stood in line");
   if (in.tool_in_line > 0)
     out.push_back("the tool stood in line");
-  if (in.tool_busy > 0)
+  if (in.full == full_one::databases)
+    out.push_back("the databases were full, and not the server");
+  else if (in.databases >= full_server)
+    out.push_back("the databases were full");
+  if (in.full == full_one::tool)
+    out.push_back("the tool was full, and not the server");
+  else if (in.tool_busy > 0)
     out.push_back("the tool was busy");
   if (in.tool_late)
     out.push_back("the tool was late");
   if (in.all.datagrams_lost != 0)
     out.push_back("the tool lost datagrams");
+  for (std::size_t i = 0; i < runs.size(); ++i)
+    for (std::string& each : course_flaws(what.seconds, runs[i], course_of(server, runs.size(), i)))
+      if (std::find(out.begin(), out.end(), each) == out.end())
+        out.push_back(std::move(each));
   return out;
 }
 
@@ -468,14 +544,12 @@ bool held(const tally& all) noexcept {
   return due - ended <= 0.02 * due + 5 + 3 * std::sqrt(at_the_edges);
 }
 
-std::string report(const options& what, std::size_t threads, bool same_content,
-                   std::span<const tally> runs, const server_use& server) {
-  const doubts in = doubts_of(what, threads, runs, server);
-  const tally& all = in.all;
+namespace {
 
-  const bool mix = !what.mix.name.empty();
+// What was asked for: the lines above a report's table.
+std::string head_of(const options& what, std::size_t threads, const server_use& server) {
   std::string out =
-      "\n" + what.to.address() + (mix ? ", the scenario " + what.mix.name : "") +
+      "\n" + what.to.address() + (what.mix.name.empty() ? "" : ", the scenario " + what.mix.name) +
       (what.mix.count != 0 ? " with " + std::to_string(what.mix.count) + " rows" : "") + "\n" +
       std::string(name_of(what.speaks)) +
       (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
@@ -488,13 +562,23 @@ std::string report(const options& what, std::size_t threads, bool same_content,
                        : std::string("as many requests as are answered");
   if (!what.server_cpu.empty())
     out += " for " + std::to_string(what.server_cpu.front()) + " % of the server's processors";
-  out += "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
+  return out + "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
          std::to_string(what.seconds) + " s " +
          (server.before.seconds != 0
               ? "after " + std::to_string(server.before.seconds) + " s of warm-up, "
               : "without a warm-up, ") +
          std::to_string(threads) + (threads == 1 ? " thread makes" : " threads make") +
          " the load\n\n";
+}
+
+} // namespace
+
+std::string report(const options& what, std::size_t threads, bool same_content,
+                   std::span<const tally> runs, const server_use& server) {
+  const doubts in = doubts_of(what, threads, runs, server);
+  const tally& all = in.all;
+  const bool mix = !what.mix.name.empty();
+  std::string out = head_of(what, threads, server);
   if (all.right == 0) {
     out += "No right answer came.\n";
     add_failures(out, all, mix);
@@ -524,6 +608,17 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     parts("server's CPU", server.shares);
     if (!server.busiest.empty())
       parts("its busiest thread", server.busiest);
+    if (!server.databases_shares.empty())
+      parts("databases' CPU", server.databases_shares);
+  }
+  if (!server.holds.empty()) {
+    std::vector<double> bytes;
+    for (const holding& each : server.holds)
+      bytes.push_back(static_cast<double>(each.memory));
+    row out_row{"server's memory", {}};
+    for (const double value : of_runs(std::move(bytes), std::less<>()))
+      out_row.cells.push_back(size_text(value));
+    rows.push_back(std::move(out_row));
   }
   rows.push_back(times("latency P50", runs, [](const tally& t) { return t.latency.within(500); }));
   rows.push_back(times("latency P90", runs, [](const tally& t) { return t.latency.within(900); }));
@@ -542,12 +637,19 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
   out += "\n";
   add_calls(out, what, runs.size(), all);
+  for (std::size_t i = 0; i < runs.size(); ++i)
+    if (!runs[i].pieces.empty())
+      out += (runs.size() > 1 ? "run " + std::to_string(i + 1) + "\n" : "") +
+             course_text(what.seconds, runs[i], course_of(server, runs.size(), i)) + "\n";
+  if (!server.growth_text.empty())
+    out += server.growth_text + "\n";
 
   if (!server.not_kept.empty()) {
     out += "THE DATABASE DOES NOT HAVE THIS WORK, so these numbers are not the shop's:\n";
     for (const std::string& each : server.not_kept)
       out += "  " + each + "\n";
   }
+  add_who_was_full(out, in, server);
   if (!server.cache_text.empty())
     out += server.cache_text + (server.cache_doubt.empty() ? "" : " " + server.cache_doubt) + "\n";
   if (all.waited_for_acts)

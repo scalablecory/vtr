@@ -41,6 +41,15 @@ struct server_work {
 // Children that began and ended in between are in it once their parent has taken note.
 [[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
 
+// What a server's processes hold at a moment.
+struct holding {
+  // Bytes that are its own, in memory or swapped out: not the pages of its program's file, which
+  // the system can throw away. What its processes share counts once, as the largest share of one.
+  // What the system keeps for it, as the buffers of its sockets, is not in it.
+  std::uint64_t memory = 0;
+  std::uint64_t files = 0; // that are open, sockets among them
+};
+
 // The processors on which a thread may run, by their numbers.
 using processor_set = std::bitset<1024>;
 // On how many processors a server may run, as far as its threads show it. A library can set those
@@ -93,6 +102,12 @@ public:
 
   // Nothing when one of its processes has ended. Which children there are is looked up each time.
   [[nodiscard]] std::optional<server_times> until_now() const;
+
+  // What they hold now, as until_now().
+  [[nodiscard]] std::optional<holding> holds() const;
+
+  // Takes the processes of the other one in, for what is asked of both together.
+  void join(const server_process& other);
 
   // The numbers of its processes and of their children, of now.
   [[nodiscard]] std::vector<int> numbers() const;

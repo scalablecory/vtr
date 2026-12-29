@@ -78,6 +78,7 @@ struct process_line {
   int parent = 0;
   vtr::time::duration children{};
   std::int64_t start_ms = 0; // after the computer's
+  bool ended = false;        // and its parent has not taken note yet
 };
 std::optional<process_line> line_of(int process) {
   const std::string text = text_of("/proc/" + std::to_string(process) + "/stat");
@@ -96,6 +97,7 @@ std::optional<process_line> line_of(int process) {
   static const std::int64_t tick_ns = 1'000'000'000 / ::sysconf(_SC_CLK_TCK);
   out.children = vtr::time::nanoseconds((own + systems) * tick_ns);
   out.start_ms = start * (tick_ns / 1'000'000);
+  out.ended = word[0] == "Z" || word[0] == "X";
   return out;
 }
 
@@ -132,6 +134,15 @@ std::map<int, process_line> family_of(const std::vector<int>& processes) {
         next.push_back(number);
   }
   return out;
+}
+
+// Whether all of these still run. A child that has ended is another matter: what it computed is
+// still to be read.
+bool all_run(const std::vector<int>& processes, const std::map<int, process_line>& family) {
+  return std::ranges::all_of(processes, [&](int each) {
+    const auto line = family.find(each);
+    return line != family.end() && !line->second.ended;
+  });
 }
 
 } // namespace
@@ -298,9 +309,8 @@ std::vector<int> server_process::numbers() const {
 
 std::optional<server_times> server_process::until_now() const {
   const auto family = family_of(processes_);
-  for (const int each : processes_)
-    if (!family.contains(each))
-      return std::nullopt;
+  if (!all_run(processes_, family))
+    return std::nullopt;
   server_times all;
   for (const auto& [number, line] : family) {
     ::clockid_t clock{};
@@ -322,6 +332,38 @@ std::optional<server_times> server_process::until_now() const {
     }
   }
   return all;
+}
+
+std::optional<holding> server_process::holds() const {
+  const auto family = family_of(processes_);
+  if (!all_run(processes_, family))
+    return std::nullopt;
+  holding out;
+  std::uint64_t most_shared = 0;
+  for (const auto& [number, line] : family) {
+    const std::string its = "/proc/" + std::to_string(number);
+    std::uint64_t shared = 0;
+    std::istringstream lines(text_of(its + "/status"));
+    for (std::string each; std::getline(lines, each);) {
+      std::istringstream words(each); // "RssAnon:     1234 kB"
+      std::string name;
+      std::uint64_t kilobytes = 0;
+      if (!(words >> name >> kilobytes))
+        continue;
+      if (name == "RssAnon:" || name == "VmSwap:")
+        out.memory += kilobytes * 1024;
+      else if (name == "RssShmem:")
+        shared = kilobytes * 1024;
+    }
+    most_shared = std::max(most_shared, shared);
+    out.files += numbers_in(its + "/fd").size();
+  }
+  out.memory += most_shared;
+  return out;
+}
+
+void server_process::join(const server_process& other) {
+  processes_.insert(processes_.end(), other.processes_.begin(), other.processes_.end());
 }
 
 allowance server_process::processors() const {
