@@ -4,8 +4,8 @@
 - Date: 2026-12-28
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
-  `libraries/net/network-testing/`, `libraries/net/web-server/`, `hal/linux/net-linux/`,
-  `hal/windows/net-windows/`, `hal/windows/iocp/`
+  `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/web-server/`,
+  `hal/linux/net-linux/`, `hal/windows/net-windows/`, `hal/windows/iocp/`
 
 ## Context
 
@@ -14,6 +14,13 @@ ordinary server on every core of the machine: on Linux and Windows now, on Hyper
 without an operating system later. The owner: "it is OK for the caller to need to do
 something a little extra to get the maximum performance, but we must still make those
 APIs well-designed and easy to use".
+
+The owner, 2026-12-29: "For the Multithreaded servers: I want to make sure these are
+still just a single TCP/QUIC port and not like running 4 completely isolated servers".
+Claude's reading: a visitor finds one port, over TCP and over QUIC, and no answer depends
+on the core that was reached. Items 16 to 18 keep that for TCP. For HTTP/3 it is the
+measure: each core may have a socket of its own at that port as long as nobody outside can
+tell, a client whose address changes included.
 
 Decision 0029 has one executor for each core and no work that moves. Its items 1, 9 and
 10 say how a hosted program does that: threads bound to processors, one for each physical
@@ -124,6 +131,24 @@ The web server on it:
 - **21.** What the program gives to be called, as `web::tells`, is called by one core at a
   time, whatever port it serves.
 
+HTTP/2 on it, with the option `web::h2`:
+
+- **22.** The table of routes and the handlers stay as they are. Over https the client
+  chooses in the handshake; without it the first bytes of a connection tell, for clients
+  that begin with HTTP/2 (RFC 9113 3.3). `Upgrade: h2c` is not taken up, which 3.1 of the
+  RFC took away. A program without the option links nothing of HTTP/2.
+- **23.** What `web::serve` counts, guards and tells is of each request, and no longer of
+  its connection: `limits::requests` counts sixty requests on one connection as sixty, a
+  password lets in the request that has it, and a failure is told by its own request.
+- **24.** `limits::requests_per_connection` is told to the client, which holds more back.
+  Without it nothing bounds them that nobody configured, but for the places a connection
+  has room for. Beside `web::from_everywhere` the guide says what that means.
+- **25.** The end has two signals. At the first a connection says with GOAWAY that it
+  takes no more, event streams stop, and other requests are answered. After
+  `times::last_answers` the second one stops their handlers and ends the connection's
+  reads and writes, so that a client which takes its answer a byte at a time cannot hold
+  the server.
+
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
@@ -153,7 +178,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/2, HTTP/3.
+- Not built yet: HTTP/3.
+- An idle connection of HTTP/2 holds about 110 KiB, most of it 100 places for streams. For
+  tens of thousands of connections the places have to come with the streams: an item of
+  `http2`.
 - On Windows an `AcceptEx` on each core's port was turned down: it takes the next client
   whether its core is free or computes, and nobody else can have that client then. More
   than 64 processors, which Windows puts into groups, are counted by its documents' words:
@@ -171,7 +199,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   item 8 comes from there: at a load of 11, 5 of 12 runs gave 64 connections unequally
   (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
 - `hal/windows/net-windows`: the same on Windows, on 4 of its processors.
-- `libraries/net/web-server`: whole servers on made-up cores, and with real threads.
+- `libraries/net/web-server`: whole servers on made-up cores, and with real threads. For
+  items 22 to 25 `web_server_h2_test`, `web_server_h2c_test` and `web_server_cores_test`:
+  the same pages in both versions, clients that go, take requests back or stop in the
+  middle of the first bytes, and the end.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical

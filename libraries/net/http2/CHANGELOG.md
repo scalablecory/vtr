@@ -5,7 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - A handler with `refusal_response` (`http::refusing_handler`) writes the body of the
-  server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503.
+  server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503. For that and the
+  announced limit below hello_web has 256 bytes more on x86-64: a head that is refused for
+  its length is read as far as its method, for whose sake HEAD gets no body.
 - Usage guide unchanged: a router over `web/refusals.hpp` does it for a program.
 - `config::max_concurrent_streams` limits the streams of a connection below the places of
   its storage, and is announced; `connection::stream_limit()` says what is.

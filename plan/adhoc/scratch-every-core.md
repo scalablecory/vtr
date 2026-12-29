@@ -161,6 +161,34 @@ RIO stays the plan's later question; it changes a stream, not who gets it.
 
 ## 3. HTTP/3
 
+**The measure** (0289's Context has the owner's words of 2026-12-29; this is Claude's
+reading): one port, and nobody outside can tell which core answers, not even a client
+whose address changes. So the hop between cores below belongs to the first version, and
+does not come later.
+
+### What `web::h3` finds in `http3` and `quic` (read on 2026-12-29 at d701e87e1, no code yet)
+
+`web::serve<api>(net, it, web::https{}, web::h3{})`: HTTP/3 at the UDP port with the
+number of the TCP port, told to a browser by `Alt-Svc` in the answers of the other two
+versions. Without `web::https` it does not compile, for QUIC has TLS always.
+
+| `web::serve` needs | `http3` has | To do, and where |
+|---|---|---|
+| an object for each request (`for_one`) | one handler for all requests | `http3`: the same member type as in `http2`, the object in the request's record |
+| at `ending`: GOAWAY, event streams stop, others go on; at `cut`: they stop | `serve(ep, stop)`: GOAWAY, all go on until `drain_timeout`, then all are closed and stopped | `drain_timeout` is `times::last_answers`; missing is the streaming handlers' stop at once, else each end with an event stream open takes five seconds |
+| `answer_refusal` for its own refusals (413, 408, 431, 503) | a bare status | `http3`: `refusal_response`, as `http2` has it |
+| `limits::requests_per_connection` announced | `quic::config::max_streams_bidi`, with memory for each stream from the start | with `lean_connection_storage` a stream is a record, its ring comes when bytes do; the number that is announced is a limit nobody configured, and the guide names it |
+| `limits::connections` over TCP and QUIC together | the endpoint has a span of connections, fixed at its start | places that grow: an open question to the owner of `quic`. A client over the limit is refused with CONNECTION_REFUSED (RFC 9000 5.2.2), which is what a TCP client sees over https too: closed |
+| the certificate and the key of `web::https` | `quic::tls_server_session` takes the chain and the key | the same `own_identity` or `given_identity`; the chain has to fit in `handshake_memory()` |
+| a UDP socket at the port, on every core | `net.bind`-like calls for one socket | `SO_REUSEPORT` below |
+| the peer's address for the line on wrong passwords | `quic::connection` has it | a client may change it; the line takes the one at the request |
+
+| Who | What each sees when a part of it is missing |
+|---|---|
+| the UDP port is taken and the TCP port is not | the server does not start, and the line names UDP: a browser would be sent there by `Alt-Svc` |
+| UDP does not get through (a firewall) | browsers stay with HTTP/2; nothing to do |
+| a server restarts without `web::h3` | `Alt-Svc` lives in browsers for `ma` seconds: short (an hour), and the guide says it |
+
 ### Datagrams that reach a core without their connection
 
 **The problem.** Each core has a socket at the same port, and the system chooses the
