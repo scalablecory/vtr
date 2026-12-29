@@ -7,6 +7,7 @@
 #include <optional>
 #include <type_traits>
 #include <vector>
+#include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/quic/adapter.hpp>
@@ -75,6 +76,11 @@ struct failing_socket {
     return or_failure<decltype(real.send_to(std::move(buffer), to, stop))>(
         to.port() == bad_port ? sending : std::nullopt, std::move(buffer),
         [this, to, stop](vtr::lease&& out) { return real.send_to(std::move(out), to, stop); });
+  }
+  unsigned looks = 0; // of receive_waiting
+  std::size_t receive_waiting(std::span<io::waiting_datagram<endpoint_type>> into) noexcept {
+    ++looks;
+    return real.receive_waiting(into);
   }
   void set_ttl(std::uint8_t) {}
   [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept { return real.local_endpoint(); }
@@ -177,6 +183,16 @@ struct hall {
     REQUIRE(g.client.write(*id, byte, io::write_option::flush).has_value());
     post(g.client);
   }
+  // The same in the middle of a turn, without the executor, which would send it after that.
+  void say_at_once(guest& g) {
+    const auto id = g.client.open_stream(stream_kind::uni);
+    REQUIRE(id.has_value());
+    const std::array byte{std::byte{1}};
+    REQUIRE(g.client.write(*id, byte, io::write_option::flush).has_value());
+    std::array<std::byte, 1500> d{};
+    const std::size_t n = g.client.send(d, world.now()).size;
+    start_detached(send(*this, {d.begin(), d.begin() + static_cast<std::ptrdiff_t>(n)}));
+  }
   void post(connection& client) {
     std::array<std::byte, 1500> d{};
     for (std::size_t n = 0; (n = client.send(d, world.now()).size) != 0;)
@@ -227,6 +243,11 @@ struct hall {
     }
     return true;
   }
+  // In a turn: it takes so long. What is on its way arrives meanwhile.
+  void work(time::duration t) {
+    for (const auto end = world.now() + t; world.now() < end;)
+      world.wait(end);
+  }
   void run(time::duration t) {
     (void)run_until([] { return false; }, t);
   }
@@ -238,7 +259,7 @@ struct hall {
   sim::virtual_clock clock{world};
   exec::executor ex{time::clock_ref(clock)};
   fixed_buffer_pool<2048, 8> pool;
-  fixed_buffer_pool<2048, 64> client_pool;
+  fixed_buffer_pool<2048, 256> client_pool;
   random::seeded_source entropy{5};
   std::array<std::byte, 32> key{std::byte{7}};
   config cfg{.entropy = random::entropy_ref(entropy),
@@ -420,6 +441,120 @@ TEST_CASE("quic turns: while datagrams keep coming and all have a turn due, two 
   CHECK_EQ(waiting, 0u);
   CHECK(came > many / 4); // not one datagram in 64 turns
   CHECK(came < many * 5 / 8);
+}
+
+namespace {
+// A crowd says one thing each while the server is in a turn that takes 1 ms, and each turn after
+// it takes 20 us.
+struct crowd {
+  static constexpr std::size_t many = 200;
+  static constexpr std::size_t late = 50; // of them, who say it later or not at all
+  hall in{many + 1};
+  bool came = false;
+  crowd() {
+    in.begin();
+    in.log.on_turn = [this](connection& c) {
+      if (came || &c != &in.guests[many]->server)
+        return in.work(time::microseconds(20));
+      came = true;
+      for (std::size_t i = 0; i < many - late; ++i)
+        in.say_at_once(*in.guests[i]);
+      in.work(time::milliseconds(1));
+    };
+    in.serving->wake(in.guests[many]->server);
+  }
+};
+} // namespace
+
+TEST_CASE(
+    "quic turns: what came while the server worked is out of the socket at the next look, and "
+    "is served in its order") {
+  crowd c;
+  std::vector<const connection*> in_order;
+  for (std::size_t i = 0; i < crowd::many; ++i)
+    in_order.push_back(&c.in.guests[i]->server);
+  const std::uint64_t before = c.in.stats.datagrams_in;
+  const std::uint64_t routed = c.in.ep->statistics().routed;
+  std::uint64_t taken_by_second = 0; // turn
+  std::size_t next = crowd::many - crowd::late;
+  const auto work = c.in.log.on_turn;
+  c.in.log.on_turn = [&](connection& which) {
+    if (c.in.log.turns.size() == 2)
+      taken_by_second = c.in.stats.datagrams_in - before;
+    // The late ones speak while the others are served, one in each turn.
+    if (c.in.log.turns.size() > 1 && next < crowd::many)
+      c.in.say_at_once(*c.in.guests[next++]);
+    work(which);
+  };
+  c.in.run(time::milliseconds(20));
+  CHECK_EQ(taken_by_second, crowd::many - crowd::late);
+  std::vector<const connection*> firsts;
+  for (const connection* const turn : c.in.log.turns)
+    if (turn != &c.in.guests[crowd::many]->server &&
+        std::find(firsts.begin(), firsts.end(), turn) == firsts.end())
+      firsts.push_back(turn);
+  CHECK(firsts == in_order);
+  CHECK_EQ(c.in.stats.datagrams_in - before, crowd::many);
+  CHECK_EQ(c.in.ep->statistics().routed - routed, crowd::many);
+  CHECK_EQ(c.in.stats.no_buffer, 0u);
+  CHECK(c.in.ep->consistent(true));
+}
+
+TEST_CASE("quic turns: other tasks run while a crowd is served from memory") {
+  crowd c;
+  std::vector<std::size_t> had; // turns that there were when the other task ran
+  const auto other = [](hall& in, std::vector<std::size_t>& at) -> task<void> {
+    while (at.size() < 30) {
+      (void)co_await in.ex.sleep_until(in.ex.now() + time::microseconds(1), {});
+      at.push_back(in.log.turns.size());
+    }
+  };
+  REQUIRE(c.in.ex.spawn(other(c.in, had)));
+  c.in.run(time::milliseconds(30));
+  std::size_t before = 0;
+  for (const std::size_t turns : had) {
+    CHECK(turns - before <= 2 * driver_t::turns_after_datagram * 16); // 16 come in a row
+    before = turns;
+  }
+  CHECK(before >= crowd::many - crowd::late);
+}
+
+TEST_CASE("quic turns: a crowd that finds no buffer is kept, and served when there are some") {
+  crowd c;
+  std::vector<vtr::lease> taken;
+  const auto work = c.in.log.on_turn;
+  bool scarce = true;
+  c.in.log.on_turn = [&](connection& which) {
+    work(which);
+    for (vtr::lease next; scarce && !(next = c.in.pool.try_acquire()).empty();)
+      taken.push_back(std::move(next));
+  };
+  const unsigned before = c.in.server_socket->receives;
+  c.in.run(time::milliseconds(20));
+  CHECK(c.in.log.turns.size() < 30);
+  CHECK(c.in.server_socket->receives - before < 60); // no spin
+  scarce = false;
+  taken.clear();
+  c.in.run(time::milliseconds(20));
+  std::size_t heard = 0;
+  for (std::size_t i = 0; i < crowd::many; ++i)
+    heard += c.in.log.of(c.in.guests[i]->server) != 0;
+  CHECK_EQ(heard, crowd::many - crowd::late);
+}
+
+TEST_CASE("quic turns: a server that waits, or has little to do, never looks for a crowd") {
+  hall h(10);
+  h.begin();
+  h.log.on_turn = [&](connection&) { h.work(time::microseconds(20)); };
+  const unsigned before = h.server_socket->looks;
+  const unsigned receives = h.server_socket->receives;
+  for (int i = 0; i < 10; ++i) {
+    h.say(*h.guests[static_cast<std::size_t>(i)]);
+    h.run(time::milliseconds(1));
+  }
+  h.run(time::seconds(1));
+  CHECK_EQ(h.server_socket->looks, before);
+  CHECK(h.server_socket->receives - receives < 60);
 }
 
 TEST_CASE("quic turns: ready ones and due ones go by turns, each in their order, and a datagram's "

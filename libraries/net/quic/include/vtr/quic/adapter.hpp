@@ -22,6 +22,12 @@
 // that finds a buffer and held until the driver is destroyed; while the pool has given none
 // at all, a wait lasts until the connections' next timer, wake() or `stop`.
 //
+// A server's socket holds only so much of what comes while the server works. From a socket that
+// can hand out what waits (io::waiting_datagram_socket), serve takes it into memory of its own
+// whenever it has worked for a tenth of a millisecond without a look, and serves it in its
+// order (detail/backlog.hpp: at most 8 MiB, 64 KiB once it was needed). Nothing wakes the
+// server for it, and a handler is not interrupted. With another socket none of it is there.
+//
 // One socket: the connection's local path index is always 0 here. Client migration to a
 // second socket is the connection's API (migrate) and is not wired in this driver.
 #pragma once
@@ -36,6 +42,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/detail/backlog.hpp>
 #include <vtr/quic/endpoint.hpp>
 
 namespace vtr::quic {
@@ -186,6 +193,9 @@ private:
   // by the first wait that finds one, lent to each such receive and taken back from it.
   vtr::lease reserve_;
   endpoint_type source_{};
+  // What serve took from the socket and has not looked at yet.
+  static constexpr bool keeps_backlog = io::waiting_datagram_socket<Socket>;
+  [[no_unique_address]] typename detail::backlog_of<Socket>::type backlog_;
 };
 
 } // namespace vtr::quic

@@ -96,18 +96,28 @@ slots; and an endpoint and its connections ending in either order.
 
 ## quic_turns_test
 
-20 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
-by hand: whose turn a datagram, a delayed ACK and a wake is; woken and due connections by
-turns, a datagram's before them, also with 400 woken; a due timer beside a connection that
-is woken at each turn; up to 100 clients that nothing can be sent to beside one that asks
-each 10 ms; a socket without room to send or to receive; other tasks that run while no
-receive may begin; receives that fail for ever, and ICMP's reports before
-each datagram; two turns for each datagram while they keep coming; more than 64 datagrams
-from one connection; bytes written outside a turn; a wake for a connection that has ended,
-and for its slot's next client; a reset or destroyed connection whose turn waits, and one
-that ends in its turn; 400 delayed ACKs due at once, in whose midst a datagram is received
-and a stop is heard; a handler that wakes its connection at every turn; no buffer for two
-connections, which send once there is one.
+24 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+by hand: 200 clients that speak during one turn of 1 ms, taken from the socket at once and
+served in their order, other tasks between them, and kept while there is no buffer; that a
+server with little to do never looks for more; whose turn a datagram, a delayed ACK and a
+wake is; woken and due connections by turns, a datagram's before them, also with 400
+woken; a due timer beside a connection that is woken at each turn; up to 100 clients that
+nothing can be sent to beside one that asks each 10 ms; a socket without room to send or
+to receive; other tasks that run while no receive may begin; receives that fail for ever,
+and ICMP's reports before each datagram; two turns for each datagram while they keep
+coming; more than 64 datagrams from one connection; bytes written outside a turn; a wake
+for a connection that has ended, and for its slot's next client; a reset or destroyed
+connection whose turn waits, and one that ends in its turn; 400 delayed ACKs due at once,
+in whose midst a datagram is received and a stop is heard; a handler that wakes its
+connection at every turn; no buffer for two connections, which send once there is one.
+
+## quic_backlog_test
+
+8 cases over a socket and a page source of the test's own: random datagrams of 0 to 2048
+octets in and out against a list; how many a look takes; a full backlog, from which
+nothing is lost once there is room; a datagram that was cut; buffers too large for a
+block; no memory for the system to write to, and none behind that; the blocks held after a
+crowd and after the end; when a look is due.
 
 ## quic_streams_test
 

@@ -22,6 +22,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   taking them for forged ones: such a client thought that it was connected and got a
   stateless reset. A handshake now keeps its place for `endpoint::unproven_for`; who has
   proven its address meanwhile gets no answer and comes again (`endpoint_stats::put_off`).
+- Fixed: when many clients spoke at once, most of all when a crowd closed its connections,
+  the system dropped what its buffer did not hold, and the slots of those whose goodbye was
+  lost stayed taken until the idle timeout. `driver::serve` now takes what waits at the
+  socket into memory of its own, at most 8 MiB, when the socket can hand it out
+  (`io::waiting_datagram_socket`). Hazard "A burst larger than 8 MiB is cut".
+- Usage guide unchanged: a server's program is the same; what its driver keeps of a burst
+  and whom a full endpoint puts off is in the README.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Fixed: a client whose address or port changes under way (a phone, a NAT) could lose its

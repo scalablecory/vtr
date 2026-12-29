@@ -79,6 +79,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/detail/stream_slot.hpp`: a stream's send and receive buffers and the
   states of its two directions.
 - `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
+- `include/vtr/quic/detail/backlog.hpp`: what came to the driver's socket while it worked.
 - `include/vtr/quic/adapter.hpp` (bodies in `detail/adapter_impl.hpp`): `driver`, which
   runs a client connection or a server endpoint over an `io::datagram_socket` and an
   `io::timer_service`; `wake(connection)` has one of a server's run outside its turn; a
@@ -140,6 +141,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - The driver owns its leases for the duration of each operation and reuses them only
   after the operation's terminal completion; a canceled receive (the timer, `wake()`, or
   `stop`) returns its buffer before the next wait.
+- A driver whose socket hands out what waits keeps that in blocks of 32 KiB from the page
+  heap: none until it first has worked for 0.1 ms without a look, then at most 257, and
+  two when it is done with a crowd. What finds no memory there is dropped and counted in
+  `driver_stats::no_buffer`; what finds no datagram buffer stays, and is tried again after
+  a millisecond.
 - An empty datagram pool is answered at once (decision 0124), never waited out: a send
   stays with its connection, a datagram that arrives is received into the driver's one
   reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
@@ -269,7 +275,19 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **A refused Initial is answered.** Every refusal (no slot, no TLS session, or no memory
   for the handshake, for a client that has proved its address) costs one unpadded Initial
   with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the Initial that caused it, so it
-  amplifies nothing.
+  amplifies nothing. So at a server that is full of connected clients a new one learns at
+  once, after a Retry, that there is no place. Only when a handshake younger than half a
+  second holds a place that may soon be free does it hear nothing; it asks again by itself
+  after about a second, and is then taken or refused.
+- **A burst larger than 8 MiB is cut.** While a server works, its socket holds what comes,
+  and the system drops the rest without a word. Over a socket that hands out what waits
+  (`io::waiting_datagram_socket`: Linux's, and the simulator's) the driver takes it out
+  whenever it has worked for 0.1 ms without a look, and serves it in its order. It holds 8
+  MiB at most, about 100,000 small datagrams; what comes then stays in the system's
+  buffer, which drops the newest (Linux counts them as `drops` in `/proc/net/udp6`).
+  Nothing wakes an idle server for it. One handler that runs long is not interrupted, so
+  what comes during it must fit into the system's buffer. A goodbye that is lost leaves a
+  connection in its slot until the idle timeout.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -296,8 +314,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
-  memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
-  also when sends or receives fail.
+  memory. `quic_turns_test` (24): who has a turn at a server of up to 400 connections,
+  also when sends or receives fail. `quic_backlog_test` (8): what the driver keeps of a
+  burst.
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.

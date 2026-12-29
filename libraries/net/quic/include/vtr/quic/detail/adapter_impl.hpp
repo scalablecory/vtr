@@ -81,6 +81,9 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
       ep.ready_all();
     }
     const time::instant now = timers_->now();
+    if constexpr (keeps_backlog)
+      if (backlog_.look_due(now))
+        backlog_.take(*sock_, pool_->buffer_size(), *stats_);
     connection* const c = turns < turns_between_looks ? ep.next_turn(now, held) : nullptr;
     if (c != nullptr) {
       ++turns;
@@ -185,6 +188,20 @@ auto driver<Socket, Timers, Frames>::wait(time::instant at, vtr::lease& in, io::
     woken_ = false;
     co_return wait_result::timeout;
   }
+  if constexpr (keeps_backlog)
+    if (!backlog_.empty()) {
+      const time::instant now = timers_->now();
+      time::instant again = now; // others have a turn, and then this goes on
+      if (backlog_.may_give()) {
+        in = pool_->try_acquire();
+        if (!in.empty()) {
+          source_ = backlog_.pop(in);
+          co_return wait_result::datagram;
+        }
+        again = now + time::milliseconds(1); // they wait here for a buffer
+      }
+      at = at < again ? at : again;
+    }
   const bool resting = timers_->now() < receive_at_;
   vtr::lease buf;
   if (resting) {
@@ -217,6 +234,8 @@ auto driver<Socket, Timers, Frames>::wait(time::instant at, vtr::lease& in, io::
   auto c = co_await sock_->receive_from(std::move(buf), link.token());
   waiting_ = nullptr;
   woken_ = false;
+  if constexpr (keeps_backlog)
+    backlog_.at_socket();
   if (dropping)
     reserve_ = std::move(c.buffer);
   if (!c.status) {
@@ -239,6 +258,11 @@ auto driver<Socket, Timers, Frames>::wait(time::instant at, vtr::lease& in, io::
   }
   source_ = c.status->source;
   in = std::move(c.buffer);
+  if constexpr (keeps_backlog)
+    if (!backlog_.empty() && backlog_.put(source_, in.bytes())) { // older ones go first
+      in.clear();
+      source_ = backlog_.pop(in);
+    }
   co_return wait_result::datagram;
 }
 
