@@ -10,6 +10,7 @@ import check
 from ci import cost
 from ci import run as tiers
 import cmake_tests
+import registry
 
 OVER = 300  # seconds: the owner's limit of the inner tier (CLAUDE.md, "Build and test")
 REGENERATES = '--regenerate-during-build'
@@ -101,7 +102,7 @@ def estimate(root, commands, jobs):
 # -- an application that changed
 
 HOME = 'linux-asan'  # of the presets that ci.sh outer does not run, the one that finds most
-APPLICATIONS = ('examples/', 'platforms/')
+APPLICATIONS = tuple(top + '/' for top in registry.APPLICATION_TOPS)
 WITHOUT = ('long', 'quiet', 'interop-runner')  # as the tiers select on HOME (tools/ci/run.py)
 LONG_ON = 'linux-clang'  # where the last line runs those labelled long: optimized
 

@@ -38,7 +38,7 @@ import sys
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 EXCEPTIONS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'exceptions.json')
-SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
+SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/', 'benchmarks/')
 SOURCE_LIMIT, TEST_LIMIT, FUNCTION_LIMIT = 1000, 1500, 150
 REMEDY = ('split the file along its seams (a header\'s bodies to detail/ or src/, a test file '
           'by topic) or the function into named steps; never raise an entry of '

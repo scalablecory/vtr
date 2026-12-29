@@ -26,8 +26,7 @@ def item(name, median=1.0, definer=LIB + '/tests', failed=False, passed=False, c
          preset='linux-gcc'):
     it = history.Item('%s %s' % (preset, name), 'ctest', preset, name, definer=definer)
     it.current = current
-    it.facts = types.SimpleNamespace(failed_last=failed, median=median, at_current=passed,
-                                     last={'outcome': 'passed' if passed else 'failed'})
+    it.facts = types.SimpleNamespace(failed_last=failed, median=median, here=passed)
     return it
 
 
@@ -60,11 +59,6 @@ class Order(unittest.TestCase):
     def test_a_directory_whose_name_begins_the_same_is_another(self):
         self.assertEqual(self.step(item('y', definer=LIB + '-more/tests'), LIB + '/src/a.cpp'),
                          'users')
-
-    def test_only_a_tool_changed_for_it(self):
-        other = item('w_footprint', definer='examples/web')
-        self.assertEqual(self.step(other, 'tools/check.py'), 'tools')
-        self.assertEqual(self.step(other, 'tools/check.py', LIB + '/src/a.cpp'), 'users')
 
     def test_quick_ones_first_in_a_step(self):
         its = [item('slow', 9), item('quick', 1), item('unknown', None), item('first', 50)]
@@ -100,18 +94,15 @@ class Pick(unittest.TestCase):
         its = [item('a')]
         self.assertEqual(self.pick(its, {}, 100), ([], ['a']))
 
-    def test_ten_witnesses_of_a_tool(self):
-        its = [item('t%02d' % n) for n in range(12)]
-        work = {it.key: ({}, [0.1]) for it in its}
-        self.assertEqual(self.pick(its, work, 300, 'tools')[1], ['t10', 't11'])
-        self.assertEqual(self.pick(its, work, 300)[1], [])
-
 
 class FakeHistory:
     """history.History over `tests`, [(Item, what it reads)]."""
 
     def __init__(self, tests):
         self.tests, self.preset, self.priced = tests, 'linux-gcc', []
+        # The last results at the inputs of now: `passed` of an item is True, or an outcome.
+        self.db = {(it.key, it.current): 'passed' if it.facts.here is True else it.facts.here
+                   for it, _ in tests if it.facts.here}
         reads = {it.name: (set(files), '', False) for it, files in tests}
         self.state = types.SimpleNamespace(of=lambda p: types.SimpleNamespace(
             inputs=reads.get, info={n: (['prog-' + n], {}, None) for n in reads}))
@@ -138,6 +129,7 @@ class Chosen(unittest.TestCase):
         for p, h in fakes.items():
             h.preset = p
         with patch.object(done.merge_state, 'base_of', lambda root: 'B'), \
+                patch.object(done, 'at_inputs', lambda db: db), \
                 patch.object(done.merge_state, 'changed', lambda root, base: list(files)), \
                 patch.object(done.specs, 'tracked_specs', lambda root: []), \
                 patch.object(done.gate, 'component_of', lambda f, root: (
@@ -153,6 +145,13 @@ class Chosen(unittest.TestCase):
                          (item('far'), ['other.cpp'])])
         self.assertEqual([it.name for it in c.picks], ['due'])
         self.assertEqual((c.passed, c.over, c.unread), (1, [], set()))
+
+    def test_the_last_result_of_another_checkout_says_nothing_of_these_inputs(self):
+        source = [LIB + '/src/a.cpp']
+        c = self.choice([(item('red_there', failed=True, passed=True), source),
+                         (item('red_here', passed='failed'), source)])
+        self.assertEqual((c.passed, [it.name for it in c.picks]), (1, ['red_here']))
+        self.assertEqual(c.steps['linux-gcc red_here'], 'failed')
 
     def test_what_a_run_left_out_waits_until_its_inputs_change(self):
         tests = [(item('same', current='F'), [LIB + '/src/a.cpp']),
@@ -199,6 +198,16 @@ class Chosen(unittest.TestCase):
             reads = [LIB + '/src/a.cpp', *names]
             c = self.choice([(item('a_test'), reads), (item('b_test'), reads)])
             self.assertEqual(c.searches(d), [('a_test', ['prog-a_test'])])
+
+    def test_who_calls_a_changed_tool_is_counted_and_not_run(self):
+        web = {'definer': 'examples/web'}
+        c = self.choice([(item('footprint', **web), ['tools/a.py']),
+                         (item('user', **web), ['tools/a.py', LIB + '/src/a.cpp']),
+                         (item('own'), ['tools/a.py']),
+                         (item('red', failed=True, **web), ['tools/a.py'])],
+                        files=['tools/a.py', LIB + '/src/a.cpp'])
+        self.assertEqual([it.name for it in c.picks], ['red', 'own', 'user'])
+        self.assertEqual((c.callers, c.over), (1, []))
 
     def test_a_changed_tool_is_not_told_as_unread(self):
         self.assertEqual(self.choice([], files=['tools/a.py', 'tools/a.sh']).unread,
@@ -255,9 +264,15 @@ class Notes(unittest.TestCase):
             git('update-ref', 'refs/remotes/origin/main', ids[0])
             git('checkout', '-q', '--detach', ids[1])
             path = os.path.join(d, 'notes')
-            self.assertEqual(done.runs_of(d, path), [])
-            Path(path).write_text(''.join(json.dumps({'head': i}) + '\n' for i in ids))
-            self.assertEqual([r['head'] for r in done.runs_of(d, path)], [ids[1]])
+            self.assertEqual(done.runs_of(d, path, 'b'), [])
+            now = time.time() + 9
+            Path(path).write_text(''.join(json.dumps(
+                {'head': head, 'branch': branch, 'at': at}) + '\n' for head, branch, at in (
+                    (ids[0], 'b', now), (ids[1], 'other', 1), (ids[2], 'other', now),
+                    ('amended', 'b', now), ('before', 'b', 1), ('elsewhere', 'HEAD', now))))
+            self.assertEqual([r['head'] for r in done.runs_of(d, path, 'b')],
+                             [ids[1], 'amended'])
+            self.assertEqual([r['head'] for r in done.runs_of(d, path, 'HEAD')], [ids[1]])
 
 
 class Running(unittest.TestCase):
@@ -316,6 +331,32 @@ class Running(unittest.TestCase):
         # A test that asks for its own seeds may fail with others: that says nothing.
         self.assertEqual(seeds('print("300 runs, and 0 broke a rule"); raise SystemExit(1)'), [])
 
+    def test_as_many_new_seeds_as_fit(self):
+        def asked(*each, share=done.SEEDS):
+            """The numbers of seeds, and what the run says; a seed of test N takes each[N] s."""
+            now, counts = [0.0], []
+            r = done.Run(self.root, 1000.0)
+
+            def command(_what, cmd, seconds, env):
+                first, last = map(int, env['VTR_SEEDS'].split('-'))
+                takes = (last - first + 1) * cmd
+                counts.append(last - first + 1)
+                now[0] += min(takes, seconds)
+                return (0 if takes <= seconds else None), ''
+            r.command = command
+            said = io.StringIO()
+            with patch.object(done.time, 'monotonic', lambda: now[0]), \
+                    contextlib.redirect_stdout(said):
+                r.seeds([('t%d' % n, s) for n, s in enumerate(each)])
+            self.assertLessEqual(now[0], share)
+            return counts, r.seedless, said.getvalue()
+        self.assertEqual(asked(0.01), ([10, 290], [], 'done: new seeds: t0 300\n'))
+        self.assertEqual(asked(0.5)[0], [10, 40])  # 8 tenths of the 50 that 25 s hold
+        self.assertEqual(asked(2.5), ([10], [], 'done: new seeds: t0 10\n'))
+        self.assertEqual(asked(4), ([10], ['t0'], ''))
+        # One that is too slow takes its share alone.
+        self.assertEqual(asked(4, 0.01)[1:], (['t0'], 'done: new seeds: t1 300\n'))
+
 
 class Whole(unittest.TestCase):
     """done.run over a stand-in for Run that notes what it is asked for."""
@@ -369,8 +410,9 @@ class Whole(unittest.TestCase):
 class End(unittest.TestCase):
     def end(self, failed=(), unreached=(), missing=(), seconds=300, spent=0):
         c = types.SimpleNamespace(steps={'linux-gcc o': 'users'}, over=[item('o')], kept=0,
-                                  unread=set(), picks=[item('p')], late=[])
-        r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached))
+                                  callers=0, unread=set(), picks=[item('p')], late=[])
+        r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached),
+                                  seedless=['slow'])
         said = []
         return done.tell_end(c, r, list(missing), seconds, spent, 600, said.append), said
 
@@ -392,7 +434,8 @@ class End(unittest.TestCase):
         self.assertNotIn('OVER', self.end(spent=300)[1][-1])
 
     def test_what_was_left_out(self):
-        self.assertTrue(self.end()[1][0].startswith('left out: 1 tests (1 of users); linux-clang'))
+        self.assertTrue(self.end()[1][0].startswith(
+            'left out: 1 tests (1 of users); new seeds of slow, too slow for them; linux-clang'))
 
 
 class Results(unittest.TestCase):
@@ -406,6 +449,17 @@ class Results(unittest.TestCase):
                 dict(row, item='gate', at=50, source='check', worktree=os.path.realpath(d)),
                 dict(row, item='elsewhere', at=50, source='done', worktree='/other')])
             self.assertEqual(done.outcomes(db, d, 10), {'now': 'passed'})
+
+    def test_the_last_result_at_each_inputs(self):
+        with tempfile.TemporaryDirectory() as d:
+            db = store.connect(os.path.join(d, 'h.db'))
+            row = {'kind': 'ctest', 'preset': 'p', 'name': 'n', 'item': 'n', 'seconds': 1,
+                   'source': 'done'}
+            store.add_results(db, [
+                dict(row, at=at, fingerprint=fp, outcome=outcome) for at, fp, outcome in (
+                    (3, 'A', 'passed'), (1, 'A', 'failed'), (4, 'A', 'notrun'),
+                    (5, 'B', 'failed'), (6, '', 'passed'), (7, None, 'passed'))])
+            self.assertEqual(done.at_inputs(db), {('n', 'A'): 'passed', ('n', 'B'): 'failed'})
 
 
 if __name__ == '__main__':
