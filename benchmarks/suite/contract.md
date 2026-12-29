@@ -90,6 +90,9 @@ A memcached that does not answer is a miss, not a failure, also for calls 1 and 
 waited for at most 1 second for each command. Call 1 puts the new session
 into memcached too. Call 2 deletes the row first, then the key. A look-up that crosses a
 logout can keep the token good for 300 seconds more; the short time is there for that.
+vtr's client closes that gap, since it fills by token (decision 0288), and the clients of
+the other two have no such call. A look-up costs the same commands on all three; vtr's
+call 1 asks before it fills, which is one command more.
 
 ## Passwords
 

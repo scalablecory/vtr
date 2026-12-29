@@ -222,6 +222,10 @@ change 2), each under a line naming its old parent.
 - [ ] The hello-web twins each write their own GET client (connect, send, read, take the
   status and body) over the shared `examples/hello-web/sim/read_all.hpp`: make it one,
   over plain TCP (IPv4, IPv6) and TLS.
+- [ ] `postgres` and `memcached` each have the memory and the driver of a client's
+      connection: `block`, `receive_buffer`, `out_bytes`, `send_all` and `read_some`, about
+      130 lines, with a note at both ends (`mirrored in`). Two users are too few for a
+      component of its own; the third client takes them out.
 - [ ] The mDNS ready line's rule lives in four copies (UEFI `host.cpp`, Linux
       `host_mdns.hpp`, `examples/web-app/rpi_app.hpp` and `kernel.cpp`), each comparing
       and copying the name through `string_view` (155 bytes of x86-64 against 26 for the

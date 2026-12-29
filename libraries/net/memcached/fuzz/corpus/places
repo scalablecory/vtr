@@ -1,0 +1,6 @@
+@VA 0 klamp c7 O1 W
+
+VA 0 klamp c7 O2 Z
+
+EN klamp O3
+ERROR Too many open connections
