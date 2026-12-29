@@ -252,7 +252,9 @@ public:
   void failed(std::exception_ptr why) noexcept {
     first_.with([&](std::exception_ptr& first) {
       if (!first)
-        first = std::move(why); // NOLINT(bugprone-move-forwarding-reference)
+        // Microsoft's has no move, and is copied.
+        // NOLINTNEXTLINE(bugprone-move-forwarding-reference,performance-move-const-arg)
+        first = std::move(why);
     });
     end_all();
   }
