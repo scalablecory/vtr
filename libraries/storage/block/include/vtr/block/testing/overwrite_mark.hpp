@@ -20,7 +20,7 @@
 
 namespace vtr::block::testing {
 
-// Named also in the check sheet of plan/done/phase-13k-hardware-ready.md, in
+// Named also in the check sheet of plan/phase-13k-hardware-ready.md, in
 // platforms/aarch64-kernel/CMakeLists.txt and in examples/storage-demo/tests/storage_test.py:
 // change all of them.
 inline constexpr std::string_view overwrite_mark = "vtr: overwrite this disk";

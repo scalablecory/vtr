@@ -220,7 +220,7 @@ Link `vtr::raspberry-pi`, `vtr::executor` and `vtr::pools`, and for the models
 types three numbers and reads the screen.
 
 For a real Pi the image is `kernel8.img` on the card. Nobody has done it: [the check sheet
-for the first time](../../plan/done/phase-13k-hardware-ready.md) has the other files.
+for the first time](../../plan/phase-15d-rpi-3b.md) has the other files.
 
 ### With a start-up of your own
 
