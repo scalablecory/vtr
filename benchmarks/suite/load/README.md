@@ -28,17 +28,22 @@ The report names the protocol. The program never takes another one than you aske
 server that does not speak it is told as that. Beside the tests, the first three have run
 against ASP.NET Core, and both forms of HTTP/2 against a server on Tokio.
 
+By TLS the program offers one cipher and one key exchange, `TLS_AES_128_GCM_SHA256` and
+X25519, so that every server has the same work; the report names them. A server that has
+been told to take others alone refuses the connection.
+
 | Option | Meaning | Without it |
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
 | `--addresses N` | the connections go to N addresses in turn, 127.0.0.1 and those after it, on each of which the server listens | 1 |
 | `--http2` | the requests go by HTTP/2 | HTTP/1.1 |
-| `--at-once N` | requests under way on each connection: streams of HTTP/2, a pipeline with HTTP/1.1, whose answers come in order | 1 |
+| `--at-once N` | requests under way on each connection: streams of HTTP/2, at most 100, or a pipeline with HTTP/1.1, whose answers come in order | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
 | `--server-pid N` | the process that does the server's work; `N,M` for several. Their children count too | the one that listens there |
-| `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
+| `--seconds N` | the measured time of a run | 10 |
+| `--warm-up N` | the same load for so many seconds before the first run, and up to four times as long until the server's times no longer change; `0` for none | 15 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
@@ -68,7 +73,11 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   HTTP/2 that the server ended without a whole answer while the connection went on, and
   requests dropped, for which the server ended the connection without a word. A dropped
   one is sent again. When the server said before that it ends the connection, a line says
-  that this is ordinary.
+  that this is ordinary. When it ended a connection of HTTP/2 with an error, a line has
+  the error's name (`INTERNAL_ERROR`, `ENHANCE_YOUR_CALM`), and the requests that went out
+  again count as wrong.
+- **A server of HTTP/2 that ends a connection** first says so (GOAWAY). New requests then
+  go to a new connection at once, and the old one stays until its answers are there.
 - **After an idle time of 100 ms or longer** nobody can tell of one request whether the
   server dropped it or ended the idle connection at that very moment. The second is rare.
   So when more than one in a hundred such requests went that way they count as dropped,
@@ -81,9 +90,16 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   no more at a time, and `--connections` with the number in the line would do.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
-- **A server of HTTP/2 says how many requests it takes at once** on a connection, often
-  100. The program refuses a larger `--at-once` and names the server's number: the others
-  would wait in the program, and count as the server's time.
+- **A server of HTTP/2 says how many requests it takes at once** on a connection,
+  often 100. The program refuses a larger `--at-once` and names the server's number: the
+  others would wait in the program, and count as the server's time. It asks for more than
+  100 of no server, since ASP.NET Core takes no more. When the server lowers its number
+  during the run, a line and the summary have the lowest one. With `--rate` that wait
+  counts as the server's.
+- **The program's work for a request** of HTTP/2 grows with the requests at once on a
+  connection, since it looks through them: 11,000 instructions at 100.
+- A connection of HTTP/2 ends after 2^30 requests, and the program makes a new one. At
+  10,000 requests a second on one connection that is after 30 hours.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
   whole answer, those that were refused or wrong left out. They are read off a histogram
   whose error is under 1 %. A time has everything in it that a person would wait for, a
@@ -96,14 +112,20 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
 - **Due a second** is what was really asked for with `--rate`. The moments are drawn at
   random, as people come, so a short run has some more or fewer than the rate. They are
   the same for each start, so two servers get the same.
-- **A rate was held** when as many requests ended as were due. Give a slow server a
-  warm-up that is longer than its answers take.
+- **A rate was held** when as many requests ended as were due.
+- **The warm-up** is for servers that become faster while they run, as .NET and Java do,
+  and is the same for all. It ends when the last seconds, a third of `--warm-up`, agree
+  with as many before them: in the requests a second and in their mean time, within 5 % or
+  as well as they do by chance. The report says how long it took, and when it ended
+  without that. It is one for all runs. Each run makes new connections and is not measured
+  in its first 2 seconds, or for longer when answers take longer.
 - **The server's CPU** is what the program that listens on the port computed, with the
   processes that it started, of the time of the processors that it was given: those that
-  it may run on, looked up once at the start, or `--server-processors`. How many threads
-  it has does not matter. Give two servers that you compare the same processors. A
-  container that may use less than its processors is not seen: say so with
-  `--server-processors`.
+  it may run on, or `--server-processors`. A library can bind its threads to others, as
+  MsQuic does: then the program tells both numbers and wants `--server-processors`. It
+  looks at the start and after each run. How many threads the server has does not matter.
+  Give two servers that you compare the same processors. A container that may use less
+  than its processors is not seen: say so with `--server-processors`.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -143,8 +165,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
 - `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
-- `worker.hpp`: one thread's connections and requests, over a plain or a secure network
-  and by either protocol.
+- `worker.hpp`: one thread's run, over a plain or a secure network and by either protocol.
+- `link.hpp`: one of its connections, made anew when it ends, and the requests on it.
 - `target.hpp`: the page that is asked for, and by which protocol.
 - `http1.hpp`, `http2.hpp`: what one connection says and hears; the first one describes
   the interface of both.
@@ -166,30 +188,35 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Verification
 
-- `load_histogram_test` (8 cases): the percentiles against a sorted list of the same
-  times; the schedule's rate and spread; which thread gets a due request; the reader of
-  answers at every cut.
-- `load_worker_test` (23 cases): whole runs on virtual time with exact answers: the server
+- `load_histogram_test` (12 cases): the percentiles against a sorted list of the same
+  times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
+  request; the reader of answers at every cut.
+- `load_worker_test` (24 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (24 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (30 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
-  resets and ends; by TLS and without, and servers that do not speak it.
-- `load_words_test` (34 cases): what is typed, the first look, and every line of the
+  also one that falls, with resets, and with ends, gentle and by an error; by TLS and
+  without, and servers that do not speak it.
+- `load_words_test` (35 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (12 cases): the search against made-up servers whose share goes with
+- `load_share_test` (13 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
   is read; and the listening socket.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
-  connections too, and with a server on two addresses.
+  connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
+  the program's own instructions and processor time for a request (about 3,200 and 7,800
+  of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
+  each.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, a process apart, and other programs on the processors.
+  idle ones, a child that answers, a process apart, threads that choose other processors,
+  and other programs on them.
 - Mutations: `tests/mutations.json`.
 
 **Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,
@@ -202,10 +229,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 | 10,000 | 1 | 2.10 ms | 2.15 ms | 37.1 us | 38.9 MB |
 | 40,000 on 2 addresses | 2 | 2.10 ms | 2.15 and 4.16 ms | 60.9 us | 140.9 MB |
 
-That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One of
-HTTP/2 takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One
-with larger answers has more to read into, at most 16 KiB. One address of a server takes
-about 28,000 connections, as many as Linux has ports for them; the program says how many
+The memory was measured again on 2026-12-29, after the connections had grown: 14.7 MB with
+64 and 51.0 and 52.2 MB with 10,000, at the same times. That is about 4 KB for each
+connection, and by TLS about 20 KB (10,000 to Kestrel, before they grew). One of HTTP/2
+takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One with
+larger answers has more to read into, at most 16 KiB. One address of a server takes about
+28,000 connections, as many as Linux has ports for them; the program says how many
 `--addresses` more of them need.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):

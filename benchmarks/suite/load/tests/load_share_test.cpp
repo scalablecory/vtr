@@ -246,6 +246,25 @@ TEST_CASE("load: what a server used between two moments is its threads', and its
   CHECK(load::work_between(before, after).computed == 290_ms);
 }
 
+TEST_CASE("load: the processors that a server was given are those on which its threads agree") {
+  using sets = std::vector<load::processor_set>;
+  const auto on = [](unsigned long long bits) { return load::processor_set(bits); };
+  const auto told = [](const sets& first, const sets& others) {
+    const load::allowance its = load::allowance_of(first, others);
+    return std::to_string(its.given) + " of " + std::to_string(its.all) +
+           (its.threads_agree ? "" : "?");
+  };
+  CHECK_EQ(told({on(0b1111)}, {on(0b1111), on(0b1111)}), "4 of 4");
+  CHECK_EQ(told({on(0b1111)}, {on(0b0001), on(0b0010)}), "4 of 4"); // some have one of them
+  CHECK_EQ(told({on(0b0001)}, {on(0b0010), on(0b0100), on(0b0100)}), "3 of 3"); // each has its own
+  CHECK_EQ(told({on(0b0001), on(0b0010)}, {}), "2 of 2");                       // two processes
+  // MsQuic's, bound to each processor of the computer or to all.
+  CHECK_EQ(told({on(0b0011)}, {on(0b0001), on(0b0010), on(0b0100), on(0b1000)}), "2 of 4?");
+  CHECK_EQ(told({on(0b0011)}, {on(0b1111)}), "2 of 4?");
+  CHECK_EQ(told({}, {on(0b0011), on(0b0110)}), "3 of 3?");
+  CHECK_EQ(told({}, {}), "0 of 0");
+}
+
 TEST_CASE("load: a file that opens and cannot be read ends no measurement") {
   CHECK(!load::text_of("/proc/self/stat").empty());
   CHECK_EQ(load::text_of("/proc/self"), ""); // a directory: it opens, and each read of it fails

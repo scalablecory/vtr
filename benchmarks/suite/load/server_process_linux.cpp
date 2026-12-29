@@ -242,17 +242,22 @@ std::optional<server_times> server_process::until_now() const {
   return all;
 }
 
-std::size_t server_process::processors() const {
-  ::cpu_set_t all;
-  CPU_ZERO(&all);
+allowance server_process::processors() const {
+  std::vector<processor_set> first;
+  std::vector<processor_set> others;
   for (const auto& [number, line] : family_of(processes_))
     for (const int thread : numbers_in("/proc/" + std::to_string(number) + "/task")) {
       ::cpu_set_t its;
       CPU_ZERO(&its);
-      if (!is_kernels(number, thread) && ::sched_getaffinity(thread, sizeof its, &its) == 0)
-        CPU_OR(&all, &all, &its);
+      if (is_kernels(number, thread) || ::sched_getaffinity(thread, sizeof its, &its) != 0)
+        continue;
+      processor_set all;
+      static_assert(CPU_SETSIZE <= processor_set().size());
+      for (std::size_t i = 0; i < CPU_SETSIZE; ++i)
+        all[i] = CPU_ISSET(i, &its);
+      (thread == number ? first : others).push_back(all); // the first one has the process's number
     }
-  return static_cast<std::size_t>(CPU_COUNT(&all));
+  return allowance_of(first, others);
 }
 
 } // namespace load

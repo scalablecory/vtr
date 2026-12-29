@@ -111,8 +111,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   once. So one such thread would end at some 150,000 a second: an estimate, not measured.
 - What stays unequal is work: a core whose few clients ask for much is busier than the
   others, and nothing moves it.
-- **Open:** 16 and 32 real cores are not measured at all, nor is the ceiling. Both wait
-  for the quiet run (12r's batch 7), and so does the choice in item 14.
+- **Open, for the quiet run** (12r's batch 7). Nothing here is measured on 16 or 32 real
+  cores. (1) How evenly do connections come out there? (2) One core of the program for
+  each processor, or for each physical core (item 14)? (3) Bound threads against unbound
+  ones (item 13). (4) How many new connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - Not built yet: `web::serve` on it, Windows, HTTP/2, HTTP/3.
 - Hyper-V has no listener to share. There frames are led to their core by a hash, as in

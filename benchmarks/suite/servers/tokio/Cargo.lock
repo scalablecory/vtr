@@ -1427,6 +1427,7 @@ dependencies = [
  "memcache-async",
  "mimalloc",
  "quinn",
+ "rand",
  "rlimit",
  "rustls",
  "serde",

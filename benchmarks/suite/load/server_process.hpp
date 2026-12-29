@@ -1,11 +1,13 @@
 // The program behind an address of this computer, and the time that it computes.
 #pragma once
 
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -39,6 +41,20 @@ struct server_work {
 // Children that began and ended in between are in it once their parent has taken note.
 [[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
 
+// The processors on which a thread may run, by their numbers.
+using processor_set = std::bitset<1024>;
+// On how many processors a server may run, as far as its threads show it. A library can set those
+// of its own threads whatever the server was given, as MsQuic does.
+struct allowance {
+  std::size_t given = 0;     // by the first threads of its processes; 0: it has ended
+  std::size_t all = 0;       // of all threads together
+  bool threads_agree = true; // else nobody can say which of the two the server was given
+};
+// The threads agree when the first ones have all processors of the others; and also when each has
+// processors of its own or the same as another, as in a server that binds a thread to each.
+[[nodiscard]] allowance allowance_of(std::span<const processor_set> first,
+                                     std::span<const processor_set> others);
+
 // What a file of the system's says; empty when it cannot be read, which a process of anybody's
 // brings about that ends after its file was opened.
 [[nodiscard]] std::string text_of(const std::string& path);
@@ -63,8 +79,8 @@ public:
   // Nothing when one of its processes has ended. Which children there are is looked up each time.
   [[nodiscard]] std::optional<server_times> until_now() const;
 
-  // On how many processors it may run, by its threads of now; 0 when it has ended.
-  [[nodiscard]] std::size_t processors() const;
+  // On how many processors it may run, by its threads of now.
+  [[nodiscard]] allowance processors() const;
 
 private:
   void call_it_by_its_processes();

@@ -8,6 +8,7 @@ import contextlib
 import http.server
 import pathlib
 import re
+import socket
 import ssl
 import subprocess
 import sys
@@ -63,9 +64,11 @@ class Server(http.server.ThreadingHTTPServer):
 
 
 @contextlib.contextmanager
-def https(name, each=0, newest=ssl.TLSVersion.TLSv1_3):
+def https(name, each=0, newest=ssl.TLSVersion.TLSv1_3, curve=None):
     """The port of a server with this certificate."""
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    if curve:  # the only one for the key exchange
+        context.set_ecdh_curve(curve)
     context.maximum_version = newest
     context.load_cert_chain(WHERE / (name + '.pem'), WHERE / (name + '.key'))
     context.set_alpn_protocols(['h2', 'http/1.1'])
@@ -90,12 +93,32 @@ class Https(unittest.TestCase):
         with https('own') as port:
             done = load(port, '--connections=4', '--trust=%s' % (WHERE / 'own.pem'), scheme='https')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('https://127.0.0.1:%d/\nHTTP/1.1 by TLS 1.3, 4 connections' % port,
-                      done.stdout)
+        self.assertIn('https://127.0.0.1:%d/\nHTTP/1.1 by TLS 1.3 with TLS_AES_128_GCM_SHA256 and '
+                      'X25519, 4 connections' % port, done.stdout)
         self.assertGreater(number(done.stdout, 'requests a second'), 100)
         self.assertNotIn('request (', done.stdout)
         self.assertNotIn('requests (', done.stdout)
         self.assertNotIn('new connection', done.stdout)
+
+    def test_one_cipher_and_one_key_exchange_are_offered(self):
+        heard = []
+
+        def hear(door):
+            with door.accept()[0] as way:
+                heard.append(way.recv(4096))
+        with socket.create_server(('127.0.0.1', 0)) as door:
+            listens = threading.Thread(target=hear, args=(door,), daemon=True)
+            listens.start()
+            load(door.getsockname()[1], scheme='https')
+            listens.join(5)
+        hello = heard[0][9:]  # behind the headers of a record and of a message
+        suites = hello[35 + hello[34]:]  # behind a version, a random number and a session's name
+        self.assertEqual(suites[:4].hex(), '0002' '1301')
+        self.assertIn(bytes.fromhex('000a' '0004' '0002' '001d'), suites)  # supported_groups
+        with https('own', curve='prime256v1') as port:
+            done = load(port, '--trust=%s' % (WHERE / 'own.pem'), scheme='https')
+        self.assertEqual((done.returncode, done.stdout), (1, ''))
+        self.assertIn('. This program offers TLS_AES_128_GCM_SHA256 and X25519 alone', done.stderr)
 
     def test_the_fingerprint_that_openssl_prints(self):
         said = openssl('x509', '-in', 'own.pem', '-noout', '-fingerprint', '-sha256')

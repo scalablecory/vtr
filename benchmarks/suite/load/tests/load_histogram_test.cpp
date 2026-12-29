@@ -1,9 +1,10 @@
-// The histogram against a sorted list of the same times, the schedule against its rate, and the
-// reader of answers at every cut.
+// The histogram against a sorted list of the same times, the schedule against its rate, the end of
+// a warm-up, and the reader of answers at every cut.
 #include "../answers.hpp"
 #include "../arrivals.hpp"
 #include "../histogram.hpp"
 #include "../schedule.hpp"
+#include "../warm_up.hpp"
 
 #include <algorithm>
 #include <array>
@@ -61,6 +62,72 @@ TEST_CASE("load: the histogram's percentiles are those of the sorted times, with
             static_cast<double>(times[at].ns) * 0.0079);
     }
   }
+}
+
+// The warm-up of a server that answers so many in each second, each in so many microseconds.
+template <class Server>
+load::warmth warmed(std::uint32_t least, Server server) {
+  load::warm_up judge(least);
+  for (std::uint32_t second = 0; !judge.over(); ++second) {
+    const auto [answers, us] = server(second);
+    judge.second(answers, static_cast<std::int64_t>(answers) * us * 1000);
+    REQUIRE(second < 1000);
+  }
+  return judge.so_far();
+}
+struct one_second {
+  std::uint64_t answers;
+  std::int64_t us;
+};
+
+TEST_CASE("load: a warm-up lasts for its least time, and until the seconds agree") {
+  const auto even = [](std::uint32_t) { return one_second{1000, 500}; };
+  CHECK_EQ(warmed(15, even).seconds, 15u);
+  CHECK(warmed(15, even).steady);
+  CHECK_EQ(warmed(1, even).seconds, 2u); // one second to compare with
+  // Faster from second 13 on: at 15 the last five are not like the five before.
+  const auto late = [](std::uint32_t now) { return one_second{1000, now < 13 ? 500 : 100}; };
+  const load::warmth then = warmed(15, late);
+  CHECK(then.steady);
+  CHECK(then.seconds >= 22u);
+  CHECK(then.seconds <= 23u);
+  // The times are the same, and only the answers become more.
+  const auto more = [](std::uint32_t now) { return one_second{now < 13 ? 1000u : 5000u, 500}; };
+  CHECK_EQ(warmed(15, more).seconds, then.seconds);
+}
+
+TEST_CASE("load: a warm-up of a server that never settles ends, and says so") {
+  const auto slower = [](std::uint32_t now) { return one_second{1000, 100 + 50 * now}; };
+  CHECK_EQ(warmed(15, slower).seconds, 60u);
+  CHECK(!warmed(15, slower).steady);
+  CHECK_EQ(warmed(1, slower).seconds, 8u);
+  // Nothing answers: there is nothing to wait for.
+  const auto silent = [](std::uint32_t) { return one_second{0, 0}; };
+  CHECK_EQ(warmed(15, silent).seconds, 15u);
+}
+
+TEST_CASE("load: a run settles for 2 s, or for twice what an answer took in the warm-up") {
+  const auto takes = [](std::int64_t us) {
+    return warmed(15, [us](std::uint32_t) { return one_second{1000, us}; });
+  };
+  CHECK_EQ(load::settles(takes(500), 15), 2u);
+  CHECK_EQ(load::settles(takes(3'000'000), 15), 7u);
+  CHECK_EQ(load::settles(takes(30'000'000), 15), 15u);
+  CHECK_EQ(load::settles({}, 0), 0u); // no warm-up at all
+}
+
+TEST_CASE("load: seconds that differ by chance do not hold up a warm-up") {
+  // A few answers a second, as with a low --rate: 80 to 120, and the times just as uneven.
+  int unsettled = 0;
+  for (std::uint64_t seed = 1; seed <= 300; ++seed) {
+    random::generator dice({seed, 2});
+    const auto uneven = [&](std::uint32_t) {
+      return one_second{80 + dice.below(41), 400 + dice.below(201)};
+    };
+    const load::warmth got = warmed(15, uneven);
+    unsettled += got.steady && got.seconds <= 25 ? 0 : 1;
+  }
+  CHECK(unsettled <= 15);
 }
 
 TEST_CASE("load: each step of the histogram ends where the next begins, up to 100 s") {
