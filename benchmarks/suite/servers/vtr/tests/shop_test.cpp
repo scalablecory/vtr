@@ -520,22 +520,26 @@ task<void> counts_all_cores(scene& at) {
   }
   at.device = 0;
   const std::string first = co_await at.get("/counters");
+  CHECK_EQ(number_in(first, memcached_open), 3u);
   CHECK(number_in(first, postgres_open) <= 4u); // the shop's, not each core's
   for (at.device = 1; at.device < 3; ++at.device)
     CHECK_EQ(co_await at.get("/counters"), first);
 
-  // Many ask at once, at one core and at different ones.
+  // Many ask at once, at one core and at different ones, and while another's answers come.
   std::vector<std::string> got;
-  const auto one = [&](std::size_t device) -> task<void> {
-    web::client<network, network::resolver_type>& from = at.web[device];
-    auto answer = co_await from.request("GET", "http://127.0.0.1:8080/counters", {}, {});
-    got.emplace_back(co_await answer.text());
+  const auto one = [&](std::size_t i) -> task<void> {
+    web::client<network, network::resolver_type>& from = at.web[i % 3];
+    for (std::size_t time = 0; time < 20; ++time) {
+      (void)co_await at.net.loop().sleep_for(time::microseconds(static_cast<int>(7 * i * time)));
+      auto answer = co_await from.request("GET", "http://127.0.0.1:8080/counters", {}, {});
+      got.emplace_back(co_await answer.text());
+    }
   };
   co_await exec::with_scope([&](exec::open_scope& scope) {
     for (std::size_t i = 0; i < 12; ++i)
-      scope.start(one(i % 3));
+      scope.start(one(i));
   });
-  CHECK_EQ(got.size(), 12u);
+  CHECK_EQ(got.size(), 240u);
   for (const std::string& each : got)
     CHECK_EQ("200 " + each, first);
 }
@@ -581,6 +585,34 @@ task<void> hears_two_answers(scene& at) {
            R"("memcached":{"open":5,"behind":19,"waited":23,"waited_ns":29},"busy_ns":[]})");
 }
 
+// Two at the first core, each of which asks again as soon as it knows.
+task<void> asks_and_asks(auto& net, shop::services& with, shop::post_office& others) {
+  const shop::connection_counters each{1, 2, 3, 4};
+  const auto answer = [&](io::cancel_token stop) {
+    return with.counting.answer(others, [&] { return shop::counters{each, each, {}}; }, stop);
+  };
+  int right = 0;
+  const auto ask = [&]() -> task<void> {
+    (void)co_await net.loop().sleep_for(1_ms); // the other has begun
+    for (int i = 0; i < 20; ++i) {
+      const shop::counters all = co_await with.counting.of_all(others, {each, each, {}});
+      right += all.postgres.open == 2 && all.memcached.waited_ns == 8 ? 1 : 0;
+    }
+  };
+  co_await exec::with_scope([&](exec::open_scope& scope) -> task<void> {
+    scope.start(answer(net.core().stop()));
+    if (net.core().first()) {
+      scope.start(ask());
+      scope.start(ask());
+    }
+    (void)co_await net.ctrl_c();
+    scope.cancel();
+  });
+  if (net.core().first())
+    CHECK_EQ(right, 40);
+}
+task<void> looks_on(scene& at) { (void)co_await at.net.loop().sleep_for(5_s); }
+
 } // namespace
 
 TEST_CASE("shop: a customer signs in, looks around and buys") {
@@ -625,6 +657,13 @@ TEST_CASE("shop: an answer that comes too late is not taken for one to the next 
             [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
               return net.core().first() ? shop::serve(net, with, others, asked)
                                         : answers_too_late(net, others);
+            });
+}
+TEST_CASE("shop: two who ask one core for the counters at once each get a whole sum") {
+  data has;
+  with_shop(has, looks_on, {.cores = 2},
+            [](auto& net, auto& with, auto& others, const auto&) -> task<void> {
+              return asks_and_asks(net, with, others);
             });
 }
 TEST_CASE("shop: a token is worth nothing after the logout") {

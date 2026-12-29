@@ -21,7 +21,7 @@ Files, each about one thing, for a visitor to read, in a folder vtr beside `toki
 
 ## On every core
 
-State: not built; the page is with the lead. `net::run` becomes
+State: built (`tally.hpp`); a reader looks at it before the merge. `net::run` became
 `net::run_on_every_core(program, net::one_each<services>(places), options)`, and the same
 program runs on one core when it is given one.
 
