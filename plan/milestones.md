@@ -87,7 +87,11 @@ says where they are now. Where the two differ:
   `20261228-082157-3346587-15ead4` (3585 s of 3600) passed every stage at it; that run
   also stands for M4's. Its shares left units in tidy, linux-asan, linux-clang,
   interop-runner, the fuzz build, release and packages and a few QEMU and aarch64
-  groups, which later completed runs at the tree cover in the ledgers.
+  groups, which later completed runs at the tree cover in the ledgers; with the four
+  CI-tool fixes those runs needed (stat cache after a build, manifest rewrite, unbuilt
+  tidy units' include directories, QEMU output read by position) and two fuzz findings
+  (an overflowing LSDA displacement, a TLS 1.2 ClientHello's short extensions block),
+  `tools/ci.sh status last-line` passes at the 2026-12-28 tree.
 - **M5b: the application framework** (added 2026-12-23: the owner chose "All right
   after M5" among the placements of `plan/adhoc/app-host-proposal.md` put to them: B1
   and A1 in M6 with the rest after M7, the same named M7b, all in M18, or all as one
