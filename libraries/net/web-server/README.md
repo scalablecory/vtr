@@ -20,7 +20,9 @@ Windows, on a network that a test makes up, and compiles for boards.
 - A test calls the API in one line, without a port of the system.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
 - https with one option, `web::https`: a certificate that the server makes for itself,
-  kept in a file or in flash, so that a browser is asked to trust it once.
+  kept in a file or in flash, so that a browser is asked to trust it once. It uses the
+  processor's instructions for AES where the network names them (`crypto_features`), and
+  says when it starts that it is slow where the network does not.
 - A password with one option, `web::password`: the server makes it, and its own page asks
   each browser for it once. No handler sees a request without it.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
@@ -266,8 +268,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.
-- `web_server_system_test` (3 cases): the system's sockets and files, with `web-client`,
-  over http and https; four servers in threads that start at once with one file.
+- `web_server_system_test` (4 cases): the system's sockets and files, with `web-client`,
+  over http and https; four servers in threads that start at once with one file; that
+  https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
   `porch_lamp_home_runs` and `kettle_runs`, asked by curl; `porch_lamp_test_runs`.
 - `web_server_plain_footprint`, `web_server_nameless_footprint` and
