@@ -136,11 +136,79 @@ TEST_CASE("postgres: with two connections one is never lent, so a single stateme
           };
           co_await vtr::when_all(note(out, at.shop.begin()), finish(at, std::move(mine)));
         };
-        const auto begin = here.net.loop().now();
-        co_await both(here, std::move(first), second);
+        // A single statement gets through while both are there.
+        const auto beside = [](place& at, const outcome& waits) -> task<void> {
+          (void)co_await at.wait(4_s);
+          CHECK(!waits.over);
+          const auto again = co_await at.shop.one<std::int64_t>(count_products);
+          CHECK_EQ(*again, 3);
+          CHECK(!waits.over);
+        };
+        co_await vtr::when_all(both(here, std::move(first), second), beside(here, second));
         CHECK(second.over && !second.failure);
-        CHECK(here.net.loop().now() - begin >= 5_s);
         CHECK(here.server.connections <= 2);
+      },
+      {.connections = 2});
+}
+
+TEST_CASE("postgres: slow statements that come at once each get a connection") {
+  run(
+      [](place& here) -> task<void> {
+        // First without any connection, then after an hour's rest, then with all of them there.
+        for (int round = 0; round < 3; ++round) {
+          std::vector<outcome> all(20);
+          const auto begin = here.net.loop().now();
+          co_await exec::with_scope([&](exec::open_scope& scope) {
+            for (outcome& each : all)
+              scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
+          });
+          for (const outcome& each : all)
+            CHECK(each.over && !each.failure);
+          CHECK_EQ(here.server.connections, 16u);
+          CHECK(here.net.loop().now() - begin < 3_s); // two rounds, and not 20
+          if (round == 0)
+            (void)co_await here.wait(60_min);
+        }
+      },
+      {.connections = 16});
+}
+
+TEST_CASE("postgres: slow statements behind a first one open connections of their own") {
+  run([](place& here) -> task<void> {
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    std::vector<outcome> all(4);
+    const auto begin = here.net.loop().now();
+    co_await exec::with_scope([&](exec::open_scope& scope) {
+      for (outcome& each : all)
+        scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
+    });
+    CHECK_EQ(here.server.connections, 4u);
+    CHECK(here.net.loop().now() - begin < 2_s);
+  });
+}
+
+TEST_CASE("postgres: who waits is served in turn while another connection is on its way") {
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        here.server.silent = true; // the next connection hangs, and the first one, too
+        outcome first, second, third;
+        const auto wakes = [](place& at) -> task<void> {
+          (void)co_await at.wait(1_s);
+          at.server.silent = false;
+          at.server.hang_up();
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          scope.start(wakes(here));
+          scope.start(note(first, here.shop.one<product>(slow_read, std::int64_t{1})));
+          scope.start(note(second, here.shop.one<product>(find_product, std::int64_t{1})));
+          scope.start(note(third, here.shop.one<product>(find_product, std::int64_t{2})));
+        });
+        CHECK(first.failure == error::maybe_done); // it was sent
+        CHECK(second.over && third.over);
+        CHECK_EQ(here.shop.stats().lent, 0u);
+        const auto count = co_await here.shop.one<std::int64_t>(count_products);
+        CHECK_EQ(*count, 3);
       },
       {.connections = 2});
 }
@@ -168,9 +236,9 @@ TEST_CASE("postgres: the only connection is lent when there can be no second") {
 
 TEST_CASE("postgres: a connection that ends under a statement says what is known of it") {
   run([](place& here) -> task<void> {
-    // One that reads left nothing behind; of one that writes nobody knows.
+    // Nobody knows, of a `select` neither: it can call a function that writes.
     CHECK(co_await error_of(here.shop.one<product>(cut_read, std::int64_t{1})) ==
-          error::connection_lost);
+          error::maybe_done);
     CHECK(co_await error_of(here.shop.execute(cut_write, std::int64_t{1})) == error::maybe_done);
     CHECK_EQ(times(here, cut_write), 1u); // and it was not sent again
     // In a transaction nothing is kept.
@@ -246,8 +314,36 @@ TEST_CASE("postgres: a refused begin does not let its statements run alone unsee
         CHECK(co_await error_of(buy.commit()) != std::nullopt);
         CHECK_EQ(times(here, "commit"), 0u);
         CHECK_EQ(times(here, take_one), 0u);
+        // Of two that go out together the second one runs, by itself: it is not told as undone.
+        auto both = co_await here.shop.begin();
+        outcome first, second;
+        co_await vtr::when_all(note(first, both.execute(take_one, std::int64_t{1})),
+                               note(second, both.execute(take_one, std::int64_t{2})));
+        CHECK(first.failure.has_value());
+        CHECK(second.failure == error::maybe_done);
+        CHECK(co_await error_of(both.commit()) == error::transaction_failed);
       },
       {}, knows);
+}
+
+TEST_CASE("postgres: a server that vanished without a word costs an idle database a second") {
+  run([](place& here) -> task<void> {
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    here.server.vanish();
+    (void)co_await here.wait(1_min);
+    const auto begin = here.net.loop().now();
+    const auto changed = co_await here.shop.execute(take_one, std::int64_t{1});
+    CHECK_EQ(changed, 1u);
+    CHECK(here.net.loop().now() - begin < 2_s);
+    CHECK_EQ(times(here, take_one), 1u);
+    CHECK_EQ(here.server.connections, 2u);
+    // One that is there is kept, and is not asked while it is at work.
+    (void)co_await here.wait(1_min);
+    (void)co_await here.shop.execute(take_one, std::int64_t{1});
+    (void)co_await here.shop.execute(take_one, std::int64_t{1});
+    CHECK_EQ(here.server.connections, 2u);
+    CHECK_EQ(here.knows.looks, 1u);
+  });
 }
 
 TEST_CASE(
@@ -272,13 +368,68 @@ TEST_CASE("postgres: statements that the server has forgotten are prepared again
   });
 }
 
+TEST_CASE("postgres: when one idle connection is dead, the others are not asked one by one") {
+  run(
+      [](place& here) -> task<void> {
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          for (int i = 0; i < 4; ++i)
+            scope.start([](place& at) -> task<void> {
+              (void)co_await at.shop.one<product>(slow_read, std::int64_t{1});
+            }(here));
+        });
+        CHECK_EQ(here.server.connections, 4u);
+        here.server.vanish();
+        (void)co_await here.wait(1_min);
+        const auto changed = co_await here.shop.execute(take_one, std::int64_t{1});
+        CHECK_EQ(changed, 1u);
+      },
+      {.within = 3_s});
+}
+
+TEST_CASE("postgres: a server that has room again is used in full at once") {
+  run(
+      [](place& here) -> task<void> {
+        CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) ==
+              error::all_places_taken);
+        here.server.places = 100;
+        std::vector<outcome> all(8);
+        const auto begin = here.net.loop().now();
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          for (outcome& each : all)
+            scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
+        });
+        for (const outcome& each : all)
+          CHECK(each.over && !each.failure);
+        CHECK(here.net.loop().now() - begin < 2_s);
+      },
+      {.connections = 8, .places = 0});
+}
+
+TEST_CASE("postgres: a transaction does not wait behind a slow statement") {
+  run([](place& here) -> task<void> {
+    outcome slow, other;
+    const auto buys = [](place& at) -> task<void> {
+      (void)co_await at.wait(100_ms);
+      const auto begin = at.net.loop().now();
+      auto buy = co_await at.shop.begin();
+      (void)co_await buy.execute(take_one, std::int64_t{1});
+      co_await buy.commit();
+      CHECK(at.net.loop().now() - begin < 1_s);
+    };
+    co_await vtr::when_all(note(slow, here.shop.one<product>(slow_read, std::int64_t{5})),
+                           note(other, here.shop.one<product>(slow_read, std::int64_t{5})),
+                           buys(here));
+    CHECK(slow.over && other.over);
+  });
+}
+
 // --- the caller ends it -----------------------------------------------------------------------
 
 TEST_CASE("postgres: a statement that takes too long is told by what it may have done") {
   run(
       [](place& here) -> task<void> {
         CHECK(co_await error_of(here.shop.one<product>(slow_read, std::int64_t{1000})) ==
-              error::timed_out);
+              error::maybe_done);
         CHECK(co_await error_of(here.shop.execute(slow_write, std::int64_t{1000})) ==
               error::maybe_done);
         // In a transaction it is not kept, and neither is the rest.

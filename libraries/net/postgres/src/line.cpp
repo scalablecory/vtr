@@ -9,6 +9,8 @@ namespace vtr::postgres::detail {
 namespace {
 // How long an abandoned statement may go on before the server is asked to give it up.
 constexpr time::duration patience = time::seconds(1);
+// How long a connection on which nothing comes is taken for one whose server is there.
+constexpr time::duration trusted_for = time::seconds(10);
 // The words of a failure that are kept.
 constexpr std::size_t most_words = 500;
 } // namespace
@@ -97,6 +99,7 @@ bool line::ready(std::optional<startup::cancel_key> key) noexcept {
   if (closing())
     return false;
   state_ = state::ready;
+  heard_ = loop_->now();
   key_ = key;
   pool_->opened(*this);
   return true;
@@ -109,7 +112,28 @@ void line::not_ready(opening_failure why, const server_words& told) noexcept {
   pool_->not_opened(why);
 }
 
+bool line::stale() const noexcept {
+  return state_ == state::ready && !looking_ && under_way() == 0 &&
+         loop_->now() - heard_ >= trusted_for;
+}
+void line::look_alive() noexcept {
+  heard_ = loop_->now(); // without memory it is trusted once more
+  request* const question = request::make(*loop_);
+  if (question == nullptr)
+    return;
+  constexpr std::string_view text = "select 1"; // testing/made_up_database.hpp knows it, too
+  question->said = {text, hash_of(text), 0, nullptr};
+  if (send(*question))
+    return question->free();
+  looking_ = true;
+  leave(*question);
+  // A call with little time has to have some left for another connection.
+  loop_->disarm(watch_);
+  loop_->arm(watch_, loop_->now() + std::min(patience, pool_->within() / 2));
+}
+
 bool line::take_messages() noexcept {
+  heard_ = loop_->now();
   while (true) {
     const auto message = in.next(session::most_message * 2 - 1);
     if (!message) {
@@ -151,8 +175,12 @@ bool line::take(char kind, std::span<const std::byte> body, std::size_t at) noex
       whose->reason = reason_ = error::maybe_done;
     finish(*whose,
            lent && left && !whose->nothing_done ? request::end::lost : request::end::answered);
-    if (left && pool_ != nullptr)
+    if (pool_ == nullptr)
+      return !left;
+    if (left)
       pool_->count_left();
+    else if (under_way() == 0 && !closing())
+      pool_->idle();
     return !left;
   }
   case session::event::notice:
@@ -208,6 +236,7 @@ void line::finish(request& one, request::end how) noexcept {
     return;
   }
   --abandoned_;
+  looking_ = false; // while it does, there is no other
   one.free();
   if (!stuck_ && abandoned_ != 0)
     return;
@@ -264,10 +293,11 @@ void line::time_came(exec::timer* self) noexcept { static_cast<watch*>(self)->of
 void line::look() noexcept {
   if (abandoned_ == 0 || closing())
     return;
-  const auto* const front = static_cast<const request*>(session_.front());
+  if (looking_ && seen_ == finished_)
+    return pool_->silent(*this);
   if (stuck_ && seen_ == finished_)
     return close();
-  if (seen_ != finished_ || !front->abandoned) {
+  if (seen_ != finished_ || !static_cast<const request*>(session_.front())->abandoned) {
     seen_ = finished_;
     loop_->arm(watch_, loop_->now() + patience);
     return;

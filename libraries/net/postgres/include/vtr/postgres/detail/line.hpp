@@ -173,8 +173,14 @@ public:
 
   // A statement can go to it.
   [[nodiscard]] bool takes() const noexcept {
-    return state_ == state::ready && !stuck_ && !canceling_;
+    return state_ == state::ready && !stuck_ && !canceling_ && !looking_ && !stale();
   }
+  // It owes nothing, and nothing has come on it for so long that its server may be gone.
+  [[nodiscard]] bool stale() const noexcept;
+  // Asks the server for a sign of life. The line takes nothing until that has come, and ends when
+  // it does not.
+  void look_alive() noexcept;
+  [[nodiscard]] bool looking() const noexcept { return looking_; }
   [[nodiscard]] bool is_ready() const noexcept { return state_ == state::ready; }
   [[nodiscard]] bool opening() const noexcept { return state_ == state::opening; }
   [[nodiscard]] bool lent() const noexcept { return lent_; }
@@ -239,6 +245,8 @@ private:
   bool lent_ = false;
   bool stuck_ = false;     // an abandoned statement runs on and on: nothing more is sent
   bool canceling_ = false; // a cancel request is on its way: it must not hit the next statement
+  bool looking_ = false;   // look_alive() waits for its answer
+  time::instant heard_{};  // when something came last
   loan_state loan_;
   std::uint32_t loans_ = 0;
 

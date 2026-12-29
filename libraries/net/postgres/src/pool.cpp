@@ -59,8 +59,8 @@ std::optional<address_parts> parts_of(std::string_view address) noexcept {
   return out;
 }
 
-// Whether nothing is kept of a statement whose answer never came: it only reads, as far as its
-// first word says. A function that a `select` calls can write all the same.
+// Whether a statement only reads, as far as its first word says. A function that a `select` calls
+// can write all the same, so this decides only how rows that do not fit are told.
 bool only_reads(std::string_view text) noexcept {
   sql_scanner sql(text);
   auto part = sql.next();
@@ -142,9 +142,12 @@ void credentials::let_go() noexcept {
 pool::waiter::~waiter() {
   if (list_hook::linked())
     waiters::erase(*this);
-  if (got != nullptr) { // its caller left between the handing over and its next turn
+  // Its caller left between the handing over and its next turn.
+  if (got != nullptr) {
     got->roll_back();
     got->let_go();
+  } else if (woken.is_set() && !resumed) {
+    of->settle(); // for the next one
   }
 }
 
@@ -168,22 +171,26 @@ pool::~pool() {
 // --- who gets which ---------------------------------------------------------------------------
 
 bool pool::may_open() const noexcept {
-  if (opening_ || count_ >= most_)
+  if (count_ >= most_ || (careful_ && opening_ != 0))
     return false;
   return count_ == 0 || loop_->now() >= refused_until_;
 }
 void pool::open_one() noexcept {
-  if (!may_open())
-    return;
+  ++opening_;
   std::array<std::byte, 8> random;
-  if (!net_.random(net_.net, random))
-    return not_opened({.code = error::no_random_numbers});
+  if (!net_.random(net_.net, random)) {
+    not_opened({.code = error::no_random_numbers});
+    --opening_;
+    return;
+  }
   std::uint64_t names = 0;
   std::memcpy(&names, random.data(), sizeof names);
   line* const one = line::make(*this, *who_, names);
-  if (one == nullptr)
-    return not_opened({.code = error::no_memory});
-  opening_ = true;
+  if (one == nullptr) {
+    not_opened({.code = error::no_memory});
+    --opening_;
+    return;
+  }
   ++count_;
   lines_.push_back(*one);
   if (net_.open(net_.net, *one))
@@ -192,29 +199,51 @@ void pool::open_one() noexcept {
   one->ended();
 }
 
+pool::survey pool::look_around() noexcept {
+  survey out;
+  for (line& one : lines_) {
+    if (one.looking())
+      ++out.coming;
+    if (one.lent())
+      continue;
+    if (one.takes()) {
+      ++out.there;
+      out.idle += one.under_way() == 0 ? 1 : 0;
+      if (out.best == nullptr || one.under_way() < out.best->under_way())
+        out.best = &one;
+    } else if (one.stale()) {
+      ++out.there;
+      out.stale = &one;
+    }
+  }
+  out.coming += opening_;
+  return out;
+}
+
 line* pool::choose() noexcept {
-  line* best = nullptr;
-  for (line& one : lines_)
-    if (one.takes() && !one.lent() && (best == nullptr || one.under_way() < best->under_way()))
-      best = &one;
-  if (best == nullptr || best->under_way() != 0)
-    open_one();
-  return best;
+  const survey now = look_around();
+  // Behind others only when no other connection can come: else one slow statement holds up a call
+  // that a new connection would serve.
+  if (now.idle != 0 || !more_can_come(now))
+    return now.best;
+  return nullptr;
 }
 line* pool::lendable() noexcept {
-  line* best = nullptr;
-  std::uint32_t free = 0;
-  for (line& one : lines_) {
-    if (!one.takes() || one.lent())
-      continue;
-    ++free;
-    if (best == nullptr || one.under_way() < best->under_way())
-      best = &one;
-  }
-  if (free >= 2)
-    return best;
+  const survey now = look_around();
+  if (now.idle == 0 && more_can_come(now))
+    return nullptr;
+  if (now.there >= 2)
+    return now.best;
   // The last one, only where it is the only one and will be.
-  return count_ == 1 && !may_open() ? best : nullptr;
+  return count_ == 1 && !may_open() ? now.best : nullptr;
+}
+
+std::uint32_t pool::waiting() const noexcept {
+  std::uint32_t out = 0;
+  for (const waiters* const among : {&transactions_, &singles_})
+    for (auto at = among->begin(); at != among->end() && out < most_; ++at)
+      ++out;
+  return out;
 }
 
 void pool::settle() noexcept {
@@ -227,17 +256,30 @@ void pool::settle() noexcept {
     first.got = one;
     first.woken.set();
   }
-  const bool single =
-      std::ranges::any_of(lines_, [](const line& one) { return one.takes() && !one.lent(); });
-  if (single)
+  for (std::uint32_t idle = look_around().idle; idle != 0 && !singles_.empty(); --idle)
+    singles_.pop_front()->woken.set();
+  // One more for each who still waits.
+  while (true) {
+    const survey now = look_around();
+    if (now.coming >= waiting())
+      break;
+    if (now.stale != nullptr)
+      now.stale->look_alive();
+    else if (may_open())
+      open_one();
+    else
+      break;
+  }
+  const survey now = look_around();
+  if (now.best != nullptr && !more_can_come(now))
     while (waiter* const each = singles_.pop_front())
       each->woken.set();
-  if (!transactions_.empty() || !singles_.empty())
-    open_one();
 }
 
 void pool::opened(line& /*which*/) noexcept {
-  opening_ = false;
+  --opening_;
+  careful_ = false;
+  refused_until_ = {}; // what stood in the way is over
   ++stats_.opened;
   settle();
 }
@@ -249,30 +291,48 @@ void pool::fail_all(waiters& among, const opening_failure& why) noexcept {
 }
 void pool::not_opened(const opening_failure& why) noexcept {
   ++stats_.failed;
+  careful_ = true;
   refused_until_ = loop_->now() + rest;
-  if (std::ranges::any_of(lines_, [](const line& one) { return one.is_ready(); }))
-    return; // they do with what there is
+  if (opening_ > 1 || std::ranges::any_of(lines_, [](const line& one) { return one.is_ready(); }))
+    return; // they do with what there is, or comes
   fail_all(singles_, why);
   fail_all(transactions_, why);
 }
 void pool::gone(line& which, bool was_opening) noexcept {
   intrusive_list<line>::erase(which);
-  --count_;
+  if (--count_ == 0)
+    careful_ = true; // the server may have ended
   if (was_opening)
-    opening_ = false;
+    --opening_;
   settle();
 }
 
-task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop) {
+void pool::silent(line& which) noexcept {
+  which.close();
+  while (true) {
+    const auto next =
+        std::ranges::find_if(lines_, [](const line& one) { return !one.lent() && one.stale(); });
+    if (next == lines_.end())
+      return;
+    (*next).close(); // it is not stale then
+  }
+}
+
+task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop, bool again) {
   const time::instant from = loop_->now();
-  ++stats_.waited;
-  waiter me(*loop_);
-  among.push_back(me);
+  if (!again)
+    ++stats_.waited;
+  waiter me(*this);
+  if (again)
+    among.push_front(me); // it was the first, and what it was woken for has gone
+  else
+    among.push_back(me);
   settle();
   if (!me.woken.is_set())
     (void)co_await io::within(*loop_, end - from, stop,
                               [&](io::cancel_token token) { return me.woken.wait(token); });
   stats_.waited_for += loop_->now() - from;
+  me.resumed = true;
   if (me.failed)
     me.failed->raise();
   if (!me.woken.is_set() && !stop.requested())
@@ -285,11 +345,9 @@ task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
   line* one = transactions_.empty() ? lendable() : nullptr;
   if (one != nullptr) {
     one->lend(begin);
-    if (one->under_way() != 0)
-      open_one();
     co_return one;
   }
-  one = co_await wait(transactions_, loop_->now() + within_, stop);
+  one = co_await wait(transactions_, loop_->now() + within_, stop, false);
   if (one != nullptr)
     one->loan().begin = begin;
   co_return one;
@@ -346,7 +404,7 @@ void pool::judge(const request& one, const question& what, bool may_repeat) {
   switch (one.how) {
   case request::end::answered:
     if (!one.nothing_done) // it ran, and only its rows are of no use
-      raise_error(harmless(what) ? *one.failure : error::kept_unread);
+      raise_error(undone(what) || only_reads(what.said.text) ? *one.failure : error::kept_unread);
     if (one.again && may_repeat)
       return;
     raise_error(*one.failure);
@@ -355,20 +413,17 @@ void pool::judge(const request& one, const question& what, bool may_repeat) {
       return; // nobody has seen it: it goes to another
     raise_error(error::connection_lost);
   case request::end::lost:
-    raise_error(harmless(what) ? one.reason : error::maybe_done);
+    raise_error(undone(what) ? one.reason : error::maybe_done);
   }
 }
 
-// Whether nothing is kept of a statement of which nobody knows more, or whose rows are of no use.
-bool pool::harmless(const question& what) noexcept {
-  if (what.commits)
+// Whether nothing will be kept of a statement that was sent: its transaction has not sent its
+// COMMIT yet, and from here on it cannot.
+bool pool::undone(const question& what) noexcept {
+  if (what.commits || what.in == nullptr || what.in->loan().number != what.loan)
     return false;
-  // Its transaction has not sent its COMMIT yet, and so it will not.
-  if (what.in != nullptr && what.in->loan().number == what.loan) {
-    what.in->loan().failed = true;
-    return true;
-  }
-  return only_reads(what.said.text);
+  what.in->loan().failed = true;
+  return true;
 }
 
 task<asked> pool::ask(question what, io::cancel_token stop) {
@@ -397,11 +452,17 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
       co_return asked();
     line* on = in;
     if (on == nullptr) {
-      on = choose();
-      while (on == nullptr) {
-        co_await wait(singles_, end, stop);
-        if (stop.requested())
-          co_return asked();
+      if (singles_.empty()) // else those that wait come first
+        on = choose();
+      for (bool again = false; on == nullptr; again = true) {
+        co_await wait(singles_, end, stop, again);
+        const bool late = loop_->now() >= end;
+        if (stop.requested() || late) {
+          settle(); // it may have been woken, too: that is the next one's now
+          if (stop.requested())
+            co_return asked();
+          raise_error(error::timed_out);
+        }
         on = choose();
       }
     }
@@ -409,7 +470,7 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
     (void)co_await io::within(*loop_, end - loop_->now(), stop,
                               [&](io::cancel_token token) { return one->over.wait(token); });
     if (!one->over.is_set()) {
-      const bool kept_nothing = harmless(what);
+      const bool kept_nothing = undone(what);
       if (stop.requested() && !what.commits)
         co_return asked();
       raise_error(kept_nothing ? error::timed_out : error::maybe_done);

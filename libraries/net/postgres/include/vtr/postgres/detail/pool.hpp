@@ -1,21 +1,24 @@
 // The connections of a database and who gets which. All of it on one core.
 //
-// A single statement goes to the connection that owes the fewest answers, behind them, and never
-// to one that a transaction has. A transaction gets a connection of its own, with what is on its
-// way there still in front of it. One connection is never lent, so that a program which asks for
-// a single statement inside of its transaction does not wait for itself; only a pool that can
-// have no second connection lends its one.
+// A single statement goes to a connection that owes nothing, and never to one that a transaction
+// has. When there is none, one is opened for each who waits, up to the most, and whichever is
+// free first serves the first who waits: a slow statement holds up nobody whom a new connection
+// can serve. When no more can come, statements go behind others, where the fewest are. A
+// transaction gets a connection of its own by the same rules. One connection is never lent, so
+// that a program which asks for a single statement inside of its transaction does not wait for
+// itself; only a pool that can have no second connection lends its one.
+//
+// The first connection is opened alone, and so is the first one after a failure: when a server is
+// away, whoever asks meanwhile shares the try, and its failure. A connection on which nothing has
+// come for a while has to answer a small question before it gets a statement: the machine behind
+// it may be gone, and what is sent there is a statement of which nobody knows more.
 //
 // Who waits, for what, and what ends it, all within the database's limit:
 //
-//   a single statement, for a connection that takes one   one opened, freed or came back: all of
-//                                                         them are woken and look again
-//   a transaction, for a connection of its own            the same, first come first served: it
-//                                                         is handed over
+//   a single statement, for a connection that takes one   as many are woken as are free, and look
+//                                                         again; all, when no more can come
+//   a transaction, for a connection of its own            it is handed over
 //   both, when no connection can be opened                they fail with the reason
-//
-// One connection is opened at a time: when a server is away, whoever asks meanwhile shares the
-// try, and its failure.
 #pragma once
 
 #include <array>
@@ -185,6 +188,14 @@ public:
   void gone(line& which, bool was_opening) noexcept;
   // Somebody who waits may go on now.
   void settle() noexcept;
+  // A line gave no sign of life. It ends, and so do the others that nobody has heard of for as
+  // long: they lead to the same machine, and to ask one after the other takes a second each.
+  void silent(line& which) noexcept;
+  // A line owes nothing any more.
+  void idle() noexcept {
+    if (!singles_.empty() || !transactions_.empty())
+      settle();
+  }
   bool cancel(line& on) noexcept { return net_.cancel(net_.net, on); }
   void count_notice() noexcept { ++stats_.notices; }
   void count_left() noexcept { ++stats_.left_in_transaction; }
@@ -196,26 +207,44 @@ public:
 private:
   // Somebody who waits for a connection, in the frame of wait().
   struct waiter : list_hook {
-    explicit waiter(exec::executor& loop) noexcept : woken(loop) {}
+    explicit waiter(pool& in) noexcept : of(&in), woken(*in.loop_) {}
     ~waiter();
+    pool* of;
     sync::event woken;
-    line* got = nullptr; // for a transaction: lent, and not taken yet
+    bool resumed = false; // behind its wait
+    line* got = nullptr;  // for a transaction: lent, and not taken yet
     std::optional<opening_failure> failed;
   };
   using waiters = intrusive_list<waiter>;
 
-  // The line for a single statement; null: wait. Opens another when all are at work.
+  // What the lines are up to.
+  struct survey {
+    line* best = nullptr;     // of those that take a statement, the one that owes least
+    line* stale = nullptr;    // one that has to show first that it is alive
+    std::uint32_t idle = 0;   // take a statement and owe nothing
+    std::uint32_t there = 0;  // not lent, and good for a statement, now or when they were asked
+    std::uint32_t coming = 0; // being opened, or asked whether they are alive
+  };
+  survey look_around() noexcept;
+  [[nodiscard]] bool more_can_come(const survey& now) const noexcept {
+    return now.coming != 0 || now.stale != nullptr || may_open();
+  }
+  // The line for a single statement; null: wait.
   line* choose() noexcept;
   // The line that can be lent now, or null.
   line* lendable() noexcept;
+  // How many wait, counted up to the most connections.
+  [[nodiscard]] std::uint32_t waiting() const noexcept;
   [[nodiscard]] bool may_open() const noexcept;
+  // Only when may_open().
   void open_one() noexcept;
-  task<line*> wait(waiters& among, time::instant end, io::cancel_token stop);
+  // `again`: it was woken, and there was none for it all the same.
+  task<line*> wait(waiters& among, time::instant end, io::cancel_token stop, bool again);
   static void fail_all(waiters& among, const opening_failure& why) noexcept;
   task<asked> ask_now(question what, io::cancel_token stop);
   static void look_at(line& in, std::uint32_t loan);
   asked put(line& on, const question& what);
-  static bool harmless(const question& what) noexcept;
+  static bool undone(const question& what) noexcept;
   static void judge(const request& one, const question& what, bool may_repeat);
 
   exec::executor* loop_;
@@ -226,7 +255,8 @@ private:
 
   intrusive_list<line> lines_;    // each until it has ended
   std::uint32_t count_ = 0;       // of them
-  bool opening_ = false;          // one of them
+  std::uint32_t opening_ = 0;     // of them, not signed in yet
+  bool careful_ = true;           // none was opened since the last failure: one at a time
   time::instant refused_until_{}; // no more are opened beside those that there are
   waiters singles_;
   waiters transactions_;

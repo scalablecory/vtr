@@ -211,8 +211,7 @@ task<void> read_one(run_state& state, place& here) {
     state.trial.must(found.has_value() && *found == id, "a read of {} gets its own row", id);
     ++state.seen.reads;
   } catch (const failure& thrown) {
-    const word says = word_of(state, thrown);
-    state.trial.must(says == word::not_kept, "a read leaves nothing in doubt: {}", thrown.what());
+    (void)word_of(state, thrown);
   }
 }
 
@@ -264,7 +263,8 @@ task<void> buy_some(run_state& state, place& here) {
 }
 
 task<void> caller(run_state& state, place& here) {
-  (void)co_await here.wait(state.up_to(5_s));
+  // Some come together, some one by one, and some when the connections have been idle for long.
+  (void)co_await here.wait(state.up_to(state.chance(30) ? 40_s : 5_s));
   const unsigned calls = 1 + state.one_of(4);
   for (unsigned i = 0; i < calls; ++i) {
     switch (state.trial.dice().below(3)) {
@@ -287,9 +287,12 @@ task<void> fate(run_state& state, place& here) {
   const unsigned blows = state.one_of(4);
   for (unsigned i = 0; i < blows; ++i) {
     (void)co_await here.wait(state.up_to(4_s));
-    switch (state.trial.dice().below(3)) {
+    switch (state.trial.dice().below(4)) {
     case 0:
       here.server.hang_up();
+      break;
+    case 2:
+      here.server.vanish();
       break;
     case 1:
       here.server.forget_statements();
@@ -315,8 +318,12 @@ task<void> evening(run_state& state, place& here, std::size_t connections) {
   state.trial.must(here.shop.stats().lent == 0, "nothing is lent any more");
   state.trial.must(here.server.open() <= connections, "{} connections are open, of {}",
                    here.server.open(), connections);
-  const auto last = co_await here.shop.one<std::int64_t>(get_thing, std::int64_t{1});
-  state.trial.must(last.has_value(), "a last call works");
+  try {
+    const auto last = co_await here.shop.one<std::int64_t>(get_thing, std::int64_t{1});
+    state.trial.must(last.has_value(), "a last call works");
+  } catch (const failure& thrown) {
+    state.trial.must(false, "a last call works, and not: {}", thrown.what());
+  }
   state.seen.cancels += static_cast<int>(here.server.cancels);
 }
 

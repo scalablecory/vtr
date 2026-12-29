@@ -44,8 +44,8 @@ enum class error : std::uint8_t {
   broken_protocol,
   connection_lost, // and nothing of what was asked has been kept
   maybe_done,      // it was lost, or given up, when the server may have done what was asked
-  // Nothing is kept: the statement had not been sent, or its transaction is undone, or it begins
-  // with a word that only reads. (A function that a `select` calls may have written all the same.)
+  // Nothing is kept: the statement had not been sent, or its transaction is undone. One that was
+  // sent alone is `maybe_done`, a `select`, too: it can call a function that writes.
   timed_out,
   no_memory,
   // What the server says of a statement.

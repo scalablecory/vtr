@@ -17,5 +17,16 @@ foreach(t postgres_database_test postgres_trouble_test postgres_random_test)
 endforeach()
 vtr_test(NAME postgres_memory_test SOURCES tests/postgres_memory_test.cpp
   DEPS postgres network-testing REFUSES_NTH)
+# Against a real server, where the benchmark suite has one.
+if(VTR_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
+  vtr_require(net-linux)
+  add_executable(postgres_peer tests/postgres_peer.cpp)
+  target_link_libraries(postgres_peer PRIVATE vtr::postgres vtr::net-linux)
+  _vtr_link_common(postgres_peer)
+  add_test(NAME postgres_peer_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/postgres_peer_test.py $<TARGET_FILE:postgres_peer>)
+  set_tests_properties(postgres_peer_test PROPERTIES
+    LABELS "build-target:postgres_peer" TIMEOUT 120 SKIP_RETURN_CODE 77 RUN_SERIAL TRUE)
+endif()
 vtr_fuzz(NAME postgres_fuzz SOURCES fuzz/postgres_fuzz.cpp DEPS postgres
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

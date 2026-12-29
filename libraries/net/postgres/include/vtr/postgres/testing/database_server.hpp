@@ -82,6 +82,12 @@ public:
         one.gives_up->request_cancel();
     }
   }
+  // From every connection that there is now nothing comes any more, and nobody is told: as when
+  // the machine lost its power, and came back.
+  void vanish() {
+    for (visitor& one : visitors_)
+      one.vanished = true;
+  }
   // Every connection forgets its prepared statements.
   void forget_statements() {
     for (visitor& one : visitors_)
@@ -101,6 +107,7 @@ private:
         : side(knows, its_number), number(its_number) {}
     server_side side;
     std::uint32_t number;
+    bool vanished = false;
     io::cancel_source over;                // its reads
     io::cancel_source* gives_up = nullptr; // the statement that it works on
   };
@@ -137,7 +144,7 @@ private:
       if (!got.status || *got.status == 0)
         co_return;
       ++writes;
-      if (silent)
+      if (silent || me.vanished)
         continue;
       std::string says = me.side.take({reinterpret_cast<const char*>(room.data()), *got.status});
       if (const auto number = me.side.cancels()) {

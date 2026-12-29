@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""The library against a real PostgreSQL 16: postgres_peer_test.py PROGRAM
+
+PROGRAM is postgres_peer (postgres_peer.cpp). First every type and the errors by name. Then many
+callers for some seconds, while this script ends single connections, kills one of the server's
+processes (upon which the server ends all others and recovers), stops the server and starts it
+again. What each caller was told is compared with what is in the table.
+
+The server is the benchmark suite's (benchmarks/suite/database.py), on 127.0.0.1. Where it is
+not there, or already in use, this is skipped (77).
+"""
+import collections
+import os
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SUITE = os.path.join(HERE, '../../../../benchmarks/suite')
+SECONDS = 9
+
+
+def pids(both):
+    return [int(pid) for pid in both.sql(
+        "select pid from pg_stat_activity where usename = 'shop' and state <> 'idle';").split()]
+
+
+def load(both, program, address):
+    # A file, since a pipe that nobody reads would stop the program in the middle.
+    saying = tempfile.TemporaryFile('w+')
+    child = subprocess.Popen([program, address, 'shop', 'load', str(SECONDS)],
+                             stdout=saying, stderr=subprocess.PIPE, text=True)
+    try:
+        assert child.stderr.readline() == 'started\n'
+        begin = time.monotonic()
+
+        def until(second):
+            time.sleep(max(0.0, begin + second - time.monotonic()))
+        for second in (1.0, 1.3, 1.6):
+            until(second)
+            for pid in pids(both)[:3]:
+                both.sql('select pg_terminate_backend(%d);' % pid)
+        until(2.5)
+        os.kill(pids(both)[0], signal.SIGKILL)
+        until(5.0)
+        both.stop_postgres()
+        until(6.0)
+        both.start_postgres()
+        _, told = child.communicate(timeout=60)
+    finally:
+        child.kill()
+    saying.seek(0)
+    out = saying.read()
+    print(told, end='')
+    assert child.returncode == 0, 'the program ended with %d' % child.returncode
+    quarters = [int(n) for n in told.split('second: ')[-1].split()]
+    # Behind the crash at 2.5 s and before the stop at 5; while it is stopped; and behind that.
+    assert min(quarters[14:19]) > 20, 'the pool did not come back after the crash'
+    assert min(quarters[21:24]) == 0, 'the server was never away'
+    assert min(quarters[30:35]) > 20, 'the pool did not come back after the stop'
+    # Of what was given up nothing may still be on its way.
+    for _ in range(100):
+        if not pids(both):
+            break
+        time.sleep(0.05)
+    there = collections.Counter(both.sql('select id from things where id < 1000000000;').split())
+    wrong = []
+    words = collections.Counter()
+    for line in out.splitlines():
+        word, number = line.split()
+        words[word] += 1
+        times = there[number]
+        if times > 1 or (word == 'kept' and times != 1) or (word == 'not_kept' and times != 0):
+            wrong.append('%s is there %d times' % (line, times))
+    print('told:', dict(words))
+    assert not wrong, '%d wrong: %s' % (len(wrong), wrong[:10])
+    assert words['kept'] > 1000 and words['unknown'] > 0, 'nothing was cut'
+
+
+def main():
+    sys.path.insert(0, SUITE)
+    try:
+        import database
+    except ImportError:
+        print('skipped: the benchmark suite is not in this tree')
+        return 77
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    try:
+        both = database.Databases()
+        both.start()
+    except database.Missing as why:
+        print('skipped:', why)
+        return 77
+    try:
+        address = 'shop@127.0.0.1:%d/shop' % both.postgres
+        both.sql('set role shop;'
+                 'create table things (id bigint not null, one int unique);'
+                 'create table changing (id bigint); insert into changing values (1);')
+        done = subprocess.run([sys.argv[1], address, 'shop', 'values'], timeout=60, check=False)
+        assert done.returncode == 0, 'values: the program ended with %d' % done.returncode
+        both.sql('truncate things;')
+        load(both, sys.argv[1], address)
+    finally:
+        both.stop()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())
