@@ -61,6 +61,8 @@ class MadeUp(suite.Suite):
         if '--result' not in options:
             return 0
         file = options[options.index('--result') + 1]
+        if os.path.exists(file):  # the load tool writes over nothing
+            return 2
         rate = float(options[options.index('--rate') + 1]) if '--rate' in options else 0
         seconds = int(options[options.index('--seconds') + 1])
         self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
@@ -337,6 +339,33 @@ class SuiteTest(unittest.TestCase):
             told = suite.collector_of(program, processors)
             self.assertTrue(told.endswith(says), told)
         self.assertEqual(suite.collector_of(os.path.join(self.folder, 'other'), 2), '')
+
+    def test_a_database_without_the_work_is_a_failure(self):
+        def lacks(name, _, row, its):
+            if name == 'vtr' and row == 'https':
+                its['loads'][0].update(failed=True, doubts=['the database does not have the work'])
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=lacks))
+        self.assertIn('vtr is not in this comparison: in 1 of 1 starts the load tool found: the '
+                      'database does not have the work.', page)
+
+    def test_a_start_that_is_not_there_yet_is_named(self):
+        made = MadeUp(self.folder, starts=2)
+        self.run_it(made)
+        os.remove(made.path('tokio-02.json'))
+        self.assertIn('Tokio is not in this comparison: 1 of 2 starts; the same command goes on.',
+                      '\n'.join(suite.suite_page.page(made.kept())))
+
+    def test_the_times_are_those_by_tls_when_it_was_measured(self):
+        page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
+        self.assertIn('\nTimes by HTTPS, all servers at the same rate:\n', page)
+        self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
+        self.assertTrue(made.asked)
+
+    def test_programs_that_computed_meanwhile_are_named(self):
+        suite.wait_for_quiet = lambda *_: '3.2 processors of other programs (cc1plus)'
+        page, _ = self.run_it(MadeUp(self.folder, starts=1))
+        self.assertIn('Other programs computed before these starts: vtr 1: 3.2 processors of '
+                      'other programs (cc1plus); Tokio 1:', page)
 
     def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
         for each, first in ((9, 'Tokio answers'),
