@@ -56,12 +56,12 @@ struct part {
   std::string request;                 // its bytes, the same each time
   const right_answer* right = nullptr; // outlives the worker
   std::size_t connections = 1;
-  std::size_t at_once = 1;                               // requests on each connection
-  double rate = 0;                                       // a second, of this thread; 0: closed loop
-  vtr::time::duration warm_up{};                         // may be none
-  vtr::time::duration measured = vtr::time::seconds(1);  // more than none
-  vtr::time::duration patience = vtr::time::seconds(2);  // for late answers after the measured time
-  std::uint64_t seed = 1;                                // of the schedule
+  std::size_t at_once = 1;                              // requests on each connection
+  double rate = 0;                                      // a second, of this thread; 0: closed loop
+  vtr::time::duration warm_up{};                        // may be none
+  vtr::time::duration measured = vtr::time::seconds(1); // more than none
+  vtr::time::duration patience = vtr::time::seconds(2); // for late answers after the measured time
+  std::uint64_t seed = 1;                               // of the schedule
   vtr::time::duration (*thread_time)() noexcept = nullptr; // what this thread has computed so far
 };
 
@@ -81,6 +81,7 @@ struct tally {
   std::uint64_t sent_again = 0;      // requests behind an answer with which a connection ended
   std::uint64_t failed_connects = 0; // in the whole run
   vtr::time::duration computed{};    // the thread's time in the measured time
+  std::uint16_t other_status = 0;    // the last wrong one; 0: there was none
 
   void add(const tally& other) noexcept {
     latency.add(other.latency);
@@ -95,6 +96,8 @@ struct tally {
     sent_again += other.sent_again;
     failed_connects += other.failed_connects;
     computed += other.computed;
+    if (other.other_status != 0)
+      other_status = other.other_status;
   }
 };
 
@@ -139,8 +142,8 @@ public:
   }
 
 private:
-  static constexpr std::size_t write_most = 16 * 1024;    // bytes of requests in one write
-  static constexpr std::size_t connecting_at_once = 64;   // more could overrun a server's queue
+  static constexpr std::size_t write_most = 16 * 1024;  // bytes of requests in one write
+  static constexpr std::size_t connecting_at_once = 64; // more could overrun a server's queue
   static constexpr duration connect_within = vtr::time::seconds(5);
   static constexpr duration first_pause = vtr::time::milliseconds(1); // after a failed connection
   static constexpr duration longest_pause = vtr::time::seconds(1);
@@ -148,8 +151,8 @@ private:
 
   // A request that has a place on a connection.
   struct request {
-    instant due;            // its time counts from here; max(): from when it is sent
-    instant could_go;       // it was due and had a place; max(): nobody can say, no lateness
+    instant due;      // its time counts from here; max(): from when it is sent
+    instant could_go; // it was due and had a place; max(): nobody can say, no lateness
     bool counted = false;
   };
   enum class end : std::uint8_t { right, wrong_status, wrong_content, lost };
@@ -290,6 +293,8 @@ private:
         return;
       }
       ++answered_;
+      if (what == verdict::wrong_status)
+        of_->seen_.other_status = reader_.status();
       constexpr end ends[] = {end::right, end::wrong_status, end::wrong_content};
       finish(ends[static_cast<std::size_t>(what)], now);
     }

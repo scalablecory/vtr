@@ -1,0 +1,180 @@
+#include "options.hpp"
+
+#include <algorithm>
+#include <charconv>
+#include <cmath>
+#include <optional>
+#include <system_error>
+#include <vtr/uri/uri.hpp>
+
+namespace load {
+namespace {
+
+using refusal = std::unexpected<std::string>;
+
+std::string quoted(std::string_view text) { return "\"" + std::string(text) + "\""; }
+
+template <class Number>
+std::optional<Number> number(std::string_view text) {
+  Number value{};
+  const char* const last = text.data() + text.size();
+  const auto read = std::from_chars(text.data(), last, value);
+  if (text.empty() || read.ec != std::errc{} || read.ptr != last)
+    return std::nullopt;
+  return value;
+}
+
+std::expected<target, std::string> read_target(std::string_view typed) {
+  std::string whole(typed);
+  if (whole.find("://") == std::string::npos)
+    whole = "http://" + whole;
+  const auto parts = vtr::uri::parse(whole);
+  if (!parts || !parts->has_authority)
+    return refusal(quoted(typed) + " is no address of a web page. One is http://localhost:8080/");
+  std::string scheme(parts->scheme);
+  std::transform(scheme.begin(), scheme.end(), scheme.begin(),
+                 [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+  if (scheme == "https")
+    return refusal("https is not there yet: this tool speaks http://");
+  if (scheme != "http")
+    return refusal(quoted(typed) + " does not begin with http://");
+  const auto at = vtr::uri::parse_authority(parts->authority);
+  if (!at || at->host.empty())
+    return refusal(quoted(typed) + " names no server");
+  if (at->has_userinfo)
+    return refusal("a name or password in the address is not sent: leave it out");
+  target to;
+  to.host = at->host;
+  if (to.host.front() == '[')
+    to.host = to.host.substr(1, to.host.size() - 2);
+  if (at->has_port && !at->port.empty()) {
+    const auto port = at->port_number();
+    if (!port || *port == 0)
+      return refusal(quoted(at->port) + " is no port: they go from 1 to 65535");
+    to.port = *port;
+  }
+  to.authority = parts->authority;
+  to.path = parts->path.empty() ? "/" : std::string(parts->path);
+  if (parts->has_query)
+    to.path += "?" + std::string(parts->query);
+  return to;
+}
+
+// A whole number from `least` to `most` for the option `name`.
+template <class Number>
+std::expected<Number, std::string> count(std::string_view name, std::string_view text, Number least,
+                                         Number most) {
+  const auto value = number<Number>(text);
+  if (!value || *value < least || *value > most)
+    return refusal(std::string(name) + " takes a whole number from " + std::to_string(least) +
+                   " to " + std::to_string(most) + ", not " + quoted(text));
+  return *value;
+}
+
+std::expected<double, std::string> read_rate(std::string_view text) {
+  if (text.ends_with('%'))
+    return refusal("--rate takes requests a second. A share of the server's processors is not "
+                   "there yet");
+  const auto value = number<double>(text);
+  if (!value || !std::isfinite(*value) || *value < 1 || *value > 1e8)
+    return refusal("--rate takes requests a second, from 1 to 100000000, not " + quoted(text));
+  return *value;
+}
+
+} // namespace
+
+std::string target::request() const {
+  return "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n";
+}
+
+std::expected<options, std::string> read_options(std::span<const char* const> words) {
+  options out;
+  bool has_target = false;
+  std::string refused;
+  // Puts the value of `read` in its place, or notes why there is none.
+  const auto keep = [&refused](auto& place, auto read) {
+    if (read)
+      place = std::move(*read);
+    else
+      refused = read.error();
+  };
+  for (std::size_t i = 0; i < words.size() && refused.empty(); ++i) {
+    std::string_view name = words[i];
+    if (name == "--help" || name == "-h") {
+      out.help = true;
+      return out;
+    }
+    if (name == "--elsewhere") {
+      out.elsewhere = true;
+      continue;
+    }
+    if (!name.starts_with("--")) {
+      if (has_target)
+        return refusal("one address at a time: " + quoted(name) + " is a second");
+      has_target = true;
+      keep(out.to, read_target(name));
+      continue;
+    }
+    constexpr std::string_view known[] = {"--connections", "--at-once", "--rate",   "--seconds",
+                                          "--warm-up",     "--runs",    "--threads"};
+    std::string_view value;
+    const std::size_t equals = name.find('=');
+    if (equals != std::string_view::npos) {
+      value = name.substr(equals + 1);
+      name = name.substr(0, equals);
+    }
+    if (std::find(std::begin(known), std::end(known), name) == std::end(known))
+      return refusal("there is no " + std::string(name) + ". --help says what there is");
+    if (equals == std::string_view::npos) {
+      if (i + 1 == words.size())
+        return refusal(std::string(name) + " needs a number after it");
+      value = words[++i];
+    }
+    if (name == "--connections")
+      keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
+    else if (name == "--at-once")
+      keep(out.at_once, count<std::size_t>(name, value, 1, 10'000));
+    else if (name == "--rate")
+      keep(out.rate, read_rate(value));
+    else if (name == "--seconds")
+      keep(out.seconds, count<std::uint32_t>(name, value, 1, 86'400));
+    else if (name == "--warm-up")
+      keep(out.warm_up, count<std::uint32_t>(name, value, 0, 86'400));
+    else if (name == "--runs")
+      keep(out.runs, count<std::uint32_t>(name, value, 1, 1'000));
+    else
+      keep(out.threads, count<std::size_t>(name, value, 1, 1'024));
+  }
+  if (!refused.empty())
+    return refusal(refused);
+  if (!has_target)
+    return refusal("which server? Give its address, as in: load http://localhost:8080/");
+  return out;
+}
+
+std::size_t threads_for(const options& what, std::size_t processors) noexcept {
+  const std::size_t wanted =
+      what.threads != 0 ? what.threads : std::max<std::size_t>(1, processors / 4);
+  return std::min(wanted, what.connections);
+}
+
+std::string_view help_text() noexcept {
+  return "load ADDRESS [options]: how many requests a second a web server answers, and how long "
+         "they take\n"
+         "\n"
+         "  --connections N  connections to the server (64)\n"
+         "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
+         "                   one after another\n"
+         "  --rate N         requests a second. Without it the server gets the next request as\n"
+         "                   soon as it has answered one: as much as it can do\n"
+         "  --seconds N      how long each run is measured (10)\n"
+         "  --warm-up N      seconds before that, not measured (2)\n"
+         "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
+         "  --threads N      threads that make the load (a quarter of the processors)\n"
+         "  --elsewhere      the server is on another computer, and you may load it\n"
+         "\n"
+         "  load http://localhost:8080/\n"
+         "  load http://localhost:8080/ --rate 10000\n";
+}
+
+} // namespace load

@@ -77,8 +77,7 @@ TEST_CASE("load: with a rate, a server that stands still for a second shows in t
   what.connections = 10;
   what.rate = 1000;
   served seen;
-  const load::tally told =
-      net::run(net, [&](network& on) { return measure(on, what, how, seen); });
+  const load::tally told = net::run(net, [&](network& on) { return measure(on, what, how, seen); });
   CHECK_EQ(told.right, told.asked);
   CHECK(near(static_cast<double>(told.asked), 10'000, 400));
   // A tenth of all came in that second. The ten connections then do 10,000 a second, the oldest
@@ -99,8 +98,7 @@ TEST_CASE("load: without a rate the same second is ten slow requests, and only t
   load::part what = a_part();
   what.connections = 10;
   served seen;
-  const load::tally told =
-      net::run(net, [&](network& on) { return measure(on, what, how, seen); });
+  const load::tally told = net::run(net, [&](network& on) { return measure(on, what, how, seen); });
   CHECK(near(static_cast<double>(told.done_in_time), 90'000, 30));
   CHECK(near(ms(told.latency.within(990)), 1, 0.05));
   CHECK(near(ms(told.latency.most()), 1001, 1));
@@ -180,6 +178,7 @@ TEST_CASE("load: a wrong status, a wrong byte and a wrong length are counted, no
   };
   const load::tally told = run(what, how);
   CHECK(near(static_cast<double>(told.wrong_status), 100, 1));
+  CHECK_EQ(told.other_status, 503);
   CHECK(near(static_cast<double>(told.wrong_content), 400, 4));
   CHECK(near(static_cast<double>(told.done_in_time), 9'500, 10));
   CHECK_EQ(told.latency.count(), told.right);
@@ -306,7 +305,8 @@ TEST_CASE("load: answers in small pieces and in chunks are read as well") {
     behaviour how;
     how.answer = [](std::uint64_t number) -> std::string {
       if (number % 3 == 0)
-        return "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n";
+        return "HTTP/1.1 200 OK\r\nTransfer-Encoding: "
+               "chunked\r\n\r\n2\r\nhe\r\n3\r\nllo\r\n0\r\n\r\n";
       if (number % 3 == 1)
         return "HTTP/1.1 100 Continue\r\n\r\n" + std::string(good_answer);
       return std::string(good_answer);

@@ -20,8 +20,7 @@
 
 namespace load::testing {
 
-inline constexpr std::string_view good_answer =
-    "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
+inline constexpr std::string_view good_answer = "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello";
 
 // From the made-up machine to itself and back.
 inline constexpr vtr::time::duration road = vtr::time::microseconds(100);
@@ -31,7 +30,7 @@ struct behaviour {
   // Until the one who asked has the answer, when nothing is before it; the server works for
   // `road` less.
   vtr::time::duration takes = vtr::time::milliseconds(1);
-  vtr::time::instant stands_still{};     // from here on it does nothing,
+  vtr::time::instant stands_still{};      // from here on it does nothing,
   vtr::time::duration stands_still_for{}; // for so long
   // The answer to the request of this number, from 0 over all connections; it is sent as it is.
   std::function<std::string(std::uint64_t)> answer = [](std::uint64_t) {

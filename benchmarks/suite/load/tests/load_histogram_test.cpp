@@ -168,9 +168,8 @@ TEST_CASE("load: the answers are the same wherever the bytes are cut") {
       load::answer_reader reader(right);
       std::vector<load::verdict> told;
       std::string left;
-      for (const std::string_view piece : {stream.substr(0, first),
-                                           stream.substr(first, second - first),
-                                           stream.substr(second)}) {
+      for (const std::string_view piece :
+           {stream.substr(0, first), stream.substr(first, second - first), stream.substr(second)}) {
         left += piece;
         // Of exactly this size, so that a read past its end is seen.
         const auto bytes = std::make_unique<char[]>(left.size());

@@ -5,7 +5,23 @@ project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(load_deps network http arena executor sync async-io buffer coro time)
+if(NOT WIN32)
+  vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp system_linux.cpp
+    DEPS ${load_deps} uri net-system)
+  vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
+endif()
+if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME load_program_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/load_program_test.py
+    $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
+  set_tests_properties(load_program_test PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
+    LABELS "build-target:load;build-target:load_plain_server")
+endif()
+vtr_fuzz(NAME load_answers_fuzz SOURCES fuzz/answers_fuzz.cpp DEPS http arena
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
+vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp report.cpp
+  DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
   DEPS ${load_deps} network-testing TIMEOUT 60)
