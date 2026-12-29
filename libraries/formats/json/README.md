@@ -122,7 +122,6 @@ to HTTP (decision 0108 items 1 to 7).
 - `include/vtr/json/memory.hpp`: `most_memory`, and `room`, a store of that size.
 - `include/vtr/json/members.hpp`: `members`, a struct described by its members' own names.
 - `include/vtr/json/names.hpp`: `names`, an enumeration's, and the concept `named`.
-- `include/vtr/json/detail/tie_members.hpp`: a struct's members as a tuple, up to 32.
 - `include/vtr/json/detail/shapes.hpp`: what counts as a text, a list and a map.
 - `include/vtr/json/reader.hpp`: `basic_reader`, its options, `token` and `path_element`.
 - `include/vtr/json/detail/reader_impl.hpp`: the reader's template bodies.

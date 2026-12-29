@@ -4,7 +4,8 @@
 - Date: 2026-12-25
 - Phase: 12m (the batch "data in and out")
 - Governs: `libraries/formats/json/`, `libraries/net/uri/`, `libraries/net/field-coding/`,
-  `libraries/net/web-json/`, `tests/freestanding/data_probe.cpp`
+  `libraries/net/web-json/`, `libraries/core/members/`,
+  `tests/freestanding/data_probe.cpp`
 
 ## Context
 
