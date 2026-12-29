@@ -95,6 +95,8 @@ class WarmingTest(unittest.TestCase):
         self.assertFalse(warming.steady([1000, 1031, 900, 900]))
         self.assertTrue(warming.steady([1000, 1031, 900, 900, 900]))
         self.assertFalse(warming.steady([1000, 1000, 1000]))
+        # The measure is the fastest piece of all before, not the last one.
+        self.assertTrue(warming.steady([1000, 900, 950, 950, 950]))
 
     def test_one_that_climbs_for_ever_is_let_go_and_told(self):
         its = warmed([1000 * 1.02 ** i for i in range(warming.MOST)])

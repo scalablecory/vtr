@@ -159,8 +159,10 @@ class Test(unittest.TestCase):
         self.assertEqual(chosen['tokio']['arguments'], list(most(16, 8)))
         # With 2 or 3 connections either share is one.
         self.folder += '-more'
-        self.run_it(by_table({most(4, 1): 2000, most(3, 1): 2200, most(2, 1): 2100}))
+        _, _, said = self.run_it(by_table({most(4, 1): 2000, most(3, 1): 2200, most(2, 1): 2100}))
         self.assertEqual(self.sweep.started[3:-6], [most(2, 1), most(3, 1)])
+        # Each start is told once: one line a start, five in step 1.
+        self.assertEqual(said.count('   after 32 s'), 5, said)
 
     def test_one_thread_takes_turns_with_the_best_on_one_processor(self):
         fast, second = connections.most(8, 2), connections.most(16, 4)
