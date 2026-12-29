@@ -100,6 +100,8 @@ struct bench {
   std::size_t threads = 1;                     // that make the load
   load::warmth before = {};                    // how the warm-up went, before all runs and looks
   std::vector<load::kept::load_runs>* loads = nullptr; // for --result
+  // Of the last load, warm-up or run: tally::left_open. Only the thread of main() uses it.
+  mutable std::uint64_t left_open = 0;
 };
 
 struct outcome {
@@ -196,6 +198,7 @@ load::tally together(const load::options& what, const bench& on,
       std::rethrow_exception(failed[i]);
     all.add(seen[i]);
   }
+  on.left_open = all.left_open();
   return all;
 }
 
@@ -306,22 +309,16 @@ outcome one_counted_run(const load::options& what, const bench& on, std::uint32_
   if (mix == nullptr || !mix->cold())
     return one_run(what, on, number, settles);
   const load::shop_counts before = counts();
-  const std::uint32_t first = mix->cold()->next;
+  const std::uint64_t left_open = on.left_open;
   outcome out = one_run(what, on, number, settles);
-  const std::uint32_t used = mix->cold()->next - first;
   const load::shop_counts after = counts();
-  const std::size_t at_most = what.connections * what.at_once;
-  for (std::string& each : load::not_kept(*mix, out.seen, before, after, at_most))
+  for (std::string& each : load::not_kept(*mix, out.seen, before, after, left_open))
     use.not_kept.push_back((what.runs > 1 ? "after run " + std::to_string(number) + ": " : "") +
                            std::move(each));
-  use.cache.push_back({.cold = used, .misses = after.misses - before.misses});
-  load::cache_use all;
-  for (const load::cache_use& each : use.cache) {
-    all.cold += each.cold;
-    all.misses += each.misses;
-  }
-  use.cache_text = load::cache_text(all);
-  use.cache_doubt = load::cache_doubt(use.cache, settles + what.seconds + 3, at_most);
+  use.cache.push_back(load::use_of_cache(*mix, out.seen, before, after, left_open,
+                                         what.connections * what.at_once));
+  use.cache_text = load::cache_text(use.cache);
+  use.cache_doubt = load::cache_doubt(use.cache, settles + what.seconds + 3);
   return out;
 }
 

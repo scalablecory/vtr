@@ -20,28 +20,38 @@ namespace {
 struct call_seen {
   std::uint64_t drawn = 0, right = 0;
 };
+constexpr std::uint64_t buyer = 70; // of each order here
 // A run of a scenario of one call.
 load::tally run_of(call_seen what) {
   load::tally out;
   out.calls.resize(1);
   out.calls[0].drawn = what.drawn;
   out.calls[0].right_in_all = what.right;
+  out.calls[0].customers_drawn = buyer * what.drawn;
+  out.calls[0].customers_right = buyer * what.right;
   return out;
 }
 constexpr std::uint64_t orders_before = 200'000, sessions_before = 210'000;
+// An earlier run went wrong in every way.
 const load::shop_counts before = {.orders = orders_before,
                                   .lines = 3 * orders_before,
                                   .sessions = sessions_before,
-                                  .sold = 0,
-                                  .taken = 0,
-                                  .misses = 0,
+                                  .sold = 11,
+                                  .taken = 4,
+                                  .bad_totals = 5,
+                                  .bad_prices = 6,
+                                  .customers = 700,
+                                  .misses = 40,
+                                  .hits = 50,
                                   .cold_file = {}};
 // The counts after so many new orders, with three lines and five pieces each, and sessions.
 load::shop_counts after(std::uint64_t orders, std::int64_t sessions = 0) {
   load::shop_counts out = before;
   out.orders += orders;
   out.lines += 3 * orders;
-  out.sold = out.taken = static_cast<std::int64_t>(5 * orders);
+  out.sold += static_cast<std::int64_t>(5 * orders);
+  out.taken += static_cast<std::int64_t>(5 * orders);
+  out.customers += buyer * orders;
   out.sessions = static_cast<std::uint64_t>(sessions_before + static_cast<std::uint64_t>(sessions));
   return out;
 }
@@ -106,10 +116,32 @@ TEST_CASE("load: an order in the database has its lines, and what it sold is gon
   REQUIRE(lines.size() == 1);
   CHECK_EQ(lines[0], "its 100 new orders have 299 lines, not 3 each");
   later = after(100);
-  later.taken = 0;
+  later.taken = before.taken;
   const auto stock = wrong("buy", seen, later);
   REQUIRE(stock.size() == 1);
-  CHECK_EQ(stock[0], "its new orders have 500 pieces, and 0 were taken from the stock");
+  CHECK_EQ(stock[0], "its 100 new orders have 500 pieces, and 0 were taken from the stock");
+}
+
+TEST_CASE("load: an order in the database is that of its customer, at the prices of the products") {
+  const call_seen seen{100, 100};
+  const auto one = [](std::uint64_t load::shop_counts::* which, std::uint64_t value,
+                      call_seen of) -> std::string {
+    load::shop_counts later = after(100);
+    later.*which = value;
+    const auto out = wrong("buy", of, later);
+    return out.size() == 1 ? out[0] : std::to_string(out.size());
+  };
+  CHECK_EQ(one(&load::shop_counts::bad_totals, 8, seen),
+           "3 of its 100 new orders have another total than their lines");
+  CHECK_EQ(one(&load::shop_counts::bad_prices, 306, seen),
+           "300 lines of its 100 new orders have another price than the product");
+  // Four may be of the run before, and of any customer: from 7,000 to 47,000 altogether.
+  const std::string others = "its 100 new orders are not those of the customers who sent them";
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 6'999, seen), others);
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'000, seen), "0");
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'001, seen), others);
+  // Of ten without an answer it is not known which were done.
+  CHECK_EQ(one(&load::shop_counts::customers, 700 + 47'700, {110, 100}), "0");
 }
 
 TEST_CASE("load: the database has a session more for each sign-in, and one less for a sign-out") {
@@ -127,24 +159,101 @@ TEST_CASE("load: the database has a session more for each sign-in, and one less 
                     "most -86");
 }
 
+namespace {
+
+// A run of so many requests with a session, of which 5 in 100 are cold and all were answered. The
+// cache lacked the cold ones and `renewed` others.
+load::cache_use cached(std::uint64_t requests, std::uint64_t renewed = 0) {
+  const std::uint64_t cold = requests / 20;
+  return {.cold = cold,
+          .misses = cold + renewed,
+          .hits = requests - cold - renewed,
+          .cold_right = cold,
+          .session_right = requests,
+          .warm = requests - cold,
+          .left_open = 0,
+          .at_once = 100};
+}
+std::string doubt(const std::vector<load::cache_use>& runs, std::uint32_t seconds = 15) {
+  return load::cache_doubt(runs, seconds);
+}
+
+} // namespace
+
+TEST_CASE("load: a run's use of the cache is counted since the run began") {
+  const auto of = load::make_scenario({.name = "browse-login"});
+  REQUIRE(of != nullptr);
+  load::tally run;
+  run.calls.resize(of->calls().size());
+  for (std::size_t i = 0; i < run.calls.size(); ++i) {
+    run.calls[i].drawn = of->has_session(i) ? 100 : 7'000;
+    run.calls[i].right_in_all = of->has_session(i) ? 90 : 7'000;
+  }
+  run.cold_sent = 12;
+  run.cold_right = 11;
+  load::shop_counts later = before;
+  later.misses += 13;
+  later.hits += 1000;
+  const load::cache_use use = load::use_of_cache(*of, run, before, later, 3, 64);
+  const std::uint64_t with_session = run.calls.size() - 1;
+  CHECK_EQ(use.cold, 12u);
+  CHECK_EQ(use.misses, 13u);
+  CHECK_EQ(use.hits, 1000u);
+  CHECK_EQ(use.cold_right, 11u);
+  CHECK_EQ(use.session_right, 90 * with_session);
+  CHECK_EQ(use.warm, 100 * with_session - 12);
+  CHECK_EQ(use.left_open, 3u);
+  CHECK_EQ(use.at_once, 64u);
+}
+
 TEST_CASE("load: memcached is to miss the cold sessions, and little besides") {
-  using runs = std::vector<load::cache_use>;
-  const auto doubt = [](const runs& of, std::uint32_t seconds = 15) {
-    return load::cache_doubt(of, seconds, 100);
-  };
-  CHECK_EQ(load::cache_text({.cold = 5012, .misses = 5003}),
+  CHECK_EQ(load::cache_text(std::vector<load::cache_use>{{.cold = 5000, .misses = 5000},
+                                                         {.cold = 12, .misses = 3}}),
            "memcached did not have the session of 5,003 requests, and 5,012 carried one that it "
            "cannot have.");
-  CHECK_EQ(doubt({{50'000, 50'000}, {50'000, 49'500}}), "");
   CHECK_EQ(doubt({}), "");
-  // They had been used before, or the cache is not asked.
-  CHECK(has(doubt({{50'000, 0}}), "easier than it is to be"));
-  CHECK(has(doubt({{50'000, 50'000}, {50'000, 40'000}}), "easier than it is to be"));
-  // A server that puts nothing there misses each time, and one that does, each warm one at most.
-  CHECK(has(doubt({{50'000, 1'000'000}}), "does not keep sessions in memcached"));
-  CHECK_EQ(doubt({{50'000, 59'000}}), "");
-  CHECK(has(doubt({{50'000, 70'000}}), "does not keep sessions in memcached"));
-  CHECK_EQ(doubt({{50'000, 70'000}}, 300), ""); // the warm ones came anew twice
+  CHECK_EQ(doubt({cached(1'000'000), cached(1'000'000)}), "");
+  // One of them had been used before; one that got no right answer may have been.
+  load::cache_use used = cached(1'000'000);
+  --used.misses;
+  ++used.hits;
+  CHECK(has(doubt({cached(1000), used}), "They had been used before"));
+  --used.cold_right;
+  CHECK_EQ(doubt({used}), "");
+  // One that was sent again, and one of the run before.
+  used = cached(0);
+  used.misses = 2;
+  CHECK(has(doubt({used}), "does not keep sessions in memcached"));
+  used.cold = 1;
+  used.left_open = 1;
+  CHECK_EQ(doubt({used}), "");
+}
+
+TEST_CASE("load: a server that looks for sessions in its own memory is a doubt") {
+  load::cache_use own = cached(1000);
+  own.hits = 0;
+  CHECK_EQ(doubt({own}), "It was asked for 50 sessions, and 1,000 requests with one were answered: "
+                         "the server looks for them elsewhere, so its work was easier than it is "
+                         "to be.");
+  own = cached(1000);
+  --own.hits; // it did so once
+  CHECK(has(doubt({own}), "asked for 999 sessions"));
+}
+
+TEST_CASE("load: a server that brings no session into memcached is a doubt") {
+  // Of 950,000 warm ones each of the 10,000 was asked for: it ends there once at most in 150
+  // seconds.
+  CHECK_EQ(doubt({cached(1'000'000, 10'000)}), "");
+  CHECK(has(doubt({cached(1'000'000, 10'200)}), "does not keep sessions in memcached"));
+  CHECK_EQ(doubt({cached(1'000'000, 20'000)}, 150), "");
+  CHECK(has(doubt({cached(1'000'000, 950'000)}, 1000), "does not keep sessions in memcached"));
+  // 1,900 draws of 10,000 are 1,730 different ones on average, so a small run shows it too.
+  CHECK_EQ(doubt({cached(2000, 1730)}), "");
+  CHECK(has(doubt({cached(2000, 1900)}), "does not keep sessions in memcached"));
+  // With many at once the same session is asked for again before it is there.
+  load::cache_use crowd = cached(2000, 1900);
+  crowd.at_once = 1000;
+  CHECK_EQ(doubt({crowd}), "");
 }
 
 TEST_CASE("load: the file with the next cold session is counted up where all see it") {

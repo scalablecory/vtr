@@ -203,6 +203,11 @@ its statements are prepared and its token is in memcached:
 A token that memcached does not have costs one more. The conformance test measures it,
 with a relay that holds back what PostgreSQL answers, and prints what each server needs.
 
+A server changes none of PostgreSQL's settings, neither by a statement nor when it
+connects. `synchronous_commit` above all stays `on`, as PostgreSQL has it: an order that
+was answered is on the disk. The conformance test looks for that after each of 20 orders
+and 20 sign-ins.
+
 ## Limits that all servers share
 
 | | Default | Why |
@@ -291,10 +296,12 @@ processors, and no longer this load. With so many the table of sessions is large
 PostgreSQL's 256 MB of buffers, so a long run is compared with runs of the same `N` alone.
 
 After each run the database is asked what became of the work: as many new orders, order
-lines and sessions as the right answers said, fewer sessions by those that signed out, and
-from the stock what the new orders have. A difference makes the run a failed one. So a
-server that answers well and keeps nothing gets no number. What an answer can hide from
-that is tried by the conformance test, which the baseline runs before it measures.
+lines and sessions as the right answers said, fewer sessions by those that signed out,
+from the stock what the new orders have, their totals and prices, and their customers'
+numbers, added up. A difference makes the run a failed one. So a server that answers well
+and keeps nothing gets no number. What an answer can hide from that is tried by the
+conformance test, which the baseline runs before it measures. memcached's own count of
+what it was asked for shows a server that looks for sessions in its own memory.
 
 `browse-login` is `browse` with a login in every 1,000 requests. One password hash takes
 about 20 ms of a processor, some hundred times a small answer: in every 100 requests it

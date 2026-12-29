@@ -30,6 +30,9 @@ struct call_tally {
   // not, and those of them with a right answer.
   std::uint64_t drawn = 0;
   std::uint64_t right_in_all = 0;
+  // The numbers of their customers (scenario::customer_of), added up.
+  std::uint64_t customers_drawn = 0;
+  std::uint64_t customers_right = 0;
 };
 
 // What one thread saw, or several together.
@@ -105,6 +108,18 @@ struct tally {
   bool page_changes = false;     // settle() found that the page is another one now and then
   bool waited_for_acts = false;  // requests did, on HTTP/1.1, for one that acts (scenario.hpp)
   std::vector<call_tally> calls; // each of the scenario, in its order; without one empty
+  // Of a scenario, from the run's first moment on: the requests with any answer, and of those with
+  // a cold session (cold.hpp) how often one went out, and how many got a right answer.
+  std::uint64_t answered_in_all = 0;
+  std::uint64_t cold_sent = 0, cold_right = 0;
+
+  // How many of the scenario's requests the server may still have had to do when the run was over.
+  [[nodiscard]] std::uint64_t left_open() const noexcept {
+    std::uint64_t drawn = 0;
+    for (const call_tally& each : calls)
+      drawn += each.drawn;
+    return drawn - answered_in_all;
+  }
 
   void add(const tally& other) {
     if (calls.empty())
@@ -116,7 +131,12 @@ struct tally {
         calls[i].not_right += other.calls[i].not_right;
         calls[i].drawn += other.calls[i].drawn;
         calls[i].right_in_all += other.calls[i].right_in_all;
+        calls[i].customers_drawn += other.calls[i].customers_drawn;
+        calls[i].customers_right += other.calls[i].customers_right;
       }
+    answered_in_all += other.answered_in_all;
+    cold_sent += other.cold_sent;
+    cold_right += other.cold_right;
     latency.add(other.latency);
     lateness.add(other.lateness);
     asked += other.asked;

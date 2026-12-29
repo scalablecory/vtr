@@ -345,6 +345,13 @@ public:
     return {.orders = its == buy ? 1 : 0, .sessions = its == login ? 1 : its == logout ? -1 : 0};
   }
 
+  [[nodiscard]] bool has_session(std::size_t number) const noexcept override {
+    return kinds_[number] != login;
+  }
+  [[nodiscard]] std::uint32_t customer_of(const call& one) const noexcept override {
+    return customer(one);
+  }
+
   [[nodiscard]] std::optional<cold_use> cold() const noexcept override {
     const std::uint32_t next = std::atomic_ref(cold_->next).load(std::memory_order_relaxed);
     const std::uint32_t last = cold_->last;

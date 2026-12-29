@@ -25,10 +25,16 @@ namespace load {
 // The run's line while others are still to come: "run 1 of 3: ...".
 [[nodiscard]] std::string run_line(const options& what, std::size_t number, const tally& seen);
 
-// The cold sessions of a run (cold.hpp), and how often memcached did not have what it was asked
-// for.
+// The cold sessions of a run (cold.hpp) that were sent, how often memcached did not have what it
+// was asked for, and what else kept_work.hpp's cache_doubt() needs.
 struct cache_use {
   std::uint64_t cold = 0, misses = 0;
+  std::uint64_t hits = 0;
+  std::uint64_t cold_right = 0;    // of the cold ones, those with a right answer
+  std::uint64_t session_right = 0; // the right answers to requests with a session
+  std::uint64_t warm = 0;          // the requests with a session that is no cold one
+  std::uint64_t left_open = 0;     // of the run before, what the server may have done in this one
+  std::uint64_t at_once = 0;       // the most requests on all connections together
 };
 
 // What the server computed in the measured time of the runs, when the tool can see it, and what the

@@ -43,13 +43,24 @@ COLD_FILE = '=II'
 # Of the orders and the stock that data.sql makes.
 FIRST_ORDERS, FIRST_STOCK = 200_000, 9_999 * 1_000_000_000
 # What the load tool compares with the answers that it got (load/kept_work.hpp), all of one moment:
-# `sold` is in the lines of the new orders, and `taken` is missing from the stock.
-COUNTS = """select row_to_json(q) from (select
+# `sold` is in the lines of the new orders, and `taken` is missing from the stock. bad_totals are
+# the new orders whose total is not that of their lines, bad_prices the lines whose price is not the
+# product's, and `customers` is the sum of their customers' ids.
+COUNTS = """with placed as (select * from orders where id > %(orders)d),
+  lines as (select * from order_lines where order_id > %(orders)d)
+select row_to_json(q) from (select
   (select count(*) from orders) as orders,
   (select count(*) from order_lines) as lines,
   (select count(*) from sessions) as sessions,
-  (select coalesce(sum(quantity), 0) from order_lines where order_id > %d) as sold,
-  (select %d - sum(stock) from products) as taken) q;""" % (FIRST_ORDERS, FIRST_STOCK)
+  (select coalesce(sum(quantity), 0) from lines) as sold,
+  (select %(stock)d - sum(stock) from products) as taken,
+  (select count(*) from placed left join (
+     select order_id, sum(quantity * price_cents::bigint) as total from lines group by order_id
+   ) l on l.order_id = placed.id where placed.total_cents is distinct from l.total) as bad_totals,
+  (select count(*) from lines join products p on p.id = lines.product_id
+    where lines.price_cents <> p.price_cents) as bad_prices,
+  (select coalesce(sum(customer_id), 0) from placed) as customers) q;""" % {
+      'orders': FIRST_ORDERS, 'stock': FIRST_STOCK}
 
 
 class Missing(Exception):
@@ -254,8 +265,8 @@ class Databases:
             for words in iter(lambda: reply.readline().split(), [b'END']):
                 if not words:
                     raise Missing('memcached told no numbers')
-                if words[1] == b'get_misses':
-                    counts['misses'] = int(words[2])
+                if words[1] in (b'get_misses', b'get_hits'):
+                    counts[words[1].decode().removeprefix('get_')] = int(words[2])
         return {**counts, 'cold_file': self.cold_file}
 
     def spawn(self, name, args, sig):

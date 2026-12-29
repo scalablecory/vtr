@@ -261,8 +261,13 @@ private:
       what_.beats->beat(now - one.due);
     if (what_.right->of != nullptr) {
       call_tally& its = seen_.calls[one.what.number];
-      if (how == end::right)
+      if (how != end::lost && how != end::cut_off && how != end::crossed)
+        ++seen_.answered_in_all;
+      if (how == end::right) {
         ++its.right_in_all;
+        its.customers_right += what_.right->of->customer_of(one.what);
+        seen_.cold_right += one.what.cold ? 1 : 0;
+      }
       if (how == end::right && in_measured(now))
         ++its.done_in_time;
       if (counting_ && how == end::right)
@@ -330,7 +335,9 @@ private:
     if (of == nullptr)
       return {};
     const call out = of->next(random_, what_.beats != nullptr);
-    ++seen_.calls[out.number].drawn;
+    call_tally& its = seen_.calls[out.number];
+    ++its.drawn;
+    its.customers_drawn += of->customer_of(out);
     return out;
   }
 

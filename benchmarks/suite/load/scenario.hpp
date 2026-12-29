@@ -110,6 +110,10 @@ public:
     int orders = 0, sessions = 0;
   };
   [[nodiscard]] virtual new_rows leaves(std::size_t) const noexcept { return {}; }
+  // Whether the call `number` carries a session, for which the server asks its cache.
+  [[nodiscard]] virtual bool has_session(std::size_t) const noexcept { return false; }
+  // The number of the customer who sends it.
+  [[nodiscard]] virtual std::uint32_t customer_of(const call&) const noexcept { return 0; }
 
   // Of the sessions that are used once: the number of the next one, how many there are, and
   // whether there were too few, so that the run was not what it should be.

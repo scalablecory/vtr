@@ -93,10 +93,11 @@ TechEmpower's tests: `--help` lists them.
   time of now, within an hour; a list has each order once, the newest first; the stock and
   a new token have their form. It asks for each call once before the load, and says which
   one is wrong.
-- **The database has to have the work.** After each run its new orders, their lines, the
-  stock and the sessions are compared with the right answers. A server that answers well
-  and stores nothing is told as that, above its numbers, and the program ends with 1. So
-  is a run during which another program changed the shop.
+- **The database has to have the work.** After each run its new orders, their lines,
+  totals, prices and customers, the stock and the sessions are compared with the right
+  answers. A server that answers well and stores nothing is told as that, above its
+  numbers, and the program ends with 1. So is a run during which another program changed
+  the shop.
 - **The table has a line for each call**, over all runs: its requests a second and its
   times. A price list and an order are not the same work, so P50 of all is the time of
   neither.
@@ -115,7 +116,10 @@ TechEmpower's tests: `--help` lists them.
   200,000, enough for 4 million requests of the shop, and for 200,000 of `logout`;
   `database.py --sessions N` makes more. When they run out the program ends with an error
   and tells no numbers: from there on it was an easier load. The report says how often
-  memcached did not have a session, and doubts the run when that is not about as often.
+  memcached did not have a session, and doubts the run when one that is used once was
+  there, when others are missing again and again, and when memcached was asked less often
+  than requests with a session were answered: the server keeps them in its own memory
+  then.
 - **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
   in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
   of 500 requests a second are 7,500.
@@ -333,7 +337,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   and for ever, an answer against the rules, a server started again, this program's own
   limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_mix_test` (18 cases): whole runs of the scenarios on virtual time by all three
+- `load_mix_test` (19 cases): whole runs of the scenarios on virtual time by all three
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
@@ -342,9 +346,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (6 cases): what the databases may hold after a run by its answers,
-  at the last number that is right and the first that is not; the file with the next cold
-  session; a script's answer.
+- `load_kept_work_test` (10 cases): what the databases may hold after a run by its
+  answers, at the last number that is right and the first that is not, after an earlier
+  run that went wrong; how often the cache is asked and lacks a session; the file with the
+  next cold session; a script's answer.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU and its lost datagrams, a server without room, and the bound on its own
   work for a request (about 9,000 instructions and 2.7 us, as below).
@@ -369,7 +374,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
-  keeps nothing is told as that.
+  keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles; it writes over nothing and leaves nothing half done.
 - `compare_test`: `compare.py` on made-up results: when it shows a difference, how often

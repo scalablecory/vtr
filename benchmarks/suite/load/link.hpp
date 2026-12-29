@@ -383,6 +383,7 @@ private:
       }
       one.could_go = instant::max(); // once, should it go out again
       one.went_out = true;
+      of_->seen_.cold_sent += one.what.cold ? 1 : 0;
       at(sent_).its = one;
     }
   }

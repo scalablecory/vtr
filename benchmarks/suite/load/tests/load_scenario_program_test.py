@@ -25,7 +25,10 @@ class Calls(http.server.BaseHTTPRequestHandler):
     """TechEmpower's /json, and the shop's sign-out, which takes any token once."""
     protocol_version = 'HTTP/1.1'
     used, twice, requests = set(), 0, 0
-    how = ''  # 'idle': a sign-out does nothing; 'warm': the cache had each session
+    # 'idle': a sign-out does nothing; 'idle once': in the first run; 'warm': the cache had each
+    # session; 'own': nobody asks it
+    how = ''
+    idle, asked = 0, 0  # sign-outs that did nothing, and how often the two databases were asked
 
     def setup(self):
         super().setup()
@@ -55,9 +58,19 @@ class Calls(http.server.BaseHTTPRequestHandler):
 
     @classmethod
     def counts(cls):
-        return {'orders': 200_000, 'lines': 600_000, 'sold': 0, 'taken': 0,
-                'sessions': 210_000 - (0 if cls.how == 'idle' else len(cls.used)),
-                'misses': 0 if cls.how == 'warm' else len(cls.used)}
+        used = len(cls.used)
+        cls.asked += 1
+        # The load tool asks both three times until the first run is over, the first time for the
+        # file's name; and this is PostgreSQL's third.
+        if cls.how == 'idle once' and cls.asked <= 5:
+            cls.idle = used
+        if cls.how == 'idle':
+            cls.idle = used
+        return {'orders': 200_000, 'lines': 600_000, 'sold': 0, 'taken': 0, 'bad_totals': 0,
+                'bad_prices': 0, 'customers': 0,
+                'sessions': 210_000 - used + cls.idle,
+                'hits': used if cls.how == 'warm' else 0,
+                'misses': 0 if cls.how in ('warm', 'own') else used}
 
 
 def serve(how):
@@ -181,14 +194,28 @@ class Scenario(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(done.stdout, '\nTHE DATABASE DOES NOT HAVE THIS WORK, so these numbers '
                          "are not the shop's:\n  it has 0 sessions more than before, and by the "
-                         r'answers it has to have at most -\d')
+                         r'answers it has to have at most -[1-9]')
         self.assertIn('requests a second', done.stdout)
 
     def test_a_cache_that_had_the_sessions_is_a_doubt(self):
         with Shop('warm') as shop:
             done = shop.load('logout')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn('its work was easier than it is to be.', done.stdout)
+        self.assertIn("They had been used before, so the server's work was easier", done.stdout)
+
+    def test_a_cache_that_is_not_asked_is_a_doubt(self):
+        with Shop('own') as shop:
+            done = shop.load('logout')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('It was asked for 0 sessions, and ', done.stdout)
+        self.assertIn('the server looks for them elsewhere', done.stdout)
+
+    def test_a_bad_run_is_not_the_fault_of_the_next(self):
+        with Shop('idle once') as shop:
+            done = shop.load('logout', '--runs=2')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn('\n  after run 1: it has 0 sessions more', done.stdout)
+        self.assertNotIn('after run 2', done.stdout)
 
     def test_a_run_that_uses_them_up_tells_no_numbers(self):
         with Shop(following=199_990) as shop:

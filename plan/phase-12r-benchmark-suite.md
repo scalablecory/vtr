@@ -296,8 +296,10 @@ for each core. For the owner: point it at any server and read the table.
           fails: the database is asked after each run (`load_kept_work_test`,
           `load_scenario_program_test`). A long run has more such sessions
           (`database.py --sessions`).
-    - [ ] Orders and sessions are counted, not compared: a server that stores each order
-          under another customer passes a run, and only `conformance.py` finds it.
+    - [x] The new orders have the totals of their lines, the products' prices and the
+          customers who sent them (their numbers, added up), and memcached was asked for
+          each session (`load_kept_work_test`). What was answered is on the disk
+          (`conformance.py`; `synchronous_commit` turned off fails it on both servers).
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -415,7 +417,10 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
-  - [ ] The baseline command asks it before it starts a server.
+  - [ ] The baseline command asks it before it starts a server. It runs `conformance.py`
+        first, and has a fresh database for each server and protocol.
+  - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
+    are.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says

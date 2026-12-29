@@ -71,8 +71,10 @@ public:
       if (its == customers.end())
         return {401, "{\"error\":\"unauthorized\"}"};
       who = its->second.id;
-      if (its->second.cold && !used_.insert(what.authorization).second)
-        ++cold_twice;
+      if (its->second.cold)
+        ++(used_.insert(what.authorization).second ? cold : cold_twice);
+      if (what.method == "POST" && what.path == "/orders")
+        buyers += who;
     } else if (!what.authorization.empty()) {
       return {400, ""};
     }
@@ -97,7 +99,8 @@ public:
 
   std::uint64_t requests = 0;
   std::map<std::string, std::uint64_t> of; // the requests by method and path, without its query
-  std::uint64_t cold_twice = 0;            // cold sessions that came again
+  std::uint64_t cold = 0, cold_twice = 0;  // cold sessions, and those that came again
+  std::uint64_t buyers = 0;                // the numbers of the customers of orders, added up
   std::uint64_t orders_twice = 0;          // the same order of the same customer
 
 private:
@@ -340,6 +343,7 @@ TEST_CASE("load: an answer of another success is no right one") {
   CHECK(told.wrong_status > 1000);
   CHECK_EQ(told.wrong_status, told.asked);
   CHECK_EQ(told.other_status, 200);
+  CHECK(told.left_open() <= 8); // the server is done with the others
 }
 
 TEST_CASE("load: an order that crosses with the end of an idle connection is told by itself") {
@@ -395,6 +399,37 @@ TEST_CASE("load: what a run drew and what was right are counted from its first m
   const load::call_tally& orders = of_call(told, "POST /orders");
   CHECK_EQ(of_call(sum, "POST /orders").drawn, 2 * orders.drawn);
   CHECK_EQ(of_call(sum, "POST /orders").right_in_all, 2 * orders.right_in_all);
+  // Whose orders they were, and the sessions that are used once.
+  CHECK_EQ(orders.customers_right, shop.buyers);
+  CHECK(orders.customers_drawn >= shop.buyers);
+  CHECK(orders.customers_drawn <= shop.buyers + 10'000 * (orders.drawn - orders.right_in_all));
+  CHECK_EQ(of_call(sum, "POST /orders").customers_right, 2 * orders.customers_right);
+  CHECK_EQ(of_call(sum, "POST /orders").customers_drawn, 2 * orders.customers_drawn);
+  CHECK(shop.cold > 20);
+  CHECK_EQ(told.cold_right, shop.cold);
+  CHECK(told.cold_sent >= shop.cold);
+  CHECK(told.cold_sent <= shop.cold + 4);
+  CHECK_EQ(sum.cold_sent, 2 * told.cold_sent);
+  CHECK_EQ(sum.cold_right, 2 * told.cold_right);
+  CHECK_EQ(told.left_open(), drawn - right);
+  CHECK_EQ(sum.left_open(), 2 * told.left_open());
+}
+
+TEST_CASE("load: an order on a connection that the server ends with an error is lost") {
+  mix what("buy");
+  what.part.connections = 1;
+  what.part.measured = 100_s;
+  shopkeeper shop;
+  http2_behaviour how = http2_shop(shop);
+  how.goes_after = 1;
+  how.goes_with = http2::error_code::internal_error;
+  http2_served seen;
+  // Each comes after a pause, so it could have crossed with the end of an idle connection. Before
+  // settle(), which tells that so many cannot have done so.
+  const load::tally told = run(what, how, seen, 5);
+  CHECK(told.lost > 100);
+  CHECK_EQ(told.idle_lost, 0u);
+  CHECK(told.left_open() >= told.lost); // the server may have done them, and later than the run
 }
 
 TEST_CASE("load: an answer to half a body leaves the others on the connection alone") {

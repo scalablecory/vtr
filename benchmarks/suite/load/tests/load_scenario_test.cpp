@@ -267,6 +267,11 @@ TEST_CASE("load: the calls that change the shop's tables say by how many rows") 
   CHECK((leaves["POST /login"] == std::pair(0, 1)));
   CHECK((leaves["GET /orders"] == std::pair(0, 0)));
   CHECK_EQ(named("logout")->leaves(0).sessions, -1);
+  // And which are asked with a session: all but the one that makes it.
+  for (std::size_t i = 0; i < all->calls().size(); ++i)
+    CHECK_EQ(all->has_session(i), all->calls()[i] != "POST /login");
+  CHECK_EQ(all->customer_of({.session = 10'000}), 10'000u);
+  CHECK_EQ(all->customer_of({.session = 10'001, .cold = true}), 1u);
 }
 
 TEST_CASE("load: two runs on one database take different cold sessions") {

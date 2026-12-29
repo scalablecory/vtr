@@ -64,8 +64,10 @@ class Shop:
     """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
 
     def __init__(self, command, way='http1'):
-        # The statements as they arrive, with their names. No measured run logs them.
-        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
+        # The statements as they arrive, with their names. No measured run logs them. And the log of
+        # changes goes to the disk only when somebody waits for that, not five times a second.
+        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|',
+                                        'wal_writer_delay': '10s'})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
@@ -556,6 +558,16 @@ class Database(Case):
         # Two orders were placed, and nothing else is a transaction.
         for words in ('begin lock take place commit', 'lock', 'begin'):
             self.assertEqual(sum(some.count(words) for some in seen), 2, seen)
+
+    def test_what_was_answered_is_on_the_disk(self):
+        """However a session came to its synchronous_commit, which nobody else can read."""
+        for what, status in ((self.place_one, 201), (lambda: self.login(72)[1].status, 200)):
+            late = 0
+            for _ in range(20):
+                self.assertEqual(what(), status)
+                late += shop.data.sql('select pg_current_wal_insert_lsn() >'
+                                      ' pg_current_wal_flush_lsn()') == 't\n'
+            self.assertLessEqual(late, 2)  # PostgreSQL's own work can come between
 
     def place_one(self):
         return shop.ask('POST', '/orders', token_of(70),
