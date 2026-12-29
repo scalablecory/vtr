@@ -161,24 +161,102 @@ RIO stays the plan's later question; it changes a stream, not who gets it.
 
 ## 3. HTTP/3
 
-As the many-connections worker proposes, agreed: byte 0 of our 8-byte ID is the core's
-number XOR a byte of SipHash over the other seven under a secret of all cores; own table
-first, on a miss one hop at most; a new client stays where it arrives. An invented ID
-rarely costs a hop: with 16 cores, 240 of 256 values name no core.
+### Datagrams that reach a core without their connection
 
-What it gets from here: `net.core().index()` and `.count()` (at most 256), the secret, and
-a ring for each core of 256 datagrams of up to 1,500 bytes, copied in: 384 KiB, only with
-`web::h3`. A full ring drops and counts.
+**The problem.** Each core has a socket at the same port, and the system chooses the
+socket by the sender's address and port. A client whose port changes (a phone that goes
+from the home's network to the mobile one, a router that forgets) comes to another core
+from then on, where nobody knows its connection. RFC 9000 5.2.3 names the ways out: pass
+packets on by their ID, or say `disable_active_migration`. Saying it is not enough: a
+router's change of the port is not the client's doing, and 9 still asks the server to cope
+with it.
 
-- **Linux:** a UDP socket for each core with `SO_REUSEPORT`, the first bound without it.
-  `uring::udp_options` gets the field.
-- **Windows:** a socket for each processor of the machine, dealt out to the cores. Outside
-  loopback the adapter's own hash decides, which is not tried here.
+**The rule for a datagram from the core's own socket:**
 
-Two questions for its time: a new connection on a core that is far fuller could be given
-to another one, and each of its packets then pays the hop (worth it for four connections
-with a hundred streams, not for thousands); and on Linux the owner could open a socket
-connected to its client, to which the kernel then delivers without a hop.
+1. The ID is in the core's own table: its connection's, as today. The ordinary case, which
+   costs nothing new.
+2. A short header that ends in the reset token of a client at this address: that
+   connection's (`reset_by`). Before step 3, since the ID of such a packet is random and
+   names another core by chance (15 of 256 with 16 cores).
+3. The ID is 8 bytes long and names another core, and it is no Initial without a token:
+   the datagram is copied to that core with the sender's address, and its bell rung. That
+   core treats it by steps 1, 2 and 4: one hop at most.
+4. Otherwise as today: an Initial begins a connection here, and so on.
+
+**Why not Initials without a token.** A client draws its own first ID, which names another
+core by chance: 6% of all clients would have their connection there, and a hop for each
+packet for life. The price: a client whose port changes within its handshake is not found.
+9 forbids clients that; a router can do it, and then the client has to begin again.
+
+**The name in the ID.** Byte 0 is the core's number XOR one byte of SipHash over the seven
+others, under a secret of the run. 5.1 forbids IDs that tell an observer that they belong
+together, so the number is never bare. A Retry's ID names its core too, since only that
+one can read the token. With one core the IDs stay random, and none of this is in the
+program.
+
+**The danger is the stateless reset** (10.3.2, 21.11). A core that does not know an ID
+must not answer with that ID's token while another core has the connection: a stranger who
+repeats a client's packet from another port would end it. So:
+
+- A core sends a reset only for an ID that names itself or no core at all.
+- A datagram that found no room on its way is dropped and counted, never answered.
+- Each core has a static key of its own, so that a reset sent by the wrong core through a
+  fault has a token that the client does not know. The key is drawn at each start today;
+  one that outlives the program would have to be one for each core's number.
+
+**Who can come, and what is lost**
+
+| What comes | Where it goes | What is lost |
+|---|---|---|
+| a new client's first flight in two datagrams (a post-quantum key alone is 1,184 bytes) | both to one core, as long as the system sends one address and port to one socket | nothing on Linux. Windows: see below |
+| the same while a core joins or leaves: Linux then divides anew | the halves may part | time: the client sends both again, now to one core. The lone half ends by `handshake_timeout` |
+| one for a core that has left | its ring is closed | nothing: its connections had ended. Dropped, counted |
+| one for a core that computes | waits in the ring, as it would in the socket | nothing until the ring is full; then the newest, counted |
+| invented IDs, as many as the line carries | 15 of 256 name another core, with 16 | a copy and a ring of the bell for one in 17. Without the secret nobody can aim |
+| a real client that repeats its own ID from many ports | to its connection's core | the ring of that core fills, and clients who moved to other sockets lose packets; the others do not |
+| a packet copied and sent on by a stranger | to its connection, by the ID | nothing new: 9.3.3 is the connection's affair |
+| another version, or no QUIC at all | steps 1 to 3 are not for it | nothing |
+
+**The way between.** Each core has one ring that all others write to: 256 datagrams of up
+to 1,500 bytes, copied, 384 KiB, made with `web::h3` on more than one core and never
+otherwise. A longer datagram is dropped: `limit_receive` has told clients the size. Nobody
+waits for room. The bell is the one that new connections ring. The answer leaves by the
+owner's own socket, which has the same port, so answers take no hop.
+
+**Sockets.** A core opens its socket when its server begins, and closes it when its last
+connection has ended. So no client waits at a socket of a core that never serves.
+
+- **Linux:** `SO_REUSEPORT` on each, after one bind without it, so that a second program
+  at the port is refused. `uring::udp_options` gets the field; `uring` is the Linux
+  lead's. A filter in the kernel that chooses the socket by the ID was turned down: a
+  classic one cannot compute the keyed hash, and an extended one asks for rights that a
+  program seldom has.
+- **Windows:** `SIO_CPU_AFFINITY` before the bind, a socket for each processor. Not known:
+  what it does on loopback, and who gets a processor's datagrams once its socket is
+  closed. If a client's datagrams follow the processor on which the client runs, they
+  change cores all the time and the halves of first flights part often.
+
+**One experiment before the code, on Windows** (4 processors, 127.0.0.1): sockets with
+`SIO_CPU_AFFINITY` and a client whose thread moves between processors: which socket gets
+each datagram, and what follows when one closes. If they scatter, all cores share a table
+of fixed size, in which the first core to see a new client's ID writes its own number, and
+which Initials without a token ask. Without that need it is not built.
+
+**Tests, each red without its line:** the rule as a plain function over what is known
+here, the kind of packet, the token and the name; a model with random clients whose ports
+change, on made-up cores, beside one endpoint that has them all, in which no live
+connection ends by a reset; a stranger's copy of a live packet on each core; a full ring;
+a core that leaves while datagrams are on their way; first flights in two datagrams while
+cores join; real sockets under ThreadSanitizer.
+
+**Open, for the quiet run and after it**
+
+- What a hop costs. An estimate: a copy of 1,200 bytes and sometimes a wake, a few
+  microseconds.
+- A client that has moved takes the hop for the rest of its connection. On Linux its owner
+  could open a socket connected to it, to which the kernel delivers.
+- A new connection on a core that is far fuller could be given to another, for a hop with
+  each packet: worth it for four connections with a hundred streams, not for thousands.
 
 ## 4. The rest of the server
 
