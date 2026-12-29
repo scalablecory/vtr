@@ -91,30 +91,78 @@ The last is new, and small: the tool is a thing that can do harm by a mistake.
 
 First thing to run for the owner: after 3, against hello-web.
 
-## How long the baseline takes
+## The baseline in one command
 
-A start is what counts (`compare.py`), and a row needs about ten of each server; so the
-runs become short, and a start serves all rows. Ten starts of three servers are 30, as
-A B C, C B A, ...: each two servers take turns, and a pair is judged from the same files.
+    python3 benchmarks/suite/suite.py FOLDER
 
-| | Seconds | How often | Minutes |
-|---|---|---|---|
-| a row for itself: databases 5, server 1, warm-up 13, five runs of 7 | 54 | 30 x 5 protocols x 4 loads | 540 |
-| one start for all rows: databases 5, server 1, warm-up 15 | 21 | 30 | 11 |
-| its rows without a rate: warm for the next protocol 5, one run of 2 + 5 | 12 | 30 x 5 protocols | 30 |
-| its rows with a rate: one run of 2 + 5 at each of three | 21 | 30 x 1 protocol | 11 |
-| before them: `conformance.py`, and the rates for three shares | 150 | 3 | 8 |
-| **together, without the first line** | | | **60** |
+An hour on 8 cores: ten starts of each server, one result file for each start, and the
+page (`FOLDER/page.txt`, also on the screen). The same command goes on in a folder that
+was begun, and makes the page alone when all is there. `--starts 1` tries it in 13
+minutes, without a verdict. `--servers`, `--division 2/2/4` for another choice.
 
-- The first line is the plan as it was: nine hours.
-- The rates are found once for each server, before the starts. The rate at which all three
-  are compared is the lowest one held. At their own rates for a share each has its own.
-- Each start begins with another protocol, so that what the runs before left in the
-  database falls on each row alike. The databases are fresh for each start, not for each
-  protocol as the plan has it: that alone is 10 minutes more, and 42 with a server and a
-  warm-up for each.
-- Not measured yet: whether one run of 5 s is enough. It is when the noise lies between
-  the starts. Twelve starts with five runs of 5 s, split afterwards, show it.
+**What it does,** with minutes as reckoned (to be measured in the first run):
+
+| | What | Minutes |
+|---|---|---|
+| 1 | Looks, and starts nothing yet: each server is of the sources that are there (`built.py`), the tool is an optimized build, the processors that this shell may use, what else computes on the computer now, free disk and memory, the lock of measurements. Prints the division with its reason, and how long all takes. | 0 |
+| 2 | `conformance.py` on each server. One that fails is not measured. | 3 |
+| 3 | The rates at which each server uses 25, 50 and 75 % of its processors, once. | 5 |
+| 4 | 30 starts, in turns A B C, C B A. Each: fresh databases and a server (6 s), warm-up (15 to 20 s), `browse` without a rate by four protocols (12 s each), `browse` by HTTPS at its three rates and at the common one (7 s each). | 49 |
+| 5 | The page. | 0 |
+| | **together** | **57** |
+
+- The common rate is the lowest of the servers' rates at 75 %, so each can hold it.
+- The protocols are HTTP/1.1 without and with TLS, HTTP/2 and HTTP/3. h2c is left out: no
+  browser speaks it, and it would be 6 minutes more. Each start begins with another
+  protocol, so that what earlier runs left in the database falls on each row alike.
+- Other commands have the runs of 20 minutes, TechEmpower's tests and the other scenarios.
+- One run of 5 s for each row is enough only when the noise lies between the starts. The
+  twelve starts of the quiet window say it; else a row takes more runs, and the hour is
+  kept by fewer rows (25 % first), not by fewer starts.
+- Three servers are three pairs. Each pair's page is judged at 1 in 300, so that the whole
+  page names a wrong difference in 1 of 100.
+
+**What the page shows first** is the answer, in words, then the main line, then the rest:
+
+```text
+(numbers invented)
+Tokio answers 41 % more requests a second than vtr, and vtr 60 % more than ASP.NET Core.
+browse, HTTP/1.1, 64 connections, 10 starts of each in turns, 2027-01-05
+
+  requests a second        vtr      Tokio   ASP.NET Core   who was full
+  HTTP/1.1              27,000     38,000        17,000    the server
+  HTTPS                     ...
+
+server on processors 0,2; tool on 4,6; databases on 8,10,12,14: the databases have spare
+time (71 % busy at most), the servers have not. 2 processors say nothing of many.
+```
+
+Then P50, P90 and P99 at the common rate, those at 25, 50 and 75 %, memory, and the CPU
+for a request. Last the three programs' versions and what was not alike. Where no
+difference shows, the first line says that, with the difference that would have shown.
+
+**A row that was not measured stays on the page** with its reason in place of the number,
+never as a zero or a gap, and the first line names a server that is missing:
+
+| Why | The row says |
+|---|---|
+| there is no such server or protocol yet (vtr's HTTP/3, Hyper-V) | not measured: vtr's shop does not speak HTTP/3 yet |
+| the server fails `conformance.py` | not measured: it answers POST /orders wrongly (the first fault) |
+| it is of other sources | not measured: built from other sources; `servers/build.py NAME` |
+| the databases or the tool were full in most starts | the number, and "no verdict: the databases were full, the server 40 % idle" |
+| the rate for a share was not found | not measured: with 75 % asked for it was full at 62 % |
+| wrong answers, or a server that ended | not measured: in 3 of 10 starts it ended |
+| it was stopped before | not measured: 4 of 10 starts; the same command goes on |
+| `/fortunes` and `/cached-queries` on Tokio | not measured: they wait for two packages |
+
+A start that failed is repeated once, at the end, together with the starts of the same
+turn: else its partners were measured on another computer than it. A second failure is a
+result about the server, and stands in the row.
+
+**Careless use:** another program that computes on our processors is named before the
+start, and again on the page when it came later. With fewer than 4 processors it refuses,
+and names `--share` for a trial whose page has no verdict. A file of another commit or
+another division in the folder ends it with the name of the file: a page never mixes two.
 
 ## Not known yet
 
