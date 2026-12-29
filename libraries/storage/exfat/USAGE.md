@@ -587,13 +587,13 @@ GCC 14 in this repository's debug build:
                          frames   reads writes flushes
 nothing                     400       0      0       0
 format a card of 8 MiB     4304      56     47       5
-mount                      4656      28      1       1
+mount                      4592      28      1       1
 unmount                    2416       0      1       1
-make a directory           7088       2      2       0
+make a directory           6768       2      2       0
 open a new file in it      6032       2      0       0
-the first record, sync     4784       1      3       3
+the first record, sync     4464       1      3       3
 one more, sync             4144       2      2       2
-write 64 KiB, sync         4784       1      3       3
+write 64 KiB, sync         4464       1      3       3
 read 64 KiB                1840       1      0       0
 the next name in a list    2928       1      0       0
 rename the file            6192       2      2       2

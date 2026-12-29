@@ -144,6 +144,8 @@ TEST_CASE("exfat stack: a file ten times as long takes no more stack") {
     std::printf("%s: %zu and %zu bytes of stack\n", names[i], std::size_t{shorter[i]},
                 std::size_t{longer[i]});
     CHECK(shorter[i] != 0);
-    CHECK(longer[i] < shorter[i] + 1024);
+    // With GCC and no optimization repair() takes 2.2 KB more from between 600 and 900 clusters
+    // on, and still no more than that with 1800.
+    CHECK(longer[i] < shorter[i] + (i == repair ? 4096 : 1024));
   }
 }

@@ -392,15 +392,15 @@ nothing                     400       0      0       0
 format a card of 8 MiB     4400      56     13       4
 mount                      2960       1      1       1
 unmount                    2704       0      1       1
-make a directory           4976       2      7       4
-open a new file in it      5264       2      0       0
+make a directory           4816       2      7       4
+open a new file in it      5328       2      0       0
 the first line, sync       3696       2      5       5
 one more, sync             3376       2      2       2
 write 64 KiB, sync         3696       2      4       4
 read 64 KiB                2416       3      0       0
-the next name in a list    2640       1      0       0
+the next name in a list    2704       1      0       0
 remove the file            4336       3      1       1
-repair                     7536      42      0       0
+repair                     7472      42      0       0
 the volume: 552 bytes, and 4096 for its sectors
 ```
 
@@ -408,7 +408,7 @@ the volume: 552 bytes, and 4096 for its sectors
   keeps them for the next call. You cannot name another place for them. The first line of
   the table is what the measurement itself takes.
 - **How large are the frames?** Up to 4.9 KB, and with an optimizing Clang 20
-  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 7 and 10 KB.
+  [up to 3.7 KB](examples/fat_cost.clang.out). A repair takes 7 and 9 KB.
 - **What does a line cost the card?** Two writes and two flushes, when it is synced: the
   end of the file and its entry in the directory. When the file grows into a new cluster,
   one more write for each of the card's two tables, and a flush after each. The first line
