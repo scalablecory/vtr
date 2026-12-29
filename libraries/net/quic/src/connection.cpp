@@ -238,17 +238,6 @@ std::size_t connection::add_path(const path_address& a, std::uint8_t local) noex
   return i;
 }
 
-bool connection::check_reset_token(std::span<const std::byte> d) const noexcept {
-  if (d.size() < min_stateless_reset)
-    return false;
-  const auto tail = d.last(reset_token_size);
-  bool hit = false;
-  for (const auto& c : peer_cids_)
-    if (c.live && c.used && c.has_token)
-      hit |= crypto::equal(c.token, tail);
-  return hit;
-}
-
 void connection::receive(std::span<std::byte> d, const path_address& from, std::uint8_t local,
                          instant now) noexcept {
   now_ = now;

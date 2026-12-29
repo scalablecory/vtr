@@ -126,6 +126,17 @@ void connection::name_token(peer_cid& c) noexcept {
   }
 }
 
+bool connection::check_reset_token(std::span<const std::byte> d) const noexcept {
+  if (d.size() < min_stateless_reset)
+    return false;
+  const auto tail = d.last(reset_token_size);
+  bool hit = false;
+  for (const auto& c : peer_cids_)
+    if (c.live && c.used && c.has_token)
+      hit |= crypto::equal(c.token, tail);
+  return hit;
+}
+
 bool connection::issue_cid() noexcept {
   if (cfg_.local_cid_length == 0 || state_ == conn_state::closing ||
       state_ == conn_state::draining || state_ == conn_state::closed)
