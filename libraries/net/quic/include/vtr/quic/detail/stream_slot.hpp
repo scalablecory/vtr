@@ -96,6 +96,14 @@ enum class recv_state : std::uint8_t {
   reset_read
 };
 
+// What happened to a stream, after which it may need its rings of a pool no more.
+enum class ring_end : std::uint8_t {
+  acknowledged, // bytes that we sent, perhaps all that there are
+  send_over,    // nothing of what was written is sent again
+  read,         // received bytes, perhaps all that there are
+  stream_over   // both directions
+};
+
 // A ring of a connection's own for a few bytes to send (connection_memory::small_rings).
 struct small_ring {
   static constexpr std::size_t size = 256;

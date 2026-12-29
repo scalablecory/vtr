@@ -471,16 +471,18 @@ std::size_t endpoint::retry(const header& h, const path_address& from, instant n
   return size;
 }
 
-bool endpoint::begin(connection& c, const accept_info& info, const path_address& from,
-                     instant now) noexcept {
+endpoint::begun endpoint::begin(connection& c, const accept_info& info, const path_address& from,
+                                instant now) noexcept {
   if (c.state() != conn_state::idle)
     c.reset();
   tls_session* const tls = cfg_.tls.make(cfg_.tls.ctx, c.seat_.number);
   c.seat_.session = tls != nullptr && cfg_.tls.done != nullptr;
+  const std::uint64_t before = c.statistics().no_memory;
   if (tls != nullptr && c.accept(cfg_.connection, *tls, info, from, now))
-    return true;
+    return begun::yes;
+  const bool memory = tls == nullptr || c.statistics().no_memory != before;
   c.reset();
-  return false;
+  return memory ? begun::no_memory : begun::no;
 }
 
 endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const path_address& from,
@@ -507,8 +509,8 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
     info.address_validated = true;
   }
   connection* c = slot_for(info.address_validated, now);
-  bool begun = c != nullptr && begin(*c, info, from, now);
-  if (c != nullptr && !begun) {
+  begun did = c != nullptr ? begin(*c, info, from, now) : begun::no;
+  if (did == begun::no_memory) {
     // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'): the
     // same rule as for slots.
     if (!info.address_validated) {
@@ -518,10 +520,10 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
     if (!list(place::unvalidated).empty()) {
       ++stats_.evicted;
       c = list(place::unvalidated).front().of;
-      begun = begin(*c, info, from, now);
+      did = begin(*c, info, from, now);
     }
   }
-  if (begun) {
+  if (did == begun::yes) {
     c->receive(d, from, 0, now);
     ++stats_.accepted;
     out.conn = c;

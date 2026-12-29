@@ -333,6 +333,19 @@ TEST_CASE("quic shared rings: many that make progress hide one that does not for
     CHECK(one->open());
 }
 
+namespace {
+// One takes the last ring and lets it lie: who asks next gets it at the first try. With
+// connections before it that are thought to have rings and have none, it takes several.
+void check_idle_one_is_found() {
+  pair idle, asks;
+  idle.at(after(1));
+  REQUIRE(idle.gets(4, 0, 100));
+  asks.at(after(12));
+  CHECK(asks.gets(4, 0, 50));
+  CHECK(!idle.open());
+}
+} // namespace
+
 TEST_CASE("quic shared rings: any number that hold nothing hide nobody") {
   // Each of them had a ring, before the one that waits took its own.
   few_rings few(1);
@@ -343,12 +356,51 @@ TEST_CASE("quic shared rings: any number that hold nothing hide nobody") {
     REQUIRE(empty.back()->gets(4, 0, 100));
     REQUIRE(read_all(empty.back()->h.server, 4) == 100u);
   }
-  pair idle, asks;
-  idle.at(after(1));
-  REQUIRE(idle.gets(4, 0, 100));
-  asks.at(after(12));
-  CHECK(asks.gets(4, 0, 50)); // the first time
-  CHECK(!idle.open());
+  check_idle_one_is_found();
+}
+
+TEST_CASE("quic shared rings: a stream that ends before its writer was told of room is forgotten") {
+  few_rings few(1);
+  std::vector<std::unique_ptr<pair>> done;
+  for (std::size_t i = 0; i < 20; ++i) {
+    done.push_back(std::make_unique<pair>());
+    auto& h = done.back()->h;
+    h.tap = nullptr;
+    const stream_id id = *h.server.open_stream(stream_kind::uni);
+    REQUIRE(h.server.write(id, pattern(ring + 10, 1), io::write_option::flush) ==
+            std::size_t{ring}); // the writer is blocked, and asks for no event
+    REQUIRE(h.run_until(
+        [&] {
+          (void)read_all(h.client, id);
+          return h.server.writable(id) == ring;
+        },
+        time::seconds(5)));
+    REQUIRE(few.in_use() == 1);
+    REQUIRE(h.server.write(id, pattern(10, 1), io::write_option::flush_and_shutdown_write) ==
+            std::size_t{10});
+    REQUIRE(h.run_until([&] { return few.in_use() == 0; }, time::seconds(5)));
+  }
+  check_idle_one_is_found();
+}
+
+TEST_CASE("quic shared rings: a session ticket that nobody acknowledged is forgotten with its "
+          "connection's close") {
+  few_rings few(1);
+  std::vector<std::unique_ptr<basic_harness<sharing>>> closed;
+  for (std::size_t i = 0; i < 20; ++i) {
+    closed.push_back(std::make_unique<basic_harness<sharing>>(
+        harness_options{.server_tls = {.side = role::server, .seed = 2, .ticket = 300}}));
+    auto& h = *closed.back();
+    h.tap = [](dir d, std::vector<std::byte>& b) {
+      return d == dir::to_server || is_long_header(b[0]);
+    };
+    REQUIRE(h.start());
+    REQUIRE(h.run_until([&] { return h.server.handshake_confirmed(); }));
+    REQUIRE(few.in_use() == 1);
+    h.server.close(0, {});
+    REQUIRE(h.run_until([&] { return few.in_use() == 0; }, time::seconds(5)));
+  }
+  check_idle_one_is_found();
 }
 
 TEST_CASE("quic shared rings: the larger rings of one that went deaf count too") {

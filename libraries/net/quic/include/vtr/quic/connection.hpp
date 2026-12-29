@@ -128,7 +128,7 @@ struct stats {
       range_overflows = 0;           // a range set was full (a received fragment dropped and its
                                      // packet left unacknowledged, or an acknowledged range resent)
   // With connection_memory::pools: packets of which bytes were left out, and writes refused,
-  // for want of a ring.
+  // for want of a ring. And IDs of ours that the endpoint had no memory to keep.
   std::uint64_t no_memory = 0;
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
   // ACKs that RFC 9002 5.1 takes an RTT sample from whose largest acknowledged was an
@@ -527,25 +527,19 @@ private:
     if (mem_.pools != nullptr)
       (this->*pooled().ring_moved)(s, when);
   }
-  // `s` had so many rings of the pools (shared_rings), and may have fewer or more now.
-  void rings_changed(const detail::stream_slot& s, unsigned had) noexcept {
-    if (mem_.pools != nullptr && s.shared_rings() != had)
-      (this->*pooled().count_rings)(static_cast<int>(s.shared_rings()) - static_cast<int>(had));
-  }
-  // Runs a function of the slot that gives rings back, and counts them.
-  using ring_giver = void (detail::stream_slot::*)() noexcept;
-  void give(detail::stream_slot& s, ring_giver giver) noexcept {
-    const unsigned had = s.shared_rings();
-    (s.*giver)();
-    rings_changed(s, had);
+  // The rings of the pools that `s` may need no more, because of `why`, go back.
+  void give(detail::stream_slot& s, detail::ring_end why) noexcept {
+    if (mem_.pools != nullptr)
+      (this->*pooled().give_rings)(s, why);
   }
   // A larger ring for a stream that can use one, when there is one (config::send_rings).
   void grow_ring(detail::stream_slot& s, std::size_t to_write) noexcept {
     if (cfg_.send_rings == nullptr || to_write <= s.tx.room())
       return;
-    const unsigned had = s.shared_rings();
-    s.grow(*cfg_.send_rings, cfg_.max_datagram_size);
-    rings_changed(s, had);
+    if (mem_.pools != nullptr)
+      (this->*pooled().grow)(s);
+    else
+      s.grow(*cfg_.send_rings, cfg_.max_datagram_size);
   }
   // CRYPTO bytes of ours were acknowledged: their ring goes back once all of them are.
   void ticket_acked() noexcept {
@@ -568,6 +562,8 @@ private:
   bool take_handshake_block() noexcept;
   void give_handshake_block() noexcept;
   bool take_receive_ring(bool behind_gap, detail::recv_buffer& rx, vtr::lease& hold) noexcept;
+  void give_rings(detail::stream_slot& s, detail::ring_end why) noexcept;
+  void grow_over_pools(detail::stream_slot& s) noexcept;
   // Gives back the rings that hold no received bytes.
   void give_idle_rings() noexcept;
   void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them

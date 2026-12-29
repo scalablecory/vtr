@@ -14,8 +14,15 @@ using namespace quic_test;
 
 namespace {
 
+// Random numbers that may stop.
+struct entropy_that_stops {
+  random::seeded_source source{3};
+  bool stopped = false;
+  bool fill(std::span<std::byte> out) noexcept { return !stopped && source.fill(out); }
+};
+
 struct rig {
-  random::seeded_source ent{3};
+  entropy_that_stops ent;
   std::array<std::byte, 32> key{};
   config cfg{.entropy = random::entropy_ref(ent), .static_key = key};
   std::unique_ptr<storage> st1 = std::make_unique<storage>(), st2 = std::make_unique<storage>();
@@ -347,13 +354,16 @@ TEST_CASE("quic endpoint: retry_reserve sends Retry before the slots run out") {
 namespace {
 
 // `c` comes from `from` when no slot is free: a Retry, then its Initial with the token.
-endpoint::outcome come_with_token(rig& r, client_side& c, const path_address& from) {
+// `no_entropy`: then the server has no random numbers any more.
+endpoint::outcome come_with_token(rig& r, client_side& c, const path_address& from,
+                                  bool no_entropy = false) {
   auto first = c.first(r.now);
   std::array<std::byte, 1500> reply{};
   const auto retry = r.ep->receive(first, from, r.now, reply);
   REQUIRE(retry.reply > 0);
   c.c.receive(std::span(reply).first(retry.reply), addr(2, 443), 0, r.now);
   const auto d = c.c.send(c.out, r.now);
+  r.ent.stopped = no_entropy;
   return r.ep->receive(std::span(c.out).first(d.size), from, r.now, reply);
 }
 
@@ -400,6 +410,20 @@ TEST_CASE("quic endpoint: with slots free and no memory for a handshake the same
   CHECK(!come_with_token(r, late, addr(14, 1)).accepted); // nobody unproven is left
   CHECK_EQ(r.ep->statistics().refused, 1u);
   CHECK(took.conn->state() == conn_state::handshaking);
+  CHECK(r.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: a handshake that fails for want of anything but memory ends no other") {
+  rig r(false, 16, 1); // two slots, and with one free the address has to be proven
+  std::array<std::byte, 1500> reply{};
+  client_side waits(21), real(22);
+  auto d = waits.first(r.now);
+  const auto first = r.ep->receive(d, addr(11, 1), r.now, reply);
+  REQUIRE(first.accepted);
+  CHECK(!come_with_token(r, real, addr(12, 1), true).accepted);
+  CHECK_EQ(r.ep->statistics().evicted, 0u);
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(first.conn->state() == conn_state::handshaking);
   CHECK(r.ep->consistent());
 }
 

@@ -22,6 +22,8 @@ const detail::pooled_calls connection::over_pools{
     .give_handshake = &connection::give_handshake_block,
     .take_receive_ring = &connection::take_receive_ring,
     .take_write_ring = &connection::take_write_ring,
+    .give_rings = &connection::give_rings,
+    .grow = &connection::grow_over_pools,
     .take_ticket_ring = &connection::take_ticket_ring,
     .give_ticket_ring = &connection::give_ticket_ring,
     .give_crypto_ring = &connection::give_crypto_ring,
@@ -118,6 +120,24 @@ void connection::count_rings(int more) noexcept {
   }
 }
 
+void connection::give_rings(detail::stream_slot& s, detail::ring_end why) noexcept {
+  using enum detail::ring_end;
+  const unsigned had = s.shared_rings();
+  if (why == acknowledged)
+    s.give_send_ring();
+  if (why == send_over || why == stream_over)
+    s.drop_send_ring();
+  if (why == read || why == stream_over)
+    s.give_receive_ring();
+  count_rings(static_cast<int>(s.shared_rings()) - static_cast<int>(had));
+}
+
+void connection::grow_over_pools(detail::stream_slot& s) noexcept {
+  const unsigned had = s.shared_rings();
+  s.grow(*cfg_.send_rings, cfg_.max_datagram_size);
+  count_rings(static_cast<int>(s.shared_rings()) - static_cast<int>(had));
+}
+
 bool connection::take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept {
   const bool one_way = s.rx_state == detail::recv_state::none;
   const auto small = [&]() noexcept {
@@ -207,7 +227,7 @@ bool connection_pools::make_room(const detail::ring_holder& asks) noexcept {
 
 void connection::give_idle_rings() noexcept {
   for (auto& s : mem_.streams)
-    give(s, &detail::stream_slot::give_receive_ring);
+    give_rings(s, detail::ring_end::read);
   if (!crypto_rx_.empty())
     give_crypto_ring();
 }
@@ -259,7 +279,7 @@ void connection::settle_rings() noexcept {
     return;
   // Nothing is sent any more but the close.
   for (auto& s : mem_.streams) {
-    give(s, &detail::stream_slot::drop_send_ring);
+    give_rings(s, detail::ring_end::send_over);
     if (closed)
       s.rx.have.clear();
   }

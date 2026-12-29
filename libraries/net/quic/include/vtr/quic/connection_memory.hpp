@@ -137,6 +137,8 @@ struct pooled_calls {
   void (connection::*give_handshake)() noexcept;
   bool (connection::*take_receive_ring)(bool, recv_buffer&, vtr::lease&) noexcept;
   bool (connection::*take_write_ring)(stream_slot&, std::size_t) noexcept;
+  void (connection::*give_rings)(stream_slot&, ring_end) noexcept;
+  void (connection::*grow)(stream_slot&) noexcept;
   bool (connection::*take_ticket_ring)() noexcept;
   void (connection::*give_ticket_ring)() noexcept;
   void (connection::*give_crypto_ring)() noexcept;

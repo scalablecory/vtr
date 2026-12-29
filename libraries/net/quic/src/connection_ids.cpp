@@ -103,10 +103,11 @@ bool connection::make_cid(connection_id& out) noexcept {
 bool connection::name_first_id(bool on) noexcept {
   if (seat_.owner == nullptr || on == initial_named_)
     return true;
-  if (on)
-    initial_named_ =
-        seat_.owner->add_name(seat_, name_kind::first_id, initial_dcid_.bytes()) == answer::added;
-  else {
+  if (on) {
+    const answer told = seat_.owner->add_name(seat_, name_kind::first_id, initial_dcid_.bytes());
+    initial_named_ = told == answer::added;
+    stats_.no_memory += told == answer::no_memory;
+  } else {
     seat_.owner->remove_name(seat_, name_kind::first_id, initial_dcid_.bytes());
     initial_named_ = false;
   }
@@ -122,6 +123,7 @@ bool connection::make_named_cid(local_cid& c) noexcept {
       return true;
     const answer told = seat_.owner->add_name(seat_, name_kind::id, c.cid.bytes());
     c.named = told == answer::added;
+    stats_.no_memory += told == answer::no_memory;
     if (told != answer::taken)
       return c.named;
   }

@@ -67,7 +67,11 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
       cfg.handshake_timeout < duration::zero() || cfg.ring_timeout < duration::zero() ||
       cfg.max_streams_bidi + cfg.max_streams_uni > mem_.streams.size() || mem_.streams.empty())
     return false;
-  if (!take_handshake_memory() || spaces_[0].read == nullptr)
+  if (!take_handshake_memory()) {
+    ++stats_.no_memory;
+    return false;
+  }
+  if (spaces_[0].read == nullptr)
     return false;
   cfg_ = cfg;
   tls_ = &tls;
@@ -1069,7 +1073,7 @@ bool connection::on_reset_stream(const frame& f) noexcept {
   rx_consumed_ += f.value - s->rx.read;
   s->rx.read = f.value;
   s->rx.have.clear();
-  give(*s, &detail::stream_slot::give_receive_ring);
+  give(*s, detail::ring_end::read);
   s->final_size = f.value;
   s->rx_state = detail::recv_state::reset_recvd;
   s->peer_code = f.error_code;
@@ -1225,7 +1229,7 @@ bool connection::poll_event(event& e) noexcept {
     if (s.ev_writable) {
       s.ev_writable = false;
       s.was_blocked = false;
-      give(s, &detail::stream_slot::give_send_ring);
+      give(s, detail::ring_end::acknowledged);
       e.kind = event_kind::writable;
       return true;
     }

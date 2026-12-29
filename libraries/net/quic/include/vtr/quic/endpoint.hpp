@@ -239,10 +239,11 @@ private:
   // The Retry that asks this client to prove its address, into `reply`; its size, 0 without.
   std::size_t retry(const header& h, const path_address& from, instant now,
                     std::span<std::byte> reply) noexcept;
-  // Begins a connection in `c`, whatever that was before. False: there is no session or no
-  // memory for a handshake, and `c` is free.
-  bool begin(connection& c, const accept_info& info, const path_address& from,
-             instant now) noexcept;
+  // no_memory: there is no session or no memory for a handshake. no: anything else is missing.
+  enum class begun : std::uint8_t { yes, no_memory, no };
+  // Begins a connection in `c`, whatever that was before. Unless it did, `c` is free.
+  begun begin(connection& c, const accept_info& info, const path_address& from,
+              instant now) noexcept;
 
   // What the record answers a datagram of `size` bytes from `from` with, into `reply`.
   std::size_t answer_closed(closed_connection& k, std::size_t size, const path_address& from,

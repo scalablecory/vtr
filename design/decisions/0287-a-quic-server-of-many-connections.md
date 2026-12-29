@@ -109,11 +109,17 @@ chosen; the evidence has both.
   - The connection that ends can be one whose own program has not read for ten seconds,
     though its client did nothing wrong. To the others it is the same ring. A program that
     must wait longer reads the bytes first and keeps them itself.
+  - A long download whose user pauses it is such a client: while the pool is dry it ends
+    after ten seconds, before the 30 s after which the web host ends a response that makes
+    no progress. With rings free it has those 30 s.
 - **15. A handshake that finds no memory is treated as one that finds no slot.** The
   buffers of the handshakes and the TLS sessions can have a limit of their own, and
   invented Initials would fill it while slots are free. So a client that has not proved
   its address gets a Retry then, and one that has takes the memory of the oldest handshake
-  that has not. It is refused only when there is no such one.
+  that has not. It is refused only when there is no such one, or when its handshake fails
+  for another reason than memory. There is no limit for each address: one real address can
+  fill that memory with handshakes it does not finish, for `handshake_timeout` (10 s) each
+  time.
 - **14. A connection has three small rings of its own** (256 bytes each) for the one-way
   streams that it opens: for a few bytes always, and for more, in pieces, when the pool is
   dry. HTTP/3's control stream and QPACK's two are such streams, and it must close the
@@ -138,6 +144,9 @@ Not built, and proposed with it:
 - Items 11 to 14 add 12.9 KB to such an image on x86-64 (hello_web). A small request over
   the in-memory link takes 328,257 instructions instead of 327,733 with fixed storage,
   both ends counted, and 329,651 with memory on demand.
+- A program without a `connection_pools` links none of what works on pools. It pays 1.5 KB
+  of code (`quic_first`, Clang 20) for the places in `connection` that ask whether there
+  are any, each a test and a call. Only a second class of connection would save them.
 - Which closing connection gives its slot to a new client is now the one that began to
   close first, not the one that ends first. Its record keeps its own end.
 - With 524,288 entries (58,000 connections with nine IDs each) the next doubling is 1.8 ms
@@ -165,9 +174,12 @@ Not built, and proposed with it:
   | 8 | 5 % | 20 | 20 | 20 |
   | 16, 32 | both | 20 | 20 | 20 |
 
-  With other seeds, in 16 worlds of 4 to 7 rings: without loss all 320 clients got their
-  bytes, at 5 % loss 316 and at 20 % 266. A client's repeats come at doubling distances,
-  and each needs luck twice, on the link and with a ring.
+  With all items, in 16 other worlds of 4 to 7 rings for each loss: without loss and at 5 %
+  all 320 clients got their bytes, at 20 % 312. The other 8 ended with an error and none
+  hung: 2 gave way by item 13 after 18 s, 6 ended by their idle timeout, and both sides
+  were closed after 68.3 s at the latest. With 20 or 40 rings none ended. While there is no
+  ring a client's repeats come at doubling distances, so after it one lost answer is enough
+  for the 30 s of the idle timeout.
 - Item 13: the same 20 clients (`quic_shared_rings_test`), beside one that has a byte
   behind a gap on each of 12 streams and so holds all rings but the last, for at most two
   minutes. Clients that got all their bytes, and when the last one had them:
@@ -195,6 +207,9 @@ Not built, and proposed with it:
 
   A connection is 46 KB of slot and 11 KB that HTTP/3 takes for it. No client was refused.
   In the busy run the kernel threw away 217,295 datagrams, and one connection of the
-  10,000 had no answer in its 14 s; why that one, is not known.
+  10,000 had no answer in its 14 s. Such a run again, for 12 s with the state of both sides
+  printed: 41 requests without an answer at the end, 40 with `connection_storage`, because
+  the kernel had dropped their datagrams and the repeats come at doubling distances. With
+  the same connections on two sockets every request was answered, in 756 ms at most.
 - `quic_endpoint_churn_test`: random lives of clients, each datagram compared with a model
   that walks over all connections as the code did before.

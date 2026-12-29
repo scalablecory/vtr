@@ -154,7 +154,7 @@ std::expected<std::size_t, stream_error> connection::read(stream_id id, std::spa
   if (n) {
     on_app_read(*s, n);
     ring_moved(s, instant::max());
-    give(*s, &detail::stream_slot::give_receive_ring);
+    give(*s, detail::ring_end::read);
   }
   if (s->rx_state == detail::recv_state::data_recvd && s->rx.read == s->final_size) {
     s->rx_state = detail::recv_state::data_read;
@@ -183,7 +183,7 @@ std::expected<void, stream_error> connection::reset_stream(stream_id id,
   s->fin_pending = false;
   s->tx.lost.clear();
   s->blocked_pending = false;
-  give(*s, &detail::stream_slot::drop_send_ring); // nothing of it is sent again
+  give(*s, detail::ring_end::send_over);
   return {};
 }
 
@@ -229,8 +229,8 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
     credit_since_ = std::min(credit_since_, now_);
     owe_streams(uni);
   }
-  give(s, &detail::stream_slot::shrink);
-  give(s, &detail::stream_slot::give_receive_ring);
+  give(s, detail::ring_end::stream_over);
+  s.shrink(); // back to the storage's ring, where it has one
   s.used = false;
 }
 

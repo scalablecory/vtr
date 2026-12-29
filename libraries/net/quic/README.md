@@ -226,7 +226,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
   no ring are left out, and their packet comes again. The connection whose ring has gone
   longest without progress then gives way: after `config::ring_timeout` (10 s) it is
-  closed with INTERNAL_ERROR, also when it is this side's program that does not read. A
+  closed with INTERNAL_ERROR, also when it is this side's program that does not read, or a
+  user who paused a long download: the web host's 30 s for that count only while there are
+  rings. A
   client's one byte on a stream holds a whole ring until it is read, so a program that
   wants a limit sets one on the pools (`alloc::limited`).
   The larger rings of `config::send_rings` count too. When their pool and the `rings` pool
@@ -240,7 +242,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   memory for one more handshake or TLS session, first Initials get a Retry and a validated
   client takes the slot of an unvalidated handshake.
   A flood of spoofed Initials therefore costs Retry packets (each smaller than its
-  trigger), not slots; a flood of validated clients still fills them.
+  trigger), not slots; a flood of validated clients still fills them, also from one
+  address: there is no limit for each.
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
   argument), a new client takes the slot of a closing or draining connection (RFC 9000
   10.2.1 lets it keep only the IDs and the close packet): the record answers the old
@@ -285,7 +288,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - `quic_connection_test` (42 cases): handshakes, transfers, twelve lossy and corrupting
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
-  error. `quic_endpoint_test` (21): routing, slots, stateless reset, Retry tokens,
+  error. `quic_endpoint_test` (22): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
@@ -294,7 +297,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (6): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.
-  `quic_shared_rings_test` (18): who gives way, and 20 clients at a few rings. Seven of
+  `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
   these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
 - One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when

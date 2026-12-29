@@ -90,6 +90,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
         many datagrams with one call (`recvmmsg`, GRO)?
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
+  - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
+        item 15): one real address can answer the Retries and fill their memory for 10 s
+        at a time. The same for the slots. Many users may share an address (a NAT), so the
+        limit is a share of what there is, not a number.
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
         of 1.8 ms, during which the server does nothing else.
   - [ ] On a socket that reports ICMP, reports that never end may keep a QUIC server from
