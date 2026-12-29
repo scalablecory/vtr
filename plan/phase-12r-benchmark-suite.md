@@ -504,8 +504,9 @@ for each core. For the owner: point it at any server and read the table.
     - [x] Its numbers on up to 4 processors, on a quiet machine: 3.91 times as many
           answers on four, for a page that computes (`web-server`'s README).
       - [ ] A page that costs its handler nothing was answered 2.44 times as often on two
-            processors as on one. More than twice is not explained: something slows the
-            server when it has one processor alone.
+            processors as on one. More than twice is not explained. First suspects, for
+            the next quiet window: the warm-up, or a load tool on the server's first
+            processor.
       - [ ] More than 4 processors (the owner's word), and Windows.
     - [x] A thread is not bound to its processor: bound ones were as fast (decision 0289,
           item 13 and the numbers in its Evidence).
