@@ -434,6 +434,14 @@ TEST_CASE("load: so little computing that somebody else must do the work is not 
   CHECK(!has(text, "waited for something else"));
 }
 
+TEST_CASE("load: standing in line is the reason for a small share only when it cost that much") {
+  CHECK(load::line_is_why(0.5, 0.5, 0.9));     // half of its processor went to another program
+  CHECK(!load::line_is_why(0.002, 0.54, 0.5)); // it waits for its disk, and computes nothing
+  CHECK(load::line_is_why(0.4, 0.2, 0.6));     // half of what is missing
+  CHECK(!load::line_is_why(0.4, 0.19, 0.6));   // less than that
+  CHECK(!load::line_is_why(0.88, 0.04, 0.9));  // hardly any wait
+}
+
 TEST_CASE("load: a full thread in a server that is not full is told, and sockets not seen") {
   load::options what = *typed({"localhost"});
   const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};

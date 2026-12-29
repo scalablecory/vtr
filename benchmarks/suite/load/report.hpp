@@ -44,6 +44,10 @@ inline constexpr double full_server = 0.85;
 // costs the server at least a call to read and one to write, which are more than a microsecond.
 [[nodiscard]] bool believable(vtr::time::duration computed, std::uint64_t requests,
                               std::size_t at_once) noexcept;
+// Whether standing in line kept a server from this share: with the processors for which it stood
+// there it would have come at least half-way from `share` to `wanted`. A server that computes next
+// to nothing stands in line for a large part of that, and has lost nothing by it.
+[[nodiscard]] bool line_is_why(double share, double in_line, double wanted) noexcept;
 [[nodiscard]] std::string too_little_text();
 // "27 %".
 [[nodiscard]] std::string whole_percent(double share);

@@ -318,6 +318,9 @@ for each core. For the owner: point it at any server and read the table.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
+  - [ ] That the server stood in line for a processor is told by the part of the time that
+        it wanted one. For a server that computes a few microseconds for a request of
+        milliseconds that part can be large, and its times hardly longer.
 - [x] With a rate all threads take from one line of due requests, so a request waits only
       while no connection is free, and the number of threads changes no time.
   - [ ] A connection that is just being made again counts as a free one, so a request can

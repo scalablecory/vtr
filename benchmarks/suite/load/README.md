@@ -130,7 +130,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_words_test` (28 cases): what is typed, the first look, and every line of the
+- `load_words_test` (29 cases): what is typed, the first look, and every line of the
   report.
 - `load_share_test` (9 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true

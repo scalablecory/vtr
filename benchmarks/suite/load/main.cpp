@@ -220,7 +220,7 @@ finding too_little(std::uint32_t wanted, const load::options& look, const bench&
       load::whole_percent(*most.share) + " of " + load::processors_text(on.processors);
   const std::string begin = "the server does not stay at " + std::to_string(wanted) + " %. ";
   finding out;
-  if (last.work.in_line > load::much_in_line) {
+  if (load::line_is_why(*last.share, last.work.in_line, wanted / 100.0)) {
     complain(begin + "The most was " + reached + ". " + load::in_line_text(last.work.in_line) +
              ". Stop other programs, or give the server processors of its own with taskset");
     out.missing = "the server stood in line for its processors";

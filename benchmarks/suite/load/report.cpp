@@ -164,6 +164,11 @@ bool believable(vtr::time::duration computed, std::uint64_t requests,
          least_ns * static_cast<double>(requests);
 }
 
+bool line_is_why(double share, double in_line, double wanted) noexcept {
+  const double waited = in_line < 1 ? share * in_line / (1 - in_line) : 1;
+  return in_line > much_in_line && 2 * waited >= wanted - share;
+}
+
 std::string too_little_text() {
   return "the server's processes computed less than a microsecond for each request, so another "
          "process does its work. Name that one with --server-pid";

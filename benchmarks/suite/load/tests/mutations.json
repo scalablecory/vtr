@@ -408,6 +408,14 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
+  "from": "  return in_line > much_in_line && 2 * waited >= wanted - share;",
+  "to": "  return in_line > much_in_line && 2 * waited >= wanted - share - 1;",
+  "test": "load_words_test",
+  "filter": "the reason for a small share",
+  "why": "a server that waits for its disk is told that other programs have its processors"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
   "from": "std::clamp(0.1 * wanted, 0.01, 0.05)",
   "to": "std::clamp(0.2 * wanted, 0.01, 0.05)",
   "test": "load_words_test",
