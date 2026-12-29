@@ -220,6 +220,19 @@ costs that no trace asks for stay in 12k, 12j and 17.
         each counter one sentence of what it counts and one of what it leaves out.
   - [ ] A script counts the lines of the three shops for the README's table and says when
         the table is stale.
+- [ ] 16. Nobody holds a core for long (the owner's question about PBKDF2, 2026-12-29:
+      whether such functions "allow other tasks to process between loops"; the rest is
+      Claude's reading). Passwords and PostgreSQL's sign-in go in steps, 0.5 ms and 256
+      rounds; the others were not looked at.
+  - [ ] The suite's vtr servers count steps over 1 ms (`set_stall_threshold`) under load,
+        and the report names what took them: a large JSON document, a page's compression,
+        a signature, the end of thousands of connections.
+  - [ ] What takes longer by its input's size gets steps, or its guide names the size.
+  - [ ] The guides of `executor` (`Everything is slow in fits`) and `web-server` (`One
+        thread serves all`) name `sync::workers` for heavy work: today neither does, and
+        the PC's lead looked there and thought that vtr had no such thing.
+  - [ ] The shop's passwords on `sync::workers` beside the keeper on the loop, measured
+        with 1 and 8 processors: is an idle core worth the way there and back?
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
