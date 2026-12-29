@@ -22,6 +22,19 @@ every host it builds for, its dashboard shows it, and each protocol library meet
       screen. The dashboard (12g's (i)) shows the transport in use, the upstream
       servers, and each query's answer or failure. Tested on the QEMU test and in the
       twin, against a simulated upstream for each transport.
+  - [ ] Claude's reading (2026-12-28, `platforms/web-host` read for it): how DNS over TLS
+        gets in. A host has no `net::network`, so `dns::over_tls` does not fit it as it
+        is. Each host makes a `dns::resolver<Sockets, exec::executor, 4>` over its stack's
+        sockets (`linux/include/vtr/web/app.hpp`, `uefi/include/vtr/web_host/`
+        `uefi_routes.hpp`), puts `lease_resolver`, `listed_resolver` or
+        `reported_resolver` around it, and gives that to its `dns::connector` and its NTP
+        part. The kept connections take the place of `Sockets`, so those wrappers and the
+        dashboard's reports stay. They need `loop()`, `connect()`, `entropy()`, a clock
+        and the authorities, which each host has in another shape: an adapter of some
+        twenty lines for each. The servers are then fixed: `lease_resolver` and
+        `listed_resolver`, which follow DHCP, are left out in this mode. The host's clock
+        is set by NTP, whose servers are names: the first one has to be asked for by
+        address, or by name in the clear, and that shown.
 - [ ] Security: lookups of one name at once send a query each, which multiplies a forger's
       chance. A guide's reader measured it: 100 lookups of `www.example.com` started
       together sent 100 queries, each with its own ID and port. RFC 5452 section 5: "Any
