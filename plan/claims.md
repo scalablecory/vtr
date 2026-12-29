@@ -77,6 +77,21 @@ Claude's reading, the protocol both leads follow:
     tidy units the preset never built fingerprinted by include directories, QEMU output
     files read by position, and two fuzz findings (cxxabi's overflowing LSDA action
     displacement and tls's short TLS 1.2 ClientHello extensions block). Merge freely.
+  - **For the next Linux lead session: 12i batch 1 and its worker** (2026-12-28): batch
+    1 (items 1, 2 and part of 3) is merged and pushed; 12i stays open at item 3's
+    remaining sub-items (B1.4's fallbacks and 405, B1.5's events captures, the body-rule
+    cost share), the owner's answer to question 2, and the rest of the phase (B2, A1 to
+    A3, the guide). Decision 0286 is proposed until the owner accepts it. Worker
+    `af06a036451588376` (worktree `.claude/worktrees/agent-af06a036451588376`, branch
+    `worktree-agent-af06a036451588376`) built batch 1 and was paused; this session is
+    closed, so it cannot be resumed. Its branch tip ab18566c0 is main's history
+    (e653862f3 plus the self-review merged in 488a440a1) and holds nothing unmerged; its
+    worktree's `build/` (2.1 GB) holds its `brief.md` and check logs. Remove both when
+    wanted (`git worktree remove` and `git branch -d`), or reuse the worktree for batch
+    2 after fast-forwarding it to main. Its self-review is
+    `plan/self-reviews/2026-12-28-12i-batch1.md`, its lessons are filed in 488a440a1,
+    and the two `hello_inlined_linux` expected survivors under linux-clang are named in
+    `plan/phase-12i-application-framework.md`.
 - **Linux lead, the full exception experience on VM images** (2026-12-27, 12g's T3 and T9,
   M5): `VTR_ASYNC_FRAMES` (decision 0107 items 4 and 5) in `libraries/core/coro`,
   `cxxabi`, `throw-trace` and `unwind`, `vtr_profile` in `cmake/`; the trace-name table
