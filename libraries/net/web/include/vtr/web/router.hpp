@@ -177,7 +177,8 @@ struct route_name {
 };
 
 // A table `Table` over the state objects `State...` (one of each type), each referenced:
-// they must outlive the router. A member-function handler is called on the state of its
+// they must outlive the router. A `const S` is one that no handler may change: those of the
+// table take it as `const S&`. A member-function handler is called on the state of its
 // class. One router may serve any number of connections on its core; a request is
 // matched and its handler called within one call, so nothing is shared across requests
 // but the state objects and the stats.
@@ -426,7 +427,7 @@ private:
     if constexpr (std::is_same_v<std::remove_cvref_t<A>, http::request_head>)
       return (head);
     else
-      return (std::get<std::remove_cvref_t<A>&>(states_));
+      return (std::get<detail::state_for<A, State...>>(states_));
   }
 
   // A body-route table's request: matched once; when the route chosen binds the whole body,
@@ -851,17 +852,20 @@ private:
 };
 
 namespace detail {
+// A copy is made of an object that is given as const, and of no other (invoke.hpp, kind_of).
 template <class T, class Args>
 struct args_take : std::false_type {};
 template <class T, class... A>
 struct args_take<T, std::tuple<A...>>
-    : std::bool_constant<(
-          (std::is_lvalue_reference_v<A> && std::same_as<std::remove_cvref_t<A>, T>) || ...)> {};
+    : std::bool_constant<(((std::is_lvalue_reference_v<A> || std::is_const_v<T>) &&
+                           std::same_as<std::remove_cvref_t<A>, std::remove_const_t<T>>) ||
+                          ...)> {};
 template <class Table, class T, std::size_t... I>
 consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
   using tb = table<Table>;
   return ((args_take<T, typename tb::template at<I>::traits::args>::value ||
-           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>, T>) ||
+           std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>,
+                        std::remove_const_t<T>>) ||
           ...);
 }
 template <class T, class Guards>
@@ -869,13 +873,15 @@ inline constexpr bool guards_take = false;
 template <class T, class... Guards>
 inline constexpr bool guards_take<T, type_list<Guards...>> =
     ((args_take<T, typename Guards::traits::args>::value ||
-      std::same_as<std::remove_const_t<typename Guards::traits::object>, T>) ||
+      std::same_as<std::remove_const_t<typename Guards::traits::object>, std::remove_const_t<T>>) ||
      ...);
 } // namespace detail
 
 // Whether some route or filter of `Table` binds a state object of type `T` (a `T&` parameter,
 // or a member function of `T`): a composition builds and passes a state object only when its
-// table asks for it, so an application that never names it pays nothing for it.
+// table asks for it, so an application that never names it pays nothing for it. A `const T`
+// binds as `T` does, also to a parameter that is a copy (`T`); the router then refuses a handler
+// or filter that could change it.
 template <class Table, class T>
 inline constexpr bool binds_state =
     detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{}) ||

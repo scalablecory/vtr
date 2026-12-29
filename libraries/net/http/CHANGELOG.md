@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `request`, `response_fields` and `retained` say that they belong to one core
+  (`for_one_core`), so `net::run_on_every_core` refuses to give one to all.
+  Usage guide unchanged: a program does not write it.
 - Fixed: the peer watch covers a request with a body in the awaited, pulling and mixed
   kinds. The watch reads into the connection buffer's spare room without taking the body
   away and stays with it while it is incomplete; the body reader pauses the watch before

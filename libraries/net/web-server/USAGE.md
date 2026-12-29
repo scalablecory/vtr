@@ -93,8 +93,9 @@ Link `vtr::web-server` and `vtr::net-system`, the network of the system you buil
 
 **A front page.** Whoever types the address and nothing behind it asks for `/`. This table
 has nothing there, so the server leads the browser to its first page: the first GET that
-needs no more than its address, here `/porch`, which is also the address in the server's
-line. Give the table a `web::get<"/", ...>` when you have something better to show.
+needs no more than its address and has no `web::filter` before it, here `/porch`, which is
+also the address in the server's line. Give the table a `web::get<"/", ...>` when you have
+something better to show.
 
 **The port is taken?** The line before the error says which one. The server does not move
 to another by itself: people have its address in a bookmark, and a firewall has its port.
@@ -384,6 +385,96 @@ enough for you, say `web::password_over_http` in place of `web::password`.
 nobody else does; Windows does not ask again. To undo that, open "Allow an app through
 Windows Firewall" in the settings, press "Change settings", and tick the program.
 
+## Tell your customers apart
+
+One password is one lock for all. Where each person has something of their own, a filter
+finds out who asks, and the handlers behind it get that person:
+
+<!-- example: examples/bills.cpp -->
+```cpp
+// A shop's prices for everybody, and each customer's bill for that customer alone:
+//   GET /prices    GET /me/bill, with "Authorization: Bearer <the customer's token>"
+#include <array>
+#include <print>
+#include <span>
+#include <string_view>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/net/system_network.hpp>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/serve.hpp>
+
+using namespace vtr;
+
+struct customer {
+  std::string_view name, bill;
+};
+struct account {
+  std::string_view token;
+  customer owner;
+};
+struct shop {
+  std::array<account, 2> accounts{{{"q8Zr2vLw", {"Ann", "Ann: 12.50\n"}}, // from a database
+                                   {"m3Xk9tPb", {"Bob", "Bob: 7.00\n"}}}};
+};
+
+// The filter: which customer asks, or the answer 401.
+web::result<customer, web::unauthorized_t<"Bearer">> who_asks(const shop& s,
+                                                              web::field<"authorization"> given) {
+  constexpr std::string_view scheme = "Bearer ";
+  if (!given.value.starts_with(scheme))
+    return web::unauthorized<"Bearer">();
+  const auto token = std::as_bytes(std::span(given.value.substr(scheme.size())));
+  for (const account& each : s.accounts)
+    if (crypto::equal(token, std::as_bytes(std::span(each.token)))) // its time tells no guesser
+      return each.owner;
+  return web::unauthorized<"Bearer">();
+}
+
+std::string_view prices() { return "lamp: 12.50\n"; }
+std::string_view bill(const customer& asking) { return asking.bill; }
+
+struct shop_api : web::routes<web::get<"/prices", prices>,
+                              web::group<"/me", web::filter<who_asks>, // before all in this group
+                                         web::get<"/bill", bill>>> {};
+
+int main() try {
+  const shop corner;
+  net::run([&](auto& net) { return web::serve<shop_api>(net, corner); });
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/bills.out -->
+```text
+$ ./bills &
+serving on http://127.0.0.1:8080/prices
+$ curl localhost:8080/prices
+lamp: 12.50
+$ curl -H "Authorization: Bearer q8Zr2vLw" localhost:8080/me/bill
+Ann: 12.50
+$ curl -H "Authorization: Bearer m3Xk9tPb" localhost:8080/me/bill
+Bob: 7.00
+$ curl localhost:8080/me/bill
+Unauthorized
+$ curl -H "Authorization: Bearer q8Zr2vL" localhost:8080/me/bill
+Unauthorized
+$ fg
+./bills
+^C
+```
+
+`who_asks` runs before each route of its group. Either it returns a customer, whom every
+handler there can take as a parameter, or its answer goes out and no handler runs. A route
+that you add to the group later has the same guard. `/prices` stands outside, so everybody
+sees it.
+
+A token is as good as a password to whoever hears it: serve other machines over
+[https](#let-the-phones-in-the-house-use-it-over-https). Make each
+token of 16 bytes or more from `net.entropy()`, not a short one as here. The table works
+with `net::run_on_every_core` as it is, because the shop is `const`.
+
 ## Go on with your own work meanwhile
 
 A kettle warms its water whether or not somebody asks. Both run in the same thread, and
@@ -432,11 +523,11 @@ lost is saved when it changes. To end the server from your program, let
 the work beside it return: `when_any` then stops the server through `stop`, and the open
 requests still get their answers. The options and `stop` can stand in any order.
 
-**One thread serves all.** A handler that computes for a second holds up everybody for
-that second, and so does your own work beside the server. One that waits, for a file or
-another server, is a coroutine and holds up nobody; what it knew of your objects may have
-changed when it goes on. Give what it waits for its `io::cancel_token`, a parameter as the
-others, or the server's end waits for it.
+**One thread serves all**, unless you [use every core](#use-every-core). A handler that
+computes for a second holds up everybody for that second, and so does your own work beside
+the server. One that waits, for a file or another server, is a coroutine and holds up
+nobody; what it knew of your objects may have changed when it goes on. Give what it waits
+for its `io::cancel_token`, a parameter as the others, or the server's end waits for it.
 
 **Say what is too much.** `web::limits` has no limit on connections and requests unless
 you set one. Here the fifty-first connection is told to come back later, and a body of
@@ -453,6 +544,119 @@ long answer is there whole until the client has read it. A body is there whole t
 the handler sees it, on every route. A client that keeps back the last byte of a body of
 64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
 `web::times::body` lets it.
+
+## Use every core
+
+One core is enough for most programs. When your handlers compute, or very many people ask,
+let all cores serve. On Linux that is `net::run_on_every_core` in the
+place of `net::run`. A ferry with 40 seats, of which nobody gets the seat of somebody
+else:
+
+<!-- example: examples/ferry.cpp -->
+```cpp
+// Sells the seats of a ferry on every core of the computer, each of them once:
+//   GET /seats    POST /seats
+#include <print>
+#include <vtr/net/system_cores.hpp>
+#include <vtr/sync/guarded.hpp>
+#include <vtr/web/json.hpp>
+#include <vtr/web/serve.hpp>
+
+using namespace vtr;
+
+struct ferry {
+  int seats = 40;
+  int sold = 0;
+};
+using shared_ferry = sync::guarded<ferry>; // which one core at a time looks at or changes
+
+struct ticket {
+  int seat;
+  static constexpr auto json = json::members();
+};
+struct notice {
+  int free;
+  static constexpr auto json = json::members();
+};
+
+notice free_seats(shared_ferry& boat) {
+  return {boat.with([](ferry& it) { return it.seats - it.sold; })};
+}
+// Looks and takes in one with(): another core may want the last seat at the same moment.
+web::result<ticket, web::conflict_t> sell(shared_ferry& boat) {
+  const int seat = boat.with([](ferry& it) { return it.sold < it.seats ? ++it.sold : 0; });
+  if (seat == 0)
+    return web::conflict();
+  return ticket{seat};
+}
+struct ferry_api : web::routes<web::get<"/seats", free_seats>, web::post<"/seats", sell>> {};
+
+int main() try {
+  shared_ferry boat;
+  net::run_on_every_core([](auto& net, auto& it) { return web::serve<ferry_api>(net, it); }, boat);
+  std::println("{} seats sold", boat.with([](ferry& it) { return it.sold; }));
+} catch (const failure& e) {
+  std::println(stderr, "{}", e.what());
+  return 1;
+}
+```
+
+<!-- output: examples/ferry.out -->
+```text
+$ ./ferry &
+serving on http://127.0.0.1:8080/seats, on ...
+$ curl localhost:8080/seats
+{"free":40}
+$ curl -X POST localhost:8080/seats
+{"seat":1}
+$ curl -X POST localhost:8080/seats
+{"seat":2}
+$ seq 100 | xargs -P 20 -n 1 curl -s -X POST localhost:8080/seats | grep -o seat | wc -l
+38
+$ curl localhost:8080/seats
+{"free":0}
+$ fg
+./ferry
+^C
+40 seats sold
+```
+
+To those who ask it is one server, and to you too: one line says that it serves, one
+certificate and one password are good on all cores, and `web::limits` counts everything
+together. Whoever connects goes to the core that has the fewest connections, and stays
+there.
+
+**Two cores may be in your handlers at the same moment.** So the objects that they get
+stand behind the program in the call, and each is one of these:
+
+| You give | The handlers take | What it is for |
+| --- | --- | --- |
+| a `sync::guarded<ferry>` | `sync::guarded<ferry>&` | what they change: one core at a time is inside `with()` |
+| a `const` object | `const prices&` | what nobody changes |
+| `net::one_each<shop>(settings)` | `shop&` | one for each core, such as its connection to a database |
+
+What belongs together is done in one `with()`: between two of them somebody else may have
+taken the last seat. Forget the `guarded`, or make the object inside the program, where
+each core would have a ferry of its own, and the compiler says what to write. With a
+`net::one_each` in the call it cannot see the second mistake. Then the server says so when
+it starts, on your computer with one core as on the one with 32.
+
+**What came with a request stays with it.** Its bytes lie in memory of the core that
+answers it. To keep a name that a client sent for everybody, copy it into a `std::string`
+in the `guarded`. A `web::arena` or a stop token in there does not compile. A
+`std::string_view` does, and leads to bytes that are gone when the request is.
+
+**Ending it is for all, too.** Ctrl-C ends the server on every core. From your program
+`net.core().end_all()` does. [Work beside it](#go-on-with-your-own-work-meanwhile) that
+only returns ends the server of its own core, and a line tells you that others may still
+serve, and whether the name of `web::found_as` is gone with it.
+To serve something else at the same port afterwards, let `net::run_on_every_core` return
+and call it again. `net.core().first()` is true on one core alone, for work that is to be
+done once.
+
+What the compiler does not see is a global variable that a handler changes, or a pointer
+in a `const` object. [net-linux's
+guide](../../../hal/linux/net-linux/USAGE.md#use-every-core) has the whole list.
 
 ## When it goes wrong
 
@@ -530,8 +734,8 @@ same calls without the password. `told()` has the lines about handlers that fail
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only,
-and one password for everybody is the only lock it has.
+It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1 only.
+One password for everybody comes with it; accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -540,5 +744,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
-- "Several threads: a second server on the same port, in a thread of its own." breaks 4:
-  one processor core is all that it uses. Wanted: `web::threads{4}`.
+- "Every core on Windows and on a board." breaks 4: there one core is all that it uses.
+  Wanted: `net::run_on_every_core` on Windows.
+- "News from one core to the event streams of the others." breaks 4: a page that waits for
+  news hears those of its own core alone. Wanted: a signal that all cores hear.

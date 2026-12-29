@@ -460,6 +460,14 @@
   changed between the two is not tested again when its record is stale. The changed stage
   should take those tests in. The tier run in another checkout gets past it. (The PC's
   lead, a round that failed twice with no failing test, 2026-12-25.)
+- [ ] **N185.** `check.py done`, from the self-review of `web::serve` on every core
+  (2026-12-29):
+  - [ ] It keeps the steps of precheck that finished, as it keeps passed tests, so that a
+    second run goes on where the first was stopped; and it says before it starts when the
+    changed components are too many for precheck to fit, with the command that runs it
+    alone (eight components: 3 min 44 s, "NOT FINISHED" twice).
+  - [ ] "Failed the last time" names the worktree and commit of the failure when they are
+    not this tree's.
 - [ ] **N184.** `tools/merge_notes.py [REPORTED_COMMIT]`: for a worker's self-review, the
   commits on `origin/main` after its reported head (or after the merge commit), each
   with id, subject and changed paths, instead of a 500-line `git show` read by hand.

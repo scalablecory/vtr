@@ -1,8 +1,9 @@
 // The page that a person sees who types a server's name and nothing behind it (vtr/web/serve.hpp).
 // When no route of the table takes GET /, the server adds one, which leads to the table's first
 // page: 302 with its path (RFC 9110 15.4.3). A page is a GET without a parameter, without a
-// predicate and without a stream. All of it is found out while compiling: a table that has a
-// front page of its own, or no page to lead to, is served as it is.
+// predicate, without a stream, and not behind a web::filter, which may refuse whoever comes. All
+// of it is found out while compiling: a table that has a front page of its own, or no page to
+// lead to, is served as it is.
 #pragma once
 
 #include <array>
@@ -11,17 +12,22 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/http/handler.hpp>
+#include <vtr/web/filters.hpp>
 #include <vtr/web/routes.hpp>
 
 namespace vtr::web::detail {
 
 // A route's whole path: the prefixes of its groups, then its own.
 struct page_path {
-  // Each prefix has a segment or more, of which a pattern has 16 at the most.
+  // Each has a segment or more, of which a pattern has 16 at the most.
   std::string_view parts[18];
   std::size_t count = 0;
+  bool filtered = false; // a filter stands before it
 
-  consteval void add(std::string_view part) { parts[count++] = part; }
+  consteval void add(std::string_view part) {
+    if (!part.empty())
+      parts[count++] = part;
+  }
   [[nodiscard]] consteval std::size_t size() const {
     std::size_t all = 0;
     for (std::size_t i = 0; i < count; ++i)
@@ -47,11 +53,8 @@ struct page_path {
   [[nodiscard]] consteval bool takes_front() const {
     if (size() == 1)
       return true;
-    for (std::size_t i = 0; i < count; ++i)
-      if (!parts[i].empty())
-        return parts[i].starts_with("/{") && parts[i].ends_with("...}") &&
-               parts[i].find('/', 1) == std::string_view::npos;
-    return false;
+    return count != 0 && parts[0].starts_with("/{") && parts[0].ends_with("...}") &&
+           parts[0].find('/', 1) == std::string_view::npos;
   }
 };
 
@@ -88,6 +91,11 @@ struct page_walk<group<Prefix, Items...>> {
     (page_walk<Items>::look(above, out), ...);
   }
 };
+// It stands before the routes of its group.
+template <auto Fn>
+struct page_walk<filter<Fn>> {
+  static consteval void look(page_path& group, found_pages&) { group.filtered = true; }
+};
 template <fixed_string Method, fixed_string Path, auto Handler, route_option... Options>
 struct page_walk<route<Method, Path, Handler, Options...>> {
   static consteval void look(page_path above, found_pages& out) {
@@ -97,7 +105,8 @@ struct page_walk<route<Method, Path, Handler, Options...>> {
       out.has_front |= above.takes_front();
     // The handler of web::events has its function in a member of this name.
     constexpr bool streams = requires { decltype(Handler)::stream; };
-    if (gets && !out.has_first && !streams && sizeof...(Options) == 0 && !above.has_parameter()) {
+    if (gets && !out.has_first && !streams && sizeof...(Options) == 0 && !above.has_parameter() &&
+        !above.filtered) {
       out.first = above;
       out.has_first = true;
     }

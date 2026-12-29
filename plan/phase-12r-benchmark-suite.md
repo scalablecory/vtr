@@ -283,23 +283,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
-  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name
-        (`--scenario`), each answer compared with the right one. An order is never sent
-        behind another request of HTTP/1.1, nor another behind it (RFC 9112 9.3.2), and
-        the report says so when `--at-once` is over 1 (`load_mix_test`,
-        `load_scenario_program_test`). By hand against both servers (2026-12-29): every
-        call of the shop, and the mix by all three protocols.
+  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
           Core's has: those two scenarios end there with the 404 that came.
-    - [x] The mix weighs the same for a fast server and a slow one, a session that no
-          cache has is used once whoever forgets what, and a server that keeps nothing
-          fails: the database is asked after each run (`load_kept_work_test`,
-          `load_scenario_program_test`). A long run has more such sessions
-          (`database.py --sessions`).
-    - [x] The new orders have the totals of their lines, the products' prices and the
-          customers who sent them (their numbers, added up), and memcached was asked for
-          each session (`load_kept_work_test`). What was answered is on the disk
-          (`conformance.py`; `synchronous_commit` turned off fails it on both servers).
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -485,11 +471,7 @@ for each core. For the owner: point it at any server and read the table.
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
-- [x] libraries/net/memcached (0285 item 8) with `get`, `fill`, `find` and `remove` over
-      one connection for each core, and its fuzz target. What was removed does not come
-      back, in every order of a few steps (`memcached_orders_test`), under faults by
-      chance (`memcached_random_test`) and with a real memcached that is stopped, killed
-      and started again (`memcached_peer_test`); decision 0288 says how.
+- [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Later: whoever asks while another fills waits for it a short time, bounded by
         `within`. A price that everybody asks for ends for all at one moment, and today
         all of them go to the database.
@@ -536,7 +518,26 @@ for each core. For the owner: point it at any server and read the table.
             that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
-  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] One server after another at the same port in one run, as a set-up page before
+          the real one: a core that comes back early joins the server that others still
+          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
+          belongs to the n-th on the others. One core's end as the end of all was built
+          without that and taken out (decision 0289 item 19).
+    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
+          ends its server; a line says so. Another core could take it, and until then the
+          page for a foreign name could lead to an address.
+    - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
+          time that all cores close and open it again (85 MiB after 1,500).
+    - [ ] What the reader did not reach: https under load on several cores,
+          `web::found_as` with real threads, memory that runs out while it serves, more
+          than 4 cores.
+    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
+          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
+          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
+          had too little of the machine to say; a request cost 41 us of CPU time on one,
+          two and three.
+    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
   - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
         the socket to no port.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.

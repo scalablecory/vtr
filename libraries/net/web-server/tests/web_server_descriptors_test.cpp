@@ -15,6 +15,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <vector>
+#include <vtr/net/system_cores.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/serve.hpp>
@@ -26,19 +27,23 @@ namespace {
 std::string_view hello() { return "hello"; }
 struct api : web::routes<web::get<"/", hello>> {};
 
-// The server's process. Its lines come out of `out`.
-[[noreturn]] void serve(int out) {
+// The server's process, on so many cores. Its lines come out of `out`.
+[[noreturn]] void serve(int out, std::size_t cores) {
   const ::rlimit few{.rlim_cur = 64, .rlim_max = 64};
   ::setrlimit(RLIMIT_NOFILE, &few);
   ::alarm(30); // if the test goes first
+  const auto on = [](auto& net, const int& to) {
+    return web::serve<api>(net, web::port{0}, web::times{.silence = time::milliseconds(300)},
+                           web::tells{[to](std::string_view line) noexcept {
+                             const std::string whole = std::string(line) + "\n";
+                             (void)!::write(to, whole.data(), whole.size());
+                           }});
+  };
   try {
-    net::run([out](auto& net) {
-      return web::serve<api>(net, web::port{0}, web::times{.silence = time::milliseconds(300)},
-                             web::tells{[out](std::string_view line) noexcept {
-                               const std::string whole = std::string(line) + "\n";
-                               (void)!::write(out, whole.data(), whole.size());
-                             }});
-    });
+    if (cores == 1)
+      net::run([&](auto& net) { return on(net, out); });
+    else
+      net::run_on_every_core(net::at_most{cores}, on, std::as_const(out));
   } catch (const failure& e) {
     std::fprintf(stderr, "%s\n", e.what());
   }
@@ -75,16 +80,14 @@ int connect_to(std::uint16_t port) {
   return fd;
 }
 
-} // namespace
-
-TEST_CASE("web server: with 64 descriptors all of 100 clients are answered, and its user is told") {
+void ask_with_100_clients(std::size_t cores) {
   int lines[2];
   REQUIRE(::pipe2(lines, O_CLOEXEC) == 0);
   std::fflush(nullptr);
   const ::pid_t server = ::fork();
   REQUIRE(server >= 0);
   if (server == 0)
-    serve(lines[1]);
+    serve(lines[1], cores);
   ::close(lines[1]);
   const std::string first =
       hear(lines[0], 10'000, [](const std::string& all) { return all.ends_with('\n'); });
@@ -125,4 +128,16 @@ TEST_CASE("web server: with 64 descriptors all of 100 clients are answered, and 
   CHECK(later.find(" open: this program may have 64 files and connections open. LimitNOFILE=") !=
         std::string::npos);
   CHECK(later.find(start, at + 1) == std::string::npos);
+}
+
+} // namespace
+
+TEST_CASE("web server: with 64 descriptors all of 100 clients are answered, and its user is told") {
+  ask_with_100_clients(1);
+}
+
+TEST_CASE("web server: so on three cores, whose user is told once and of all connections") {
+  if (net::usable_cores() < 3)
+    SKIP("fewer than three processors here");
+  ask_with_100_clients(3);
 }

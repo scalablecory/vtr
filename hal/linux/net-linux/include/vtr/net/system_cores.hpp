@@ -6,7 +6,8 @@
 //         [](auto& net, auto& home) { return answer_the_door(net, home); }, home);
 //   } catch (const vtr::failure& e) { ... }
 //
-// examples/ticket_machine.cpp is a whole one. web::serve is a server on one core.
+// examples/ticket_machine.cpp is a whole one. A web server is written the same way, with
+// web::serve in the program (vtr/web/serve.hpp).
 //
 // What the program may be given, and what does not compile, is in vtr/net/every_core.hpp; what
 // its network has beside net::system_network's calls, in vtr/net/on_core.hpp.
