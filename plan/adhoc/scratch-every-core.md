@@ -1,31 +1,33 @@
 # web::serve on every core: scratch plan
 
 Phase 12r batches 7 and 8, decision 0285 item 9; decision number 0289 is kept for it.
-Removed in a commit before the last report. **State:** the design is written and waits for
-a verdict; nothing is built. A successor resumes at "Order of the work".
+Removed in a commit before the last report. **State:** the design was judged by a fresh
+reader and changed for what they found (the last section); it waits for the lead's answer,
+and nothing is built. A successor resumes at "Order of the work".
 
 ## What was measured first
 
-Ryzen 9 5950X, 4 threads, other programs running: shapes, not speeds. The programs are not
-in the tree.
+Ryzen 9 5950X, 4 threads, other programs running (load 2 to 7): shapes, not speeds. The
+programs are not in the tree. "Fullest" is the core with the most connections over the
+mean.
 
-**Linux, TCP: who gets a connection.** "Fullest" is the core with the most connections
-over the mean.
+**Linux, TCP: who gets a connection.**
 
-| | 16 connections, 16 cores | 64, 16 | 1,024, 16 | one of 4 cores computes for 100 ms: taken after 50 ms, of 64 |
-|---|---|---|---|---|
-| a listener for each core (`SO_REUSEPORT`) | 3.0 to 4.0 | 1.75 to 2.0 | 1.25 | 43 to 55: the others wait in its queue |
-| one listener, every core's ring accepts on it | 1.0 to 2.0 | 1.25 to 2.25 | 1.06 to 1.28 | all 64, but in two of five runs one core took them all |
+| | 64 connections, 16 cores: fullest | 1,024, 16 | A lone connection, while one of 2 to 4 cores computes for 100 ms |
+|---|---|---|---|
+| a listener for each core (`SO_REUSEPORT`) | 1.75 to 2.0 | 1.25 | waits when the kernel's hash picks that core (not tried alone; of 64 connections 9 to 21 had not been taken after 50 ms) |
+| one listener, every core's ring accepts on it | 1.25 to 2.25; with 4 cores one took all 64 in 2 of 5 runs | 1.06 to 1.28 | waited 92 to 96 ms (median), 60 of 60 times: the kernel tells the ring that asked first, and nobody else |
+| one thread that only accepts, and counts | 1.0 (4 each) | 1.0 (64 each) | taken after 0.2 to 4 ms (3 tries) |
 
-Connections opened a second did not differ within the noise, with 2 and 4 cores. More
-cores were not tried. When one of the listeners of a group closes, those that wait in its
-queue get a reset (8 of 20 here).
+The accepting thread used 6.4 to 7.1 µs of processor time for each connection that was
+opened and reset at once, so one such thread ends at some 150,000 a second (an estimate).
+Two threads of clients opened 43,000 to 55,000 a second against it.
 
 **Linux, UDP.** A first socket that is bound without `SO_REUSEPORT`, and gets the option
 afterwards, lets our others join and refuses a second program (`EADDRINUSE`).
 
-**Windows, TCP.** 200 of 200 sockets that `AcceptEx` had accepted for one completion port
-worked on another thread's port.
+**Windows, TCP.** 200 of 200 sockets that `AcceptEx` had accepted, and that were attached
+to no port yet, worked on another thread's port.
 
 **Windows, UDP.** `SIO_CPU_AFFINITY` does divide loopback. It goes by a hash over the
 machine's 32 processors, wherever the sender runs, and a client stays with its socket.
@@ -59,42 +61,44 @@ On every core, each with clients of its own, and one table of prices for all:
 
 ```cpp
 struct shop {
+  shop(net::core_network& net, const settings& from)
+      : db(net, from.database), cache(net, from.cache) {}
   pg::pool db;
   memcached::client cache;
 };
 
-task<void> sell(net::core_network& net, const settings& from, const prices& list) {
-  shop mine{pg::pool(net, from.database), memcached::client(net, from.cache)};
-  co_await web::serve<shop_api>(net, web::per_core(mine), list, web::https{}, web::h2{});
-}
-
-int main() {
-  net::run_on_every_core(sell, read_settings(), read_prices());
-}
+net::run_on_every_core(
+    [](auto& net, auto& mine, auto& prices) { return web::serve<shop_api>(net, mine, prices); },
+    net::one_each<shop>(read_settings()), read_prices());
 ```
 
 The program runs once on each core, on a thread of its own (the caller's is one of them),
-with a network and a loop of its own. The call returns when all have ended. "Every core"
-is every processor that this process may use (`taskset`, a container's set, and its share
-of time rounded up); `net::run_on_every_core(net::at_most{4}, sell, ...)` takes fewer. On
-one processor it runs on the caller's thread and starts none.
+with a network and a loop of its own. `one_each<shop>(...)` makes a `shop` there from the
+core's network and these arguments, and keeps it until the core has ended. The call
+returns when all have. "Every core" is every processor that this process may use
+(`taskset`, a container's set, and its share of time rounded up);
+`net::run_on_every_core(net::at_most{4}, ...)` takes fewer. On one processor it runs on
+the caller's thread and starts none.
 
 Who knows Tokio finds `Arc<Mutex<T>>` in `guarded` and `Send + Sync` in what the call
-refuses. Who knows ASP.NET Core finds singletons in the arguments, and in `per_core`
-something new: no lock, because no other thread comes there.
+refuses. Who knows ASP.NET Core finds singletons in the arguments. New to both is
+`one_each`: no lock, because no other thread comes there.
 
-**What catches sharing without care.** What comes in from outside the program goes through
-the call's arguments, and those are looked at by type:
+**What catches sharing without care.** The program captures nothing, so all that it uses
+goes through the call, which looks at the types. `web::serve` asks the run whether each
+object that it is given is one of those:
 
 | Written | What happens |
 |---|---|
-| `[&](auto& net) { ... home ... }` | does not compile: the program captures nothing; what all cores use is an argument |
-| `house home;` as an argument | does not compile: a `house` that all cores may change needs `sync::guarded<house>`, or is given `const`, or is made in the program, one for each core |
+| `[&](auto& net) { ... home ... }` | does not compile: what the cores use is an argument |
+| `house home;` as an argument | does not compile: `sync::guarded<house>` for one that all may change, `const` for one that nobody changes, `net::one_each<house>()` for one on each core |
 | a type made for threads (`std::atomic`, `guarded`, one that says `using shared_by_threads = void;`) | passes, as `T&` |
-| `const prices` | passes, as `const T&`. A `const` struct with a pointer in it passes too: nothing can see that (a raw pointer, a `shared_ptr`, a `reference_wrapper`, a `std::function` by themselves are refused) |
+| `const prices` | passes. A `const` struct with a pointer in it passes too, which nothing can see; a raw pointer, a `shared_ptr`, a `reference_wrapper`, a `std::function` by themselves are refused |
 | a stream, a token, a mutex of `sync.hpp`, another network | does not compile: it belongs to one core |
-| `house home;` made in the program and given to `web::serve` | does not compile without `web::per_core(home)`. Else a lamp that is switched on through one core would be off for who asks another, and nothing would say so |
-| `home.with(...)` that returns a reference, or a task | does not compile: it would be used without the lock |
+| `house home;` made in the program and given to `web::serve` | does not compile, with the same three ways out. Else a lamp that is switched on through one core would be off for who asks another |
+| `guarded`, `atomic` or `const` made in the program | throws at the start, before a line says that it serves: it is not one of the call's arguments. That is also the program whose `mine` is gone when its lambda returns the task |
+| `home.with(...)` that returns a reference, pointer, `string_view`, `span` or task | does not compile: it would be used without the lock. A struct that holds one passes |
+| two `with`, one to look and one to change | compiles, and another core may come between; the guide shows one `with` that does both |
 | `with` inside `with` of the same object | panics with a sentence |
 | a global or static variable | compiles, and is a race. ThreadSanitizer finds it, nothing else |
 | a nightly mail sent from the program | is sent once for each core. `if (net.core().first())`; the guide has it |
@@ -102,25 +106,38 @@ the call's arguments, and those are looked at by type:
 `guarded` blocks a thread for as long as another one is in `with`, which cannot wait for
 anything. That is Tokio's own advice for short work.
 
-A number that is meant for the program is the program's: `limits::connections`,
+**A number that is meant for the program is the program's:** `limits::connections`,
 `limits::requests`, and by proposal the clients' pools too, or `{.most = 90}` would open
 2,880 connections to PostgreSQL on 32 processors. `net.core().share_of(90)` gives each
-core its part (the first ones one more). With fewer than one for each core it throws,
-naming both numbers.
+core its part, and one at least: on more than 90 cores the sum is then over it, which a
+line says. Whether cores should lend each other connections is the page's to show.
 
-## 2. Linux, and who gets a connection
+**Several ports:** one `web::serve` for each, started together in the program with the
+same objects, as the benchmark's contract wants them: 1.1 in the clear, TLS, and h2c.
 
-**One listener, every core accepts on it,** not one for each core as the plan's table had
-it: then no connection waits behind a core that computes, a second program is refused as
-today without a trick, and a listener that closes resets nobody.
+## 2. Who gets a connection, on Linux and on Windows
 
-What the measurement lacks is balance, so the cores count. Each has its number of open
-connections in a line of memory that only it writes. Who accepts looks at the others: when
-it has more than the one with the fewest, by over an eighth of that number, it hands the
-connection on. So few connections, each with a hundred streams, are divided exactly, and
-thousands to an eighth. A core that has not yet taken what was handed to it gets no second
-one, so at most one waits behind a handler that computes. With nobody to hand it to, or a
-full ring, the core keeps it: nothing is waited for or dropped.
+**One thread does nothing but accept,** and gives each connection to the core that has the
+fewest. It sleeps otherwise. It is the same code on both systems, and so are its tests.
+
+- **The count.** Only this thread gives, so it knows what it gave each core, promised ones
+  included; each core counts, in a line of memory that only it writes, how many have
+  ended. Few connections with a hundred streams each are divided exactly, thousands too.
+- **A core that computes.** What a core has not taken after 1 ms is withdrawn, by one
+  exchange on the connection's own word, and given to the emptiest of the cores that
+  sleep. When none sleeps it stays, since all are busy. So no connection waits behind a
+  handler while another core has nothing to do.
+- **Bursts.** Each core has a ring for 1,024 connections. When all are full the thread
+  stops accepting, and the system's queue holds the rest. Nothing is dropped.
+- **Who takes part.** A core joins with its `listen` and leaves when its listener goes, by
+  messages to the accepting thread. It gives a core nothing before the one and after the
+  other; what is still in the ring goes to the others, or at the end of the last one is
+  closed, as the system does with its own queue. A core that serves only
+  `if (net.core().first())`, or whose program has ended, therefore gets nothing.
+- **Who owns the rings and doorbells:** the run, until all threads have ended.
+- **What it costs:** a wake-up of the core for each connection that finds it asleep, and
+  one thread more, idle but when somebody connects. On one processor there is neither: the
+  listener is the network's own.
 
 **Many long connections on one core, few on another:** cannot arise by arriving. It can by
 leaving, and new ones then go to the empty cores first. Open connections do not move
@@ -128,25 +145,18 @@ leaving, and new ones then go to the empty cores first. Open connections do not 
 busier than the others. Tokio would move tasks there. The page of batch 7 shows how busy
 each core was; if that shows it, it is a later decision.
 
-Handing over: the descriptor goes through a `sync::mpsc_ring` of the other core, whose
-doorbell rings if it sleeps (one message for each such connection, never for a request).
-This sits in the network's listener: `accept()` gives a stream, taken by this core or
-handed to it. So `web::serve`, `http::serve` or an echo server need nothing for it.
+**More than one accepting thread** would be needed past the 150,000 new connections a
+second. Whether 16 and 32 threads get there is measured when the owner has allowed such a
+run; a second one, by `SO_REUSEPORT` on Linux, changes nothing above the listener.
 
-## 3. Windows
-
-**TCP:** one thread does nothing but accept, on a port of its own, and hands each
-connection to the core that has the fewest, by the same ring and count. It sleeps
-otherwise. The plan's table had one of the cores do it: while a handler computes there,
-nobody at all would get in. Every connection costs one wake-up of another thread (5 µs for
-a round, `iocp`'s README).
-
-**UDP, for HTTP/3:** a socket for each processor of the machine, dealt out to the cores.
-Outside loopback the adapter's own hash decides, which is not tried here.
+All of it sits in the listener of the core's network, whose streams tell at their end that
+they have gone. Reads and writes are the system's own. So `http::serve` or an echo server
+has every core too. In `iocp` it needs an accept that attaches the socket to no port; in
+`uring` a stream that gives its descriptor up.
 
 RIO stays the plan's later question; it changes a stream, not who gets it.
 
-## 4. HTTP/3
+## 3. HTTP/3
 
 As the many-connections worker proposes, agreed: byte 0 of our 8-byte ID is the core's
 number XOR a byte of SipHash over the other seven under a secret of all cores; own table
@@ -154,64 +164,69 @@ first, on a miss one hop at most; a new client stays where it arrives. An invent
 rarely costs a hop: with 16 cores, 240 of 256 values name no core.
 
 What it gets from here: `net.core().index()` and `.count()` (at most 256), the secret, and
-the ring: 256 datagrams of up to 1,500 bytes for each core, copied in with
-`try_push_with`, 384 KiB, only with `web::h3`. A full ring drops and counts.
+a ring for each core of 256 datagrams of up to 1,500 bytes, copied in: 384 KiB, only with
+`web::h3`. A full ring drops and counts.
 
-On Linux `uring::udp_options` gets `reuse_port`, set after the bind of the first socket.
+- **Linux:** a UDP socket for each core with `SO_REUSEPORT`, the first bound without it.
+  `uring::udp_options` gets the field.
+- **Windows:** a socket for each processor of the machine, dealt out to the cores. Outside
+  loopback the adapter's own hash decides, which is not tried here.
 
-Two questions for its time, not for now:
-- A new connection on a core that is far fuller than another could be given to that one,
-  and each of its packets then pays the hop. With 4 connections of 100 streams it is
-  worth it, with thousands not. To be measured.
-- On Linux the core that owns a connection could open a socket connected to that client:
-  the kernel then delivers there, and the hop ends, for a client that moved too.
+Two questions for its time: a new connection on a core that is far fuller could be given
+to another one, and each of its packets then pays the hop (worth it for four connections
+with a hundred streams, not for thousands); and on Linux the owner could open a socket
+connected to its client, to which the kernel then delivers without a hop.
 
-## 5. The rest of the server
+## 4. The rest of the server
 
-- **Stop.** Ctrl-C is heard by every core's `web::serve` (`ctrl_c` serves several threads
-  today), and each ends as it does now. `net.core().end_all()` is the program's own stop,
-  from any core. When a program throws, the others are stopped in the same way, and the
-  call throws what came first. A program that does not listen to the stop holds the end
-  up, and after five seconds a line names its core.
-- **Limits are the server's, not a core's.** `limits::connections` and `limits::requests`
-  are exact: one counter each for all cores, touched only by who sets the limit. For
-  `requests` that is two atomic operations a request on one line of memory, to be
-  measured; without a limit there is none.
+- **Stop.** The run hears Ctrl-C once, for all cores, and keeps it: a core that asks late
+  still learns of it. `net.core().end_all()` is the program's own stop, from any core.
+  When a program throws, the others are stopped in the same way, and the call throws what
+  came first. A program that does not listen to the stop holds the end up, and after five
+  seconds a line names its core.
+- **Limits are the server's, not a core's, and exact.** `limits::connections` is compared
+  with the accepting thread's own sum. `limits::requests` needs one counter for all cores,
+  touched only by who sets that limit: two atomic operations a request, to be measured.
 - **Lines** come once: "serving on http://127.0.0.1:8080/porch, on 16 cores"; at the end
-  one sum of what is still open; a failed handler one a second for the program.
-- **Counters** stay each core's. `net.core()` tells how many connections it has and how
-  many were handed on.
+  one sum of what is still open; a failed handler or a wrong password one a second for the
+  program.
+- **Counters** stay each core's. `net.core()` tells how many connections it has had.
 - **https:** one key and certificate for all, made or read by the first core while the
-  others wait, and constant afterwards; each core has its random numbers. The password
-  likewise. There are no tickets today; their keys would lie there too. So does QUIC's
-  secret.
-- **HTTP/2:** `web::h2{}` beside `web::https{}` offers it in TLS; without, it is h2c: a
-  connection that begins with HTTP/2's preface is one ("prior knowledge"; RFC 9113 dropped
-  the upgrade). HTTP/1.1 goes on at the same port.
+  others wait, and constant afterwards; each core has its random numbers. The password and
+  its cookie likewise. There are no tickets today; their keys would lie there too, as
+  QUIC's secret does.
+- **`web::found_as`:** the first core alone has the name on the network, and its lines.
+  Sixteen of them would take each other for other computers.
+- **HTTP/2:** `web::h2{}` beside `web::https{}` offers it in TLS. Without, the port is in
+  the clear and speaks both: a connection that begins with HTTP/2's preface is HTTP/2
+  ("prior knowledge"; RFC 9113 dropped the upgrade), any other HTTP/1.1. So the contract's
+  h2c port is a `web::serve` with `web::port` and `web::h2{}`.
 
-What the cores of one server share is one block, which the first `web::serve` on the port
-makes and the last one destroys.
+What the cores of one server share is one block of the run. The n-th `web::serve` of each
+core belongs to the n-th of the others, also with port 0, and the block stays until the
+run ends.
 
-## 6. What one core pays
+## 5. What one core pays
 
 Nothing: `net::run` and `system_network` do not change. `run_on_every_core` gives the
 program a `net::on_core<system_network>`, a type of its own, and `web::serve` asks for
 `net.core()` at compile time. Shown by the machine code and size of `hello_web`,
 `porch_lamp` and `clipboard_uefi`, equal to the byte before and after.
 
-## 7. Hyper-V, and tests
+## 6. Hyper-V, and tests
 
-`on_core` asks its network for a doorbell and a listener that may be shared. An image's
-has none to share: there each core has its own stack, and frames are led to their owner as
-in `multiqueue-http`, so connections are divided by a hash, not by counting. Threads are
-started by the system's part (`net-linux`, `net-windows`, a board), and nothing portable
-names one; `guarded` needs a spin lock there. The programs above stay as they are.
+An image has no listener to share: there each core has its own stack, and frames are led
+to their owner as in `multiqueue-http`, so connections are divided by a hash, not by
+counting. The cores are started by the system's part (`net-linux`, `net-windows`, a
+board), and nothing portable names a thread; `guarded` needs a spin lock there. The
+programs above stay as they are. It is batch 10, after these.
 
 The twin: the same `on_core`, rings and counts over the made-up network, all cores driven
-in one thread, with seeds; a core that stands still; a full ring; a stop while a
-connection is being handed over. Beside it on Linux and Windows the real threads, on 4
-cores, also under ThreadSanitizer: every core answers, and 64 connections are divided 16,
-16, 16, 16.
+in one thread, with seeds: bursts of 64 and 10,000, a core that stands still, full rings,
+a core that joins late, leaves early or throws, a stop while a connection is on its way. A
+plain model beside it says who must have how many. On Linux and Windows the real threads,
+on 4 cores, also under ThreadSanitizer: every core answers, 64 connections are divided 16,
+16, 16, 16, and a lone connection does not wait for a core that computes.
 
 ## Order of the work
 
@@ -221,5 +236,22 @@ cores, also under ThreadSanitizer: every core answers, and 64 connections are di
 4. HTTP/2 and h2c, on one core and on all. Hand-over 3.
 5. HTTP/3, after the many-connections worker's QUIC. Hand-over 4.
 
-Not decided here, to be measured at the first build: whether to bind each thread to its
-processor (Tokio and .NET do not).
+Decision 0289 amends 0029: item 1 (pinned threads: Tokio and .NET do not pin, so it is
+measured at the first build), item 9 (one executor for each physical core: here one for
+each processor, as Tokio and .NET count) and item 10 (`SO_REUSEPORT` for each core).
+
+## What the reader found, and what became of it
+
+| Finding | Now |
+|---|---|
+| 1, 5. The cores handed on to each other by a rule that skews a burst, needs promises that a core's own count cannot hold, and asks the ring what it does not know | one thread gives, and counts what it gave |
+| 2. A lone connection may wait for a core that computes, on one listener | measured: it does, 60 of 60. Dropped |
+| 3. On Windows nobody could keep what no core takes; the socket is attached too early | the system's queue keeps it; a new accept in `iocp` |
+| 4. A core that has stopped looks like the emptiest | cores join and leave; the run owns rings and bells |
+| 6, 7. `guarded` made in the program, and a `mine` that is gone when serving starts, compile | `one_each`, and a check at the start; `web::per_core` is gone |
+| 8. `guarded` lets views out; no signal between cores for event streams | views are refused; the signal is an open item for the plan, the shop has no use for it |
+| 9, 10, 11. The name at home, port 0, a Ctrl-C that a late core misses | decided above |
+| 12. `share_of(90)` throws on 128 cores | one at least, and a line |
+| 13. Three points of 0029 change and one was named; 16 and 32 cores not measured | all three named; the run waits for the owner's word |
+| 14. No stream tells that it has ended | `on_core` has a stream of its own |
+| 15. Hyper-V is one paragraph | batch 10, named |
