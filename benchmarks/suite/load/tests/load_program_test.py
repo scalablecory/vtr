@@ -33,6 +33,19 @@ def server(*args):
                 running.kill()
 
 
+@contextlib.contextmanager
+def greedy_on(processor):
+    """A program that computes without end on this processor."""
+    with subprocess.Popen([sys.executable, '-c', 'print(1, flush=True)\nwhile True: pass'],
+                          stdout=subprocess.PIPE) as greedy:
+        try:
+            greedy.stdout.readline()
+            os.sched_setaffinity(greedy.pid, {processor})
+            yield
+        finally:
+            greedy.kill()
+
+
 def parent(process):
     """The parent of the process of this number; 0 when it is gone."""
     try:
@@ -99,6 +112,8 @@ class Program(unittest.TestCase):
         # 2,500 a second are the whole of its one thread.
         with server(0, -1, 0, 400) as port:
             done = load(port, '--connections=16', '--server-cpu=25,75')
+        if 'Its threads stood in line' in done.stderr:
+            self.skipTest('other programs have the processors, as the tool says')
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('The server is load_plain_serv (process ', done.stdout)
         shares = [float(s) for s in re.findall(r"^server's CPU +([0-9.]+) %$", done.stdout, re.M)]
@@ -123,22 +138,28 @@ class Program(unittest.TestCase):
 
     def test_a_server_whose_processor_is_taken_by_another_program(self):
         # Both on one processor: the server gets half of it, and stands in line as long.
-        one = {min(os.sched_getaffinity(0))}
-        with server(0, -1, 0, 400) as port, subprocess.Popen(
-                [sys.executable, '-c', 'print(1, flush=True)\nwhile True: pass'],
-                stdout=subprocess.PIPE) as greedy:
-            try:
-                greedy.stdout.readline()
-                os.sched_setaffinity(greedy.pid, one)
-                for name in os.listdir('/proc'):
-                    if name.isdigit() and parent(name) == os.getpid() and int(name) != greedy.pid:
-                        os.sched_setaffinity(int(name), one)
+        one = min(os.sched_getaffinity(0))
+        with server(0, -1, 0, 400) as port:
+            for name in os.listdir('/proc'):
+                if name.isdigit() and parent(name) == os.getpid():
+                    os.sched_setaffinity(int(name), {one})
+            with greedy_on(one):
                 done = load(port, '--connections=8', '--server-cpu=90')
-            finally:
-                greedy.kill()
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(done.stderr, r'the most was \d+ %\. Its threads stood in line for a '
                                       r'processor for [2-9]\d\.\d % of the time')
+
+    def test_the_tools_own_processor_is_taken_by_another_program(self):
+        ours = os.sched_getaffinity(0)
+        one = min(ours)
+        with server(1000) as port, greedy_on(one):
+            os.sched_setaffinity(0, {one})  # the tool's too, which this program starts
+            try:
+                done = load(port, '--connections=8', '--rate=1000')
+            finally:
+                os.sched_setaffinity(0, ours)
+        self.assertRegex(done.stdout, r"\nThe tool's threads stood in line for a processor for "
+                                      r'\d+\.\d % of the time that they wanted one')
 
     def test_nobody_there(self):
         with server(0) as port:

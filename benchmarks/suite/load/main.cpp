@@ -96,6 +96,9 @@ outcome one_run(const load::options& what, bench& on, std::uint64_t seed) {
   std::vector<load::tally> seen(threads);
   std::vector<std::exception_ptr> failed(threads);
   start_line line{threads};
+  std::optional<load::arrivals> due;
+  if (what.rate > 0)
+    due.emplace(what.rate, seed, threads);
   constexpr std::int64_t failed_start = 1; // long ago, so nobody waits
   outcome all;
   for (std::size_t i = 0; i < threads; ++i) {
@@ -105,13 +108,11 @@ outcome one_run(const load::options& what, bench& on, std::uint64_t seed) {
     mine.right = &server.right;
     mine.connections = what.connections / threads + (i < what.connections % threads ? 1 : 0);
     mine.at_once = what.at_once;
-    // By its share of the connections, so that each of them has the same to do.
-    mine.rate =
-        what.rate * static_cast<double>(mine.connections) / static_cast<double>(what.connections);
+    mine.due = due ? &*due : nullptr;
+    mine.thread = i;
     mine.warm_up = time::seconds(what.warm_up);
     mine.measured = time::seconds(what.seconds);
-    mine.seed = seed * 1024 + i;
-    mine.thread_time = &load::thread_time;
+    mine.thread_until_now = &load::thread_until_now;
   }
   {
     std::vector<std::jthread> running;
@@ -140,6 +141,7 @@ outcome one_run(const load::options& what, bench& on, std::uint64_t seed) {
       std::rethrow_exception(failed[i]);
     all.seen.add(seen[i]);
   }
+  all.seen.settle();
   return all;
 }
 
@@ -179,9 +181,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, bench&
   say(load::report(what, on.threads, on.server.right.same_content, runs, use));
   if (!any)
     return std::nullopt;
-  std::sort(use.shares.begin(), use.shares.end());
-  return load::share_result{use.shares.empty() ? 0 : use.shares[(use.shares.size() - 1) / 2],
-                            std::move(runs)};
+  return load::share_result{use.shares.empty() ? 0 : load::median(use.shares), std::move(runs)};
 }
 
 // How long the server is looked at for each rate that is tried, when a run is not shorter.
@@ -189,7 +189,7 @@ constexpr std::uint32_t look_seconds = 2;
 
 // Why the server did not get to the share, as far as the last look tells.
 std::string why_too_little(const load::options& look, const bench& on, const outcome& last) {
-  const double busy = static_cast<double>(last.seen.computed.ns) /
+  const double busy = static_cast<double>(last.seen.used.computed.ns) /
                       (1e9 * look.seconds * static_cast<double>(on.threads));
   if (last.in_line > load::much_in_line)
     return load::in_line_text(last.in_line) +
@@ -224,7 +224,9 @@ std::optional<double> rate_for(std::uint32_t wanted, const load::options& what, 
     say("  " + load::with_commas(static_cast<std::uint64_t>(look.rate)) +
         " requests a second: " + percent(*last.share) + "\n");
     most = std::max(most, *last.share);
-    search.looked(*last.share, load::held(last.seen));
+    // A server that refuses many is at its end, though it answers all at once.
+    search.looked(*last.share,
+                  load::held(last.seen) && last.seen.went_wrong() * 50 <= last.seen.asked);
   }
   const std::string share = std::to_string(wanted) + " %";
   switch (search.now()) {

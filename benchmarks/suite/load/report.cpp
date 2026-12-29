@@ -13,18 +13,10 @@ namespace {
 
 // Over this share of its time the tool may be what limits the requests.
 constexpr double busy_share = 0.7;
-// A rate counts as held when so much of what was asked was done in time.
-constexpr double held_share = 0.98;
 // Under this share of its processors a server is not full.
 constexpr double full_share = 0.85;
 // How far the share of the runs may be from the one that the rate was found for.
 constexpr double share_moved = 0.05;
-
-// So many requests of those asked for are a rate that was held. A few are always under way at
-// the end, which is much of a small number.
-double enough_of(const tally& all) noexcept {
-  return held_share * static_cast<double>(all.asked) - 5;
-}
 
 std::string percent(double share) {
   std::array<char, 32> text;
@@ -36,8 +28,14 @@ std::string padded(std::string text, std::size_t width) {
   return text.size() < width ? std::string(width - text.size(), ' ') + text : text;
 }
 
-std::uint64_t a_second(const options& what, const tally& seen) {
-  return (seen.done_in_time + what.seconds / 2) / what.seconds;
+std::uint64_t a_second(const options& what, std::uint64_t in_time) {
+  return (in_time + what.seconds / 2) / what.seconds;
+}
+
+double mean(double a, double b) { return a / 2 + b / 2; }
+std::uint64_t mean(std::uint64_t a, std::uint64_t b) { return (a + b) / 2; }
+histogram::reading mean(const histogram::reading& a, const histogram::reading& b) {
+  return {vtr::time::nanoseconds((a.time.ns + b.time.ns) / 2), a.at_least || b.at_least};
 }
 
 struct row {
@@ -45,13 +43,14 @@ struct row {
   std::vector<std::string> cells; // median, lowest, highest; or the one run's
 };
 
-// The middle, lowest and highest of the runs' values, by `less`.
+// The median, lowest and highest of the runs' values, by `less`.
 template <class Value, class Less>
 std::vector<Value> of_runs(std::vector<Value> values, Less less) {
   std::sort(values.begin(), values.end(), less);
   if (values.size() == 1)
     return values;
-  return {values[(values.size() - 1) / 2], values.front(), values.back()};
+  return {mean(values[(values.size() - 1) / 2], values[values.size() / 2]), values.front(),
+          values.back()};
 }
 
 row times(std::string_view name, std::span<const tally> runs, auto read) {
@@ -86,8 +85,14 @@ void add_failures(std::string& out, const tally& all) {
   if (all.wrong_status != 0 && all.other_status == 503)
     out += "503 is a server's word for too much: it may take fewer --connections.\n";
   line(all.wrong_content,
-       "got another content than the first answer had, and do not count as done.");
+       "got a content of another length than the first answer had, and do not count as done.");
+  line(all.changed, "got another content than the first answer had, and do not count as done.");
   line(all.lost, "got lost with their connection, and do not count as done.");
+  line(all.dropped, "were dropped: the server ended the connection without a word and without an "
+                    "answer. They were sent again, and the time of both tries is in the times "
+                    "above.");
+  line(all.sent_again, "were sent again, as the server had said that it ends the connection, or "
+                       "ended one that was idle for long. That is ordinary.");
   line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
                        "above.");
   if (all.failed_connects != 0)
@@ -126,10 +131,13 @@ std::string time_text(histogram::reading read) {
 
 std::string run_line(const options& what, std::size_t number, const tally& seen) {
   return "run " + std::to_string(number) + " of " + std::to_string(what.runs) + ": " +
-         with_commas(a_second(what, seen)) + " requests a second, P50 " +
+         with_commas(a_second(what, seen.done_in_time)) + " requests a second, P50 " +
          time_text(seen.latency.within(500)) + ", P99 " + time_text(seen.latency.within(990)) +
+         (seen.went_wrong() != 0 ? "; " + with_commas(seen.went_wrong()) + " went wrong" : "") +
          "\n";
 }
+
+double median(std::vector<double> values) { return of_runs(std::move(values), std::less<>())[0]; }
 
 std::string in_line_text(double part) {
   return "Its threads stood in line for a processor for " + percent(part) +
@@ -137,7 +145,12 @@ std::string in_line_text(double part) {
 }
 
 bool held(const tally& all) noexcept {
-  return static_cast<double>(all.done_in_time) >= enough_of(all);
+  // Both edges have requests under way, and those of a random schedule vary by the root of their
+  // number: a slow server that keeps up has now more and now fewer.
+  const auto due = static_cast<double>(all.due_in_time);
+  const auto ended = static_cast<double>(all.ended_in_time);
+  const double at_the_edges = std::max(0.0, 2 * static_cast<double>(all.asked) - due - ended);
+  return due - ended <= 0.02 * due + 5 + 3 * std::sqrt(at_the_edges);
 }
 
 std::string report(const options& what, std::size_t threads, bool same_content,
@@ -165,15 +178,18 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
 
   std::vector<row> rows;
-  {
+  const auto rates = [&](std::string_view name, std::uint64_t tally::*in_time) {
     std::vector<std::uint64_t> values;
     for (const tally& each : runs)
-      values.push_back(a_second(what, each));
-    row first{"requests a second", {}};
+      values.push_back(a_second(what, each.*in_time));
+    row out_row{name, {}};
     for (const std::uint64_t value : of_runs(std::move(values), std::less<>()))
-      first.cells.push_back(with_commas(value));
-    rows.push_back(std::move(first));
-  }
+      out_row.cells.push_back(with_commas(value));
+    rows.push_back(std::move(out_row));
+  };
+  if (what.rate > 0) // drawn at random, so a short run has some more or fewer than the rate
+    rates("due a second", &tally::due_in_time);
+  rates("requests a second", &tally::done_in_time);
   double share = 0; // the median, when it is known
   if (!server.shares.empty()) {
     row used{"server's CPU", {}};
@@ -202,16 +218,13 @@ std::string report(const options& what, std::size_t threads, bool same_content,
 
   add_failures(out, all);
   if (what.rate > 0) {
-    if (!held(all)) {
-      out += "The rate was not held: the server did " +
-             with_commas(all.done_in_time / (std::uint64_t{what.seconds} * runs.size())) + " of " +
-             with_commas(static_cast<std::uint64_t>(what.rate)) + " a second";
-      const std::uint64_t failed = all.wrong_status + all.wrong_content + all.lost;
-      out += static_cast<double>(all.done_in_time + failed) < enough_of(all)
-                 ? ", so the times grow with the length of the run.\n"
-                 : ".\n";
-    }
-    out += "A time counts from the moment that a request was due. Of it the tool itself took P50 " +
+    const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs.size();
+    if (!held(all))
+      out += "The rate was not held: " + with_commas(all.due_in_time / all_seconds) +
+             " requests were due a second, and " + with_commas(all.ended_in_time / all_seconds) +
+             " ended, so the times grow with the length of the run.\n";
+    out += "A time counts from the moment that a request was due. Of it the tool itself took at "
+           "least P50 " +
            time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990)) +
            ".\n";
     if (all.lateness.within(500).time * 10 > all.latency.within(500).time ||
@@ -234,7 +247,14 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (!what.server_cpu.empty() && std::abs(share - what.server_cpu.front() / 100.0) > share_moved)
     out += "That is not the share that the rate was found for: the server's work for a request "
            "has changed since, or varies.\n";
-  const double busy = static_cast<double>(all.computed.ns) /
+  const auto computed = static_cast<double>(all.used.computed.ns);
+  const auto waited = static_cast<double>(all.used.in_line.ns);
+  if (waited > much_in_line * (waited + computed))
+    out += "The tool's threads stood in line for a processor for " +
+           percent(waited / (waited + computed)) +
+           " of the time that they wanted one, and that is in the times above: stop other "
+           "programs, or give the tool processors of its own with taskset.\n";
+  const double busy = computed /
                       (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
   if (busy > busy_share) {
     std::array<char, 128> text;
@@ -246,6 +266,9 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
   if (!same_content)
     out += "The first two answers differed, so only the status of the others was checked.\n";
+  if (all.page_changes)
+    out += "The page changes: most answers had the status and the length of the first one, and "
+           "other bytes. So only status and length were checked.\n";
   return out;
 }
 
@@ -256,7 +279,7 @@ std::string summary(const options& what, std::span<const share_result> all) {
   for (const share_result& each : all) {
     std::vector<std::uint64_t> rates;
     for (const tally& run : each.runs)
-      rates.push_back(a_second(what, run));
+      rates.push_back(a_second(what, run.done_in_time));
     out += padded(percent(each.share), 12) +
            padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
     for (const std::uint32_t place : {500U, 900U, 990U})

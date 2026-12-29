@@ -3,6 +3,7 @@
 #include "../worker.hpp"
 #include "stub_server.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -33,39 +34,74 @@ load::part a_part() {
   return what;
 }
 
-task<time::instant> after(network& net, time::duration wait) { co_return net.loop().now() + wait; }
-// A run alone, whose warm-up begins so long after its connections are open.
-task<load::tally> only_load(network& net, const load::part& what, time::duration wait) {
-  load::worker<network> work(net, what);
-  auto line = [&] { return after(net, wait); };
-  co_return co_await work.run(line);
+// How a load comes: its rate, 0 for the closed loop, and the threads that share it.
+struct pacing {
+  double rate = 0;
+  std::size_t threads = 1;
+};
+
+// The warm-up begins so long after the first thread's connections are open.
+task<time::instant> after(network& net, time::duration wait, time::instant& start) {
+  if (start == time::instant{})
+    start = net.loop().now() + wait;
+  co_return start;
+}
+task<void> one_thread(network& net, load::part mine, time::duration wait, time::instant& start,
+                      load::tally& all) {
+  load::worker<network> work(net, std::move(mine));
+  auto line = [&] { return after(net, wait, start); };
+  all.add(co_await work.run(line));
+}
+// What `threads` threads do, on one loop here.
+task<void> all_threads(network& net, const load::part& what, pacing load, time::duration wait,
+                       load::arrivals& due, time::instant& start, load::tally& all,
+                       exec::open_scope& scope) {
+  for (std::size_t i = 0; i < load.threads; ++i) {
+    load::part mine = what;
+    mine.connections = what.connections / load.threads;
+    mine.due = load.rate > 0 ? &due : nullptr;
+    mine.thread = i;
+    scope.start(one_thread(net, std::move(mine), wait, start, all));
+  }
+  co_return;
+}
+task<load::tally> only_load(network& net, const load::part& what, pacing load,
+                            time::duration wait) {
+  load::arrivals due(std::max(load.rate, 1.0), 1, load.threads);
+  time::instant start{};
+  load::tally all;
+  co_await exec::with_scope([&](exec::open_scope& scope) {
+    return all_threads(net, what, load, wait, due, start, all, scope);
+  });
+  co_return all;
 }
 task<load::tally> with_server(network& net, const load::part& what, const behaviour& how,
-                              served& seen, exec::open_scope& scope) {
+                              served& seen, pacing load, exec::open_scope& scope) {
   scope.start(load::testing::serve(net, port, how, seen, scope.token()));
-  load::tally told = co_await only_load(net, what, 1_s);
+  load::tally told = co_await only_load(net, what, load, 1_s);
   scope.cancel();
   co_return told;
 }
 // The run and its server on one loop.
-task<load::tally> measure(network& net, const load::part& what, const behaviour& how,
-                          served& seen) {
+task<load::tally> measure(network& net, const load::part& what, const behaviour& how, served& seen,
+                          pacing load = {}) {
   co_return co_await exec::with_scope(
-      [&](exec::open_scope& scope) { return with_server(net, what, how, seen, scope); });
+      [&](exec::open_scope& scope) { return with_server(net, what, how, seen, load, scope); });
 }
-load::tally run(const load::part& what, const behaviour& how, served& seen) {
+load::tally run(const load::part& what, const behaviour& how, served& seen, pacing load = {}) {
   network net;
-  return net::run(net, [&](network& on) { return measure(on, what, how, seen); });
+  return net::run(net, [&](network& on) { return measure(on, what, how, seen, load); });
 }
-load::tally run(const load::part& what, const behaviour& how) {
+load::tally run(const load::part& what, const behaviour& how, pacing load = {}) {
   served seen;
-  return run(what, how, seen);
+  return run(what, how, seen, load);
 }
 
 double ms(load::histogram::reading read) { return static_cast<double>(read.time.ns) / 1e6; }
 bool near(double value, double wanted, double within) { return std::abs(value - wanted) <= within; }
 std::uint64_t ends_of(const load::tally& seen) {
-  return seen.right + seen.wrong_status + seen.wrong_content + seen.lost + seen.unanswered;
+  return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.lost +
+         seen.unanswered;
 }
 
 // Stands still for a second in the middle of the measured time, which begins 2 s from now.
@@ -83,9 +119,9 @@ TEST_CASE("load: with a rate, a server that stands still for a second shows in t
   const behaviour how = stops_for_a_second(net);
   load::part what = a_part();
   what.connections = 10;
-  what.rate = 1000;
   served seen;
-  const load::tally told = net::run(net, [&](network& on) { return measure(on, what, how, seen); });
+  const load::tally told =
+      net::run(net, [&](network& on) { return measure(on, what, how, seen, {.rate = 1000}); });
   CHECK_EQ(told.right, told.asked);
   CHECK(near(static_cast<double>(told.asked), 10'000, 400));
   // A tenth of all came in that second. The ten connections then do 10,000 a second, the oldest
@@ -115,9 +151,9 @@ TEST_CASE("load: without a rate the same second is ten slow requests, and only t
 TEST_CASE("load: a rate over what the server can do is not held, and the waits grow with the run") {
   // One connection and 1 ms each: 1,000 a second of the 2,000 that are due.
   load::part what = a_part();
-  what.rate = 2000;
-  served seen;
-  const load::tally told = run(what, {}, seen);
+  const load::tally told = run(what, {}, {.rate = 2000});
+  CHECK(near(static_cast<double>(told.due_in_time), 20'000, 500));
+  CHECK_EQ(told.ended_in_time, told.done_in_time);
   // The 1,000 of the warm-up that are behind count too.
   CHECK(near(static_cast<double>(told.asked), 21'000, 500));
   CHECK(near(static_cast<double>(told.done_in_time), 10'000, 5));
@@ -158,16 +194,104 @@ TEST_CASE("load: with a rate, each connection has the same share, and a free one
   load::part what = a_part();
   what.connections = 4;
   what.at_once = 4;
-  what.rate = 100;
   behaviour how;
   how.takes = 2_ms;
   served seen;
-  const load::tally told = run(what, how, seen);
+  const load::tally told = run(what, how, seen, {.rate = 100});
   CHECK_EQ(told.right, told.asked);
   CHECK(near(ms(told.latency.within(990)), 2, 0.05));
   CHECK_EQ(seen.connections, 4u);
   CHECK(seen.requests > 1000);
   CHECK(seen.most_on_one <= seen.requests / 4 + 2);
+}
+
+TEST_CASE("load: with a rate the number of the tool's threads changes no time") {
+  // Eight connections of 10 ms each do 800 a second, so at 640 requests stand in line now and
+  // then: were each thread to have a line of its own, some would wait beside a free connection.
+  load::part what = a_part();
+  what.connections = 8;
+  behaviour how;
+  how.takes = 10_ms;
+  const load::tally one = run(what, how, {.rate = 640});
+  CHECK(ms(one.latency.within(990)) > 15); // they do stand in line
+  for (const std::size_t threads : {2U, 8U}) {
+    const load::tally told = run(what, how, {.rate = 640, .threads = threads});
+    CHECK_EQ(told.asked, one.asked);
+    CHECK_EQ(told.due_in_time, one.due_in_time);
+    CHECK_EQ(told.right, told.asked);
+    for (const std::uint32_t place : {500U, 900U, 990U, 1000U})
+      CHECK(near(ms(told.latency.within(place)), ms(one.latency.within(place)), 0.3));
+  }
+}
+
+TEST_CASE("load: several requests at once on a connection wait only when each has one") {
+  // Of 8 connections one is seldom without a request, so hardly anybody stands behind another,
+  // whichever thread the free connection belongs to.
+  load::part what = a_part();
+  what.connections = 8;
+  what.at_once = 4;
+  behaviour how;
+  how.takes = 10_ms;
+  for (const std::size_t threads : {1U, 2U, 8U}) {
+    const load::tally told = run(what, how, {.rate = 300, .threads = threads});
+    CHECK_EQ(told.right, told.asked);
+    CHECK(near(ms(told.latency.within(900)), 10, 0.3));
+  }
+}
+
+TEST_CASE("load: requests that a server drops without a word are told, and those of an old "
+          "connection apart") {
+  load::part what = a_part();
+  what.connections = 4;
+  behaviour how;
+  how.drops_each = 20;
+  const load::tally told = run(what, how);
+  CHECK_EQ(told.right, told.asked);
+  CHECK(near(static_cast<double>(told.dropped), static_cast<double>(told.right) / 19, 5));
+  CHECK_EQ(told.sent_again, 0u);
+  // One connection that is idle for half a second and more, most of the time.
+  what.connections = 1;
+  what.measured = 100_s;
+  how = {};
+  how.ends_when_idle_for = 200_ms;
+  const load::tally idle = run(what, how, {.rate = 2});
+  CHECK(idle.sent_again > 50);
+  CHECK_EQ(idle.dropped, 0u);
+  // The same server thinks for a while before it ends: that is no crossing.
+  how.ends_after = 300_ms;
+  const load::tally slow = run(what, how, {.rate = 2});
+  CHECK(slow.dropped > 50);
+  CHECK_EQ(slow.sent_again, 0u);
+}
+
+TEST_CASE("load: without a rate the time for a new connection is the request's too") {
+  load::part what = a_part();
+  behaviour how;
+  how.answers_each = 1;
+  how.answer = [](std::uint64_t) {
+    return std::string("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhello");
+  };
+  const load::tally told = run(what, how);
+  // One after another on one connection: the times fill the whole run.
+  CHECK(told.right > 1000);
+  CHECK(near(static_cast<double>(told.right) * ms(told.latency.within(500)), 10'000, 120));
+}
+
+TEST_CASE("load: a page with a clock in it is counted by its status and length") {
+  load::part what = a_part();
+  behaviour how;
+  how.answer = [](std::uint64_t number) {
+    return "HTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\n" +
+           std::string(number < 1500 ? "hello" : "jello");
+  };
+  load::tally told = run(what, how);
+  CHECK(told.changed > 9'000);
+  CHECK(told.right > 100);
+  told.settle();
+  CHECK(told.page_changes);
+  CHECK_EQ(told.right, told.asked);
+  CHECK_EQ(told.latency.count(), told.asked);
+  CHECK(near(static_cast<double>(told.done_in_time), 10'000, 5));
 }
 
 TEST_CASE("load: a wrong status, a wrong byte and a wrong length are counted, not as done") {
@@ -188,10 +312,14 @@ TEST_CASE("load: a wrong status, a wrong byte and a wrong length are counted, no
       return std::string(good_answer);
     }
   };
-  const load::tally told = run(what, how);
+  load::tally told = run(what, how);
+  told.settle();
+  CHECK(!told.page_changes);
   CHECK(near(static_cast<double>(told.wrong_status), 100, 1));
   CHECK_EQ(told.other_status, 503);
-  CHECK(near(static_cast<double>(told.wrong_content), 400, 4));
+  CHECK(near(static_cast<double>(told.wrong_content), 200, 2));
+  CHECK(near(static_cast<double>(told.changed), 200, 2));
+  CHECK(near(static_cast<double>(told.ended_in_time), 10'000, 10));
   CHECK(near(static_cast<double>(told.done_in_time), 9'500, 10));
   CHECK_EQ(told.latency.count(), told.right);
   CHECK_EQ(ends_of(told), told.asked);
@@ -229,7 +357,8 @@ TEST_CASE("load: a connection that ends after some answers costs no request") {
     CHECK(seen.connections > 1000);
     CHECK_EQ(told.lost, 0u);
     CHECK_EQ(told.right, told.asked);
-    CHECK(told.sent_again >= 3 * (seen.connections - 2));
+    CHECK((says_so ? told.sent_again : told.dropped) > 2 * seen.connections);
+    CHECK_EQ(says_so ? told.dropped : told.sent_again, 0u);
     CHECK_EQ(told.failed_connects, 0u);
   }
 }
@@ -257,12 +386,11 @@ TEST_CASE("load: an answer that breaks off, and one that is no HTTP, are lost") 
 TEST_CASE("load: a server that takes every connection and ends it is tried ever more slowly") {
   for (const double rate : {0.0, 100.0}) {
     load::part what = a_part();
-    what.rate = rate;
     behaviour how;
     how.answers_each = 1;
     how.answer = [](std::uint64_t) { return std::string("HT"); };
     served seen;
-    const load::tally told = run(what, how, seen);
+    const load::tally told = run(what, how, seen, {.rate = rate});
     CHECK_EQ(told.right, 0u);
     CHECK(told.lost > 5);
     CHECK_EQ(ends_of(told), told.asked);
@@ -275,9 +403,9 @@ TEST_CASE("load: where nobody listens each request is lost, and the run ends in 
     network net;
     load::part what = a_part();
     what.connections = 5;
-    what.rate = rate;
     const time::instant begun = net.loop().now();
-    const load::tally told = net::run(net, [&](network& on) { return only_load(on, what, 0_s); });
+    const load::tally told =
+        net::run(net, [&](network& on) { return only_load(on, what, {.rate = rate}, 0_s); });
     CHECK_EQ(told.right, 0u);
     CHECK_EQ(ends_of(told), told.asked);
     CHECK(told.failed_connects >= 5);
@@ -290,10 +418,9 @@ TEST_CASE("load: a server that never answers leaves waits of which only the leas
   for (const double rate : {0.0, 10.0}) {
     load::part what = a_part();
     what.connections = 2;
-    what.rate = rate;
     behaviour how;
     how.takes = 1000_s;
-    const load::tally told = run(what, how);
+    const load::tally told = run(what, how, {.rate = rate});
     CHECK_EQ(told.right, 0u);
     CHECK_EQ(told.done_in_time, 0u);
     CHECK_EQ(told.unanswered, told.asked);

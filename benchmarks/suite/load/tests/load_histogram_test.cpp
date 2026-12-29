@@ -162,7 +162,7 @@ TEST_CASE("load: the answers are the same wherever the bytes are cut") {
       "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\nhelpo";
   const std::vector<load::verdict> wanted = {
       load::verdict::right,         load::verdict::right,         load::verdict::wrong_status,
-      load::verdict::wrong_content, load::verdict::wrong_content, load::verdict::wrong_content};
+      load::verdict::wrong_content, load::verdict::wrong_content, load::verdict::changed};
   for (std::size_t first = 0; first <= stream.size(); ++first)
     for (std::size_t second = first; second <= stream.size(); second += 7) {
       load::answer_reader reader(right);

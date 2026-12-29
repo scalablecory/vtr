@@ -10,7 +10,7 @@
 
 #include "histogram.hpp"
 #include "options.hpp"
-#include "worker.hpp"
+#include "tally.hpp"
 
 namespace load {
 
@@ -37,8 +37,12 @@ inline constexpr double much_in_line = 0.05;
 // a stop.
 [[nodiscard]] std::string in_line_text(double part);
 
-// Whether the server did the rate that was asked of it in these runs together.
+// Whether as many requests ended in the measured time of these runs together as were due in it, in
+// whatever way they ended. If not, more and more of them wait.
 [[nodiscard]] bool held(const tally& all) noexcept;
+
+// The middle one, or the mean of the two in the middle. There is at least one.
+[[nodiscard]] double median(std::vector<double> values);
 
 // The table of all runs, one tally for each. `threads` is what made the load, and
 // `same_content` whether the answers' content was compared. With one value in what.server_cpu,

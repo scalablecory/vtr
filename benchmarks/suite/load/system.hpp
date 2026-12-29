@@ -2,7 +2,8 @@
 #pragma once
 
 #include <cstddef>
-#include <vtr/time/time.hpp>
+
+#include "tally.hpp"
 
 namespace load {
 
@@ -13,8 +14,9 @@ namespace load {
 // server it can then hold: the smaller of what the files and the ports allow.
 [[nodiscard]] std::size_t most_connections() noexcept;
 
-// What the calling thread has computed since it began.
-[[nodiscard]] vtr::time::duration thread_time() noexcept;
+// What the calling thread has used since it began. The time in line is 0 where the system does not
+// tell it.
+[[nodiscard]] thread_use thread_until_now();
 
 // The calling thread is woken as soon as its time has come, and not up to 50 us later.
 void wake_on_time() noexcept;
