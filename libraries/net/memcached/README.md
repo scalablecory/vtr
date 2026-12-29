@@ -190,4 +190,5 @@ system's are in each number, and memcached's own work is in none:
 With 64 at once a get takes 7,704 instructions (`tools/perf/insn.py`, linux-clang), and
 the made-up server, which makes strings of each command, takes most of them. That each
 answer has its key in it, which is compared, makes the same case 256 ns and 1,045
-instructions dearer here; some 7 ns and 100 instructions of these are the client's.
+instructions dearer here. The client's part of these is some 7 ns and 100 instructions:
+reading one answer, alone in a loop, on a machine in use. The rest was not timed alone.
