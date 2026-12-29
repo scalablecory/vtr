@@ -31,13 +31,27 @@ costs that no trace asks for stay in 12k, 12j and 17.
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
         second. With 3,000 it took some 660,000 before.
-  - [ ] Those were runs of five seconds on loopback with a trial server, whose UDP receive
-        buffer of 4 MiB was set by hand: no host of ours asks for one, and what comes in
-        while a server is busy may then be dropped. 40,000 connections are untested.
-  - [ ] One of ten such runs with 3,000 connections answered 1,259 requests a second and
-        not 1,943, its median 734 ms: the kernel dropped 5,283 datagrams at the server.
-        Not explained. A server stopped on purpose for two seconds drops as many thousands
-        and answers 1,743; stopped for up to one second it drops none.
+  - [ ] Those were runs of five seconds on loopback with a trial server. 40,000
+        connections are untested.
+  - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host
+        says so where the system allows less (`uring::hold_datagrams`,
+        `net_linux_descriptors_test`); both networks have the call for `web::serve`'s
+        HTTP/3. Seen by reading the socket of a running host.
+  - [ ] What a longer stall costs. A server of 3,000 connections at 2,000 requests a
+        second that was stopped for 0.5 s lost no datagram: 1.4 MiB waited, and were gone
+        50 ms later. Stopped for 2 s, 4 MiB were full with some 3,800 datagrams. Each
+        connection had one request under way, so 3,000 datagrams at most were new and the
+        others were repeats, which clients send at each probe timeout. The kernel dropped
+        1,379 datagrams during the stall and 1,012 in the 70 ms after it, while the server
+        worked through what it had; 170 ms after the stall nothing waited. The server was
+        then idle, and the clients whose requests were lost waited for their next probe, 2
+        s and more. That fits one earlier run of ten, which answered 1,259 requests a
+        second (5,283 datagrams dropped) without a stall made on purpose; it did not come
+        again, so its cause is not shown.
+  - [ ] A QUIC server takes one datagram from its socket, does its work, and takes the
+        next. Emptying the socket first would have saved at most those 1,012 of 2,391, for
+        2 KiB of the program's memory each, and under steady overload it only moves the
+        queue. Not done for that reason; not measured.
   - [x] An ended stream costs no packet: the client's credit for new streams goes with the
         next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
         name is found by its length. A request of the same trial takes 28,200 instructions
