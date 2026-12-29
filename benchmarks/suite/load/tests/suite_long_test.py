@@ -123,6 +123,9 @@ class LongTest(suite_test.InAFolder):
         self.assertIn('ASP.NET Core was not measured: the same command goes on.', lines)
         self.run_it(again := MadeUpLong(self.folder))
         self.assertEqual(again.made, ['aspnet', 'tokio'])
+        os.remove(made.path('tokio-02.json'))
+        self.run_it(again := MadeUpLong(self.folder))
+        self.assertEqual(again.made, ['tokio'])
 
     def test_each_doubt_is_one_that_the_load_tool_has(self):
         with open(os.path.join(HERE, '../course.cpp'), encoding='utf-8') as f:
