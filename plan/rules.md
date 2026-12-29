@@ -293,7 +293,9 @@ next phase. Those on memory, limits and bodies are in
   phases for cohesion): each open phase belongs to one milestone, which PLAN.md's
   milestone table names, so `tools/plan.py left --milestone MN` lists that milestone's
   work and nothing else. An item a milestone needs moves into one of that milestone's
-  phases (`tools/plan.py move`), not only the milestone's text. Hardware bring-up is one
+  phases (`tools/plan.py move`), not only the milestone's text. When a milestone closes,
+  the lead reads the next one's open items and closes, with a reason, what no user of vtr
+  would miss (Claude's rule, 2026-12-28). Hardware bring-up is one
   phase per target: 15 (x86-64 bare metal, with the method every target follows) and 15b
   to 15h; "phase 15" in a README or comment means these phases together. The parts
   that need the owner stay in the phase of the milestone that needs them, in a section

@@ -4,6 +4,11 @@
 
 *6 done: [in full](../done/tools.md).*
 
+- [ ] **F60.** The plan stays small by more than a size for each file: `plan.py check`
+  refuses a new ticked item over 3 lines (its evidence stands in the commit and the
+  CHANGELOG); the open plan files together have a total that may only fall; `merge.py
+  check` names the claims that cite the merged branch, so that a claim ends with its work.
+  (From the plan reorganization's self-review, 2026-12-28.)
 - [ ] **F2.** `decisions.py governs` for one record and as a diff: `--write NNNN`, record
   selection for normalization, write, check and diff output, and `--diff`, so a rewrap is
   told apart from a real change. Keep `decisions.py check` as the coverage check. (From
