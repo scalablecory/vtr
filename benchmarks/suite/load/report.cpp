@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdio>
+#include <functional>
 #include <string_view>
 #include <vector>
 
@@ -13,6 +15,22 @@ namespace {
 constexpr double busy_share = 0.7;
 // A rate counts as held when so much of what was asked was done in time.
 constexpr double held_share = 0.98;
+// Under this share of its processors a server is not full.
+constexpr double full_share = 0.85;
+// How far the share of the runs may be from the one that the rate was found for.
+constexpr double share_moved = 0.05;
+
+// So many requests of those asked for are a rate that was held. A few are always under way at
+// the end, which is much of a small number.
+double enough_of(const tally& all) noexcept {
+  return held_share * static_cast<double>(all.asked) - 5;
+}
+
+std::string percent(double share) {
+  std::array<char, 32> text;
+  std::snprintf(text.data(), text.size(), "%.1f %%", share * 100);
+  return text.data();
+}
 
 std::string padded(std::string text, std::size_t width) {
   return text.size() < width ? std::string(width - text.size(), ' ') + text : text;
@@ -60,18 +78,18 @@ std::string share(std::uint64_t part, std::uint64_t whole) {
 void add_failures(std::string& out, const tally& all) {
   const auto line = [&](std::uint64_t count, std::string_view what) {
     if (count != 0)
-      out += with_commas(count) + " requests (" + share(count, all.asked) + ") " +
-             std::string(what) + "\n";
+      out += with_commas(count) + (count == 1 ? " request (" : " requests (") +
+             share(count, all.asked) + ") " + std::string(what) + "\n";
   };
-  line(all.wrong_status, "were answered with another status than the first answer had, as " +
-                             std::to_string(all.other_status) + ". They do not count as done.");
+  line(all.wrong_status, "got another status than the first answer had, as " +
+                             std::to_string(all.other_status) + ", and do not count as done.");
   if (all.wrong_status != 0 && all.other_status == 503)
     out += "503 is a server's word for too much: it may take fewer --connections.\n";
-  line(all.wrong_content, "were answered with another content than the first answer had. They do "
-                          "not count as done.");
-  line(all.lost, "were lost with their connection. They do not count as done.");
-  line(all.unanswered, "had no answer 2 seconds after the end. Their waits so far are in the "
-                       "times above.");
+  line(all.wrong_content,
+       "got another content than the first answer had, and do not count as done.");
+  line(all.lost, "got lost with their connection, and do not count as done.");
+  line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
+                       "above.");
   if (all.failed_connects != 0)
     out += with_commas(all.failed_connects) + " times the server did not take a connection.\n";
 }
@@ -113,17 +131,29 @@ std::string run_line(const options& what, std::size_t number, const tally& seen)
          "\n";
 }
 
+std::string in_line_text(double part) {
+  return "Its threads stood in line for a processor for " + percent(part) +
+         " of the time that they wanted one";
+}
+
+bool held(const tally& all) noexcept {
+  return static_cast<double>(all.done_in_time) >= enough_of(all);
+}
+
 std::string report(const options& what, std::size_t threads, bool same_content,
-                   std::span<const tally> runs) {
+                   std::span<const tally> runs, const server_use& server) {
   tally all;
   for (const tally& each : runs)
     all.add(each);
 
   std::string out = "\nhttp://" + what.to.authority + what.to.path + "\nHTTP/1.1, " +
-                    with_commas(what.connections) + " connections, " + with_commas(what.at_once) +
-                    " at once on each, ";
+                    with_commas(what.connections) +
+                    (what.connections == 1 ? " connection, " : " connections, ") +
+                    with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
                        : std::string("as many requests as are answered");
+  if (!what.server_cpu.empty())
+    out += " for " + std::to_string(what.server_cpu.front()) + " % of the server's processors";
   out += "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
          std::to_string(what.seconds) + " s after " + std::to_string(what.warm_up) +
          " s of warm-up, " + std::to_string(threads) +
@@ -144,6 +174,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
       first.cells.push_back(with_commas(value));
     rows.push_back(std::move(first));
   }
+  double share = 0; // the median, when it is known
+  if (!server.shares.empty()) {
+    row used{"server's CPU", {}};
+    const std::vector<double> values = of_runs(server.shares, std::less<>());
+    for (const double value : values)
+      used.cells.push_back(percent(value));
+    share = values.front();
+    rows.push_back(std::move(used));
+  }
   rows.push_back(times("latency P50", runs, [](const tally& t) { return t.latency.within(500); }));
   rows.push_back(times("latency P90", runs, [](const tally& t) { return t.latency.within(900); }));
   rows.push_back(times("latency P99", runs, [](const tally& t) { return t.latency.within(990); }));
@@ -163,14 +202,12 @@ std::string report(const options& what, std::size_t threads, bool same_content,
 
   add_failures(out, all);
   if (what.rate > 0) {
-    // A few are always under way at the end, which is much of a small number.
-    const double held = held_share * static_cast<double>(all.asked) - 5;
-    if (static_cast<double>(all.done_in_time) < held) {
+    if (!held(all)) {
       out += "The rate was not held: the server did " +
              with_commas(all.done_in_time / (std::uint64_t{what.seconds} * runs.size())) + " of " +
              with_commas(static_cast<std::uint64_t>(what.rate)) + " a second";
       const std::uint64_t failed = all.wrong_status + all.wrong_content + all.lost;
-      out += static_cast<double>(all.done_in_time + failed) < held
+      out += static_cast<double>(all.done_in_time + failed) < enough_of(all)
                  ? ", so the times grow with the length of the run.\n"
                  : ".\n";
     }
@@ -180,10 +217,23 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     if (all.lateness.within(500).time * 10 > all.latency.within(500).time ||
         all.lateness.within(990).time * 10 > all.latency.within(990).time)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
+  } else if (!server.shares.empty() && share < full_share) {
+    out += "The server's processors were not full: it waited for something else, as a disk or a "
+           "database, or for more --connections.\n";
   } else {
     out += "The server had all that it could do, so these are the times of a full server. --rate "
-           "shows those at a set load.\n";
+           "or --server-cpu shows those at a set load.\n";
   }
+  if (!server.shares.empty())
+    out += "The server's CPU is what " + server.name + " computed, of the time of " +
+           (server.processors == 1 ? "1 processor"
+                                   : std::to_string(server.processors) + " processors") +
+           ": it has no more threads, or may use no more.\n";
+  if (server.in_line > much_in_line)
+    out += in_line_text(server.in_line) + ", so the times are longer than its own.\n";
+  if (!what.server_cpu.empty() && std::abs(share - what.server_cpu.front() / 100.0) > share_moved)
+    out += "That is not the share that the rate was found for: the server's work for a request "
+           "has changed since, or varies.\n";
   const double busy = static_cast<double>(all.computed.ns) /
                       (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
   if (busy > busy_share) {
@@ -196,6 +246,26 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
   if (!same_content)
     out += "The first two answers differed, so only the status of the others was checked.\n";
+  return out;
+}
+
+std::string summary(const options& what, std::span<const share_result> all) {
+  constexpr std::size_t width = 13;
+  std::string out = "\nserver's CPU    requests a second" + padded("P50", width) +
+                    padded("P90", width) + padded("P99", width) + "\n";
+  for (const share_result& each : all) {
+    std::vector<std::uint64_t> rates;
+    for (const tally& run : each.runs)
+      rates.push_back(a_second(what, run));
+    out += padded(percent(each.share), 12) +
+           padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
+    for (const std::uint32_t place : {500U, 900U, 990U})
+      out +=
+          padded(times("", each.runs, [place](const tally& t) { return t.latency.within(place); })
+                     .cells.front(),
+                 width);
+    out += "\n";
+  }
   return out;
 }
 

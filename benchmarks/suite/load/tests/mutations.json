@@ -145,16 +145,16 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "    if (static_cast<double>(all.done_in_time) < held) {",
-  "to": "    if (static_cast<double>(all.done_in_time) < held && false) {",
+  "from": "    if (!held(all)) {",
+  "to": "    if (!held(all) && false) {",
   "test": "load_words_test",
   "filter": "a rate that was not held",
   "why": "a rate that the server did not do is told as if it had"
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "      out += static_cast<double>(all.done_in_time + failed) < held",
-  "to": "      out += static_cast<double>(all.done_in_time + failed * 0) < held",
+  "from": "      out += static_cast<double>(all.done_in_time + failed) <",
+  "to": "      out += static_cast<double>(all.done_in_time + failed * 0) <",
   "test": "load_words_test",
   "filter": "refuses at once",
   "why": "times that do not grow are said to grow"

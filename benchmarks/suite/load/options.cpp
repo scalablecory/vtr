@@ -73,12 +73,32 @@ std::expected<Number, std::string> count(std::string_view name, std::string_view
 
 std::expected<double, std::string> read_rate(std::string_view text) {
   if (text.ends_with('%'))
-    return refusal("--rate takes requests a second. A share of the server's processors is not "
-                   "there yet");
+    return refusal("--rate takes requests a second. For a share of the server's processors it is "
+                   "--server-cpu " +
+                   std::string(text));
   const auto value = number<double>(text);
   if (!value || !std::isfinite(*value) || *value < 1 || *value > 1e8)
     return refusal("--rate takes requests a second, from 1 to 100000000, not " + quoted(text));
   return *value;
+}
+
+// "50", "50%" or "25,50,75".
+std::expected<std::vector<std::uint32_t>, std::string> read_shares(std::string_view text) {
+  std::vector<std::uint32_t> out;
+  for (std::string_view left = text;;) {
+    const std::size_t comma = left.find(',');
+    std::string_view one = left.substr(0, comma);
+    if (one.ends_with('%'))
+      one.remove_suffix(1);
+    const auto value = number<std::uint32_t>(one);
+    if (!value || *value < 1 || *value > 95)
+      return refusal("--server-cpu takes percents from 1 to 95, as in 50 or 25,50,75, not " +
+                     quoted(text));
+    out.push_back(*value);
+    if (comma == std::string_view::npos)
+      return out;
+    left.remove_prefix(comma + 1);
+  }
 }
 
 } // namespace
@@ -115,8 +135,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       keep(out.to, read_target(name));
       continue;
     }
-    constexpr std::string_view known[] = {"--connections", "--at-once", "--rate",   "--seconds",
-                                          "--warm-up",     "--runs",    "--threads"};
+    constexpr std::string_view known[] = {"--connections", "--at-once", "--rate", "--server-cpu",
+                                          "--seconds",     "--warm-up", "--runs", "--threads"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -136,6 +156,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       keep(out.at_once, count<std::size_t>(name, value, 1, 10'000));
     else if (name == "--rate")
       keep(out.rate, read_rate(value));
+    else if (name == "--server-cpu")
+      keep(out.server_cpu, read_shares(value));
     else if (name == "--seconds")
       keep(out.seconds, count<std::uint32_t>(name, value, 1, 86'400));
     else if (name == "--warm-up")
@@ -149,6 +171,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal(refused);
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
+  if (out.rate > 0 && !out.server_cpu.empty())
+    return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
   return out;
 }
 
@@ -167,6 +191,8 @@ std::string_view help_text() noexcept {
          "                   one after another\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"
          "                   soon as it has answered one: as much as it can do\n"
+         "  --server-cpu N   finds the rate at which the server uses N percent of its processors,\n"
+         "                   and measures there; 25,50,75 does it for each\n"
          "  --seconds N      how long each run is measured (10)\n"
          "  --warm-up N      seconds before that, not measured (2)\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
@@ -174,7 +200,8 @@ std::string_view help_text() noexcept {
          "  --elsewhere      the server is on another computer, and you may load it\n"
          "\n"
          "  load http://localhost:8080/\n"
-         "  load http://localhost:8080/ --rate 10000\n";
+         "  load http://localhost:8080/ --rate 10000\n"
+         "  load http://localhost:8080/ --server-cpu 25,50,75\n";
 }
 
 } // namespace load
