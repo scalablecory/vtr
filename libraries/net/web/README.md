@@ -470,7 +470,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
-- Filters and `web::field` (19 cases of `web_filter_test`).
+- Filters and `web::field` (19 cases of `web_filter_test`), and behind the servers of
+  HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
 - Compile-time refusals: `web_refused_*`, `web_filter_refused_*`, `web_version_refused_*`,
   `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference

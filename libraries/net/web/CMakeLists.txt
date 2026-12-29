@@ -38,6 +38,9 @@ vtr_test(NAME web_coro_test SOURCES tests/web_coro_test.cpp tests/web_coro_refus
 # A body route's router pulls the body into the request's arena (scripted pieces).
 vtr_test(NAME web_pull_test SOURCES tests/web_pull_test.cpp DEPS web)
 vtr_test(NAME web_filter_test SOURCES tests/web_filter_test.cpp DEPS web)
+# Filters behind each version's server, many requests at once.
+vtr_test(NAME web_filter_served_test SOURCES tests/web_filter_served_test.cpp
+  DEPS web http2 http3 executor simulation random)
 # Coroutine handlers over heap-block arenas: under linux-asan, a frame used after its arena
 # went back is reported.
 vtr_test(NAME web_arena_test SOURCES tests/web_arena_test.cpp DEPS web)

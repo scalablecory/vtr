@@ -378,14 +378,16 @@ TEST_CASE("web filter: what one that waits throws is the request's failure, its 
   web::router<later_api, shop> app(s);
   client c;
   const answer& a = c.ask(app, "GET", "/me", {{"Authorization", "Bearer broken"}});
-  client other; // meanwhile another route runs
-  other.ask(app, "GET", "/none");
-  s.wait.open();
+  const std::coroutine_handle<> first = std::exchange(s.wait.waiting, {});
+  client other; // meanwhile another route's request waits in the filter
+  other.ask(app, "GET", "/later", {{"Authorization", "Bearer cat"}});
+  first.resume();
   REQUIRE(c.done);
   CHECK(a.threw);
-  CHECK_EQ(s.log, "asks answered ");
+  CHECK_EQ(s.log, "asks asks answered ");
   app.on_failure(c.head, nullptr);
   CHECK_EQ(app.last_failure().path, "/me");
+  other.hang_up();
 }
 
 // --- several filters --------------------------------------------------------------------------
