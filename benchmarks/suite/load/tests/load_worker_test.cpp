@@ -258,19 +258,73 @@ TEST_CASE("load: requests that a server drops without a word are told, and those
   CHECK_EQ(told.right, told.asked);
   CHECK(near(static_cast<double>(told.dropped), static_cast<double>(told.right) / 19, 5));
   CHECK_EQ(told.sent_again, 0u);
-  // One connection that is idle for half a second and more, most of the time.
+  // The server said before that it ends the connection.
+  how = {};
+  how.answers_each = 20;
+  how.answer = [](std::uint64_t number) {
+    return number % 20 != 19 ? std::string(good_answer)
+                             : "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nConnection: close\r\n\r\n"
+                               "hello";
+  };
+  what.connections = 1;
+  what.at_once = 4;
+  const load::tally announced = run(what, how);
+  CHECK(announced.sent_again > 100);
+  CHECK_EQ(announced.dropped, 0u);
+}
+
+TEST_CASE("load: requests dropped after a long idle time are dropped, but for one in a hundred") {
+  // Each of 64 connections has a request every 128 ms.
+  load::part what = a_part();
+  what.connections = 64;
+  behaviour how;
+  how.drops_each = 20;
+  load::tally told = run(what, how, {.rate = 500});
+  CHECK(told.idle_sent > told.asked / 4);
+  CHECK(told.idle_dropped > 50); // after an idle time: 5 in a hundred
+  told.settle();
+  CHECK_EQ(told.idle_dropped, 0u);
+  CHECK(near(static_cast<double>(told.dropped), static_cast<double>(told.right) / 19, 30));
+  CHECK_EQ(told.went_wrong(), told.dropped);
+  // As many as can cross with the end of an idle connection.
+  load::tally rare;
+  rare.idle_sent = 3000;
+  rare.idle_dropped = 30;
+  rare.settle();
+  CHECK_EQ(rare.idle_dropped, 30u);
+  CHECK_EQ(rare.dropped, 0u);
+  rare.idle_dropped = 31;
+  rare.settle();
+  CHECK_EQ(rare.dropped, 31u);
+  // One alone says nothing, however few there were.
+  load::tally one;
+  one.idle_sent = 5;
+  one.idle_dropped = 1;
+  one.settle();
+  CHECK_EQ(one.dropped, 0u);
+  // The server thinks for a while before it ends: that is no crossing, whatever the share.
   what.connections = 1;
   what.measured = 100_s;
-  how = {};
+  how.drops_each = 0;
   how.ends_when_idle_for = 200_ms;
-  const load::tally idle = run(what, how, {.rate = 2});
-  CHECK(idle.sent_again > 50);
-  CHECK_EQ(idle.dropped, 0u);
-  // The same server thinks for a while before it ends: that is no crossing.
   how.ends_after = 300_ms;
   const load::tally slow = run(what, how, {.rate = 2});
   CHECK(slow.dropped > 50);
-  CHECK_EQ(slow.sent_again, 0u);
+  CHECK_EQ(slow.idle_dropped, 0u);
+}
+
+TEST_CASE("load: connections that never get an answer while others do are counted") {
+  load::part what = a_part();
+  what.connections = 64;
+  behaviour how;
+  how.serves_only = 34;
+  CHECK_EQ(run(what, how).silent, 30u);
+  CHECK_EQ(run(what, how, {.rate = 1000}).silent, 30u);
+  how.serves_only = 0;
+  CHECK_EQ(run(what, how).silent, 0u);
+  // A connection that no request went to is not silent.
+  what.measured = 1_s;
+  CHECK_EQ(run(what, how, {.rate = 5}).silent, 0u);
 }
 
 TEST_CASE("load: without a rate the time for a new connection is the request's too") {

@@ -29,6 +29,8 @@ struct options {
   double rate = 0;              // requests a second; 0: as many as the server answers
   // Shares of the server's processors, in percent; the rate for each is found. Then `rate` is 0.
   std::vector<std::uint32_t> server_cpu;
+  std::vector<int> server_pid;       // the server's processes; none: whoever listens there
+  std::size_t server_processors = 0; // that the server was given; 0: those that it may run on
   std::uint32_t seconds = 10;
   std::uint32_t warm_up = 2; // seconds before them, of each run
   std::uint32_t runs = 3;

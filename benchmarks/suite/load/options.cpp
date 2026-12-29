@@ -82,23 +82,38 @@ std::expected<double, std::string> read_rate(std::string_view text) {
   return *value;
 }
 
-// "50", "50%" or "25,50,75".
-std::expected<std::vector<std::uint32_t>, std::string> read_shares(std::string_view text) {
-  std::vector<std::uint32_t> out;
+// Whole numbers with commas between them, each from 1 to `most`; nothing when one is not.
+template <class Number>
+std::optional<std::vector<Number>> read_list(std::string_view text, Number most) {
+  std::vector<Number> out;
   for (std::string_view left = text;;) {
     const std::size_t comma = left.find(',');
     std::string_view one = left.substr(0, comma);
     if (one.ends_with('%'))
       one.remove_suffix(1);
-    const auto value = number<std::uint32_t>(one);
-    if (!value || *value < 1 || *value > 95)
-      return refusal("--server-cpu takes percents from 1 to 95, as in 50 or 25,50,75, not " +
-                     quoted(text));
+    const auto value = number<Number>(one);
+    if (!value || *value < 1 || *value > most)
+      return std::nullopt;
     out.push_back(*value);
     if (comma == std::string_view::npos)
       return out;
     left.remove_prefix(comma + 1);
   }
+}
+
+// "50", "50%" or "25,50,75".
+std::expected<std::vector<std::uint32_t>, std::string> read_shares(std::string_view text) {
+  if (auto out = read_list<std::uint32_t>(text, 95))
+    return *std::move(out);
+  return refusal("--server-cpu takes percents from 1 to 95, as in 50 or 25,50,75, not " +
+                 quoted(text));
+}
+
+std::expected<std::vector<int>, std::string> read_processes(std::string_view text) {
+  if (auto out = read_list<int>(text, 1 << 30); out && !text.contains('%'))
+    return *std::move(out);
+  return refusal("--server-pid takes the numbers of processes, as in 4711 or 4711,4712, not " +
+                 quoted(text));
 }
 
 } // namespace
@@ -135,8 +150,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       keep(out.to, read_target(name));
       continue;
     }
-    constexpr std::string_view known[] = {"--connections", "--at-once", "--rate", "--server-cpu",
-                                          "--seconds",     "--warm-up", "--runs", "--threads"};
+    constexpr std::string_view known[] = {
+        "--connections", "--at-once", "--rate", "--server-cpu", "--server-processors",
+        "--server-pid",  "--seconds", "--runs", "--warm-up",    "--threads"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -158,6 +174,10 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       keep(out.rate, read_rate(value));
     else if (name == "--server-cpu")
       keep(out.server_cpu, read_shares(value));
+    else if (name == "--server-pid")
+      keep(out.server_pid, read_processes(value));
+    else if (name == "--server-processors")
+      keep(out.server_processors, count<std::size_t>(name, value, 1, 4'096));
     else if (name == "--seconds")
       keep(out.seconds, count<std::uint32_t>(name, value, 1, 86'400));
     else if (name == "--warm-up")
@@ -193,6 +213,11 @@ std::string_view help_text() noexcept {
          "                   soon as it has answered one: as much as it can do\n"
          "  --server-cpu N   finds the rate at which the server uses N percent of its processors,\n"
          "                   and measures there; 25,50,75 does it for each\n"
+         "  --server-processors N\n"
+         "                   how many processors those are, when the server was given fewer than\n"
+         "                   it may run on\n"
+         "  --server-pid N   the process of the server, or several as in 4711,4712, when others\n"
+         "                   do the work than those that listen and their children\n"
          "  --seconds N      how long each run is measured (10)\n"
          "  --warm-up N      seconds before that, not measured (2)\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"

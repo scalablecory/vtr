@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tens of thousands of connections** (the owner, 2026-12-28; `plan/rules.md`): QUIC's
+  search through all slots for each datagram "does not meet the enthusiast-grade intent
+  requirement at all". We build the repair on a branch; a question for you stands under
+  the claim of that name in `plan/claims.md`, and nothing of it merges before your word.
 - **Ten minutes for a finished feature's tests** (the owner, 2026-12-28; `plan/rules.md`):
   mutations 3 of them, the long suites for the owner and for milestones. The command is
   `tools/check.py done` (`--plan` prints its choice alone). It stands on your

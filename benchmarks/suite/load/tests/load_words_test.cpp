@@ -285,6 +285,24 @@ TEST_CASE("load: requests that were dropped have a line, and those sent again as
   seen.sent_again = 500;
   CHECK(has(told(what, {seen}), "\n500 requests (5.0 %) were sent again, as the server had said"));
   CHECK(!has(told(what, {seen}), "dropped"));
+  // Which it was nobody knows, so it is not said to be ordinary.
+  seen.sent_again = 0;
+  seen.idle_dropped = 20;
+  CHECK(has(told(what, {seen}), "\n20 requests (0.20 %) were sent again: their connection ended "
+                                "just after it had been idle"));
+  CHECK(!has(told(what, {seen}), "ordinary"));
+}
+
+TEST_CASE("load: a server that takes only some of the connections: how many would do") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  CHECK(!has(told(what, {seen}), "never had an answer"));
+  seen.silent = 30;
+  CHECK(has(told(what, {ten_seconds(1000, 1_ms), seen}),
+            "\n30 of the 64 connections never had an answer: the server seems to take no more than "
+            "34 at a time. Fewer would do: try --connections 34.\n"));
+  seen.right = 0; // it answers nobody
+  CHECK(!has(told(what, {seen}), "never had an answer"));
 }
 
 TEST_CASE("load: a page that changes is said to, and what alone was checked") {
@@ -389,6 +407,76 @@ TEST_CASE("load: shares of the server's processors are read as percents, one or 
   CHECK(has(refusal({"localhost", "--rate", "5", "--server-cpu", "50"}), "finds the rate itself"));
 }
 
+TEST_CASE("load: the server's processes and processors can be named") {
+  const auto what = typed({"localhost", "--server-pid", "4711,12", "--server-processors", "4"});
+  REQUIRE(what);
+  CHECK(what->server_pid == (std::vector<int>{4711, 12}));
+  CHECK_EQ(what->server_processors, 4u);
+  CHECK(typed({"localhost"})->server_pid.empty());
+  CHECK_EQ(typed({"localhost"})->server_processors, 0u);
+  for (const char* const bad : {"0", "", "12,", "shop", "-5", "99999999999"})
+    CHECK(has(refusal({"localhost", "--server-pid", bad}), "--server-pid takes"));
+  CHECK(has(refusal({"localhost", "--server-processors", "0"}), "--server-processors takes"));
+}
+
+TEST_CASE("load: so little computing that somebody else must do the work is not believed") {
+  CHECK(load::believable(1_s, 1'000'000, 1));
+  CHECK(!load::believable(999_ms, 1'000'000, 1));
+  CHECK(load::believable(100_ms, 1'000'000, 10)); // ten in one piece
+  CHECK(!load::believable(99_ms, 1'000'000, 10));
+  CHECK(load::believable(0_s, 0, 1));
+  const load::options what = *typed({"localhost"});
+  const load::server_use other{.name = "shop", .processors = 4, .shares = {}, .too_little = true};
+  const std::string text = told(what, {ten_seconds(1000, 1_ms)}, true, other);
+  CHECK(has(text, "How much the server computed is not known: the server's processes computed less "
+                  "than a microsecond for each request, so another process does its work. Name "
+                  "that one with --server-pid.\n"));
+  CHECK(!has(text, "waited for something else"));
+}
+
+TEST_CASE("load: standing in line is the reason for a small share only when it cost that much") {
+  CHECK(load::line_is_why(0.5, 0.5, 0.9));     // half of its processor went to another program
+  CHECK(!load::line_is_why(0.002, 0.54, 0.5)); // it waits for its disk, and computes nothing
+  CHECK(load::line_is_why(0.4, 0.2, 0.6));     // half of what is missing
+  CHECK(!load::line_is_why(0.4, 0.19, 0.6));   // less than that
+  CHECK(!load::line_is_why(0.88, 0.04, 0.9));  // hardly any wait
+}
+
+TEST_CASE("load: a full thread in a server that is not full is told, and sockets not seen") {
+  load::options what = *typed({"localhost"});
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  load::server_use one{.name = "shop", .processors = 4, .shares = {0.26}, .busiest = 0.97};
+  const std::string text = told(what, runs, true, one);
+  CHECK(has(text, "One thread of the server computed for 97 % of the time: it is full, though the "
+                  "server's processors are not.\n"));
+  CHECK(!has(text, "waited for something else"));
+  CHECK(!has(text, "Beside it"));
+  one.shares = {0.96}; // all are
+  CHECK(!has(told(what, runs, true, one), "One thread"));
+  one.shares = {0.26};
+  one.busiest = 0.5;
+  one.hidden = 2;
+  CHECK(!has(told(what, runs, true, one), "One thread"));
+  CHECK(has(told(what, runs, true, one), "Beside it 2 more sockets listen there"));
+  what.server_processors = 4;
+  CHECK(has(told(what, runs, true, one), "of 4 processors, as --server-processors says.\n"));
+}
+
+TEST_CASE("load: the smaller the share, the nearer the runs have to be to it") {
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  const auto moved = [&](const char* wanted, double share) {
+    return has(
+        told(*typed({"localhost", "--server-cpu", wanted}), runs, true, {"shop", 4, {share}}),
+        "That is not the share");
+  };
+  CHECK(!moved("25", 0.274));
+  CHECK(moved("25", 0.276));
+  CHECK(!moved("75", 0.795));
+  CHECK(moved("75", 0.805));
+  CHECK(!moved("5", 0.059));
+  CHECK(moved("5", 0.061));
+}
+
 TEST_CASE("load: the table has the server's share, of what, and whether it is the wanted one") {
   load::options what = *typed({"localhost", "--server-cpu", "50"});
   what.rate = 1000;
@@ -396,7 +484,8 @@ TEST_CASE("load: the table has the server's share, of what, and whether it is th
   const std::string right = told(what, runs, true, {"shop (process 7)", 4, {0.49, 0.53, 0.512}});
   CHECK(has(right, "1,000 requests a second for 50 % of the server's processors\n"));
   CHECK(has(right, "server's CPU             51.2 %       49.0 %       53.0 %\n"));
-  CHECK(has(right, "what shop (process 7) computed, of the time of 4 processors:"));
+  CHECK(has(right, "what shop (process 7) computed, of the time of 4 processors, on which it may "
+                   "run.\n"));
   CHECK(!has(right, "not the share"));
   CHECK(!has(right, "stood in line"));
   CHECK(
@@ -404,7 +493,7 @@ TEST_CASE("load: the table has the server's share, of what, and whether it is th
           "Its threads stood in line for a processor for 19.0 % of the time that they wanted one, "
           "so the times are longer than its own.\n"));
   const std::string moved = told(what, runs, true, {"shop", 1, {0.56, 0.57, 0.58}});
-  CHECK(has(moved, "of the time of 1 processor:"));
+  CHECK(has(moved, "of the time of 1 processor, on"));
   CHECK(has(moved, "That is not the share that the rate was found for"));
   CHECK(!has(told(what, runs), "server's CPU"));
 }
@@ -420,15 +509,68 @@ TEST_CASE("load: a server that is not full without a rate is not said to be") {
   CHECK(has(full, "all that it could do"));
 }
 
-TEST_CASE("load: several shares stand under each other, each with its medians") {
+TEST_CASE("load: several shares stand under each other, with what is wrong with each") {
   const load::options what = *typed({"localhost"});
   const std::vector<load::share_result> all = {
-      {0.251, {ten_seconds(900, 3_ms), ten_seconds(1100, 1_ms), ten_seconds(1000, 2_ms)}},
-      {0.748, {ten_seconds(12'000, 7_ms)}}};
-  CHECK_EQ(load::summary(what, all),
-           "\nserver's CPU    requests a second          P50          P90          P99\n"
-           "      25.1 %                1,000      2.00 ms      2.00 ms      2.00 ms\n"
-           "      74.8 %               12,000      7.00 ms      7.00 ms      7.00 ms\n");
+      {.asked = 25,
+       .missing = "",
+       .share = 0.251,
+       .runs = {ten_seconds(900, 3_ms), ten_seconds(1100, 1_ms), ten_seconds(1000, 2_ms)},
+       .flaws = {}},
+      {.asked = 50,
+       .missing = "",
+       .share = 0.448,
+       .runs = {ten_seconds(12'000, 7_ms)},
+       .flaws = {"12 went wrong", "rate not held"}},
+      {.asked = 75, .missing = "full at 46 % of 4 processors", .runs = {}, .flaws = {}}};
+  CHECK_EQ(load::summary(what, 4, all),
+           "\nThe server's CPU, of 4 processors\n"
+           "asked for      used    requests a second          P50          P90          P99\n"
+           "     25 %    25.1 %                1,000      2.00 ms      2.00 ms      2.00 ms\n"
+           "     50 %    44.8 %               12,000      7.00 ms      7.00 ms      7.00 ms    "
+           "12 went wrong, rate not held\n"
+           "     75 %         -    full at 46 % of 4 processors\n"
+           "Two servers at the same share do not answer as many requests a second. To compare "
+           "their times, measure both at one --rate as well.\n");
+}
+
+TEST_CASE("load: each warning under a table has its words for the summary's row") {
+  using words = std::vector<std::string>;
+  load::options what = *typed({"localhost", "--server-cpu", "50"});
+  what.rate = 1000;
+  const load::server_use fine{.name = "shop", .processors = 4, .shares = {0.5}, .busiest = 0.6};
+  const auto flaws = [&](const load::tally& run, const load::server_use& server) {
+    return load::flaws(what, 1, {&run, 1}, server);
+  };
+  const load::tally good = ten_seconds(1000, 1_ms);
+  CHECK(flaws(good, fine) == words{});
+  load::tally bad = good;
+  bad.dropped = 1200;
+  CHECK(flaws(bad, fine) == words{"1,200 went wrong"});
+  bad = good;
+  bad.unanswered = 7;
+  CHECK(flaws(bad, fine) == words{"7 unanswered"});
+  bad = good;
+  bad.ended_in_time = 5000;
+  CHECK(flaws(bad, fine) == words{"rate not held"});
+  bad = good;
+  bad.used = {8_s, 0_s};
+  CHECK(flaws(bad, fine) == words{"the tool was busy"});
+  bad.used = {1_s, 1_s};
+  CHECK(flaws(bad, fine) == words{"the tool stood in line"});
+  bad = good;
+  for (int i = 0; i < 200; ++i)
+    bad.lateness.add(900_us);
+  CHECK(flaws(bad, fine) == words{"the tool was late"});
+  load::server_use server = fine;
+  server.shares = {0.4};
+  CHECK(flaws(good, server) == words{"not the share asked for"});
+  server = fine;
+  server.busiest = 0.95;
+  CHECK(flaws(good, server) == words{"a thread of the server was full"});
+  server = fine;
+  server.in_line = 0.2;
+  CHECK(flaws(good, server) == words{"the server stood in line"});
 }
 
 TEST_CASE("load: without a right answer there is no table of zeros") {

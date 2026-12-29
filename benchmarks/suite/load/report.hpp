@@ -25,14 +25,34 @@ namespace load {
 // What the server computed in the measured time of the runs, when the tool can see it.
 struct server_use {
   std::string name;           // the program's
-  std::size_t processors = 0; // that it can keep busy
+  std::size_t processors = 0; // that it was given
   std::vector<double> shares; // of their time, from 0 to 1, one for each run; none: not seen
   // Of the time in which its threads wanted a processor, the part in which another thread had it.
   double in_line = 0;
+  double busiest = 0;      // of its threads, the part of the time in which it computed
+  std::size_t hidden = 0;  // sockets that listen beside its own, of processes of other users
+  bool too_little = false; // it computed less than so many requests can need: somebody else did
 };
 
 // Over this part of standing in line the server's times are not its own.
 inline constexpr double much_in_line = 0.05;
+// A thread that is busy for this part of the time can do no more.
+inline constexpr double full_thread = 0.9;
+// Under this share of its processors a server is not full.
+inline constexpr double full_server = 0.85;
+// Whether so much computing can have been all the work for these requests. Without a pipeline each
+// costs the server at least a call to read and one to write, which are more than a microsecond.
+[[nodiscard]] bool believable(vtr::time::duration computed, std::uint64_t requests,
+                              std::size_t at_once) noexcept;
+// Whether standing in line kept a server from this share: with the processors for which it stood
+// there it would have come at least half-way from `share` to `wanted`. A server that computes next
+// to nothing stands in line for a large part of that, and has lost nothing by it.
+[[nodiscard]] bool line_is_why(double share, double in_line, double wanted) noexcept;
+[[nodiscard]] std::string too_little_text();
+// "27 %".
+[[nodiscard]] std::string whole_percent(double share);
+// "1 processor", "4 processors".
+[[nodiscard]] std::string processors_text(std::size_t count);
 // "Its threads stood in line for a processor for 19 % of the time that they wanted one", without
 // a stop.
 [[nodiscard]] std::string in_line_text(double part);
@@ -50,12 +70,21 @@ inline constexpr double much_in_line = 0.05;
 [[nodiscard]] std::string report(const options& what, std::size_t threads, bool same_content,
                                  std::span<const tally> runs, const server_use& server);
 
-// A set of runs at one share of the server's processors.
+// What makes the numbers of these runs less than they seem, in a few words each: "rate not held".
+// Each is told whole in report().
+[[nodiscard]] std::vector<std::string> flaws(const options& what, std::size_t threads,
+                                             std::span<const tally> runs, const server_use& server);
+
+// A set of runs at one share of the server's processors, or why there is none.
 struct share_result {
-  double share; // that was measured, the median of the runs
+  std::uint32_t asked = 0; // percent
+  std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
+  double share = 0;        // that was measured, the median of the runs
   std::vector<tally> runs;
+  std::vector<std::string> flaws;
 };
-// The medians of several shares under each other.
-[[nodiscard]] std::string summary(const options& what, std::span<const share_result> all);
+// The medians of several shares of so many processors under each other.
+[[nodiscard]] std::string summary(const options& what, std::size_t processors,
+                                  std::span<const share_result> all);
 
 } // namespace load
