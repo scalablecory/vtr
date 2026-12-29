@@ -105,6 +105,11 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   Linux. `coro_off_frames` checks its frames against the keys without `-async`, and
   `coro_off_none` that none of the full tier's symbols (`vtr_async_`) is in it.
 
+A false report: `tools/probe.py FILE --cxx gcc "--flags=-fsanitize=address,undefined"` may
+say "store to null pointer" at `async_enter_left` or `async_leave`. The store is right.
+GCC 14 tests the flags of the `add` that gives the thread-local's address, and GNU ld
+makes that a `lea`, which sets none. Clang's UBSan reports nothing.
+
 ## Measurements
 
 All on an Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned) with clang 20
