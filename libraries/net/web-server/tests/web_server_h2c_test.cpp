@@ -28,6 +28,27 @@ std::string preface() {
 const std::string settings("\0\0\0\4\0\0\0\0\0", 9);
 const std::string settings_seen("\0\0\0\4\1\0\0\0\0", 9);
 
+// The frames of a request for `path` (shorter than 127 letters), and of one that is taken back.
+std::string request(std::string_view path, char stream) {
+  std::string fields = "\x82\x86"; // GET, http
+  fields += '\x04';
+  fields += static_cast<char>(path.size());
+  fields += path;
+  fields += "\x01\x09localhost";
+  std::string all{'\0', '\0', static_cast<char>(fields.size()), '\1', '\5', '\0', '\0', '\0'};
+  return all + stream + fields;
+}
+std::string taken_back(char stream) {
+  return std::string("\0\0\4\3\0\0\0\0", 8) + stream + std::string("\0\0\0\x08", 4);
+}
+// How often `part` is in `text`.
+std::size_t times_in(std::string_view text, std::string_view part) {
+  std::size_t count = 0;
+  for (std::size_t at = text.find(part); at != text.npos; at = text.find(part, at + 1))
+    ++count;
+  return count;
+}
+
 // Says `text`, and waits until the server closes.
 task<void> say_and_wait(scene& on, std::string text) {
   caller one(on.net);
@@ -99,7 +120,12 @@ TEST_CASE("web server h2c: a request that begins like HTTP/2 loses nothing") {
         on.got.push_back(co_await one.hear());
         (void)co_await one.say(get("/nowhere"));
         on.got.push_back(co_await one.hear());
-        on.got.push_back(co_await answer_to(on.net, "PRI * HTTP/1.1\r\nHost: localhost\r\n\r\n"));
+        caller longer(on.net);
+        (void)co_await longer.connect();
+        (void)co_await longer.say("PRI * HTTP/");
+        (void)co_await on.sleep(100_ms);
+        (void)co_await longer.say("1.1\r\nHost: localhost\r\n\r\n");
+        on.got.push_back(co_await longer.hear());
         on.stop();
       },
       web::h2{});
@@ -165,6 +191,92 @@ TEST_CASE("web server h2c: the server's end does not wait for a client that has 
       web::h2{});
   CHECK(closed);
   CHECK(at.ended - at.stopped < 100_ms);
+}
+
+TEST_CASE("web server h2c: a client that goes leaves the places of all its requests") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (int round = 0; round < 5; ++round) {
+          caller gone(on.net);
+          (void)co_await gone.connect();
+          (void)co_await gone.say(preface() + settings + request("/think", 1) +
+                                  request("/think", 3) + request("/think", 5));
+          (void)co_await on.sleep(100_ms);
+          on.got.push_back(std::to_string(on.home.thinking));
+          gone.hang_up();
+          (void)co_await on.sleep(100_ms);
+          on.got.push_back(std::to_string(on.home.thinking));
+        }
+        clear_http2_caller one(on.net);
+        co_await one.connect();
+        answers = co_await one.ask(times(3, {"/think"}));
+        co_await one.close();
+        on.stop();
+      },
+      web::h2{}, web::limits{.requests = 3});
+  REQUIRE(at.got.size() == 10u);
+  for (std::size_t i = 0; i < 10; i += 2) {
+    CHECK_EQ(at.got[i], "3");
+    CHECK_EQ(at.got[i + 1], "0");
+  }
+  CHECK_EQ(with_status(answers, 200), 3u);
+}
+
+TEST_CASE(
+    "web server h2c: a request that is taken back leaves its place, and its connection stays") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(preface() + settings);
+        char stream = 1;
+        for (int round = 0; round < 5; ++round, stream += 4) {
+          const char next = static_cast<char>(stream + 2);
+          (void)co_await one.say(request("/think", stream) + request("/think", next));
+          (void)co_await on.sleep(100_ms);
+          on.got.push_back(std::to_string(on.home.thinking));
+          (void)co_await one.say(taken_back(stream) + taken_back(next));
+          (void)co_await on.sleep(100_ms);
+          on.got.push_back(std::to_string(on.home.thinking));
+        }
+        (void)co_await one.hear();
+        const char next = static_cast<char>(stream + 2);
+        (void)co_await one.say(request("/think", stream) + request("/think", next));
+        on.got.push_back(co_await one.hear(3_s));
+        on.stop();
+      },
+      web::h2{}, web::limits{.requests = 2});
+  REQUIRE(at.got.size() == 11u);
+  for (std::size_t i = 0; i < 10; i += 2) {
+    CHECK_EQ(at.got[i], "2");
+    CHECK_EQ(at.got[i + 1], "0");
+  }
+  CHECK_EQ(times_in(at.got[10], "thought"), 2u);
+}
+
+TEST_CASE("web server h2c: the server's end tells an idle connection, and does not wait for it") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(preface() + settings + request("/porch", 1));
+        on.got.push_back(co_await one.hear());
+        on.stop();
+        on.got.push_back(co_await one.hear());
+        closed = one.closed;
+      },
+      web::h2{});
+  CHECK(has(at.got[0], "off"));
+  REQUIRE(at.got[1].size() >= 9u);
+  CHECK_EQ(at.got[1][3], '\7'); // GOAWAY
+  CHECK(closed);
+  CHECK(at.ended - at.stopped < 2_s);
 }
 
 TEST_CASE("web server h2c: at the server's end a slow page is still answered") {

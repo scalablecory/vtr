@@ -351,9 +351,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   limit on requests within one connection, a client that is told a limit, a password for
   one request beside others without it, and the end with a slow page, one that is too
   slow, and an event stream.
-- `web_server_h2c_test` (7 cases): without https, HTTP/2's beginning whole and a byte at a
-  time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop in
-  the middle of the beginning, and the end with these and with a slow page.
+- `web_server_h2c_test` (10 cases): without https, HTTP/2's beginning whole and a byte at
+  a time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop
+  in the middle of the beginning, that go or take requests back, and the end with these,
+  an idle connection and a slow page.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files
@@ -366,9 +367,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_cores_test` (28 cases), whole servers on the cores of a made-up machine: who
-  answers, each limit, each line, the key, the password, the name, a core that is late,
-  one that throws, one whose program ends its server, what is refused.
+- `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
+  answers, in both versions, each limit, each line, the key, the password, the name, a
+  core that is late, one that throws, one whose program ends its server, what is refused.
   `web_server_together_test` (18 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
 - `web_server_refused_1` to `web_server_refused_24`: an object that no handler takes, one
