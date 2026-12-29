@@ -20,9 +20,10 @@ use rustls::{
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
     version::TLS13,
 };
+use socket2::{Domain, Socket, Type};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    net::TcpSocket,
+    net::TcpListener,
     select,
     time::timeout,
 };
@@ -39,7 +40,8 @@ pub const IDLE_PATIENCE: Duration = Duration::from_secs(120);
 pub const MOST_STREAMS: u32 = 100;
 pub const LARGEST_HEAD: u32 = 32 * 1024;
 /// Connections that wait to be accepted. `TcpListener::bind` has 128, less than come at once.
-const BACKLOG: u32 = 4096;
+/// Windows takes more than 200 only by winsock's SOMAXCONN_HINT, which is the negative number.
+const BACKLOG: i32 = if cfg!(windows) { -4096 } else { 4096 };
 const STOP_PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
@@ -133,15 +135,14 @@ impl Server {
     }
 
     async fn listen(self, address: SocketAddr, ways: Ways) -> io::Result<()> {
-        let socket = match address {
-            SocketAddr::V4(_) => TcpSocket::new_v4()?,
-            SocketAddr::V6(_) => TcpSocket::new_v6()?,
-        };
+        let socket = Socket::new(Domain::for_address(address), Type::STREAM, None)?;
         // As TcpListener::bind does: on Windows it would let another program take the port.
         #[cfg(unix)]
-        socket.set_reuseaddr(true)?;
-        socket.bind(address)?;
-        let mut listener = socket.listen(BACKLOG)?;
+        socket.set_reuse_address(true)?;
+        socket.set_nonblocking(true)?;
+        socket.bind(&address.into())?;
+        socket.listen(BACKLOG)?;
+        let mut listener = TcpListener::from_std(socket.into())?;
         tokio::spawn(async move {
             loop {
                 // axum's own accept, which goes on after an error such as too many open files.

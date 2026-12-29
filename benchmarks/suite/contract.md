@@ -209,7 +209,7 @@ with a relay that holds back what PostgreSQL answers, and prints what each serve
 | connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |
-| connections that wait to be accepted, at each TCP port | 4,096 | Linux's own limit (`somaxconn`). With 128, Tokio's default, a client that opens thousands at once waits a second for half of them |
+| connections that wait to be accepted, at each TCP port | 4,096 | Linux's own limit (`somaxconn`). With 128, Tokio's default, a client that opens thousands at once waits a second for half of them. On Windows `listen` gets -4096 (winsock's `SOMAXCONN_HINT`): with 4096, or its own `SOMAXCONN`, 200 of 1,000 found room (measured 2026-12-29) |
 | requests at once on one connection of HTTP/2 or HTTP/3 | 100 | Kestrel's default; the load tool stays within it |
 | receive buffer of the UDP port | 4 MiB asked for | one socket receives for all connections. The system gives no more than `rmem_max`; the page says what it gave |
 | TLS | TLS_AES_128_GCM_SHA256 and X25519 | the load tool offers these alone, which decides it for every server. Browsers mostly choose X25519MLKEM768 today, so the page's handshakes are cheaper than theirs |
@@ -236,7 +236,7 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 `SERVER --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211
 --connections 100`, the last being the most that it opens to PostgreSQL. User, password
 and database are `shop`. It uses the processors that it was started with, and ends at
-SIGTERM or Ctrl-C.
+SIGTERM or Ctrl-C, on Windows at Ctrl+Break.
 
 The address of `--listen` speaks HTTP/1.1. The same calls are answered at two more:
 

@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Builds a server of the shop for Linux and prints where its program is.
+"""Builds a server of the shop and prints where its program is.
 
   build.py aspnet     # with the .NET SDK of Windows, from WSL; nothing of .NET is needed in WSL
   build.py tokio      # with Rust from database.py's folder, which keeps the crates too
   build.py tokio-quick   # the same, hardly optimized, for a test after each change: never measured
+  build.py aspnet-windows, build.py tokio-windows
+                      # for Windows, with its SDK and the Rust that is there
 
-No tier builds these servers (decision 0285 item 2): they need the network once, for the packages
-that their lock files name. A build has two processors at most.
+What is built for Windows, and the crates for it, are in the folder vtr-suite of the user's folder
+for temporary files there. No tier builds these servers (decision 0285 item 2): they need the
+network once, for the packages that their lock files name. A build has two processors at most.
+Beside each program a note says from which sources it was made (built.py).
 """
-import contextlib
+import glob
 import os
 import shutil
 import subprocess
@@ -16,6 +20,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
+import built  # noqa: E402
 import database  # noqa: E402
 
 RUST = '1.101.0'
@@ -26,46 +31,122 @@ QUIET = {'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
          'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'false', 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': 'false',
          'DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE': '1', 'MSBUILDDISABLENODEREUSE': '1',
          'DOTNET_CLI_USE_MSBUILD_SERVER': '0'}
+# How the one build runs that makes beside.exe, which runs all others on Windows.
+START = ['cmd.exe', '/c', 'start', '/b', '/wait', '/low', '/affinity', '3', '']
+
+
+def windows_folder(name):
+    """A folder of Windows by its variable there, as WSL has it."""
+    said = subprocess.run(['cmd.exe', '/c', 'echo %' + name + '%'], cwd='/mnt/c', check=True,
+                          capture_output=True, text=True).stdout.strip()
+    return subprocess.run(['wslpath', said], check=True, capture_output=True,
+                          text=True).stdout.strip()
+
+
+def path(name):
+    """As Windows has it."""
+    return subprocess.run(['wslpath', '-w', name], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+def on_windows(command, program, more):
+    """Runs a program of Windows that makes `program`; `more` is for its environment."""
+    built.forget(program)
+    with subprocess.Popen(command, cwd='/mnt/c', stdin=subprocess.PIPE,  # which our end closes
+                          env={**os.environ, **more, 'WSLENV': ':'.join(more)}) as builder:
+        if builder.wait() != 0:
+            raise subprocess.CalledProcessError(builder.returncode, command)
+    os.chmod(program, 0o755)  # Windows writes it, without the right to run
+
+
+def dotnet(start, project, system, out, *more):
+    name = os.path.basename(project).removesuffix('.csproj')
+    program = os.path.join(out, 'publish', name, 'release_' + system,
+                           name + ('.exe' if system == 'win-x64' else ''))
+    on_windows([*start, DOTNET, 'publish', path(os.path.join(HERE, project)), '-c', 'Release',
+                '-r', system, '-m:2', '--disable-build-servers', '-v:quiet', *more],
+               program, QUIET)
+    return program
 
 
 def aspnet():
-    program = os.path.join(OUT, 'aspnet/publish/shop/release_linux-x64/shop')
-    # "start" ends well when the build failed: then no program is there, and not the last one.
-    with contextlib.suppress(FileNotFoundError):
-        os.remove(program)
-    project = subprocess.run(['wslpath', '-w', os.path.join(HERE, 'aspnet/shop.csproj')],
-                             capture_output=True, text=True, check=True).stdout.strip()
-    subprocess.run(
-        ['cmd.exe', '/c', 'start', '/b', '/wait', '/low', '/affinity', '3', '', DOTNET, 'publish',
-         project, '-c', 'Release', '-r', 'linux-x64', '--self-contained', '-m:2',
-         '--disable-build-servers', '-p:RestoreLockedMode=true', '-v:quiet'],
-        cwd='/mnt/c', check=True, env={**os.environ, **QUIET, 'WSLENV': ':'.join(QUIET)})
-    os.chmod(program, 0o755)  # Windows writes it, without the right to run
+    program = dotnet([beside(), 'build', '3'], 'aspnet/shop.csproj', 'linux-x64',
+                     os.path.join(OUT, 'aspnet'), '--self-contained', '-p:RestoreLockedMode=true')
     # The runtime looks for MsQuic beside its own libraries first.
     shutil.copy(os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'),
                 os.path.dirname(program))
     return program
 
 
+def for_windows(start, project, *more):
+    """With the runtime that is installed there, as a program of Windows usually comes."""
+    out = os.path.join(windows_folder('TEMP'), 'vtr-suite', os.path.dirname(project))
+    os.makedirs(out, exist_ok=True)
+    return dotnet(start, project, 'win-x64', out, '--no-self-contained',
+                  '-p:ArtifactsPath=' + path(out), *more)
+
+
+def beside():
+    """What starts a program on Windows for us (Beside.cs)."""
+    return for_windows(START, 'beside/beside.csproj')
+
+
+def aspnet_windows():
+    return for_windows([beside(), 'build', '3'], 'aspnet/shop.csproj',
+                       '-p:RestoreLockedMode=true')
+
+
 def tokio(profile='release'):
     installed = database.folder()
     out = os.path.join(OUT, 'tokio')
+    program = os.path.join(out, profile, 'shop')
+    built.forget(program)
     subprocess.run(
         ['nice', os.path.join(installed, 'cargo/bin/cargo'), '+' + RUST, 'build', '--profile',
          profile, '--locked', '--jobs', '1', '--quiet'],
         cwd=os.path.join(HERE, 'tokio'), check=True,
         env={**os.environ, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
              'CARGO_HOME': os.path.join(installed, 'cargo'), 'CARGO_TARGET_DIR': out})
-    return os.path.join(out, profile, 'shop')
+    return program
+
+
+def tokio_windows():
+    """By the compiler that is there. Its own cargo is called, since rustup's might fetch another
+    one."""
+    found = glob.glob(os.path.join(windows_folder('USERPROFILE'),
+                                   '.rustup/toolchains/*-x86_64-pc-windows-msvc/bin'))
+    if len(found) != 1:
+        raise OSError('%d compilers of Rust on Windows, not one' % len(found))
+    helper = beside()
+    out = os.path.join(windows_folder('TEMP'), 'vtr-suite/tokio')
+    crates = os.path.join(windows_folder('TEMP'), 'vtr-suite/cargo')
+    for folder in (out, crates):
+        os.makedirs(folder, exist_ok=True)
+    program = os.path.join(out, 'release/shop.exe')
+    tools = path(found[0])
+    on_windows([helper, 'build', '3', tools + r'\cargo.exe', 'build', '--release', '--locked',
+                '--jobs', '1', '--manifest-path', path(os.path.join(HERE, 'tokio/Cargo.toml'))],
+               program,
+               {'CARGO_HOME': path(crates), 'CARGO_TARGET_DIR': path(out),
+                'RUSTC': tools + r'\rustc.exe', 'RUSTDOC': tools + r'\rustdoc.exe',
+                'AWS_LC_SYS_PREBUILT_NASM': '1'})  # the crate brings what an assembler would make
+    return program
+
+
+SERVERS = {'aspnet': aspnet, 'tokio': tokio, 'tokio-quick': lambda: tokio('quick'),
+           'aspnet-windows': aspnet_windows, 'tokio-windows': tokio_windows}
 
 
 def main():
-    servers = {'aspnet': aspnet, 'tokio': tokio, 'tokio-quick': lambda: tokio('quick')}
-    if len(sys.argv) != 2 or sys.argv[1] not in servers:
+    if len(sys.argv) != 2 or sys.argv[1] not in SERVERS:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    server = sys.argv[1].split('-')[0]
     try:
-        print(servers[sys.argv[1]]())
+        made_from = built.sources(server)
+        program = SERVERS[sys.argv[1]]()
+        built.note(program, server, made_from)
+        print(program)
     except (OSError, subprocess.CalledProcessError) as why:
         print('build:', why, file=sys.stderr)
         return 1

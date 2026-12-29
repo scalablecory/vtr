@@ -1,0 +1,172 @@
+"""A server of the shop that runs on Windows, for conformance.py in WSL.
+
+It listens on 127.0.0.1 of Windows, which WSL cannot reach, and no port is opened for it. So
+servers/beside/Beside.cs starts it there and carries every connection over its own standard input
+and output; here they are ports of 127.0.0.1 again. The other way needs nothing: Windows lets its
+programs reach what listens on 127.0.0.1 of WSL.
+
+This is for what a server answers, never for how fast: a measured one is asked on Windows itself.
+"""
+import contextlib
+import os
+import queue
+import socket
+import struct
+import subprocess
+import threading
+
+import asking
+
+HEAD = struct.Struct('<IcI')  # of a frame: the connection, what it is, how many bytes follow
+LARGEST = 65536
+OURS = '/vtr-suite/'  # the folder of servers/build.py on Windows
+
+
+def path(name):
+    """As Windows has it."""
+    return subprocess.run(['wslpath', '-w', name], capture_output=True, text=True,
+                          check=True).stdout.strip()
+
+
+class Server:
+    """What conformance.py needs of subprocess.Popen, and the server's ports. `ports` are ours for
+    {http}, {clear} and {safe} in its arguments; the last has a UDP port too."""
+
+    def __init__(self, command, ports, log):
+        self.ports, self.returncode = ports, None
+        self.lock, self.lines, self.last = threading.Lock(), {}, 0
+        # `http3` is None until every other port of the server is there.
+        self.answers, self.ended, self.http3 = queue.SimpleQueue(), threading.Event(), None
+        self.listeners = []
+        program, *args = command
+        beside = os.path.join(program.partition(OURS)[0] + OURS,
+                              'beside/publish/beside/release_win-x64/beside.exe')
+        # As many processors as this program has. Which ones they are only Windows knows.
+        given = (1 << len(os.sched_getaffinity(0))) - 1
+        self.beside = subprocess.Popen(
+            [beside, 'serve', str(given), path(program), *args],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c')
+        asking.Relay.start(self.read)
+
+    def poll(self):
+        return self.returncode if self.ended.is_set() else None
+
+    def wait(self, seconds=None):
+        if not self.ended.wait(seconds):
+            raise subprocess.TimeoutExpired('the server on Windows', seconds)
+        return self.returncode
+
+    def kill(self):
+        """Ends the server and the program beside it, which gives it some seconds."""
+        for listener in self.listeners:
+            with contextlib.suppress(OSError):
+                listener.shutdown(socket.SHUT_RDWR)
+            listener.close()
+        with self.lock, contextlib.suppress(OSError):
+            self.beside.stdin.close()
+        self.beside.wait(20)
+        self.ended.set()
+
+    def send_signal(self, _):
+        """Ctrl+Break, by which Windows tells a program of the console to end."""
+        self.send(0, b'K')
+
+    def computed(self):
+        """The cycles of the server so far."""
+        return self.ask(b'C', '<Q')
+
+    def strays(self):
+        """How many of its threads may run on processors that it was not given."""
+        return self.ask(b'O', '<i')
+
+    def waiting(self, port):
+        """How many of 1000 connections wait there while the server is stopped."""
+        return self.ask(b'W', '<i', bytes([self.ports.index(port)]))
+
+    def ask(self, kind, form, body=b''):
+        self.send(0, kind, body)
+        return struct.unpack(form, self.answers.get(timeout=asking.SECONDS))[0]
+
+    def send(self, number, kind, body=b''):
+        with self.lock:
+            with contextlib.suppress(OSError, ValueError):  # it has ended
+                self.beside.stdin.write(HEAD.pack(number, kind, len(body)) + body)
+                self.beside.stdin.flush()
+
+    def read(self):
+        """The frames from Windows, to their end."""
+        frames = self.beside.stdout
+        while len(head := frames.read(HEAD.size)) == HEAD.size:
+            number, kind, length = HEAD.unpack(head)
+            body = frames.read(length)
+            if kind in b'DE' and number in self.lines:
+                self.lines[number].put(body if kind == b'D' else None)
+            elif kind in b'COW':
+                self.answers.put(body)
+            elif kind == b'L':
+                self.listen()
+                self.http3 = body == b'\1'
+            elif kind == b'X':
+                self.returncode, = struct.unpack('<i', body)
+                self.ended.set()
+        self.ended.set()
+
+    def listen(self):
+        for place, port in enumerate(self.ports):
+            listener = socket.create_server(('127.0.0.1', port), backlog=1024)
+            self.listeners.append(listener)
+            asking.Relay.start(self.accept, listener, place)
+        datagrams = socket.socket(type=socket.SOCK_DGRAM)
+        datagrams.bind(('127.0.0.1', self.ports[-1]))
+        self.listeners.append(datagrams)
+        asking.Relay.start(self.carry_datagrams, datagrams)
+
+    def line(self, carry, *args):
+        """A new connection's number; what Windows answers on it goes to `carry`."""
+        with self.lock:
+            self.last += 1
+            number = self.last
+        answers = self.lines[number] = queue.SimpleQueue()
+        asking.Relay.start(carry, answers, *args)
+        return number
+
+    def accept(self, listener, place):
+        with contextlib.suppress(OSError):  # closed
+            while True:
+                client, _ = listener.accept()
+                client.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                number = self.line(self.answer, client)
+                self.send(number, b'T', bytes([place]))
+                asking.Relay.start(self.carry, client, number)
+
+    def carry(self, client, number):
+        with contextlib.suppress(OSError):
+            while piece := client.recv(LARGEST):
+                self.send(number, b'D', piece)
+        self.send(number, b'E')
+
+    @staticmethod
+    def answer(answers, client):
+        while (piece := answers.get()) is not None:
+            with contextlib.suppress(OSError):  # it has gone, which carry() sees too
+                client.sendall(piece)
+        with contextlib.suppress(OSError):
+            client.shutdown(socket.SHUT_RDWR)
+        client.close()
+
+    def carry_datagrams(self, datagrams):
+        numbers = {}
+        with contextlib.suppress(OSError):  # closed
+            while True:
+                piece, client = datagrams.recvfrom(LARGEST)
+                kind = b'D'
+                if client not in numbers:
+                    numbers[client] = self.line(self.answer_datagrams, datagrams, client)
+                    kind = b'U'
+                self.send(numbers[client], kind, piece)
+
+    @staticmethod
+    def answer_datagrams(answers, datagrams, client):
+        while (piece := answers.get()) is not None:
+            with contextlib.suppress(OSError):
+                datagrams.sendto(piece, client)
