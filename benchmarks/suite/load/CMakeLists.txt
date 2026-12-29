@@ -11,10 +11,15 @@ if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp ${load_scenarios}
     system_linux.cpp
     server_process.cpp server_process_linux.cpp built_linux.cpp result.cpp
-    computer_linux.cpp
+    computer_linux.cpp cold_linux.cpp kept_work.cpp python_linux.cpp
     DEPS ${load_deps} uri json)
   set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
+  set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
+    VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
+  vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
+    python_linux.cpp cold_linux.cpp report.cpp options.cpp ${load_scenarios}
+    DEPS ${load_deps} uri json)
   if(TARGET load) # what a result says of the program that measured
     string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
     add_custom_command(TARGET load POST_BUILD

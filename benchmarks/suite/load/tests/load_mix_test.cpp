@@ -315,6 +315,80 @@ TEST_CASE("load: a body that the server's window holds back goes on when it may"
   const load::tally told = run(mix("buy", 5), how, seen);
   all_right(told, shop);
   CHECK_EQ(seen.bodies, shop.requests);
+  // The others wait for the server then, and not for the tool.
+  CHECK(told.lateness.count() > 1000);
+  CHECK(load::testing::ms(told.lateness.within(990)) < 0.05);
+}
+
+TEST_CASE("load: an answer of another success is no right one") {
+  shopkeeper shop;
+  behaviour how;
+  how.reply = [&](const asked_for& what) {
+    std::string out = shop.by_http1(what);
+    if (what.method == "POST")
+      out.replace(out.find("201"), 3, "200");
+    return out;
+  };
+  served seen;
+  const load::tally told = run(mix("buy"), how, seen);
+  CHECK(told.wrong_status > 1000);
+  CHECK_EQ(told.wrong_status, told.asked);
+  CHECK_EQ(told.other_status, 200);
+}
+
+TEST_CASE("load: an order that crosses with the end of an idle connection is told by itself") {
+  mix what("buy");
+  what.part.connections = 1;
+  what.part.measured = 400_s;
+  shopkeeper shop;
+  behaviour how = http1_shop(shop);
+  how.ends_when_idle_for = 1200_ms; // which is before one of 400 at this rate
+  served seen;
+  load::tally rare = run(what, how, seen, 5);
+  rare.settle();
+  CHECK(rare.idle_lost > 1);
+  CHECK_EQ(rare.lost, 0u);
+  CHECK_EQ(rare.went_wrong(), 0u);
+  CHECK_EQ(rare.right + rare.idle_lost, rare.asked);
+  CHECK_EQ(of_call(rare, "POST /orders").not_right, rare.idle_lost);
+  CHECK_EQ(shop.orders_twice, 0u);
+
+  // As many as cannot have crossed are the server's.
+  shopkeeper other; // whose orders have the same numbers again, so it is another run of the tool
+  mix anew("buy");
+  anew.part.connections = 1;
+  anew.part.measured = 400_s;
+  how = http1_shop(other);
+  how.ends_when_idle_for = 300_ms;
+  load::tally often = run(anew, how, seen, 5);
+  often.settle();
+  CHECK(often.lost > 100);
+  CHECK_EQ(often.idle_lost, 0u);
+  CHECK_EQ(often.right + often.lost, often.asked);
+  CHECK_EQ(other.orders_twice, 0u);
+}
+
+TEST_CASE("load: what a run drew and what was right are counted from its first moment on") {
+  shopkeeper shop;
+  served seen;
+  const load::tally told = run(mix("browse"), http1_shop(shop), seen);
+  std::uint64_t drawn = 0, right = 0;
+  for (const load::call_tally& each : told.calls) {
+    drawn += each.drawn;
+    right += each.right_in_all;
+  }
+  CHECK(right > told.right); // it settles for 100 ms
+  CHECK_EQ(right, shop.requests);
+  CHECK(drawn >= right);
+  CHECK(drawn <= right + 8); // one that waits for each connection, and one under way
+  CHECK(of_call(told, "POST /orders").right_in_all <= shop.of["POST /orders"]);
+  CHECK(of_call(told, "POST /orders").drawn >= shop.of["POST /orders"]);
+  load::tally sum; // of two threads
+  sum.add(told);
+  sum.add(told);
+  const load::call_tally& orders = of_call(told, "POST /orders");
+  CHECK_EQ(of_call(sum, "POST /orders").drawn, 2 * orders.drawn);
+  CHECK_EQ(of_call(sum, "POST /orders").right_in_all, 2 * orders.right_in_all);
 }
 
 TEST_CASE("load: an answer to half a body leaves the others on the connection alone") {
@@ -386,6 +460,26 @@ TEST_CASE("load: the shop's mix by HTTP/3 gets the right answer to every call") 
   all_right(told, shop);
   CHECK(shop.of["POST /orders"] > 100);
   CHECK_EQ(seen.most_open, 10u);
+}
+
+TEST_CASE("load: an order whose connection of HTTP/3 ends is lost, and not sent again") {
+  shopkeeper shop;
+  http3_behaviour how;
+  how.reply = [&shop](const asked_for& what) {
+    http3_reply out;
+    static_cast<stream_answer&>(out) = shop.by_stream(what);
+    return out;
+  };
+  how.drops_at = 10;
+  http3_served seen;
+  mix what("buy", 5);
+  load::part mine = load::testing::http3_part();
+  mine.right = &what.right;
+  mine.at_once = 5;
+  const load::tally told = load::testing::run_http3(mine, how, seen);
+  CHECK(told.lost > 100);
+  CHECK_EQ(told.right + told.lost, told.asked);
+  CHECK_EQ(shop.orders_twice, 0u);
 }
 
 TEST_CASE("load: a wrong answer to one call counts for that call") {

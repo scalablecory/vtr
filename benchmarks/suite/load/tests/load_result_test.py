@@ -109,6 +109,7 @@ class Result(unittest.TestCase):
         first, second = self.read()['loads']
         self.assertEqual([first['asked']['server_cpu'], second['asked']['server_cpu']], [10, 80])
         self.assertEqual(second['runs'], [])
+        self.assertTrue(second['missing'])
         self.assertIn('80 %         -    ' + second['missing'], done.stdout)
         if first['missing']:  # other programs have the processors, as the tool says
             self.assertIn('10 %         -    ' + first['missing'], done.stdout)

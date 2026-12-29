@@ -1,15 +1,10 @@
 #include "built.hpp"
+#include "python.hpp"
 
-#include <array>
-#include <cerrno>
-#include <fcntl.h>
 #include <filesystem>
 #include <set>
-#include <spawn.h>
 #include <string_view>
-#include <sys/wait.h>
 #include <system_error>
-#include <unistd.h>
 #include <utility>
 
 namespace load {
@@ -19,42 +14,11 @@ namespace files = std::filesystem;
 
 // What `built.py PROGRAM` says, when it refuses the program.
 std::string answer_about(const std::string& program) {
-  std::array<int, 2> pipe{};
-  if (::pipe2(pipe.data(), O_CLOEXEC) != 0)
-    throw std::system_error(errno, std::generic_category(), "a pipe to python3");
-  posix_spawn_file_actions_t files;
-  ::posix_spawn_file_actions_init(&files);
-  ::posix_spawn_file_actions_adddup2(&files, pipe[1], STDOUT_FILENO);
-  std::string python = "python3";
-  std::string script = VTR_SUITE_BUILT;
-  std::string name = program;
-  std::array<char*, 4> words = {python.data(), script.data(), name.data(), nullptr};
-  pid_t child = 0;
-  const int failed = ::posix_spawnp(&child, python.c_str(), &files, nullptr, words.data(), environ);
-  ::posix_spawn_file_actions_destroy(&files);
-  ::close(pipe[1]);
-  if (failed != 0) {
-    ::close(pipe[0]);
-    throw std::system_error(failed, std::generic_category(), "python3");
-  }
-  std::string said;
-  std::array<char, 1024> part;
-  for (ssize_t got = 0; (got = ::read(pipe[0], part.data(), part.size())) != 0;) {
-    if (got > 0)
-      said.append(part.data(), static_cast<std::size_t>(got));
-    else if (errno != EINTR)
-      break;
-  }
-  ::close(pipe[0]);
-  int status = 0;
-  while (::waitpid(child, &status, 0) < 0 && errno == EINTR)
-    continue;
-  while (!said.empty() && said.back() == '\n')
-    said.pop_back();
-  if (WIFEXITED(status) && WEXITSTATUS(status) == 0)
+  script_answer said = ask_script(VTR_SUITE_BUILT, {program});
+  if (said.good)
     return "";
-  return said.empty() ? "from which sources " + program + " was built could not be looked up"
-                      : said;
+  return said.text.empty() ? "from which sources " + program + " was built could not be looked up"
+                           : std::move(said.text);
 }
 
 } // namespace

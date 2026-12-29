@@ -162,18 +162,15 @@ std::string all_scenarios() {
 }
 
 // Whether what stands beside the scenario fits it; else the line that says why not.
-std::string unfit_scenario(const options& what, bool counted, bool from) {
+std::string unfit_scenario(const options& what, bool counted) {
   if (what.mix.name.empty())
-    return counted || from ? "--count and --cold-from belong to a --scenario" : "";
+    return counted ? "--count belongs to a --scenario" : "";
   const scenario_line* const line = find_scenario(what.mix.name);
   if (line == nullptr)
     return "there is no scenario " + quoted(what.mix.name) + ". There are " + all_scenarios();
   if (counted && line->usual_count == 0)
     return "--count is for queries, updates and cached-queries: " + what.mix.name +
            " has no number of rows";
-  if (from && !line->uses_cold)
-    return "--cold-from is for the shop's scenarios whose requests carry a session: " +
-           what.mix.name + " has none";
   if (what.to.path != "/")
     return "a --scenario has pages of its own: give the server's address alone, without " +
            quoted(what.to.path);
@@ -191,7 +188,6 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
   options out;
   bool has_target = false;
   bool counted = false;        // --count was there
-  bool from = false;           // --cold-from was there
   std::vector<header> headers; // of the target, which may come behind them
   std::string refused;
   // Puts the value of `read` in its place, or notes why there is none.
@@ -238,7 +234,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
         "--connections", "--at-once",   "--rate",   "--server-cpu", "--server-processors",
         "--server-pid",  "--seconds",   "--runs",   "--warm-up",    "--threads",
         "--trust",       "--addresses", "--header", "--scenario",   "--count",
-        "--cold-from",   "--result"};
+        "--result"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -272,9 +268,6 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     } else if (name == "--count") {
       counted = true;
       keep(out.mix.count, count<std::uint32_t>(name, value, 1, 500));
-    } else if (name == "--cold-from") {
-      from = true;
-      keep(out.mix.cold_from, count<std::uint32_t>(name, value, 1, cold_sessions));
     } else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
     else if (name == "--addresses")
@@ -303,7 +296,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
   out.to.headers = std::move(headers);
-  if (std::string why = unfit_scenario(out, counted, from); !why.empty())
+  if (std::string why = unfit_scenario(out, counted); !why.empty())
     return refusal(std::move(why));
   if (!out.trust.empty() && !out.to.secure)
     return refusal("--trust is for an https:// address: there is no certificate with http://");
@@ -373,10 +366,9 @@ std::string help_text() {
          "  --scenario NAME  asks a server of the benchmark suite for what the scenario has,\n"
          "                   instead of one page: a name of the list below\n"
          "  --count N        rows that a request of queries, updates or cached-queries wants\n"
-         "  --cold-from N    the first of the shop's sessions that no run has used yet; a run\n"
-         "                   says at its end which one that is for the next (1)\n"
          "\n"
-         "Scenarios:\n" +
+         "Scenarios, those of the shop with the databases that benchmarks/suite/database.py "
+         "starts:\n" +
          names +
          "\n"
          "  load http://localhost:8080/\n"

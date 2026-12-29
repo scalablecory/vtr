@@ -19,7 +19,7 @@ import compare  # noqa: E402
 
 ORIGIN = {'sources': '', 'commit': 'a' * 40, 'changed': False, 'compilers': ['GNU 14.2.0 -O2']}
 ASKED = {'address': 'http://127.0.0.1:8080/', 'protocol': 'HTTP/1.1', 'tls': False,
-         'scenario': 'browse', 'count': 0, 'cold_from': 1, 'connections': 64, 'addresses': 1,
+         'scenario': 'browse', 'count': 0, 'connections': 64, 'addresses': 1,
          'at_once': 1, 'rate': 0.0, 'server_cpu': None, 'seconds': 10, 'warm_up_seconds': 15,
          'headers': []}
 

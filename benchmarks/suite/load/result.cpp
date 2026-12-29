@@ -36,7 +36,6 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
                .tls = what.to.secure,
                .scenario = what.mix.name,
                .count = what.mix.count,
-               .cold_from = what.mix.cold_from,
                .connections = what.connections,
                .addresses = what.addresses,
                .at_once = what.at_once,
@@ -59,10 +58,13 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
             .due_in_time = its.due_in_time,
             .ended_in_time = its.ended_in_time,
             .went_wrong = its.went_wrong(),
+            .idle_lost = its.idle_lost,
             .unanswered = its.unanswered,
             .new_connections = its.connected_in_time,
             .server_share = std::nullopt,
             .server_busiest_thread = std::nullopt,
+            .cold_sessions = std::nullopt,
+            .cache_misses = std::nullopt,
             .latency = of(its.latency),
             .tool_late = of(its.lateness),
             .calls = {}};
@@ -70,6 +72,10 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
       one.server_share = server.shares[i];
     if (server.shares.size() == runs.size() && server.busiest.size() == runs.size())
       one.server_busiest_thread = server.busiest[i];
+    if (server.cache.size() == runs.size()) {
+      one.cold_sessions = server.cache[i].cold;
+      one.cache_misses = server.cache[i].misses;
+    }
     for (const call_tally& each : its.calls)
       one.calls.push_back({.name = std::string(each.name),
                            .done_in_time = each.done_in_time,

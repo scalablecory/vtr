@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """PostgreSQL and memcached for the shop (contract.md), with its data, on 127.0.0.1 alone.
 
-  database.py            # starts both, says how a server reaches them, and ends with Enter
+  database.py                      # starts both, says how a server reaches them, ends with Enter
+  database.py --sessions 4000000   # with so many cold sessions, for a long run (contract.md)
+  database.py --counts             # what the ones that run now hold, for the load tool
 
 Neither is installed: both are in ~/.local/opt/vtr-bench, or in the folder that VTR_BENCH names
 (phase 12r, "For the owner alone", has the files and their checksums). The data are made once and
@@ -10,16 +12,19 @@ kept there, in a folder named after what they were made from. Each start has a f
 Both end with this process, however it ends: the kernel tells them. They run on the processors that
 this process may use.
 """
+import argparse
 import contextlib
 import ctypes
 import fcntl
 import hashlib
+import json
 import os
 import random
 import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
@@ -30,6 +35,21 @@ OWN = 'bench'  # who made the cluster, let in over the socket of this user's own
 NAME = PASSWORD = 'shop'  # of the servers' user, over TCP. As public as the data
 PR_SET_PDEATHSIG = 1
 PATIENCE = 120  # seconds, for another program that has the databases
+COLD = 200_000  # sessions that no cache has, as data.sql makes them
+MOST_COLD = 100_000_000  # 15 GB
+# The next of these sessions, and the last. The load tool maps the file and counts the first number
+# up as it uses them (load/cold.hpp), so it is right however a run ends, and for two at once.
+COLD_FILE = '=II'
+# Of the orders and the stock that data.sql makes.
+FIRST_ORDERS, FIRST_STOCK = 200_000, 9_999 * 1_000_000_000
+# What the load tool compares with the answers that it got (load/kept_work.hpp), all of one moment:
+# `sold` is in the lines of the new orders, and `taken` is missing from the stock.
+COUNTS = """select row_to_json(q) from (select
+  (select count(*) from orders) as orders,
+  (select count(*) from order_lines) as lines,
+  (select count(*) from sessions) as sessions,
+  (select coalesce(sum(quantity), 0) from order_lines where order_id > %d) as sold,
+  (select %d - sum(stock) from products) as taken) q;""" % (FIRST_ORDERS, FIRST_STOCK)
 
 
 class Missing(Exception):
@@ -76,11 +96,13 @@ def ends_with_us(sig):
 
 class Databases:
     """Both programs, running from start() to stop(). postgres and memcached are ports. `more` are
-    settings of PostgreSQL beside the suite's own."""
+    settings of PostgreSQL beside the suite's own; `cold` is how many sessions there are that no
+    cache has, COLD or more."""
 
-    def __init__(self, more=None):
+    def __init__(self, more=None, cold=COLD):
         root = folder()
         self.more = more or {}
+        self.cold = cold
         self.libraries = os.path.join(root, 'debs/usr/lib/x86_64-linux-gnu')
         self.programs = os.path.join(root, 'debs/usr/lib/postgresql/16/bin')
         self.share = os.path.join(root, 'debs/usr/share/postgresql/16')
@@ -94,7 +116,10 @@ class Databases:
         self.sockets = os.path.join(root, 'run')
         self.postgres, self.memcached = free_port(), free_port()
         self.running = {}
-        self.lock = None
+        self.lock, self.holds_lock = None, False
+        # The ports, for --counts; and which cold session is the next (COLD_FILE).
+        self.ports_file = os.path.join(self.sockets, 'ports')
+        self.cold_file = os.path.join(self.sockets, 'cold')
 
     def __enter__(self):
         try:
@@ -141,6 +166,7 @@ class Databases:
         while True:
             try:
                 fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                self.holds_lock = True
                 break
             except OSError:
                 if time.monotonic() > end:
@@ -156,6 +182,7 @@ class Databases:
         self.start_postgres()
         self.fresh()
         self.start_memcached()
+        self.write(self.ports_file, json.dumps([self.postgres, self.memcached]).encode())
 
     def make(self):
         """The cluster with the database `start`, which every run copies."""
@@ -183,6 +210,53 @@ class Databases:
         self.sql('drop database if exists %s with (force);' % NAME, 'postgres')
         self.sql('create database %s template start owner %s strategy file_copy;' % (NAME, NAME),
                  'postgres')
+        if self.cold > COLD:
+            self.add_cold()
+        self.write(self.cold_file, struct.pack(COLD_FILE, 1, self.cold))
+
+    def add_cold(self):
+        """Sessions COLD + 1 up to self.cold, by data.sql's own statement with other numbers."""
+        (statement,) = re.findall(r'^insert into sessions .*?;', self.sources, re.M | re.S)
+        for old, new in (('generate_series(1, 10000)', 'generate_series(1, 0)'),
+                         ('generate_series(1, %d)' % COLD,
+                          'generate_series(%d, %d)' % (COLD + 1, self.cold))):
+            if statement.count(old) != 1:
+                raise Missing('data.sql has not one "%s" for the sessions' % old)
+            statement = statement.replace(old, new)
+        # The rest is so that no run begins with the work that these leave behind.
+        self.sql(statement + '\nvacuum (freeze, analyze) sessions;\ncheckpoint;')
+
+    @staticmethod
+    def write(name, content):
+        """In one step: who has the old one open keeps that."""
+        with open(name + '.new', 'wb') as f:
+            f.write(content)
+        os.replace(name + '.new', name)
+
+    @classmethod
+    def that_run(cls):
+        """Those that another program has started."""
+        its = cls()
+        try:
+            with open(its.ports_file, encoding='utf-8') as f:
+                its.postgres, its.memcached = json.load(f)
+        except (OSError, ValueError):
+            raise Missing('the shop\'s databases do not run: benchmarks/suite/database.py starts'
+                          ' them') from None
+        return its
+
+    def counts(self):
+        """What they hold now, and where COLD_FILE is."""
+        counts = json.loads(self.sql(COUNTS))
+        with (socket.create_connection(('127.0.0.1', self.memcached), 5) as line,
+              line.makefile('rb') as reply):
+            line.sendall(b'stats\r\n')
+            for words in iter(lambda: reply.readline().split(), [b'END']):
+                if not words:
+                    raise Missing('memcached told no numbers')
+                if words[1] == b'get_misses':
+                    counts['misses'] = int(words[2])
+        return {**counts, 'cold_file': self.cold_file}
 
     def spawn(self, name, args, sig):
         log = open(os.path.join(self.sockets, name + '.log'), 'wb')
@@ -250,6 +324,11 @@ class Databases:
         self.stop_memcached()
         self.stop_postgres()
         if self.lock is not None:
+            # Without the lock they are another program's.
+            for name in (self.ports_file, self.cold_file) if self.holds_lock else ():
+                with contextlib.suppress(OSError):
+                    os.unlink(name)
+            self.holds_lock = False
             self.lock.close()
             self.lock = None
 
@@ -261,18 +340,28 @@ class Databases:
 
 
 def main():
-    if len(sys.argv) != 1:
-        print(__doc__.strip(), file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('--sessions', type=int, default=COLD, metavar='N',
+                        help='sessions that no cache has, each for one request: %d usually. A '
+                             'million takes half a minute and 150 MB' % COLD)
+    parser.add_argument('--counts', action='store_true')
+    asked = parser.parse_args()
+    if not COLD <= asked.sessions <= MOST_COLD:
+        parser.error('--sessions takes %d to %d, not %d' % (COLD, MOST_COLD, asked.sessions))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     try:
-        with Databases() as both:
+        if asked.counts:
+            print(json.dumps(Databases.that_run().counts()))
+            return 0
+        with Databases(cold=asked.sessions) as both:
             print('A server of the shop finds them with', ' '.join(both.for_a_server()))
             print('PostgreSQL: user, password and database are "%s".' % NAME)
             print('Enter ends both.', flush=True)
             sys.stdin.readline()
-    except Missing as why:
-        print('database:', why, file=sys.stderr)
+    except (Missing, OSError) as why:
+        # The load tool reads what --counts prints, also why there is nothing.
+        print('database:', why, file=sys.stdout if asked.counts else sys.stderr)
         return 1
     except KeyboardInterrupt:
         pass

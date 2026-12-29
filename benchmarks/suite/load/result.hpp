@@ -57,7 +57,7 @@ struct settings {
   std::string address, protocol;
   bool tls = false;
   std::string scenario; // empty: the page at `address`
-  std::uint32_t count = 0, cold_from = 0;
+  std::uint32_t count = 0;
   std::size_t connections = 0, addresses = 0, at_once = 0;
   double rate = 0;                         // requests a second; 0: as many as are answered
   std::optional<std::uint32_t> server_cpu; // percent, for which the rate was found
@@ -77,8 +77,9 @@ struct call {
 // The counts are tally's.
 struct run {
   std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
-  std::uint64_t went_wrong = 0, unanswered = 0, new_connections = 0;
+  std::uint64_t went_wrong = 0, idle_lost = 0, unanswered = 0, new_connections = 0;
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
+  std::optional<std::uint64_t> cold_sessions, cache_misses;  // of the shop
   times latency;
   times tool_late;
   std::vector<call> calls;

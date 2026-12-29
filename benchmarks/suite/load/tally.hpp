@@ -26,21 +26,27 @@ struct call_tally {
   histogram latency = {};         // as tally::latency
   std::uint64_t done_in_time = 0; // as tally::done_in_time
   std::uint64_t not_right = 0;    // that count, and got no right answer
+  // From the run's first moment on, also before the measured time: those that were drawn, sent or
+  // not, and those of them with a right answer.
+  std::uint64_t drawn = 0;
+  std::uint64_t right_in_all = 0;
 };
 
 // What one thread saw, or several together.
 struct tally {
   histogram latency;  // of the right answers, and the waits of the unanswered
   histogram lateness; // of the tool: from when a request could go out until it did
-  // The requests that count (the top of worker.hpp): asked is the sum of the eight below it.
+  // The requests that count (the top of worker.hpp): asked is the sum of the nine below it.
   std::uint64_t asked = 0;
   std::uint64_t right = 0;
   std::uint64_t wrong_status = 0;
   std::uint64_t wrong_content = 0; // of another length than the right one's
   std::uint64_t changed = 0;       // of its status and length, with other bytes
-  std::uint64_t malformed = 0;  // the answer breaks the protocol's rules, or its head is too large
-  std::uint64_t lost = 0;       // the connection failed with it
-  std::uint64_t cut_off = 0;    // the server ended it without a whole answer, and nothing else
+  std::uint64_t malformed = 0; // the answer breaks the protocol's rules, or its head is too large
+  std::uint64_t lost = 0;      // the connection failed with it
+  std::uint64_t cut_off = 0;   // the server ended it without a whole answer, and nothing else
+  // The same as idle_dropped below, for requests that may not be sent twice.
+  std::uint64_t idle_lost = 0;
   std::uint64_t unanswered = 0; // when the patience was over
   // Of the unanswered: those that never went out, since the server took no more on the connection.
   std::uint64_t never_sent = 0;
@@ -108,6 +114,8 @@ struct tally {
         calls[i].latency.add(other.calls[i].latency);
         calls[i].done_in_time += other.calls[i].done_in_time;
         calls[i].not_right += other.calls[i].not_right;
+        calls[i].drawn += other.calls[i].drawn;
+        calls[i].right_in_all += other.calls[i].right_in_all;
       }
     latency.add(other.latency);
     lateness.add(other.lateness);
@@ -119,6 +127,7 @@ struct tally {
     malformed += other.malformed;
     lost += other.lost;
     cut_off += other.cut_off;
+    idle_lost += other.idle_lost;
     unanswered += other.unanswered;
     never_sent += other.never_sent;
     if (!other.reset_with.empty())
@@ -171,7 +180,8 @@ struct tally {
   // the same moment, which is a matter of microseconds: when more than one in a hundred went so,
   // the server dropped them.
   void settle() noexcept {
-    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent) {
+    if (idle_dropped + idle_lost > 1 && (idle_dropped + idle_lost) * 100 > idle_sent) {
+      lost += std::exchange(idle_lost, 0);
       dropped += std::exchange(idle_dropped, 0);
       dropped_requests = std::min(asked, dropped_requests + std::exchange(idle_requests, 0));
       right_late += std::exchange(right_after_idle, 0);

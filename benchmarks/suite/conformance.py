@@ -346,13 +346,20 @@ class Cache(Case):
         self.refused(401, 'not_signed_in', 'GET', '/me', token)
         self.assertIsNone(shop.cached(token))
 
-    def test_a_value_is_kept_300_seconds_or_until_the_token_expires(self):
-        long, short = cold_token_of(31), made_token('ends soon')
-        shop.add_session(short, 31, '100 seconds')
-        for token, seconds in ((long, 300), (short, 100)):
+    def test_a_value_is_kept_150_to_300_seconds_or_until_the_token_expires(self):
+        def kept(token):
             self.assertEqual(shop.ask('GET', '/me', token).status, 200)
             first, _ = shop.memcached(b'mg %s t\r\n' % key_of(token))
-            self.assertAlmostEqual(int(first[1][1:]), seconds, delta=3)
+            return int(first[1][1:])
+        short = made_token('ends soon')
+        shop.add_session(short, 31, '100 seconds')
+        self.assertAlmostEqual(kept(short), 100, delta=3)
+        # Of 30 drawn numbers one is below 200, and one above 250, but for once in 100,000 tests.
+        times = [kept(made_token('bench-cold-%d' % n)) for n in range(5001, 5031)]
+        self.assertGreater(min(times), 146)
+        self.assertLess(min(times), 200)
+        self.assertGreater(max(times), 250)
+        self.assertLessEqual(max(times), 300)
 
     def test_what_another_server_put_there_is_good_until_its_time(self):
         for left, status in ((100, 200), (-1, 401)):
@@ -479,7 +486,7 @@ class Orders(Case):
                 self.expect(self.place(53, (200, 1), bad, (202, 1)), 409,
                             {'error': 'not_available'})
         self.assertEqual(self.stock(200, 201, 202), stock)
-        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 53')), 5)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 53')), 20)
         self.assertEqual(self.place(53, (201, 5)).status, 201)
         self.assertEqual(self.stock(201), [0])
 
@@ -495,7 +502,7 @@ class Orders(Case):
             bad.append({'lines': [{key: good[key] for key in good if key != member}]})
         for body in bad:
             self.refused(400, 'bad_request', 'POST', '/orders', token_of(54), body)
-        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 54')), 5)
+        self.assertEqual(len(shop.rows('select 1 from orders where customer_id = 54')), 20)
 
     def test_a_body_over_16_kib_is_too_large(self):
         good = b'{"lines":[{"product_id":5,"quantity":1}]}'

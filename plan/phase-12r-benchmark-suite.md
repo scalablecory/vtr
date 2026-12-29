@@ -291,9 +291,13 @@ for each core. For the owner: point it at any server and read the table.
         call of the shop, and the mix by all three protocols.
     - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
           Core's has: those two scenarios end there with the 404 that came.
-    - [ ] A database holds 200,000 sessions that no cache has, each used once: 4 million
-          requests of the mix, or 200,000 sign-outs. A long run needs more, or a new
-          database for each run (`--cold-from`).
+    - [x] The mix weighs the same for a fast server and a slow one, a session that no
+          cache has is used once whoever forgets what, and a server that keeps nothing
+          fails: the database is asked after each run (`load_kept_work_test`,
+          `load_scenario_program_test`). A long run has more such sessions
+          (`database.py --sessions`).
+    - [ ] Orders and sessions are counted, not compared: a server that stores each order
+          under another customer passes a run, and only `conformance.py` finds it.
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.

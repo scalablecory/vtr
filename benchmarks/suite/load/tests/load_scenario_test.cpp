@@ -15,8 +15,19 @@
 namespace {
 
 std::unique_ptr<load::scenario> named(std::string_view name, std::uint32_t count = 0,
-                                      std::uint32_t cold_from = 1) {
-  return load::make_scenario({std::string(name), count, cold_from});
+                                      load::cold_line* cold = nullptr) {
+  return load::make_scenario({std::string(name), count}, cold);
+}
+std::string replaced(std::string text, std::string_view old, std::string_view by) {
+  const std::size_t at = text.find(old);
+  REQUIRE(at != std::string::npos);
+  return text.replace(at, old.size(), by);
+}
+// The time that stands behind the name `of`, in its quotes.
+std::string time_behind(std::string_view text, std::string_view of) {
+  const std::size_t at = text.find(of);
+  REQUIRE(at != std::string_view::npos);
+  return std::string(text.substr(at + of.size(), 22));
 }
 // The customer whose session it carries (data.sql).
 unsigned customer(const load::call& one) { return 1 + (one.session - 1) % 10000; }
@@ -106,13 +117,12 @@ TEST_CASE("load: an answer of the shop with one byte wrong, less or more is wron
        {"login", "me", "products", "product", "buy", "orders", "order"}) {
     const auto its = named(name);
     load::draws random(3);
+    little::shop shop;
     for (unsigned new_orders : {0U, 2U, 20U}) {
-      little::shop shop;
       shop.new_orders = new_orders;
       const asked one = next(*its, random, shop);
       const std::string& right = one.answer.content;
-      REQUIRE(its->is_right(one.one, right));
-      std::size_t taken = 0;
+      std::size_t taken = its->is_right(one.one, right + "}");
       for (std::size_t i = 0; i < right.size(); ++i) {
         std::string wrong = right;
         wrong[i] = '~';
@@ -124,19 +134,14 @@ TEST_CASE("load: an answer of the shop with one byte wrong, less or more is wron
         }
       }
       CHECK_EQ(taken, 0U);
-      CHECK(!its->is_right(one.one, right + "}"));
+      CHECK(its->is_right(one.one, right)); // the last: an order's number is right once
     }
   }
 }
 
 TEST_CASE("load: what changes in the shop is held to what it can be") {
-  const auto replaced = [](std::string text, std::string_view old, std::string_view by) {
-    const std::size_t at = text.find(old);
-    REQUIRE(at != std::string::npos);
-    return text.replace(at, old.size(), by);
-  };
   load::draws random(5);
-  const little::shop shop; // each customer has two new orders, 50014 and 50007
+  const little::shop shop; // each customer has two new orders, 200014 and 200007
   const auto product = named("product");
   const asked one = next(*product, random, shop);
   REQUIRE(one.text.path != "/products/10000");
@@ -160,29 +165,133 @@ TEST_CASE("load: what changes in the shop is held to what it can be") {
 
   const auto buy = named("buy");
   const asked bought = next(*buy, random, shop);
-  CHECK(!buy->is_right(bought.one, replaced(bought.answer.content, "50001", "50000")));
+  CHECK(!buy->is_right(bought.one, replaced(bought.answer.content, "200001", "200000")));
+  CHECK(!buy->is_right(bought.one, replaced(bought.answer.content, "200001", "9000000000")));
+  CHECK(buy->is_right(bought.one, bought.answer.content));
+  // A server that stores nothing can have the same number for each.
+  const asked another = next(*buy, random, shop);
+  CHECK(!buy->is_right(another.one, replaced(another.answer.content, "200002", "200001")));
+  CHECK(buy->is_right(another.one, another.answer.content));
 
   const auto orders = named("orders");
   const asked list = next(*orders, random, shop);
   const std::string& right = list.answer.content;
-  const std::string first = "{\"id\":" + std::to_string(40000 + customer(list.one));
+  const std::string first = "{\"id\":" + std::to_string(190'000 + customer(list.one));
   CHECK(!orders->is_right(list.one, replaced(right, "4711", "0")));
   // Another customer's; and one of the start before a new one.
-  CHECK(!orders->is_right(list.one, replaced(right, first, "{\"id\":" + std::to_string(39999))));
+  CHECK(!orders->is_right(list.one, replaced(right, first, "{\"id\":189999")));
   const std::size_t at = right.find(first);
   const std::size_t behind = right.find("},", at) + 2;
   std::string mixed = right.substr(0, at) + right.substr(behind);
   mixed.insert(mixed.find('[') + 1, right.substr(at, behind - at));
   CHECK_EQ(mixed.size(), right.size());
   CHECK(!orders->is_right(list.one, mixed));
+  // The same new one twice, and the older of them first.
+  CHECK(!orders->is_right(list.one, replaced(right, "200007", "200014")));
+  CHECK(!orders->is_right(list.one, replaced(right, "200007", "200021")));
+  CHECK(orders->is_right(list.one, replaced(right, "200007", "200013")));
+  // One row, 20 times.
+  little::shop busy;
+  busy.new_orders = 20;
+  const asked full = next(*orders, random, busy);
+  REQUIRE(orders->is_right(full.one, full.answer.content));
+  const std::string row = full.answer.content.substr(11, full.answer.content.find("},") - 10);
+  std::string same = "{\"orders\":[" + row;
+  for (int i = 1; i < 20; ++i)
+    same += "," + row;
+  CHECK_EQ(same.size() + 2, full.answer.content.size());
+  CHECK(!orders->is_right(full.one, same + "]}"));
   // The oldest is not there, and there is room for it.
   const std::size_t last = right.rfind(",{\"id\":");
   CHECK(!orders->is_right(list.one, right.substr(0, last) + "]}"));
   CHECK(!orders->is_right(list.one, "{\"orders\":[]}"));
 }
 
+TEST_CASE("load: a time in an answer is one that is on a calendar, and that can be") {
+  load::draws random(6);
+  const little::shop shop;
+  const auto login = named("login");
+  const asked in = next(*login, random, shop);
+  const std::string ends = time_behind(in.answer.content, "\"expires_at\":");
+  const auto expires = [&](const std::string& when) {
+    return login->is_right(in.one, replaced(in.answer.content, ends, when));
+  };
+  constexpr long long month = 30 * little::day_seconds;
+  CHECK(expires(little::time_in(month + 3500)));
+  CHECK(expires(little::time_in(month - 3500)));
+  CHECK(!expires(little::time_in(month + 3700)));
+  CHECK(!expires(little::time_in(month - 3700)));
+  CHECK(!expires("\"9999-99-99T99:99:99Z\""));
+  CHECK(!expires("\"0000-00-00T00:00:00Z\""));
+
+  // An order of today, by each number that no calendar has, and by times that are too far off.
+  const auto buy = named("buy");
+  const asked bought = next(*buy, random, shop);
+  const std::string now = time_behind(bought.answer.content, "\"placed_at\":");
+  const auto placed = [&](const std::string& when) {
+    return buy->is_right(bought.one, replaced(bought.answer.content, now, when));
+  };
+  const auto with = [&](std::size_t at, std::string_view part) {
+    return std::string(now).replace(at, part.size(), part);
+  };
+  CHECK(!placed(with(6, "13")));
+  CHECK(!placed(with(6, "00")));
+  CHECK(!placed(with(9, "32")));
+  CHECK(!placed(with(9, "00")));
+  CHECK(!placed(with(12, "24")));
+  CHECK(!placed(with(15, "60")));
+  CHECK(!placed(with(18, "60")));
+  CHECK(!placed(little::time_in(3700)));
+  CHECK(!placed(little::time_in(-3700)));
+  CHECK(placed(little::time_in(-3500)));
+
+  // One in a list may be from any time since the shop's data end, and not from the future.
+  const auto orders = named("orders");
+  const asked list = next(*orders, random, shop);
+  const std::string newest = time_behind(list.answer.content, "\"placed_at\":");
+  const auto listed = [&](const std::string& when) {
+    return orders->is_right(list.one, replaced(list.answer.content, newest, when));
+  };
+  CHECK(listed("\"2026-02-28T23:59:59Z\""));
+  CHECK(!listed("\"2026-02-29T23:59:59Z\"")); // no leap year
+  CHECK(!listed("\"2025-12-31T23:59:59Z\""));
+  CHECK(!listed(little::time_in(3700)));
+}
+
+TEST_CASE("load: the calls that change the shop's tables say by how many rows") {
+  const auto all = named("browse-login");
+  std::map<std::string_view, std::pair<int, int>> leaves; // orders, sessions
+  for (std::size_t i = 0; i < all->calls().size(); ++i)
+    leaves[all->calls()[i]] = {all->leaves(i).orders, all->leaves(i).sessions};
+  CHECK((leaves["POST /orders"] == std::pair(1, 0)));
+  CHECK((leaves["POST /login"] == std::pair(0, 1)));
+  CHECK((leaves["GET /orders"] == std::pair(0, 0)));
+  CHECK_EQ(named("logout")->leaves(0).sessions, -1);
+}
+
+TEST_CASE("load: two runs on one database take different cold sessions") {
+  load::cold_line line;
+  const auto one = named("logout", 0, &line);
+  const auto two = named("me", 0, &line);
+  load::draws random(8);
+  std::set<std::uint32_t> seen;
+  int cold = 0;
+  for (int i = 0; i < 2000; ++i) {
+    for (load::scenario* const each : {one.get(), two.get()}) {
+      const load::call its = each->next(random, false);
+      cold += its.cold;
+      if (its.cold)
+        CHECK(seen.insert(its.session).second);
+    }
+  }
+  CHECK(cold > 2050);
+  CHECK_EQ(line.next, 1U + static_cast<unsigned>(cold)); // where the next one begins
+  CHECK_EQ(two->cold()->next, line.next);
+}
+
 TEST_CASE("load: a cold session goes along once, and the scenario tells when there are too few") {
-  const auto me = named("me", 0, 199'901);
+  load::cold_line line{.next = 199'901, .last = 200'000};
+  const auto me = named("me", 0, &line);
   load::draws random(9);
   std::set<std::uint32_t> seen;
   int cold = 0;

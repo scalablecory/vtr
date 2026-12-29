@@ -53,7 +53,6 @@ been told to take others alone refuses the connection.
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--scenario NAME` | the requests of a scenario of the benchmark suite, for a server that has them (below) | the page of the address |
 | `--count N` | rows that a request of `queries`, `updates` or `cached-queries` wants, 1 to 500 | 20, 20 and 100 |
-| `--cold-from N` | the first session of the shop that no run has used yet | 1 |
 | `--result FILE` | keeps all that was measured in a new file, for `benchmarks/suite/compare.py` | none |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
 | `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now; with `--scenario` also one of which nobody knows its sources, as one that `benchmarks/suite/servers/build.py` did not build | refused |
@@ -80,14 +79,24 @@ load http://localhost:8080 --scenario browse
 load http://localhost:8080 --scenario queries --count 20
 ```
 
+For the shop, `benchmarks/suite/database.py` runs the databases on this computer, and the
+server is started with the words that it prints. The program asks them too, before and
+after each run, so without them there is no run.
+
 `browse` is the shop as people use it, `browse-login` the same with a sign-in in every
 1,000 requests, and each call of the shop is a scenario of its own, as is each of
 TechEmpower's tests: `--help` lists them.
 
 - **The program knows the right answer to each request** beforehand, from the data that
   `benchmarks/suite/database.py` puts there, and compares every byte that can be known.
-  What cannot is held to its form: the time and number of a new order, the stock, a new
-  token. It asks for each call once before the load, and says which one is wrong.
+  What cannot is held to what it can be: a new order has a number that no other had, and a
+  time of now, within an hour; a list has each order once, the newest first; the stock and
+  a new token have their form. It asks for each call once before the load, and says which
+  one is wrong.
+- **The database has to have the work.** After each run its new orders, their lines, the
+  stock and the sessions are compared with the right answers. A server that answers well
+  and stores nothing is told as that, above its numbers, and the program ends with 1. So
+  is a run during which another program changed the shop.
 - **The table has a line for each call**, over all runs: its requests a second and its
   times. A price list and an order are not the same work, so P50 of all is the time of
   neither.
@@ -95,13 +104,18 @@ TechEmpower's tests: `--help` lists them.
   get the same ones. Which thread asks for them depends on `--threads`.
 - **An order, a sign-in and a sign-out** do something each time. The program never sends
   one twice, but when the server said that it had not begun with it: one whose connection
-  ends is lost. On HTTP/1.1 it goes alone on its connection, so with `--at-once` over 1
-  others wait for it. A line says so when that happened.
+  ends is lost. One that was the first after a pause of 100 ms or longer may have crossed
+  with the server's own end of an idle connection: a few of these are told in a line of
+  their own and are not held against the server. On HTTP/1.1 it goes alone on its
+  connection, so with `--at-once` over 1 others wait for it. A line says so when that
+  happened.
 - **Of 100 requests 5 carry a session that no cache has**, and each such session is used
-  once. The database has 200,000, enough for 4 million requests of the shop, and for
-  200,000 of `logout`. The last line of a run names the `--cold-from` for the next one on
-  the same database. When they run out the program ends with an error and tells no
-  numbers: from there on it was an easier load. Start the database again for new ones.
+  once. Which is the next one is kept beside the database, so a later run goes on from
+  there, two at once take different ones, and nobody has to know the number. There are
+  200,000, enough for 4 million requests of the shop, and for 200,000 of `logout`;
+  `database.py --sessions N` makes more. When they run out the program ends with an error
+  and tells no numbers: from there on it was an easier load. The report says how often
+  memcached did not have a session, and doubts the run when that is not about as often.
 - **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
   in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
   of 500 requests a second are 7,500.
@@ -267,6 +281,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `scenario.hpp`, `scenario.cpp`: a run that is more than one page, by name: it draws each
   request and knows its right answer. `shop.cpp` has the shop of the suite's
   `contract.md`, and `web_tests.cpp` TechEmpower's tests.
+- `cold.hpp`, `cold_linux.cpp`: which of the shop's sessions no run has used yet.
+- `kept_work.hpp`, `kept_work.cpp`: whether the shop's databases have what was answered.
+- `python.hpp`, `python_linux.cpp`: what a script of the suite answers to a question.
 - `schedule.hpp`: the moments of a set rate.
 - `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
@@ -286,7 +303,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
-  starts the last two and the program.
+  starts the last two and the program. `little_shop.hpp` answers the shop's calls, and
+  `little_databases.py` stands in for its databases.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 - `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
@@ -315,15 +333,18 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   and for ever, an answer against the rules, a server started again, this program's own
   limits, and that no request counts twice in 12 runs with faults of every kind.
 - `load_system_test` (1 case): what a full UDP socket loses is counted.
-- `load_mix_test` (14 cases): whole runs of the scenarios on virtual time by all three
+- `load_mix_test` (18 cases): whole runs of the scenarios on virtual time by all three
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (42 cases): what is typed, the first look, and every line of the
+- `load_words_test` (44 cases): what is typed, the first look, and every line of the
   report.
-- `load_scenario_test` (10 cases): each scenario's requests, their shares, and its
+- `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
+- `load_kept_work_test` (6 cases): what the databases may hold after a run by its answers,
+  at the last number that is right and the first that is not; the file with the next cold
+  session; a script's answer.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU and its lost datagrams, a server without room, and the bound on its own
   work for a request (about 9,000 instructions and 2.7 us, as below).
@@ -346,8 +367,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   idle ones, a child that answers, a process apart, threads that choose other processors,
   and other programs on them.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
-  unknown sources is refused, and the sessions that are used once go on in the next run,
-  or run out.
+  unknown sources is refused; the sessions that are used once go on in the next run, also
+  after one that was broken off, differ between two at once, or run out; and one that
+  keeps nothing is told as that.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles; it writes over nothing and leaves nothing half done.
 - `compare_test`: `compare.py` on made-up results: when it shows a difference, how often

@@ -1,25 +1,31 @@
 #!/usr/bin/env python3
-"""The load tool's --scenario against a small server of its own: whom it measures, and what it says
-of the sessions that are used once.
+"""The load tool's --scenario against a small server of its own: whom it measures, that a session
+which is used once is used once, and that the databases have the work.
 
 Usage: load_scenario_program_test.py LOAD PLAIN_SERVER   (the second is not used)
 """
+import concurrent.futures
 import contextlib
 import http.server
-import re
+import os
+import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import unittest
 
-from running import load, main, number
+import little_databases
+from running import PROGRAMS, load, main, number
 
 
 class Calls(http.server.BaseHTTPRequestHandler):
     """TechEmpower's /json, and the shop's sign-out, which takes any token once."""
     protocol_version = 'HTTP/1.1'
-    used, twice = set(), 0
+    used, twice, requests = set(), 0, 0
+    how = ''  # 'idle': a sign-out does nothing; 'warm': the cache had each session
 
     def setup(self):
         super().setup()
@@ -42,96 +48,180 @@ class Calls(http.server.BaseHTTPRequestHandler):
         token = self.headers['Authorization']
         if self.path != '/logout' or self.headers['Content-Length'] != '0' or not token:
             return self.answer(400)
+        Calls.requests += 1
         Calls.twice += token in self.used
         self.used.add(token)
         return self.answer(204)
 
+    @classmethod
+    def counts(cls):
+        return {'orders': 200_000, 'lines': 600_000, 'sold': 0, 'taken': 0,
+                'sessions': 210_000 - (0 if cls.how == 'idle' else len(cls.used)),
+                'misses': 0 if cls.how == 'warm' else len(cls.used)}
 
-def serve():
-    with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Calls) as server:
+
+def serve(how):
+    Calls.how = how
+    with (http.server.ThreadingHTTPServer(('127.0.0.1', 0), Calls) as server,
+          little_databases.answering(Calls.counts) as databases):
         server.daemon_threads = True
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        print(server.server_address[1], flush=True)
+        for each in (server, databases):
+            threading.Thread(target=each.serve_forever, daemon=True).start()
+        print(server.server_address[1], databases.server_address[1], flush=True)
         sys.stdin.read()
-        print(len(Calls.used), Calls.twice, flush=True)
+        print(len(Calls.used), Calls.twice, Calls.requests, flush=True)
 
 
-@contextlib.contextmanager
-def shop():
-    """Its port; and behind it, once it has ended, the tokens that it saw and those seen twice."""
-    with subprocess.Popen([sys.executable, __file__, 'serve'], stdin=subprocess.PIPE,
-                          stdout=subprocess.PIPE, text=True) as running:
-        told = [int(running.stdout.readline())]
-        try:
-            yield told
-        finally:
+class Shop:
+    """The server and its databases, for a `with`. Then: the `tokens` that it saw, how many came
+    `twice`, and the `requests`."""
+    def __init__(self, how='', **cold):
+        self.how, self.cold = how, cold
+
+    def __enter__(self):
+        self.running = subprocess.Popen([sys.executable, __file__, 'serve', self.how],
+                                        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.port, databases = map(int, self.running.stdout.readline().split())
+        self.folder = tempfile.TemporaryDirectory()
+        little_databases.make(self.folder.name, databases, **self.cold)
+        self.before = os.environ.get('VTR_BENCH')
+        os.environ['VTR_BENCH'] = self.folder.name
+        return self
+
+    def next_cold(self):
+        return little_databases.next_cold(self.folder.name)
+
+    def __exit__(self, *_):
+        if self.before is None:
+            del os.environ['VTR_BENCH']
+        else:
+            os.environ['VTR_BENCH'] = self.before
+        self.folder.cleanup()
+        with self.running:
             try:
-                told += map(int, running.communicate(timeout=5)[0].split())
+                out = self.running.communicate(timeout=5)[0]
             finally:
-                running.kill()
+                self.running.kill()
+        self.tokens, self.twice, self.requests = map(int, out.split())
 
-
-def scenario(told, name, *more, known=('--built-elsewhere',)):
-    return load(told[0], '--scenario', name, '--connections=2', *known, *more)
+    def load(self, name, *more, known=('--built-elsewhere',)):
+        return load(self.port, '--scenario', name, '--connections=2', *known, *more)
 
 
 class Scenario(unittest.TestCase):
     def test_a_server_of_unknown_sources_is_refused_unless_a_person_says_so(self):
-        with shop() as told:
-            done = scenario(told, 'json', known=())
+        with Shop() as shop:
+            done = shop.load('json', known=())
             self.assertEqual(done.returncode, 2, done.stdout)
             self.assertRegex(done.stderr, r'^load: nothing says from which sources /\S+ was built, '
                              r'as benchmarks/suite/servers/build.py notes it\. With '
                              r'--built-elsewhere it is measured all the same\n$')
-            page = load(told[0])  # a page is anybody's
+            page = load(shop.port)  # a page is anybody's
             self.assertNotIn('nothing says', page.stderr)
-            done = scenario(told, 'json')
+            done = shop.load('json')
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn('/, the scenario json\n', done.stdout)
         self.assertGreater(number(done.stdout, 'requests a second'), 50)
-        self.assertNotIn('--cold-from', done.stdout)
+        self.assertNotIn('memcached', done.stdout)
 
-    def test_sessions_go_on_where_the_last_run_ended(self):
-        with shop() as told:
-            done = scenario(told, 'logout')
-            self.assertEqual(done.returncode, 0, done.stderr)
-            after = int(re.search(r'\nFor the next run on this database: --cold-from (\d+)\n$',
-                                  done.stdout).group(1))
-            again = scenario(told, 'logout', '--cold-from=%d' % after)
-            self.assertEqual(again.returncode, 0, again.stderr)
-            last = int(re.search(r'--cold-from (\d+)\n$', again.stdout).group(1))
+    def test_the_shop_without_its_databases_is_not_measured(self):
+        with Shop() as shop:
+            os.unlink(os.path.join(shop.folder.name, 'run/ports'))
+            done = shop.load('logout')
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr, "load: the shop's databases do not run: benchmarks/suite/"
+                         'database.py starts them\n')
+        self.assertEqual(shop.requests, 0)
+
+    def test_each_run_goes_on_where_the_last_one_ended(self):
+        with Shop() as shop:
+            done = shop.load('logout', '--runs=2')
+            self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
+            self.assertIn('memcached did not have the session of ', done.stdout)
+            self.assertNotIn('easier', done.stdout)
+            after = shop.next_cold()
+            again = shop.load('logout')
+            self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
+            last = shop.next_cold()
+        self.assertGreater(after, 100)
         self.assertGreater(last, after)
-        _, tokens, twice = told
-        self.assertEqual(twice, 0)
-        self.assertLessEqual(last - 1 - tokens, 2)  # one on each connection may not have gone out
-        self.assertGreaterEqual(last - 1, tokens)
+        self.assertEqual(shop.twice, 0)
+        # One on each connection of the three runs may not have gone out.
+        self.assertLessEqual(last - 1 - shop.tokens, 6)
+        self.assertGreaterEqual(last - 1, shop.tokens)
+
+    def test_two_at_once_take_different_sessions(self):
+        with Shop() as shop, concurrent.futures.ThreadPoolExecutor(2) as both:
+            for done in [both.submit(shop.load, 'logout') for _ in range(2)]:
+                self.assertIn('requests a second', done.result().stdout)
+        self.assertGreater(shop.requests, 100)
+        self.assertEqual(shop.twice, 0)
+
+    def test_a_run_that_is_broken_off_leaves_what_it_used_behind(self):
+        with Shop() as shop:
+            words = [PROGRAMS['load'], 'http://127.0.0.1:%d/' % shop.port, '--scenario=logout',
+                     '--connections=2', '--built-elsewhere', '--threads=1', '--seconds=30']
+            with subprocess.Popen(words, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL) as running:
+                end = time.monotonic() + 20
+                while shop.next_cold() < 50 and time.monotonic() < end:
+                    time.sleep(0.02)
+                running.send_signal(signal.SIGINT)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    running.wait(5)
+                running.kill()
+            used = shop.next_cold()
+            self.assertGreaterEqual(used, 50)
+            self.assertEqual(shop.load('logout').returncode, 0)
+        self.assertEqual(shop.twice, 0)
+
+    def test_a_server_that_does_nothing_has_failed(self):
+        with Shop('idle') as shop:
+            done = shop.load('logout')
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertRegex(done.stdout, '\nTHE DATABASE DOES NOT HAVE THIS WORK, so these numbers '
+                         "are not the shop's:\n  it has 0 sessions more than before, and by the "
+                         r'answers it has to have at most -\d')
+        self.assertIn('requests a second', done.stdout)
+
+    def test_a_cache_that_had_the_sessions_is_a_doubt(self):
+        with Shop('warm') as shop:
+            done = shop.load('logout')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('its work was easier than it is to be.', done.stdout)
 
     def test_a_run_that_uses_them_up_tells_no_numbers(self):
-        with shop() as told:
-            done = scenario(told, 'logout', '--cold-from=199990')
+        with Shop(following=199_990) as shop:
+            done = shop.load('logout')
+            self.assertGreater(shop.next_cold(), 200_000)
+            again = shop.load('logout')
         self.assertEqual(done.returncode, 1)
-        self.assertIn('sessions that no cache has were used up', done.stderr)
-        self.assertIn('leave --cold-from out', done.stderr)
+        self.assertIn("the shop's 200,000 sessions that no cache has were used up", done.stderr)
+        self.assertIn('database.py --sessions 1000000\n', done.stderr)
         self.assertNotIn('requests a second', done.stdout)
-        self.assertTrue(done.stdout.endswith("The next run needs a new database: this one's "
-                                             'sessions are used up.\n'), done.stdout)
+        self.assertEqual((again.returncode, again.stdout), (2, ''))
+        self.assertIn('of 200,000 there are 0 left', again.stderr)
 
     def test_a_rate_that_needs_more_than_there_are_is_refused_before_it_begins(self):
-        with shop() as told:
-            done = scenario(told, 'logout', '--cold-from=199000', '--rate=1002')
-            self.assertEqual(done.returncode, 2)
-            self.assertIn('these runs need 1,002 sessions of the shop that no cache has, and from '
-                          '--cold-from 199000 on there are 1,001.', done.stderr)
-        self.assertEqual(told[1:], [0, 0])
+        with Shop(following=199_000) as shop:
+            done = shop.load('logout', '--rate=1002')
+        self.assertEqual((done.returncode, done.stdout), (2, ''))
+        self.assertIn('this needs 1,002 sessions of the shop that no cache has, and of 200,000 '
+                      'there are 1,001 left.', done.stderr)
+        self.assertEqual(shop.requests, 0)
+        # The settling of each run needs them as well, and for a sign-out the warm-up.
+        with Shop(following=196_000) as shop:
+            done = shop.load('logout', '--rate=1000', '--warm-up=2')
+        self.assertIn('this needs 5,000 sessions', done.stderr)
         # Of a mix 5 in 100 requests need one, and it goes on to the first look.
-        with shop() as told:
-            done = scenario(told, 'browse', '--cold-from=199000', '--rate=1002')
+        with Shop(following=199_000) as shop:
+            done = shop.load('browse', '--rate=1002')
         self.assertEqual(done.returncode, 1)
         self.assertIn('with status 404, not 200', done.stderr)
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['serve']:
-        serve()
+    if sys.argv[1:2] == ['serve']:
+        serve(sys.argv[2])
     else:
         main()
