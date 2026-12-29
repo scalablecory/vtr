@@ -296,7 +296,27 @@ TEST_CASE("load: a result has what the databases used in each run, and who was f
   its = load::kept::of(what, 1, runs, use, "", {});
   CHECK_EQ(its.full, "databases");
   CHECK_EQ(its.runs[1].databases_share.value_or(0), 0.95);
+  CHECK(!its.runs[1].databases_busiest_thread);
+  use.databases_busiest = {0.7, 0.8};
+  its = load::kept::of(what, 1, runs, use, "", {});
+  CHECK_EQ(its.runs[1].databases_busiest_thread.value_or(0), 0.8);
   CHECK_EQ(load::kept::of(what, 1, {}, use, "", {}).full, ""); // no run was made
+}
+
+TEST_CASE("load: a result has for each piece how long the server and the tool stood in line") {
+  load::options what;
+  std::vector<load::tally> runs(1);
+  runs[0].pieces.resize(2);
+  load::server_use use;
+  use.courses.resize(1);
+  use.courses[0].server = true;
+  use.courses[0].looks.resize(2);
+  use.courses[0].looks[1].in_line = 0.3;
+  use.courses[0].looks[1].tool_in_line = 0.4;
+  const load::kept::load_runs its = load::kept::of(what, 1, runs, use, "", {});
+  REQUIRE(its.runs[0].course.size() == 2);
+  CHECK_EQ(its.runs[0].course[1].server_in_line.value_or(0), 0.3);
+  CHECK_EQ(its.runs[0].course[1].tool_in_line.value_or(0), 0.4);
 }
 
 TEST_CASE("load: what a run made larger in the databases is told") {

@@ -128,9 +128,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
     - [ ] It takes 0.5 s without copies: who can send one before each of the client's own
           packets still slows a connection down. And a copy still draws far more than its
           size: 1.77 MB went to the dead address for 5 KB of copies, one every 40 ms.
-    - [ ] Dearer since then, and not explained: one copy per round trip from a new host.
-          1 MB takes 3.24 s and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms, where
-          3.0 MB and not 1.1 go to that host. None stays unfinished.
+    - [ ] Dearer since then: one copy per round trip from a new host. 1 MB takes 3.24 s
+          and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms, where 3.0 MB and not 1.1
+          go to that host in 20 runs. None stays unfinished. The cause, by its reader: the
+          open validation sends no new challenge for a returning copy, so stream data
+          takes its allowance. Owe a new challenge, keep the deadline: 2.21 s and 8.69 s.
+    - [ ] The random worlds of moves (`fourteen`, `tenworlds`) as a test in the tree, and
+          a path's state as one enum in place of flags.
+    - [ ] `quic_on_demand_fuzz` bounds one input's work: 4,749 inputs in 60 s prove little.
   - [x] Every PATH_CHALLENGE has data of its own (RFC 9000 8.2.1, 13.3), and an answer to
         any of the last four proves the address, for round trips longer than the PTO
         (`quic_paths_test`).
@@ -155,6 +160,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
         can go on with the same new ID, which lets an observer link them (RFC 9000 9.5).
 - [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
       at 50 % of the processor, on this PC, then on the Linux computer.
+  - [ ] Before it, one start of ASP.NET Core alone on one processor, on a quiet computer: a
+        trial on a busy one had 3,422 requests a second by HTTP/1.1, where another run had
+        16,735 on two processors. If it stays there, what does it do with its processor?
+  - [ ] A server that the page calls NOT FULL: what did it wait for?
 - [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as
       "later" and this phase needs.
 - [ ] 4. The buckets. A list in the tree gives each function its area: system and
@@ -205,12 +214,56 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
-- [ ] 14. A lowest rate for an answer, for HTTP/1.1, HTTP/2 and HTTP/3 together. Today
+- [ ] 14. For the suite, from the self-reviews of vtr's shop (2026-12-29):
+  - [ ] `race.sh` in `benchmarks/suite`: a server's program built with linux-tsan, all calls
+        at once from many clients, SIGTERM, `conformance.py`; it prints the number of
+        reports and how long the end took, with a planted race as its control.
+  - [ ] `conformance.py` keeps a list of servers that cheat (a password remembered, a row
+        kept, a statement left out), each refused by a named case.
+  - [ ] The contract: for each input of a call its wrong forms with their status, and for
+        each counter one sentence of what it counts and one of what it leaves out.
+  - [ ] A script counts the lines of the three shops for the README's table and says when
+        the table is stale.
+- [ ] 15. A lowest rate for an answer, for HTTP/1.1, HTTP/2 and HTTP/3 together. Today
       `web::times::sending` (30 s) begins again with each piece that goes, so a client
       that takes a byte every 29 s holds an answer, its memory and its place for as long
       as it likes, in each version (a reader's finding, 2026-12-29). Kestrel's default is
       240 bytes a second after 5 s of grace. An event stream has no such rate, and a phone
       with a bad link must still get its page.
+- [ ] 16. Nobody holds a core for long, and without background threads. The owner,
+      2026-12-29: "I don't want background threads if I can avoid it. Resizing an image
+      might await between rows etc." Passwords and PostgreSQL's sign-in go in steps
+      already, 0.5 ms and 256 rounds; the others were not looked at.
+  - [ ] The suite's vtr servers count steps over 1 ms (`set_stall_threshold`) under load,
+        and the report names what took them: a large JSON document, a page's compression,
+        a signature, the end of thousands of connections.
+  - [ ] What takes longer by its input's size gets steps: a plain function that does a
+        part and says whether more is left, as `pbkdf2_block::step`, and above it a
+        coroutine that gives the loop back by the clock, as `passwords::keeper` does.
+  - [ ] That "do a slice of half a millisecond, then yield" stands in `keeper` alone. One
+        small helper in `executor` for everybody's loop over rows, so that a program needs
+        one line and no number.
+  - [ ] The guides of `executor` (`Everything is slow in fits`) and `web-server` (`One
+        thread serves all`) show it with an image that is resized row by row. The guide of
+        `sync` says first that such work needs no thread, and keeps `sync::workers` for a
+        library that blocks and can't be cut; its photo example goes.
+- [ ] 17. A browser that scrolls quickly over a page of pictures takes back hundreds of
+      requests, and `http2::config::reset_budget` ends its connection: 200 resets of
+      unfinished streams, of which each answered stream earns one back and time none
+      (`http2`; whether `http3` has the same is to be looked at). The budget is against
+      rapid reset (CVE-2023-44487): work begun and thrown away without a bound.
+  - [ ] What others do (read on 2026-12-29 in their sources, nginx in its announcement).
+        Go: a taken-back request counts until its handler has ended, others queue, and
+        more than four times the limit in the queue end the connection. nginx: at most
+        twice the limit of new streams in one turn of its loop, and 1,000 requests for
+        each connection. Envoy: from 500 streams on, when most were reset within a second
+        and without an answer. Kestrel: a new stream is refused while more than twice the
+        limit are tracked, and the connection ends after 100 of these in 5 s. Chromium's
+        own server was not found.
+  - [ ] Proposal: `http2::server` has Go's bound already, since a taken-back request holds
+        its slot until its handler has ended. So the budget may come back with time, some
+        100 a second, and is left against the cost of the frames alone. To be measured
+        first: what one request that is taken back at once costs.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
@@ -331,18 +384,27 @@ and the last round's hardware are not in what was read. The first item settles t
   - [x] The rules for the answers, read at the source on 2026-12-28, and what differs from
         the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
         suite's contract.
-- [ ] The seven tests beside the shop on the benchmark suite's other two servers, checked
+- [x] The seven tests beside the shop on the benchmark suite's other two servers, checked
       by its conformance test (`benchmarks/suite/techempower.py`) over each version of
       HTTP.
   - [x] ASP.NET Core, all seven: the page of `/fortunes` is a Razor component, the cache
         of `/cached-queries` is .NET's `MemoryCache` with a limit of its size.
-  - [x] Tokio, five: `/plaintext`, `/json`, `/db`, `/queries` and `/updates`. For
+  - [x] Tokio, all seven: the page of `/fortunes` is a template of askama, the cache of
+        `/cached-queries` is moka's (the owner said yes to both, 2026-12-29). For
         `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
         together, an option that hyper calls experimental; the page says so.
-  - [ ] Tokio's `/fortunes` and `/cached-queries`: they need a template library (askama)
-        and a cache library (moka), which wait for the owner's yes. Until then the
-        conformance test runs with `--without /cached-queries,/fortunes`, says so in its
-        result, and ends with 3.
+  - [x] vtr, the first five, in the shop that is measured
+        (`benchmarks/suite/servers/vtr/techempower.hpp`, `shop_test`).
+  - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
+- [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
+      implemented techempower so you should probably do exactly what they're doing for the
+      best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode
+      of its own for each server, so that nothing of it reaches the shop, after
+      `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
+      there: packages and versions, data access, page, cache, build flags and settings.
+      The page names the entry and its revision, and what differs from the shop's mode.
+      The number of connections to PostgreSQL is theirs scaled to the processors, or the
+      best of `benchmarks/suite/connections.py`, whichever is faster.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in
@@ -365,6 +427,11 @@ and the last round's hardware are not in what was read. The first item settles t
       vtr's own runs of the tests, never as a TechEmpower result.
 - [ ] Each test where vtr is behind an entry: why, by a profile, and an item here for what
       can be won.
+  - [ ] `/queries` and `/updates`: `postgres::database` sends each statement to the
+        connection that owes least, so the 20 of one request leave on up to 20 connections
+        with a write for each. A client that sends them on one, with a Sync behind each,
+        writes once. Measure both; if it matters, a way to ask for it that any program
+        has.
 - From phase 19, Batch 3, the web stack (from phase 12m):
   - [ ] Handlers as types, in `web` (the Linux lead's component: see `plan/claims.md` for who
         builds it). The owner (2026-12-26): "i'm interested in handlers becoming functor types.

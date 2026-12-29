@@ -40,6 +40,15 @@ class Built(unittest.TestCase):
         (self.servers / 'other/main').write_text('changed')
         self.assertIsNone(self.why_not())
 
+    def test_lines_that_end_as_on_windows_are_no_change(self):
+        """.NET on Windows writes its lock file so, and git shows no change of it."""
+        (self.servers / 'one/main').write_bytes(b'a\nb\n')
+        self.build()
+        (self.servers / 'one/main').write_bytes(b'a\r\nb\r\n')
+        self.assertIsNone(self.why_not())
+        (self.servers / 'one/main').write_bytes(b'a\r\n\r\nb\r\n')
+        self.assertIn('not built from the sources', self.why_not())
+
     def test_any_change_of_its_sources_refuses_it_until_it_is_built_again(self):
         def rename():
             (self.servers / 'one/src/part').rename(self.servers / 'one/src/apart')

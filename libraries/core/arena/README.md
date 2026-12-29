@@ -23,6 +23,8 @@ one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows 
   buffers' size; for anything larger than a page, a run of exactly the request's size from
   the heap. Each goes back to where it came from. No ceiling of its own.
 - `arena_vector<T>`: a list that grows in an arena, its elements side by side.
+- `arena_std_vector<T>`: a `std::vector` in an arena, for elements with a destructor, and
+  `arena_allocator<T>` for the standard's other containers.
 - One spare heap page kept by the memory (`keep_spare`, decision 0113's one spare): an
   empty arena's first page is the spare and a released arena's only page becomes it,
   each in a few tens of instructions, and no page is held for an arena that holds none.
@@ -42,6 +44,7 @@ one allocation at a time, and it runs no destructor. [USAGE.md](USAGE.md) shows 
 API: `vtr/arena/arena.hpp` (`arena`, `arena_array`, `page_supply`, `arena_stats`),
 `vtr/arena/arena_from.hpp` (`arena_from`, `pages_from`, `then_heap`, `only`,
 `default_heap`), `vtr/arena/arena_vector.hpp` (`arena_vector`),
+`vtr/arena/arena_allocator.hpp` (`arena_allocator`, `arena_std_vector`),
 `vtr/arena/testing/memory.hpp` (`testing::test_memory`), `vtr/arena/testing/room.hpp`
 (`testing::room_for`). `arena_memory` is an older name of `page_supply`.
 
@@ -63,6 +66,8 @@ Footprint gate: `arena_footprint`.
 - `include/vtr/arena/arena_from.hpp`: `arena_from`, `pages_from` and the names of what
   follows an empty pool.
 - `include/vtr/arena/arena_vector.hpp`: `arena_vector`.
+- `include/vtr/arena/arena_allocator.hpp`: `arena_allocator`, a standard allocator, which
+  throws `std::bad_alloc` when the arena refuses, and `arena_std_vector` (hosted).
 - `examples/guest_list.hpp`: the reader of a line that an example and its test share.
 - `include/vtr/arena/testing/memory.hpp`: `testing::test_memory`.
 - `include/vtr/arena/testing/room.hpp`: `testing::room_for`.
@@ -172,6 +177,7 @@ in `arena_from` are contract violations: they panic.
   marks and rewind, release, `adopt`, a caller's room, contract violations.
 - `arena_from_test` (9 cases): each source, an empty pool, and where each block goes back.
 - `arena_vector_test` (16 cases): growth, refusals, texts, alignment.
+- `arena_allocator_test` (5 cases): a `std::vector` in an arena, refusals, moves.
 - `arena_late_test` (6 cases): marks of other arenas, and a Debug build's overwriting.
 - `arena_make_refused_0` to `_3`: a type with a destructor is refused.
 - The examples' output, compared line for line.

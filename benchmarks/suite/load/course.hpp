@@ -25,6 +25,9 @@ namespace load {
 // What was seen of the server at the end of a piece, and what it used in it.
 struct course_look {
   double processors = 0; // that were busy with it
+  // Of the time in which threads wanted a processor, how much they stood in line for one: the
+  // server's, which also wait for each other, and this program's.
+  double in_line = 0, tool_in_line = 0;
   holding holds;
   std::size_t threads = 0;
   double databases = 0; // processors that were busy with the shop's databases

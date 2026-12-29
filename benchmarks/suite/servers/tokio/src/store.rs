@@ -1,5 +1,5 @@
-//! The contract's statements. Single ones share connections, on which tokio-postgres sends them
-//! behind each other without waiting; a transaction has a connection of its own.
+//! The contract's statements. Those that read share connections, on which tokio-postgres sends
+//! them behind each other without waiting; one that writes has a connection of its own.
 
 use std::{
     error::Error,
@@ -16,7 +16,10 @@ use std::{
 
 use arc_swap::ArcSwapOption;
 use chrono::{DateTime, Utc};
-use deadpool_postgres::{Manager, ManagerConfig, Object as Lent, Pool, RecyclingMethod, Runtime};
+use deadpool::managed::QueueMode;
+use deadpool_postgres::{
+    Hook, HookError, Manager, ManagerConfig, Object as Lent, Pool, RecyclingMethod, Runtime,
+};
 use futures::{future::try_join_all, poll};
 use tokio::{task::JoinHandle, time::sleep, try_join};
 use tokio_postgres::{Client, Config, NoTls, Row, Statement, types::ToSql};
@@ -40,6 +43,11 @@ with placed as (
   select placed.id, l.* from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l
 )
 select id, placed_at from placed";
+const SIGN_IN: &str =
+    "insert into sessions (token_hash, customer_id, expires_at) values ($1, $2, $3)";
+const SIGN_OUT: &str = "delete from sessions where token_hash = $1";
+/// Prepared on each connection for who writes, as soon as it is there.
+const WRITES: [&str; 6] = [LOCK, TAKE, PLACE, SIGN_IN, SIGN_OUT, techempower::RENEW];
 
 type Value<'a> = &'a (dyn ToSql + Sync);
 
@@ -49,14 +57,12 @@ pub struct Account {
     pub password_line: String,
 }
 
-/// A connection for single statements, all of which are prepared on it.
+/// A connection for statements that read, all of which are prepared on it.
 pub struct Shared {
     pub client: Client,
     pub techempower: techempower::Statements,
     customer: Statement,
-    sign_in: Statement,
     session: Statement,
-    sign_out: Statement,
     products: Statement,
     product: Statement,
     orders: Statement,
@@ -77,8 +83,9 @@ pub struct Store {
 }
 
 impl Store {
-    /// Fails when PostgreSQL is not there. `shared` connections are for single statements, `lent`
-    /// for transactions.
+    /// Fails when PostgreSQL is not there. `shared` connections are for reading. `lent` ones are
+    /// for what is written: PostgreSQL answers that when the disk has it, and all that was sent
+    /// behind it on the same connection would wait too.
     pub async fn new(
         address: SocketAddr,
         shared: usize,
@@ -116,6 +123,15 @@ impl Store {
         );
         let lent = Pool::builder(manager)
             .max_size(lent)
+            .queue_mode(QueueMode::Lifo)
+            .post_create(Hook::async_fn(|client, _| {
+                Box::pin(async {
+                    try_join_all(WRITES.map(|statement| client.prepare_cached(statement)))
+                        .await
+                        .map_err(HookError::Backend)?;
+                    Ok(())
+                })
+            }))
             .wait_timeout(Some(CONNECT_PATIENCE))
             .runtime(Runtime::Tokio1)
             .build()?;
@@ -160,14 +176,8 @@ impl Store {
         customer: i64,
         expires: DateTime<Utc>,
     ) -> Result<(), Failure> {
-        let on = self.shared()?;
-        let done = on
-            .client
-            .execute(&on.sign_in, &[&token_hash, &customer, &expires])
-            .await;
-        on.answered();
-        done?;
-        Ok(())
+        self.write(SIGN_IN, &[&token_hash, &customer, &expires])
+            .await
     }
 
     pub async fn session(&self, token_hash: &[u8]) -> Result<Option<Session>, Failure> {
@@ -185,11 +195,7 @@ impl Store {
     }
 
     pub async fn sign_out(&self, token_hash: &[u8]) -> Result<(), Failure> {
-        let on = self.shared()?;
-        let done = on.client.execute(&on.sign_out, &[&token_hash]).await;
-        on.answered();
-        done?;
-        Ok(())
+        self.write(SIGN_OUT, &[&token_hash]).await
     }
 
     pub async fn products(&self, category: i32, after: i64) -> Result<ProductPage, Failure> {
@@ -280,6 +286,18 @@ impl Store {
         tokio::spawn(transact(lent, customer, ids, quantities))
             .await
             .expect("an order does not panic")
+    }
+
+    /// One statement that is a transaction by itself.
+    pub async fn write(
+        &self,
+        statement: &str,
+        values: &[&(dyn ToSql + Sync)],
+    ) -> Result<(), Failure> {
+        let lent = self.lend().await?;
+        let statement = lent.prepare_cached(statement).await?;
+        lent.execute(&statement, values).await?;
+        Ok(())
     }
 
     /// A connection for one statement, each in turn.
@@ -455,17 +473,13 @@ async fn keep_connected(config: Config, place: Arc<Place>, mut connection: Conne
 }
 
 async fn prepare(client: Client) -> Result<Shared, tokio_postgres::Error> {
-    let (customer, sign_in, session, sign_out, products, product, orders, order) = try_join!(
+    let (customer, session, products, product, orders, order) = try_join!(
         client.prepare("select id, name, password_line from customers where email = $1"),
-        client.prepare(
-            "insert into sessions (token_hash, customer_id, expires_at) values ($1, $2, $3)"
-        ),
         client.prepare(
             "select c.id, c.email, c.name, s.expires_at
                from sessions s join customers c on c.id = s.customer_id
               where s.token_hash = $1 and s.expires_at > now()"
         ),
-        client.prepare("delete from sessions where token_hash = $1"),
         client.prepare(
             "select id, name, price_cents, stock from products
               where category = $1 and id > $2 order by id limit 20"
@@ -487,9 +501,7 @@ async fn prepare(client: Client) -> Result<Shared, tokio_postgres::Error> {
         techempower: techempower::Statements::prepare(&client).await?,
         client,
         customer,
-        sign_in,
         session,
-        sign_out,
         products,
         product,
         orders,

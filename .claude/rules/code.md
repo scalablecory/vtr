@@ -46,6 +46,10 @@ Advice, but for the bullets that name their check.
 - Coroutines on a per-request or per-packet path take a frame resource
   (`std::allocator_arg`, `coro/frame.hpp`) from the composition, or the README states the
   frames per operation and where they come from.
+- What computes for longer than half a millisecond, or as long as its input is large, is cut
+  into steps that a coroutine yields between (`crypto/pbkdf2.hpp`, `passwords/keeper.hpp`),
+  not given to a background thread (the owner, 2026-12-29; the time is Claude's reading).
+  Not checked.
 - What may outlive its caller (a question that a second caller joined) is a coroutine or
   object of its own from the start. A wait is handed over whole, with its port, its ID and
   what is on its way, or not at all.
@@ -95,7 +99,9 @@ Advice, but for the bullets that name their check.
   when it throws? For each member destroyed: who can still be woken, and what do they
   need? For each loop in a destructor: what ends it if a resumed coroutine starts anew?
   And for each thing whose address a device, a list or a callback holds: a row for each
-  object that it lies in, with what happens when that object goes first. Beside it stands
+  object that it lies in, with what happens when that object goes first. Something of the
+  library's that lies in a place borrowed from the caller (a task's own handle) has a row
+  for each public call of that place's type, not only for its destruction. Beside it stands
   a table of silences: each way in which the program can stand still, for how long, and
   what says so.
 - What a library changes for the whole process (a signal mask, a handler, the standard

@@ -220,7 +220,12 @@ class Scenario(unittest.TestCase):
                                'postgres': '16.4 (Little)', 'memcached': '1.6.24',
                                'bytes': 40_000_000, 'new_orders': 0, 'cold_used': 0,
                                'cold': 200_000})
-        self.assertGreater(result['loads'][0]['runs'][0]['databases_share'], 0)
+        run = result['loads'][0]['runs'][0]
+        self.assertGreater(run['databases_share'], 0)
+        # One program, looked at a moment later: its thread is as busy as that of the server.
+        self.assertGreater(run['server_busiest_thread'], 0.01)
+        self.assertAlmostEqual(run['databases_busiest_thread'] / run['server_busiest_thread'], 1,
+                               delta=0.3)
         self.assertIn('It was asked for 0 sessions, and ', done.stdout)
         self.assertIn('the server looks for them elsewhere', done.stdout)
 

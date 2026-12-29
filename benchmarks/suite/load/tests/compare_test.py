@@ -164,6 +164,16 @@ class Compare(unittest.TestCase):
         compare.judge(load.lines, [0, 3, 4, 7, 8, 1, 2, 5, 6, 9])
         self.assertGreater(rate.chance, together)
 
+    def test_a_page_of_several_comparisons_asks_for_more(self):
+        sides = in_turns(starts([100, 101, 102, 103, 104, 110]),
+                         starts([102, 107, 108, 109, 111, 112]))
+        files = [[readable.read(self.file('%s%d.json' % (name, i), each))
+                  for i, each in enumerate(side)] for name, side in zip('ab', sides, strict=True)]
+        for rare, named in ((compare.RARE, True), (1 / 300, False)):
+            line = compare.compared(*files, rare)[0].lines[0]
+            self.assertEqual(round(line.chance * 924), 4)  # between the two
+            self.assertEqual(line.named(), named)
+
     def test_the_number_of_starts_was_chosen_before(self):
         names = self.names(*in_turns(starts(CLOSE), starts(CLOSE)))
         self.assertIn('That holds for a number of starts that was chosen before the first one',

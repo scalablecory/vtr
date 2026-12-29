@@ -31,6 +31,9 @@ struct trend {
   double unseen = 0;
   // For grows(): it rose by more than that, and less and less, so it may come to a stop.
   bool fades = false;
+  // Without `up`: it rose by more than that near the end of the run, which then ended too early to
+  // say whether it goes on.
+  std::optional<change> late;
 };
 
 // The parts of itself by which a value may rise, all through a run and in its last quarter.
@@ -39,13 +42,15 @@ struct allowed_rise {
 };
 // Of values that are to stay the same: they rose by more than that. For a late rise the median of
 // the last quarter has to lie beyond every piece of the second one too: what goes up and down does
-// not get there by chance.
+// not get there by chance. For `late` each of the last pieces, a tenth of all, lies beyond every
+// one before them but the first quarter.
 [[nodiscard]] trend rose(std::span<const double> each, const allowed_rise& may);
 
 // Of something that is held, as memory. Looked at are the lowest values of nine groups of pieces,
 // which leaves out what a program holds until it collects its garbage. It grew by more than `least`
 // and this part of itself, and as much in the later half as in the earlier one or nearly: one step
-// is no growth, and pools that fill come to a stop.
+// is no growth, and pools that fill come to a stop. `late` is any other rise to the last group from
+// the highest of the first five, one step in the later half too.
 [[nodiscard]] trend grows(std::span<const double> each, double least, double part);
 
 } // namespace load

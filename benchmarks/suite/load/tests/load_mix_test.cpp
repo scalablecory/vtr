@@ -292,6 +292,37 @@ TEST_CASE("load: a request that acts is never sent twice, and one that does not 
   CHECK_EQ(read.right, read.asked);
 }
 
+TEST_CASE("load: what is on its way when a warm-up is enough may still be done, and is told") {
+  shopkeeper shop;
+  const std::atomic<bool> enough = true; // so it ends when the measured time would begin
+  mix what("buy");
+  what.part.enough = &enough;
+  served seen;
+  const load::tally told = run(what, http1_shop(shop), seen);
+  CHECK(shop.requests > 100);
+  CHECK_EQ(told.left_open(), 4u); // one on each connection
+}
+
+TEST_CASE("load: an order for a connection that the server has said to end goes out on the next") {
+  shopkeeper shop;
+  behaviour how;
+  how.answers_each = 10;
+  how.reply = [&shop](const asked_for& what) {
+    std::string text = shop.by_http1(what);
+    if (shop.requests % 10 == 0) // the last one on its connection
+      text.insert(text.find("\r\n") + 2, "Connection: close\r\n");
+    return text;
+  };
+  mix what("buy");
+  what.part.connections = 1;
+  served seen;
+  const load::tally told = run(what, how, seen);
+  CHECK(told.sent_again > 100);
+  CHECK_EQ(told.lost, 0u);
+  CHECK_EQ(told.right, told.asked);
+  CHECK_EQ(shop.orders_twice, 0u);
+}
+
 TEST_CASE("load: the shop's mix by HTTP/2 has many calls at once on a connection") {
   shopkeeper shop;
   http2_served seen;

@@ -41,6 +41,13 @@ counts once; a count no memory could hold; each kind of text, with zeros inside 
 elements added from the list itself, also over their own old place; at most four times the
 bytes held; `reserve`, `truncate`, `pop_back`, `clear`, moves, and alignments up to 64.
 
+## arena_allocator_test
+
+`tests/arena_allocator_test.cpp` (5 cases): a `std::vector` of elements that count
+themselves, all gone with it; its newest piece free again at once, and an older one only
+with the arena; a refusal, and a count too large, that throw `std::bad_alloc` and leave
+the vector; elements aligned to 64; and moves and swaps between vectors of two arenas.
+
 ## arena_late_test
 
 `tests/arena_late_test.cpp` (6 cases): marks of another arena, empty or not, that panic in

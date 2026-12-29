@@ -161,6 +161,50 @@ TEST_CASE("load: what is held grows when its lowest points rise to the end") {
   CHECK(!load::grows(each_of([](double i) { return 100 + i; }, 11), 1, 0).up);
 }
 
+TEST_CASE("load: a rise near the end alone is told as late, and one before it is not") {
+  // Of times: in the last six pieces of sixty, each beyond all before.
+  const auto rises = [](int at, double to) {
+    return load::rose(each_of([&](double i) { return i < at ? 100 + saw(i, 1) : to + saw(i, 1); }),
+                      may);
+  };
+  const load::trend slow = rises(54, 120);
+  CHECK(!slow.up);
+  REQUIRE(slow.late);
+  CHECK_EQ(slow.late->before, 102.0);
+  CHECK(!rises(55, 120).late);   // too short a while
+  CHECK(!rises(54, 103).late);   // one before was as slow
+  CHECK(!rises(54, 104.5).late); // under a twentieth in the middle
+  CHECK(!rises(45, 120).late);   // named by its quarter
+  CHECK(rises(45, 120).up.has_value());
+  const auto twice = [](double i) { return i < 45 ? 100.0 : i < 54 ? 120.0 : 130.0; };
+  CHECK(load::rose(each_of(twice), may).up.has_value());
+  CHECK(!load::rose(each_of(twice), may).late);
+  CHECK(!rises(60, 120).late);
+
+  // Of what is held: one step in the later half, and growth that began there.
+  const auto step = [](int at) {
+    return load::grows(each_of([&](double i) { return i < at ? 100.0 : 130.0; }), 10, 0);
+  };
+  REQUIRE(step(55).late);
+  CHECK_EQ(step(55).late->before, 100.0);
+  CHECK_EQ(step(55).late->after, 130.0);
+  CHECK(step(40).late.has_value());
+  CHECK(!step(56).late);
+  CHECK(!step(35).late); // in the earlier half, and no more since
+  const auto began =
+      load::grows(each_of([](double i) { return i < 40 ? 100.0 : 100 + 3 * (i - 39); }), 10, 0);
+  CHECK(!began.up);
+  CHECK(began.late.has_value());
+  CHECK(!load::grows(each_of([](double i) { return 100 + i; }), 10, 0).late); // it is named
+  CHECK(!load::grows(each_of([](double i) { return 100 + saw(i, 30); }), 10, 0).late);
+  // By chance hardly ever.
+  const auto late = [](const std::vector<double>& each) {
+    return load::rose(each, may).late.has_value();
+  };
+  CHECK_EQ(named(times{}, late), 0);
+  CHECK(named(times{.vary = 0.1, .alike = 0.7}, late) <= 3);
+}
+
 TEST_CASE("load: growth that slows down is told as that, and not as growth to the end") {
   const auto filling =
       load::grows(each_of([](double i) { return 100 + 100 * (1 - std::exp(-i / 20)); }), 5, 0.01);
@@ -183,16 +227,47 @@ TEST_CASE("load: an even slowdown of a twentieth is named in nearly all runs, an
 }
 
 TEST_CASE("load: a rise of what may have gone unseen is seen in most runs") {
+  // Of each run its own number is asked for: the same run, with a rise of so much.
+  const auto seen_of = [](times each, double part) {
+    int out = 0;
+    for (int i = 0; i < runs; ++i) {
+      const auto seed = static_cast<std::uint64_t>(i) + 1;
+      dice from(seed);
+      each.slower = 0;
+      each.slower = part * load::rose(each(from), may).unseen;
+      dice again(seed);
+      out += slower(each(again)) ? 1 : 0;
+    }
+    return out;
+  };
   for (const double vary : {0.01, 0.03, 0.1}) {
-    dice from(7);
-    std::vector<double> limits;
-    for (int i = 0; i < 101; ++i)
-      limits.push_back(load::rose(times{.vary = vary}(from), may).unseen);
-    std::ranges::sort(limits);
-    const double told = limits[50];
-    CHECK(told >= 0.03);
-    CHECK(named(times{.slower = 1.1 * told, .vary = vary}, slower) >= runs * 7 / 10);
-    CHECK(named(times{.slower = 0.4 * told, .vary = vary}, slower) <= runs * 2 / 10);
+    CHECK(seen_of({.vary = vary}, 1) >= runs * 9 / 10);
+    CHECK(seen_of({.vary = vary, .alike = 0.5}, 1) >= runs * 8 / 10);
+    CHECK(seen_of({.vary = vary}, 0.3) <= runs * 2 / 10); // else the number is far too careful
+  }
+  CHECK_EQ(load::rose(each_of([](double) { return 5.0; }), may).unseen, 1.5 * 0.03);
+}
+
+TEST_CASE("load: a leak of what may have gone unseen is seen in most runs") {
+  for (const double garbage : {0.0, 60 * mb}) {
+    int seen = 0, seen_less = 0;
+    double most = 0;
+    for (int i = 0; i < runs; ++i) {
+      const auto seed = static_cast<std::uint64_t>(i) + 1;
+      memory its{.stays = 200 * mb, .garbage = garbage, .period = 4};
+      dice from(seed);
+      const double told = load::grows(its(from), mb, 0.01).unseen;
+      most = std::max(most, told);
+      its.adds = told;
+      dice again(seed);
+      seen += grew(its(again)) ? 1 : 0;
+      its.adds = 0.3 * told;
+      dice third(seed);
+      seen_less += grew(its(third)) ? 1 : 0;
+    }
+    CHECK(seen >= runs * 8 / 10);
+    CHECK(seen_less <= runs * 2 / 10);
+    CHECK(garbage == 0.0 || most > 1.5 * 2 * mb * 1.3); // the noise is in it, and not only the 1 %
   }
 }
 
