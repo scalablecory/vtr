@@ -3017,6 +3017,8 @@ Done:
     standalone build is recorded in a checkout here is judged by that.
   - [ ] The other of the two is not named: `dwc2_root_watch_test` took 18.5 s of 120 on
     linux-gcc, and over 6 times as long there. A factor of 7 names both, and 35 others.
+    Claude's reading, with its author's: give the two a smaller size or a `TIMEOUT`; if
+    the note has named nothing useful by the next upkeep pass, take it out.
 - [ ] **N178.** `tools/usage` lists the `co_await`s of a guide's example, each with the
   names that are read before it and used after it. The verdict is a person's.
 - [x] **N175.** `check.py test NAME --stack 256K` runs a test's program with a small

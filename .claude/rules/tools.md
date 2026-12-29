@@ -62,8 +62,9 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   explained, or named as unexplained, without a guess at the cause. One that looks for a
   fault runs first on a tree that has it: "0 found" says nothing before.
 - **A planted fault** has its expected message written down first; look for that text, not
-  for `[FAIL]`. Ask the check itself about it before the tool that runs the check, and
-  plant one at a time: a second fault can hide it.
+  for `[FAIL]`, and see in the whole log that no other check prints it. Ask the check
+  itself about it before the tool that runs the check, and plant one at a time: a second
+  fault can hide it.
 - **A new step of the gate** has run inside a full gate, not skipped, before its item is
   ticked.
 - **A check of "the change"** has a test for a merge that is not committed yet: what the
