@@ -10,19 +10,29 @@
 //
 // A connection that closed keeps its slot through its closing or draining period (three
 // PTOs, 10.2). When a client finds no slot free, the endpoint moves the one whose period
-// ends first into a closed_connection record, which goes on answering for it (10.2.1:
+// began first into a closed_connection record, which goes on answering for it (10.2.1:
 // its connection IDs and its CONNECTION_CLOSE are all it needs), and gives the slot to
 // the client.
 //
-// Routing is a linear search of the slots' connection IDs (decision 0063): fine for tens
-// of connections.
+// Nothing here looks at every connection for one datagram, client or timer: a hash index
+// has each ID and reset token (detail/id_table.hpp, keyed with a secret that comes from the
+// static key), each slot is on one list by its connection's state, and what is due is a
+// timer queue. The connections keep all three up to date themselves (detail/seat.hpp), so a
+// connection in a slot may be used directly. The index takes its memory from the default
+// pool as connections come, 16 bytes for each ID and at most twice that; with none left, a
+// client is refused, or gets fewer spare IDs.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <vtr/core/intrusive.hpp>
 #include <vtr/quic/connection.hpp>
+#include <vtr/quic/detail/id_table.hpp>
+#include <vtr/quic/detail/seat.hpp>
+#include <vtr/random/siphash.hpp>
+#include <vtr/time/timer_queue.hpp>
 
 namespace vtr::quic {
 
@@ -75,8 +85,9 @@ inline constexpr std::size_t closed_datagram_capacity = 512;
 // arrives, sent again unchanged (10.2.1 allows the same packet) at most once per doubling
 // of the datagrams received, only to the peer's address, and never past three times the
 // bytes received (the keys are gone, so what arrives cannot be authenticated). A draining
-// record sends nothing. The caller's storage; the endpoint writes every field.
-struct closed_connection {
+// record sends nothing. The caller's storage, which stays where it is; the endpoint makes
+// each anew and writes every field.
+struct closed_connection : time::timer_node { // in the endpoint's queue, by `until`
   std::array<connection_id, max_local_cids + 1> cids{};
   std::uint8_t cid_count = 0;
   path_address peer{};
@@ -87,13 +98,18 @@ struct closed_connection {
   std::array<std::byte, closed_datagram_capacity> datagram{};
 };
 
-class endpoint {
+class endpoint final : detail::seat_owner {
 public:
+  // `slots`: the connections, one at least, which exist by now and are only this endpoint's
+  // from here on. They may end before it or after it.
   // `closed`: storage for the records of closing and draining connections. Empty, such a
   // connection holds its slot until its period ends, and a client that finds no slot free
   // is refused.
   endpoint(const endpoint_config& cfg, std::span<connection* const> slots,
            std::span<closed_connection> closed = {}) noexcept;
+  endpoint(const endpoint&) = delete;
+  endpoint& operator=(const endpoint&) = delete;
+  ~endpoint();
 
   struct outcome {
     connection* conn = nullptr; // the connection the datagram went to (or was started)
@@ -119,6 +135,25 @@ public:
   [[nodiscard]] const endpoint_stats& statistics() const noexcept { return stats_; }
   [[nodiscard]] std::span<connection* const> slots() const noexcept { return slots_; }
 
+  // Whose turn it is, for a driver (quic::driver): a turn lets the application act, runs the
+  // connection's timer and sends what it has. A connection is asked for by ready() or by its
+  // timer; settle(), after its turn, sets that timer. All but ready_all() cost the same for
+  // any number of connections, or its logarithm.
+  // Has the connection a turn soon; one that is not this endpoint's, idle or closed has none.
+  void ready(connection& which) noexcept;
+  void ready_all() noexcept;
+  // Takes out the next: one that is ready, in their order, or else one whose timer is due;
+  // null without. `due_only` leaves the ready ones where they are, and may give one of them.
+  [[nodiscard]] connection* next_turn(instant now, bool due_only = false) noexcept;
+  void settle(connection& which) noexcept;
+  [[nodiscard]] bool any_ready() const noexcept { return !ready_.empty(); }
+  // When the first timer that settle() set is due.
+  [[nodiscard]] instant next_timeout() const noexcept { return timers_.next(); }
+
+  // Whether the index, the lists and the timers say what the connections do. For tests: it
+  // walks over everything. `settled`: also that each connection has its turn coming.
+  [[nodiscard]] bool consistent(bool settled = false) const noexcept;
+
   // Retry tokens (exposed for tests): bound to the client's address, its original DCID and
   // our Retry SCID, valid for token_lifetime.
   [[nodiscard]] std::size_t make_token(const path_address& client, std::span<const std::byte> odcid,
@@ -136,18 +171,62 @@ private:
   // with CONNECTION_CLOSE (CONNECTION_REFUSED), written into `reply`; its size, 0 when it
   // does not fit.
   std::size_t refusal(const header& h, std::span<std::byte> reply) const noexcept;
-  // The live record naming `dcid`, or null.
-  closed_connection* closed_for(std::span<const std::byte> dcid, instant now) noexcept;
+  using place = detail::seat::place;
+  using place_list = intrusive_list<detail::seat, detail::place_hook>;
+  using ready_list = intrusive_list<detail::seat, detail::ready_hook>;
+
+  // The connections' side (detail/seat.hpp).
+  answer add_name(detail::seat& of, detail::name_kind kind,
+                  std::span<const std::byte> name) noexcept override;
+  void remove_name(detail::seat& of, detail::name_kind kind,
+                   std::span<const std::byte> name) noexcept override;
+  void state_changed(detail::seat& of) noexcept override;
+  void leave(detail::seat& of) noexcept override;
+  // Neither ready nor timed: it has nothing left to do.
+  void no_turn(detail::seat& of) noexcept;
+
+  [[nodiscard]] std::uint32_t hash(detail::name_kind kind,
+                                   std::span<const std::byte> name) const noexcept;
+  // What a number in the index stands for: a slot, or a record of a closed connection.
+  static constexpr std::uint32_t record_bit = std::uint32_t{1} << 31;
+  static std::uint32_t slot_number(std::uint32_t slot) noexcept { return slot + 1; }
+  static std::uint32_t record_number(std::size_t record) noexcept {
+    return record_bit | static_cast<std::uint32_t>(record);
+  }
+  // Who has the ID: a number of the index, or 0. A record whose period is over has none.
+  [[nodiscard]] std::uint32_t whose(std::span<const std::byte> id, instant now) const noexcept;
+  // The connection whose client lost its state and says so with this datagram (10.3.1), or null.
+  [[nodiscard]] connection* reset_by(std::span<const std::byte> datagram,
+                                     const path_address& from) const noexcept;
+  static place place_for(const connection& c) noexcept;
+  place_list& list(place p) noexcept { return places_[static_cast<std::size_t>(p) - 1]; }
+  // A free slot, or one that is made free for this client; null when there is none.
+  connection* slot_for(bool address_validated, instant now) noexcept;
+  // The part of receive for a client's first Initial.
+  outcome start(std::span<std::byte> d, const header& h, const path_address& from, instant now,
+                std::span<std::byte> reply) noexcept;
+
   // What the record answers a datagram of `size` bytes from `from` with, into `reply`.
   std::size_t answer_closed(closed_connection& k, std::size_t size, const path_address& from,
                             std::span<std::byte> reply) noexcept;
-  // Moves the closing or draining connection whose period ends first into a free record
-  // and returns its slot, or slots_.size() when there is none or no record is free.
-  std::size_t retire_closing(instant now) noexcept;
+  // Moves the connection that has been closing or draining for the longest into a free record
+  // and returns it, idle; null when there is none or no record is free.
+  connection* retire_closing(instant now) noexcept;
 
   endpoint_config cfg_;
   std::span<connection* const> slots_;
   std::span<closed_connection> closed_; // the records (see the constructor)
+  random::key secret_;                  // the index's
+  detail::id_table index_;
+  // Every connection is on one of these: free ones (the last one freed is first, its memory
+  // still in the cache), handshakes with an address nobody proved (oldest first; those proven
+  // since are taken off when they are met), other live ones, closing and draining (oldest
+  // first).
+  std::array<place_list, 4> places_;
+  std::size_t free_ = 0; // connections on the first
+  ready_list ready_;
+  time::timer_queue<detail::seat> timers_;           // set by settle()
+  time::timer_queue<closed_connection> record_ends_; // every record; what is over is free
   endpoint_stats stats_{};
   instant window_start_{};
   std::uint32_t window_resets_ = 0;

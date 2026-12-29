@@ -361,7 +361,7 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "free <= cfg_.retry_reserve",
+  "from": "free_ <= cfg_.retry_reserve",
   "to": "false",
   "test": "quic_endpoint_test",
   "why": "Retry when the slots run short (P11Q-2)",
@@ -369,8 +369,8 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {",
-  "to": "      if (false) {",
+  "from": "  while (!list(place::unvalidated).empty()) {",
+  "to": "  while (false) {",
   "test": "quic_endpoint_test",
   "why": "a validated client takes the slot of an unvalidated handshake (P11Q-2)",
   "filter": "spoofed"
@@ -417,8 +417,8 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "        if (all || c == only || c->next_timeout() <= now) {",
-  "to": "        if (true || all || c == only) {",
+  "from": "        ep.ready(*o.conn);",
+  "to": "        ep.ready_all();",
   "test": "quic_adapter_test",
   "why": "a datagram runs only its own connection's handler (P11Q-40)",
   "filter": "its own connection"
@@ -602,8 +602,8 @@
  },
  {
   "file": "libraries/net/quic/include/vtr/quic/adapter.hpp",
-  "from": "        ++stats_->no_buffer;\n        co_return;",
-  "to": "        ++stats_->no_buffer;\n        co_await back_off(backoff, stop);\n        co_return;",
+  "from": "        ++stats_->no_buffer;\n        co_return send_end::held;",
+  "to": "        ++stats_->no_buffer;\n        co_await back_off(backoff, stop);\n        co_return send_end::held;",
   "test": "quic_adapter_test",
   "why": "a send with no buffer is not waited out: the wait follows at once (decision 0124)",
   "filter": "with no buffer at all"
@@ -634,16 +634,16 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (slot == slots_.size())\n    slot = retire_closing(now);",
-  "to": "  if (false)\n    slot = retire_closing(now);",
+  "from": "  if (connection* const c = retire_closing(now))",
+  "to": "  if (connection* const c = false ? retire_closing(now) : nullptr)",
   "test": "quic_endpoint_test",
   "why": "10.2.1: a closing connection's slot goes to a new client once its record holds it",
   "filter": "a closing connection's slot goes to a client"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (closed_connection* k = closed_for(h.dcid, now)) {",
-  "to": "  if (closed_connection* k = nullptr) {",
+  "from": "    out.reply = answer_closed(closed_[number & ~record_bit], d.size(), from, reply);",
+  "to": "    if (false)\n      out.reply = answer_closed(closed_[number & ~record_bit], d.size(), from, reply);",
   "test": "quic_endpoint_test",
   "why": "10.2.1: the record answers the retired connection's peer with its CONNECTION_CLOSE",
   "filter": "a closing connection's slot goes to a client"
@@ -690,24 +690,24 @@
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "    if (now >= k.until)\n      continue;",
-  "to": "    if ((void)now, false)\n      continue;",
+  "from": "    return now < k.until && has_id(k, id);",
+  "to": "    return ((void)now, true) && has_id(k, id);",
   "test": "quic_endpoint_test",
   "why": "a record ends with the closing period: its IDs then get stateless resets",
   "filter": "a record ends with the closing period"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "  if (record == nullptr || slot == slots_.size())",
-  "to": "  if (slot == slots_.size())",
+  "from": "  if (record == nullptr || now < record->when || list(place::closing).empty())",
+  "to": "  if (now < record->when || list(place::closing).empty())",
   "test": "quic_endpoint_test",
   "why": "without a free record a closing connection keeps its slot (and its peer its close)",
   "filter": "without records a closing connection keeps its slot"
  },
  {
   "file": "libraries/net/quic/src/endpoint.cpp",
-  "from": "    if ((st == conn_state::closing || st == conn_state::draining) &&",
-  "to": "    if ((st == conn_state::closing) &&",
+  "from": "  case conn_state::closing:\n  case conn_state::draining:\n    return place::closing;",
+  "to": "  case conn_state::closing:\n    return place::closing;\n  case conn_state::draining:\n    return place::open;",
   "test": "quic_endpoint_test",
   "why": "a draining connection's slot is retired too",
   "filter": "a draining connection's record sends nothing"
@@ -760,7 +760,7 @@
   "why": "the early resend sends the unacknowledged packets' data again",
   "filter": "repeating the ClientHello"
  },
- {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "            if (c->state() == conn_state::closed) { // the idle timeout: its closed event", "to": "            if (c->state() == conn_state::closed && false) {", "test": "quic_adapter_test", "filter": "idle timeout closes", "why": "a connection its idle timeout closed gets one more handler run, which sees the closed event"},
+ {"file": "libraries/net/quic/include/vtr/quic/adapter.hpp", "from": "          if (c->state() == conn_state::closed) { // the idle timeout: its closed event", "to": "          if (c->state() == conn_state::closed && false) {", "test": "quic_adapter_test", "filter": "idle timeout closes", "why": "a connection its idle timeout closed gets one more handler run, which sees the closed event"},
  {"file": "libraries/net/quic/examples/hq.cpp", "from": "          (void)c.stop_sending(e.stream, refused_code);", "to": "          if (false) (void)c.stop_sending(e.stream, refused_code);", "test": "quic_hq_runs", "why": "a stream past quic_hq's request slots is refused with STOP_SENDING"},
  {"file": "libraries/net/quic/examples/hq.cpp", "from": "          (void)c.reset_stream(e.stream, refused_code);", "to": "          if (false) (void)c.reset_stream(e.stream, refused_code);", "test": "quic_hq_runs", "why": "a stream past quic_hq's request slots is refused with RESET_STREAM"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "(cfg.max_udp_payload_size >= cfg.max_datagram_size && cfg.max_udp_payload_size <= 65527);", "to": "(true && cfg.max_udp_payload_size <= 65527);", "test": "quic_connection_test", "filter": "a receive limit under the send size", "why": "a receive limit under the send size is refused"},
@@ -776,7 +776,7 @@
  {"file": "libraries/net/quic/src/connection.cpp", "from": "    if (end > s->final_size || (f.fin && end != s->final_size)) {", "to": "    if (false) {", "test": "quic_streams_test", "filter": "changes a reset stream's final size", "why": "STREAM data past, or a FIN at another size than, a reset or fully read stream's final size is FINAL_SIZE_ERROR (RFC 9000 4.5)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  const bool known = settled || s->rx_state", "to": "  const bool known = s->rx_state", "test": "quic_streams_test", "filter": "changes a reset stream's final size", "why": "a second RESET_STREAM with another final size than a reset stream's is FINAL_SIZE_ERROR (RFC 9000 4.5)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "    fail(st.error());\n    finish();", "to": "    fail(st.error());\n    (void)0;", "test": "quic_handshake_test", "filter": "ClientHello that fails to build", "why": "a ClientHello that fails to build closes at once and sends nothing (RFC 9001 4.8)"},
- {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      c->receive(d, from, 0, now);\n      if (c->state() == conn_state::draining) {", "to": "      if (false)\n        c->receive(d, from, 0, now);\n      if (c->state() == conn_state::draining) {", "test": "quic_handshake_test", "filter": "a server recognises one from its client", "why": "an unrouted short header goes to the connection at that address, which sees its client's stateless reset (RFC 9000 10.3.1)"},
+ {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      out.conn->receive(d, from, 0, now);\n    else", "to": "      (void)0;\n    else", "test": "quic_handshake_test", "filter": "a server recognises one from its client", "why": "an unrouted short header goes to the connection at that address, which sees its client's stateless reset (RFC 9000 10.3.1)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "      out.reply = refusal(h, reply);", "to": "      out.reply = 0;", "test": "quic_endpoint_test", "filter": "refused client gets CONNECTION_REFUSED", "why": "a client the TLS factory refuses gets CONNECTION_REFUSED (RFC 9000 5.2.2)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "  ++stats_.refused;\n  out.reply = refusal(h, reply);", "to": "  ++stats_.refused;\n  out.reply = 0;", "test": "quic_endpoint_test", "filter": "spoofed Initial cannot hold the only slot", "why": "a client refused for want of a slot gets CONNECTION_REFUSED (RFC 9000 5.2.2)"},
  {"file": "libraries/net/quic/src/endpoint.cpp", "from": "static_cast<std::uint64_t>(transport_error::connection_refused)", "to": "static_cast<std::uint64_t>(transport_error::no_error)", "test": "quic_endpoint_test", "filter": "refused client gets CONNECTION_REFUSED", "why": "the refusal's code is CONNECTION_REFUSED"},

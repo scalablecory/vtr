@@ -18,11 +18,155 @@ void address_bytes(crypto::hmac<crypto::sha256>& m, const path_address& a) noexc
   m.update(std::span(a.host.data(), a.host_len));
 }
 
+// The index's key: nothing that a client sees depends on it but time.
+random::key index_secret(std::span<const std::byte, 32> static_key) noexcept {
+  crypto::hmac<crypto::sha256> m(static_key);
+  constexpr char label[] = "vtr quic index";
+  m.update(std::span(reinterpret_cast<const std::byte*>(label), sizeof label - 1));
+  auto d = m.finish();
+  const random::key out{crypto::load_be64(d.data()), crypto::load_be64(d.data() + 8)};
+  crypto::wipe(d);
+  return out;
+}
+
+bool has_id(const closed_connection& k, std::span<const std::byte> id) noexcept {
+  for (std::size_t i = 0; i < k.cid_count; ++i)
+    if (k.cids[i] == id)
+      return true;
+  return false;
+}
+
 } // namespace
 
 endpoint::endpoint(const endpoint_config& cfg, std::span<connection* const> slots,
                    std::span<closed_connection> closed) noexcept
-    : cfg_(cfg), slots_(slots), closed_(closed) {}
+    : cfg_(cfg), slots_(slots), closed_(closed), secret_(index_secret(cfg.connection.static_key)) {
+  for (closed_connection& k : closed_)
+    record_ends_.insert(*::new (static_cast<void*>(&k)) closed_connection);
+  for (std::size_t i = slots_.size(); i-- != 0;) // so the first slot is the first free one
+    slots_[i]->sit_down(*this, static_cast<std::uint32_t>(i));
+}
+
+endpoint::~endpoint() {
+  for (place_list& l : places_)
+    while (!l.empty())
+      l.front().of->stand_up();
+}
+
+// ---------------------------------------------------------------------------------------
+// What the connections say (detail/seat.hpp)
+
+std::uint32_t endpoint::hash(detail::name_kind kind,
+                             std::span<const std::byte> name) const noexcept {
+  random::key k = secret_;
+  if (kind == detail::name_kind::reset_token)
+    k.k1 = ~k.k1; // so no ID is found as a token
+  return static_cast<std::uint32_t>(random::siphash13(k, name) >> 32);
+}
+
+detail::seat_owner::answer endpoint::add_name(detail::seat& of, detail::name_kind kind,
+                                              std::span<const std::byte> name) noexcept {
+  // A record whose period is over still counts here: another draw costs less than a clock.
+  if (kind == detail::name_kind::id && whose(name, instant::min()) != 0)
+    return answer::taken;
+  return index_.insert(hash(kind, name), slot_number(of.number)) ? answer::added
+                                                                 : answer::no_memory;
+}
+
+void endpoint::remove_name(detail::seat& of, detail::name_kind kind,
+                           std::span<const std::byte> name) noexcept {
+  index_.erase(hash(kind, name), slot_number(of.number));
+}
+
+endpoint::place endpoint::place_for(const connection& c) noexcept {
+  switch (c.state()) {
+  case conn_state::idle:
+  case conn_state::closed:
+    return place::free;
+  case conn_state::handshaking:
+    return c.address_validated() ? place::open : place::unvalidated;
+  case conn_state::established:
+    return place::open;
+  case conn_state::closing:
+  case conn_state::draining:
+    return place::closing;
+  }
+  return place::open;
+}
+
+void endpoint::state_changed(detail::seat& of) noexcept {
+  const place to = place_for(*of.of);
+  if (to == of.in)
+    return;
+  if (of.in != place::none)
+    place_list::erase(of);
+  free_ -= of.in == place::free;
+  of.in = to;
+  if (to == place::free) {
+    no_turn(of);
+    ++free_;
+    list(to).push_front(of);
+  } else {
+    list(to).push_back(of);
+  }
+}
+
+void endpoint::leave(detail::seat& of) noexcept {
+  no_turn(of);
+  place_list::erase(of);
+  free_ -= of.in == place::free;
+  of.in = place::none;
+}
+
+void endpoint::no_turn(detail::seat& of) noexcept {
+  if (of.detail::ready_hook::linked())
+    ready_list::erase(of);
+  if (of.armed())
+    timers_.erase(of);
+}
+
+// ---------------------------------------------------------------------------------------
+// Turns
+
+void endpoint::ready(connection& c) noexcept {
+  detail::seat& s = c.seat_;
+  if (s.owner == this && s.in != place::free && !s.detail::ready_hook::linked())
+    ready_.push_back(s);
+}
+
+void endpoint::ready_all() noexcept {
+  for (place_list& l : places_)
+    l.for_each([this](detail::seat& s) { ready(*s.of); });
+}
+
+connection* endpoint::next_turn(instant now, bool due_only) noexcept {
+  if (!due_only && !ready_.empty())
+    return ready_.pop_front()->of;
+  detail::seat* const due = timers_.pop_expired(now);
+  if (due == nullptr)
+    return nullptr;
+  if (due->detail::ready_hook::linked())
+    ready_list::erase(*due);
+  return due->of;
+}
+
+void endpoint::settle(connection& c) noexcept {
+  detail::seat& s = c.seat_;
+  if (s.owner != this || s.in == place::free)
+    return;
+  const instant at = c.next_timeout();
+  if (s.armed()) {
+    if (s.when == at)
+      return;
+    timers_.erase(s);
+  }
+  s.when = at;
+  if (at != instant::max())
+    timers_.insert(s);
+}
+
+// ---------------------------------------------------------------------------------------
+// Datagrams
 
 void endpoint::limit_receive(std::size_t octets) noexcept {
   config& c = cfg_.connection;
@@ -34,15 +178,28 @@ void endpoint::limit_receive(std::size_t octets) noexcept {
   c.max_udp_payload_size = limit;
 }
 
-closed_connection* endpoint::closed_for(std::span<const std::byte> dcid, instant now) noexcept {
-  for (auto& k : closed_) {
-    if (now >= k.until)
-      continue;
-    for (std::size_t i = 0; i < k.cid_count; ++i)
-      if (k.cids[i] == dcid)
-        return &k;
-  }
-  return nullptr;
+std::uint32_t endpoint::whose(std::span<const std::byte> id, instant now) const noexcept {
+  return index_.find(hash(detail::name_kind::id, id), [&](std::uint32_t number) {
+    if ((number & record_bit) == 0)
+      return slots_[number - 1]->owns_cid(id);
+    const closed_connection& k = closed_[number & ~record_bit];
+    return now < k.until && has_id(k, id);
+  });
+}
+
+connection* endpoint::reset_by(std::span<const std::byte> datagram,
+                               const path_address& from) const noexcept {
+  if (datagram.size() < min_stateless_reset)
+    return nullptr;
+  const std::uint32_t number = index_.find(
+      hash(detail::name_kind::reset_token, datagram.last(reset_token_size)), [&](std::uint32_t n) {
+        if ((n & record_bit) != 0)
+          return false;
+        const connection& c = *slots_[n - 1];
+        return (c.state() == conn_state::established || c.state() == conn_state::handshaking) &&
+               c.peer_address() == from && c.check_reset_token(datagram);
+      });
+  return number == 0 ? nullptr : slots_[number - 1];
 }
 
 std::size_t endpoint::answer_closed(closed_connection& k, std::size_t size,
@@ -64,29 +221,54 @@ std::size_t endpoint::answer_closed(closed_connection& k, std::size_t size,
   return k.size;
 }
 
-std::size_t endpoint::retire_closing(instant now) noexcept {
-  closed_connection* record = nullptr;
-  for (auto& k : closed_)
-    if (record == nullptr && now >= k.until)
-      record = &k;
-  std::size_t slot = slots_.size();
-  for (std::size_t i = 0; i < slots_.size(); ++i) {
-    const conn_state st = slots_[i]->state();
-    if ((st == conn_state::closing || st == conn_state::draining) &&
-        (slot == slots_.size() || slots_[i]->next_timeout() < slots_[slot]->next_timeout()))
-      slot = i;
-  }
-  if (record == nullptr || slot == slots_.size())
-    return slots_.size();
-  connection& c = *slots_[slot];
+connection* endpoint::retire_closing(instant now) noexcept {
+  closed_connection* const record = record_ends_.first();
+  if (record == nullptr || now < record->when || list(place::closing).empty())
+    return nullptr;
+  connection& c = *list(place::closing).front().of;
   closed_connection& k = *record;
-  k = closed_connection{};
+  const std::uint32_t number = record_number(static_cast<std::size_t>(record - closed_.data()));
+  for (std::size_t i = 0; i < k.cid_count; ++i)
+    index_.erase(hash(detail::name_kind::id, k.cids[i].bytes()), number);
   k.cid_count = static_cast<std::uint8_t>(c.routing_cids(k.cids));
   k.peer = c.peer_address();
   k.size = static_cast<std::uint16_t>(c.closing_datagram(k.datagram, now));
   k.until = c.next_timeout(); // after the send, which starts a closing period not yet begun
+  k.arrived = k.answered = 0;
+  k.received = k.sent = 0;
+  record_ends_.move(k, k.until);
+  c.reset();
+  // As many as were just taken out. One that finds no memory all the same is forgotten: its
+  // peer gets a stateless reset.
+  std::size_t kept = 0;
+  for (std::size_t i = 0; i < k.cid_count; ++i)
+    if (index_.insert(hash(detail::name_kind::id, k.cids[i].bytes()), number))
+      k.cids[kept++] = k.cids[i];
+  k.cid_count = static_cast<std::uint8_t>(kept);
   ++stats_.retired;
-  return slot;
+  return &c;
+}
+
+connection* endpoint::slot_for(bool address_validated, instant now) noexcept {
+  if (free_ != 0)
+    return list(place::free).front().of;
+  // Next, the slot of a connection that has closed (its record answers for it), before
+  // ending a live handshake.
+  if (connection* const c = retire_closing(now))
+    return c;
+  if (!address_validated)
+    return nullptr;
+  // A validated client takes the slot of a handshake whose address never was: the only
+  // kind a spoofed Initial can make.
+  while (!list(place::unvalidated).empty()) {
+    detail::seat& oldest = list(place::unvalidated).front();
+    if (place_for(*oldest.of) == place::unvalidated) {
+      ++stats_.evicted;
+      return oldest.of;
+    }
+    state_changed(oldest); // its address was proven since
+  }
+  return nullptr;
 }
 
 std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,
@@ -194,33 +376,23 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     ++stats_.dropped;
     return out;
   }
-  for (auto* c : slots_) {
-    if (c->owns_cid(h.dcid)) {
-      c->receive(d, from, 0, now);
-      ++stats_.routed;
-      out.conn = c;
-      return out;
-    }
-  }
-  if (closed_connection* k = closed_for(h.dcid, now)) {
-    out.reply = answer_closed(*k, d.size(), from, reply);
+  if (const std::uint32_t number = whose(h.dcid, now); (number & record_bit) != 0) {
+    out.reply = answer_closed(closed_[number & ~record_bit], d.size(), from, reply);
+    return out;
+  } else if (number != 0) {
+    out.conn = slots_[number - 1];
+    out.conn->receive(d, from, 0, now);
+    ++stats_.routed;
     return out;
   }
   if (h.type == packet_type::one_rtt) {
     // 10.3.1: a datagram no connection ID routes may be the stateless reset of a client
-    // that lost its state; the connection talking to that address checks its last bytes.
-    for (auto* c : slots_) {
-      const conn_state cs = c->state();
-      if ((cs != conn_state::established && cs != conn_state::handshaking) ||
-          !(c->peer_address() == from))
-        continue;
-      c->receive(d, from, 0, now);
-      if (c->state() == conn_state::draining) {
-        out.conn = c;
-        return out;
-      }
-    }
-    out.reply = stateless_reset(d, h.dcid, now, reply);
+    // that lost its state.
+    out.conn = reset_by(d, from);
+    if (out.conn != nullptr)
+      out.conn->receive(d, from, 0, now);
+    else
+      out.reply = stateless_reset(d, h.dcid, now, reply);
     return out;
   }
   if (h.type != packet_type::initial || st != header_status::ok) {
@@ -237,17 +409,20 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     ++stats_.short_initials;
     return out;
   }
+  return start(d, h, from, now, reply);
+}
+
+endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const path_address& from,
+                                  instant now, std::span<std::byte> reply) noexcept {
+  outcome out;
   accept_info info;
   info.dcid = h.dcid;
   info.scid = h.scid;
   info.odcid = h.dcid;
   connection_id odcid;
-  std::size_t free = 0;
-  for (const connection* c : slots_)
-    free += c->state() == conn_state::idle || c->state() == conn_state::closed;
   // Address validation first when asked to, and when the slots run short, so a spoofed
-  // Initial cannot take one (8.1.2; review P11Q-2).
-  if (cfg_.require_retry || !h.token.empty() || free <= cfg_.retry_reserve) {
+  // Initial cannot take one (8.1.2).
+  if (cfg_.require_retry || !h.token.empty() || free_ <= cfg_.retry_reserve) {
     if (h.token.empty()) {
       if (reply.size() < min_initial_datagram)
         return out;
@@ -273,29 +448,10 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     info.retried = true;
     info.address_validated = true;
   }
-  std::size_t slot = slots_.size();
-  for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
-    if (slots_[i]->state() == conn_state::idle || slots_[i]->state() == conn_state::closed)
-      slot = i;
-  // Next, the slot of a connection that has closed (its record answers for it), before
-  // ending a live handshake.
-  if (slot == slots_.size())
-    slot = retire_closing(now);
-  if (slot == slots_.size() && info.address_validated) {
-    // A validated client takes the slot of a handshake whose address never was: the only
-    // kind a spoofed Initial can make.
-    for (std::size_t i = 0; i < slots_.size() && slot == slots_.size(); ++i)
-      if (slots_[i]->state() == conn_state::handshaking && !slots_[i]->address_validated()) {
-        slot = i;
-        ++stats_.evicted;
-      }
-  }
-  if (slot < slots_.size()) {
-    const std::size_t i = slot;
-    connection* c = slots_[i];
+  if (connection* const c = slot_for(info.address_validated, now)) {
     if (c->state() != conn_state::idle)
       c->reset();
-    tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, i);
+    tls_session* tls = cfg_.tls.make(cfg_.tls.ctx, c->seat_.number);
     if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {
       c->reset();
       ++stats_.refused;

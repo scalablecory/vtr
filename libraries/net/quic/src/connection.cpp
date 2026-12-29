@@ -3,8 +3,6 @@
 #include <algorithm>
 #include <new>
 #include <vtr/crypto/bytes.hpp>
-#include <vtr/crypto/hmac.hpp>
-#include <vtr/crypto/sha2.hpp>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic {
@@ -34,31 +32,12 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
 
 void connection::reset() noexcept {
   const connection_memory m = mem_;
+  detail::seat_owner* const endpoint = seat_.owner;
+  const std::uint32_t number = seat_.number;
   this->~connection();
   ::new (static_cast<void*>(this)) connection(m);
-}
-
-bool connection::make_cid(connection_id& out) noexcept {
-  out.resize(cfg_.local_cid_length);
-  if (cfg_.local_cid_length == 0)
-    return true;
-  return cfg_.entropy.fill(out.data());
-}
-
-void stateless_reset_token(std::span<const std::byte, 32> key, std::span<const std::byte> cid,
-                           std::span<std::byte, reset_token_size> out) noexcept {
-  crypto::hmac<crypto::sha256> m(key);
-  constexpr char label[] = "vtr quic reset";
-  m.update(std::span(reinterpret_cast<const std::byte*>(label), sizeof label - 1));
-  m.update(cid);
-  auto d = m.finish();
-  std::copy_n(d.begin(), reset_token_size, out.begin());
-  crypto::wipe(d);
-}
-
-void connection::reset_token(std::span<const std::byte> cid,
-                             std::span<std::byte, reset_token_size> out) const noexcept {
-  stateless_reset_token(cfg_.static_key, cid, out);
+  if (endpoint != nullptr)
+    sit_down(*endpoint, number);
 }
 
 bool connection::start_common(const config& cfg, tls_session& tls, const path_address& peer,
@@ -89,7 +68,7 @@ bool connection::start_common(const config& cfg, tls_session& tls, const path_ad
   paths_[0].verified = true;
   // A client has nothing to prove about the server's address (8.1 limits servers).
   paths_[0].validated = role_ == role::client;
-  if (!make_cid(local_cids_[0].cid))
+  if (!make_named_cid(local_cids_[0]))
     return false;
   local_cids_[0].live = true;
   local_cids_[0].seq = 0;
@@ -152,7 +131,7 @@ bool connection::connect(const config& cfg, tls_session& tls, const path_address
   initial_keys(odcid_.bytes(), role_, spaces_[0].read, spaces_[0].write, cfg_.cpu);
   if (!encode_local_parameters())
     return false;
-  state_ = conn_state::handshaking;
+  enter(conn_state::handshaking);
   restart_idle(now);
   if (const auto st = tls_->start(sink_); !st) {
     // Nothing was sent, so no peer holds state to close: closed at once, with the error,
@@ -186,7 +165,9 @@ bool connection::accept(const config& cfg, tls_session& tls, const accept_info& 
   initial_keys(info.dcid, role_, spaces_[0].read, spaces_[0].write, cfg_.cpu);
   if (!encode_local_parameters())
     return false;
-  state_ = conn_state::handshaking;
+  if (!name_first_id(true))
+    return false; // no memory: the endpoint could not find us
+  enter(conn_state::handshaking);
   restart_idle(now);
   if (const auto st = tls_->start(sink_); !st) {
     fail(st.error());
@@ -356,8 +337,10 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
   const bool authenticated = processed || state_ == conn_state::closing;
   if (tentative && !authenticated) {
     paths_[p] = saved;
-    if (fresh < peer_cids_.size())
+    if (fresh < peer_cids_.size()) {
       peer_cids_[fresh].used = false;
+      name_token(peer_cids_[fresh]);
+    }
   }
   if (authenticated) {
     paths_[p].received += d.size();
@@ -753,11 +736,12 @@ bool connection::after_tls() noexcept {
     }
     complete_ = true;
     handshake_deadline_ = instant::max();
-    state_ = conn_state::established;
+    enter(conn_state::established);
     connected_event_ = true;
     if (role_ == role::server) {
       // The server's handshake is confirmed when it completes (RFC 9001 4.1.2).
       confirmed_ = true;
+      (void)name_first_id(false);
       handshake_done_pending_ = true;
       discard(level::handshake);
     }
@@ -914,6 +898,7 @@ std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte
     if (peer_cids_[i].live && !peer_cids_[i].used) {
       paths_[p].peer_cid = i;
       peer_cids_[i].used = true;
+      name_token(peer_cids_[i]);
       return i;
     }
   }

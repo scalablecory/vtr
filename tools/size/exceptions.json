@@ -15,9 +15,9 @@
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1047,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
   "libraries/net/http/tests/http_test.cpp": 1637,
-  "libraries/net/netstack/include/vtr/net/stack.hpp": 1438,
-  "libraries/net/quic/src/connection.cpp": 1438,
-  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1091,
+  "libraries/net/netstack/include/vtr/net/stack.hpp": 1318,
+  "libraries/net/quic/src/connection.cpp": 1423,
+  "libraries/net/tcp/include/vtr/tcp/tcp.hpp": 1059,
   "libraries/security/tls/tests/peer_test.cpp": 2296
  },
  "functions": {
@@ -33,7 +33,7 @@
   "libraries/net/tcp/fuzz/connection_fuzz.cpp:LLVMFuzzerTestOneInput": 267,
   "libraries/net/tcp/src/tcp_input.cpp:connection::on_segment": 191,
   "libraries/security/tls/include/vtr/tls/detail/server_impl.hpp:on_client_hello": 171,
-  "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 174,
+  "libraries/storage/fat/include/vtr/fat/detail/check_impl.hpp:scan": 170,
   "platforms/aarch64-kernel/include/vtr/platform/board.hpp:describe": 160,
   "tools/audio-artifacts/export.cpp:run": 237
  }

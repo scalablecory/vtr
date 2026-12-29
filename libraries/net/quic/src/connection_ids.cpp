@@ -1,9 +1,129 @@
 // The QUIC connection's IDs (RFC 9000 5.1): those it issues, those that the peer issued, and
 // their retirement. Which of them a path uses is in connection.cpp.
 #include <algorithm>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/hmac.hpp>
+#include <vtr/crypto/sha2.hpp>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic {
+
+using detail::name_kind;
+using answer = detail::seat_owner::answer;
+
+connection::~connection() { stand_up(); }
+
+void connection::sit_down(detail::seat_owner& in, std::uint32_t number) noexcept {
+  stand_up();
+  seat_.owner = &in;
+  seat_.number = number;
+  // One that lived before: under another endpoint, or driven by hand. An ID that finds no
+  // memory is as if it had been lost.
+  if (state_ != conn_state::idle && state_ != conn_state::closed) {
+    for (auto& c : local_cids_)
+      c.live = c.named =
+          c.live && in.add_name(seat_, name_kind::id, c.cid.bytes()) == answer::added;
+    if (role_ == role::server && !confirmed_)
+      (void)name_first_id(true);
+    for (auto& c : peer_cids_)
+      name_token(c);
+  }
+  in.state_changed(seat_);
+}
+
+void connection::stand_up() noexcept {
+  if (seat_.owner == nullptr)
+    return;
+  remove_names();
+  seat_.owner->leave(seat_);
+  seat_.owner = nullptr;
+}
+
+void connection::remove_names() noexcept {
+  if (seat_.owner == nullptr)
+    return;
+  // The IDs stay ours: another endpoint can be told of them.
+  for (auto& c : local_cids_) {
+    if (c.named)
+      seat_.owner->remove_name(seat_, name_kind::id, c.cid.bytes());
+    c.named = false;
+  }
+  (void)name_first_id(false);
+  for (auto& c : peer_cids_) {
+    if (c.named)
+      seat_.owner->remove_name(seat_, name_kind::reset_token, c.token);
+    c.named = false;
+  }
+}
+
+void connection::enter(conn_state s) noexcept {
+  state_ = s;
+  if (seat_.owner != nullptr)
+    seat_.owner->state_changed(seat_);
+}
+
+void stateless_reset_token(std::span<const std::byte, 32> key, std::span<const std::byte> cid,
+                           std::span<std::byte, reset_token_size> out) noexcept {
+  crypto::hmac<crypto::sha256> m(key);
+  constexpr char label[] = "vtr quic reset";
+  m.update(std::span(reinterpret_cast<const std::byte*>(label), sizeof label - 1));
+  m.update(cid);
+  auto d = m.finish();
+  std::copy_n(d.begin(), reset_token_size, out.begin());
+  crypto::wipe(d);
+}
+
+void connection::reset_token(std::span<const std::byte> cid,
+                             std::span<std::byte, reset_token_size> out) const noexcept {
+  stateless_reset_token(cfg_.static_key, cid, out);
+}
+
+bool connection::make_cid(connection_id& out) noexcept {
+  out.resize(cfg_.local_cid_length);
+  if (cfg_.local_cid_length == 0)
+    return true;
+  return cfg_.entropy.fill(out.data());
+}
+
+bool connection::name_first_id(bool on) noexcept {
+  if (seat_.owner == nullptr || on == initial_named_)
+    return true;
+  if (on)
+    initial_named_ =
+        seat_.owner->add_name(seat_, name_kind::first_id, initial_dcid_.bytes()) == answer::added;
+  else {
+    seat_.owner->remove_name(seat_, name_kind::first_id, initial_dcid_.bytes());
+    initial_named_ = false;
+  }
+  return on == initial_named_;
+}
+
+bool connection::make_named_cid(local_cid& c) noexcept {
+  // With 450,000 IDs of 4 bytes, the shortest allowed, one draw in 10,000 is somebody's.
+  for (int draws = 0; draws < 8; ++draws) {
+    if (!make_cid(c.cid))
+      return false;
+    if (seat_.owner == nullptr)
+      return true;
+    const answer told = seat_.owner->add_name(seat_, name_kind::id, c.cid.bytes());
+    c.named = told == answer::added;
+    if (told != answer::taken)
+      return c.named;
+  }
+  return false;
+}
+
+void connection::name_token(peer_cid& c) noexcept {
+  const bool wanted = seat_.owner != nullptr && c.live && c.used && c.has_token;
+  if (wanted == c.named)
+    return;
+  if (wanted) // without memory its reset is not seen, and the idle timeout ends us
+    c.named = seat_.owner->add_name(seat_, name_kind::reset_token, c.token) == answer::added;
+  else {
+    seat_.owner->remove_name(seat_, name_kind::reset_token, c.token);
+    c.named = false;
+  }
+}
 
 bool connection::issue_cid() noexcept {
   if (cfg_.local_cid_length == 0 || state_ == conn_state::closing ||
@@ -23,7 +143,7 @@ bool connection::issue_cid() noexcept {
   for (auto& c : local_cids_) {
     if (c.live)
       continue;
-    if (!make_cid(c.cid))
+    if (!make_named_cid(c))
       return false;
     c.live = true;
     c.announce = true;
@@ -73,6 +193,7 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
     for (auto& c : peer_cids_) {
       if (c.live && c.seq < peer_retire_prior_to_) {
         c.live = false;
+        name_token(c);
         if (!queue_retire(c.seq))
           return false;
       }
@@ -104,6 +225,7 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
       if (peer_cids_[i].live && !peer_cids_[i].used) {
         pa.peer_cid = i;
         peer_cids_[i].used = true;
+        name_token(peer_cids_[i]);
         break;
       }
     }
@@ -156,6 +278,7 @@ bool connection::retire_peer_cid(std::size_t i) noexcept {
   if (!track_retire(c.seq))
     return false;
   c.live = false;
+  name_token(c);
   if (c.seq >= peer_retire_prior_to_)
     peer_retired_.add_merge(c.seq, c.seq + 1);
   return true;
@@ -178,6 +301,9 @@ bool connection::on_retire_connection_id(const frame& f, std::span<const std::by
     }
     c.live = false;
     c.announce = false;
+    if (c.named)
+      seat_.owner->remove_name(seat_, name_kind::id, c.cid.bytes());
+    c.named = false;
     (void)issue_cid();
     return true;
   }

@@ -143,6 +143,8 @@ struct world {
                std::span<connection* const>(slots));
     for (int i = 0; i < 256; ++i)
       make_initial(i, cfg);
+    for (const auto& p : places)
+      first_ping(*p);
     start_detached(serving.serve(*ep, handler, stop.token()));
   }
   world(const world&) = delete;
@@ -204,6 +206,18 @@ struct world {
          "a connection is not established and quiet");
   }
 
+  // The gap in the packet numbers has the first PING acknowledged at once; from then on it is
+  // each second one, and hardly ever one by its timer.
+  void first_ping(place& p) {
+    static constexpr std::array ping{std::byte{0x01}};
+    std::array<std::byte, 1500> d{}, reply{};
+    const auto sealed =
+        seal_packet(client_key, packet_type::one_rtt, p.id.bytes(), {}, p.next_pn++, ping, 40);
+    std::copy(sealed.begin(), sealed.end(), d.begin());
+    (void)ep->receive(std::span(d).first(sealed.size()), to_path(p.client), clock.now(), reply);
+    need(p.conn.send(d, clock.now()).size != 0, "the first PING was not acknowledged at once");
+  }
+
   void make_initial(int seed, const config& cfg) {
     const auto memory = std::make_unique<small_storage>();
     connection client(memory->memory());
@@ -240,7 +254,8 @@ struct world {
       std::memcpy(id.data().data(), &invented, sizeof invented);
     }
     put(into,
-        seal_packet(client_key, packet_type::one_rtt, id.bytes(), {}, now_at->next_pn++, ping, 40));
+        seal_packet(client_key, packet_type::one_rtt, id.bytes(), {}, now_at->next_pn, ping, 40));
+    now_at->next_pn += what == kind::ping; // a gap would have the next PING acknowledged at once
     return what == kind::unknown_id ? a_stranger() : now_at->client;
   }
   static void put(vtr::lease& into, std::span<const std::byte> made) {
@@ -249,6 +264,11 @@ struct world {
   }
 
   void run(kind of, std::uint64_t count) {
+    while (ep->any_ready()) // the turn that serve gives each at its start
+      hand_over(kind::unknown_id, 2);
+    hand_over(of, count);
+  }
+  void hand_over(kind of, std::uint64_t count) {
     what = of;
     left = count;
     sent = 0;
@@ -294,8 +314,11 @@ void made_socket::receive_op::await_suspend(std::coroutine_handle<> h) const noe
 made_socket::received made_socket::receive_op::await_resume() noexcept {
   if (on->left != 0)
     --on->left;
-  if (on->what == kind::wake)
+  if (on->what == kind::wake) {
+    on->clock.at = on->clock.at + time::microseconds(1);
+    on->serving.wake(on->places[on->draw() % on->places.size()]->conn);
     return {std::unexpected(io::error::canceled), std::move(into)};
+  }
   const endpoint_type from = on->fill(into);
   const std::size_t size = into.size();
   return {io::datagram_info<endpoint_type>{.size = size, .source = from}, std::move(into)};

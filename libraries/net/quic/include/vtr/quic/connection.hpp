@@ -27,6 +27,7 @@
 #include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/quic/detail/seat.hpp>
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
 #include <vtr/quic/protection.hpp>
@@ -411,6 +412,8 @@ public:
   explicit connection(const connection_memory& mem) noexcept;
   connection(const connection&) = delete;
   connection& operator=(const connection&) = delete;
+  // An endpoint that has it lets it go; either may end first.
+  ~connection();
 
   // Starts a client connection to `peer`: picks the connection IDs, makes the Initial
   // keys and has the TLS session write its ClientHello. False when the session fails at
@@ -524,6 +527,8 @@ public:
   [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
 
 private:
+  friend class endpoint; // its seats
+
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and
   // the state is closing); the caller stops processing that packet. `level l` names a
@@ -549,6 +554,7 @@ private:
   struct local_cid {
     bool live = false;
     bool announce = false; // NEW_CONNECTION_ID owed
+    bool named = false;    // the endpoint finds us by it (make_named_cid)
     std::uint64_t seq = 0;
     connection_id cid;
     std::array<std::byte, reset_token_size> token{};
@@ -560,6 +566,7 @@ private:
     std::uint64_t seq = 0;
     connection_id cid;
     bool has_token = false;
+    bool named = false; // the endpoint finds us by the token (name_token)
     std::array<std::byte, reset_token_size> token{};
   };
   // One network path: the peer's address and our local socket (9). Two at most: the
@@ -630,6 +637,20 @@ private:
   // A new local connection ID of cfg_.local_cid_length random bytes; false when the
   // entropy source fails.
   bool make_cid(connection_id& out) noexcept;
+  // make_cid for one of ours, which the endpoint, if there is one, then finds us by: also
+  // false when it has no memory for one more, or everything drawn is somebody's already.
+  bool make_named_cid(local_cid& c) noexcept;
+  // Tells the endpoint of the client's first DCID, or that it is over. False without memory.
+  bool name_first_id(bool on) noexcept;
+  // Tells the endpoint of the peer's token once we have used its ID, and when the ID goes.
+  // To be called after each change of `c`'s live and used.
+  void name_token(peer_cid& c) noexcept;
+  // Takes back every name that the endpoint was told, before they are forgotten.
+  void remove_names() noexcept;
+  void enter(conn_state s) noexcept; // the one place that writes state_
+  // For endpoint: its seat `number` is ours, whatever we have lived through before.
+  void sit_down(detail::seat_owner& in, std::uint32_t number) noexcept;
+  void stand_up() noexcept; // no endpoint has us any more
   // The stateless reset token of `cid`, derived from the config's static key (10.3.2).
   void reset_token(std::span<const std::byte> cid,
                    std::span<std::byte, reset_token_size> out) const noexcept;
@@ -828,6 +849,7 @@ private:
   std::uint64_t integrity_limit() const noexcept;
 
   // State.
+  detail::seat seat_{*this}; // in the endpoint that has us; it writes it
   sink sink_;
   connection_memory mem_; // the caller's storage (constructor): streams and sent records
   // Placeholders until start_common copies the caller's config (an entropy source that
@@ -850,6 +872,7 @@ private:
   // Connection IDs.
   connection_id odcid_;             // the client's first DCID
   connection_id initial_dcid_;      // the DCID of the client's Initial (after a Retry, ours)
+  bool initial_named_ = false;      // the endpoint finds us by it: until the confirmation
   connection_id peer_initial_scid_; // the peer's SCID from its first packet
   connection_id retry_scid_;        // the SCID of the Retry, when there was one
   bool retried_ = false;            // a Retry was sent (server) or accepted (client)

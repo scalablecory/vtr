@@ -396,6 +396,7 @@ private:
       tally_(want.what == kind::dropped ? seen::dropped : seen::bad_token);
       break;
     }
+    t_.must(ep_->consistent(), "the endpoint's lists and its index say what the connections do");
     if (got.reply != 0)
       send_away({false, from, copy(std::span(reply).first(got.reply))});
     if (got.conn != nullptr)
