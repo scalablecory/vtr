@@ -17,9 +17,9 @@ See [the board's README](../../platforms/aarch64-uefi/README.md), [its bring-up 
 | CPU, page tables and exceptions | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_exec_data_qemu`, `a64_paging_qemu`, `a64_simd_qemu` and 3 more | - |
 | Several cores | **emulated** | [`aarch64-uefi`](../../platforms/aarch64-uefi/README.md), [`aarch64`](../../hal/aarch64/README.md) | `a64_smp_doorbell_qemu`, `a64_smp_qemu`. The emulator does not show weak memory ordering | - |
 | Clock and timer interrupt (Arm generic timer) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`, `clock_contract_qemu` | - |
-| Interrupt controller (GICv2 and its MSI frame) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`, `m1_uefi` | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
-| Interrupt controller (GICv3 with its ITS) | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
-| Machine description by ACPI, without a device tree | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): Open items of decision 0036 |
+| Interrupt controller (GICv2 and its MSI frame) | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`, `m1_uefi` | [28](../../plan/phase-28-clouds-emulated.md): Open items of decision 0036 |
+| Interrupt controller (GICv3 with its ITS) | **unstarted** | - | - | [28](../../plan/phase-28-clouds-emulated.md): Open items of decision 0036 |
+| Machine description by ACPI, without a device tree | **unstarted** | - | - | [28](../../plan/phase-28-clouds-emulated.md): Open items of decision 0036 |
 | Random numbers | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_tick_demo_qemu`. The test checks that the source answers, not its bytes | - |
 | Refusing memory that a device cannot reach | **emulated** | [`aarch64`](../../hal/aarch64/README.md) | `a64_dma_qemu` | - |
 | Cache maintenance for devices that do not see the caches | **unfinished** | [`aarch64`](../../hal/aarch64/README.md) | no test shows it. `a64_dma_qemu` runs it and the data survives, but the emulator has no caches, so nothing shows that it is needed or enough | - |
@@ -31,7 +31,7 @@ See [the board's README](../../platforms/aarch64-uefi/README.md), [its bring-up 
 | Network (virtio-net) | **emulated** | [`virtio`](../../hal/virtio/README.md), [`barrier`](../../hal/barrier/README.md) | `hello_web_qemu`, `m1_uefi` | - |
 | Disk (virtio-blk) | **emulated** | [`virtio`](../../hal/virtio/README.md) | `storage_demo_uefi` | - |
 | Disk (NVMe) | **emulated** | [`nvme`](../../hal/nvme/README.md) | `storage_demo_uefi` | - |
-| Cloud network adapter (AWS ENA) | **unstarted** | - | - | [14](../../plan/phase-14-clouds.md): ENA (AWS) |
+| Cloud network adapter (AWS ENA) | **unstarted** | - | - | [28](../../plan/phase-28-clouds-emulated.md): ENA (AWS) |
 
 ## Libraries
 

@@ -17,18 +17,19 @@ structure the invariants below protect: the core concepts, the layers, the build
 - `PLAN.md` is the roadmap and the source of truth for scope and order; work items are in
   `plan/phase-*.md`, the every-phase rules in `plan/rules.md`. `tools/ci.sh status outer`
   says what a tier has left at this tree.
-- What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M5] [--depth 2]`.
+- What's left in the plan: `tools/plan.py left [PHASE...] [--milestone M6] [--depth 2]`;
+  an agent with one item to do: `tools/plan.py start "FIRST LINE"`.
 - M4 (2026-12-13) and M5 (2026-12-28) are declared. The last-line validation for both
   passed at the tree that closed 12g, and every stage of `tools/ci.sh status last-line`
   passed at the tree of 2026-12-28 that closed M5's last line (after the CI-tool fixes
   and two fuzz findings that run exposed). The PC lead's queued merges landed after it;
-  the next last-line runs before M5b closes. Next is M5b, the application framework
-  (phase 12i; the owner, 2026-12-23), then M5c (12l, 12m, 12n, 12o, 12q), then M6 to M19
-  as `plan/milestones.md` orders them (the owner, 2026-12-17).
+  the next last-line runs before M6 closes. Next is M6, the first performance loop
+  (phases 12r and 16; the owner, 2026-12-28), then M7 to M15 as `PLAN.md` orders them: the
+  Raspberry Pi 3B emulated, KVM and Hyper-V, the framework, the rest.
 - The owner's directions: Claude declares milestones; open review findings go back into
-  the next phase's plan (2026-12-08). Physical hardware (phases 15 to 15h) is brought up
-  one target per milestone (M10 to M17), each after the drivers it needs are done on QEMU
-  or against register models (2026-12-09, reordered 2026-12-17).
+  the next phase's plan (2026-12-08). Real boards (phases 15 to 15h and 27) are
+  M14, after all work that needs none: no milestone before it waits for a board, an
+  account or an act of the owner (2026-12-28).
 
 ## The map
 
@@ -145,24 +146,24 @@ The rest (compliance, perf, soak, release, `wait.py`, the lab) is in `tools/READ
 presets in `README.md`. Build through `tools/check.py`, not raw `cmake` or `ctest`, and
 don't filter its output (it is short).
 
-Tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a
-failure of the objective and wasted time, not thoroughness; test for realistic gains, not
-meaningless validation. **Inner**, under 5 minutes, while developing. **Done**, under 10
-minutes for a finished feature until it is pushed, builds and 3 minutes of mutations
-included (the owner, 2026-12-28): `tools/check.py done` chooses the tests nearest the
-change, stops itself and says what it left out. The full checks are for the owner and a
-milestone; no feature waits for them: `gate`; **outer**, under 20 minutes, the changed
-components' own tests on one compiler (linux-gcc), with format, deps, compliance and
-clang-tidy of what changed, and every component after a change to `cmake/`, `tools/ci/`
-or the root CMake files; and **last line**, under 60 minutes, only before a milestone
-(next: M5b): linux-gcc's whole tree (the dependents), every other compiler and preset (linux-clang, the
+Tiers, each under its limit (the owner, 2026-12-12): a run past its limit is a failure of
+the objective and wasted time, not thoroughness; test for realistic gains, not meaningless
+validation. **Inner**, under 5 minutes, while developing. **Done**, under 10 minutes for a
+finished feature until it is pushed, builds and 3 minutes of mutations included (the
+owner, 2026-12-28): `tools/check.py done` chooses the tests nearest the change, stops
+itself and says what it left out. The full checks are for the owner and a milestone; no
+feature waits for them: `gate`; **outer**, under 20 minutes, the changed components' own
+tests on one compiler (linux-gcc), with format, deps, compliance and clang-tidy of what
+changed, and every component after a change to `cmake/`, `tools/ci/` or the root CMake
+files; and **last line**, under 60 minutes, only before a milestone (next: M6):
+linux-gcc's whole tree (the dependents), every other compiler and preset (linux-clang, the
 sanitizers, FMA, kvm-x86_64 and the other images, cross targets), the full tidy, fuzzing,
 standalone and release checks. The libraries are tested alone well enough that one
-compiler gives confidence in a change (the owner, 2026-12-23). A test over a minute
-is a defect to fix (shrink or split it), not a reason to raise a limit. One run fits its
+compiler gives confidence in a change (the owner, 2026-12-23). A test over a minute is a
+defect to fix (shrink or split it), not a reason to raise a limit. One run fits its
 budget, cold builds included: a run the budget stops fails, and the next run redoes its
-work (the owner, 2026-12-23; `plan/rules.md`). Checked: `ci.sh` stops a tier at its
-budget and `status` reports the last run's time against it.
+work (the owner, 2026-12-23; `plan/rules.md`). Checked: `ci.sh` stops a tier at its budget
+and `status` reports the last run's time against it.
 
 ## Working rules
 

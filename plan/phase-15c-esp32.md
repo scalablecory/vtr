@@ -1,4 +1,7 @@
-# Phase 15c: ESP32 bring-up (M12)
+# Phase 15c: ESP32 bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the ESP32 (the ESP32-C3 first, 13k item 22's port), by phase 15's
 method (its introduction: the bring-up image turns the subsystems on in order, the

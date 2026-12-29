@@ -14,14 +14,14 @@ See [its bring-up on hardware](../../plan/phase-15g-rpi-5.md), [what the levels 
 | Function | Level | Component | Evidence | Left to do |
 |---|---|---|---|---|
 | Start and device tree | **unstarted** | - | the driver exists: [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md). The platform starts on other boards, and has nothing of this one's | [15g](../../plan/phase-15g-rpi-5.md): Entry from the real firmware on the 5 |
-| CPU, MMU and exceptions | **unstarted** | - | the driver exists: [`aarch64`](../../hal/aarch64/README.md). It runs on other boards' processors | [13k](../../plan/phase-13k-hardware-ready.md): 10. Cortex-A72 and A76 |
-| All four cores | **unstarted** | - | the driver exists: [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md). It starts other boards' cores | [13k](../../plan/phase-13k-hardware-ready.md): 9. Entry from the firmware |
-| Timer interrupt (Arm generic timer) | **unstarted** | - | the driver exists: [`aarch64`](../../hal/aarch64/README.md). It runs on other boards | [13k](../../plan/phase-13k-hardware-ready.md): 15. 5, BCM2712 |
-| Serial console (PL011) | **unstarted** | - | the driver exists: [`arm`](../../hal/arm/README.md). It runs on other boards | [13k](../../plan/phase-13k-hardware-ready.md): 18. 5 composition |
-| Interrupts, clocks and resets of the BCM2712 | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 15. 5, BCM2712 |
-| Random numbers and temperature | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 15. 5, BCM2712 |
-| SD card | **unstarted** | - | the driver exists: [`sdhci`](../../hal/sdhci/README.md). It runs on the Pi 3B's controller; nothing sets up this board's | [13k](../../plan/phase-13k-hardware-ready.md): 15. 5, BCM2712 |
-| PCI Express (to RP1 and the connector) | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 15. 5, BCM2712 |
+| CPU, MMU and exceptions | **unstarted** | - | the driver exists: [`aarch64`](../../hal/aarch64/README.md). It runs on other boards' processors | [26](../../plan/phase-26-boards-emulated.md): 10. Cortex-A72 and A76 |
+| All four cores | **unstarted** | - | the driver exists: [`aarch64-kernel`](../../platforms/aarch64-kernel/README.md). It starts other boards' cores | [25](../../plan/phase-25-pi-3b-emulated.md): 9. Entry from the firmware |
+| Timer interrupt (Arm generic timer) | **unstarted** | - | the driver exists: [`aarch64`](../../hal/aarch64/README.md). It runs on other boards | [26](../../plan/phase-26-boards-emulated.md): 15. 5, BCM2712 |
+| Serial console (PL011) | **unstarted** | - | the driver exists: [`arm`](../../hal/arm/README.md). It runs on other boards | [26](../../plan/phase-26-boards-emulated.md): 18. 5 composition |
+| Interrupts, clocks and resets of the BCM2712 | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 15. 5, BCM2712 |
+| Random numbers and temperature | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 15. 5, BCM2712 |
+| SD card | **unstarted** | - | the driver exists: [`sdhci`](../../hal/sdhci/README.md). It runs on the Pi 3B's controller; nothing sets up this board's | [26](../../plan/phase-26-boards-emulated.md): 15. 5, BCM2712 |
+| PCI Express (to RP1 and the connector) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 15. 5, BCM2712 |
 | RP1 itself (over PCI Express) | **modeled** | [`rp1`](../../hal/rp1/README.md) | `rp1_test` | - |
 | RP1: GPIO pins | **modeled** | [`rp1`](../../hal/rp1/README.md) | `rp1_gpio_test` | - |
 | RP1: I2C | **modeled** | [`rp1`](../../hal/rp1/README.md), [`designware`](../../hal/designware/README.md) | `rp1_i2c_test` | - |
@@ -31,15 +31,15 @@ See [its bring-up on hardware](../../plan/phase-15g-rpi-5.md), [what the levels 
 | RP1: PWM | **modeled** | [`rp1`](../../hal/rp1/README.md) | `rp1_pwm_test` | - |
 | RP1: ADC and temperature | **modeled** | [`rp1`](../../hal/rp1/README.md) | `rp1_adc_test` | - |
 | RP1: clocks and clock outputs on pins | **modeled** | [`rp1`](../../hal/rp1/README.md) | `rp1_test` | - |
-| RP1: PIO | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 16. 5, RP1 |
-| RP1: Ethernet (Cadence GEM) | **unstarted** | - | the driver exists: [`cadence`](../../hal/cadence/README.md). It runs on the ZCU102's emulator; nothing connects it to RP1 | [13f](../../plan/phase-13f-peripheral-drivers.md): From 13k's item 16 |
+| RP1: PIO | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 16. 5, RP1 |
+| RP1: Ethernet (Cadence GEM) | **unstarted** | - | the driver exists: [`cadence`](../../hal/cadence/README.md). It runs on the ZCU102's emulator; nothing connects it to RP1 | [26](../../plan/phase-26-boards-emulated.md): From 13k's item 16 |
 | RP1: Ethernet timestamps (PTP) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): 6. Precision-time hardware |
-| RP1: USB (DWC3 with xHCI) | **unstarted** | - | the driver exists: [`xhci`](../../hal/xhci/README.md). It runs on QEMU's `virt`; nothing sets up RP1's controllers | [13f](../../plan/phase-13f-peripheral-drivers.md): From 13k's item 16 |
-| Clock chip (RTC), voltages and power-off | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 17. 5, power |
-| The board's web image | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 18. 5 composition |
-| Wi-Fi | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 19. Wi-Fi |
-| Bluetooth | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 20. Bluetooth |
-| Camera, HDMI layers and video codecs | **unstarted** | - | - | [13k](../../plan/phase-13k-hardware-ready.md): 21. Multimedia |
+| RP1: USB (DWC3 with xHCI) | **unstarted** | - | the driver exists: [`xhci`](../../hal/xhci/README.md). It runs on QEMU's `virt`; nothing sets up RP1's controllers | [26](../../plan/phase-26-boards-emulated.md): From 13k's item 16 |
+| Clock chip (RTC), voltages and power-off | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 17. 5, power |
+| The board's web image | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 18. 5 composition |
+| Wi-Fi | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 19. Wi-Fi |
+| Bluetooth | **unstarted** | - | - | [25](../../plan/phase-25-pi-3b-emulated.md): 20. Bluetooth |
+| Camera, HDMI layers and video codecs | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 21. Multimedia |
 
 ## Libraries
 

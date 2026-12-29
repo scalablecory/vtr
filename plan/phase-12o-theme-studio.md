@@ -1,4 +1,7 @@
-# Phase 12o: The theme studio (M5c)
+# Phase 12o: The theme studio
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Added on 2026-12-24 at the owner's request: "as a companion to the theming library, i want
 a theming website. it should be a static page with no backend. it should use wasm,
@@ -269,7 +272,13 @@ Claude's reading:
   - [ ] `max_chroma` (`vtr/color/gamut_edge.hpp`) is named for the largest chroma and returns
     the first exit, as its comments say now: `first_exit_chroma` would be true. The Linux
     lead has claimed the header.
-- [ ] Hosting the page publicly is the owner's decision when it is ready.
+
+## The owner's part
+
+What waits for the owner, and holds up nothing.
+
+- From phase 12o, Items:
+  - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when
 

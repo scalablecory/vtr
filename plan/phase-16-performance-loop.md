@@ -1,0 +1,281 @@
+# Phase 16: The performance loop
+
+The owner's five steps (`plan/briefs/benchmarking-round.md`, 2026-12-28): a suite that runs
+sustained, baselines and traces from both development machines, the time in buckets with
+rich pictures, then optimize and report, with notes that become a skill. The suite is
+[phase 12r](phase-12r-benchmark-suite.md); this phase uses it.
+
+**Reached when** each computer that takes part has a baseline and traces; the owner has the
+pictures and both reports; and the notes are a skill that a fresh session has used. Known
+costs that no trace asks for stay in 12k, 12j and 17.
+
+## What holds for every item
+
+- A number comes by the `measure` skill, with its machine, threads and load beside it.
+- A long run says how many threads it takes and how long. Until the owner gives this PC for a
+  run, all of them, the daily one too, stay within 4 threads and are marked so; no timer
+  starts one without the owner's yes. What waits for the owner alone is "not measured" on
+  the page and holds up nothing.
+- A change is kept with its numbers before and after on every system it touches, or taken
+  back and named in the report.
+- One area at a time: the largest bucket first.
+
+## Items
+
+- [ ] 1. Fair first. The repairs that change numbers are on main before a baseline counts:
+      many connections, tables that grow, HTTP/3's rate, large answers. They are below.
+- [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
+      at 50 % of the processor, on this PC, then on the Linux computer.
+- [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as
+      "later" and this phase needs.
+- [ ] 4. The buckets. A list in the tree gives each function its area: system and
+      hypervisor, driver, TCP or QUIC, TLS, HTTP, routing and handler, JSON, database
+      clients, buffers and copies, allocation, scheduling, idle. At most 5 % has no area.
+- [ ] 5. Report 1, one page: cycles a request by area for each protocol and system, flame
+      graphs, each copy of a request's bytes on its way, encryption's share (HTTP/3 has no
+      form without it), and the most that each area could win.
+- [ ] 6. The lowest concepts, a page each before code: buffers; I/O; streams; the HTTP
+      server's API; data in place or copied. Each page has the program as its author writes
+      it, the one extra step for the most speed, and its cost on Linux, Windows, KVM and
+      Hyper-V. hello-web's and the shop's source are the test, read by somebody new.
+- [ ] 7. Optimize, the largest bucket first, until three in a row win under 3 % (Claude's
+      stopping rule, not the owner's).
+- [ ] 8. Report 2: what was won, what was tried in vain, what is left; where vtr stands
+      against Tokio and ASP.NET Core in each row, and each row that it loses with the reason.
+- [ ] 9. Notes as the work goes, three lines each: what was done, what it cost, what is
+      quicker. They end as a skill with its tools, tried by a new session on one bucket.
+- [ ] 10. A finished feature keeps the speed, from M6's end on:
+  - [ ] In `check.py done`, inside the ten minutes: when a change reaches the shop's server,
+        its simulated twin answers each call over HTTP/1.1, 2 and 3 and counts instructions,
+        allocations and copied bytes a request. More than 2 % over the number in the tree is
+        repaired, or the number is raised in that commit with its reason. Aim: 90 seconds,
+        not measured.
+  - [ ] Once a day that main moved, started by a lead: the old and the new program by turns.
+        It sees what counting can't (caches, locks, an image's exits).
+  - [ ] At each milestone the whole suite, beside the last one's page.
+- [ ] 11. For 12r, to move there when its file is free: H2C; the sustained run (a fresh
+      database, bounded logs and traces, a stop before the disk is short); a row for KVM;
+      TechEmpower's scenarios on all three servers; the Linux computer's set-up. H3C: no
+      standard has it (RFC 9001), so no row compares it, and MsQuic is not searched for it.
+- [ ] 12. The page that wakes the Linux lead: what to install, the one command, its time,
+      where results go. It is written when, on this PC, every row has run, Hyper-V on every
+      core among them, the sustained run has passed for each server, and item 1 is done.
+
+### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
+
+The owner approved, 2026-12-21: after M5's L1 to L4 (phase 11b), the fixed tables the
+caps audit found on hello-web's path are sized at run time or grow, first in M6.
+
+- [ ] R1. HTTP/2 connection storage at run time: `connection_storage<MaxStreams,
+      DecoderTable, EncoderTable, MaxBlock, MaxList, MaxFields>` is compile-time and
+      allocated whole per connection (web-host `h2_streams = 16`); stream slots grow up
+      to `max_concurrent_streams`, decoded lists and fields go to the stream's arena
+      (MaxFields 100 refuses a request with 101 small headers today), the response's
+      HPACK block (`response_room` 4096) encodes into a growing buffer, and
+      `body_buffers` becomes configuration. The client's storage follows.
+  - [ ] A response's field block is still bounded by `response_room` (4096 octets):
+        past it the server answers 500 (`oversized_heads`), though since L4 (phase 11b)
+        the field count itself has no limit. A block over it should go out as HEADERS
+        and CONTINUATION frames or encode into a growing output buffer, not a 500.
+- [ ] R2. Native-stack tables: the ARP cache `neighbor_cache<16>` and IPv6 neighbors
+      (8) become growing tables with expiry (decision 0113 item 15, amended by 0124);
+      a UDP socket's queue (8 datagrams) becomes a run-time receive budget; TCP's
+      out-of-order ranges (4, data forgotten on the fifth hole) and owned send ranges
+      (8, the writer waits) are bounded by the window, not a count.
+- [ ] R3. TLS's per-connection `tls_slot` sizes (ClientHello reassembly 8 KiB, chain
+      7 KiB): handshake reassembly grows up to a run-time maximum, and the output is
+      sized from the certificate chain at startup.
+- [ ] R4. The DNS resolver's answer cache (`Slots = 8`, compile time) grows or is sized
+      at run time; NIC rings (virtio-net, e1000) size from the device's maximum; the UEFI
+      memory map keeps every conventional region, not the largest 32.
+- From phase 12g, (c) Every HTTP version from one route table (moved to M6 by the lead, 2026-12-24: decision 0124 item 5, accepted by the owner, places HTTP/2 connection storage in M6):
+  - [ ] Growth with load: the pools have no ceiling of their own; where the
+    composition has a growing allocator (the general heap, phase 13i) they grow
+    from it until the system is out of memory and give memory back when idle. What
+    bounds memory is the protocol layer's limits, not the pools: concurrent
+    connections, `SETTINGS_MAX_CONCURRENT_STREAMS`, `SETTINGS_MAX_HEADER_LIST_SIZE`,
+    the flow-control windows, the body limit (the owner, 2026-12-15).
+  - [ ] A request's body in its request arena rather than a connection buffer (its
+    head and trailers already are). Partly done by 11b's L4: a body past the buffer
+    is gathered into the stream's arena (`gather`). Still open: a buffered or
+    awaited body that fits takes a connection buffer of its own for the request
+    (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
+    stream ends ("the lease stays, as the stream's body buffer").
+  - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
+    block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
+    connection's coroutine frame from the default pool, not an `object_pool` sized
+    by the connection budget: a static pool of `max_https_connections` would add
+    about 1.4 MB of .bss until the field block and decoded list move to leases or
+    the request arena.
+  - [ ] The input buffer is held for the connection's life, not returned between
+    frames: a lease per read (taken when bytes are ready, returned once the frames
+    in it are parsed) needs a readiness wait in `io::byte_stream`, which has none.
+    - [ ] Not built: a read owns its lease until it completes, and
+      `source_bound_stream` went with decision 0124. What it needs is a
+      readiness wait as an optional refinement of `io::byte_stream` on uring, the
+      netstack's TCP socket and the simulated stream, with a contract suite, then
+      http2 opting in; an idle connection would then hold no pool buffer (it holds
+      one now).
+
+### The showcase's numbers (from phase 12h)
+
+- [ ] The showcase's numbers, recorded on each host hello-web builds for: requests per
+      second per HTTP version (1.1, 2 and 3, cleartext and over TLS), latency
+      percentiles, the image's size, and memory at idle and under load. They go in
+      `showcases/hello-web.md` with the machine and load, and are taken again after the
+      items below land, so each item's gain is shown on the showcase.
+- From phase 11, quic: transport, streams, recovery, congestion control, migration:
+  - [ ] Server endpoint and the datagram driver over `io::datagram_socket`; simulated twin
+        (`quic_adapter_test`); fuzz target `quic_packet_fuzz`; benchmark; matrix
+        `rfc9000.md`; a handshake deadline and Retry under slot pressure (P11Q-2, P11Q-32,
+        P11Q-33 fixed). partial: the benchmark has no recorded numbers yet.
+- From phase 12g, (g)'s retake of the event log and the error pages:
+  - [ ] The request times did not fall on the quiet machine: 1.4 to 38 us (most 2 to
+    10 us; the failing routes 175 to 187 us), where the loaded set read 0.9 to 10 us.
+    So the host's load was not what made them long. Find where a request's time goes
+    inside the guest before the next retake: the display sink's paint passes and the
+    console on the single core, QMP screendumps every 0.25 s pausing the vCPU, timer
+    reads under KVM, TLS for the HTTP/2 requests; measure with the event log's own
+    timestamps and a run without the display and without screendumps.
+- From phase 12g, the event-log GIF's retake, under (e), the owner's demo item:
+  - [ ] partial: taken with the lab's fixture NTP server (pool.ntp.org resolved to
+        a chronyd on the host), not `--live-ntp`: time.local did not resolve on
+        this machine (getaddrinfo: no such name; avahi had no record). Retake with
+        `--live-ntp` once time.local resolves.
+    - [x] The fixture set retaken without warnings: the lab answers time.local at
+          a second tap address (192.168.100.3, the same chronyd;
+          `fixture_dns_records`, `ntp_peer.Chronyd`'s `also`), so the log has no
+          "W dns time.local: server failure" lines; the GIF's leading
+          firmware-logo screendumps are left out (`firmware_frames`, the grid's
+          palette at most `GRID_MAX_COLORS`). An unlocked draft read frame by
+          frame first; then taken under the measurement lock in the lead's quiet
+          window, the 1-minute load 0.67 at the start and 4.53 at the end (the
+          capture's own load). 7 entries killed in
+          `tools/tests/screenshots_mutations.json` (with the aioquic ones); the
+          showcase's caption names both names. The live retake stays open above.
+
+### TechEmpower's benchmarks (the owner, 2026-12-25) (from phase 12h)
+
+"add to the plan for m6: techempower benchmarks". The rest of this section is Claude's
+reading.
+
+The project ended on 2026-03-24: its repository is archived, so nothing can be handed in
+and no new round will come. Its tests are still the comparison that readers know, so vtr
+runs them itself, under the project's own rules, beside a few of the best entries of the
+archive on the same machine. Sources, read 2026-12-25: the archive's
+[test rules](https://github.com/TechEmpower/FrameworkBenchmarks/wiki/Project-Information-Framework-Tests-Overview)
+and [the notice of its end](https://github.com/TechEmpower/FrameworkBenchmarks/issues/10932).
+The rules were read in part: the databases allowed, `wrk`'s command line, a run's length
+and the last round's hardware are not in what was read. The first item settles them.
+
+- [ ] The rules on record: a research note with every rule quoted, the archive's revision
+      and its checker of answers, and which entries run beside vtr. They are third-party
+      programs for development only, so a decision record; installs wait for the owner.
+- [ ] One application in `examples/`, on the framework as any user would write it, for
+      every host: Linux sockets, the native stack and an image. A server tuned for the
+      test alone would show nothing about vtr. Its twin and its answers' checks run in
+      ctest.
+  - [ ] `/plaintext`: "Hello, World!", pipelined, at 256 to 16,384 connections. The rules
+        ask that the whole response is composed for each request: check that a prepared
+        head is allowed before it is used here.
+  - [ ] `/json`: one object made and serialized for each request.
+- [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+      `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+      `/cached-queries`.
+  - [ ] A client for a database, a library of its own: none is written or planned. Likely
+        PostgreSQL's protocol, whose rules on pipelining the tests spell out. A decision
+        record first, then the new-library gates, its parser fuzzed. It is by far the
+        largest part. The alternative is to close M6 with the two tests above and leave
+        this for M18's storage; the lead decides that when the record has its size.
+  - [ ] What the application still needs from `web`: HTML from a template with its text
+        escaped, a list that grows, a cache that evicts. Look for what is there first.
+- [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
+      connection count, for vtr and the entries beside it, with the machine, the load and
+      both command lines. The load generator on its own cores, and on its own machine
+      where there is one, since on one machine it takes from what it measures. Published as
+      vtr's own runs of the tests, never as a TechEmpower result.
+- [ ] Each test where vtr is behind an entry: why, by a profile, and an item here for what
+      can be won.
+- From phase 19, Batch 3, the web stack (from phase 12m):
+  - [ ] Handlers as types, in `web` (the Linux lead's component: see `plan/claims.md` for who
+        builds it). The owner (2026-12-26): "i'm interested in handlers becoming functor types.
+        then those types can be annotated. this moves things into the types rather than into a
+        big `web::get<...` statement.", and "the handler type could also take the 'injected'
+        types like store in its constructor, separator from operator()". Asked whether to
+        support plain functions, handler types with parameters and handler types with members,
+        with hello-web moving to handler types: "yes, all three styles is OK". The study, with
+        sizes, times and wrong programs: `research/projects/routing/handler-types.md`; the
+        prototype is commit d884b3ccd on the PC, not for main.
+    - [ ] `struct find : web::get<"/items/{id}"> { store& db; ... operator()(std::uint32_t id)
+          const; };` stands in `web::routes<...>` beside today's lines, with a constructor or
+          without. The rule: what the program gives may be a member or a parameter; what the
+          request brings is a parameter. One object for each request, `const` when called.
+    - [ ] `web::route_text<api>`: the list of routes made by the compiler, since a table of
+          names no longer shows the paths. The website's picture draws from it.
+    - [ ] The guide says plainly that a member coroutine left running after the answer uses a
+          dead object: such a helper is `static` and takes what it needs. Look for a way to
+          refuse it; the study found none.
+    - [ ] hello-web moves to handler types, with what quotes `hello.cpp`. Expected cost: 48
+          bytes of `.text` on kvm-x86_64, explained in the study. The error page names
+          `fail::operator()(...)`: show `fail`.
+    - [ ] A type that nobody lists in a table is a 404 without a word: look for a cheap way
+          to say so.
+    - [ ] Annotations, each when a program uses it: `web::summary<"...">`, then options for a
+          group of routes. Who may call is a parameter (a logged-in `user`), which needs a
+          parameter kind that any method can have and that can refuse with its own answer.
+- From phase 12m, Awaiters that do not let go when the frame that waits is destroyed:
+  - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
+        memory for its sender ends the program or hangs. The patch beside the review waits
+        for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
+        an empty pool comes in.
+- From phase 13g, NetVSC with RNDIS, as a packet device, passing the packet-device contract suite against the simulated host (link faults included):
+  - [ ] A send buffer that follows use, for the Linux lead. A raw stream to Windows sends 167
+        to 175 MB/s with the native compositions' 16 KiB (`native_tcp_tx`, and `tcp_tx` of
+        the web host) and 334 to 359 with 64 KiB. hello-web does not follow: neither its
+        large answers nor its requests a second gain clearly
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web and the send buffer"). A
+        connection holds its buffer from the SYN on, so 64 KiB costs each idle one 48 KiB
+        more, and the size stays 16 KiB (the PC's lead, 2026-12-23).
+        An outline: `tcp::connection` takes and gives back its ring; `stack::write_now`
+        leases one at the first byte, and the ACK that empties it gives it back; a refused
+        lease is a new outcome of the write (`no_buffer_space`), with a case in the stream
+        contract suite. The receive buffer of 128 KiB could follow at the first data.
+  - [ ] What limits hello-web's large answers, for the Linux lead: found on 2026-12-23
+        (`platforms/hyperv-x86_64/tests/README.md`, "hello-web's large answers"), not fixed.
+        The patches were applied on main by the Linux lead (2026-12-23); the PC ticks each
+        once it has run them there.
+    - [ ] TLS and QUIC run portable AES-GCM on every host, since nothing passes them
+          `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
+          +256 of `.text` in `hello_web` on kvm-x86_64.
+    - [ ] The silent default behind that: `cpu` is `{}` in the configs of TLS's server and
+          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`.
+    - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
+          its provider's list that the client offers, and does not look at `cpu`. Portable
+          AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.
+    - [ ] The Linux process holds an answer's last segment until the client's delayed ACK, up
+          to 48 ms: `io::no_delay` finds no `set_nodelay` on `uring`'s streams and does
+          nothing, without a word. HTTP over loopback: 97 to 155 MB/s, 469 to 488 without
+          Nagle's algorithm. `linux-nodelay.patch`.
+    - [ ] A response buffer and a TLS record of 4 KiB: with 16 KiB, HTTP on Hyper-V goes
+          from 168 to 207 MB/s to 252 to 314. The memory that it costs was not measured.
+    - [ ] HTTP/3 gives 4 MB/s, whatever the cipher: a stream has at most its send ring of 8
+          KiB on its way for each delayed ACK of the client. With a ring of 32 KiB lent
+          to a long answer, 14.1 MB/s on Hyper-V (3.5 before), where the Python client is the
+          limit, and 32 KiB more held afterwards: `h3-send-ring.patch`, whose README also says
+          how the response buffers above could grow the same way. An upload has the same
+          limit in the receive ring, which the patch leaves at 8 KiB.
+    - [ ] QUIC copies its rings byte by byte, with a division for each: some 60% of the
+          instructions of the Linux process during large HTTP/3 answers.
+          `quic-ring-copy.patch`.
+
+## The owner's part
+
+The lead asks for all of these at once; each says what it unlocks.
+
+- [ ] The way from the Hyper-V machine to the database: a port and a firewall rule. Unlocks
+      the rows of vtr on Hyper-V that use the database.
+- [ ] The limit of 8 processors in the Hyper-V runner. Unlocks Hyper-V on every core.
+- [ ] When the suite may have the whole PC. Unlocks numbers above 4 threads.
+- [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
+      baseline and traces.
+- [ ] Starting the Linux lead, when item 12's page is there.

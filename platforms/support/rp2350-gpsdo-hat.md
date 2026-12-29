@@ -29,8 +29,8 @@ See [the board's README](../../platforms/rp2350-gpsdo-hat/README.md), [its bring
 | Pulse outputs steered to the ensemble | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): L6. Ensemble outputs |
 | Commands from the Pi | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): F3. platforms/rp2350-gpsdo-hat |
 | Cross-timestamps with the Pi, and the marker input | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): F3. platforms/rp2350-gpsdo-hat |
-| Hazard3 cores' interrupts (Xh3irq) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): RP2350 Xh3irq |
-| Random numbers (TRNG) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): The RP2350 TRNG |
+| Hazard3 cores' interrupts (Xh3irq) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): RP2350 Xh3irq |
+| Random numbers (TRNG) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): The RP2350 TRNG |
 | Flash writing (QSPI) | **unstarted** | - | - | [13f](../../plan/phase-13f-peripheral-drivers.md): RP2350 QSPI |
 | Firmware update (A/B slots) | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): U4. A/B update |
 | Watchdog | **unstarted** | - | - | [13e](../../plan/phase-13e-gpsdo-hat.md): F3. platforms/rp2350-gpsdo-hat |

@@ -1,5 +1,8 @@
 # Phase 13c: Radio networks on simulation
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 From the gap review (`plan/reviews/2026-12-11-gaps/02-radio.md`, GAP-21 to GAP-25, and
 GAP-17). Placed by Claude under the delegation, 2026-12-11.
 

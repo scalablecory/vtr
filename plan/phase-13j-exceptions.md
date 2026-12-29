@@ -1,5 +1,8 @@
 # Phase 13j: designing vtr around C++ exceptions, with RTTI
 
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
+
 vtr moves from error values everywhere to C++ exceptions as its error mechanism, with
 RTTI, in every build: hosted, freestanding and simulated. Exceptions are not an opt-in mode. Each API is
 designed around them, and error values remain only where this phase's taxonomy says an

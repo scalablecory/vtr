@@ -1,4 +1,7 @@
-# Phase 11e: Pooled connections, WebSockets and the rest of HTTP (M18)
+# Phase 11e: Pooled connections, WebSockets and the rest of HTTP
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Split from phase 11 on 2026-12-17, when the phases were aligned with the milestones:
 the HTTP and QUIC work hello-web (M5) does not need. It is part of M18, the rest of the

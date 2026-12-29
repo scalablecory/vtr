@@ -16,7 +16,7 @@ See [the board's README](../../platforms/x86_64-uefi/README.md), [its bring-up o
 | Start from UEFI, memory map | **emulated** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), [`uefi`](../../hal/uefi/README.md) | `memory_qemu`, `tick_demo_qemu` | - |
 | CPU, page tables and exceptions | **emulated** | [`x86_64`](../../hal/x86_64/README.md) | `exec_data_qemu`, `fault_demo_qemu`, `mmio_qemu` and 3 more | [15](../../plan/phase-15-hardware.md): The phase 6c platform checks on a real machine |
 | Several cores | **emulated** | [`x86_64-uefi`](../../platforms/x86_64-uefi/README.md), [`x86_64`](../../hal/x86_64/README.md) | `smp_doorbell_qemu`, `smp_qemu` | - |
-| NUMA (large servers) | **unstarted** | - | - | [15](../../plan/phase-15-hardware.md): 7. NUMA |
+| NUMA (large servers) | **unstarted** | - | - | [26](../../plan/phase-26-boards-emulated.md): 7. NUMA |
 | Clock and timer interrupt (TSC, local APIC) | **emulated** | [`x86_64`](../../hal/x86_64/README.md) | `clock_contract_qemu`, `tick_demo_qemu` | - |
 | Date and time (RTC) | **emulated** | [`uefi`](../../hal/uefi/README.md) | `hello_web_qemu` | - |
 | Random numbers (RDRAND) | **emulated** | [`x86_64`](../../hal/x86_64/README.md) | `entropy_contract_qemu` | - |

@@ -31,7 +31,9 @@ Calls 2 to 8 need `Authorization: Bearer <token>`.
 - A request's body comes with `Content-Type: application/json`. A member of it that the
   table does not name is ignored, and a number in quotes is not a number.
 - The token is looked at before the rest of the request: without a good one a call answers
-  401, whatever else is wrong.
+  401, whatever else is wrong. A path that is no call answers 404, with or without one.
+  Whether a call's path with one more slash at its end is still that call is the
+  platform's own affair, and no scenario asks it.
 
 ## Failures
 
@@ -182,9 +184,18 @@ select id, placed_at from placed;
 commit;
 ```
 
-A server may send statements together where the second does not need the first's answer:
-`begin`, `lock` and `take`, then `place` and `commit`. That is a client library's habit,
-so it is each platform's choice, and the result page names it.
+Statements that do not need each other's answers go out together: `begin`, `lock` and
+`take`, then `place` and `commit`. So a call waits for PostgreSQL at most this often, once
+its statements are prepared and its token is in memcached:
+
+| Calls | Round trips |
+|---|---|
+| 3 | 0 |
+| 2, 4, 5, 7, 8 | 1 |
+| 1, 6 | 2 |
+
+A token that memcached does not have costs one more. The conformance test measures it,
+with a relay that holds back what PostgreSQL answers, and prints what each server needs.
 
 ## Limits that all servers share
 
@@ -200,11 +211,12 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 ## A ninth call, for the tool alone
 
 `GET /counters`, without a token, asked before and after a run and never during it:
-`{"postgres":{"open":8,"behind":0,"waited":0},"memcached":{"open":8,"behind":0,"waited":0},"busy_ns":[0]}`.
+`{"postgres":{"open":8,"behind":0,"waited":0,"waited_ns":0},"memcached":{"open":8,"behind":0,"waited":0,"waited_ns":0},"busy_ns":[0]}`.
 
 - `open`: connections now. `behind`: requests to it, since the start, that were sent on a
   connection which still owed an answer. `waited`: those that had to wait for a
-  connection first.
+  connection first, one that is just being made among them, and `waited_ns` how long all
+  of these waited together.
 - A number that a platform's client does not tell is `null`, and the result page says so.
 - `busy_ns`: for each processor of a server without an operating system, the time that it
   was not idle; empty for the others, whose system is asked instead.
@@ -216,9 +228,14 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 and database are `shop`. It uses the processors that it was started with, and ends at
 SIGTERM or Ctrl-C.
 
-With `--listen-tls 127.0.0.1:8443 --certificate FILE --key FILE`, both files PEM, it
-answers the same calls there as well, by TLS 1.3 alone: HTTP/1.1 and HTTP/2, as the client
-asks for by ALPN.
+The address of `--listen` speaks HTTP/1.1. The same calls are answered at two more:
+
+- `--listen-tls 127.0.0.1:8443 --certificate FILE --key FILE`, both files PEM: by TLS 1.3
+  alone, HTTP/1.1 and HTTP/2, as the client asks for by ALPN, and HTTP/3 at the UDP port of
+  the same number.
+- `--listen-h2c 127.0.0.1:8081`: HTTP/2 alone, without TLS, for a client that knows it
+  beforehand (RFC 9113 3.3). It has a port of its own, since without TLS nothing says
+  which version a client will speak.
 
 ## The data at the start
 

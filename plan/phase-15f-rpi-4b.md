@@ -1,4 +1,7 @@
-# Phase 15f: Raspberry Pi 4B bring-up (M15)
+# Phase 15f: Raspberry Pi 4B bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the Raspberry Pi 4B, by phase 15's method (its introduction: the
 bring-up image turns the subsystems on in order, the contract suites run on the board as
@@ -29,8 +32,3 @@ boards were split by board, each line kept.
 - From phase 15, Raspberry Pi:
   - [ ] **4B:** the BCM2711 blocks, PCIe with VL805 and xHCI, and GENET with its PHY
         (13k items 11 to 13); then `rpi-4b` (13k item 14).
-- [ ] xHCI reads two registers on each pass (WR-H9, M; from the whole-repository review,
-      placed by the lead 2026-12-23): `rd(iman)` and `rd(usbsts)` before the event ring
-      (`hal/xhci/include/vtr/xhci/detail/xhci_impl.hpp`). On QEMU each read is an exit,
-      so measure it there first; change it when USB networking runs on the 4B (the Pi 5,
-      15g, has the same controller kind).
