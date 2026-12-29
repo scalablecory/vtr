@@ -375,8 +375,9 @@ private:
     bool unnamed = false; // it was told of the token and refused: no memory, or too many alike
     std::array<std::byte, reset_token_size> token{};
   };
-  // One network path: the peer's address and our local socket (9). Two at most: the
-  // active one and one being probed.
+  // One network path: the peer's address and our local socket (9). Three at
+  // most: the active one, the last proven one while that is unproven (the way back, 9.3.2),
+  // and one of which a packet has just come.
   struct path {
     bool live = false;
     path_address addr{};
@@ -388,7 +389,8 @@ private:
     std::array<std::byte, 8> challenge{};        // its data, from the entropy source
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
-    duration challenge_wait{};                   // from the last one to that
+    duration challenge_wait{};                   // from the last one to that; doubles
+    instant inactive_since{};                    // when it was last left, else first seen
     bool response_pending = false;               // a PATH_RESPONSE is owed, echoing `response`
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
@@ -648,9 +650,16 @@ private:
   void on_retry(std::span<const std::byte> pkt, const header& h) noexcept;
   // The index of the live path with this address and local socket; paths_.size() if none.
   std::size_t find_path(const path_address& a, std::uint8_t local) const noexcept;
-  // Replaces the inactive path with a new one to `a` (sharing the active path's peer ID
-  // until one is chosen) and returns its index.
-  std::size_t add_path(const path_address& a, std::uint8_t local) noexcept;
+  // The index for a new path: a free one, else that of the inactive path that is worth the
+  // least: an unproven one before a proven one, then the one that was left first.
+  std::size_t spare_path() const noexcept;
+  // Puts a new path to `a` in place of path `p`, sharing the active path's peer ID until one
+  // is chosen.
+  void add_path(std::size_t p, const path_address& a, std::uint8_t local) noexcept;
+  // A datagram of `bytes` that authenticated came on path `p`: it counts for the 3x limit
+  // (8.1). While a challenge is unanswered there, somebody is, so the next one is due a PTO
+  // after the last.
+  void heard_from(std::size_t p, std::size_t bytes) noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
   // the path left is challenged (9.3.3), and another host resets congestion control and the
@@ -819,7 +828,7 @@ private:
   std::size_t retire_count_ = 0; // entries of retires_ in use (the first retire_count_)
 
   // Paths.
-  std::array<path, 2> paths_{};
+  std::array<path, 3> paths_{};
   std::size_t active_ = 0; // the path packets are sent on
   // The largest packet number of a non-probing packet received (9.3), once there is one.
   std::uint64_t largest_nonprobing_ = 0;

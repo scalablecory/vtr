@@ -13,14 +13,39 @@ std::size_t connection::find_path(const path_address& a, std::uint8_t local) con
   return paths_.size();
 }
 
-std::size_t connection::add_path(const path_address& a, std::uint8_t local) noexcept {
-  const std::size_t i = 1 - active_;
-  paths_[i] = path{};
-  paths_[i].live = true;
-  paths_[i].addr = a;
-  paths_[i].local = local;
-  paths_[i].peer_cid = paths_[active_].peer_cid;
-  return i;
+std::size_t connection::spare_path() const noexcept {
+  std::size_t spare = paths_.size();
+  for (std::size_t i = 0; i < paths_.size(); ++i) {
+    const auto& pa = paths_[i];
+    if (i == active_)
+      continue;
+    if (!pa.live)
+      return i;
+    if (spare == paths_.size() ||
+        (pa.verified == paths_[spare].verified ? pa.inactive_since < paths_[spare].inactive_since
+                                               : paths_[spare].verified))
+      spare = i;
+  }
+  return spare;
+}
+
+void connection::add_path(std::size_t p, const path_address& a, std::uint8_t local) noexcept {
+  paths_[p] = path{};
+  paths_[p].live = true;
+  paths_[p].addr = a;
+  paths_[p].local = local;
+  paths_[p].inactive_since = now_;
+  paths_[p].peer_cid = paths_[active_].peer_cid;
+}
+
+void connection::heard_from(std::size_t p, std::size_t bytes) noexcept {
+  auto& pa = paths_[p];
+  pa.received += bytes;
+  if (pa.challenge_outstanding) {
+    const instant sent = pa.challenge_next - pa.challenge_wait;
+    pa.challenge_wait = std::min(pa.challenge_wait, pto());
+    pa.challenge_next = sent + pa.challenge_wait;
+  }
 }
 
 void connection::start_validation(std::size_t p, instant now) noexcept {
@@ -80,6 +105,7 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
     return;
   const std::size_t old = active_;
   active_ = p;
+  paths_[old].inactive_since = now;
   ++stats_.migrations;
   migrated_event_ = true;
   // 9.3.3: the previous path is challenged, still the fallback while it answers. A copy
@@ -118,7 +144,8 @@ bool connection::migrate(std::uint8_t local) noexcept {
     }
   if (fresh == peer_cids_.size())
     return false; // 9.5: a new local address needs a new connection ID
-  const std::size_t p = add_path(paths_[active_].addr, local);
+  const std::size_t p = spare_path();
+  add_path(p, paths_[active_].addr, local);
   paths_[p].peer_cid = fresh;
   peer_cids_[fresh].used = true;
   paths_[p].validated = true; // the server's address is not in question

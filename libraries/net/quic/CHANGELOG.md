@@ -33,7 +33,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed: while a client's old address was dead, the challenges sent there took from the one
   congestion window and put off the probe timer of the new path, so that 3,000 bytes
   written 1 s after a move could arrive 2.1 s later. Such packets count in neither now
-  (RFC 9000 9.4), carry no ACK, and come after twice the wait each time.
+  (RFC 9000 9.4), carry no ACK, and come after twice the wait each time, until something
+  comes from there.
+- Fixed: a server that got a packet from a third address while the second was unproven
+  forgot the only proven one. Copies of a client's packets, sent from two new addresses,
+  could so end a client that only read, with NO_VIABLE_PATH. A connection holds three
+  paths now; an unproven one gives way before a proven one, and the server goes back to
+  the proven one that it left last (RFC 9000 9.3.2).
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

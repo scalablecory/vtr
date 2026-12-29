@@ -307,9 +307,10 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
         ++stats_.migration_refused;
         break;
       }
-      // Tentatively: a packet that does not decrypt must not cost the other path.
-      saved = paths_[1 - active_];
-      p = add_path(from, local);
+      // Tentatively: a packet that does not decrypt must not cost another path.
+      p = spare_path();
+      saved = paths_[p];
+      add_path(p, from, local);
       fresh = choose_path_cid(p, h.dcid);
       if (fresh == peer_cids_.size() + 1) {
         // 9.5: the peer moved on purpose (a new DCID) and we have no ID of its left to
@@ -335,7 +336,7 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
     }
   }
   if (authenticated) {
-    paths_[p].received += d.size();
+    heard_from(p, d.size());
     // No loss timer runs while the anti-amplification limit holds a server back; this
     // datagram may have lifted it (RFC 9002 A.6). One that is due by now runs out at once.
     if (role_ == role::server && loss_timer_ == instant::max())

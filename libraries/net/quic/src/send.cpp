@@ -170,16 +170,16 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     return d;
   std::size_t p = active_;
   bool probe = false;
-  if (state_ != conn_state::closing) {
-    const std::size_t other = 1 - active_;
+  if (state_ != conn_state::closing && can_send_level(level::application)) {
     // Not while its anti-amplification limit is used up: what is owed there waits for the
     // peer's next datagram from there, and this path goes on.
-    if (paths_[other].live && can_send_level(level::application) &&
-        (paths_[other].response_pending || paths_[other].challenge_pending) &&
-        amp_budget(other) >= least_datagram) {
-      p = other;
-      probe = true;
-    }
+    for (std::size_t i = 0; i < paths_.size() && !probe; ++i)
+      if (i != active_ && paths_[i].live &&
+          (paths_[i].response_pending || paths_[i].challenge_pending) &&
+          amp_budget(i) >= least_datagram) {
+        p = i;
+        probe = true;
+      }
   }
   std::array<level, level_count> ls{};
   std::size_t n = 0;
