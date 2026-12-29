@@ -1,8 +1,7 @@
 // A program that runs on every core (decision 0289):
 //
 //   sync::guarded<house> home;                       // one, for all cores
-//   net::run_on_every_core([](auto& net, auto& home) { return web::serve<lamp_api>(net, home); },
-//                          home);
+//   net::run_on_every_core([](auto& net, auto& home) { return answer_the_door(net, home); }, home);
 //
 // It runs once on each core, on a thread of its own, with a network and a loop of its own
 // (vtr/net/on_core.hpp). The call returns when all of them have ended; when one throws, the others

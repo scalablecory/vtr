@@ -4,7 +4,7 @@
 //   net::testing::made_up_network net;
 //   net::testing::made_up_cores cores(net, 4);
 //   cores.stands_still(2, 100_ms);              // it computes, from the first moment on
-//   cores.run([](auto& net, auto& home) { return web::serve<lamp_api>(net, home); }, home);
+//   cores.run([](auto& net, auto& home) { return answer_the_door(net, home); }, home);
 //
 // The program is given what net::run_on_every_core gives it, and the connections are dealt out by
 // the same code. But there is one thread: the cores take turns on the network's loop, in one

@@ -3,8 +3,10 @@
 //   int main() try {
 //     sync::guarded<house> home;
 //     net::run_on_every_core(
-//         [](auto& net, auto& home) { return web::serve<lamp_api>(net, home); }, home);
+//         [](auto& net, auto& home) { return answer_the_door(net, home); }, home);
 //   } catch (const vtr::failure& e) { ... }
+//
+// examples/ticket_machine.cpp is a whole one. web::serve is a server on one core.
 //
 // What the program may be given, and what does not compile, is in vtr/net/every_core.hpp; what
 // its network has beside net::system_network's calls, in vtr/net/on_core.hpp.
