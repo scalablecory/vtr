@@ -13,6 +13,7 @@ public static class Calls
     public static async Task<Results<Ok<LoginAnswer>, JsonHttpResult<Failure>>> Login(
         LoginRequest request, Store store, Passwords passwords, Sessions sessions)
     {
+        Require(!request.Email.Contains('\0')); // which no text in PostgreSQL has
         var account = await store.FindAccount(request.Email);
         var right = await passwords.Check(request.Password, account?.PasswordLine);
         if (account is null || !right)

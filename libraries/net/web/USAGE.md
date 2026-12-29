@@ -226,7 +226,8 @@ so is a parameter that no part of the route gives; a literal segment beside a ca
 The parameters a handler can name, in any order: state objects the router was given
 (`house&`), captures by their name in the path (`std::uint32_t id`), query values
 (`web::query<"lit", bool, false>`, which takes its default when the value is missing or
-does not convert; `web::required_query<"name", T>`, which answers 400 then),
+does not convert; `web::required_query<"name", T>`, which answers 400 then; both do for
+one that is sent twice),
 `web::arena&`, the request and the response (`const vtr::http::request&`,
 `vtr::http::response&`) and the server's stop
 (`vtr::io::cancel_token`); `bind.hpp`'s header comment lists the rest. A handler's view

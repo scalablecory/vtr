@@ -185,6 +185,22 @@ costs that no trace asks for stay in 12k, 12j and 17.
 - [ ] 12. The page that wakes the Linux lead: what to install, the one command, its time,
       where results go. It is written when, on this PC, every row has run, Hyper-V on every
       core among them, the sustained run has passed for each server, and item 1 is done.
+- [ ] 13. What a reader of vtr's shop found (2026-12-29), to be measured before it is
+      changed:
+  - [ ] A login takes 19.7 ms of processor time on vtr, 16.0 on ASP.NET Core and 14.0 on
+        Tokio. First: which part of it is our Argon2, and which the rest?
+  - [ ] An idle HTTP/1.1 connection is closed after 30 s (`web::times::silence`); Kestrel
+        waits 130 s, and Tokio's hyper for ever. The shop sets 120 s on all three. Is 30 s
+        right for a server with tens of thousands of quiet visitors? What one of them
+        holds in memory, against the handshake that it needs when it comes back.
+  - [ ] `memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks
+        for a key that it has just drawn, so that it may fill it: one command too many.
+  - [ ] `arena`: a `copy` that throws `out_of_space`. Today each use has an `if` and a
+        `raise`, at three places of the shop.
+  - [ ] `json`: a moment (`utc_time`) as a member, with `T` and `Z`.
+  - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
+  - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
+        the cache are `std::string`s: allocations that a request need not make.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

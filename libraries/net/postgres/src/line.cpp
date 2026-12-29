@@ -258,9 +258,12 @@ std::optional<error> line::send(request& one) noexcept {
   const auto room = gathers_.more(static_cast<std::size_t>(size));
   if (room.empty())
     return error::no_memory;
+  // A transaction's statements that go out together do not stand behind anybody else's.
+  const bool same_loan = lent_ && sent_in_ == loan_.number;
+  sent_in_ = lent_ ? loan_.number : 0;
   if (under_way() == 0)
     front_since_ = loop_->now();
-  else if (pool_ != nullptr)
+  else if (pool_ != nullptr && !same_loan)
     pool_->count_behind();
   one.at = added_;
   message_writer out(room);
