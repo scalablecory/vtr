@@ -1,4 +1,7 @@
-# Phase 15: Hardware bring-up, its method, and x86-64 bare metal (M10)
+# Phase 15: Hardware bring-up: the method, and an x86-64 machine
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 The owner's definition (2026-12-13): "the code is as done as it can possibly be. Now
 we're turning subsystems on one by one on real hardware until they're all tested." Since
@@ -56,7 +59,8 @@ hardware becomes available.
 - [ ] The phase 6c platform checks on a real machine: own stack and guard page, IST
       stacks and page permissions, and every memory region of a real firmware map.
 - [ ] NUMA tuning on a large server (13k item 7's code).
-- From phase 13k, x86-64 (moved 2026-12-17: M10 takes its target's 13k preparation):
-  - [ ] 7. NUMA: topology from ACPI SRAT and SLIT, per-node memory, and executors placed by
-        node. Tested on QEMU with `-numa` topologies. Tuning on a large server stays in
-        phase 15.
+- From phase 21, A wait that goes to sleep opens its line, on cortex_m, riscv's PLIC, aarch64's level SPIs and the Pi's controller, where the program had to call enable_line, rearm_spi or rearm_irq after each interrupt, and a forgotten call left the line silent:
+  - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
+        a line) is shown harmless, or to bring one empty interrupt at most. The
+        specification (1.0.0, "Interrupt Completion") does not say what a gateway does
+        with it. QEMU's model accepts it; phase 15 has the board.

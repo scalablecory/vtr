@@ -1,6 +1,6 @@
 # Phase 13k's wireless items: CYW43xx Wi-Fi, WPA2/WPA3, Bluetooth, and the ESP32 emulator
 
-Groundwork for [phase 13k](../plan/phase-13k-hardware-ready.md) items 19 (Wi-Fi), 20
+Groundwork for [phase 13k](../plan/done/phase-13k-hardware-ready.md) items 19 (Wi-Fi), 20
 (Bluetooth) and 22 (ESP32), so that each worker starts with the facts, the model it must
 build and the open questions, not a week of driver reading. As in
 [drivers-13f.md](drivers-13f.md), each section is a starting point: the worker reads the

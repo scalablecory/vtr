@@ -1,4 +1,7 @@
-# Phase 15g: Raspberry Pi 5 bring-up (M16)
+# Phase 15g: Raspberry Pi 5 bring-up
+
+*Milestone numbers below are the ones before 2026-12-28:
+[old and new](done/README.md#the-milestones-old-numbers).*
 
 Hardware bring-up on the Raspberry Pi 5, by phase 15's method (its introduction: the
 bring-up image turns the subsystems on in order, the contract suites run on the board as

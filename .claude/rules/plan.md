@@ -11,9 +11,16 @@ are in `plan/rules.md`; this file is where things are recorded.
 
 ## Where things live
 
-- `PLAN.md`: the index. Status table (one short sentence per phase), ordering,
-  milestones, and a "Last updated" date.
-- `plan/phase-*.md`: the work items of open phases; finished phases in `plan/done/`.
+- `PLAN.md`: the index: what is worked on now, what waits for the owner with what each
+  thing unlocks, the milestones in order, a row for each open phase in that order, and a
+  "Last updated" date. A phase belongs to one milestone, and only `PLAN.md` says which.
+- `plan/phase-*.md`: the work items of open phases; finished and closed phases in
+  `plan/done/`, whose README says where a closed phase's items went. A number is never
+  used again.
+- A phase's `## The owner's part`: what needs a board, an account, a machine that is not
+  there or an act of the owner. No milestone's "reached when" rests on it.
+- `plan/done/dropped.md`: items that left the plan without being done, each with its
+  reason (done already, doubled, overtaken); an owner's wish is never dropped.
 - `plan/history.md`: what landed when a phase or milestone changed status.
 - `plan/milestones.md`: milestone definitions. `plan/rules.md`: the every-phase rules.
 - `plan/decisions-and-risks.md`: open decisions and risks.
@@ -93,7 +100,10 @@ its marker and hanging indent.
   run; `--write`; dry-run every move of a batch before the first `--write`, with `--label`
   where the default is long) and refuses one that changes an id's state;
   `tools/plan.py find` shows where an item is, and `tools/indexes.py diff main` the ids
-  whose state a hand edit changed. Order a pass that both moves and splits: structural
+  whose state a hand edit changed. `plan.py section PHASE HEADING --to PHASE` moves all
+  of a heading, `plan.py close PHASE` a phase without open items to `plan/done/` with the
+  paths that name it, and `plan.py census REV` says that no item open at REV was lost.
+  Order a pass that both moves and splits: structural
   moves first (commit them), then the ticked-body split, then additive edits. A script
   driving many moves only calls `plan.py move`; it never opens or writes a plan file
   itself.
