@@ -1,0 +1,140 @@
+// What an endpoint has to do with a datagram, found the slow and plain way: by looking at every
+// slot, every connection ID and every record. It keeps no state, so it cannot be out of step with
+// the connections. The endpoint under test is asked the same (endpoint_churn_test.cpp).
+//
+// It leaves open what the endpoint may choose: which free slot a client gets, which closing
+// connection goes into a record, and which unvalidated handshake makes room. It says nothing of
+// packets of other versions (endpoint_test.cpp has those), and it is told whose stateless reset
+// a datagram is, since a connection does not show its peer's tokens.
+#pragma once
+
+#include <algorithm>
+#include <span>
+#include <vector>
+#include <vtr/quic/endpoint.hpp>
+
+namespace quic_test {
+
+using namespace vtr::quic;
+
+// What the endpoint must do.
+struct expectation {
+  enum class kind : std::uint8_t {
+    dropped,   // nothing
+    routed,    // it goes to `any_of`'s one
+    record,    // a record takes it, and answers with `reply` bytes
+    reset,     // it is the stateless reset of `any_of`'s one, which is draining after it
+    unknown,   // a short header that nobody has: at most a stateless reset
+    retry,     // a Retry
+    bad_token, // nothing: its token is not good
+    accepted,  // a new connection in the slot of one of `any_of`
+    refused,   // CONNECTION_REFUSED
+  };
+  kind what = kind::dropped;
+  // Where a new connection's slot comes from.
+  enum class place : std::uint8_t { free, closing, unvalidated } from{};
+  std::vector<const connection*> any_of{};
+  std::size_t reply = 0;
+};
+
+struct plain_endpoint {
+  static constexpr std::size_t config_id_length = 8; // config::local_cid_length's default
+  std::span<connection* const> slots;
+  std::span<const closed_connection> records;
+  std::size_t retry_reserve = 0;
+
+  // The connection that `id` names, or null.
+  const connection* owner(std::span<const std::byte> id) const {
+    for (const connection* c : slots)
+      if (c->owns_cid(id))
+        return c;
+    return nullptr;
+  }
+  const closed_connection* record_of(std::span<const std::byte> id, instant now) const {
+    for (const closed_connection& k : records)
+      for (std::size_t i = 0; i < k.cid_count; ++i)
+        if (now < k.until && k.cids[i] == id)
+          return &k;
+    return nullptr;
+  }
+  template <class Which>
+  std::vector<const connection*> those(Which which) const {
+    std::vector<const connection*> out;
+    std::copy_if(slots.begin(), slots.end(), std::back_inserter(out), which);
+    return out;
+  }
+
+  // For a datagram of version 1 (or a short header) from `from`. `tokens` checks a Retry token;
+  // `reset_of` is the connection whose peer gave the token that the datagram ends with, or null;
+  // `tls_refuses` when the factory will give no session.
+  expectation expect(std::span<const std::byte> d, const path_address& from, instant now,
+                     const endpoint& tokens, const connection* reset_of, bool tls_refuses) const {
+    using kind = expectation::kind;
+    header h;
+    const header_status st = parse_header(d, config_id_length, h);
+    if (st == header_status::malformed)
+      return {kind::dropped};
+    if (const connection* its = owner(h.dcid))
+      return {.what = kind::routed, .any_of = {its}};
+    if (const closed_connection* record = record_of(h.dcid, now))
+      return {.what = kind::record, .reply = answer(*record, d.size(), from)};
+    if (h.type == packet_type::one_rtt) {
+      if (reset_of != nullptr && reset_of->peer_address() == from &&
+          (reset_of->state() == conn_state::established ||
+           reset_of->state() == conn_state::handshaking))
+        return {.what = kind::reset, .any_of = {reset_of}};
+      return {kind::unknown};
+    }
+    if (h.type != packet_type::initial || st != header_status::ok ||
+        d.size() < min_initial_datagram || (h.token.empty() && h.dcid.size() < min_initial_dcid))
+      return {kind::dropped};
+
+    auto free = those([](const connection* c) {
+      return c->state() == conn_state::idle || c->state() == conn_state::closed;
+    });
+    bool validated = false;
+    if (h.token.empty()) {
+      if (free.size() <= retry_reserve)
+        return {kind::retry};
+    } else {
+      connection_id first;
+      if (!tokens.check_token(h.token, from, h.dcid, now, first))
+        return {kind::bad_token};
+      validated = true;
+    }
+    expectation out{.what = tls_refuses ? kind::refused : kind::accepted};
+    if (!free.empty()) {
+      out.any_of = std::move(free);
+      return out;
+    }
+    auto closing = those([](const connection* c) {
+      return c->state() == conn_state::closing || c->state() == conn_state::draining;
+    });
+    if (!closing.empty() && std::any_of(records.begin(), records.end(),
+                                        [now](const auto& k) { return now >= k.until; })) {
+      out.from = expectation::place::closing;
+      out.any_of = std::move(closing);
+      return out;
+    }
+    auto unvalidated = those([](const connection* c) {
+      return c->state() == conn_state::handshaking && !c->address_validated();
+    });
+    if (validated && !unvalidated.empty()) {
+      out.from = expectation::place::unvalidated;
+      out.any_of = std::move(unvalidated);
+      return out;
+    }
+    return {kind::refused};
+  }
+
+  // RFC 9000 10.2.1: the 1st, 2nd, 4th, ... datagram is answered, to the peer's address alone, and
+  // with no more than three times the bytes that came.
+  static std::size_t answer(const closed_connection& k, std::size_t size,
+                            const path_address& from) {
+    const bool due = k.arrived + 1 >= k.answered;
+    const bool allowed = k.sent + k.size <= 3 * (k.received + size);
+    return from == k.peer && due && allowed ? k.size : 0;
+  }
+};
+
+} // namespace quic_test

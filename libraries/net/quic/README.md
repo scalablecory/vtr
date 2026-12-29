@@ -213,7 +213,8 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (41): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (18): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED.
+  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 40 random lives of 14 clients for 6
+  slots, each datagram compared with a model that walks over all connections.
 - One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost
   control frames, a stream's sending end and every stream's acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,

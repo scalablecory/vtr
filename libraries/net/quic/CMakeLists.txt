@@ -16,6 +16,9 @@ vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
+# Random lives of many clients, against a model that walks over all connections.
+vtr_test(NAME quic_endpoint_churn_test SOURCES tests/endpoint_churn_test.cpp
+  DEPS quic simulation)
 # A peer's stream and flow-control frames, and lost control frames, one behaviour a case.
 vtr_test(NAME quic_streams_test SOURCES tests/quic_streams_test.cpp DEPS quic)
 # The handshake's edges: keys per level, early and late packets, Retry and Version

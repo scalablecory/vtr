@@ -68,6 +68,16 @@ under slot pressure, a spoofed Initial that cannot hold the only slot, the hands
 deadline, a refused client's CONNECTION_REFUSED (for want of a slot, and when the TLS
 factory refuses), within 3x and with the IDs swapped.
 
+## quic_endpoint_churn_test
+
+40 fixed seeds of 1,500 steps: 14 clients, two to an address, for 6 slots and 3 records
+connect, move to another socket or NAT mapping, get new IDs, close, vanish, send a
+stateless reset and replay old Initials, over a link that loses, doubles and reorders.
+After each step the endpoint is asked for IDs in use, IDs of before, a record's (also to
+the nanosecond of its end) and invented ones. For every datagram `plain_endpoint.hpp`,
+which walks over all slots, IDs and records, says what must happen. Each kind of event
+comes at least 20 times. `VTR_SEEDS=1000-1999` runs others.
+
 ## quic_streams_test
 
 23 cases, one behaviour each, from `tests/peer.hpp`'s established pair and its sniffer
