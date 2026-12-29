@@ -225,7 +225,13 @@ comes back. A batch holds one design item at most: a footprint win-back or a new
 (multishot accept) beside a large rewrite is its own batch, and two devices with an
 example each are two. Beside a design that needs a fresh reader stands nothing else that
 needs one. A sentence in a record that says what somebody loses is a finding until a
-number beside it says how often. A brief never asks for a commit's own id inside a file
+number beside it says how often. A batch of leftover open items is weighed first against
+the plan's order: what would a user of vtr miss without it? A true finding about a rare
+fault is no reason for a design; refusing or taking out comes first (the owner,
+2026-12-28: "Maybe this is getting an inappropriate level of focus"). For an interface,
+ask for the first ten lines of the user's program, with each name in them explained,
+before the table of calls. "Its tests run" says which tests, for a component that gets a
+tiny addition only. A brief never asks for a commit's own id inside a file
 that commit changes: ask for the commit's subject. A brief names only tools that exist
 (`ls tools/`), and for a missing one the scratch recipe. It states what the result must
 do, not the method a scratch script used ("modules the guest can load", not

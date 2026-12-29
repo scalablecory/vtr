@@ -397,13 +397,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   is tested, never that a case is missing or that the test promises the wrong thing. A
   test that ends its world at a certain line names what comes after that line. What a
   reader calls unknowable goes into the reader's notes file, with its path in the report.
-  The fixes of findings about lifetimes get a
-  second look by the same reader. A finding is repaired as a class: which other values of
-  this field, and which other fields read the same way, do the same? A function that is
-  taken apart gets the list of its refusals first, each with its new place. A finding that
-  loses a user's data or hides a failure is repaired in the batch, however low the reader
-  ranked it. For a fast path that may answer before the full one, give the reader the list
-  of what may come first, with the test of each.
+  The fixes of findings about lifetimes get a second look by the same reader. A finding is
+  repaired as a class: which other values of this field, and which other fields read the
+  same way, do the same? A function that is taken apart gets the list of its refusals
+  first, each with its new place. After the repairs, one line for each finding: where else
+  the same sentence is true, looked at or not. A finding that loses a user's data or hides
+  a failure is repaired in the batch, however low the reader ranked it; the first repair
+  to consider is to refuse, or to take the feature out. When a repair needs a new
+  mechanism, or a third repair of one symptom begins, stop and tell the lead what a user
+  would miss without the feature (`INTENT.md`, "Turned down"). For a fast path that may
+  answer before the full one, give the reader the list of what may come first, with the
+  test of each.
 - That first look is one for each new piece of code, not one for the batch, and the report
   says for each file which look was its first. Write the questions for the reader before
   the code and answer each with a test yourself; the reader gets the list and what is

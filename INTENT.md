@@ -166,6 +166,10 @@ Things are made actually usable by people, and the hello-web showcase should shi
 - Connection tables sized at compile time.
 - Response fields declared on the route: they belong to the handler and its response.
 - A type-erased allocator anywhere but behind a PMR adapter.
+- Memory-card recovery as a pursuit of its own (2026-12-28): "Note the purpose of this
+  repo is not SD card recovery. Maybe this is getting an inappropriate level of focus".
+  Claude's reading: a supporting part (storage, a board's USB port) is made sound and then
+  left; a rare fault there is refused in a sentence, not answered with new machinery.
 
 ## What would disappoint
 

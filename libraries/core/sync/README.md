@@ -249,15 +249,15 @@ cores write those only when they send a message), so they are not padded.
 The 2026-12-07 numbers (5.2 and 2.7, load 4.2 to 6.6) were within noise of these.
 
 2026-12-28, AMD Ryzen 9 5950X under WSL2 (32 hardware threads, not pinned), clang 20
-optimized (linux-clang), median of 5 in one run, not under the machine lock, at a 1-minute
-load average of 6.6; so only their size counts:
+optimized (linux-clang), median of 5 per run, fastest of 5 runs, under the machine lock at
+a 1-minute load average of 0.99 to 1.26:
 
 | Benchmark | ns/op |
 |---|---|
-| mailbox `try_send` and `receive`, one thread | 23 |
-| mailbox `send` and `receive`, two threads, per value (a box of 1024) | 183 |
-| workers `run` of nothing, there and back | 28,700 |
-| mailbox made and destroyed | 113 |
+| mailbox `try_send` and `receive`, one thread | 22.4 |
+| mailbox `send` and `receive`, two threads, per value (a box of 1024) | 153.4 |
+| workers `run` of nothing, there and back | 19,381 |
+| mailbox made and destroyed | 107.3 |
 
-A `run` costs two wake-ups of a sleeping thread, so it is for work that takes a
-millisecond, not a microsecond.
+A `run` costs two wake-ups of a sleeping thread, about 20 µs, so work that takes less than
+20 to 50 µs is not worth a thread.

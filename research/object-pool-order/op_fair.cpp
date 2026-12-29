@@ -8,7 +8,8 @@
 //
 //   tools/probe.py research/object-pool-order/op_fair.cpp --cxx gcc,clang
 //
-// Results, on a quiet machine: results-2026-12-24.txt.
+// Results, on a quiet machine: results-2026-12-24.txt, and section 3 of
+// results-2026-12-28.txt, whose section 4 says what the division below does to the pool.
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
