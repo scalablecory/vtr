@@ -1,0 +1,9 @@
+[
+ {"file": "tools/plant.py", "why": "a failure by something else counts as found", "from": "    if status and re.search(wanted, out):", "to": "    if status:", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "a precheck that passes and prints the text counts as found", "from": "    if status and re.search(wanted, out):", "to": "    if re.search(wanted, out):", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "faults are planted in a tree that fails already", "from": "        status, out = run(name)\n        if status:", "to": "        status, out = run(name)\n        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "a fault that was not found passes", "from": "int(found < planted or not whole)", "to": "int(not whole)", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "a component in which nothing can be planted passes", "from": "    return 2 if not planted else int(", "to": "    return int(", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "it runs beside a mutation run", "from": "    if lock is None:\n", "to": "    if lock is None and not os.path.exists(tree.save):\n", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"},
+ {"file": "tools/plant.py", "why": "another compiler's budget is taken out, which the text is not of", "from": "KEY = 'GNU-Debug-async'", "to": "KEY = 'Clang-async'", "cmd": "python3 -m unittest -q -f tools/tests/test_plant.py"}
+]

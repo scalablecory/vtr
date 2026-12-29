@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Tools batch 28** (2026-12-28):
+  - A gate runs the cheap tests of the components that use the changed one, four minutes
+    at most, and says which it left out. Its lint keeps to `CMAKE_BUILD_PARALLEL_LEVEL`.
+  - `check.py test NAME -p A,B` runs two presets side by side; `--stack 256K` runs a
+    program with a small stack; `usage.py output NAME_runs` writes its `.out` file;
+    `plant.py precheck COMPONENT` tries whether a check sees planted faults.
+  - `frames.py check` fails on a budget that no build reads. Those of `http` and `dhcp`
+    were taken out with the others; `frames.py drop-unread SPEC` does it for a new one.
+- **Typing to a Pico 2** (2026-12-28, decision 0280 items 12 to 15): `text.read_line()` on
+  the USB cable, and `pico::adc`, `pico::temperature` and `pico::spi`. `spi/immediate.hpp`
+  has `rate()` in addition. Nothing in your claims.
 - **A test of yours changed** (2026-12-28): `console_stall_demo.cpp` counted a write of 20
   ms as a stuck console, which a busy host does to it too. It now asks that all its writes
   come back in 7 s (`plan/upkeep.md`, "Slow and load-sensitive tests"). It failed twice in

@@ -48,8 +48,13 @@ def given(preset, env=None):
     there = base(windows)
     if not there:
         return env, None
-    folder = os.path.join(there, str(next(number)))
-    os.mkdir(folder)
+    folder = None
+    while not folder:
+        try:
+            os.mkdir(made := os.path.join(there, str(next(number))))
+            folder = made
+        except FileExistsError:  # of a test on another preset, whose process counts too
+            pass
     env = dict(os.environ if env is None else env)
     if windows:
         env.update(TMP=folder, TEMP=folder, WSLENV=':'.join(filter(None, [

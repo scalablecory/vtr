@@ -61,6 +61,7 @@ class Select(unittest.TestCase):
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
+                patch.object(check.preset_runs, 'side_by_side', return_value=False), \
                 patch.object(check, 'run_one_test',
                              side_effect=lambda a, p, b, n, c, pr: ran.append(n) or 0), \
                 contextlib.redirect_stdout(out):

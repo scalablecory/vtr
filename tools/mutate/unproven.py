@@ -36,14 +36,25 @@ def branch_entries(root, base):
     return out
 
 
-def last_verdicts(entries, tree):
-    """{index in `entries`: the last verdict that a run of `tree` (apply.Tree) gave it}."""
+class Named:
+    """`entries` by the names that the records have for them: `keys` and `texts`, a name for each.
+    They are the same in every worktree, and thousands of entries are looked for in fifty."""
+
+    def __init__(self, entries, root):
+        proofs = proven.Proofs(Tree(root), 'linux-gcc')
+        self.keys = [proofs.key(m) for m in entries]
+        self.texts = [json.dumps(m, sort_keys=True) for m in entries]
+
+
+def last_verdicts(named, left, tree):
+    """{index: the last verdict that a run of `tree` (apply.Tree) gave it}, of the entries `named`
+    (Named) with an index in `left`."""
     found = {}
-    wanted = {json.dumps(m, sort_keys=True): i for i, m in enumerate(entries)}
+    wanted = {named.texts[i]: i for i in left}
     # The records first, which keep no survivor's successor: a later run's file has the last word.
-    proofs = proven.Proofs(tree, 'linux-gcc')
-    for i, m in enumerate(entries):
-        record = proofs.records.get(proofs.key(m))
+    records = proven.Proofs(tree, 'linux-gcc').records
+    for i in left if records else ():
+        record = records.get(named.keys[i])
         if record:
             found[i] = record['verdict']
     for path in verdicts.files(tree):
@@ -71,14 +82,11 @@ def on_this_machine(entries, root, save=None):
     """{index in `entries`: its last verdict, of this checkout or else of another worktree}."""
     trees = [Tree(root, save)] + ([] if save or not entries else [
         Tree(d) for d in times.worktrees(root)])
-    left, last = list(range(len(entries))), {}
+    left, last, named = list(range(len(entries))), {}, Named(entries, root)
     for tree in trees:
         if not left:
             break
-        found = last_verdicts([entries[i] for i in left], tree)
-        for at, i in enumerate(left):
-            if at in found:
-                last.setdefault(i, found[at])
+        last.update(last_verdicts(named, left, tree))
         left = [i for i in left if i not in last]
     return last
 

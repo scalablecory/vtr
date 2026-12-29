@@ -33,6 +33,11 @@
 // and that the computer did not ask for again, comes twice: after a reset of the bus, or when it
 // was taken back. So an empty packet goes after one that was taken back: the computer may drop it
 // for a repeated one, and the text after it arrives.
+//
+// **What the computer sends** is thrown away, until typing.hpp hears it. All that this needs is
+// there; here are a pointer to it and the places where it is told. From then on each opening begins
+// with a question of two bytes, which no terminal shows: a port with its echo on sends them back,
+// and with them all that the board says (typing.hpp).
 #pragma once
 
 #include <array>
@@ -72,6 +77,26 @@ inline constexpr auto serial_parts = configuration<2>(
     interface_bytes({.number = 1, .endpoints = 2, .interface_class = usb::cdc::class_data}),
     endpoint_bytes(serial_in, usb::transfer_type::bulk, packet_bytes, 0),
     endpoint_bytes(serial_out, usb::transfer_type::bulk, packet_bytes, 0));
+
+// Who hears what the computer sends: typing.hpp's part of the function, which a program that never
+// reads does not have.
+struct listener {
+  enum class sign : std::uint8_t {
+    opened, // DTR rose
+    again,  // it was set, and is set once more
+    came,   // a reader without DTR
+    there,  // the port is open already, when the listener comes
+    closed, // DTR fell
+    reset,  // the controller has forgotten all
+    slept,  // the computer fell asleep or woke up
+    asked,  // the computer has taken the question
+  };
+  // Called within device::poll(). It uses neither the function nor the controller.
+  void (*told)(listener&, sign, time::instant now) noexcept;
+  std::uint8_t waits = 0;  // the size of the packet that the controller keeps for it
+  bool to_ask = false;     // the question has to go out, before all else, or is flying
+  bool needs_time = false; // it wants a poll each millisecond
+};
 } // namespace detail
 
 // The function (above). `Kept`, a power of two, is the memory for text in characters.
@@ -88,6 +113,8 @@ public:
   static constexpr time::duration taken_within = time::milliseconds(50);
   // Empty packets that are taken too soon after DTR fell, until no more is laid.
   static constexpr unsigned early_packets = 10;
+  // The question (above).
+  static constexpr std::string_view question = "\x01\x02";
 
   // The clock outlives it, and so do the texts of `who`.
   serial(const identity& who, time::clock_ref clock) noexcept
@@ -118,6 +145,18 @@ public:
     return reader_ == reader::there && !asleep_ &&
            (flying_ == packet::none || clock_.now() - sent_at_ < taken_within);
   }
+  static constexpr std::size_t kept = Kept;
+
+  // What came in this opening of the port while nobody listened: whether there was anything,
+  // whether it ended within a line that may go on, and whether its last character was a CR.
+  struct unheard {
+    bool any = false, cut = false, cr = false;
+  };
+  // For typing.hpp only. `who` hears from now on what the computer sends, and outlives the last
+  // poll.
+  unheard hear_with(detail::listener& who) noexcept;
+  [[nodiscard]] bool asleep() const noexcept { return asleep_; }
+  [[nodiscard]] time::instant now() const noexcept { return clock_.now(); }
 
   // For device.hpp only (device_function).
   [[nodiscard]] std::span<const std::byte> about() const noexcept { return about_; }
@@ -139,7 +178,7 @@ private:
     there,
   };
   // What the controller has for the computer. `knock` is the empty one.
-  enum class packet : std::uint8_t { none, knock, first, note, text };
+  enum class packet : std::uint8_t { none, knock, ask, first, note, text };
   using count = std::uint16_t; // positions in the ring; they count up and wrap
 
   [[nodiscard]] std::size_t size() const noexcept { return static_cast<count>(tail_ - head_); }
@@ -152,6 +191,10 @@ private:
   void taken(auto& cable) noexcept;
   // Whether the empty packet still has to be laid for one who may come.
   [[nodiscard]] bool may_come() const noexcept { return !port_closed_ || early_ < early_packets; }
+  void tell(detail::listener::sign what) noexcept {
+    if (listener_ != nullptr)
+      listener_->told(*listener_, what, clock_.now());
+  }
   void send_next(auto& cable) noexcept;
   void send_note(auto& cable) noexcept;
   void send_first(auto& cable) noexcept;
@@ -176,11 +219,13 @@ private:
   reader reader_ = reader::away;
   packet flying_ = packet::none;
   bool asleep_ = false;
-  bool uses_dtr_ = false;    // the computer has set DTR since it chose the configuration
+  bool dtr_ = false;         // as the computer has set it
   bool port_closed_ = false; // DTR fell, and nobody was seen to read since
   std::uint8_t early_ = 0;   // then: the empty packets that were taken at once
   bool empty_first_ = false; // a packet was taken back, and none was sent since
   bool watching_ = false;    // the frames
+  unheard unheard_{};        // while listener_ was null
+  detail::listener* listener_ = nullptr;
   // The rate and so on that the computer has set (PSTN 1.2, table 17): 115,200 baud, 8 bits. It
   // means nothing on this cable, and a computer reads back what it wrote. A new one arrives in
   // the second.

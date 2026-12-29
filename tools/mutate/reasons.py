@@ -73,6 +73,14 @@ class Change:
         self.new_text = {p: reads(os.path.join(root, p)) for p in changed}
         self.code = {p for p in changed if not NO_INPUT.search(p) and self.differs(p)
                      and not (ignore_added and self.old_text[p] is None)}
+        # What thousands of entries ask about the same oracles and files, answered once.
+        self.ordered = sorted(self.code)
+        self.linked = [p for p in self.ordered if '/tests/' not in p and
+                       p.endswith(includes.SOURCES + includes.HEADERS)]
+        self.beside = {}  # {directory: the changed files in it}
+        for p in self.ordered:
+            self.beside.setdefault(os.path.dirname(p), []).append(p)
+        self.near, self.below, self.gains = {}, {}, {}
         self.deltas, self.cmake, self.closures, self.graph = {}, {}, {}, None
         self.places = {}  # {id(entry): {reason: the first changed file that gives it}}
 
@@ -136,7 +144,9 @@ class Change:
         now a part of runs more than its cases (a file-scope object, an operator it
         replaces). What a header changes for the old files comes with their change."""
         out = {'new cases'}
-        d = units.delta(p, '', self.new_text[p])
+        if p not in self.gains:
+            self.gains[p] = units.delta(p, '', self.new_text[p])
+        d = self.gains[p]
         if in_files and d is not None:
             wanted = case_filter(m)
             if narrowed(m) and any(units.is_case(k) and wanted(p, k[0]) for k in d.gained):
@@ -154,9 +164,8 @@ class Change:
             out.add(self.own(m, own))
         tests, dirs_of = self.tables, getattr(self.tables, 'dirs', None)
         files, dirs, trees = since.oracle_inputs(m, self.root, tests, dirs_of)
-        for p in sorted(self.code):
-            beside = not p.endswith(since.SOURCE_EXTENSIONS) and under(p, dirs)
-            if p == own or not (p in files or beside or under(p, trees)):
+        for p in self.of_oracle(files, dirs, trees):
+            if p == own:
                 continue
             tested = '/tests/' in p or p.startswith('tests/')
             why = self.of_test_file(m, p, p in files) if tested else {'program'}
@@ -176,6 +185,14 @@ class Change:
             out.add('elsewhere')
         return out
 
+    def of_oracle(self, files, dirs, trees):
+        """The changed files that an oracle with these inputs (since.oracle_inputs) is made of."""
+        key = frozenset(files), frozenset(dirs), frozenset(trees)
+        if key not in self.near:
+            self.near[key] = [p for p in self.ordered if p in files or under(p, trees) or
+                              not p.endswith(since.SOURCE_EXTENSIONS) and under(p, dirs)]
+        return self.near[key]
+
     # -- the build
 
     def oracle_tests(self, m):
@@ -189,7 +206,7 @@ class Change:
     def built_differently(self, m):
         """The changed CMake file, preset or toolchain that builds its test in another way, or
         None."""
-        touched = [p for p in sorted(self.code) if p.endswith(('CMakeLists.txt', '.cmake'))
+        touched = [p for p in self.ordered if p.endswith(('CMakeLists.txt', '.cmake'))
                    or p == 'CMakePresets.json']
         if not touched:
             return None
@@ -250,12 +267,10 @@ class Change:
         """Whether another file its test program is built from changed. Of a command that is
         no `check.py test`, all that is known is that it tests the mutated file, so: a file
         of the same directory."""
-        code = [p for p in self.code if p != own and p not in files]
         if m.get('cmd') and not since.check_py_tests(since.cmd_words(m['cmd']))[0]:
-            home = os.path.dirname(own)
-            return any(os.path.dirname(p) == home for p in code)
-        code = [p for p in code if p.endswith(includes.SOURCES + includes.HEADERS)
-                and '/tests/' not in p]
+            return any(p != own and p not in files
+                       for p in self.beside.get(os.path.dirname(own), ()))
+        code = [p for p in self.linked if p != own and p not in files]
         if not code:
             return False
         roots = {f for f in files if f.endswith(includes.SOURCES)}
@@ -269,8 +284,11 @@ class Change:
         if self.graph is None:
             self.graph = includes.Includes(self.root, self.files())
         if trees:  # a script test: its directory's sources are its programs'
-            roots |= {f for f in self.graph.files if f.endswith(includes.SOURCES)
-                      and under(f, trees)}
+            where = frozenset(trees)
+            if where not in self.below:
+                self.below[where] = {f for f in self.graph.files if f.endswith(includes.SOURCES)
+                                     and under(f, trees)}
+            roots |= self.below[where]
         key = frozenset(roots)
         if key not in self.closures:
             self.closures[key] = self.graph.closure(roots)

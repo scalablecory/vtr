@@ -247,7 +247,7 @@
  {
   "file": "tools/check.py",
   "why": "a FILTER's run of part of a test is not recorded as the test's result",
-  "from": "    if args.filter is None:  # a FILTER's run is part of the test's",
+  "from": "    if not without_ctest(args):  # a FILTER's run is part of the test's, --stack's another",
   "to": "    if True:",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
  },
