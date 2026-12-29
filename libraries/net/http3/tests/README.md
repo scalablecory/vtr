@@ -136,10 +136,12 @@ alone wakes it), the twin with no deadline open after ten seconds; a request who
   second client's handshake ending after the stop closed with H3_NO_ERROR, never served;
   serve returning at once with no connection open (stopped before its first turn, and
   after the last connection's end); a second serve serving until its own stop; `valid`
-  refusing a negative `drain_timeout`; the drain's deadline kept when the timer fires for a
-  stall deadline that is gone, with a silent client; a close after the last acknowledgment
-  that comes before a later idle deadline; and serve returning at once when the last
-  connection's slot, in its closing period, goes to a client that is then refused.
+  refusing a negative `drain_timeout`; the drain's deadline kept when the timer fires for
+  a stall deadline that is gone, with a silent client; a close after the last
+  acknowledgment that comes before a later idle deadline; and serve returning at once when
+  the last connection's slot, in its closing period, goes to a client that is then
+  refused. A server without clients that gets a datagram of garbage, or refuses a client,
+  serves on and answers the next one.
 - `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

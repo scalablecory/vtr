@@ -367,7 +367,8 @@ namespace {
 
 // A server of one slot that can refuse a client its TLS session, and one client, answered.
 struct refusing {
-  explicit refusing(time::duration handler_runs)
+  // With `dials` false the test dials `first` itself.
+  explicit refusing(time::duration handler_runs, bool dials = true)
       : handler{&fx.ex, handler_runs},
         ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {this, &make}}, side->slots,
            records),
@@ -376,7 +377,8 @@ struct refusing {
         first(fx, at(3, 50000), 11) {
     first.app.requests[0].path = "/slow";
     fx.ex.spawn(serve(server, ep, stop.token(), served));
-    fx.ex.spawn(dial(fx, first));
+    if (dials)
+      fx.ex.spawn(dial(fx, first));
   }
   ~refusing() { (void)fx.shutdown(); }
   static quic::tls_session* make(void* p, std::size_t slot) noexcept {
@@ -397,6 +399,15 @@ struct refusing {
   h3::server<socket_t, exec::executor, awaited_handler> server;
   peer first;
 };
+
+// A datagram that is no packet of QUIC, to the server. `from` outlives it.
+task<void> send_garbage(fixture& fx, socket_t& from) {
+  vtr::lease out = fx.responses.try_acquire();
+  REQUIRE(!out.empty());
+  for (std::byte& octet : out.append(40))
+    octet = std::byte{0x17};
+  (void)co_await from.send_to(std::move(out), fx.server_ep);
+}
 
 } // namespace
 
@@ -422,6 +433,37 @@ TEST_CASE("http3 server: a stop ends though the last connection's slot went to a
     REQUIRE(s.fx.run_until([&] { return late.done; })); // it was told
     CHECK_EQ(late.conn.close_reason().code,
              static_cast<std::uint64_t>(quic::transport_error::connection_refused));
+  }
+}
+
+TEST_CASE("http3 server: a stray datagram or a refused client at a server without clients does "
+          "not end it") {
+  // Each gives no connection a turn while no slot is taken, which ends a server only once it
+  // was stopped.
+  for (const bool garbage : {true, false}) {
+    refusing s(time::milliseconds(1), false);
+    if (garbage) {
+      auto stranger = socket_t::bind(s.fx.net, at(5, 50002));
+      REQUIRE(stranger.has_value());
+      s.fx.ex.spawn(send_garbage(s.fx, *stranger));
+      REQUIRE(s.fx.run_until([&] { return s.dstats.datagrams_in == 1; }, time::seconds(1)));
+      (void)s.fx.run_until([] { return false; }, time::milliseconds(100));
+    } else {
+      s.refuse = true;
+      peer unwanted(s.fx, at(4, 50001), 12);
+      s.fx.ex.spawn(dial(s.fx, unwanted));
+      REQUIRE(s.fx.run_until([&] { return unwanted.done; }, time::seconds(60)));
+      CHECK_EQ(s.ep.statistics().refused, 1u);
+      s.refuse = false;
+    }
+    CHECK_EQ(s.ep.in_use(), 0u);
+    CHECK(!s.served);
+    s.fx.ex.spawn(dial(s.fx, s.first));
+    REQUIRE(s.fx.run_until([&] { return s.first.app.requests[0].done; }, time::seconds(5)));
+    CHECK_EQ(s.first.app.requests[0].status, 200u);
+    CHECK(!s.served);
+    s.stop.request_cancel();
+    REQUIRE(s.fx.run_until([&] { return s.served; }, drain * 2));
   }
 }
 
