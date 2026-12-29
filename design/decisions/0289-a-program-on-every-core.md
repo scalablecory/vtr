@@ -187,6 +187,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
 - Not built yet: HTTP/3.
+- **Open for HTTP/3:** a new client that waits behind a core that computes, while other
+  cores sleep. Over TCP one thread deals connections out, which ends that. Over UDP the
+  system's hash chooses the core, and to give the client to another costs a copy for each
+  of its packets. The counts of each core, beside the benchmark's rows, are to decide it.
 - `times::sending` begins again with each piece of an answer, in each version, so a client
   that takes a byte now and then keeps its answer in memory. A lowest rate is an item of
   phase 16.

@@ -201,11 +201,53 @@ second flight on it does not matter what the system does with a datagram.
 | who gets a new client | the kernel's hash of both addresses and ports | the system's hash of the same, over all processors, not the one on which anybody runs (measured on loopback: 1,024 clients came as 256, 257, 256, 255) |
 | the same client again | the same socket, while no socket joins or leaves | the same |
 | a processor without a socket | cannot be | its share goes to the first socket (measured: 464 of 512 with sockets for 4 of 32). So there is one for each |
-| evenly? | as a hash is: of 64 connections on 16 cores the fullest had twice the mean (measured with TCP) | the same kind |
+| evenly? | as a hash is: see below | more evenly than chance, for clients of one machine whose ports follow each other (the same measurement). For others not known |
 | a core that joins or leaves | the kernel divides anew: clients in their first flight may change cores | the same, for the processors of that core |
 
-Unlike TCP, no thread counts and gives a connection to the emptiest core. It would need a
-hop for each packet of nearly every connection.
+**How even is that?** Unlike TCP, no thread counts and gives a connection to the emptiest
+core. It would need a hop for each packet of nearly every connection. Worked out for a
+hash that is as good as chance, the fullest core over the mean (400 draws, their mean):
+
+| Connections | 2 cores | 4 | 8 | 16 |
+|---|---|---|---|---|
+| 64 | 1.1 | 1.3 | 1.5 | 2.0 |
+| 1,024 | 1.03 | 1.06 | 1.13 | 1.2 |
+| 10,000 | 1.01 | 1.02 | 1.04 | 1.07 |
+
+TCP on Linux measured the same: 1.75 to 2.0 and 1.25 on 16 cores. So with the benchmark's
+64 connections on 16 cores half of the machine is idle when the fullest core is full, if
+all clients ask equally much. On 2 cores it is a tenth.
+
+**The hard case** is another one: a new client whose core computes waits, while others
+sleep. 0289 took that away for TCP (one thread deals connections out); over HTTP/3 it
+stays, and 0289 names it as open.
+
+What others do (their sources and documents, read on 2026-12-29):
+
+| | Who gets a new connection | The same one when its address changes |
+|---|---|---|
+| MsQuic (Kestrel's) | the thread of the processor on which its packet came, so the system's hash. When that thread is overloaded the client is refused; to look for another is a TODO in its source | moves to the thread that gets the packets now, with new IDs |
+| nginx | the hash, with `reuseport`: a socket for each process | found only with `quic_bpf`, a filter in the kernel that reads the ID |
+| quinn (Tokio) | one socket and one task that reads it for all; each connection is a task that any thread may run | stays: nothing depends on the thread |
+
+So quinn is even and has one reader as its limit; the other two are as uneven as this.
+Kestrel's handlers run on .NET's pool, which spreads their work again. We have no pool
+behind it, so with few busy connections we lose more than Kestrel does.
+
+**What a person is told:** the README says "Over HTTP/3 the system chooses the core by a
+hash of the addresses. With thousands of connections that is even; with 64 on 16 cores the
+fullest has about twice its share, and the others wait for work." Beside it stand the
+numbers for UDP on both systems, from step 7.
+
+**What decides about a remedy:** each core counts the connections and the requests that it
+had over HTTP/3. At the end the server says the sum and the fullest core's in one line,
+when it had any on more than one core: "over HTTP/3: 64 connections on 4 cores, 22 of them
+on one; 130,211 requests, 44,118 of them on one". The suite reads that line and puts the
+fullest core beside each row of HTTP/3. If the rows show a loss, the remedy is the hop
+that is there already: a core that has more than its share, or computes, gives a first
+Initial on, and the owner's number in the ID does the rest. On Linux the owner can then
+open a socket that is connected to that client, and the kernel delivers without a hop, for
+a descriptor.
 
 **A client whose address or port changes**
 
@@ -284,6 +326,28 @@ otherwise. A longer datagram is dropped: `limit_receive` has told clients the si
 waits for room. The bell is the one that new connections ring. The answer leaves by the
 owner's own socket, which has the same port, so answers take no hop.
 
+**The ring empties into the driver's backlog** (`detail/backlog.hpp` on `quic-rings`,
+74619c03b), which `serve` fills from its socket already. So there is one place where
+datagrams wait long, and one order. Nothing goes by turns between two sources.
+
+- *When:* before each turn, which costs a look at one atomic when the ring is empty; and
+  at each look at the socket, first the socket and then the ring. What the two brought
+  within one look (100 µs) may stand in another order than it came. QUIC takes any order.
+- *Full:* at 8 MiB the ring is not emptied either. It fills, and the core that has a
+  datagram for it drops and counts. A stranger who fills the backlog delays everybody on
+  that core, those who moved there included, and nobody else.
+- *Its time:* each datagram carries the time at which the first core took it from its
+  socket. The backlog's head gets that field (8 bytes for each datagram that waits), since
+  a due timer is to wait for datagrams that came before it. All cores read one clock of
+  the system. A time that is later than the owner's own "now" counts as now.
+- *Passed on once:* the head also says that it was passed, so the owner passes it no
+  further.
+- *No frame:* passing on, emptying and ringing are plain functions over memory that is
+  there from the start. `serve` awaits what it awaits now, and the bell calls `end_wait`.
+  The test that refuses every block after the start runs with datagrams that are passed.
+- *It needs* a socket that hands out what waits (`io::waiting_datagram_socket`), which
+  Linux has and Windows does not yet: step 7 builds it there, with the sockets.
+
 **Sockets.** A core opens its socket when its server begins, and closes it when its last
 connection has ended. So no client waits at a socket of a core that never serves.
 
@@ -295,19 +359,32 @@ connection has ended. So no client waits at a socket of a core that never serves
 - **Windows:** `SIO_CPU_AFFINITY` before the bind, as MsQuic does it. The first core that
   comes binds once without it and closes, so that a program which has the port is found.
   One that comes later and uses the same call gets in, and Windows says nothing; another
-  vtr server is refused before that, at the TCP port of the same number. A core with
-  several sockets has one operation waiting at each, which takes no buffer (a receive of 0
-  bytes that only looks), and then reads without waiting until the socket is empty. So
-  eight sockets hold no eight buffers, and the driver sees one socket.
+  vtr server is refused before that, at the TCP port of the same number. The driver
+  sees one socket, however many the core has (below).
 - **Not known, on both:** how a real network card divides (loopback alone was tried).
   Nothing above rests on it but how even it is.
+
+**What several sockets on one core cost on Windows** (32 processors and 4 cores: 8 each).
+At each socket one receive waits, with a buffer of 1,500 bytes of its own. When it is
+complete it is the oldest datagram there; the rest is read without waiting, and the next
+receive begins. This is the design, to be measured at step 7:
+
+| | Cost |
+|---|---|
+| nothing comes | nothing wakes and nothing looks: a receive that waits takes no time. 32 handles and 48 KB of buffers for the machine, and what Windows keeps for a socket |
+| a datagram now and then | one wake and one call that begins the next receive, as with one socket; and a copy of the datagram out of the socket's own buffer |
+| one socket has everything | the driver's looks ask only the sockets that have given something since they were last found empty: that one. The seven others cost nothing. After the last datagram one call finds nothing |
+| all eight have something | each is asked in turn, 16 datagrams at a time, so that a loud one does not keep the others waiting. Each has the system's buffer for itself |
+| a socket that gets its first datagram while the driver works | is seen when `serve` next waits, after at most 16 datagrams of the backlog. Until then the system holds it |
+
+A program on all processors has one socket for each core.
 
 ### Who waits for whom, between cores
 
 | Who | For whom | How long | Then |
 |---|---|---|---|
 | a core with a datagram for another | nobody | - | no room, or the other has left: dropped and counted, and the client sends again |
-| a datagram in the ring | the owner's loop | until its handlers suspend, as in its socket | taken by turns with the socket's own, so neither keeps the other waiting |
+| a datagram in the ring | the owner's loop | until its handlers suspend, as in its socket | into the backlog, behind what came before it |
 | an owner that sleeps | its bell | as for a new connection | the same order as in `dealing.hpp`: say that it sleeps, look once more, sleep |
 | a core that starts | the first one's key and certificate | as with https today: hears the stop | - |
 | a core that starts, no memory for its ring | nobody | - | the server throws `out_of_space`, as for its first buffers |
@@ -329,15 +406,15 @@ What `net::run` alone gives stays the same to the byte: each piece is chosen by 
 
 | Component | What | Whose |
 |---|---|---|
-| `quic` | `core_names`: puts a core's number into an ID and reads it out; plain functions and a key. The config of an endpoint may have one: then IDs and Retry IDs are made with it, `outcome` has `other_core`, and no reset goes out for such an ID. A second `receive` for a datagram that was passed on, which passes nothing on | mine; `connection_ids.cpp` and `endpoint.cpp` after asking a3273abf4cb694a4c |
+| `quic` | `core_names`: puts a core's number into an ID and reads it out; plain functions and a key. The config of an endpoint may have one: then IDs and Retry IDs are made with it, `outcome` has `other_core`, and no reset goes out for such an ID. A second `receive` for a datagram that was passed on, which passes nothing on | mine, all of `quic`, once `quic-rings` is merged (the lead) |
 | `quic` | places that grow: when no slot is free, the endpoint asks for one more (`endpoint_config::more`, null today) and takes the connection in with a new number. One that has been free for a while goes back | the same |
-| `quic` | `driver::serve` with a side entrance: before it waits, and by turns with the socket, it takes what the ring has; who rings calls the driver's `wake`. A template parameter whose default is nothing | the same, `adapter.hpp` |
+| `quic` | `driver::serve` with a side entrance: it empties the ring into its backlog; who rings ends its wait. The backlog's head gets the time and "passed on". A template parameter whose default is nothing | the same, `adapter.hpp` |
 | `network` | `detail/passing.hpp`: the ring, many writers and one reader, its closed mark; the bell and the look before sleep in `on_core`; `bind_for_all(at)` on a core's network | mine |
-| `uring`, `net-linux` | `udp_options::reuse_port`, and the socket behind `bind_for_all` | one field in `uring`, through the lead |
-| `iocp`, `net-windows` | the option, and the several sockets as one | mine |
+| `uring`, `net-linux` | `udp_options::reuse_port`, and the socket behind `bind_for_all` | mine; `uring` is ours while the Linux lead is away (the lead) |
+| `iocp`, `net-windows` | the option; the several sockets as one, with `receive_waiting` | mine |
 | `network-testing` | the made-up network divides one port by a hash that the test chooses, and can move a client | mine |
 | `http3` | an object for each request; the streaming handlers' stop at once; `refusal_response`; what HTTP/2's readers found, looked for here (half a head, a reset with a handler that goes on, an answer that nobody takes) | mine |
-| `web-server` | `web/h3.hpp`, an option beside `web::https`; `Alt-Svc` in the answers over TCP; one count of connections | mine |
+| `web-server` | `web/h3.hpp`, an option beside `web::https`; `Alt-Svc` in the answers over TCP; one count of connections; each core's counts and the line at the end | mine |
 
 **`limits::connections` over TCP and QUIC.** TCP's count is the accepting thread's, QUIC's
 is each core's. With the limit set and `web::h3` there, each side first writes its own new
@@ -357,8 +434,16 @@ net::run_on_every_core(
 
 "serving on https://127.0.0.1:8443/, on 8 cores" stays the one line. A browser comes over
 HTTP/2 first and goes to HTTP/3 when it has read `Alt-Svc`. It does so only with a
-certificate that it trusts, which the guide has to say: with the server's own certificate
-a browser may stay with HTTP/2.
+certificate that it trusts. So the guide's first example says beside it that a browser may
+stay with HTTP/2 under the server's own certificate, and how to see HTTP/3 all the same,
+with a curl that is built for it (tried before it is written down):
+
+```sh
+curl --http3-only --insecure https://127.0.0.1:8443/porch       # the server's own one
+curl --http3-only --cacert authority.pem https://lamp.example/  # one from an authority
+```
+
+`--insecure` believes any certificate, so it is for one's own machine alone.
 
 **Order, each a commit with its tests:**
 
@@ -367,10 +452,12 @@ a browser may stay with HTTP/2.
 3. The driver's side entrance, on the made-up network: a client that moves, on 4 cores in
    one thread.
 4. `http3`: an object for each request, the stop, the refusals.
-5. `web::h3` on one core, both systems.
-6. The sockets for each core, Linux and then Windows; `web::h3` on every core. A fresh
-   reader before the documents.
-7. Places that grow, and 10,000 quiet connections with what each holds.
+5. Places that grow, and 10,000 quiet connections with what each holds. Until then a core
+   has a fixed number of places that nobody configured, so HTTP/3 is neither called done
+   nor measured with many connections before this.
+6. `web::h3` on one core, both systems.
+7. The sockets for each core, Linux and then Windows; `web::h3` on every core, with the
+   counts of each. A fresh reader before the documents.
 
 **Tests, each red without its line:** the rule as a plain function over what is known
 here, the kind of packet, the token and the name; a model with random clients whose ports
@@ -387,8 +474,9 @@ client that closes its socket and goes on from another port.
   microseconds.
 - A client that has moved takes the hop for the rest of its connection. On Linux its owner
   could open a socket connected to it, to which the kernel delivers.
-- A new connection on a core that is far fuller could be given to another, for a hop with
-  each packet: worth it for four connections with a hundred streams, not for thousands.
+- A new connection on a core that is far fuller, or computes, could be given to another,
+  for a hop with each packet: worth it for four connections with a hundred streams, not
+  for thousands. The line at the end and the suite's rows decide it.
 
 ## HTTP/2 and h2c (read on 2026-12-29, no code yet)
 
