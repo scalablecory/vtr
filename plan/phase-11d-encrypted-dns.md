@@ -42,7 +42,11 @@ every host it builds for, its dashboard shows it, and each protocol library meet
 - From phase 11 (2026-12-17):
   - [x] EDNS(0) (RFC 6891) in `dns`, beside the TCP fallback, and DNS over TLS (RFC 7858,
         RFC 8310's Strict profile) for every program with a network: `dns::over_tls`
-        (`dns-over-tls`, decision 0284; GAP-5).
+        (`dns-over-tls`, decision 0284; GAP-5). Run at the close (2026-12-28), in place of
+        the whole gates: the 24 new mutation entries (all killed), lint with clang-tidy,
+        the 8 test programs of both on linux-asan, the release and link-probe steps for
+        `dns-over-tls`, and quick tests of `network`, `net-config` and `ntp-keeper`.
+    - [ ] Two rewritten mutation entries of `net-config` (102, 106) have never run.
     - [ ] partial: RFC 8310 9's resumption of a session (MUST), for which `tls-connect`
           has to give out a ticket (TFD-1).
     - [ ] partial: RFC 8310 9's raw public keys (MUST), or a pin of the server's key,
