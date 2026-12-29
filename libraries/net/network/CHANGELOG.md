@@ -47,5 +47,7 @@ Usage guide unchanged: a program says `net::machine_name`, which calls it.
 - `connect_error::not_running`: the `run` of such a network has ended, or not begun.
 - `run` tells such a network, if it has `tell(line)`, that a task which nobody waits for
   still sleeps when it returns.
+- `detail/dealing.hpp`: how one thread deals connections out to several cores.
+Usage guide unchanged: no program calls it yet.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.
