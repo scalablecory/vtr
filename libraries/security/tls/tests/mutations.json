@@ -55,5 +55,13 @@
   "test": "tls_record_test",
   "filter": "describes itself by the alert's name",
   "why": "an alert failure's what() names its alert"
+ },
+ {
+  "file": "libraries/security/tls/src/handshake.cpp",
+  "from": "    const std::size_t least = m.extensions.find(ext::supported_versions) != nullptr ? 8 : 0;\n    w.close(e, least, 0xffff);",
+  "to": "    w.close(e, 8, 0xffff);",
+  "test": "tls_handshake_test",
+  "filter": "shorter than 8",
+  "why": "a TLS 1.2 ClientHello's extensions block shorter than 8 writes back unchanged"
  }
 ]

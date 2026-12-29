@@ -536,7 +536,11 @@ void write_client_hello(writer& w, const client_hello& m) noexcept {
   if (m.has_extensions) {
     const auto e = w.open(2);
     write_entries(w, m.extensions);
-    w.close(e, 8, 0xffff);
+    // extensions<8..2^16-1> is a TLS 1.3 hello's (one with supported_versions); a TLS 1.2
+    // client's block is extensions<0..2^16-1> and may be shorter, as parse_client_hello
+    // reads it.
+    const std::size_t least = m.extensions.find(ext::supported_versions) != nullptr ? 8 : 0;
+    w.close(e, least, 0xffff);
   }
   end_message(w, msg);
 }

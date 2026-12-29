@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `write_client_hello` writes a ClientHello with no `supported_versions` and an empty or
+  short extensions block as it read it, instead of failing on the 8-byte minimum that TLS
+  1.3 sets for a hello carrying `supported_versions` (`handshake.cpp`).
 - A usage guide, `USAGE.md`, over the examples, whose output is checked now: both sides in
   memory (`handshake.cpp`), the record layer alone (`records.cpp`) and a refusal
   (`client_only.cpp`, which now also shows that a failed connection fails again and

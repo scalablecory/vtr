@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An LSDA action's displacement is summed with its offset in unsigned arithmetic, so a sum
+  that overflows the signed integer is refused as `truncated` (`walk_actions`,
+  `lsda.hpp`). Usage guide unchanged: the guide's example throws and catches without
+  hand-built LSDA tables.
 - An exception that nobody catches is printed with its type and text before the panic, on
   every vtr platform but `rp2350-gpsdo-hat`, which has no console (`uncaught.hpp`,
   decision 0257 item 20).
