@@ -47,6 +47,7 @@ struct pump_state {
   std::deque<peer_stream> streams;
   io::cancel_source* poke = nullptr;
   int ended = 0;
+  std::vector<std::uint32_t> last_numbers; // of each GOAWAY that came: its last stream
   bool closed = false;
   void wake() {
     if (poke != nullptr)
@@ -136,6 +137,8 @@ inline void take_events(pump_state& st) {
       p.take(r.consumed);
       return;
     }
+    if (r.ev.kind == http2::event_kind::goaway)
+      st.last_numbers.push_back(r.ev.last_stream);
     for (auto& s : st.streams) {
       if (s.id != r.ev.stream || s.ended)
         continue;

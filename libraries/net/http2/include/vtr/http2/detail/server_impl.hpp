@@ -107,7 +107,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::needs_room(const event
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::cancel_token stop) {
+template <bool Apart>
+vtr::task<void>
+server_connection<Stream, Timers, Handler, Storage>::serve_until(io::cancel_token stop) {
   ++stats_->connections;
   if (!cfg_->valid() || !http::handler_fields_ok(*h_)) {
     ++stats_->invalid_config;
@@ -133,7 +135,7 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
   }
   connection c(pcfg_, storage_.view(), stats_->protocol);
   c_ = &c;
-  if constexpr (tasked)
+  if constexpr (tasked && !Apart)
     wake_.stop = stop;
   bool stopping = false, goaway = true;
   for (;;) {
@@ -166,6 +168,11 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       expire_requests(); // the deadlines passed, if any
     if constexpr (tasked) {
       wake_.woken = false;
+      // Here, not below where the output is empty: a handler that always writes keeps it full.
+      // At each turn, for a handler may be who requests `ending`.
+      if constexpr (streamed && Apart)
+        if (stop.requested())
+          stop_streams();
       if constexpr (streamed)
         take_posts(); // what does not fit waits for the flush below
       answer_ended();
@@ -196,7 +203,8 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       break; // the client opens no more streams: our GOAWAY, then close
     if constexpr (pulled) {
       if (parked_.stream != 0) { // no read until the parked DATA is stored or dropped
-        co_await wait_parked(stop);
+        // At `ending` the body goes on arriving; the wait's end sees it (accept_backoff).
+        co_await wait_parked(Apart ? wake_.stop : stop);
         continue;
       }
     }

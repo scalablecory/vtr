@@ -135,4 +135,11 @@ void server_connection<Stream, Timers, Handler, Storage>::stop_handlers() noexce
       c.run.stop->request_cancel();
 }
 
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::stop_streams() noexcept {
+  for (auto& c : ctx_)
+    if (c.run.task && !c.run.ended && streams_out(c))
+      c.run.stop->request_cancel();
+}
+
 } // namespace vtr::http2

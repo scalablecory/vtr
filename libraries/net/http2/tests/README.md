@@ -93,6 +93,12 @@ What each test checks; the README's Verification is the summary.
   trickled in before each `read_timeout` answered 408 at it for the buffered, streaming
   and mixed kinds beside streams answered as usual, none when unset, a deadline left by an
   ended request not ending the connection, and a negative one refused.
+- `http2_ending_test` (7 cases): `run(ending, cut)`: an awaited request answered in full
+  after `ending` while one on its way is refused, both GOAWAYs' last numbers; stopped at
+  `cut` and its answer sent; an event stream stopped at `ending` beside it, and a handler
+  that writes without a pause; a body still arriving at `ending` served, one complete
+  after `cut` begun with its stop requested; a parked pulled body arriving whole; a
+  buffered handler.
 - `http2_window_test` (12 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline

@@ -283,8 +283,26 @@ A request for whose stack there is no memory is answered 503, as `http2` does fo
 **The end needs two signals in `http2`, which has one.** `run(stop)` asks every handler to
 stop in the moment in which it sends GOAWAY. `web::serve` promises an open request five
 seconds (`times::last_answers`) first. So `run(ending, cut)`: at `ending` GOAWAY, no new
-stream, and the streaming handlers stop; at `cut` the others too. Callers with one signal
-give it as both, and nothing changes for them.
+stream, and the streaming handlers stop; at `cut` the others too. `run(stop)` stays as it
+is, to the byte: what the second signal costs is only in the other call.
+
+| Who, on an open connection | at `ending` | at `cut` |
+|---|---|---|
+| no request | GOAWAY, the PING's answer or `linger`, the close | is gone already |
+| a request still arriving, buffered or pulled | goes on arriving, its handler is called | its handler starts with its stop requested |
+| an awaited handler that runs | goes on, its answer is sent | its stop is requested; what it answers is sent |
+| a streaming handler | its stop is requested: what it writes from then on fails, and its stream is reset, as with one signal | has ended, unless it does not listen |
+| an answer that is on its way | goes on | goes on: `write_timeout`, `read_timeout` and `window_timeout` bound it, nothing else |
+| a request on its way here | REFUSED_STREAM until the last GOAWAY; after that the client knows it by the last number | the same |
+| a handler that listens to nothing | holds `run` | holds `run` |
+
+- The fifth line: `cut` does not end the connection. A client that opens its window a
+  little at a time could hold it for ever. HTTP/1.1's token for a connection
+  (`visit::hard`) ends reads and writes, and `web-server`'s stream does the same here.
+- "Streaming" holds a finite download too, if a streaming handler writes it. In
+  `web-server` only event streams are of that kind, and there HTTP/1.1 does the same.
+- `ending` is seen between two writes of the loop, not at once: a handler that always has
+  something to write may not keep the loop from looking.
 
 GOAWAY goes in two steps (RFC 9113 6.8), which `connection::shutdown` does already: first
 with the highest number there is and a PING, so that no request on its way is lost without
@@ -316,10 +334,11 @@ added up, not measured:
   and about 700 bytes for its place: some 9 KiB, and the handler's own frame. With a body
   also `receive_bytes` (16 KiB) and at most `body_bytes` (64 KiB), but for those the
   client sends the bytes. So 1.6 MB from one client can hold 1 GB here.
-- *To bring down later:* the 4 KiB for the answer are not needed before the handler
-  writes. `call_handler` takes them first and an awaited handler holds them while it
-  waits; a streaming handler takes them when it writes. What has to be settled for that:
-  now a request without a buffer is refused with 503 before the handler has done anything.
+- *To bring down later, not in this batch:* the 4 KiB for the answer are not needed before
+  the handler writes, and an awaited handler holds them while it waits. The early 503
+  stays (the lead): a handler that has done something and then cannot answer is worse. A
+  buffer taken at the first write is possible only where it can be shown that the handler
+  has nothing to undo by then.
 - *Why HTTP/1.1 did not have this:* there each waiting request costs the client a
   connection and us a descriptor, of which there are only so many.
 

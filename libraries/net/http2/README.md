@@ -206,6 +206,15 @@ finish; one opened after the stop is refused (REFUSED_STREAM, counted in
 left. A connection closed at once (`idle_timeout`, a broken peer) sends the final GOAWAY
 alone.
 
+`server_connection::run(stop)` requests every handler's stop with that. `run(ending, cut)`
+gives the open requests time: at `ending` GOAWAY goes and only the streaming handlers are
+stopped, whose responses may have no end of their own (one that is cut short ends with
+RST_STREAM); the awaited handlers go on until `cut`. A request whose body is still
+arriving at `ending` is served too. Neither signal ends the connection: an answer goes out
+as slowly as its client takes it, within `write_timeout`, `read_timeout` and
+`window_timeout`. A caller who has to end sooner ends the stream's reads and writes. A
+handler that does not listen to its stop holds `run`.
+
 ### Pulled bodies
 A streaming or pulling handler's body goes through at most `body_buffers` (4) `conn_pool`
 buffers per stream, plus one while the reader still holds the front of the first: the
@@ -347,7 +356,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
-  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
+  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the end
+  with two signals (7 cases of `http2_ending_test`); the
   window deadline, its wait told, and control frames before DATA (11 cases of
   `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of

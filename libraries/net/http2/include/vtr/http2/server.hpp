@@ -213,7 +213,7 @@ struct server_stats {
   // while their awaited handlers were still running.
   std::uint64_t refused_no_slot = 0;
   // Streams refused (REFUSED_STREAM, not processed: the client may retry them) because they
-  // opened after the server's stop, between its two GOAWAY frames: its handlers are stopped.
+  // opened after the server's stop (or `ending`), between its two GOAWAY frames.
   std::uint64_t refused_stopping = 0;
   // Pulled bodies (streaming and pulling handlers): DATA that did not fit its stream's
   // body_buffers (a peer over the window before it acknowledged our SETTINGS) parked, and
@@ -333,7 +333,21 @@ public:
                     alloc::arena_memory& memory) noexcept;
   server_connection(const server_connection&) = delete;
 
-  vtr::task<void> run(io::cancel_token stop);
+  // Serves the connection until it has ended and every handler has returned. At `stop`: GOAWAY,
+  // no new stream, and every handler's stop is requested.
+  vtr::task<void> run(io::cancel_token stop) { return serve_until<false>(stop); }
+  // The same with time for the last answers. At `ending`: GOAWAY, no new stream, and the stop of
+  // the streaming handlers alone. The requests that are open go on, one still arriving too. At
+  // `cut`, requested with `ending` or after it, the stop of the others. What they answer is
+  // still sent, however slowly the client takes it, within server_config's timeouts: a caller
+  // who has to end sooner ends the stream's reads and writes.
+  vtr::task<void> run(io::cancel_token ending, io::cancel_token cut) {
+    if constexpr (tasked)
+      wake_.stop = cut;
+    else
+      (void)cut; // a buffered handler has returned before anybody can ask it to stop
+    return serve_until<true>(ending);
+  }
 
   // A request body a handler pulls, and a streaming handler's response
   // (detail/server_stream.hpp).
@@ -531,6 +545,8 @@ private:
   // Requests the stop of every handler still running. Out of line: once per connection, its
   // loop over the slots is not run()'s to carry.
   [[gnu::cold, gnu::noinline]] void stop_handlers() noexcept;
+  // The same for the streaming handlers alone, whose responses have no end of their own.
+  [[gnu::cold, gnu::noinline]] void stop_streams() noexcept;
   // A handler ended: the connection's read, when one is waiting, is canceled, so the loop
   // answers it; at the connection's end, the waiting loop is resumed instead (returned).
   std::coroutine_handle<> handler_ended() noexcept;
@@ -661,6 +677,10 @@ private:
   void note_buffers() noexcept;
   // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
   bool take_output() noexcept;
+  // The connection's loop, run()'s. `Apart`: `stop` is run()'s `ending`, and its `cut` is in
+  // wake_.stop.
+  template <bool Apart>
+  vtr::task<void> serve_until(io::cancel_token stop);
   vtr::task<bool> flush();
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
@@ -684,7 +704,7 @@ private:
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
   struct waking {
-    io::cancel_token stop;                // run()'s, linked into each handler's stop
+    io::cancel_token stop;                // run()'s (its `cut`), linked into each handler's
     io::cancel_source* reading = nullptr; // read_more's, while it reads
     std::coroutine_handle<> waiter;       // run(), while it waits for the last handlers
     unsigned running = 0;                 // handler tasks started and not yet ended

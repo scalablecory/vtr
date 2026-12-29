@@ -56,7 +56,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::on_request(const event& ev) noexcept {
-  if (c_->shutting_down()) [[unlikely]] { // opened after the stop: its handler would be too
+  if (c_->shutting_down()) [[unlikely]] { // opened after the server's stop
     ++stats_->refused_stopping;
     c_->reset(ev.stream, error_code::refused_stream); // not processed: the client may retry
     return;

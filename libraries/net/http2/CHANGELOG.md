@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `server_connection::run(ending, cut)`: at `ending` GOAWAY, no new stream, and the
+  streaming handlers stopped; the awaited ones go on until `cut`. `run(stop)` does what it
+  did.
+- Usage guide unchanged: its servers end with one signal, through `serve`.
 - HPACK's `find_static` compares the names of the right length, not all 61. What it finds
   is the same.
 - Usage guide unchanged: no call and no octet differs.
