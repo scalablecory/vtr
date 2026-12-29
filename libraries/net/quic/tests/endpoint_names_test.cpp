@@ -205,7 +205,21 @@ TEST_CASE("quic endpoint: the reset token of the ID in use is known, also after 
     CHECK(e.h.ep->consistent());
   };
   next(5, 0x55); // retires all that came before
-  next(6, 0x66);
+  {
+    // A token that as many have as may is refused, which leaves the endpoint as it was.
+    namespace detail = vtr::quic::detail;
+    detail::seat_owner& owner = (detail::seat_owner&)*e.h.ep; // reaches the private base
+    detail::seat many(e.h.server);
+    std::array<std::byte, reset_token_size> token{};
+    token.fill(std::byte{0x77});
+    for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
+      REQUIRE(owner.add_name(many, detail::name_kind::reset_token, token) ==
+              detail::seat_owner::answer::added);
+    next(6, 0x77);
+    for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
+      owner.remove_name(many, detail::name_kind::reset_token, token);
+  }
+  next(7, 0x66);
   const auto reset_with = [&](std::uint8_t mark) {
     std::vector<std::byte> d(60, std::byte{0x40});
     std::fill(d.end() - reset_token_size, d.end(), std::byte{mark});
