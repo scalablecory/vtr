@@ -5,6 +5,8 @@
 #include <cmath>
 #include <optional>
 #include <system_error>
+#include <utility>
+#include <vtr/http/parser.hpp>
 #include <vtr/uri/uri.hpp>
 
 namespace load {
@@ -116,17 +118,57 @@ std::expected<std::vector<int>, std::string> read_processes(std::string_view tex
                  quoted(text));
 }
 
+// "Authorization: Bearer abc". A refusal does not repeat the value, which may be a secret.
+std::expected<header, std::string> read_header(std::string_view text) {
+  const std::size_t colon = text.find(':');
+  if (colon == std::string_view::npos || colon == 0)
+    return refusal("--header takes a name, a colon and a value in one pair of quotes, as in "
+                   "--header \"Authorization: Bearer abc\"");
+  const std::string_view name = text.substr(0, colon);
+  std::string_view value = text.substr(colon + 1);
+  const auto blank = [](char c) { return c == ' ' || c == '\t'; };
+  while (!value.empty() && blank(value.front()))
+    value.remove_prefix(1);
+  while (!value.empty() && blank(value.back()))
+    value.remove_suffix(1);
+  if (!std::all_of(name.begin(), name.end(), vtr::http::is_tchar))
+    return refusal(quoted(name) + " is no name of a header");
+  if (value.empty())
+    return refusal("--header " + quoted(name) +
+                   " has no value. The whole goes in one pair of quotes, as in --header \"" +
+                   std::string(name) + ": abc\"");
+  if (std::any_of(value.begin(), value.end(), [](char c) {
+        return (static_cast<unsigned char>(c) < ' ' && c != '\t') || c == '\x7f';
+      }))
+    return refusal("the value of --header " + quoted(name) + " has a line break or the like in it");
+  if (vtr::http::iequal(name, "host"))
+    return refusal("--header has no Host: it is that of the address");
+  // They say where a request ends, or what becomes of its connection.
+  constexpr std::string_view own[] = {
+      "connection", "content-length",   "expect", "http2-settings",
+      "keep-alive", "proxy-connection", "te",     "transfer-encoding",
+      "trailer",    "upgrade"};
+  for (const std::string_view one : own)
+    if (vtr::http::iequal(name, one))
+      return refusal(quoted(name) + " is this program's own to say, not for --header");
+  return header{std::string(name), std::string(value)};
+}
+
 } // namespace
 
 std::string target::address() const { return (secure ? "https://" : "http://") + authority + path; }
 
 std::string target::request() const {
-  return "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n";
+  std::string out = "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n";
+  for (const header& each : headers)
+    out += each.name + ": " + each.value + "\r\n";
+  return out + "\r\n";
 }
 
 std::expected<options, std::string> read_options(std::span<const char* const> words) {
   options out;
   bool has_target = false;
+  std::vector<header> headers; // of the target, which may come behind them
   std::string refused;
   // Puts the value of `read` in its place, or notes why there is none.
   const auto keep = [&refused](auto& place, auto read) {
@@ -153,9 +195,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       continue;
     }
     constexpr std::string_view known[] = {
-        "--connections",       "--at-once",    "--rate",    "--server-cpu",
-        "--server-processors", "--server-pid", "--seconds", "--runs",
-        "--warm-up",           "--threads",    "--trust",   "--addresses"};
+        "--connections", "--at-once",   "--rate",  "--server-cpu", "--server-processors",
+        "--server-pid",  "--seconds",   "--runs",  "--warm-up",    "--threads",
+        "--trust",       "--addresses", "--header"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -166,13 +208,16 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       return refusal("there is no " + std::string(name) + ". --help says what there is");
     if (equals == std::string_view::npos) {
       if (i + 1 == words.size())
-        return refusal(std::string(name) + (name == "--trust"
-                                                ? " needs a file or a fingerprint after it"
-                                                : " needs a number after it"));
+        return refusal(std::string(name) +
+                       (name == "--trust"    ? " needs a file or a fingerprint after it"
+                        : name == "--header" ? " needs a name, a colon and a value after it"
+                                             : " needs a number after it"));
       value = words[++i];
     }
     if (name == "--trust")
       out.trust = value;
+    else if (name == "--header")
+      keep(headers.emplace_back(), read_header(value));
     else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
     else if (name == "--addresses")
@@ -200,6 +245,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal(refused);
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
+  out.to.headers = std::move(headers);
   if (!out.trust.empty() && !out.to.secure)
     return refusal("--trust is for an https:// address: there is no certificate with http://");
   if (out.rate > 0 && !out.server_cpu.empty())
@@ -235,6 +281,9 @@ std::string_view help_text() noexcept {
          "  --warm-up N      seconds before that, not measured (2)\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
          "  --threads N      threads that make the load (a quarter of the processors)\n"
+         "  --header \"NAME: VALUE\"\n"
+         "                   goes with each request, as \"Authorization: Bearer abc\" for a page\n"
+         "                   behind a sign-in; may be given several times\n"
          "  --trust FILE     for https: the server's own certificate, or that of the authority\n"
          "                   that signed it, as a .pem file; or the certificate's SHA-256\n"
          "                   fingerprint. Without it, the authorities that this system trusts\n"

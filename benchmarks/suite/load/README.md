@@ -29,6 +29,7 @@ runs on Linux and speaks HTTP/1.1, and with `https://` HTTP/1.1 by TLS 1.3.
 | `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
+| `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
 | `--trust FILE` | for https: a `.pem` file with the server's own certificate, or with that of the authority that signed it; or the SHA-256 fingerprint of the server's certificate | the authorities that this system trusts |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
 
@@ -150,7 +151,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_words_test` (33 cases): what is typed, the first look, and every line of the
+- `load_words_test` (34 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.

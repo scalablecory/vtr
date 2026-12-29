@@ -680,5 +680,37 @@
   "to": "      what.addresses + 100 < least) {",
   "test": "load_program_test",
   "why": "more connections than there are ports fail without a word on why"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  out.to.headers = std::move(headers);",
+  "to": "  out.to.headers = std::vector<header>(headers.begin(), headers.begin() + 1 - 1);",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "--header is taken and not sent"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "        return (static_cast<unsigned char>(c) < ' ' && c != '\\t') || c == '\\x7f';",
+  "to": "        return c == '\\r' || c == '\\x7f';",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a line feed in a value begins another header"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "  if (vtr::http::iequal(name, \"host\"))",
+  "to": "  if (name == \"host\")",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a request has two Host fields"
+ },
+ {
+  "file": "benchmarks/suite/load/report.cpp",
+  "from": "  if (status == 401)",
+  "to": "  if (status == 403)",
+  "test": "load_words_test",
+  "filter": "a header goes with each request",
+  "why": "a page behind a sign-in is measured as a refusal, without the way out"
  }
 ]

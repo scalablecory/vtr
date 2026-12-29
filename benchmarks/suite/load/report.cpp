@@ -185,6 +185,15 @@ std::string too_little_text() {
          "process does its work. Name that one with --server-pid";
 }
 
+std::string odd_status(std::uint16_t status) {
+  if (status < 300)
+    return "";
+  const std::string begin = "The server answers with status " + std::to_string(status) + ". ";
+  if (status == 401)
+    return begin + "It wants a sign-in: --header \"Authorization: Bearer abc\" sends one along.\n";
+  return begin + "Is it the right page?\n";
+}
+
 std::string whole_percent(double share) {
   std::array<char, 32> text;
   std::snprintf(text.data(), text.size(), "%.0f %%", share * 100);

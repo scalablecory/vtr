@@ -439,9 +439,7 @@ int measure(const load::options& what) {
   }
   if (!has_addresses(what, server->at))
     return 1;
-  if (server->right.status >= 300)
-    say("The server answers with status " + std::to_string(server->right.status) +
-        ". Is it the right page?\n");
+  say(load::odd_status(server->right.status));
   bench on{
       .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
   auto process = what.server_pid.empty() ? load::server_process::behind(server->at)

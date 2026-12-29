@@ -11,16 +11,22 @@
 
 namespace load {
 
-// Where the requests go, taken apart from an address as a browser has it.
+// A header field of a request.
+struct header {
+  std::string name, value;
+};
+
+// Where the requests go, taken apart from an address as a browser has it, and what they carry.
 struct target {
   std::string host; // a name, or an address without brackets
   std::uint16_t port = 80;
-  bool secure = false;    // https: TLS 1.3
-  std::string authority;  // host and port as in the Host field
-  std::string path = "/"; // with the query
+  bool secure = false;         // https: TLS 1.3
+  std::string authority;       // host and port as in the Host field
+  std::string path = "/";      // with the query
+  std::vector<header> headers; // beside the Host field
   // The whole address, as a browser shows it.
   [[nodiscard]] std::string address() const;
-  // The bytes of one request.
+  // The bytes of one request of HTTP/1.1.
   [[nodiscard]] std::string request() const;
 };
 

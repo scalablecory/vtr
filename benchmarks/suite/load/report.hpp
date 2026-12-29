@@ -77,6 +77,8 @@ enum class limit : std::uint8_t {
 // processors is a small part of the rate (share_search::rate_of_a_point).
 [[nodiscard]] std::string rough_rate(double rate_of_a_point);
 [[nodiscard]] std::string too_little_text();
+// Before a run, when the right answer is one that a person may not have meant; else empty.
+[[nodiscard]] std::string odd_status(std::uint16_t status);
 // "27 %", and "27.4 %".
 [[nodiscard]] std::string whole_percent(double share);
 [[nodiscard]] std::string percent(double share);
