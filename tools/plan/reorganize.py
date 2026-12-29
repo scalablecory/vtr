@@ -120,7 +120,8 @@ def close(root, pid, write=False):
         return 1, ['plan: close: %s has %d open items; move them first' % (rel, n[0] + n[1])]
     new = rel.replace('plan/', 'plan/done/', 1)
     if os.path.exists(os.path.join(root, new)):
-        return 1, ['plan: close: %s is there already' % new]
+        return 1, ['plan: close: %s is there already, with what was done before: move the '
+                   'rest there with `tools/plan.py out`, then `git rm %s`' % (new, rel)]
     texts = {new: relink(P.read(root, rel), rel, new, {rel: new})}
     name = os.path.basename(rel).encode()
     for f in tracked(root):

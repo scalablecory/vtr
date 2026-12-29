@@ -293,11 +293,21 @@ for each core. For the owner: point it at any server and read the table.
     - [x] HTTP/1.1 by TLS 1.3, by hand (2026-12-28): `load` with 64 and 10,000 connections
           against Kestrel, whose TLS is OpenSSL; no request lost or wrong. Kestrel speaks
           TLS with `--listen-tls` (`benchmarks/suite/contract.md`, `conformance.py`).
-    - [ ] HTTP/2 and HTTP/3; and a script that repeats it, with a page that needs a
-          session: by hand the answer was the 401 that a request without one gets.
-  - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
-        batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
-        the number of streams, as for HTTP/3.
+    - [x] HTTP/2 by TLS 1.3, by hand (2026-12-28): a page of the shop that needs a
+          session, with 1 and 10 streams on each of 64 connections, no request lost or
+          wrong; and 101 streams refused, since Kestrel takes 100.
+    - [x] h2c and HTTP/2 by TLS against the shop on Tokio, by hand (2026-12-28), the same
+          check: no request lost or wrong.
+    - [ ] h2c against ASP.NET Core's server, once it has the port of `--listen-h2c`.
+    - [ ] HTTP/3.
+    - [ ] A script that repeats all of it.
+  - [x] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
+        batches and cannot start a request at a set moment. By TLS, and without it with
+        prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
+        the number of streams (`load_http2_test`, `load_http2_fuzz`).
+    - [ ] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
+          them the tool has to make a new one: now its requests would hang, and be told as
+          unanswered. At 10,000 a second on one connection that is 30 hours.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
@@ -307,7 +317,11 @@ for each core. For the owner: point it at any server and read the table.
         through before the first request is due and after the last, at no time between.
     - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
           225 MB, so about 20 KB each (measured by hand, 2026-12-28).
-    - [ ] The same with HTTP/2 and HTTP/3.
+    - [x] The same with HTTP/2: 10,000 connections to the shop on Tokio at 2,000 requests
+          a second, 292 MB by TLS and 106 MB without (by hand, 2026-12-28). The tool's own
+          part of the times was large (P99 4.6 ms without TLS), on a computer that other
+          programs used as well.
+    - [ ] The same with HTTP/3.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
@@ -326,6 +340,8 @@ for each core. For the owner: point it at any server and read the table.
         up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
         looked at for longer, and the report says how much of the rate a point is
         (`load_share_test`).
+  - [ ] No test sees that such a look takes four times as long: the search says so
+        (`share_search::longer`, tested), and `rate_for` in `main.cpp` does it, untested.
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is
         refused only under a microsecond for each request.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
@@ -363,15 +379,18 @@ for each core. For the owner: point it at any server and read the table.
 - [x] The database (`database.py`, `data.sql`): schema and data from `contract.md`, a fresh
       copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
       stopped by the suite, on loopback alone. They end when the suite is killed.
-- [x] The conformance test (`conformance.py`, 13 s): every call and every failure of the
-      contract against a running server, bodies compared byte for byte but for tokens, ids
-      and times; what another server put into memcached is good; memcached, then
-      PostgreSQL, stopped in the middle; the statements' texts and that each is prepared,
-      from PostgreSQL's log. The contract is frozen as version 1 since the first server
-      passed.
+- [x] The conformance test (`conformance.py`, one to two minutes over all five ways, and
+      twelve planted faults in `servers/mutations.json`, each found by one case): every
+      call and every failure of the contract against a running server, bodies compared
+      byte for byte but for tokens, ids and times; what another server put into memcached
+      is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts
+      and that each is prepared, from PostgreSQL's log. The contract is frozen as version
+      1 since the first server passed.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
-  - [x] On Linux: passes the conformance test (2026-12-28). `servers/build.py` builds it with
-        the SDK of Windows, so WSL needs no SDK.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
+        with it, and HTTP/3 with MsQuic (2026-12-28), with the round trips to PostgreSQL that
+        the contract allows. `servers/build.py` builds it with the SDK of Windows, so WSL
+        needs no SDK.
   - [ ] On Windows: built, not run. A program in WSL does not reach 127.0.0.1 of Windows, so
         the conformance test needs a way there.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
@@ -385,13 +404,38 @@ for each core. For the owner: point it at any server and read the table.
       with any server, vtr's own included. It holds back what the databases answer, to
       count round trips and to let clients leave in the middle of a call. Without that
       curl HTTP/3 is told as not run.
-- [ ] Each of the two read once by somebody who has not written it, with the questions
-      "would an expert of this platform write it so, what did we leave slow, and what did
-      we make special?"
+- [x] Each of the two read once by somebody who has not written it (2026-12-28), with the
+      questions "would an expert of this platform write it so, what did we leave slow, and
+      what did we make special?" Both are what such a team writes; repaired, each with a
+      case of the conformance test where it can be seen from outside: the backlog, orders
+      whose clients go, a small pool or a hang of memcached, password hashes on the
+      threads that answer, and threads of MsQuic on processors that the server was not
+      given (`benchmarks/suite/processors.py`).
+  - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
+        calls `processors.py` with its number once it listens and again after the first
+        requests over HTTP/3, and a thread outside ends the run.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
+  - [ ] For Tokio also `--lent`, for each mix: how many of its connections are for orders
+        alone. The usual quarter is a guess; with orders alone ASP.NET Core uses all 100.
+  - [ ] Whether Tokio's `sign_in` and `sign_out` are better on the lent connections: their
+        commits hold up the reads that share a connection with them.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
+  - [ ] A call without a token beside `/me`: Enyim, the memcached client that most
+        programs on .NET use, starts five timers for each look-up and cancels none, and
+        the difference of the two shows what it costs. After one timeout it also leaves
+        memcached alone for some seconds, so that every token is asked of PostgreSQL.
+  - [ ] It says of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows
+        brings 2.5.12), and that MsQuic makes a worker for each processor of the machine
+        however few it was given; that the contract's characters in JSON turn off the fast
+        path of its serializer; that its Argon2id is libsodium's, with AVX-512 where the
+        processor has it, and Rust's has AVX2.
+  - [ ] It says of Tokio: one task receives for all connections of HTTP/3, as a usual
+        service has it, which is a limit on many cores; a logout sends memcached two
+        commands; and over HTTP/1.1 it closes a connection whose request body it has not
+        read, so that a client which still sends a large one may miss the answer 413. That
+        is hyper's way, and no scenario sends one.
 - [ ] The second mix, `browse-login`, with a login in every 1,000 requests: what a
       password hash of 20 ms does to the answers beside it.
 

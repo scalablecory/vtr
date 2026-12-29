@@ -3,18 +3,14 @@
 *Milestone numbers below are the ones before 2026-12-28:
 [old and new](done/README.md#the-milestones-old-numbers).*
 
-Part of M8, the Raspberry Pi drivers on QEMU and register models (`plan/milestones.md`,
-"The milestones after M4"), after 13j's rest and 13i. On 2026-12-17, when the phases were
-aligned with the milestones, 13h's two open correctness questions on driver barriers and
-the ECM deadline (A5) moved here, since they touch these drivers and must land before
-them. Split from phase 13b (the owner, 2026-12-13). [Phase
-13b](done/phase-13b-emulated-devices.md) keeps the boot path, the devices the board
-compositions use and the compositions themselves. This phase holds every other driver that
-can be stood up before hardware. Nothing in 13b waits on an item here, and most items are
-independent of each other (the order below names the exceptions), so they run in parallel,
-at most two build-heavy agents at once.
+Every driver, bus and protocol that can be stood up before hardware and that no board's own
+phase has: BCM2837 is in [25](phase-25-pi-3b-emulated.md), the other boards' parts in
+[26](phase-26-boards-emulated.md). It comes after 13j's rest and 13i. Most items are
+independent of each other; the order below names the exceptions.
 
-13b's goal, inputs and rules apply unchanged: how each driver is tested before hardware
+**Reached when** every item below is done, or closed by the lead with its reason.
+
+The goal, inputs and rules of [phase 13b](done/phase-13b-emulated-devices.md) apply: how each driver is tested before hardware
 (a QEMU device model first, a simulated register model from a public specification
 second, hardware only in phase 15), and Linux, Circle and other GPL sources as
 behavioral references only.
@@ -32,7 +28,9 @@ Each open item's sources, register subset, model and test plan, and a recommende
 are in [research/drivers-13f.md](../research/drivers-13f.md) (2026-12-13): read the
 item's section before starting it.
 
-## Carried from 13b
+## Items
+
+### Carried from 13b
 
 The gaps of 13b's driver items that no composition needs (moved 2026-12-13, Claude
 under the delegation; each item's history is in the 13b file):
@@ -138,7 +136,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         - [x] The slot kept until a controller that ignores the cancel lets go is tested
               for `lan95xx` too, over the simulated host.
 
-## Drivers called a second time
+### Drivers called a second time
 
 - [ ] What a second `probe`, `init`, `start`, `attach` or `open` on one object does: read in
       every driver of `hal/` on 2026-12-24, after `pci_transport::probe` was found to keep a
@@ -185,7 +183,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
 - [x] `gpio::edge_latch::end(error)` ends a wait with a driver's error, and the pin stays
       armed. `rp1` needs no awaiter of its own any more.
 
-## Portable buses and protocols
+### Portable buses and protocols
 
 - [ ] Generic PCIe enumeration on `virt` with root ports and bridges (with phase 9's
       ECAM):
@@ -375,49 +373,14 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         so measure it there first; change it when USB networking runs on the 4B (the Pi 5,
         15g, has the same controller kind).
 
-## Measurement
+### Measurement
 
 - [ ] PMU cycle and event counting for measurement, as a counter concept of its own (a
       cycle count is not a `time::clock`; research/drivers-13f.md).
 - From phase 12k, Items:
   - [ ] 12. FAT and exFAT in runs of sectors. Not on hello-web's path; last for that reason.
-    - **Defect**, until 2026-12-23: a file read asked the device for one sector at a time and
-      copied it: 64 KiB were 128 requests.
-    - **A USB stick on QEMU** (2026-12-23, three runs, a load of 1 on 32 threads): the
-      64 KiB take 0.41 to 0.46 ms by one request and 12.8 to 13.6 ms by 128 over xHCI, 0.47
-      to 0.48 and 24.4 to 25.0 ms over DWC2. With 4 KiB blocks, 16 requests take 2.1 to
-      2.3 ms. These are the device's requests alone, with no file system
-      (`kernel_xhci_storage_virt_qemu`, `kernel_usb_storage_raspi3b_qemu`; a real stick
-      prints the same line).
-    - **Ends with no change if** 64 KiB from QEMU's SD card and NVMe take under twice as
-      long as one request of that size. Not met on NVMe (kvm-x86_64, through the old FAT):
-      8.1 to 8.4 ms read, 8.3 to 9.0 ms written, against 0.10 to 0.11 ms for one request.
-      Met on SD, for a reason of QEMU's own (below), so the change went ahead.
-    - **Change:** whole sectors in neighbouring clusters go straight to or from the caller's
-      buffer; the cache keeps the ends and the tables. FAT first, then exFAT.
-      **Given up:** one path for all data.
-    - **Size:** estimated 600 bytes, measured 2.0 KB (x86-64) and 1.0 KB (aarch64) of
-      `.text` for a FAT volume type, accepted by the PC's lead (2026-12-23); now 1.5 and 0.7
-      KB, since two helpers are compiled once. exFAT takes 2.0 and 1.3 KB; the PC's lead had
-      asked to be told above 2.5. The estimate, in this plan, was wrong. Who pays, `.text` in
-      bytes of one object file; the cache's fix (below) came first and made FAT smaller:
 
-      | A program that | kvm-x86_64: before, fix, runs | qemu-aarch64: before, fix, runs |
-      |---|---|---|
-      | uses no FAT | 10,643, 10,643, 10,643 | 11,468, 11,468, 11,468 |
-      | reads files | 70,018, 69,473, 70,975 | 65,976, 65,824, 66,540 |
-      | reads and writes | 71,377, 70,832, 72,334 | 67,188, 67,036, 67,740 |
-
-      | A program that | kvm-x86_64: fix, runs | qemu-aarch64: fix, runs |
-      |---|---|---|
-      | uses no exFAT | 10,643, 10,643 | 11,468, 11,468 |
-      | reads files | 75,006, 76,321 | 69,952, 70,568 |
-      | reads and writes | 78,501, 80,550 | 73,072, 74,388 |
-
-      So a FAT volume is 57 to 62 KB in all. `storage_demo_uefi`, with three FAT
-      volume types, grows by 6,144 and 4,096 bytes for both changes together.
-    - **Regression guard:** the crash sweeps at every write, the fuzz targets, `fsck`, a
-      count of requests, and a case with a dirty cached sector inside a run.
+    Its whole text: [plan/adhoc/phase-13f-details.md](adhoc/phase-13f-details.md).
     - [x] FAT reads and writes in runs of sectors (`vtr/block/sector_run.hpp`,
           `fat_run_test`). 64 KiB of a file on QEMU's NVMe, three runs, a load of 2 on 32
           threads: 112 to 138 us written and 83 to 97 us read, one request 104 to 109 us.
@@ -490,7 +453,7 @@ Moved at 13b's close (2026-12-13, Claude under the delegation):
         - [ ] The sector cache that exFAT and FAT keep twice, shared and ordered (M): only
               if a write benchmark asks for it.
 
-## Precision-time hardware
+### Precision-time hardware
 
 Moved from 13k on 2026-12-14 (the owner; the 13f, 13k and 15 boundary in
 `plan/rules.md`): GPIO PPS capture and the GEM's TSU are public registers (UG1085, the

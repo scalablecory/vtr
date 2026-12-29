@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Npgsql;
 
 namespace Shop;
@@ -10,7 +11,7 @@ public record Session(Customer Customer, DateTime Expires);
 public sealed class Store(NpgsqlDataSource database)
 {
     const int PageSize = 20;
-    long waited;
+    long waited, waitedNs;
 
     /// <summary>PostgreSQL keeps microseconds, and the contract's times are whole seconds.</summary>
     public static DateTime ToTheSecond(DateTime time) =>
@@ -19,7 +20,8 @@ public sealed class Store(NpgsqlDataSource database)
     /// <summary>Npgsql sends a request only on a connection that owes no answer. The clients do not
     /// tell how many connections they have open.</summary>
     public CountersAnswer Counters() =>
-        new(new(null, 0, Interlocked.Read(ref waited)), new(null, 0, null), []);
+        new(new(null, 0, Interlocked.Read(ref waited), Interlocked.Read(ref waitedNs)),
+            new(null, 0, null, null), []);
 
     public async Task<Account?> FindAccount(string email)
     {
@@ -149,33 +151,38 @@ public sealed class Store(NpgsqlDataSource database)
         }
 
         var total = lines.Sum(line => (long)line.PriceCents * line.Quantity);
-        long id;
-        DateTime placedAt;
-        await using (var place = new NpgsqlCommand("""
-            with placed as (
-              insert into orders (customer_id, total_cents) values ($1, $2) returning id, placed_at
-            ), kept as (
-              insert into order_lines (order_id, product_id, quantity, price_cents)
-              select placed.id, l.* from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l
-            )
-            select id, placed_at from placed
-            """, connection, transaction)
+        // The commit goes out with the insert, which saves a round trip while the products are
+        // locked. When the insert fails PostgreSQL skips it, and the transaction is rolled back.
+        await using var place = new NpgsqlBatch(connection, transaction)
         {
-            Parameters =
+            BatchCommands =
             {
-                Value(customer), Value(total),
-                Value(lines.Select(line => line.ProductId).ToArray()),
-                Value(lines.Select(line => line.Quantity).ToArray()),
-                Value(lines.Select(line => line.PriceCents).ToArray()),
+                new("""
+                    with placed as (
+                      insert into orders (customer_id, total_cents) values ($1, $2) returning id, placed_at
+                    ), kept as (
+                      insert into order_lines (order_id, product_id, quantity, price_cents)
+                      select placed.id, l.* from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l
+                    )
+                    select id, placed_at from placed
+                    """)
+                {
+                    Parameters =
+                    {
+                        Value(customer), Value(total),
+                        Value(lines.Select(line => line.ProductId).ToArray()),
+                        Value(lines.Select(line => line.Quantity).ToArray()),
+                        Value(lines.Select(line => line.PriceCents).ToArray()),
+                    },
+                },
+                new("commit"),
             },
-        })
-        await using (var rows = await place.ExecuteReaderAsync())
-        {
-            await rows.ReadAsync();
-            (id, placedAt) = (rows.GetInt64(0), ToTheSecond(rows.GetDateTime(1)));
-        }
-        await transaction.CommitAsync();
-        return new(id, placedAt, total, lines);
+        };
+        await using var rows = await place.ExecuteReaderAsync();
+        await rows.ReadAsync();
+        var order = new Order(rows.GetInt64(0), ToTheSecond(rows.GetDateTime(1)), total, lines);
+        await rows.NextResultAsync(); // throws when the commit failed
+        return order;
     }
 
     /// <summary>Takes from the stock what is there, and returns those lines by product.</summary>
@@ -214,9 +221,18 @@ public sealed class Store(NpgsqlDataSource database)
     async ValueTask<NpgsqlConnection> Open()
     {
         var opening = database.OpenConnectionAsync();
-        if (!opening.IsCompleted)
+        if (opening.IsCompleted)
+            return await opening;
+        var since = Stopwatch.GetTimestamp();
+        try
+        {
+            return await opening;
+        }
+        finally
+        {
             Interlocked.Increment(ref waited);
-        return await opening;
+            Interlocked.Add(ref waitedNs, (long)Stopwatch.GetElapsedTime(since).TotalNanoseconds);
+        }
     }
 
     static NpgsqlParameter<T> Value<T>(T value) => new() { TypedValue = value };

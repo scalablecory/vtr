@@ -320,3 +320,402 @@ stayed there too, under its stub.
       `tools/interim.py variants` the wording that misses the marker;
       `tools/tests/test_interim.py`, 9 of 9 mutations killed
       (`tools/tests/interim_mutations.json`).
+- [x] E1. Decision record: decisions 1 to 8... (done: plan/done/phase-13j-exceptions.md)
+- [x] E2. Build: presets and linker scripts... (done: plan/done/phase-13j-exceptions.md)
+- [x] E4b. RTTI in the no-OS runtime (`libraries/core/cxxabi`):
+      - [x] the `__cxxabiv1` type-info... (done: plan/done/phase-13j-exceptions.md)
+      - [x] handler matching through them... (done: plan/done/phase-13j-exceptions.md)
+      - [x] the size of type-info data in the... (done: plan/done/phase-13j-exceptions.md)
+- Under "Coroutine frames, two defects found with coro's usage guide (12l)":
+  - [x] `when_all` frees the wrappers already made, and their tasks, when the frame of a
+        later one is refused: a `detail::when_all_child` owns its frame until it is started
+        (`coro_refused_test`). hello_web grows by 80 bytes of code (the unwinding, and the
+        handles set to null), hello_minimal by none.
+  - [x] `dns::connector`'s racing connect ends the race and throws `out_of_space` when a
+        lookup's or an attempt's frame is refused. It panicked, as it left while its other
+        children ran: found by looking for other places that make several frames before one
+        owner has them all. `exec::when_all` and `when_any` pass tasks, which own their
+        frames, on to `when_all`; `http2` and `http3` make one frame a stream and check it.
+  - [x] A scope that a throw can leave: `exec::with_scope` gives the scope to a function,
+        and joins it whatever happens. `with_scope`'s test refuses each of its nine frames
+        in turn, and every time the tasks already started end and the refusal is thrown.
+        `exec::task_scope` stays for a scope that is a member; left between two spawns by
+        a throw it panics, a hazard in the executor's README.
+    - [x] The aarch64 kernel's `uart_demo` starts its tasks in an `exec::with_scope`: a
+          refused frame stops those that run and ends the demo as failed.
+  - [x] An object passed after `std::allocator_arg`, or returned by
+        `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error
+        that names what it lacks (`coro_frames_refused_1` to `_11`), at no cost in an
+        image; a private `coroutine_frame_allocator()` too, but in a final class (README),
+        and one whose constraints are not met, which nothing tells from a private one:
+        `dns`'s IPv4 `connector` had such a one, and now returns the default pool. All
+        were ignored, and the frame came from the default pool. `alloc::arena` stays such an
+        object, and `frame.hpp`'s comment no longer names it: decision 0040's amendment
+        has the reasons and the alternative. Nothing in the tree passed one.
+- Under "Logical stack traces, T1 to T10 (the owner, 2026-12-14: a trace for every throw that shows the co_await chain, through coroutines, with nothing at throw or call sites, and an exception model that is the best available)":
+  - [x] T4. Linux capture by interposition (0107 item 7): the capture target links
+        an object defining `__cxa_throw` and `__cxa_allocate_exception` that call
+        the library's through `dlsym(RTLD_NEXT)`, and drops `--wrap` and
+        `-static-libstdc++` on Linux (images keep `--wrap`). Done when a test
+        throws from inside libstdc++.so (`vector::at`) and finds its trace,
+        hello_web's text loses the +225 KB `-static-libstdc++` brought (its
+        footprint gate re-baselined), and decision 0105's item 5 text is superseded
+        in 0107's acceptance. Landed as `hal/linux/throw-trace-linux` (linux-gcc
+        hello_web text 747,061 to 522,588 bytes; linux-clang 276,787).
+    - [x] On linux-clang `hello_web_linux` and `hello_web_twin` failed: the page's
+          frames stay mangled (`__cxa_demangle` refuses Clang 20's `Tk`
+          constrained-parameter mangling in `vtr::raise<state_conflict>`) and
+          `fail()` was inlined into the route's matcher. `fail()` and `fail_plain()`
+          are noinline; the tests accept the raise demangled (GCC) or mangled
+          (Clang), and `hosted_symbols` documents the mangled fallback.
+- Under "T4. Linux capture by interposition (0107 item 7)":
+  - [x] The new component's adversarial review (the `adversarial-review` skill):
+        `plan/reviews/2026-12-15-throw-trace-linux.md`.
+    - [x] TTL-2: the abort when no C++ runtime defines `__cxa_throw` had no test:
+          a death test in a child process. Landed: `definition_or_abort`, the
+          lookup and its abort, tested in a forked child.
+- Under "The new component's adversarial review (the adversarial-review skill)":
+  - [x] TTL-1: every thread's throw goes through the capture's one four-slot
+        ring, written without a lock (TSan: 21 races at 4 threads; 56.8% of
+        catches find no record at 8 threads): a ring per thread when hosted (per
+        core through T5), or a documented single-thread limit with a test.
+        Landed: `constinit thread_local` ring and counters when hosted (images
+        unchanged); hello_web's capture +93 bytes on linux-clang, +143 on
+        linux-gcc (`footprint.py diff --symbols`, both with TTL-2's function).
+- Under "E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock, memory provider) redesigned around decision 4":
+  - [x] `vtr/core/failure.hpp` in `core`: `vtr::errc` (with `io::error` its
+        alias), `error_domain`, `failure` and its eight kinds, `vtr::raise`
+        (decision 0096 items 9 to 11, R1). Evidence: core's README `### Errors`;
+        `core_failure_test` (every kind's shape at compile time, catch by kind, root
+        and `std::exception`, code, domain, 16-bit detail, `what()`, `is()` across
+        two domains) on linux-gcc and linux-clang; 8 of 8 mutations killed
+        (`libraries/core/core/tests/mutations.json`).
+  - [x] `http`'s handler boundary (decision 0096 item 19: the 500, the aborted
+        stream, `handler_failures`, `on_failure`) and the arena order of item 21,
+        tested both sides, before 12d's `web` starts. Evidence: http's README
+        `### Handler failures` (the table); `http_failure_test` (buffered and
+        streaming, before and after the head, a std and a non-std type, no
+        `on_failure`, the body drained, `100 Continue` pending, a failed body, HTTP/1.0,
+        a stream without `abort()`, a parser refusal staying a value) and
+        `http_entries_test`'s arena-order case; `http_failure_integration_test` on the
+        native stack over the simulator and on io_uring loopback (a 500 then the next
+        request; a reset after the head); `http_exceptions_qemu` on the in-tree
+        runtime (five connections failing at once: two pool slots in the catch, the
+        pool empty after; a buffered failure takes one). Mutations in
+        `libraries/net/http/tests/mutations.json`: 14 of 15 killed, one survivor
+        recorded (a close the stream's destruction repeats).
+        - [x] HTTP/2's per-stream table (500 before HEADERS, `RST_STREAM` after):
+              `http2::server` calls the buffered handler with no catch (E9's http
+              sub-item, its first part): a throwing route escapes into a detached task
+              and the executor panics, so one bad request takes an HTTP/2 image down.
+              A catch around the call, 500 before HEADERS and `RST_STREAM` after,
+              `handler_failures` and `on_failure` shared with http. It blocks any
+              composition serving HTTP/2, not `web`. It also closes WEB-6 of
+              `plan/phase-12d-application-libraries.md` (web's review): `web`'s
+              plain table throwing under `http2`, and a coroutine table's
+              `awaited_response`, which `http2` must await or refuse at compile time.
+              Landed with 12g (c)'s awaited kind: the catch at both kinds' call,
+              `on_failure` and `failure_response` as http's (`http2_awaited_test`,
+              `web_h2_test`). Both kinds buffer the response, so a throw always comes
+              before HEADERS: the `RST_STREAM` row has no case until a streaming kind.
+  - [x] Whether `io::byte_stream` gains an abort operation (TCP RST) for item 19's
+        aborted stream. Decided: a refinement, `io::abortable_stream` (`abort()
+        noexcept`: queues the reset, never awaits; the peer reads `connection_reset`,
+        never end of stream), not a requirement of `byte_stream`, so a stream with
+        no reset (the PL011 serial stream, test doubles) still satisfies it and is
+        closed instead (decision 0096 item 19's text). Implemented on native TCP
+        (`tcp_stream`, `tcp6_stream`), io_uring's `tcp_stream` (`SO_LINGER` 0) and
+        `sim::stream`; `scripted_stream` records it. Evidence: the stream contract's
+        `abort_resets_peer` and `abort_before_read` in `simulation_contracts_test`,
+        `netstack_test` and `uring_test`, and a simulator case for a read after the
+        reset arrived; mutations killed in the three components' specs.
+- Under "Whether io::byte_stream gains an abort operation (TCP RST) for item 19's aborted stream":
+  - [x] `tls_stream` forwards `abort()` to its transport (no close_notify, no
+        alert), and `io::legacy_stream<tls::stream<...>>`, the form http's
+        server takes, is an `io::abortable_stream`, so an HTTPS response aborted
+        after its head resets the TCP stream. Evidence: `tls_stream_test`'s
+        contract cases `abort_resets_peer` and `abort_before_read`, "abort()
+        aborts the transport, with no close_notify before the reset" and its
+        static assertion; the mutation in
+        `libraries/security/tls-stream/tests/mutations.json`.
+- Under "E8. The I/O concepts and contract suites (stream, datagram, packet, block, clock, memory provider) redesigned around decision 4":
+  - [x] A new .claude/rules/errors.md, loaded with `.hpp` and `.cpp` files: the how of
+        decision 0096 items 11 to 17, citing 0096 for the why. It replaces the
+        error sentences spread over `code.md`, the `new-library` conventions and
+        SKILL.md, and gives one example of an item-4 classification comment.
+        Evidence: `.claude/rules/errors.md` (its example is the comment on
+        `http/server.hpp`'s handler boundary); the interim E8 sentences rewritten in
+        `CLAUDE.md`, `ARCHITECTURE.md`, `plan/rules.md`, `code.md` and the
+        `new-library` skill; `.claude/README.md` lists the rule.
+- Under "The redesign itself (this item's first line)":
+  - [x] The first step, `core` and `async-io`: the item-4 choices per concept,
+        the shapes, the suites against the simulated implementations. Evidence:
+        each concept's comment in `async-io`'s `concepts.hpp` (and `timer.hpp`)
+        names its values and kinds with the class behind each; async-io's
+        README `### Errors` is the table. `io::outcome<T>` is the value form
+        (`io::result<T>` the same type under its old name, for unconverted
+        code), `io::completion<T>` holds an `outcome` and its lease;
+        `raise_failure` gives each `errc` its kind, `raise_failures` is a
+        converted awaiter's last step, and a `slot_awaiter` policy that
+        declares `outcome(error)` throws (`raising_policy`). The stream,
+        datagram, packet and clock suites expect the kinds from a fixture with
+        `throws_failures` (`converted_fixture`, `VTR_CONTRACT_THROWS`) and gain
+        `closed_end_throws`, `bind_in_use`, `closed_socket_throws`,
+        `transmit_refuses`, `failed_device_throws`; `simulation`'s stream,
+        datagram socket and packet port are converted and pass them
+        (`simulation_contracts_test`); `async_io_test` covers the mapping, the
+        value predicates and the raising awaiter. Mutations killed:
+        `libraries/io/async-io/tests/mutations.json`,
+        `libraries/io/simulation/tests/mutations.json` (but the datagram
+        socket's own values, which no simulated case can produce: the
+        Datagrams item's ICMP case covers them). The adapters left
+        (each family item below removes its share): `simulation`'s
+        `legacy::stream`, `legacy::make_stream_pair` and
+        `legacy::datagram_socket`; `byte_stream` accepting
+        `shutdown_write()` returning `io::result<void>`; `converted_stream`;
+        the suites' unconverted branches and `converted_fixture`; the
+        `io::result` name. `grep -rn "sim::legacy::"` lists the callers.
+- Under "Streams (one worker; before datagrams, both touch netstack and uring)":
+  - [x] Decided: a generic adapter, not converted callers. `vtr/io/legacy.hpp`
+        (`io::legacy_stream<S>`, `legacy_listener<L>`,
+        `legacy_stream_source<Src>`, `make_legacy_op`, `legacy_connect`,
+        `legacy_open`) derives from the converted type, so endpoints,
+        `set_nodelay` and test-double controls stay reachable, and returns a
+        thrown failure as its code with an empty lease (the converted op
+        released it while throwing; `io::write_all` copes). Converting the
+        callers is E9's and larger (http alone has six test files and the
+        fuzz target on the old form). Per-library names:
+        `vtr/net/legacy.hpp` (`net::legacy::tcp_stream`, `tcp_listen`,
+        `tcp_connect`, the sources). Instantiation sites: http's tests and
+        `pipeline_fuzz`, http2's adapter test, tls-stream's tests, bench and
+        example, `tests/freestanding/http_exceptions.cpp`,
+        `tests/integration/http_failure_test.cpp`, dns's resolver and test,
+        `examples/web-app` (kernel, linux_tap, uefi, rpi_app, sim/host, env,
+        board_gem, board_nic, https, peers, long_runs),
+        `examples/https/sim.cpp`, `examples/hosted-http-client/sim.cpp`,
+        `examples/multicore-http/sim.cpp`, `examples/multiqueue-http`
+        (mq_http, sim, uefi), `examples/reverse-proxy/sim.cpp`.
+  - [x] The doubles: `failing.hpp`'s stream and listener throw (a catching
+        retry loop suspends once per attempt: `async_io_test`),
+        `scripted_stream` throws; `sim::stream` is converted only, and
+        `sim::legacy::stream` is `io::legacy_stream<sim::stream>`; a simulated
+        read into a full lease throws `invalid_argument`.
+  - [x] netstack: `tcp_stream`, `tcp6_stream`, listeners and connects throw
+        (README, Errors); `netstack_test` and `netstack_ipv6_test` fixtures
+        declare `throws_failures`; stream contract cases
+        `closed_end_throws` and the new `misuse_throws` (a read into a full
+        lease, a write after `shutdown_write()`); the stream source suite's
+        converted `refused` branch runs in `dns_test`.
+  - [x] io_uring: `tcp_stream`, `tcp_listener::listen` and `connect` throw
+        (README, Errors); a read into a full lease throws
+        `invalid_argument`, a write after the shutdown and an operation on a
+        stream closed under it `state_conflict` (`closed`, not `canceled`);
+        `uring_test`'s fixtures declare `throws_failures`.
+        `vtr/uring/legacy.hpp` keeps the callers (http's and http2's
+        examples, the web-app, https, hosted-http-client, multicore-http and
+        reverse-proxy Linux builds, `http_failure_test`) on the old form.
+  - [x] The PL011 stream throws (`hal/arm` README, Errors); `arm_test`'s
+        fixture declares `throws_failures`; `pl011_fuzz` catches the kinds
+        its sequences cause; `uart_demo` counts a thrown failure as bad
+        (`kernel_uart_*_qemu` pass on raspi3b, raspi4b, virt and zcu102).
+  - [x] `tls_stream` converted (decided by Claude, 2026-12-14, from the
+        Streams self-review: a worker of its own beside Datagrams). It takes
+        a converted transport (`io::converted_stream Inner`) and is one:
+        read, write, `shutdown_write()` and `update_key()` throw, the
+        transport's failures caught at one boundary (`detail::transport_op`,
+        the code kept and thrown again as `raise_failure`'s kind),
+        `abort()` forwarded; `handshake()` returns `bool` (false: canceled)
+        and `update_key()` `bool` (false: no room, exhaustion). Decided
+        here (README `### Errors`):
+        - Every TLS error alert, ours or the peer's, throws: it ends the
+          connection (RFC 8446 6.2), so a peer causes at most one per
+          connection, as a TCP reset (R3), never one per record; no TLS
+          record error stays a value, because none leaves the connection
+          usable. The values are close_notify (end of stream), the
+          warnings and records the core absorbs (user_canceled, a
+          compatibility change_cipher_spec, KeyUpdate), and cancellation.
+        - The kind is the alert's class, the same on both sides (`tls`'s new
+          `alert_domain`, `to_errc`, `raise_alert`; the alert is the
+          detail): `authentication_failure` for a refused certificate,
+          signature, MAC, PSK or access (bad_record_mac, bad_certificate,
+          unsupported_certificate, certificate_revoked, _expired, _unknown,
+          unknown_ca, access_denied, decrypt_error,
+          bad_certificate_status_response, unknown_psk_identity,
+          certificate_required); `connection_failure` for internal_error
+          (and the warnings, never raised); `protocol_failure` for the
+          rest. A truncation and close_notify during the handshake are
+          `connection_failure` (`connection_reset`).
+        - A fatal alert breaks the stream: every later read, write,
+          `shutdown_write()` and `update_key()` throws the same failure;
+          our alert still goes out, then nothing (6.2).
+        - `abort()` sends no close_notify and no alert: it drops what is
+          held and aborts the transport (a TCP reset).
+        - Misuse (R10): `state_conflict` (`closed`) after close and for a
+          write after the shutdown (was invalid_argument),
+          (`not_connected`) before the handshake; `invalid_argument` for a
+          read into a full lease and a second handshake. An operation that
+          did not ask for the cancellation that ended the output throws
+          `state_conflict` (`canceled`) (item 16).
+        Sites on the old form through `io::legacy_stream<tls::stream<...>>`
+        over the converted transport: `examples/https` (`https_app.hpp`,
+        `https_h2.hpp`, `https.cpp`, `sim.cpp`), the web-app's `https.hpp`,
+        `sim/https.cpp`, `sim/peers.cpp`; tls-stream's tests, bench and
+        example use the converted `sim::stream` directly. Evidence:
+        `tls_stream_test` (the fixture declares `throws_failures`; every
+        contract case, ideal and rough; the kinds of a failed handshake, a
+        later alert, a truncation, a transport's thrown failure, misuse,
+        the abort), `tls_record_test` (each alert's kind), `https_*` and
+        `m1_sim_https*`; mutations in
+        `libraries/security/tls-stream/tests/mutations.json` and three in
+        `libraries/security/tls/tests/mutations.json`, all killed. Found on
+        the way: "a read waiting for room in `out` observes its cancel
+        token" no longer reached that wait (tls answers a flood of
+        KeyUpdate requests once between two writes of data, so the flood
+        never filled `out`; the token mutation survived); it now fills
+        `out` with data first, and the mutation is killed.
+  - [x] `socket_source_contract.hpp`'s converted branch: done with
+        Datagrams (a converted fixture's `open()` returns the socket;
+        `dns_test`'s native fixture and `uring_test`'s declare
+        `throws_failures`).
+- Under "The redesign itself (this item's first line)":
+  - [x] Datagrams: netstack's `udp_socket` and `udp6_socket`, io_uring's
+        `udp_socket` (bind throws; ICMP codes values per
+        `is_datagram_outcome`; `message_too_long` throws `invalid_argument`);
+        fixtures in `netstack_test`, `netstack_ipv6_test` and `uring_test`. A
+        datagram-suite case that an ICMP-derived error is a value on the next
+        receive or send, with a fixture that can make one (netstack's ICMP
+        port unreachable; the simulator has no model). `sim::legacy::datagram_socket`
+        goes once ntp's and quic's tests use the converted socket (E9's net
+        item, or here with an adapter). The Streams adapter is reused as is
+        (`make_legacy_op`, `legacy_open` for bind) plus a
+        `legacy_datagram_socket<S>` of about 30 lines and a per-library aliases
+        header; `detail::legacy_result` covers the receive's type if it is not a
+        `completion<size_t>`. `socket_source_contract.hpp`'s converted branch
+        (above, under Streams) is done here. Landed: the three sockets throw
+        (netstack, uring and simulation READMEs, Errors); `io::legacy_datagram_socket`,
+        `io::legacy_socket_source` and `legacy_open` of a socket, with
+        `net::legacy` and `uring::legacy` aliases, used by dhcp's, dhcp6's,
+        dns's and mdns's tests, `sntp-tool`, `quic`'s `hq`, the web-app
+        compositions and twin, and `multiqueue-http`; the datagram suite's
+        `icmp_error_is_value` (fixtures with `refused_pair()`: netstack's
+        connected socket and a port unreachable, which now reports
+        `connection_refused` once on its next receive or send; uring with
+        `IP_RECVERR`; the simulator's new `refuse_unbound` model, which kills
+        the `datagram_values` mutation); mutations in the four components'
+        `tests/mutations.json`.
+      - [x] mdns's responder calls `set_ttl` on its socket from a `noexcept`
+            constructor: on io_uring a refusal now throws, which there
+            terminates. Done: `legacy_datagram_socket::set_ttl` returns the
+            code, as the old member did.
+  - [x] Packet devices: virtio-net (`hal/virtio`), e1000e and igb
+        (`hal/e1000`), Cadence GEM (`hal/cadence`, `gem_demo`), LAN95xx and the
+        USB ECM device (`hal/lan95xx`, `libraries/platform/usb`, `hal/dwc2`,
+        `hal/xhci`), the TAP devices (`hal/linux/uring/include/vtr/uring/tap.hpp`)
+        and netstack's test `offload_port`: a `fail_device()` fault switch per
+        model, the slot_awaiter `outcome` or `raise_failures` in each receive,
+        `try_transmit` throwing `invalid_argument` and `io_failure`, and
+        `segmentation_contract.hpp`'s refusal throwing `invalid_argument`.
+        `try_transmit`'s type is already `io::outcome<void>`: no adapter.
+        `try_transmit`'s refusal of a frame over MTU+14 refuses an 802.1Q-tagged
+        frame (MTU+18): allow the tag, with a test. From the Block devices
+        self-review (2026-12-14): a per-family `raise_packet_failure` as the
+        slot_awaiter policy's `raise` (link down and a removed USB function
+        `io_failure` with the code kept, a refused frame `invalid_argument`, a
+        full transmit ring a `no_buffer_space` value); the contract's `guarded`
+        wrapper; a failing packet device and fixture in async-io's own tests
+        (`segmentation_contract`'s refusal check too); error detail in the
+        READMEs from the start (the driver headers are near their
+        `header-bodies` limits); don't trust a simulated model's partial-data or
+        cancel timing without a case that waits for it. Done: `vtr/io/packet.hpp`
+        (`frame_fits`, `is_packet_outcome`, `raise_packet_failure`,
+        `packet_failures`, `packet_received`); every listed device's receive and
+        `try_transmit` throw (no adapter: netstack's `attach_device` and receive
+        loops are the boundary); the contract's `transmit_refuses`,
+        `tagged_frame` and `failed_device_throws` run on each (a fault switch per
+        model: virtio's DEVICE_NEEDS_RESET, e1000's removal, GEM's stuck
+        transmitter, an unplugged USB function, a deleted TAP interface);
+        `failing_packet_device` in async-io's own tests.
+      - [x] Callers that call a converted packet device's `receive` or
+            `try_transmit` directly, without a catch: a device failure now
+            escapes their detached task and panics. Each needs a catch as
+            `.claude/rules/errors.md` ("Coroutines") says: record the failure,
+            leave the handler, then act. Done, as listed below: the demos
+            through `demo/catching.hpp` (QEMU: a refused frame and a refused
+            receive on USB and xHCI ECM, a refused frame and a receive after
+            `shutdown()` on the GEM); the web-app twin through `sim/host.hpp`'s
+            `send_frame`, `receive_frame` and `port_failures` (the boards'
+            bridges too, which the list missed: `m1_sim_port` and each board's
+            `_port`); `mq_http_sim`'s "a failed feed drops the frame";
+            `tcp_differential`'s "a failed native port ends the capture".
+            Mutations in `examples/web-app/tests/mutations.json`,
+            `examples/multiqueue-http/mutations.json`,
+            `tests/interoperability/mutations.json` and
+            `platforms/aarch64-kernel/tests/mutations.json`.
+  - [x] The bodies of `hal/nvme`'s `nvme.hpp`, `hal/virtio`'s `blk.hpp` and
+        `libraries/storage/sd`'s `card.hpp` move into `detail/` as a pure move
+        (upkeep), so each header gets back a short summary of its errors (the
+        Block devices self-review: three headers at their `header-bodies`
+        limits pushed it into the READMEs).
+        - [x] `nvme.hpp` (to `detail/nvme_impl.hpp`) and `card.hpp` (to
+              `detail/card_impl.hpp`): each header's comment has its Errors
+              paragraph again (kinds, codes, values), the README every case.
+        - [x] `blk.hpp` (to `detail/blk_impl.hpp`): its header comment has the
+              errors summary (`Throws`).
+  - [x] Block devices: NVMe (`hal/nvme`), virtio-blk (`hal/virtio`), SD
+        (`hal/sdhci`, `libraries/storage/sd`), io_uring's `block_file`,
+        `block`'s `memory_device`, and `block.hpp`'s `check_block_*` helpers
+        (throwing forms; a write to a read-only device `state_conflict`
+        (`read_only`) in place of `unsupported`). `block_contract.hpp` gets the
+        converted branch: a refused request throws `invalid_argument` with the
+        lease back in the pool and the device serving the next request; an
+        injected fault throws `io_failure`. Its callers (`fat`, `exfat`,
+        partitions, `examples/storage-demo`) are E9's storage item: an adapter
+        or the callers converted with it, decided first. Done: decided, the
+        adapter (`io::legacy_block_device<D>`, deriving from `D` so a driver is
+        built in place; aliases `block::legacy::memory_device`,
+        `virtio::legacy::blk_device`, `nvme::legacy::device`,
+        `sd::legacy::card`): FAT's calls are few, but converting them means
+        FAT's whole error model and its exception safety (cache, `need_flush_`),
+        which is E9's; partition rereads its borrowed scratch lease after a
+        failed primary, so the adapter gives a borrowed lease back as it went
+        in. Each device's policy derives from `io::block_failures`
+        (`raise_block_failure`: a device's own `timed_out`, `not_connected` are
+        `io_failure`, not the network kinds); the SD card, a task, throws
+        through `io::block_failed`. Values everywhere: the bytes, `canceled`,
+        `no_buffer_space` (a full queue, a DMA mapping refused, the SD card
+        busy, `ENOMEM`/`EAGAIN`). Throws: `io_failure` (device faults, short
+        transfers, timeouts, a removed card, power cut, NEEDS_RESET),
+        `invalid_argument` (refusals; UNSUPP and Invalid Opcode as
+        `unsupported`), `state_conflict` (`read_only`; `closed` after shutdown
+        or before the SD card's init). `uring::block_file::open` throws.
+        Deviation: `check_block_*` keep returning the code, not throwing, since
+        every caller runs in a `noexcept` `await_suspend` and the awaiter raises
+        it (async-io README, Errors). The suite gains `failed_device_throws`
+        (a fixture's `fail_device()`), `buffers_free()` checks, and fails a case
+        on a stray throw instead of panicking. Tests: each device's tests and
+        `async_io_test`; mutations in async-io's, block's, virtio's, nvme's,
+        uring's, sd's and sdhci's `tests/mutations.json`, each killed.
+  - [x] Clock and memory provider: the item-4 sentences of `timer.hpp` moved
+        into `vtr::time::clock`'s comment (`libraries/core/time`) and the
+        memory provider concept's (`allocators`); `provider_contract` checks
+        `deallocate` is `noexcept`; every clock's `now()` `noexcept` (two run
+        `clock_contract`, which now checks it; the TSC and the board clocks
+        do not). Done: the `clock` concept requires a `noexcept` `now()` and
+        `memory_provider` a `noexcept` `deallocate`, so every clock and
+        provider is checked where it is used (each already was; `time_test`
+        and `allocators_test` show a throwing one is refused); the board
+        clocks (TSC, Arm generic timer, RV32 machine timer, Cortex-M timer) run
+        `clock_contract` on QEMU (`clock_contract_qemu`, `tests/freestanding/`).
+- Under "Order (the core step's self-review, 2026-12-14)":
+  - [x] The sweep, where no caller needs the old form: every contract
+        fixture was converted (a census build with `converted_fixture`
+        required failed only in `dwc2_test`'s and `xhci_test`'s ECM
+        fixtures, which gained `fail_device()` (the function detached),
+        `buffers_free()` and `refuses_vlan_tag`), so the stream, datagram,
+        packet, segmentation, block, socket source and stream source
+        suites lost their unconverted branches, `report.hpp` lost
+        `converted_fixture`, and the fixtures their `throws_failures`.
+        The packet suite needs `fail_device()` unless a fixture declares
+        `no_fault_switch` (`gem_demo.cpp`: QEMU's GEM cannot fail; the
+        register model's `gem_test` runs the case).
+- [x] Before E6: the interim "until E6"... (done: plan/done/phase-13j-exceptions.md)

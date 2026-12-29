@@ -2,7 +2,7 @@
 import argparse
 import os
 
-from . import move, reorganize, report, resolve
+from . import move, reorganize, report, resolve, settle, shape
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 
@@ -47,6 +47,24 @@ def main(doc, argv=None, root=ROOT):
                         'the links to it (dry run)')
     cp.add_argument('phase', metavar='PHASE')
     cp.add_argument('--write', action='store_true', help='apply it')
+    ep = sub.add_parser('settle', help='move what is done in a plan file to its record in '
+                        'plan/done/ (dry run)')
+    ep.add_argument('source', metavar='PHASE', help='a phase id, a plan file, upkeep or tools')
+    ep.add_argument('--write', action='store_true', help='apply it')
+    op = sub.add_parser('out', help='move a section with all below it to another file and '
+                        'leave a link (dry run)')
+    op.add_argument('source', metavar='FILE')
+    op.add_argument('heading', metavar='HEADING')
+    op.add_argument('--to', required=True, metavar='FILE')
+    op.add_argument('--title', help="the new file's title, when it is not there yet")
+    op.add_argument('--bare', action='store_true', help='leave neither heading nor link')
+    op.add_argument('--write', action='store_true', help='apply the move')
+    dp = sub.add_parser('detail', help="move a long open item's text to a design note and "
+                        'leave its first paragraph (dry run)')
+    dp.add_argument('needle', metavar='FIRST_LINE')
+    dp.add_argument('--to', required=True, metavar='FILE')
+    dp.add_argument('--title', help="the note's title, when it is not there yet")
+    dp.add_argument('--write', action='store_true', help='apply the move')
     np = sub.add_parser('census', help='is every item that was open at a commit still in the '
                         'plan, done, or dropped with a reason?')
     np.add_argument('rev', nargs='?', default='origin/main', metavar='REV')
@@ -54,8 +72,12 @@ def main(doc, argv=None, root=ROOT):
     tp.add_argument('needle', metavar='FIRST_LINE')
     a = ap.parse_args(argv)
     try:
-        if a.cmd in ('section', 'close', 'census', 'start'):
+        if a.cmd in ('section', 'close', 'census', 'start', 'settle', 'out', 'detail'):
             code, lines = {
+                'settle': lambda: settle.settle(root, a.source, a.write),
+                'detail': lambda: settle.detail(root, a.needle, a.to, a.title, a.write),
+                'out': lambda: settle.out(root, a.source, a.heading, a.to, a.title, a.bare,
+                                          a.write),
                 'section': lambda: reorganize.section(root, a.phase, a.heading, a.to, a.title,
                                                       a.write),
                 'close': lambda: reorganize.close(root, a.phase, a.write),
@@ -92,6 +114,8 @@ def main(doc, argv=None, root=ROOT):
                 print("plan: wrote PLAN.md's What's left section")
             else:
                 print("plan: PLAN.md's What's left section is current")
+            if shape.write(root):
+                print('plan: %s allows less now' % shape.RATCHET)
             return 0
         problems, notes = report.check(root)
     except ValueError as e:

@@ -293,7 +293,7 @@ class Verify(unittest.TestCase):
 class Repository(unittest.TestCase):
     def test_this_tree_finds_an_item(self):
         root = str(Path(__file__).resolve().parents[2])
-        n, lines = move.find_lines(root, 'From the 13j E8 sweep self-review')
+        n, lines = move.find_lines(root, 'From the 13j E8 sweep self-review', done=True)
         self.assertEqual(n, 1, lines)
 
 

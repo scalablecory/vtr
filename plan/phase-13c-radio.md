@@ -4,14 +4,17 @@
 [old and new](done/README.md#the-milestones-old-numbers).*
 
 From the gap review (`plan/reviews/2026-12-11-gaps/02-radio.md`, GAP-21 to GAP-25, and
-GAP-17). Placed by Claude under the delegation, 2026-12-11.
+GAP-17). The owner put Thread, Bluetooth LE and MeshCore in front of the review and ruled
+Meshtastic out as unfriendly to interoperability (GAP-24). Nothing here needs a board: the
+protocol code runs against a simulated radio medium and hosted adapters, and the radio
+drivers are tested against register models. Real radios come in phase 15.
 
-The owner put Thread, Bluetooth LE and MeshCore in front of the review and ruled
-Meshtastic out as unfriendly to interoperability (GAP-24). This phase is part of M18,
-the rest of the libraries (`plan/milestones.md`, "The milestones after M4"); nothing in
-it needs a board.
-The protocol code runs against a simulated radio medium and hosted adapters. The radio
-drivers are tested against register models in 13b's manner. Real radios come in phase 15.
+**Reached when** MeshCore and BLE interoperate with their reference peers in ctest
+through the simulated medium or vhci. The owner's BLE goal runs on QEMU with a virtual
+controller. Thread, if reached, joins an OpenThread simulated network. Matter, if reached, is
+commissioned and controlled by `chip-tool` over Ethernet in ctest, then over BLE and
+Thread. Zigbee, if reached, joins and is controlled through the peer its decision
+record chooses.
 
 The order is the review's:
 1. the foundations with MeshCore, which is the shortest path to the constrained profile
@@ -24,6 +27,13 @@ The order is the review's:
 
 Verify first: the review wrote each protocol's facts from memory. Every item starts by
 checking them against the specification or the source.
+
+Third-party test peers (OpenThread's simulation, BlueZ with vhci, MeshCore's firmware
+in a simulator, connectedhomeip's `chip-tool`) are acceptable on the same terms as dnsmasq
+and Linux are for the IP stack. Each needs a decision record (`plan/rules.md`, external test
+evidence).
+
+## Items
 
 - [ ] A decision record for the new library area (`radio`, or another name), as `media`
       and `security` had.
@@ -127,14 +137,3 @@ checking them against the specification or the source.
   - [ ] MQTT 5: Eclipse Paho's conformance tests (paho.mqtt.testing).
   - [ ] Bluetooth LE: the SIG's PTS through auto-pts is the qualification suite but needs
         membership and hardware; BlueZ over vhci stays the peer until then.
-
-Third-party test peers (OpenThread's simulation, BlueZ with vhci, MeshCore's firmware
-in a simulator, connectedhomeip's `chip-tool`) are acceptable on the same terms as dnsmasq and Linux are for the IP
-stack. Each needs a decision record (`plan/rules.md`, external test evidence).
-
-Exit criteria: MeshCore and BLE interoperate with their reference peers in ctest
-through the simulated medium or vhci. The owner's BLE goal runs on QEMU with a virtual
-controller. Thread, if reached, joins an OpenThread simulated network. Matter, if reached, is
-commissioned and controlled by `chip-tool` over Ethernet in ctest, then over BLE and
-Thread. Zigbee, if reached, joins and is controlled through the peer its decision
-record chooses.

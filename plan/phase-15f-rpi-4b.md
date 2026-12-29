@@ -7,10 +7,11 @@ Hardware bring-up on the Raspberry Pi 4B, by phase 15's method (its introduction
 bring-up image turns the subsystems on in order, the contract suites run on the board as
 the third backend, each README's "To verify on hardware" list is walked, and what the
 board shows is fixed in the model first, then the driver). It writes no new drivers or
-features: the code is 13f's and 13k's (M8). It needs the owner's board. Split from phase
-15 on 2026-12-17, one phase per hardware target; the items moved word for word, phase
-15's every-board items became one item each per target, and its lists that named several
-boards were split by board, each line kept.
+features: the code is phase [26](phase-26-boards-emulated.md)'s and
+[13f](phase-13f-peripheral-drivers.md)'s. It needs the owner's board.
+
+**Reached when** its bring-up image runs to its last step on the board and every item below
+is done.
 
 ## Items
 

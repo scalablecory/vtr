@@ -12,7 +12,7 @@ using Microsoft.Extensions.Options;
 namespace Shop;
 
 /// <summary>Who a token stands for: from memcached, else from PostgreSQL.</summary>
-public sealed class Sessions(IMemcachedClient cache, Store store)
+public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessions> log)
 {
     const int CacheSeconds = 300;
     static readonly TimeSpan Lifetime = TimeSpan.FromDays(30);
@@ -46,7 +46,7 @@ public sealed class Sessions(IMemcachedClient cache, Store store)
     {
         var hash = Hash(token);
         await store.SignOut(hash);
-        await cache.RemoveAsync(Key(hash));
+        await Try(cache.RemoveAsync(Key(hash)));
     }
 
     async Task Keep(string key, Session session)
@@ -56,8 +56,23 @@ public sealed class Sessions(IMemcachedClient cache, Store store)
             return;
         var (id, name, email) = session.Customer;
         var expires = new DateTimeOffset(session.Expires).ToUnixTimeSeconds();
-        await cache.SetAsync(key,
-            string.Create(CultureInfo.InvariantCulture, $"{id}\n{expires}\n{email}\n{name}"), left);
+        await Try(cache.SetAsync(key,
+            string.Create(CultureInfo.InvariantCulture, $"{id}\n{expires}\n{email}\n{name}"),
+            left));
+    }
+
+    /// <summary>What PostgreSQL has is what counts: a memcached that hangs fails no call. The
+    /// client answers "no" to a look-up then, and throws for the others.</summary>
+    async Task Try(Task<bool> change)
+    {
+        try
+        {
+            await change;
+        }
+        catch (Exception why)
+        {
+            log.LogWarning(why, "memcached was not told.");
+        }
     }
 
     static Session? Parse(string value) =>
