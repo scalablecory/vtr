@@ -366,10 +366,7 @@ for each core. For the owner: point it at any server and read the table.
         measured.
   - [x] In a result, the versions and processors of the databases (load_result_test).
   - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
-  - [x] A long run has its course, says what rose all through it and how small a rise would
-        not show (load_trend_test, load_course_test, load_long_run_test).
-    - [x] `suite_long.py` runs each server so, and one with a doubt a second time
-          (`suite_long_test`): one run in ten of a steady server looks slower.
+  - [x] A long run has its course, says what rose all through it and how small a rise would not show... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] Its 20 minutes of each server on a quiet computer. Then the hour.
   - [ ] A server that answers products from its memory passes (`load/shop.cpp`, `stock`):
         try PostgreSQL's count of reads of `products` against those that were answered.
@@ -416,10 +413,17 @@ for each core. For the owner: point it at any server and read the table.
         requests over HTTP/3, and a thread outside ends the run.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
-  - [ ] For Tokio also `--lent`, for each mix: how many of its connections are for orders
-        alone. The usual quarter is a guess; with orders alone ASP.NET Core uses all 100.
-  - [ ] Whether Tokio's `sign_in` and `sign_out` are better on the lent connections: their
-        commits hold up the reads that share a connection with them.
+  - [x] The search for the settings of each: `benchmarks/suite/connections.py` tries them
+        in the same way for each server and writes them for `suite.py --settings`.
+  - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
+        alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
+  - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
+        commits held up the reads that shared one with them (a reader's finding,
+        2026-12-29; not measured against the other way).
+  - [ ] A client of Tokio's server that leaves during its sign-in, sign-out or `/updates`
+        gives a lent connection back that still owes an answer. The next one that writes
+        waits behind it, and `behind` does not count that (`Store::write`; found by
+        reading, not tried).
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
   - [ ] A call without a token beside `/me`, which shows what
@@ -448,14 +452,13 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 4. The shop on vtr, on one core
 
+*1 done: [in full](done/phase-12r-benchmark-suite.md).*
+
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
 - [ ] One command measures the three servers and makes the page above.
-- [x] vtr's server was read by somebody who has not written it: nothing on the wire is
-      left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
-      server that remembers a right password nor one that keeps products; now it does.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
