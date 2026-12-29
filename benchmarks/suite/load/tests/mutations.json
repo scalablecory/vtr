@@ -715,8 +715,8 @@
  },
  {
   "file": "benchmarks/suite/load/http2.hpp",
-  "from": "    while (i < asked.count() && asked.mark_of(i).stream != what.stream)",
-  "to": "    while (i < asked.count() && asked.mark_of(i).stream != what.stream && false)",
+  "from": "    while (place < asked.count() && asked.mark_of(place).stream != what.stream)",
+  "to": "    while (place < asked.count() && asked.mark_of(place).stream != what.stream && false)",
   "test": "load_http2_test",
   "filter": "judged by its own stream",
   "why": "answers count for the requests in the order of sending"

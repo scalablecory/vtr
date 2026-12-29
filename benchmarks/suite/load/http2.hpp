@@ -184,19 +184,19 @@ private:
           one.refused = true;
       return;
     }
-    std::size_t i = 0;
-    while (i < asked.count() && asked.mark_of(i).stream != what.stream)
-      ++i;
-    if (i == asked.count())
+    std::size_t place = 0;
+    while (place < asked.count() && asked.mark_of(place).stream != what.stream)
+      ++place;
+    if (place == asked.count())
       return; // of a request that has ended, or of the connection
-    mark& one = asked.mark_of(i);
+    mark& one = asked.mark_of(place);
     switch (what.kind) {
     case kind::headers:
       if (what.interim) // 100 Continue and its like: the answer is still to come
         return;
       if (what.too_large) {
         connection_->reset(what.stream, vtr::http2::error_code::cancel);
-        asked.cut_off(i);
+        asked.cut_off(place);
         return;
       }
       if (!what.trailers)
@@ -210,13 +210,13 @@ private:
       break;
     case kind::reset:
     case kind::stream_error: // what came was no answer
-      asked.cut_off(i);
+      asked.cut_off(place);
       return;
     default:
       return;
     }
     if (what.end_stream)
-      asked.ended(i, one.check.judge(*of_->right_), one.check.status());
+      asked.ended(place, one.check.judge(*of_->right_), one.check.status());
   }
 
   common* of_;
