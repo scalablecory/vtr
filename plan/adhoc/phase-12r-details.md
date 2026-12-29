@@ -81,8 +81,9 @@ with an older commit):
   `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
   has no verdict since.
 - ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
-  run, where the first took less of the processor than the second (474,531,880 cycles
-  against at least 520,337,530). Alone the case passed 29 of 30 times.
+  run, where ten times the unknown email took less than half of ten times the wrong
+  password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30
+  times.
 - The 30th of these ended without a verdict: neither passed nor failed was printed, and
   its output was not kept. The message of commit 8eec6bba9 speaks of "none of 29 since"
   and leaves this run out.

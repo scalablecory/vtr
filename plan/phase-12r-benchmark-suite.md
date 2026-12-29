@@ -410,7 +410,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] Not explained, on Windows
   ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
   - [ ] a call beside the password hashes that took as long as they;
-  - [ ] a wrong password that took less work than an unknown email;
+  - [ ] a wrong password that took more work than an unknown email;
   - [ ] a run of that case without a verdict.
 - [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
