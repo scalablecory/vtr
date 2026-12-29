@@ -38,6 +38,14 @@ out, and behind one `argon2id` for the words, H_0 and the key. In steps of any s
 result is the same; the memory is zeros after wiping in steps and after a run that was
 left in the middle; H_0 is gone when its object is.
 
+## crypto_pbkdf2_test
+
+RFC 7914's two answers for SHA-256, up to 80,000 rounds; from Python's `hashlib` (OpenSSL)
+a password over a block with a key that ends within the second one, and SHA-512; nothing
+written beside the key; steps of six sizes against the whole, with the number of steps; no
+rounds, and a result asked for too early. The stack is searched for the key and its two
+rounds, and a block that is gone for the key.
+
 ## crypto_password_test
 
 Lines from the test of Argon2's reference implementation; salts and results of every size

@@ -425,21 +425,16 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 3. The two clients, as far as the shop needs them
 
-- [ ] libraries/net/postgres (0285 item 7): the protocol without I/O first, its parser
-      fuzzed, then `database` with single statements, transactions, the pool, and the
-      types of the contract. Target of its guide:
-
-      ```cpp
-      struct product { std::int64_t id; std::string_view name; int price_cents; };
-
-      postgres::database shop(net, "shop@127.0.0.1/shop", {.password = word, .connections = 32});
-      auto found = co_await shop.one<product>("select id, name, price_cents from products "
-                                              "where id = $1", id); // empty: no such row
-      ```
-  - [ ] A real PostgreSQL as its peer: each of those types, each kind of failure, a server
-        that stops in the middle, a wrong password, more requests than connections, and a
-        request whose client has gone away while its statement runs.
-  - [ ] PBKDF2 with HMAC-SHA-256 in `crypto`, which SCRAM needs.
+- [ ] libraries/net/postgres (0285 item 7), which is there but for the open lines below.
+  - [x] The protocol with its fuzz target, SCRAM-SHA-256 with PBKDF2 in `crypto`, and the
+        database with a pool for each core (`postgres_random_test`: under faults by chance,
+        what callers are told is what the server kept).
+  - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
+        (`postgres_outage_test`).
+  - [ ] `when_all` over a span of tasks, in `coro`: TechEmpower's updates put up to 500
+        statements into one transaction.
+  - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
+        installed here; a made-up server tests the names.
 - [ ] libraries/net/memcached (0285 item 8) with `get`, `set` and `delete`, likewise, with
       a real memcached.
 
@@ -495,8 +490,16 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 9. The rest of the two clients
 
-- [ ] What decision 0285 items 7 and 8 name and the shop does not use: a statement
-      cancelled at the server, the other types; their guides, examples and benchmarks.
+- [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
+      benchmarks of both.
+  - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
+  - [ ] postgres: the benchmark's numbers, on a quiet machine.
+  - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
+        number in `core::failure` costs hello_web 96 bytes without being used.)
+  - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in
+        their own forms.
+  - [ ] TCP keepalive in the networks: a machine that loses its power under a statement is
+        noticed only at the call's limit.
 
 ### 10. Hyper-V on every core
 

@@ -5,10 +5,10 @@
 #include <cstddef>
 #include <tuple>
 
-namespace vtr::json::detail {
+namespace vtr::members {
 
-// `object` has exactly `Count` members, no base with members and no array written with
-// brackets (members.hpp checks all three before).
+// References to the members of `object`, in their order. It has exactly `Count` of them
+// (`count_of`), no base with members and no array written with brackets (`fault_of`).
 template <std::size_t Count, class T>
 constexpr auto tie_members(T& object) noexcept {
   // clang-format off
@@ -128,4 +128,4 @@ constexpr auto tie_members(T& object) noexcept {
   // clang-format on
 }
 
-} // namespace vtr::json::detail
+} // namespace vtr::members

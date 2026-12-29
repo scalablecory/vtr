@@ -1,0 +1,5 @@
+$ lamp_report shop@localhost/shop
+desk lamp     3  Noor
+night light   4  -
+night light sold out
+the number of visitors is not there yet

@@ -20,7 +20,8 @@ what. The entry points:
   `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`. They take
   text or bytes, and their randomness from a `random::entropy_source`.
 - Hashes, MACs and KDFs: `sha256`, `sha384`, `sha512`, `blake2b<N>`, `hmac<H>`,
-  `hkdf_extract<H>`, `hkdf_expand<H>`; `argon2id`, for a key from words.
+  `hkdf_extract<H>`, `hkdf_expand<H>`; `argon2id`, for a key from words; `pbkdf2<H>`, for
+  protocols that name it.
 - AEADs: `chacha20_poly1305`, `aes128_gcm`, `aes256_gcm` (the accelerated path chosen
   from a `cpu_features` the platform fills; the library never probes the CPU).
 - Randomness: `hmac_drbg`, instantiated from the platform's `random::entropy_ref` (no
@@ -77,6 +78,8 @@ Public headers (`include/vtr/crypto/`):
   one costs, with three named ones.
 - `include/vtr/crypto/hmac.hpp`: `hmac<H>` over any hash with its `verify`, `hkdf_extract`
   and `hkdf_expand`.
+- `include/vtr/crypto/pbkdf2.hpp`: `pbkdf2<H>`, and `pbkdf2_block<H>`, one block of it in
+  steps.
 - `include/vtr/crypto/hmac_drbg.hpp`: `hmac_drbg` (SHA-256, SP 800-90A) and its config,
   seeded from a `random::entropy_source`.
 - `include/vtr/crypto/aes_gcm.hpp`: `aes128_gcm` and `aes256_gcm`, the implementation
@@ -308,7 +311,7 @@ shorter than 128 bits (TLS 1.3 uses neither). X448, Ed448, Ed25519ctx and Ed2551
 and other curves; compressed points; ECDSA with other hash pairings except through
 `verify_digest`; RSA signing, encryption and decryption, moduli below 2048 or above 4096
 bits, PSS with an MGF1 hash other than the signature's; Hash_DRBG and CTR_DRBG. Argon2d
-and Argon2i, scrypt, bcrypt, PBKDF2; Argon2id's lanes side by side. BLAKE2s, and BLAKE2b
+and Argon2i, scrypt, bcrypt; Argon2id's lanes side by side. BLAKE2s, and BLAKE2b
 with a salt, a personal text or a tree. An AEAD over a message in pieces: the whole
 message is in memory at once. A nonce of 192 bits (XChaCha20). A build for macOS's own
 source of random bytes. RFC 7748's 1,000,000-iteration X25519 value is not run (about a
@@ -327,6 +330,7 @@ minute in a debug build); the 1,000-iteration one is.
 - `crypto_overlap_test`: the result of a cipher at every place around its input.
 - `crypto_box_test` and `crypto_keys_test`: the calls for programs; `crypto_lock_names_*`:
   a content and its name in each other's place do not compile.
+- `crypto_pbkdf2_test`: the answers of RFC 7914 and of OpenSSL, in steps of any size.
 - `crypto_argon2_test`, `crypto_passphrase_test` and `crypto_passphrase_memory_test`: a
   file locked with a passphrase, down to a machine without the memory.
 - `crypto_vault_runs`: a file of notes with a passphrase, from two folders, by two at
