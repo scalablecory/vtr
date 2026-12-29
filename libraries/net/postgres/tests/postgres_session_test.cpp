@@ -87,6 +87,10 @@ TEST_CASE("postgres: a statement is prepared once, and its columns are asked for
   // One with another type for its value is another statement.
   asked<product> narrow(by_id, std::tuple<std::int32_t>(8));
   CHECK(sent(here.line, narrow).contains(by_id));
+  // And so is one whose text has the same hash by chance.
+  asked<product> other(below, number(8));
+  other.said.hash = second.said.hash;
+  CHECK(sent(here.line, other).contains(below));
   while (here.line.give_up() != nullptr) {
   }
 }
@@ -219,6 +223,12 @@ TEST_CASE("postgres: a statement that cannot be prepared is asked anew each time
   asked<product> third("select nothing", std::tuple<>());
   here.say(third);
   CHECK(third.failure == error::wrong_statement);
+  // Nobody stood behind this one, so only its own refusal says that its name was never made.
+  asked<product> fourth("select nothing", std::tuple<>());
+  here.say(fourth);
+  CHECK(fourth.failure == error::wrong_statement);
+  CHECK(!fourth.again); // refused as a text, not as a name that nobody knows
+  CHECK(fourth.words.contains("select nothing"));
 }
 
 TEST_CASE("postgres: rows that do not fit the program's type fail the statement, not the next") {
