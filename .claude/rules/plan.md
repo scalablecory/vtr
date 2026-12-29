@@ -74,7 +74,8 @@ its marker and hanging indent.
   edit after it leaves `PLAN.md` stale; a worker whose harness refuses it says so in its
   report; the lead asks the owner before running what a worker was refused): it
   regenerates `PLAN.md`'s "What's left" section (a line per open phase, so two branches
-  conflict there only when both tick in one phase), and `ci.sh deps` fails when it is
+  conflict there only when both tick in one phase; the first items only for the milestone
+  in work), and `ci.sh deps` fails when it is
   stale. A conflict there is resolved by taking either side and running it again, never by
   hand: `tools/plan.py resolve` does both and stages `PLAN.md` (it refuses a conflict
   elsewhere in the file). When a worker brief reserves generated PLAN.md for the lead, the
@@ -83,9 +84,16 @@ its marker and hanging indent.
   `tools/plan.py left [PHASE...]` lists what is left; never count by hand.
 - Update the status row and the "Last updated" date in `PLAN.md`.
 - Add a line to `plan/history.md` when a phase or milestone changes status.
-- Phase files hold open work. A finished phase's file, and the ticked body of a phase
-  still open, move to `plan/done/`, with a one-line stub where the body was; a phase file
-  with no open item is in `plan/done/` (`tools/plan.py check`).
+- Phase files hold open work. What is done in a file that stays open moves to its record
+  in `plan/done/` with `tools/plan.py settle PHASE --write` (word for word; one line stays
+  behind); a phase file with no open item is in `plan/done/`.
+- `tools/plan.py check` holds each plan file to a size (a phase 40 KB, the files that
+  every session reads less), an open item to 25 lines of its own, and a phase file to one
+  shape: a "**Reached when**", its open items under `## Items` and `## The owner's part`
+  alone, `## Notes` last. What was over when the limits came is in `tools/plan/over.json`,
+  which only shrinks (`plan.py write` lowers it). When it fails: `settle`; then a section
+  to a file of its own (`plan.py out`); an item's detail goes whole into a design note
+  under `plan/adhoc/`, linked from the item. Nothing open is shortened away.
 - Keep it consistent with `README.md` and the directory READMEs.
 - An open item about a ratcheted backlog cites the command that counts it
   (`tools/lint/backlog.py CHECK`), not a number, which goes stale.
