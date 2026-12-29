@@ -24,6 +24,23 @@ costs that no trace asks for stay in 12k, 12j and 17.
 
 - [ ] 1. Fair first. The repairs that change numbers are on main before a baseline counts:
       many connections, tables that grow, HTTP/3's rate, large answers. They are below.
+  - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
+        grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
+        gives a turn to its own connection alone (`http3_server_bounds_test`).
+  - [ ] HTTP/3 with 10,000 connections and more over a real socket is untested: the load
+        tool has no HTTP/3 yet.
+  - [ ] `http3::server` looks through the states of all connections in each turn
+        (`live_of`, `sweep`, `free_dead`), for each new one (`from_address`) and while it
+        stops (`slots_ended`), and its one timer turns all of them.
+  - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
+        their number is a limit that nobody configured (decision 0287 item 9).
+  - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
+        of 1.8 ms, during which the server does nothing else.
+  - [ ] On a socket that reports ICMP, reports that never end may keep a QUIC server from
+        its datagrams: two in a row make a receive wait 1 ms. By reading, not reproduced;
+        our servers' sockets do not report it.
+  - [ ] Two live paths of a QUIC connection whose IDs one NEW_CONNECTION_ID frame retires
+        can go on with the same new ID, which lets an observer link them (RFC 9000 9.5).
 - [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
       at 50 % of the processor, on this PC, then on the Linux computer.
 - [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as

@@ -227,6 +227,7 @@ record needs only its file; the record holds the full status.
 | [0284](0284-names-looked-up-in-private.md) | Names looked up in private | auto-accepted |
 | [0285](0285-a-benchmark-suite-and-its-other-programs.md) | A benchmark suite: one application on three platforms, and the load on it | proposed |
 | [0286](0286-a-framework-for-applications.md) | From hello-web to a framework for applications | proposed |
+| [0287](0287-a-quic-server-of-many-connections.md) | A QUIC server of many connections | proposed |
 
-Proposed, waiting on the owner (8): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0285](0285-a-benchmark-suite-and-its-other-programs.md), [0286](0286-a-framework-for-applications.md).
+Proposed, waiting on the owner (9): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0285](0285-a-benchmark-suite-and-its-other-programs.md), [0286](0286-a-framework-for-applications.md), [0287](0287-a-quic-server-of-many-connections.md).
 <!-- end generated -->

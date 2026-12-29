@@ -134,6 +134,7 @@ struct service {
   connection* slots[1] = {&slot};
   endpoint ep{endpoint_config{.connection = cfg, .tls = {&both, &credentials::make}}, slots};
   echo_app app;
+  time::duration took{}; // the last exchange, without the refusals' sending
   driver_stats stats;
   driver_t driver;
 };
@@ -162,8 +163,10 @@ bool echoes(host& h, service& s, int flood, time::duration limit) {
   for (int i = 0; i < 20'000; ++i)
     from->app.up.push_back(static_cast<std::byte>(i * 7));
   io::cancel_source stop;
-  typename exec::executor::deadline end(h.ex, stop, h.ex.now() + limit);
+  const time::instant start = h.ex.now();
+  typename exec::executor::deadline end(h.ex, stop, start + limit);
   h.run(exchange(h, *from, s, stop.token()));
+  s.took = h.ex.now() - start;
   h.finish();
   CHECK(from->app.ended);
   CHECK(from->app.down == from->app.up);
@@ -186,12 +189,13 @@ TEST_CASE("layers: a flood of refusals never holds up a QUIC server that did not
   CHECK_EQ(s->seen.refused, 0);
 }
 
-TEST_CASE("layers: a QUIC server that has refusals reported waits after each, and serves") {
+TEST_CASE("layers: a QUIC server that has refusals reported waits 1 ms after each but the first, "
+          "and serves") {
   host h;
   auto s = std::make_unique<service>(h, refusals::reported);
-  const auto start = h.ex.now();
-  CHECK(echoes(h, *s, 9, time::seconds(20)));
-  CHECK(h.ex.now() - start >= time::milliseconds(511)); // 1 + 2 + ... + 256
-  CHECK_EQ(s->seen.refused, 9);
-  CHECK_EQ(s->stats.socket_errors, 9u);
+  // With a wait that doubles it takes far over the limit; without one, less than the 99 ms.
+  CHECK(echoes(h, *s, 100, time::seconds(5)));
+  CHECK(s->took >= time::milliseconds(99));
+  CHECK_EQ(s->seen.refused, 100);
+  CHECK_EQ(s->stats.socket_errors, 100u);
 }

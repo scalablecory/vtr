@@ -43,7 +43,7 @@ public:
         continue;
       }
       if (got.size != 0 || got.ended)
-        self_->wake(); // the stream's credit may be due (MAX_STREAM_DATA)
+        self_->wake(*r_->owner); // the stream's credit may be due (MAX_STREAM_DATA)
       if (got.size != 0) {
         received_ += got.size;
         if (received_ > self_->cfg_->protocol.max_body) {
@@ -191,7 +191,7 @@ public:
     if (!s.h3.respond_data(r_->stream, data, false))
       co_return fail();
     written_ += data.size();
-    self_->wake();
+    self_->wake(s);
     while (s.h3.pending_output(r_->stream) > self_->cfg_->write_window) {
       const time::instant until = self_->timers_->now() + self_->cfg_->write_timeout;
       {
@@ -228,7 +228,7 @@ public:
     finished_ = true;
     failed_ = true;
     r_->owner->h3.reset(r_->stream, error_code::internal_error);
-    self_->wake();
+    self_->wake(*r_->owner);
   }
   [[nodiscard]] bool started() const noexcept { return head_sent_; }
   [[nodiscard]] std::uint64_t written() const noexcept { return written_; }
@@ -304,7 +304,7 @@ private:
                                 : s.h3.respond_data(r_->stream, {}, true);
     if (!ended)
       return fail();
-    self_->wake();
+    self_->wake(s);
     return true;
   }
 
@@ -367,7 +367,7 @@ void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::
   if (out.head_sent_ || r.gone) {
     handler_failed(head, what);
     r.owner->h3.reset(r.stream, error_code::internal_error);
-    wake();
+    wake(*r.owner);
     return;
   }
   vtr::lease rb = responses_->try_acquire();
@@ -375,7 +375,7 @@ void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::
     handler_failed(head, what);
     ++stats_->no_response_buffer;
     r.owner->h3.reset(r.stream, error_code::internal_error);
-    wake();
+    wake(*r.owner);
     return;
   }
   response rs(rb, responses_, memory_);
