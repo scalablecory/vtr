@@ -166,7 +166,7 @@ server<Socket, Timers, Handler, Frames>::server(Socket& socket, Timers& timers,
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 server<Socket, Timers, Handler, Frames>::~server() {
-  VTR_ASSERT(running_ == 0); // serve has returned
+  VTR_ASSERT(running_ == 0);                            // serve has returned
   sessions_.for_each([this](session& s) { leave(s); }); // or its frame went without that
 }
 

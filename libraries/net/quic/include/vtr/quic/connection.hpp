@@ -27,6 +27,7 @@
 #include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/quic/connection_user.hpp> // IWYU pragma: export
 #include <vtr/quic/detail/seat.hpp>
 #include <vtr/quic/frame.hpp>
 #include <vtr/quic/packet.hpp>
@@ -405,22 +406,6 @@ struct accept_info {
   std::span<const std::byte> odcid; // the client's first DCID (before a Retry)
   bool retried = false;             // a Retry was answered: dcid is our Retry SCID
   bool address_validated = false;   // by a Retry token
-};
-
-// What a protocol over QUIC keeps for a connection (HTTP/3's session derives from it), reached
-// from the connection without a search: connection::set_user.
-class connection_user {
-public:
-  // The connection ends here: it is destroyed, or made anew for another client, which needs
-  // no turn of the driver's and gives no event. It is not to be touched any more, not from
-  // inside this call either, and it has forgotten this user, who may be destroyed here.
-  virtual void connection_gone() noexcept = 0;
-
-protected:
-  connection_user() = default;
-  connection_user(const connection_user&) = default;
-  connection_user& operator=(const connection_user&) = default;
-  ~connection_user() = default;
 };
 
 class connection {

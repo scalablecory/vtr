@@ -64,9 +64,10 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information, the
-  stream send and receive buffers, and `connection_user`, what a protocol over QUIC keeps
-  for a connection.
+  `connection_storage`), its `config`, `stats`, events and close information, and the
+  stream send and receive buffers.
+- `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
+  keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
   connection ID, Version Negotiation, Retry, stateless resets, the records
   (`closed_connection`) that answer for closed connections whose slots went to others, and
