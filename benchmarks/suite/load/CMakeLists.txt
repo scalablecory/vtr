@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-set(load_deps network http arena executor sync async-io buffer coro time crypto tls tls-connect
+set(load_deps network http http2 arena executor sync async-io buffer coro time crypto tls tls-connect
   x509)
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp secure.cpp system_linux.cpp
@@ -30,5 +30,7 @@ vtr_test(NAME load_words_test SOURCES tests/load_words_test.cpp options.cpp repo
   DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_worker_test SOURCES tests/load_worker_test.cpp
   DEPS ${load_deps} network-testing TIMEOUT 60)
+vtr_test(NAME load_http2_test SOURCES tests/load_http2_test.cpp options.cpp report.cpp secure.cpp
+  DEPS ${load_deps} uri network-testing)
 vtr_test(NAME load_secure_test SOURCES tests/load_secure_test.cpp options.cpp report.cpp secure.cpp
   DEPS ${load_deps} uri network-testing)

@@ -577,6 +577,11 @@ TEST_CASE("load: a server that is not full without a rate is not said to be") {
   const std::string waits = told(what, runs, true, {"shop", 4, {0.3}});
   CHECK(has(waits, "The server's processors were not full"));
   CHECK(!has(waits, "all that it could do"));
+  // One that waits for its processors does not wait for something else.
+  const std::string crowded = told(what, runs, true, {"shop", 4, {0.3}, 0.8});
+  CHECK(!has(crowded, "waited for something else"));
+  CHECK(!has(crowded, "all that it could do"));
+  CHECK(has(crowded, "Its threads stood in line for a processor for 80.0 %"));
   const std::string full = told(what, runs, true, {"shop", 4, {0.97}});
   CHECK(!has(full, "were not full"));
   CHECK(has(full, "all that it could do"));

@@ -156,15 +156,6 @@ std::expected<header, std::string> read_header(std::string_view text) {
 
 } // namespace
 
-std::string target::address() const { return (secure ? "https://" : "http://") + authority + path; }
-
-std::string target::request() const {
-  std::string out = "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n";
-  for (const header& each : headers)
-    out += each.name + ": " + each.value + "\r\n";
-  return out + "\r\n";
-}
-
 std::expected<options, std::string> read_options(std::span<const char* const> words) {
   options out;
   bool has_target = false;
@@ -187,6 +178,17 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.elsewhere = true;
       continue;
     }
+    if (name == "--http2") {
+      out.speaks = protocol::http2;
+      continue;
+    }
+    if (name == "--h2c")
+      return refusal("h2c is HTTP/2 without TLS: --http2 with an http:// address");
+    if (name == "--h3c")
+      return refusal("there is no HTTP/3 without TLS: QUIC, on which it runs, has TLS built in, "
+                     "and no standard leaves it out");
+    if (name == "--http3")
+      return refusal("this program does not speak HTTP/3 yet: it has HTTP/1.1, and --http2");
     if (!name.starts_with("--")) {
       if (has_target)
         return refusal("one address at a time: " + quoted(name) + " is a second");
@@ -266,8 +268,11 @@ std::string_view help_text() noexcept {
          "  --connections N  connections to the server (64)\n"
          "  --addresses N    for tens of thousands of them: N addresses, from 127.0.0.1 on, on\n"
          "                   each of which the server listens (1)\n"
+         "  --http2          the requests go by HTTP/2; with http:// that is h2c, which the "
+         "server\n"
+         "                   has to expect there. Without it they go by HTTP/1.1\n"
          "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
-         "                   one after another\n"
+         "                   one after another, HTTP/2 each as soon as it can\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"
          "                   soon as it has answered one: as much as it can do\n"
          "  --server-cpu N   finds the rate at which the server uses N percent of its processors,\n"
@@ -291,6 +296,7 @@ std::string_view help_text() noexcept {
          "\n"
          "  load http://localhost:8080/\n"
          "  load https://localhost:8443/ --trust server.pem\n"
+         "  load https://localhost:8443/ --trust server.pem --http2 --at-once 10\n"
          "  load http://localhost:8080/ --rate 10000\n"
          "  load http://localhost:8080/ --server-cpu 25,50,75\n";
 }

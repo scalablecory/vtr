@@ -9,30 +9,14 @@
 #include <string_view>
 #include <vector>
 
+#include "target.hpp"
+
 namespace load {
-
-// A header field of a request.
-struct header {
-  std::string name, value;
-};
-
-// Where the requests go, taken apart from an address as a browser has it, and what they carry.
-struct target {
-  std::string host; // a name, or an address without brackets
-  std::uint16_t port = 80;
-  bool secure = false;         // https: TLS 1.3
-  std::string authority;       // host and port as in the Host field
-  std::string path = "/";      // with the query
-  std::vector<header> headers; // beside the Host field
-  // The whole address, as a browser shows it.
-  [[nodiscard]] std::string address() const;
-  // The bytes of one request of HTTP/1.1.
-  [[nodiscard]] std::string request() const;
-};
 
 // One run or several, all the same.
 struct options {
   target to;
+  protocol speaks = protocol::http1;
   std::size_t connections = 64; // of all threads together
   std::size_t addresses = 1;    // of the server: the one it is named by, and those behind it
   std::size_t at_once = 1;      // requests on each connection

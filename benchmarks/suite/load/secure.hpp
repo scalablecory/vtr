@@ -16,6 +16,8 @@
 #include <vtr/tls/connect.hpp>
 #include <vtr/x509/pem.hpp>
 
+#include "target.hpp"
+
 namespace load {
 
 // Whom to believe. The first look at the server settles it; then all threads read it.
@@ -42,46 +44,58 @@ struct belief {
 // What --trust has: a file, or a fingerprint. Empty for no words.
 [[nodiscard]] std::expected<belief, std::string> read_trust(const std::string& typed);
 
-// What HTTP/1.1 is called when the two sides choose a protocol (ALPN).
-inline constexpr std::string_view http11[] = {"http/1.1"};
+// What the protocols are called when the two sides choose one (ALPN).
+inline constexpr std::string_view http1_id[] = {"http/1.1"};
+inline constexpr std::string_view http2_id[] = {"h2"};
 
-// TLS over `way` with the server `name`, for HTTP/1.1. Empty when it was stopped. Throws: as
-// tls::over. `whom` and `name` outlive the task.
+// TLS over `way` with the server `name`, to which nothing but `speaks` is offered. Empty when it
+// was stopped. Throws: as tls::over. `whom` and `name` outlive the task.
 template <vtr::net::network Net>
 vtr::task<std::optional<vtr::tls::secure_stream<typename Net::stream_type>>>
 secured(Net& net, typename Net::stream_type way, std::string_view name, const belief& whom,
-        vtr::io::cancel_token stop) {
+        protocol speaks, vtr::io::cancel_token stop) {
   vtr::tls::connect_options options;
   options.authorities = whom.authorities;
   options.exactly = whom.exactly;
-  options.alpn = http11;
+  options.alpn = speaks == protocol::http2 ? http2_id : http1_id;
   co_return co_await vtr::tls::over(net, std::move(way), name, options, stop);
 }
+// Whether the server has chosen `speaks`. One that chooses nothing speaks HTTP/1.1.
+template <class Stream>
+[[nodiscard]] bool agreed(const Stream& safe, protocol speaks) noexcept {
+  return speaks == protocol::http1 || safe.alpn() == http2_id[0];
+}
 
-// A network whose every connection is a secure one to the server `name`, for a worker. All that it
-// is given outlives it.
+// A network whose every connection is a secure one to the server `name`, on which it speaks
+// `speaks`, for a worker. All that it is given outlives it.
 template <vtr::net::network Net>
 class secure_network {
 public:
   using stream_type = vtr::tls::secure_stream<typename Net::stream_type>;
 
-  secure_network(Net& net, std::string_view name, const belief& whom) noexcept
-      : net_(&net), name_(name), whom_(&whom) {}
+  secure_network(Net& net, std::string_view name, const belief& whom,
+                 protocol speaks = protocol::http1) noexcept
+      : net_(&net), name_(name), whom_(&whom), speaks_(speaks) {}
 
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return net_->loop(); }
-  // Empty when it was stopped. Throws: as the network's own, and as tls::over.
+  // Empty when it was stopped, or the server does not speak that any more. Throws: as the network's
+  // own, and as tls::over.
   vtr::task<std::optional<stream_type>> connect(vtr::io::ipv6_endpoint to,
                                                 vtr::io::cancel_token stop) {
     auto way = co_await net_->connect(to, stop);
     if (!way)
       co_return std::nullopt;
-    co_return co_await secured(*net_, std::move(*way), name_, *whom_, stop);
+    auto safe = co_await secured(*net_, std::move(*way), name_, *whom_, speaks_, stop);
+    if (safe && !agreed(*safe, speaks_))
+      co_return std::nullopt;
+    co_return safe;
   }
 
 private:
   Net* net_;
   std::string_view name_;
   const belief* whom_;
+  protocol speaks_;
 };
 
 } // namespace load

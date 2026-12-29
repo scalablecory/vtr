@@ -82,6 +82,8 @@ void add_failures(std::string& out, const tally& all) {
        "got a content of another length than the first answer had, and do not count as done.");
   line(all.changed, "got another content than the first answer had, and do not count as done.");
   line(all.lost, "got lost with their connection, and do not count as done.");
+  line(all.cut_off, "were ended by the server without a whole answer, on a connection that went "
+                    "on, and do not count as done.");
   line(all.dropped, "were dropped: the server ended the connection without a word and without an "
                     "answer. They were sent again, and the time of both tries is in the times "
                     "above.");
@@ -322,8 +324,11 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
 
-  std::string out = "\n" + what.to.address() + "\nHTTP/1.1" +
-                    (what.to.secure ? " by TLS 1.3, " : ", ") + with_commas(what.connections) +
+  std::string out = "\n" + what.to.address() + "\n" + std::string(name_of(what.speaks)) +
+                    (what.to.secure                   ? " by TLS 1.3, "
+                     : what.speaks == protocol::http2 ? " without TLS (h2c), "
+                                                      : ", ") +
+                    with_commas(what.connections) +
                     (what.connections == 1 ? " connection, " : " connections, ") +
                     with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
@@ -397,8 +402,9 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     if (in.tool_late)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
   } else if (!server.shares.empty() && in.share < full_server && !in.one_thread_full) {
-    out += "The server's processors were not full: it waited for something else, as a disk or a "
-           "database, or for more --connections.\n";
+    if (!in.server_in_line) // else it waited for its processors: a line below says so
+      out += "The server's processors were not full: it waited for something else, as a disk or a "
+             "database, or for more --connections.\n";
   } else {
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
