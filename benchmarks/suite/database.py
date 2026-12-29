@@ -15,6 +15,7 @@ import ctypes
 import fcntl
 import hashlib
 import os
+import random
 import re
 import shutil
 import signal
@@ -40,9 +41,15 @@ def folder():
 
 
 def free_port():
-    with socket.socket() as probe:
-        probe.bind(('127.0.0.1', 0))
-        return probe.getsockname()[1]
+    """One for TCP and UDP, which its program takes a few seconds later. Until then no connection of
+    another program gets it: the system gives them ports from 32768 up (ip_local_port_range)."""
+    while True:
+        port = random.randrange(20000, 32768)
+        with (contextlib.suppress(OSError), socket.socket() as one,
+              socket.socket(type=socket.SOCK_DGRAM) as other):
+            one.bind(('127.0.0.1', port))
+            other.bind(('127.0.0.1', port))
+            return port
 
 
 def schema():

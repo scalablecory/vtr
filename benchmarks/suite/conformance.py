@@ -110,8 +110,15 @@ class Shop:
                     processors.keep(self.server.pid, os.sched_getaffinity(0))
                 return
             time.sleep(0.05)
-        raise database.Missing('the server did not start, or does not listen at all of its ports;'
-                               ' its output is in %s' % path)
+        with open(path, encoding='utf-8', errors='replace') as f:
+            said = f.read().strip().splitlines()[-1:]
+        who = [] if self.on_windows else [
+            line for line in subprocess.run(['ss', '-Hanptu'], capture_output=True, text=True,
+                                            check=False).stdout.splitlines()
+            if any(':%d ' % port in line for port in ports)]
+        raise database.Missing('\n  '.join([
+            'the server did not start, or does not listen at all of its ports %s; its output is in'
+            ' %s, and ends:' % (ports, path), *said, 'at these ports are:', *who]))
 
     def listens(self):
         """At every port: they do not open at one moment, and MsQuic has started its threads when
