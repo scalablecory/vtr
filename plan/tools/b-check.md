@@ -8,6 +8,15 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B64.** Three from the PC's lead and the self-review of every core on Windows
+  (2026-12-29):
+  - [ ] `check.py test NAME --repeat N --at REV` runs a test N times here and at another
+    commit, and prints both rates with the values that failed (`iocp_quic_test`: 4 of 12
+    and 4 of 12). On windows-clang it waits while over 3,000 ports are in `TIME_WAIT`.
+  - [ ] `check.py done` takes a failure that is on main too as known when the plan names
+    it, and says so in its last line.
+  - [ ] `check.py test` finds the private curl with HTTP/3 (`VTR_CURL_H3`) by itself where
+    a machine's file names it: `hello_web_qemu` skipped that part in four rounds.
 - [ ] **B63.** `check.py done` ends the children of a step that it stops: twice the tools'
   own tests ran on after it had ended. It gives that step the time that it last took, or
   says at the start that it will not fit (167 s for 1,577 tests, beside other work). (From
