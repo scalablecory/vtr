@@ -334,6 +334,8 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
       peer_cids_[fresh].used = false;
       name_token(peer_cids_[fresh]);
     }
+  } else if (tentative) {
+    retire_unused_ids(); // the ID of the path whose place it took
   }
   if (authenticated) {
     heard_from(p, d.size());

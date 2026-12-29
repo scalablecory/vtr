@@ -107,15 +107,34 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
       migrating_ = false;
       ++stats_.migrations;
       migrated_event_ = true;
-      if (paths_[old].peer_cid != pa.peer_cid)
-        (void)retire_peer_cid(paths_[old].peer_cid); // kept live if nothing can track it
       paths_[old].live = false;
+      retire_unused_ids();
       measure_anew();
     }
-    if (i == active_)
+    if (i == active_) {
       kept_.live = false; // the peer owns this address (9.4)
+      if (role_ == role::server)
+        spare_an_id();
+    }
     (void)now;
   }
+}
+
+void connection::spare_an_id() noexcept {
+  if (retire_count_ != 0)
+    return;
+  for (const auto& c : peer_cids_)
+    if (c.live && !c.used)
+      return;
+  std::size_t first = paths_.size();
+  for (std::size_t i = 0; i < paths_.size(); ++i)
+    if (i != active_ && paths_[i].live && paths_[i].peer_cid != paths_[active_].peer_cid &&
+        (first == paths_.size() || paths_[i].inactive_since < paths_[first].inactive_since))
+      first = i;
+  if (first == paths_.size())
+    return;
+  paths_[first].live = false;
+  retire_unused_ids();
 }
 
 void connection::measure_anew() noexcept {
@@ -159,6 +178,10 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   largest_nonprobing_ = pn;
   if (p == active_ || role_ == role::client)
     return;
+  if (paths_[p].peer_cid == peer_cids_.size() && !take_peer_cid(p)) {
+    ++stats_.migration_refused; // no ID to send there with (9.5)
+    return;
+  }
   const std::size_t old = active_;
   active_ = p;
   paths_[old].inactive_since = now;
@@ -187,18 +210,13 @@ bool connection::migrate(std::uint8_t local) noexcept {
   if (role_ != role::client || !confirmed_ || peer_tp_.disable_active_migration || migrating_ ||
       state_ != conn_state::established)
     return false;
-  std::size_t fresh = peer_cids_.size();
-  for (std::size_t i = 0; i < peer_cids_.size(); ++i)
-    if (peer_cids_[i].live && !peer_cids_[i].used) {
-      fresh = i;
-      break;
-    }
-  if (fresh == peer_cids_.size())
-    return false; // 9.5: a new local address needs a new connection ID
   const std::size_t p = spare_path();
+  if (!take_peer_cid(p))
+    return false; // 9.5: a new local address needs a new connection ID
+  const std::size_t fresh = paths_[p].peer_cid;
   add_path(p, paths_[active_].addr, local);
   paths_[p].peer_cid = fresh;
-  peer_cids_[fresh].used = true;
+  retire_unused_ids();        // the ID of a path whose place it took
   paths_[p].validated = true; // the server's address is not in question
   migrating_ = true;
   start_validation(p, now_);

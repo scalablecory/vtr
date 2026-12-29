@@ -777,6 +777,79 @@ TEST_CASE("quic paths: a copy of a packet, sent from another host, costs a clien
   }
 }
 
+TEST_CASE("quic paths: a client that moves on purpose again and again is followed each time "
+          "(5.1.2, 9.5)") {
+  struct world {
+    double loss;
+    std::uint64_t ids; // of the client's that the server holds
+    std::uint64_t seed;
+  };
+  for (const world& a : {world{0, 4, 1}, world{0, 2, 1}, world{0.05, 4, 1}, world{0.05, 4, 2},
+                         world{0.05, 4, 3}, world{0.2, 4, 1}, world{0.2, 4, 2}, world{0.2, 4, 3}}) {
+    harness h({.seed = a.seed, .link = {.loss = a.loss}});
+    h.scfg->active_connection_id_limit = a.ids;
+    h.reconfigure_server();
+    REQUIRE(h.handshake());
+    for (std::uint8_t move = 1; move <= 10; ++move) {
+      const std::uint8_t local = move & 1;
+      const auto place = addr(static_cast<std::uint8_t>(100 + move), 40000);
+      h.client_addr[local] = place;
+      const auto there = [&] {
+        if (h.client.local_path() != local)
+          (void)h.client.migrate(local); // again when a validation failed
+        return h.client.local_path() == local && moved_to(h, place);
+      };
+      REQUIRE(h.run_until(there, time::seconds(20)));
+      const auto id = *h.client.open_stream(stream_kind::bidi);
+      transfer up{h.client, h.server, id, pattern(3000, 5)};
+      REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(20)));
+      transfer down{h.server, h.client, id, pattern(3000, 6)};
+      REQUIRE(h.run_until([&] { return down.pump(); }, time::seconds(20)));
+    }
+    CHECK_EQ(h.server.statistics().migration_refused, 0u);
+    CHECK(h.server.statistics().migrations >= 10u);
+    CHECK(h.client.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic paths: when the client retires every ID and gives one, it is the active path's; "
+          "nothing goes with an old one (5.1.2, 9.5)") {
+  established<> pair;
+  auto& net = pair.h;
+  REQUIRE(net.client.migrate(1));
+  REQUIRE(net.run_until([&] { return moved_to(net, net.client_addr[1]); }, time::seconds(1)));
+  REQUIRE(net.settle(time::milliseconds(200)));
+  const auto fresh = hex("0a0a0a0a0a0a0a0a"), later = hex("0b0b0b0b0b0b0b0b");
+  const auto give = [&](std::uint64_t sequence, std::span<const std::byte> cid) {
+    std::array<std::byte, reset_token_size> token{};
+    token.fill(cid[0]);
+    pair.to_server(frames([&](writer& w) { write_new_connection_id(w, sequence, 20, cid, token); }),
+                   0, 1);
+  };
+  std::size_t sent = 0, old = 0;
+  net.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_client && !is_long_header(b[0])) {
+      ++sent;
+      old += !std::equal(fresh.begin(), fresh.end(), b.begin() + 1);
+    }
+    return false;
+  };
+  give(20, fresh);
+  REQUIRE(net.server.write(0, pattern(3000), io::write_option::flush).value_or(0) == 3000);
+  (void)net.flush();
+  CHECK(sent >= 3u);
+  CHECK_EQ(old, 0u);
+  // There is none for the first address, so the client is not followed there until it gives one.
+  const auto refused = net.server.statistics().migration_refused;
+  pair.to_server(hex("01"), 0, 0);
+  CHECK(moved_to(net, net.client_addr[1]));
+  CHECK_EQ(net.server.statistics().migration_refused, refused + 1);
+  give(21, later);
+  pair.to_server(hex("01"), 0, 0);
+  CHECK(moved_to(net, net.client_addr[0]));
+  CHECK(net.server.state() == conn_state::established);
+}
+
 TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of its arrived is "
           "followed (9.5)") {
   harness h;

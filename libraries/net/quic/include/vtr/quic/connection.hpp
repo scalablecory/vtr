@@ -398,8 +398,10 @@ private:
     bool response_pending = false;               // a PATH_RESPONSE is owed, echoing `response`
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
-    std::size_t peer_cid = 0;             // index into peer_cids_
-    connection_id dcid;                   // our ID the peer last sent to on this path
+    // Index into peer_cids_; its size: the peer retired it and there is no other yet, which
+    // the active path never has.
+    std::size_t peer_cid = 0;
+    connection_id dcid; // our ID the peer last sent to on this path
   };
   // A RETIRE_CONNECTION_ID owed (queued) or in flight, kept until acknowledged (5.1.2).
   struct retirement {
@@ -616,6 +618,13 @@ private:
   bool track_retire(std::uint64_t seq) noexcept;
   // Retires the peer's ID in slot `i` ourselves (not by Retire Prior To).
   bool retire_peer_cid(std::size_t i) noexcept;
+  // Retires each of the peer's IDs that was used and that no path has any more (5.1.2), so that
+  // the peer gives new ones: with none left its next move could not be followed. Called when a
+  // path is given up, never for the ID that packets go to, so no RETIRE_CONNECTION_ID names
+  // its own packet's (19.16).
+  void retire_unused_ids() noexcept;
+  // Gives path `p` an unused ID of the peer's. False when there is none.
+  bool take_peer_cid(std::size_t p) noexcept;
   // Whether a RETIRE_CONNECTION_ID is queued to send.
   bool retire_owed() const noexcept;
   // A RETIRE_CONNECTION_ID for `seq` was acknowledged (its entry goes) or lost (queued
@@ -665,6 +674,10 @@ private:
   // after the last, or a quarter of the validation's time so far: the last ones always go back
   // over half of it, so that an answer which takes longer than the PTO finds its challenge.
   void heard_from(std::size_t p, std::size_t bytes) noexcept;
+  // The active path is proven. When every ID that the peer gave is in use and none is on its
+  // way (a peer may give two), gives up the inactive path that was left first and its ID, so
+  // that there will be one for the next move.
+  void spare_an_id() noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
   // the path left is challenged (9.3.3), and measures_follow.

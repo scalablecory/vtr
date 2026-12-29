@@ -183,7 +183,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
     // Not while its anti-amplification limit is used up: what is owed there waits for the
     // peer's next datagram from there, and this path goes on.
     for (std::size_t i = 0; i < paths_.size() && !probe; ++i)
-      if (i != active_ && paths_[i].live &&
+      if (i != active_ && paths_[i].live && paths_[i].peer_cid < peer_cids_.size() &&
           (paths_[i].response_pending || paths_[i].challenge_pending) &&
           amp_budget(i) >= least_datagram) {
         p = i;

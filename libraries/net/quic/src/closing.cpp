@@ -214,7 +214,7 @@ void connection::on_timeout(instant now) noexcept {
         pa.live = false;
         const path* last = nullptr;
         for (const auto& other : paths_)
-          if (other.live && other.verified &&
+          if (other.live && other.verified && other.peer_cid < peer_cids_.size() &&
               (last == nullptr || other.inactive_since > last->inactive_since))
             last = &other;
         if (last != nullptr) {
@@ -233,6 +233,7 @@ void connection::on_timeout(instant now) noexcept {
         pa.live = false;
         migrating_ = false;
       }
+      retire_unused_ids();
     } else if (now >= pa.challenge_next) {
       // Another PATH_CHALLENGE, after twice the wait each time (9.4, RFC 9002 6.2.1) until
       // something comes from there (receive); one that could not be sent yet goes on waiting.
