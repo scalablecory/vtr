@@ -11,6 +11,7 @@
 #include <vtr/passwords/keeper.hpp>
 #include <vtr/postgres/database.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/random/generator.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/tls/connection.hpp>
 
@@ -35,7 +36,8 @@ struct services {
                        .connections = where.connections}),
         sessions(net, {.address = where.memcached, .within = 1_s}),
         passwords(net.loop(), crypto::argon2_cost::small_machine(), net.entropy()),
-        chance(net.entropy()), clock(net.wall_clock()), counting(net) {}
+        chance(net.entropy()), luck(random::generator::from(net.entropy())),
+        clock(net.wall_clock()), counting(net) {}
 
   // What this core has counted.
   [[nodiscard]] counters counted() const {
@@ -51,7 +53,8 @@ struct services {
   postgres::database database;
   memcached::cache sessions;
   passwords::keeper passwords;
-  random::entropy_ref chance;
+  random::entropy_ref chance; // for secrets
+  random::generator luck;     // for the rows of the tests in techempower.hpp
   tls::clock_ref clock;
   tally counting;
 };

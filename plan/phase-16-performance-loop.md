@@ -337,6 +337,9 @@ and the last round's hardware are not in what was read. The first item settles t
         and a cache library (moka), which wait for the owner's yes. Until then the
         conformance test runs with `--without /cached-queries,/fortunes`, says so in its
         result, and ends with 3.
+  - [x] vtr, the same five, in the shop that is measured
+        (`benchmarks/suite/servers/vtr/techempower.hpp`, `shop_test`).
+  - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in
@@ -359,6 +362,11 @@ and the last round's hardware are not in what was read. The first item settles t
       vtr's own runs of the tests, never as a TechEmpower result.
 - [ ] Each test where vtr is behind an entry: why, by a profile, and an item here for what
       can be won.
+  - [ ] `/queries` and `/updates`: `postgres::database` sends each statement to the
+        connection that owes least, so the 20 of one request leave on up to 20 connections
+        with a write for each. A client that sends them on one, with a Sync behind each,
+        writes once. Measure both; if it matters, a way to ask for it that any program
+        has.
 - From phase 19, Batch 3, the web stack (from phase 12m):
   - [ ] Handlers as types, in `web` (the Linux lead's component: see `plan/claims.md` for who
         builds it). The owner (2026-12-26): "i'm interested in handlers becoming functor types.
