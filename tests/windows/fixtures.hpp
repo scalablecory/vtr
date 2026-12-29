@@ -79,9 +79,14 @@ struct host {
   }
 };
 
+// Windows reports so many refusals in each half second, for all programs together (measured on
+// Windows 11, loopback); the datagrams after them are dropped without a word.
+inline constexpr int refusals_of_windows = 100;
+
 // Sends `count` datagrams from `from` to a port nobody holds: as many refusals wait for its
-// receives, if it has them reported.
+// receives, if it has them reported, unless other tests have used up Windows' number.
 inline task<void> provoke(host& h, socket& from, int count) {
+  CHECK(count <= refusals_of_windows * 6 / 10); // the rest is for tests at the same time
   const io::ipv4_endpoint nobody = h.unused();
   for (int i = 0; i < count; ++i) {
     lease one = h.pool.try_acquire();

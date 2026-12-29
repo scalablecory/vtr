@@ -193,9 +193,9 @@ TEST_CASE("layers: a QUIC server that has refusals reported waits 1 ms after eac
           "and serves") {
   host h;
   auto s = std::make_unique<service>(h, refusals::reported);
-  // With a wait that doubles it takes far over the limit; without one, less than the 99 ms.
-  CHECK(echoes(h, *s, 100, time::seconds(5)));
-  CHECK(s->took >= time::milliseconds(99));
-  CHECK_EQ(s->seen.refused, 100);
-  CHECK_EQ(s->stats.socket_errors, 100u);
+  // With a wait that doubles it takes far over the limit; without one, less than the 59 ms.
+  CHECK(echoes(h, *s, 60, time::seconds(5)));
+  CHECK(s->took >= time::milliseconds(59));
+  CHECK_EQ(s->seen.refused, 60);
+  CHECK_EQ(s->stats.socket_errors, 60u);
 }

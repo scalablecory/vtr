@@ -532,9 +532,11 @@ for each core. For the owner: point it at any server and read the table.
           into groups. `net::usable_cores` follows its documents there.
     - [ ] Not tried: Ctrl-C while connections are dealt out, https while cores end or fail,
           a job that allows some processor groups only.
-    - [ ] `iocp_quic_test`, "a QUIC server that has refusals reported": once, with 93 other
-          tests in the same run, Windows reported 92 of the 100 refusals that it counts;
-          alone it passed 3 of 3. Not explained.
+    - [x] `iocp_quic_test`, "a QUIC server that has refusals reported", failed in 9 of 36
+          runs with 88 to 96 of the 100 refusals that it counts. Windows reports 100 in
+          each half second, for all programs together, and the case before had used 12. It
+          asks for 60 now and passed 12 of 12. No receive is lost to a cancel that meets
+          it (`iocp_cancel_race_test`).
     - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.
