@@ -43,6 +43,9 @@ Usage guide unchanged: `web-server`'s says how a server with such files is teste
   made-up ones, in one order and in the network's time.
 Usage guide unchanged: it is `net-linux`'s, and gets this with the call that runs a program on
 every core.
+- `doorbell_for(made_up_core&)`: a core has a `sync::mailbox` of its own, to which the
+  others send.
+Usage guide unchanged: a program makes the same mailbox on a system's network.
 - `made_up_network::crypto_features`, as a system's network has it: none, until the test
   says so with `processor_has`.
 Usage guide unchanged: a library that has TLS asks, and a program does not.

@@ -4,7 +4,6 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vtr/time/time.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/routes.hpp>
 
@@ -79,14 +78,8 @@ inline answer<order, web::not_found_t> my_order(services& with, signed_in me, id
   co_return std::move(*found);
 }
 
-inline counters count(const services& with) {
-  const auto ns = [](time::duration time) { return static_cast<std::uint64_t>(time.ns); };
-  const auto db = with.database.stats();
-  const auto cache = with.sessions.stats();
-  return {
-      .postgres = {db.connections, db.behind, db.waited, ns(db.waited_for)},
-      .memcached = {cache.connected ? 1u : 0u, cache.behind, cache.waited, ns(cache.waited_for)},
-      .busy_ns = {}};
+inline web::handler_task<counters> count(services& with, post_office& others, web::arena&) {
+  co_return co_await with.counting.of_all(others, with.counted());
 }
 
 using small = web::json_limit<16 * 1024>;

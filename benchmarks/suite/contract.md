@@ -245,7 +245,9 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
   answer any more. Each counts once, however many are before it. What one transaction
   sends together does not count, nor has a connection any that serves one call at a time.
   `waited`: those that had to wait for a connection first, one that is just being made
-  among them, and `waited_ns` how long all of these waited together.
+  among them, and `waited_ns` how long all of these waited together. A connection that is
+  being made is not `open` yet, and a call that still waits is not in `waited` yet; so the
+  tool asks when no request is under way.
 - A number that a platform's client does not tell is `null`, and the result page says so.
 - `busy_ns`: for each processor of a server without an operating system, the time that it
   was not idle; empty for the others, whose system is asked instead.
