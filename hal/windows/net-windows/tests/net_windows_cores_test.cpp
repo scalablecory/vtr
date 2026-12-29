@@ -229,6 +229,14 @@ TEST_CASE("net windows cores: a thousand that come and go are all served") {
 TEST_CASE("net windows cores: more at once than Windows' plain queue holds are all served") {
   if (!enough())
     SKIP("fewer than four processors here");
+  { // Nobody accepts, so that the queue alone holds them.
+    net::detail::windows_cores::door door(any_port);
+    std::vector<client> crowd;
+    for (int i = 0; i < 300 && (crowd.empty() || crowd.back().why().empty()); ++i)
+      crowd.emplace_back(door.local_endpoint().port());
+    CHECK_EQ(crowd.size(), 300U);
+    CHECK_EQ(crowd.back().why(), "");
+  }
   with_a_server([](std::uint16_t port) {
     std::vector<client> all;
     for (int i = 0; i < 1000; ++i)
@@ -384,8 +392,9 @@ TEST_CASE("net windows cores: a port that another program holds is refused") {
 // --- how many cores -------------------------------------------------------------------------
 
 TEST_CASE("net windows cores: the affinity of the process says how many there are") {
-  if (!enough())
+  if (!ready) // Windows refuses a mask with processors that are not there
     SKIP("fewer than four processors here");
+  CHECK_EQ(net::usable_cores(), cores);
   REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), 0x5) != 0);
   CHECK_EQ(net::usable_cores(), 2U);
   REQUIRE(::SetProcessAffinityMask(::GetCurrentProcess(), processors) != 0);
@@ -496,7 +505,21 @@ TEST_CASE("net windows cores: a connection that Windows does not attach is a clo
   REQUIRE(other.attach(got->socket)); // Windows attaches a socket once
   auto stream = net::detail::windows_cores::open(net, *got);
   CHECK_EQ(stream.socket(), iocp::no_socket);
+  const auto began = std::chrono::steady_clock::now();
   CHECK_EQ(one.core(), -1);
+  CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(1)); // not its limit
+}
+
+TEST_CASE("net windows cores: who comes to a door wakes the keeper") {
+  net::detail::windows_cores::sleep in;
+  net::detail::windows_cores::door door(any_port);
+  net::detail::windows_cores::door* const doors[] = {&door};
+  in.wait(doors, {}, 0_ms); // from here on the door rings
+  const client one(door.local_endpoint().port());
+  const auto began = std::chrono::steady_clock::now();
+  in.wait(doors, {}, 5_s);
+  CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(2));
+  CHECK(door.accept().has_value());
 }
 
 TEST_CASE("net windows cores: the keeper sleeps no longer than it is told, nor less") {
@@ -521,12 +544,14 @@ TEST_CASE("net windows cores: the keeper sleeps no longer than it is told, nor l
   CHECK(fastest >= std::chrono::milliseconds(20));
   CHECK(fastest < std::chrono::milliseconds(150));
   in.ring();
-  CHECK(slept(std::nullopt) < std::chrono::seconds(2)); // the ring from before
+  const bool heard = slept(5_s) < std::chrono::seconds(2); // the ring from before
+  CHECK(heard);
   std::thread other([&] {
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     in.ring();
   });
-  (void)slept(std::nullopt); // a lost ring hangs here
+  if (heard) // else it would sleep for ever
+    (void)slept(std::nullopt);
   other.join();
 }
 

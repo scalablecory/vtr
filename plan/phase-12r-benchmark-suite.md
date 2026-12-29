@@ -531,7 +531,8 @@ for each core. For the owner: point it at any server and read the table.
           time that all cores close and open it again (85 MiB after 1,500).
     - [ ] What the reader did not reach: https under load on several cores,
           `web::found_as` with real threads, memory that runs out while it serves, more
-          than 4 cores.
+          than 8 cores (`net_linux_cores_test` and `net_windows_cores_test` ran on 8 by
+          hand, 2026-12-29).
     - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
           17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
           thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
@@ -542,6 +543,11 @@ for each core. For the owner: point it at any server and read the table.
         as on Linux, and `web::serve` with HTTP/1.1 and https on it (2026-12-29).
     - [ ] Not tried, for want of the machine: more than 64 processors, which Windows puts
           into groups. `net::usable_cores` follows its documents there.
+    - [ ] Not tried: Ctrl-C while connections are dealt out, https while cores end or fail,
+          a job that allows some processor groups only.
+    - [ ] `iocp_quic_test`, "a QUIC server that has refusals reported": once, with 93 other
+          tests in the same run, Windows reported 92 of the 100 refusals that it counts;
+          alone it passed 3 of 3. Not explained.
     - [ ] Its numbers, in the quiet run: what a new connection costs the accepting thread.
           It calls Windows four times for each: the accept, two for what the socket has of
           its listener, and one that finds nobody.

@@ -153,7 +153,7 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   busy server; how much a UDP socket holds; the unspecified address; the processor's
   instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
   injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_cores_test` (19 cases), on four of the computer's processors: who gets the
+- `net_windows_cores_test` (20 cases), on four of the computer's processors: who gets the
   connections, that what is written goes at once, a core that computes and how often it is
   looked for, the stop while clients come, a failure on one core, how many cores there
   are, and that nothing stays. The same calls in a made-up machine: `network-testing`.
