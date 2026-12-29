@@ -122,8 +122,9 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - `network_testing_cores_test` (20 cases): who gets a connection on 1 to 16 made-up cores,
   and what becomes of it when a core stands still, comes late, leaves, throws or is told
   to stop; limits, ports, failed accepts. `network_testing_cores_ends_test` (10 cases):
-  what ends when, and who takes over. `network_testing_cores_refused_0` to `_14`: what a
-  program on every core may not be given does not compile.
+  what ends when, and who takes over. `network_testing_cores_together_test` (8 cases):
+  what a server on all of them needs beside connections. `network_testing_cores_refused_0`
+  to `_14`: what a program on every core may not be given does not compile.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.

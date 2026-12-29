@@ -209,6 +209,38 @@ What the cores of one server share is one block of the run. The n-th `web::serve
 core belongs to the n-th of the others, also with port 0, and the block stays until the
 run ends.
 
+### How `web::serve` is built for it
+
+New code runs only under `if constexpr` where the network has `core()`. No class that is
+there gets a template parameter (names go into the images' tables). What is new and no
+template is in a source file of its own, `src/many_cores.cpp`.
+
+- **What the cores have together** is a `net::together<T>` at the listener's port: the
+  first server that comes makes it, the last that leaves ends it. A port that all have
+  left and that is opened anew has a new one.
+- **"serving on ..., on 3 cores"** is told by the last core that is ready, or a second
+  after the first with the number that is ready then. "Port 80 is in use" is told by the
+  core that tried it (`core().failed_elsewhere()`).
+- **At the end** the sums are told by the last that arrives at each stage. A core that
+  leaves or throws has arrived with 0. "Ctrl-C again ends at once" only after a key
+  (`core().stopped_by_key()`).
+- **Descriptors run out:** the accepting thread gives the failure to one core. "Quiet for
+  an hour" is the server's, and the number that is open is that of all
+  (`listener.open_at_failure()`).
+- **Limits:** `connections` by `listener.most(n)`; `requests` by one atomic, there only
+  when the limit is set. Who has not said the password takes no place.
+- **Key, certificate, password:** whoever comes first makes or reads them; the others look
+  each millisecond, and hear the stop. A failure is thrown on every core. Afterwards they
+  are constant; each core has its own random numbers.
+- **Name:** the first that joins has it on the network. The others copy the page for a
+  foreign name out of what they have together.
+- **What the program made itself:** before the first line, each object that the routes
+  lead to and that is not `const` has to lie in an argument of the call
+  (`core().is_argument()`). If not, `invalid_argument`, with a text that names `guarded`
+  and `one_each`. A type cannot tell a `house home;` in the program from `one_each`'s, so
+  this is seen at the start and not by the compiler.
+- **Each core's own:** the date line, arenas, counters, the limits on refusals.
+
 ## 5. What one core pays
 
 Nothing: `net::run` and `system_network` do not change. `run_on_every_core` gives the

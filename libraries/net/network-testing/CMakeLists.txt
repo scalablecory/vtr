@@ -10,7 +10,8 @@ vtr_library(NAME network-testing KIND portable
           src/made_up_neighbor.cpp src/datagram_server.cpp src/private_server.cpp src/server.cpp
           src/test_authority.cpp src/web_server.cpp)
 foreach(t network_testing_test network_testing_server_test network_testing_links_test
-          network_testing_cores_test network_testing_cores_ends_test)
+          network_testing_cores_test network_testing_cores_ends_test
+          network_testing_cores_together_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS network-testing)
 endforeach()
 # What a program on every core may not be given (tests/network_testing_cores_refused.cpp), with the

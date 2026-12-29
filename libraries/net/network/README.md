@@ -43,6 +43,8 @@ Footprint gate: `network_footprint`
   `at_most`), and what does not compile. The call itself is each system's.
 - `include/vtr/net/on_core.hpp`: the network of one core, with `core()` and listeners that
   all cores share.
+- `include/vtr/net/together.hpp`: an object that the cores have together at one port, for
+  who writes a server on them.
 - `include/vtr/net/detail/doors.hpp`: what the cores of one run share, and the thread that
   accepts for them.
 - `include/vtr/net/detail/dealing.hpp`: how that thread deals connections out.

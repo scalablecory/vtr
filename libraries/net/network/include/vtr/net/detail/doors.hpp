@@ -47,6 +47,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/net/detail/dealing.hpp>
+#include <vtr/net/together.hpp>
 #include <vtr/sync/guarded.hpp>
 #include <vtr/time/time.hpp>
 
@@ -97,6 +98,10 @@ public:
         return {};
       return why_.load(std::memory_order_relaxed);
     }
+    // How many connections were open there, on all cores, when the last accept failed.
+    [[nodiscard]] std::uint64_t open_then() const noexcept {
+      return open_then_.load(std::memory_order_relaxed);
+    }
     // Connections that were accepted and that no program got, because their core or all left.
     [[nodiscard]] std::uint64_t dropped() const noexcept {
       return dropped_.load(std::memory_order_relaxed);
@@ -112,8 +117,10 @@ public:
     std::atomic<std::uint64_t> most_{UINT64_MAX};
     std::atomic<bool> failed_{false};
     std::atomic<io::error> why_{};
+    std::atomic<std::uint64_t> open_then_{0};
     std::atomic<std::uint64_t> dropped_{0};
     // Under the guard of `ports_`.
+    held_together* held_ = nullptr; // what its cores have together; the last of them ends it
     std::vector<bool> listens_;
     std::size_t listeners_ = 0;
     bool closed_ = false; // all have left, and the keeper closes it
@@ -148,9 +155,11 @@ public:
   // The port at `at`, which the first core that asks opens; with port 0, the `nth` of each core
   // are one. What the first one's try throws, the others' first call for that port throws too, so
   // that no core goes without a port that the rest have; who calls once more tries it anew.
+  // `not_the_first` is set when another core has heard of what this throws.
   // Throws: state_conflict (address_in_use) when this core listens there already; out_of_space
   // (no_buffer_space) without memory; what the system's door throws.
-  port& listen(std::size_t core, const io::ipv6_endpoint& at, std::size_t nth) {
+  port& listen(std::size_t core, const io::ipv6_endpoint& at, std::size_t nth,
+               bool* not_the_first = nullptr) {
     struct found {
       port* it;
     };
@@ -161,16 +170,50 @@ public:
         if (there.listens_[core])
           io::raise_failure(io::error::address_in_use);
         there.closed_ = false; // all had left, and the keeper has not closed it yet
-        if (there.listeners_ == 0)
-          there.most(UINT64_MAX); // that was the limit of those
+        if (there.listeners_ == 0) {
+          there.most(UINT64_MAX); // that was the limit of those, and what they had together
+          if (held_together* const theirs = std::exchange(there.held_, nullptr))
+            theirs->its_port = nullptr;
+        }
         there.listens_[core] = true;
         ++there.listeners_;
         return found{&there};
       }
-      return found{&open(all, core, at, nth)};
+      return found{&open(all, core, at, nth, not_the_first)};
     });
     news();
     return *one.it;
+  }
+  // The T of all who listen there, which the first makes (net::together). Throws: as that.
+  template <class T>
+  held_as<T>* hold(port& there) {
+    struct found {
+      held_as<T>* it;
+    };
+    return ports_
+        .with([&](port_list&) {
+          if (there.held_ == nullptr) {
+            auto* const made = new held_as<T>(cores());
+            made->its_port = &there;
+            there.held_ = made;
+            return found{made};
+          }
+          if (there.held_->type != &held_as<T>::tag)
+            raise<invalid_argument>(errc::invalid_argument);
+          ++there.held_->users;
+          return found{static_cast<held_as<T>*>(there.held_)};
+        })
+        .it;
+  }
+  // Whether nobody has it any more.
+  bool let_go(held_together& it) noexcept {
+    return ports_.with([&](port_list&) {
+      if (--it.users != 0)
+        return false;
+      if (it.its_port != nullptr)
+        static_cast<port*>(it.its_port)->held_ = nullptr;
+      return true;
+    });
   }
   // The core has left its seat there.
   void leave(std::size_t core, port& there) noexcept {
@@ -183,6 +226,9 @@ public:
   // Something for the keeper to look at.
   void news() noexcept { sleep_.ring(); }
 
+  // Somebody pressed Ctrl-C, and a core heard of it. Any thread, before end_all.
+  void key_pressed() noexcept { by_key_.store(true, std::memory_order_relaxed); }
+  [[nodiscard]] bool by_key() const noexcept { return by_key_.load(std::memory_order_relaxed); }
   // Any thread: everybody's stop, once for all.
   void end_all() noexcept {
     if (ending_.exchange(true, std::memory_order_acq_rel))
@@ -300,7 +346,8 @@ private:
   };
 
   // As `listen`, for a port that is not open.
-  port& open(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth) {
+  port& open(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth,
+             bool* not_the_first) {
     for (refused& one : all.refusals) {
       if (!one.why || one.asked != at || one.nth != nth)
         continue;
@@ -309,6 +356,8 @@ private:
         break;
       }
       one.heard[core] = true;
+      if (not_the_first != nullptr)
+        *not_the_first = true;
       std::rethrow_exception(one.why);
     }
     try {
@@ -404,6 +453,7 @@ private:
     }
     one.pause_ = System::now() + accept_pause;
     one.why_.store(why, std::memory_order_relaxed);
+    one.open_then_.store(one.dealer_->held(), std::memory_order_relaxed);
     one.failed_.store(true, std::memory_order_release);
     ring_all(); // whoever asks first tells it
   }
@@ -420,6 +470,7 @@ private:
   std::vector<std::atomic<bool>> finished_;
   sync::guarded<port_list> ports_;
   sync::guarded<std::exception_ptr> first_;
+  std::atomic<bool> by_key_{false};
   std::atomic<bool> ending_{false};
   std::atomic<bool> quit_{false};
   typename System::sleep sleep_;
