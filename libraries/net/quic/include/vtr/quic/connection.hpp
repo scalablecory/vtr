@@ -98,14 +98,14 @@ struct config {
   // Larger send rings, lent to the streams that have sent a whole ring of the storage's size,
   // had it acknowledged and have more to send: a stream has at most its ring on its way in a
   // round trip. Its buffers' size is the largest ring. A stream gives its ring back when it
-  // ends, and one whose storage has no ring of its own (connection_memory::rings) whenever all
+  // ends, and one whose storage has no ring of its own (connection_memory::pools) whenever all
   // of it is acknowledged; a dry pool leaves it the smaller one. Null: every stream keeps that.
   // Must outlive the connection's storage.
   buffer_pool* send_rings = nullptr;
-  // With connection_memory::rings: a packet that lacks a ring this long after the first of an
-  // unbroken row of them closes the connection with INTERNAL_ERROR, which gives back what it
-  // holds. A frame that got one ends the row, and so does a pause as long as this. Zero: never
-  // closed for it (the idle timeout still counts, which such a packet restarts).
+  // With connection_memory::pools: how long a ring may lie without progress (no byte in order
+  // received, none read, none acknowledged) before this connection gives way to another one that
+  // finds no ring (connection_memory.hpp). Counted by both sides: also a program that does not
+  // read what has come. Zero: it never gives way.
   duration ring_timeout = time::seconds(10);
 };
 
@@ -127,7 +127,7 @@ struct stats {
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
       range_overflows = 0;           // a range set was full (a received fragment dropped and its
                                      // packet left unacknowledged, or an acknowledged range resent)
-  // With connection_memory::rings: packets of which bytes were left out, and writes refused,
+  // With connection_memory::pools: packets of which bytes were left out, and writes refused,
   // for want of a ring.
   std::uint64_t no_memory = 0;
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
@@ -186,7 +186,7 @@ enum class stream_error : std::uint8_t {
   reset,           // the stream was reset (by us or the peer)
   not_ready,       // the handshake is not complete
   connection_closed,
-  no_memory, // a write found no ring to keep its bytes in (connection_memory::rings); nothing
+  no_memory, // a write found no ring to keep its bytes in (connection_memory::pools); nothing
              // was taken, and no event says when there is one again
 };
 
@@ -331,7 +331,8 @@ public:
   [[nodiscard]] std::size_t closing_datagram(std::span<std::byte> out, instant now) noexcept;
 
 private:
-  friend class endpoint; // its seats
+  friend class endpoint;         // its seats
+  friend class connection_pools; // ring_deadline and give_way
 
   // Conventions of the private members below: a `bool` handler of peer input returns false
   // when the packet is to be dropped or the connection has failed (fail() was called and
@@ -506,10 +507,23 @@ private:
   // Gives back the rings that hold no received bytes.
   void give_idle_rings() noexcept;
   void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them
-  // Gives back the ring of the 1-RTT CRYPTO we sent (session tickets) once all is acknowledged.
-  void give_ticket_ring() noexcept;
-  // Counts a packet that lacked a ring; the connection fails when they go on too long.
-  void ring_refused(instant now) noexcept;
+  // The ring of the 1-RTT CRYPTO we send (session tickets); false without. It goes back once all
+  // is acknowledged, for which each acknowledgement of CRYPTO bytes calls ticket_acked.
+  bool take_ticket_ring() noexcept;
+  void ticket_acked() noexcept;
+  // A ring for bytes to send or received (connection_pools::ring), or an empty lease.
+  vtr::lease take_ring(bool leave_one) noexcept;
+  // A ring of `s`, or (null) of the 1-RTT CRYPTO bytes, was taken or made progress at `when`.
+  // Max, when the program did it, whose calls bring no time (now_ may be long past): it counts
+  // from time_rings, at this connection's next send() or when somebody looks before that.
+  void ring_moved(const detail::stream_slot* s, instant when) noexcept;
+  void time_rings(instant now) noexcept;
+  // When the ring that has waited longest has waited for ring_timeout; max: there is none.
+  [[nodiscard]] instant ring_deadline(instant now) noexcept;
+  // Another connection needs a ring: this one closes and gives all of its own back.
+  void give_way(instant now) noexcept;
+  void leave_pools() noexcept; // it holds no ring any more
+
   // The read key of the phase before goes where late packets find it, or is wiped.
   void keep_previous_key() noexcept;
   void drop_previous_key() noexcept;
@@ -778,13 +792,10 @@ private:
   bool dropped_fragment_ = false;
   bool ring_missing_ = false; // the same for a frame that was skipped (ring_for)
 
-  // Memory on demand (on_demand.cpp); all empty without connection_memory::rings.
+  // Memory on demand (on_demand.cpp); all empty without connection_memory::pools.
   detail::handshake_block* block_ = nullptr; // at the start of handshake_
   vtr::lease handshake_;                     // until both early levels are discarded
   vtr::lease crypto_tx_, crypto_rx_;         // the 1-RTT CRYPTO rings, while bytes lie in them
-  // The unbroken row of packets that lacked a ring (config::ring_timeout): its first
-  // and its last; all-max: none.
-  instant refused_first_ = instant::max(), refused_last_{};
 
   // Recovery and congestion control.
   rtt_estimator rtt_{};

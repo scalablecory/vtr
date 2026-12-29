@@ -37,9 +37,10 @@ connection::connection(const connection_memory& mem) noexcept : sink_(*this), me
   last.write = &app_write_;
   for (auto& s : mem_.streams)
     s.clear();
-  if (mem_.rings != nullptr) {
-    VTR_ASSERT(mem_.handshakes != nullptr);
-    const std::uint32_t size = mem_.rings->buffer_size();
+  if (mem_.pools != nullptr) {
+    VTR_ASSERT(mem_.holder != nullptr && mem_.holder->moved.size() == mem_.streams.size());
+    mem_.holder->of = this;
+    const std::uint32_t size = mem_.pools->rings_.buffer_size();
     last.ctx.reset(nullptr, size);
     last.crx.reset(nullptr, size);
     for (auto& s : mem_.streams) {
@@ -213,14 +214,8 @@ bool connection::sink::write_handshake(level l, std::span<const std::byte> data)
   auto& s = c_->spaces_[lvl(l)];
   if (s.discarded || s.ctx.room() < data.size())
     return false;
-  if (s.ctx.mem == nullptr && !data.empty()) { // the 1-RTT level, with rings on demand
-    c_->crypto_tx_ = c_->mem_.rings->try_acquire();
-    s.ctx.mem = c_->crypto_tx_.storage();
-    if (s.ctx.mem == nullptr) {
-      ++c_->stats_.no_memory;
-      return false;
-    }
-  }
+  if (s.ctx.mem == nullptr && !data.empty() && !c_->take_ticket_ring())
+    return false;
   (void)s.ctx.write(data);
   return true;
 }
@@ -552,8 +547,7 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
   space& s = spaces_[lvl(at)];
-  if (ring_missing_)
-    ring_refused(now);
+  stats_.no_memory += ring_missing_;
   if (dropped_fragment_ || ring_missing_) {
     // Not acknowledged (13.1), so its frames come again: each may be applied twice.
     s.floor = std::max(s.floor, pn + 1); // but no copy of it, nor what is older (12.3)
@@ -713,8 +707,11 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
     return false;
   }
+  const bool moves = s.crx.mem == nullptr || f.offset <= s.crx.read;
   if (!ring_for(f, s.crx, crypto_rx_))
     return true;
+  if (moves)
+    ring_moved(nullptr, now_);
   if (!kept(s.crx.insert(f.offset, f.data)) || !deliver_crypto(l))
     return false;
   // RFC 9001 4.1.3: once TLS reads at a later level (its read keys are in), this level's
@@ -1018,8 +1015,12 @@ bool connection::on_stream(const frame& f) noexcept {
     fail(transport_error::flow_control_error, ft);
     return false;
   }
+  const std::uint64_t in_order = s->rx.read + s->rx.contiguous();
+  const bool moves = s->rx.mem == nullptr || (f.offset <= in_order && end > in_order);
   if (!ring_for(f, s->rx, s->rx_ring))
     return true; // skipped before anything of it counts: the peer sends it again
+  if (moves)
+    ring_moved(s, now_);
   rx_data_ += more;
   if (f.fin && !known) {
     s->final_size = end;
@@ -1232,6 +1233,7 @@ bool connection::poll_event(event& e) noexcept {
     if (s.ev_writable) {
       s.ev_writable = false;
       s.was_blocked = false;
+      s.give_send_ring();
       e.kind = event_kind::writable;
       return true;
     }

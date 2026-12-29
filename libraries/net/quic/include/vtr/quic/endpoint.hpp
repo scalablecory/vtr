@@ -198,6 +198,7 @@ private:
   void remove_name(detail::seat& of, detail::name_kind kind,
                    std::span<const std::byte> name) noexcept override;
   void state_changed(detail::seat& of) noexcept override;
+  void wants_turn(detail::seat& of) noexcept override { ready(*of.of); }
   void leave(detail::seat& of) noexcept override;
   // Tells the factory that the connection's session has done its part, once for each (if it
   // wants to know); the connection forgets it.

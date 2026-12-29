@@ -42,6 +42,8 @@ public:
   virtual void remove_name(seat& of, name_kind kind, std::span<const std::byte> name) noexcept = 0;
   // The connection's state is another one.
   virtual void state_changed(seat& of) noexcept = 0;
+  // The connection has something to send that nobody asked it for.
+  virtual void wants_turn(seat& of) noexcept = 0;
   // The connection ends or is made anew: it leaves every list, its names being removed.
   virtual void leave(seat& of) noexcept = 0;
 

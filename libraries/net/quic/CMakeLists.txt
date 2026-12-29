@@ -40,6 +40,8 @@ vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
 vtr_test(NAME quic_on_demand_test SOURCES tests/quic_on_demand_test.cpp DEPS quic)
 # Packets for whose bytes there is no ring: what of them counts, and once.
 vtr_test(NAME quic_short_of_rings_test SOURCES tests/quic_short_of_rings_test.cpp DEPS quic)
+# Connections that share their rings: who gives way when there is none, and that a crowd is done.
+vtr_test(NAME quic_shared_rings_test SOURCES tests/quic_shared_rings_test.cpp DEPS quic)
 # The suites above with the connections' memory on demand (harness.hpp's `storage`).
 foreach(suite IN ITEMS connection misbehaviour quic_streams quic_handshake quic_paths quic_timing
     endpoint)

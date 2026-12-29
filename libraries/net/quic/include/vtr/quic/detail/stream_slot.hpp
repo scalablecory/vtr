@@ -140,8 +140,8 @@ struct stream_slot {
   void clear() noexcept;
 
   // The rest is for rings on demand, and does nothing in a slot with rings of its own.
-  // A ring for tx, which has none: false when the pool is dry.
-  bool take_send_ring(buffer_pool& rings) noexcept;
+  // A ring for tx, which has none: false when `ring` is empty.
+  bool take_send_ring(vtr::lease ring) noexcept;
   // Gives tx's ring back when all of it is acknowledged (drop: whatever it holds). A writer
   // that waits for room keeps it: it would need one again at once, and might not get it.
   void give_send_ring() noexcept {

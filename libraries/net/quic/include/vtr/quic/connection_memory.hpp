@@ -4,8 +4,8 @@
 // - `connection_storage`: everything in one object, there from the start. A connection never
 //   lacks memory, and an idle one holds as much as a busy one.
 // - `lean_connection_storage`: the streams' and the sent packets' records alone. The rest is
-//   taken from two pools when it is needed and goes back when it is not, so an idle
-//   connection holds neither a stream's ring nor anything of its handshake:
+//   taken from two pools (`connection_pools`) when it is needed and goes back when it is
+//   not, so an idle connection holds neither a stream's ring nor anything of its handshake:
 //     - `rings`: a buffer for each direction of a stream while bytes lie in it (those sent
 //       until they are acknowledged, those received until they are read), and for the 1-RTT
 //       CRYPTO bytes (tickets) and the read key before a key update (three PTOs). The
@@ -19,13 +19,22 @@
 //   A dry pool is answered at once: accept() and connect() are false; a write is
 //   `stream_error::no_memory`; of a packet that brings bytes for which there is no ring,
 //   these bytes are left out and the rest counts. It is not acknowledged, so the peer sends
-//   it again (stats::no_memory). Bytes behind a gap leave the pool's last ring to others. A
-//   connection that goes on so for config::ring_timeout is closed with INTERNAL_ERROR.
+//   it again (stats::no_memory). Bytes behind a gap leave the pool's last ring to others.
+//   While there are rings nobody has to give one up. When one is missing, the connection
+//   whose ring has gone longest without progress gives way, if that is config::ring_timeout
+//   or more: it is closed with INTERNAL_ERROR, and its rings go back at once, with the bytes
+//   that were not read. Progress is a byte in order received, read or acknowledged.
 //
 // The two pools are the place for a limit over all connections together: a peer's byte on a
 // stream holds a whole buffer, and the number of connections alone does not bound how many.
 // paged_buffer_pool over alloc::limited holds a program to so many bytes; over alloc::pages,
-// the memory there is decides. Both pools must outlive the connections.
+// the memory there is decides.
+//
+// Lifetimes: the buffer pools outlive the connection_pools over them, those outlive each
+// lean_connection_storage, and a storage of either kind outlives its connection.
+//
+// Secrets: the handshake's buffer is wiped when it goes back. A ring is not: a connection
+// that gets one reads from it only what it has written there itself.
 #pragma once
 
 #include <array>
@@ -37,8 +46,11 @@
 #include <vtr/quic/protection.hpp>
 #include <vtr/quic/recovery.hpp>
 #include <vtr/quic/types.hpp>
+#include <vtr/time/timer_queue.hpp>
 
 namespace vtr::quic {
+
+class connection;
 
 inline constexpr std::size_t max_frames_per_packet = 10; // retransmittable frames recorded
 
@@ -105,7 +117,48 @@ struct handshake_block {
   std::array<std::array<ack_only_packet, packets>, 2> ack_only{};
 };
 
+// A connection that has rings of a connection_pools, or had. `when`: not later than the time
+// at which one of them has gone without progress for config::ring_timeout.
+struct ring_holder : time::timer_node {
+  connection* of = nullptr;
+  std::span<instant> moved; // each stream's last progress, in the order of the slots
+  instant crypto_moved{};   // and that of the 1-RTT CRYPTO bytes
+  bool untimed = false;     // one in `moved` is max: it was just now, whenever that is
+};
+
 } // namespace detail
+
+// The buffers that connections share (this header's comment), and who gives way when there is
+// no ring. For the connections of one core. Those of several endpoints may share one: the peer
+// of one that gave way then hears of it at the next turn of its own endpoint.
+class connection_pools {
+public:
+  // `rings` has buffers of 64 bytes to 1 GiB, `handshakes` of handshake_memory() for CRYPTO
+  // rings of 1024 bytes or more.
+  connection_pools(buffer_pool& rings, buffer_pool& handshakes) noexcept
+      : rings_(rings), handshakes_(handshakes) {}
+  connection_pools(const connection_pools&) = delete;
+  connection_pools& operator=(const connection_pools&) = delete;
+
+  // The connections that were closed since another one lacked a ring.
+  [[nodiscard]] std::uint64_t gave_way() const noexcept { return gave_way_; }
+
+private:
+  friend class connection;
+
+  // A ring for `asks`, or an empty lease. `leave_one`: not the last one that is free.
+  vtr::lease ring(detail::ring_holder& asks, instant now, bool leave_one) noexcept;
+  vtr::lease free_ring(bool leave_one) noexcept;
+  // Closes the connection whose rings have waited longest, if that is long enough and it is
+  // not `asks` itself: alone it takes from nobody, and others that ask will find it.
+  bool make_room(const detail::ring_holder& asks) noexcept;
+
+  buffer_pool& rings_;
+  buffer_pool& handshakes_;
+  time::timer_queue<detail::ring_holder> holders_; // those that hold a ring, and maybe others
+  instant now_{};                                  // the latest that a connection has told
+  std::uint64_t gave_way_ = 0;
+};
 
 // The size of a `handshakes` pool's buffers for CRYPTO rings of `crypto_buffer` bytes each: a
 // certificate chain must fit one.
@@ -125,10 +178,10 @@ struct connection_memory {
   std::span<std::byte> crypto_rx[level_count];
   detail::early_keys* keys = nullptr;
   packet_key* previous_key = nullptr; // the 1-RTT read key before a key update
-  // Both or neither. With them the connection takes from there what is not above: the
+  // Both or neither. With them the connection takes from the pools what is not above: the
   // streams have no rings, and only `streams` and the last level's records are set.
-  buffer_pool* rings = nullptr;
-  buffer_pool* handshakes = nullptr;
+  connection_pools* pools = nullptr;
+  detail::ring_holder* holder = nullptr; // whose `moved` is as long as `streams`
 };
 
 // Streams: slots for streams of both sides at once (the peer's limits come out of the
@@ -186,16 +239,17 @@ struct lean_connection_storage {
   std::array<detail::stream_slot, Streams> streams{};
   std::array<detail::sent_packet, SentPackets> sent{};
   std::array<detail::ack_only_packet, SentPackets> ack_only{};
+  std::array<instant, Streams> moved{};
+  detail::ring_holder holder{};
 
-  // `rings` has buffers of 64 bytes to 1 GiB, `handshakes` of handshake_memory() for CRYPTO
-  // rings of 1024 bytes or more.
-  connection_memory memory(buffer_pool& rings, buffer_pool& handshakes) noexcept {
+  connection_memory memory(connection_pools& pools) noexcept {
     connection_memory m;
     m.streams = streams;
     m.sent[2] = sent;
     m.ack_only[2] = ack_only;
-    m.rings = &rings;
-    m.handshakes = &handshakes;
+    holder.moved = moved;
+    m.pools = &pools;
+    m.holder = &holder;
     return m;
   }
 };

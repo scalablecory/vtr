@@ -82,8 +82,8 @@ void stream_slot::clear() noexcept {
   rx.reset(receive, receive_cap);
 }
 
-bool stream_slot::take_send_ring(buffer_pool& rings) noexcept {
-  lent = rings.try_acquire();
+bool stream_slot::take_send_ring(vtr::lease ring) noexcept {
+  lent = std::move(ring);
   tx.mem = lent.storage();
   return !lent.empty();
 }

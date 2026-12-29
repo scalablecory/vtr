@@ -224,10 +224,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   memory is taken whether they are or not. With `connection_storage` that is all memory;
   with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
 - **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
-  no ring are left out, and their packet comes again; a connection to which that happens
-  for `config::ring_timeout` (10 s) is closed with INTERNAL_ERROR. A client's one byte on
-  a stream holds a whole ring until it is read, so a program that wants a limit sets one
-  on the pools (`alloc::limited`).
+  no ring are left out, and their packet comes again. The connection whose ring has gone
+  longest without progress then gives way: after `config::ring_timeout` (10 s) it is
+  closed with INTERNAL_ERROR, also when it is this side's program that does not read. A
+  client's one byte on a stream holds a whole ring until it is read, so a program that
+  wants a limit sets one on the pools (`alloc::limited`).
+- **A client that sends a byte in order every few seconds keeps its rings.** It makes
+  progress. Many such clients can hold every ring of a limited pool, and others wait until
+  their own idle timeout.
 - **Slots under spoofed Initials.** A handshake holds its slot until
   `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
@@ -284,7 +288,8 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   also when sends or receives fail.
 - `quic_on_demand_test` (22): what a connection with memory on demand holds and until
   when, and its pools without a buffer. `quic_short_of_rings_test` (6): what counts of a
-  packet for whose bytes there is no ring, and that nothing of it counts twice. Seven of
+  packet for whose bytes there is no ring, and that nothing of it counts twice.
+  `quic_shared_rings_test` (14): who gives way, and 20 clients at a few rings. Seven of
   these suites also run over such connections (`quic_connection_on_demand_test` and the
   like).
 - One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when

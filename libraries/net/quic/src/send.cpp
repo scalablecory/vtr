@@ -158,6 +158,7 @@ bool connection::wants(level l, std::size_t p, bool probe_path) const noexcept {
 
 connection::datagram connection::send(std::span<std::byte> out, instant now) noexcept {
   now_ = now;
+  time_rings(now);
   datagram d{};
   if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return d;
@@ -632,9 +633,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
   for (std::size_t i = 0; i < p.nframes; ++i) {
     const auto& f = p.frames[i];
     if (f.kind == frame_kind::crypto) {
-      if (!sp.ctx.on_ack(f.offset, f.offset + f.len))
-        ++stats_.range_overflows;
-      give_ticket_ring();
+      stats_.range_overflows += !sp.ctx.on_ack(f.offset, f.offset + f.len);
+      ticket_acked();
       continue;
     }
     if (f.kind == frame_kind::retire_connection_id) {
@@ -648,6 +648,7 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
       if (f.len && !s->tx.on_ack(f.offset, f.offset + f.len))
         ++stats_.range_overflows;
       s->fin_acked |= f.fin;
+      ring_moved(s, now_);
       s->give_send_ring();
       if (s->was_blocked && s->tx.room() > 0)
         s->ev_writable = true;

@@ -89,6 +89,14 @@ chosen; the evidence has both.
 - **12. Bytes behind a gap do not take the last free ring.** They hold their ring until
   the gap is filled. If all rings waited so, the packets that fill the gaps, whose other
   frames need a ring too, would find none.
+- **13. Who holds a ring without progress gives way to who needs one.** While there are
+  rings nobody has to give one up, however slow. When one is missing, the connection whose
+  ring has gone longest without progress is closed with INTERNAL_ERROR, if that is
+  `config::ring_timeout` (10 s) or more, and its rings go back at once. Progress is a byte
+  in order received, one read or one acknowledged; a repeat or a byte behind a gap is
+  none. A connection that only waits is never closed for it, and one that asks does not
+  give way to itself. The rings are shared through `connection_pools`, which keeps the
+  holders in order of that time; an ask looks at eight of them at most.
 
 Not built, and proposed with it:
 
@@ -136,5 +144,21 @@ Not built, and proposed with it:
   With other seeds, in 16 worlds of 4 to 7 rings: without loss all 320 clients got their
   bytes, at 5 % loss 316 and at 20 % 266. A client's repeats come at doubling distances,
   and each needs luck twice, on the link and with a ring.
+- Item 13: the same 20 clients (`quic_shared_rings_test`), beside one that has a byte
+  behind a gap on each of 12 streams and so holds all rings but the last, for at most two
+  minutes. Clients that got all their bytes, and when the last one had them:
+
+  | Rings | Loss | Nobody gives way | Item 13 |
+  |---|---|---|---|
+  | 4 | none | 10 | 16 |
+  | 4 | 5 % | 13 | 20, 30.8 s |
+  | 4 | 20 % | 4 | 11 |
+  | 8 | none | 10 | 20, 26.8 s |
+  | 8 | 5 % | 13 | 20, 30.8 s |
+  | 8 | 20 % | 4 | 13 |
+
+  At 16 rings such a client cannot take them all, and all 20 are done within 2 s. Those
+  that failed had waited until their own idle timeout of 30 s: a client's repeats come
+  ever later, and nothing that the server lacks a ring for is acknowledged.
 - `quic_endpoint_churn_test`: random lives of clients, each datagram compared with a model
   that walks over all connections as the code did before.

@@ -26,9 +26,10 @@ struct pooled_connection_storage {
   limit left{Limit};
   pool rings{StreamBuffer, left};
   pool handshakes{static_cast<std::uint32_t>(handshake_memory(CryptoBuffer)), left};
+  connection_pools pools{rings, handshakes};
   lean_connection_storage<Streams, SentPackets> records;
 
-  connection_memory memory() noexcept { return records.memory(rings, handshakes); }
+  connection_memory memory() noexcept { return records.memory(pools); }
 
   // Every buffer that `from` could still give, now and until these go back.
   [[nodiscard]] static std::vector<lease> take_all(pool& from) {

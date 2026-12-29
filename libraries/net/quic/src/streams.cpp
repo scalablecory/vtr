@@ -102,10 +102,12 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::finished);
   if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
     s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
-  if (s->tx.mem == nullptr && !data.empty() && !s->take_send_ring(*mem_.rings)) {
+  if (s->tx.mem == nullptr && !data.empty() && !s->take_send_ring(take_ring(false))) {
     ++stats_.no_memory;
     return std::unexpected(stream_error::no_memory);
   }
+  if (s->tx.base == s->tx.end)
+    ring_moved(s, instant::max()); // from here on it waits for the peer
   const std::size_t n = s->tx.write(data);
   if (n < data.size())
     s->was_blocked = true;
@@ -151,6 +153,7 @@ std::expected<std::size_t, stream_error> connection::read(stream_id id, std::spa
   const std::size_t n = s->rx.consume(out);
   if (n) {
     on_app_read(*s, n);
+    ring_moved(s, instant::max());
     s->give_receive_ring();
   }
   if (s->rx_state == detail::recv_state::data_recvd && s->rx.read == s->final_size) {

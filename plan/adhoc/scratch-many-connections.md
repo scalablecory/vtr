@@ -209,13 +209,13 @@ and the memory of the handshake is one buffer.
 - **A frame without a ring is skipped** (decision 0287, items 11 and 12): each frame takes
   its ring when it is applied, after every rule that could end the connection. The rest of
   its packet counts, and the packet is not acknowledged, so all of it comes again.
-- **No standstill.** The first refusal starts a clock, a packet that got its rings stops
-  it, and so does a pause of the whole time without a refusal (a client that gave up; its
-  repeats come at doubling distances, so the clock always runs out before such a pause). A
-  refusal after `config::ring_timeout` (10 s) closes the connection with INTERNAL_ERROR.
-  Who holds rings and does nothing with them is the stall bound's of HTTP/3, not QUIC's. A
-  packet with a skipped frame feeds the idle timeout. A write that gets no ring says so at
-  once (`stream_error::no_memory`): HTTP/3 resets that request.
+- **No standstill** (decision 0287, item 13): when a ring is missing, the connection whose
+  ring has gone longest without progress gives way, after `config::ring_timeout` (10 s).
+  Who waits is never closed for it. `connection_pools` keeps the holders in a timer queue
+  by a time that may be too early, never too late, and sets it right when it is up. Fixed
+  storage has none of this. A packet with a skipped frame feeds the idle timeout. A write
+  that gets no ring says so at once (`stream_error::no_memory`): HTTP/3 resets that
+  request.
 - **One limit for all bytes.** Both pools are the program's: `paged_buffer_pool` over
   `alloc::limited` is the limit for all connections together. The header says so.
 - **When each part of the handshake ends.** Initial keys and records: the first Handshake

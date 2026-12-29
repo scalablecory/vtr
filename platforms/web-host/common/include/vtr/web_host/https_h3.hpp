@@ -37,6 +37,7 @@
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/crypto/bytes.hpp>
 #include <vtr/http/server_config.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -94,8 +95,7 @@ inline constexpr std::size_t h3_closed_per_connection = 4;
 // One endpoint slot: a QUIC connection over its storage, and while its handshake lasts the
 // buffer in which its TLS session lies (h3_service's make and done).
 struct h3_slot {
-  h3_slot(buffer_pool& rings, buffer_pool& handshakes) noexcept
-      : conn(storage.memory(rings, handshakes)) {}
+  explicit h3_slot(quic::connection_pools& pools) noexcept : conn(storage.memory(pools)) {}
 
   h3_storage storage;
   quic::connection conn;
@@ -178,7 +178,7 @@ public:
     const std::size_t bytes = slots_bytes();
     auto** connections = reinterpret_cast<quic::connection**>(slots_ + connections_);
     for (unsigned i = 0; i < connections_; ++i)
-      connections[i] = &(::new (slots_ + i) h3_slot(rings_, handshakes_))->conn;
+      connections[i] = &(::new (slots_ + i) h3_slot(pools_))->conn;
     static_assert(alignof(quic::closed_connection) <= alignof(quic::connection*));
     auto* closed = reinterpret_cast<quic::closed_connection*>(connections + connections_);
     const std::size_t closed_count = connections_ * h3_closed_per_connection;
@@ -285,6 +285,7 @@ private:
   static void done(void* self, std::size_t index) noexcept {
     lease& place = static_cast<h3_service*>(self)->slots_[index].tls;
     std::launder(reinterpret_cast<h3_tls*>(place.storage()))->~h3_tls();
+    crypto::wipe({place.storage(), sizeof(h3_tls)}); // its scratch too
     place.reset();
   }
 
@@ -297,6 +298,7 @@ private:
   paged_buffer_pool<> rings_{h3_ring};           // the streams'
   paged_buffer_pool<> send_rings_{h3_send_ring}; // the long answers'
   paged_buffer_pool<> handshakes_{quic::handshake_memory(h3_crypto_ring)};
+  quic::connection_pools pools_{rings_, handshakes_};
   paged_buffer_pool<> sessions_{sizeof(h3_tls)}; // the handshakes' TLS sessions
   h3_slot* slots_ = nullptr;                     // while serve runs
   const quic::endpoint* endpoint_ = nullptr;     // while serve runs

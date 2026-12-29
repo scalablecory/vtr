@@ -23,11 +23,12 @@ namespace {
 // send rings. A harness makes the client's storage first.
 struct roomy_client : lean {
   connection_memory memory() noexcept {
-    return is_client ? records.memory(wide, handshakes) : lean::memory();
+    return is_client ? records.memory(wide_pools) : lean::memory();
   }
   static inline bool next_is_client = true;
   bool is_client = std::exchange(next_is_client, !next_is_client);
   pool wide{65536, left};
+  connection_pools wide_pools{wide, handshakes};
 };
 
 } // namespace
@@ -162,50 +163,42 @@ TEST_CASE("quic on demand: bytes that were read already need no ring") {
   CHECK_EQ(e.h.server.statistics().no_memory, 1u);
 }
 
-TEST_CASE("quic on demand: a connection that gets no ring for ring_timeout is closed") {
+TEST_CASE("quic on demand: a connection that waits for a ring is not closed for it") {
   lean_pair e;
   e.quiet();
-  // It holds a ring itself, with bytes that its reader leaves.
+  // It holds one itself, with bytes that its reader leaves. No other connection waits.
   REQUIRE(e.h.client.write(0, pattern(100, 1), io::write_option::flush).has_value());
   e.quiet();
   REQUIRE(e.server_rings() == 1);
-  const auto held = e.server().take_all(e.server().rings);
+  auto held = e.server().take_all(e.server().rings);
   const auto id = e.h.client.open_stream(stream_kind::bidi);
   REQUIRE(id.has_value());
   REQUIRE(e.h.client.write(*id, pattern(100, 2), io::write_option::flush).has_value());
-  const instant began = e.h.now;
-  REQUIRE(e.h.run_until([&] { return e.h.server.state() != conn_state::established; },
-                        time::seconds(60)));
-  CHECK(e.server_failed(transport_error::internal_error));
-  CHECK(e.h.now - began >= time::seconds(10));
-  CHECK(e.h.now - began < time::seconds(25)); // before the idle timeout
-  CHECK(e.client_told(transport_error::internal_error));
-  REQUIRE(e.h.run_until([&] { return e.h.server.state() == conn_state::closed; }));
-  CHECK_EQ(e.server_rings(), held.size()); // its own went back
+  REQUIRE(e.h.settle(time::seconds(12))); // over ring_timeout; the client tries once more after it
+  CHECK(e.h.server.state() == conn_state::established);
+  CHECK(e.h.server.statistics().no_memory > 3u);
+  CHECK_EQ(e.server().pools.gave_way(), 0u);
+  held.clear();
+  REQUIRE(e.h.run_until([&] { return e.server_rings() == 2; }));
+  CHECK_EQ(read_all(e.h.server, 0), 100u);
+  CHECK_EQ(read_all(e.h.server, *id), 100u);
 }
 
-TEST_CASE("quic on demand: a refusal long after the last one, or after a success, begins anew") {
+TEST_CASE("quic on demand: a writer that waited for room keeps no empty ring once it was told") {
   lean_pair e;
   e.quiet();
-  e.deafen_client();
-  const auto refuse = [&](stream_id id) {
-    const auto held = e.server().take_all(e.server().rings);
-    e.to_server(stream_frame(id, 0, 1, false));
-    return e.h.server.state() == conn_state::established;
-  };
-  CHECK(refuse(4));
-  e.h.now = e.h.now + time::seconds(10); // a pause as long as the timeout
-  CHECK(refuse(4));
-  e.h.now = e.h.now + time::seconds(6);
-  CHECK(refuse(4));
-  e.to_server(stream_frame(8, 0, 1, false)); // there is one now
-  e.h.now = e.h.now + time::seconds(6);
-  CHECK(refuse(12)); // 12 s after the first of the row, had it gone on
-  e.h.now = e.h.now + time::seconds(6);
-  CHECK(refuse(12));
-  e.h.now = e.h.now + time::seconds(4);
-  CHECK(!refuse(12));
-  CHECK_EQ(e.h.server.statistics().no_memory, 6u);
+  const auto taken = e.h.server.write(0, pattern(ring + 1, 1), io::write_option::flush);
+  REQUIRE(taken.has_value());
+  REQUIRE(*taken == ring);
+  e.quiet();
+  CHECK_EQ(read_all(e.h.client, 0), ring - 1); // its window, less the byte that the pair read
+  e.quiet();
+  CHECK_EQ(e.server_rings(), 1u); // all of it acknowledged
+  bool told = false;
+  for (const event& one : e.h.events(e.h.server))
+    told |= one.kind == event_kind::writable;
+  CHECK(told);
+  CHECK_EQ(e.server_rings(), 0u);
 }
 
 TEST_CASE("quic on demand: a write without a ring takes nothing and says no_memory") {

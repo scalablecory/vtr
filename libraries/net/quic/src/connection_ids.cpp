@@ -16,6 +16,7 @@ connection::~connection() {
   if (connection_user* const user = std::exchange(user_, nullptr))
     user->connection_gone();
   stand_up();
+  leave_pools();
   drop_previous_key();
   give_handshake_memory();
   if (mem_.keys != nullptr) {
