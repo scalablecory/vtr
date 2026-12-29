@@ -57,10 +57,12 @@ builder.WebHost.ConfigureKestrel(kestrel =>
         });
 });
 
-// The entry's own, and that a statement is prepared at its first use instead of its fifth.
+// The entry's own but for two things. A statement is prepared at its first use instead of its
+// fifth. And there is no multiplexing: with it some requests were never answered (techempower.md,
+// "The programs"). No connection is reset between two requests, as with multiplexing.
 var db = new Db(new NpgsqlConnectionStringBuilder(
     "SSL Mode=Disable;Enlist=false;Max Auto Prepare=4;Auto Prepare Min Usages=1;"
-    + "Multiplexing=true;Write Coalescing Buffer Threshold Bytes=1000")
+    + "No Reset On Close=true")
 {
     Host = postgres.Address.ToString(),
     Port = postgres.Port,

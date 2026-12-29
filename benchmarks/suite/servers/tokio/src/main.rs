@@ -137,7 +137,9 @@ async fn serve(options: Options) -> Result<(), Box<dyn Error>> {
     if let (Some(address), Some(certificate), Some(key)) =
         (options.listen_tls, options.certificate, options.key)
     {
-        server.tls(address, serve::tls(&certificate, &key)?).await?;
+        let tls = serve::tls(&certificate, &key)?;
+        server.http3(address, tls.clone())?;
+        server.tls(address, tls).await?;
     }
 
     serve::told_to_stop().await?;

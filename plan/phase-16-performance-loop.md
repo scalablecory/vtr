@@ -383,12 +383,21 @@ and the last round's hardware are not in what was read. The first item settles t
       PostgreSQL has TechEmpower's settings for these rows, and each server its entry's
       own number of connections. What they do, and a proposal for each difference: [the
       two entries](adhoc/techempower-entries.md).
-  - [ ] The two programs are written and were never compiled: `aspnet-techempower` and
-        `tokio-techempower` of `benchmarks/suite/servers/build.py`. Left: their lock
-        files, `conformance.py --part techempower` over each way on both systems, a look
-        at the wire for a Sync behind each statement of `/queries`, and mutation entries.
+  - [x] ASP.NET Core's and Tokio's programs (`aspnet-techempower` and `tokio-techempower`
+        of `benchmarks/suite/servers/build.py`) pass `conformance.py --part techempower`
+        by all five ways on Linux and on Windows, before PostgreSQL with TechEmpower's
+        settings, with a Sync behind each statement of `/queries`. ASP.NET Core's is
+        without its entry's multiplexing, with which some requests were never answered
+        (the design note).
+  - [ ] On Windows Tokio's two programs count the processors of the computer and not
+        those that they were given (`available_parallelism` does not see the mask of a
+        job): 32 threads, and in the shop as many passwords at once, on 8 of them. No
+        numbers of theirs there before that is repaired; `TOKIO_WORKER_THREADS`, set by
+        who starts them, would do for the threads.
   - [ ] vtr's build with `-march=native` for these rows, a measured run before
-        `database.TECHEMPOWER` (written, never started), and the rows on the page.
+        `database.TECHEMPOWER`, and the rows on the page.
+  - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
+        programs go, now that the two others pass.
   - [ ] vtr's number of connections in these rows, by the search of
         `benchmarks/suite/connections.py` over the database calls of these tests and not
         over `browse`. Until then the shop's, and the page says where it is from.

@@ -24,7 +24,7 @@ use shop::{
     error::Failure,
     serve::{self, Settings},
 };
-use tokio::runtime;
+use tokio::{runtime, sync::Barrier};
 use tokio_postgres::Config;
 use tower_http::set_header::SetResponseHeaderLayer;
 
@@ -57,7 +57,7 @@ struct Options {
     /// Not used: these tests have no memcached. It is here for who starts all servers alike
     #[arg(long)]
     memcached: Option<SocketAddr>,
-    /// To PostgreSQL, at least one for each processor, which is what it is when it is not said
+    /// To PostgreSQL, one for each processor when it is not said, and no fewer but on Windows
     #[arg(long)]
     connections: Option<usize>,
 }
@@ -99,8 +99,13 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     let processors = thread::available_parallelism()?.get();
     let connections = options.connections.unwrap_or(processors);
-    if connections < processors {
-        return Err(format!("--connections is less than the {processors} processors").into());
+    let runtimes = if RUNTIME_FOR_EACH_THREAD {
+        processors
+    } else {
+        1
+    };
+    if connections < runtimes {
+        return Err(format!("--connections is less than the {runtimes} processors").into());
     }
     let mut database = Config::new();
     database
@@ -123,6 +128,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         tls,
         database,
         worlds: Box::leak(Box::new(worlds)),
+        all_have_http3: Barrier::new(runtimes),
     };
 
     if !RUNTIME_FOR_EACH_THREAD {
@@ -158,6 +164,7 @@ struct Plan {
     tls: Option<(SocketAddr, ServerConfig)>,
     database: Config,
     worlds: &'static CachedWorlds,
+    all_have_http3: Barrier,
 }
 
 impl Plan {
@@ -172,6 +179,13 @@ impl Plan {
             reuse_port: RUNTIME_FOR_EACH_THREAD,
         };
         let server = serve::Server::new(router(app), settings);
+        if let Some((address, tls)) = &self.tls {
+            server.http3(*address, tls.clone())?;
+        }
+        // With each socket for HTTP/3 that comes the system chooses among them anew, so a
+        // handshake that has begun would go to another thread, and get no answer. So all are there
+        // before the first port of TCP, by which a client sees that the server is.
+        self.all_have_http3.wait().await;
         server.http1(self.http1).await?;
         if let Some(address) = self.h2c {
             server.h2c(address).await?;

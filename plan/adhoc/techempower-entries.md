@@ -50,7 +50,7 @@ Linux.
 | Theirs | Ours | What we do |
 |---|---|---|
 | **A listener and runtime for each thread** (axum) | one listener, one runtime | theirs, on Linux. The page says in a sentence that the threads share the port, and neither the connections that come in, nor their work, nor a connection to PostgreSQL. Windows has no `SO_REUSEPORT`: there Tokio's usual shared runtime with the rest of their settings, named on the page. The shop keeps the usual one on both |
-| **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. By its source (`NpgsqlCommand.cs` at v10.0.0) each command still ends with a Sync of its own; to be seen on the wire |
+| **Npgsql 10 with multiplexing** | Npgsql 11, which has none | 10.0.0 for these rows. One project cannot have both versions, so ASP.NET Core gets a second program, not a mode. By its source (`NpgsqlCommand.cs` at v10.0.0) each command still ends with a Sync of its own. Later: without multiplexing ("Seen while the programs were written") |
 | **Dapper**, a small ORM | "No server has an ORM" (`techempower.md`, 0285 item 2) | take it, and change that sentence: it is what their entry has. The page names it, for vtr and axum have none |
 | **20 round trips for `/queries`** (ASP.NET Core) | `techempower.md` allows 1, and 2 for `/updates` | keep ours, one batch with a Sync after each statement (`EnableErrorBarriers`), named on the page. A comment in Platform calls a batch "not permitted"; the project's rule 7 permits pipelining, and "each query must be separated by a Sync message". axum's entry sends its reads together too |
 | **`update` without a lock on the rows** | `renew` locks them in order | keep ours: updates waited for each other here until PostgreSQL ended one |
@@ -101,7 +101,28 @@ The rest is built as the table says.
 
 ## Seen while the programs were written
 
-Nothing of this was compiled or measured. The lead decided the first three on 2026-12-29:
+The lead decided the first four on 2026-12-29. The first was seen in runs, the others by
+reading:
+
+- **A client that times out in `test_many_updates_at_once_all_end`** (`conformance.py
+  --part techempower`) is Npgsql 10's multiplexing, not chance: `Multiplexing=true` in
+  `servers/aspnet-techempower/Program.cs` brings it back, seen with 32 clients that ask
+  for 100 rows. Requests wait for good while all of PostgreSQL's connections are idle.
+  Trials of 64 clients with 400 requests each for 20 rows, 25,600 in all:
+
+  | | processors | with multiplexing, short of 25,600 | without |
+  |---|---|---|---|
+  | our variants of `/queries`: together or one by one, prepared at the first use, the fifth or never | 8 | 9 of 9 runs | 0 of 2 |
+  | ours, one by one | 3 | 0 of 2 | 0 of 1 |
+  | the entry's own `/queries` | 3 | 3 of 8 | 0 of 3 |
+  | the entry's own `/updates` | 3 | 2 of 8 | 0 of 3 |
+
+  In the last two rows the first five runs were given up after 24 s, 2 to 4 s of them
+  without an answer; in the later ones that stopped short, two of `/queries`, a whole
+  minute had passed. So these rows have `Multiplexing=false`, and one batch with a Sync
+  behind each statement. Where in Npgsql the fault is, is not known, and it is reported to
+  nobody. Without multiplexing Npgsql would reset a connection between two requests, which
+  it does not do with it: `No Reset On Close=true` keeps that.
 
 - **`/updates` with one connection for each thread** would wait for the disk at each
   commit here, where theirs has `synchronous_commit = off`. So these rows get PostgreSQL
@@ -117,6 +138,12 @@ Nothing of this was compiled or measured. The lead decided the first three on 20
   A client of HTTP/3 whose address changes can reach another thread, which does not know
   its connection, and loses it. Accepted for these rows, and the page says it. The shop
   keeps one shared listener on several processors.
+- **HTTP/3 while Tokio's threads start.** Each UDP socket that joins makes the system
+  choose among them anew, and a handshake under way then goes to a thread that does not
+  know it: the client waits for nothing. Seen once in a run of `conformance.py`, and at
+  will with the threads started 0.3 s apart and eight clients that ask meanwhile (16
+  requests lost in three starts, each beside a join). So every thread has its UDP socket
+  before one of them opens a port of TCP.
 - `Auto Prepare Min Usages=1` is ours: a statement is prepared at its first use, not at
   its fifth.
 - The idle limit of 120 s and the orderly end are the shop's, for every row.

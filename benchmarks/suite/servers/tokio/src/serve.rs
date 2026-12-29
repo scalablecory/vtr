@@ -120,15 +120,22 @@ impl Server {
             .await
     }
 
-    /// HTTP/1.1 and HTTP/2 by TCP, HTTP/3 by UDP.
-    pub async fn tls(
+    /// By UDP. What `tls` answers tells its clients that this is there, so it comes first.
+    pub fn http3(
         &self,
         address: SocketAddr,
         mut config: ServerConfig,
     ) -> Result<(), Box<dyn Error>> {
         config.alpn_protocols = vec![b"h3".to_vec()];
-        http3::listen(address, config.clone(), self.clone())?;
+        http3::listen(address, config, self.clone())
+    }
 
+    /// HTTP/1.1 and HTTP/2 by TCP.
+    pub async fn tls(
+        &self,
+        address: SocketAddr,
+        mut config: ServerConfig,
+    ) -> Result<(), Box<dyn Error>> {
         config.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         let ways = Ways::Tls(TlsAcceptor::from(Arc::new(config)));
         let mut server = self.clone();

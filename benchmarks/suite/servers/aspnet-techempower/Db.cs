@@ -13,8 +13,8 @@ public struct World
     public int RandomNumber { get; set; }
 }
 
-/// <summary>A connection string is all there is: Npgsql keeps a pool for it, over whose
-/// connections it sends the statements of all requests.</summary>
+/// <summary>A connection string is all there is: Npgsql keeps a pool of connections for it.
+/// </summary>
 public sealed class Db(string connectionString)
 {
     public const int Rows = 10_000;

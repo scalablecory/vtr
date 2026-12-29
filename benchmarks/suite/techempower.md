@@ -68,7 +68,7 @@ chose for these tests. The shop has none of their settings.
 | | ASP.NET Core | Tokio |
 |---|---|---|
 | Entry | `frameworks/CSharp/aspnetcore/src/Minimal`. Its other one, Platform, answers without routes and is faster | `frameworks/Rust/axum`, its programs `axum`, `axum-pg` and, for the cache, `axum-sqlx` |
-| Taken from it | Npgsql 10.0.0 with multiplexing, Dapper 2.1.66, RazorSlices 0.9.5 with its encoder, no logging, its connection string and the three settings of .NET (`environment.json`) | a runtime of one thread for each processor, one connection to PostgreSQL for each, `pipeline_flush` for every call, yarte 0.15.7, quick_cache, `target-cpu=native` |
+| Taken from it | Npgsql 10.0.0, Dapper 2.1.66, RazorSlices 0.9.5 with its encoder, no logging, its connection string but for multiplexing (below), its 18 connections and the three settings of .NET (`environment.json`) | a runtime of one thread for each processor, one connection to PostgreSQL for each, `pipeline_flush` for every call, yarte 0.15.7, quick_cache, `target-cpu=native` |
 | Different here | `/queries` sends its reads together, with a Sync behind each, where the entry waits for each; `/cached-queries` is Platform's; a statement is prepared at its first use | newer versions of the same crates; tokio-postgres for the cache too; twice the rows as the limit of the cache, since quick_cache divides it unevenly and would drop some |
 
 Both have this page's `renew`, its failures, the shop's limits, and the shop's ways other
@@ -80,6 +80,15 @@ than HTTP/1.1, which no entry has. vtr's build for these rows is for the same pr
   takes no work from another. Over HTTP/3 a client whose address changes on its way loses
   its connection, since the system may then choose another thread. Windows cannot share a
   port so, and there the program has one runtime with Tokio's usual threads.
+- **ASP.NET Core's program has no multiplexing**, Npgsql's way to send the statements of
+  many requests over one connection. With the entry's own code and setting some requests
+  were never answered here: 1 of 5 runs of `/queries` and 2 of 5 of `/updates` stopped
+  short of their 25,600 requests, and in later runs a minute passed without an answer.
+  Without it every run ended. That was on 2026-12-29 with Npgsql 10.0.0, .NET 10.0.16 and
+  PostgreSQL 16, 64 clients, on three busy processors of a Ryzen 9 5950X under WSL 2; it
+  says nothing about how often it happens elsewhere. Npgsql's maintainers have removed the
+  feature for 11.0
+  ([issue 6449](https://github.com/npgsql/npgsql/issues/6449)).
 - **RazorSlices with the entry's encoder** sends Latin letters without accents, Hiragana
   and Katakana as they are, and others as numbers, which a browser shows alike.
 - **A cache may be filled when the server starts**, with one statement for all of
