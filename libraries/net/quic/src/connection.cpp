@@ -313,14 +313,13 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
       add_path(p, from, local);
       fresh = choose_path_cid(p, h.dcid);
       if (fresh == peer_cids_.size() + 1) {
-        // 9.5: the peer moved on purpose (a new DCID) and we have no ID of its left to
-        // send with but the one in use: we do not follow.
+        // 9.5: the peer moved on purpose (a new DCID) and we have no ID of its left to send
+        // there with: we do not follow. The packet is read, for it may hold a new ID.
         paths_[p] = saved;
         p = paths_.size();
         ++stats_.migration_refused;
-        break;
       }
-      tentative = true;
+      tentative = p < paths_.size();
     }
     if (process_packet(pkt, h, p, now))
       processed = true;
@@ -568,7 +567,8 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
   }
   restart_idle(now);
   idle_restart_on_send_ = true;
-  if (at != level::initial) // from a Handshake packet too: every 1-RTT one may be lost so far
+  // From a Handshake packet too: every 1-RTT one may be lost so far.
+  if (at != level::initial && path_index < paths_.size())
     paths_[path_index].dcid = connection_id(h.dcid);
   if (at == level::application && !probing_only)
     maybe_migrate(path_index, pn, now);
@@ -658,9 +658,12 @@ bool connection::process_frames(level l, std::span<const std::byte> payload, std
       ok = on_retire_connection_id(f, dcid);
       break;
     case frame_type::path_challenge: {
-      // The answer goes on the path the challenge came from (8.2.2).
+      // The answer goes on the path the challenge came from (8.2.2), if there is one.
+      if (p == paths_.size())
+        break;
       paths_[p].response = f.path_data;
       paths_[p].response_pending = true;
+      paths_[p].probed = p != active_;
       break;
     }
     case frame_type::path_response:
