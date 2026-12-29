@@ -96,7 +96,9 @@ vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp examples/porch.hpp e
 vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples/porch.hpp
   DEPS web-server net-linux uring
   OUTPUT examples/porch_lamp_https.out DRIVER examples/porch_lamp_https.py)
+# Its driver gets the lamp's files by the script.
 vtr_example(NAME porch_lamp_signed SOURCES examples/porch_lamp_signed.cpp examples/porch.hpp
+  examples/copy_certificate.sh
   DEPS web-server net-linux uring
   OUTPUT examples/porch_lamp_signed.out DRIVER examples/porch_lamp_signed.py)
 if(WIN32) # built and not run: it lets others in, which no test may do there

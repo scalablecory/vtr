@@ -7,6 +7,7 @@
 
 namespace vtr::net {
 
+// What stopped the reading or writing of the file.
 enum class secret_file_error : std::uint8_t {
   cannot_read,  // io_failure
   no_file,      // io_failure: something else is there, such as a folder or a pipe
