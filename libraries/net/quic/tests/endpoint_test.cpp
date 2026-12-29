@@ -427,6 +427,45 @@ TEST_CASE("quic endpoint: a handshake that fails for want of anything but memory
   CHECK(r.ep->consistent());
 }
 
+TEST_CASE("quic endpoint: a datagram that lifts the anti-amplification limit arms the loss timer "
+          "(RFC 9002 A.6)") {
+  // The smallest flight that takes the whole limit: nothing of it waits to be sent.
+  constexpr std::size_t limit = 3 * 1200;
+  bool tried = false;
+  for (std::size_t padding = 2800; padding < 3600 && !tried; padding += 16) {
+    rig r;
+    r.t1 = fake_tls({.side = role::server, .seed = 7, .padding = padding});
+    std::array<std::byte, 1500> reply{}, out{};
+    client_side client(21);
+    auto d = client.first(r.now);
+    header h;
+    REQUIRE(parse_header(d, 0, h) == header_status::ok);
+    packet_key read, write;
+    initial_keys(h.dcid, role::client, read, write);
+    REQUIRE(d.size() == 1200);
+    connection* const server = r.ep->receive(d, addr(11, 1), r.now, reply).conn;
+    REQUIRE(server != nullptr);
+    while (server->send(out, r.now).size != 0) { // all of it is lost but the first packet
+    }
+    if (server->statistics().bytes_sent + 64 <= limit)
+      continue;
+    tried = true;
+    const instant sent = r.now;
+    CHECK(server->next_timeout() >= sent + time::seconds(10)); // no probe could go
+    r.now = sent + time::milliseconds(50);
+    // The client's Initial that acknowledges the ServerHello, and asks for no answer.
+    auto ack = seal_packet(write, packet_type::initial, h.dcid, h.scid, 1, hex("0200000000"), 1200);
+    CHECK(r.ep->receive(ack, addr(11, 1), r.now, reply).conn == server);
+    CHECK(!server->address_validated());
+    CHECK(server->send(out, r.now).size == 0); // there is nothing new
+    const instant due = server->next_timeout();
+    CHECK(due <= sent + time::seconds(1));
+    server->on_timeout(std::max(due, r.now));
+    CHECK(server->send(out, std::max(due, r.now)).size != 0); // the lost packets' bytes again
+  }
+  CHECK(tried);
+}
+
 TEST_CASE("quic endpoint: a handshake that has had a Handshake packet, though no Finished, "
           "keeps its slot") {
   rig r;

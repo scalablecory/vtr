@@ -20,6 +20,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   asked twice for each client.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
+- Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
+  datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
+  flight lost, the handshake stood until the client's next probe.
 - Fixed: a STOP_SENDING that the peer repeated was told to the program again
   (`event_kind::stop_sending`), and one in the same packet as a RESET_STREAM gave both
   events the later frame's code.

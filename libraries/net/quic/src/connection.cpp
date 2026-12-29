@@ -352,6 +352,10 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
   }
   if (authenticated) {
     paths_[p].received += d.size();
+    // No loss timer runs while the anti-amplification limit holds a server back; this
+    // datagram may have lifted it (RFC 9002 A.6). One that is due by now runs out at once.
+    if (role_ == role::server && loss_timer_ == instant::max())
+      set_loss_timer(now);
     if (cids_owed_) [[unlikely]] {
       cids_owed_ = false;
       while (issue_cid()) {
