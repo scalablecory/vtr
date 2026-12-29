@@ -12,7 +12,7 @@
   "from": "    first_unfinished_ = std::min(first_unfinished_, other.first_unfinished_);",
   "to": "    (void)0;",
   "test": "load_histogram_test",
-  "filter": "a least time",
+  "filter": "two histograms add up",
   "why": "the threads' histograms added up forget that a wait had not ended"
  },
  {
@@ -68,8 +68,8 @@
   "from": "      const place on = free_.front();\n      free_.pop_front();",
   "to": "      const place on = free_.back();\n      free_.pop_back();",
   "test": "load_worker_test",
-  "filter": "a free connection is taken before",
-  "why": "the places are taken last first, so a busy connection is given more"
+  "filter": "each connection has the same share",
+  "why": "the places are taken last first, so nearly all requests go over one connection"
  },
  {
   "file": "benchmarks/suite/load/worker.hpp",

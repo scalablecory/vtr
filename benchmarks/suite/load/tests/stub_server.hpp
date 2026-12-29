@@ -44,7 +44,8 @@ struct behaviour {
 struct served {
   std::uint64_t connections = 0;
   std::uint64_t requests = 0;
-  std::size_t most_waiting = 0; // requests that lay on one connection at a time
+  std::size_t most_waiting = 0;  // requests that lay on one connection at a time
+  std::uint64_t most_on_one = 0; // requests that one connection brought in all
 };
 
 inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
@@ -82,6 +83,7 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
           out = std::move(put.buffer);
           out.trim_front(*put.status);
         }
+        seen.most_on_one = std::max(seen.most_on_one, answers + 1);
         if (++answers == how.answers_each)
           co_return;
       }

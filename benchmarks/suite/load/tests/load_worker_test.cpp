@@ -145,7 +145,7 @@ TEST_CASE("load: requests at once go out as a pipeline, and each has its own tim
   CHECK_EQ(told.right, told.asked);
 }
 
-TEST_CASE("load: with a rate, a free connection is taken before a second place on a busy one") {
+TEST_CASE("load: with a rate, each connection has the same share, and a free one comes first") {
   // 4 connections of 4 places, each busy a quarter of the time.
   load::part what = a_part();
   what.connections = 4;
@@ -153,9 +153,13 @@ TEST_CASE("load: with a rate, a free connection is taken before a second place o
   what.rate = 100;
   behaviour how;
   how.takes = 2_ms;
-  const load::tally told = run(what, how);
+  served seen;
+  const load::tally told = run(what, how, seen);
   CHECK_EQ(told.right, told.asked);
   CHECK(near(ms(told.latency.within(990)), 2, 0.05));
+  CHECK_EQ(seen.connections, 4u);
+  CHECK(seen.requests > 1000);
+  CHECK(seen.most_on_one <= seen.requests / 4 + 2);
 }
 
 TEST_CASE("load: a wrong status, a wrong byte and a wrong length are counted, not as done") {
