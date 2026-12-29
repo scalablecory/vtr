@@ -137,3 +137,7 @@ The page says these, since each moves the numbers:
   here than in its rounds, for every server alike.
 - It let a server open up to 2,000 connections to PostgreSQL; here all have at most 100.
 - Its server, database and load came from three machines.
+
+For `/plaintext` alone the shop on Tokio is started with `--pipeline-flush`, so that the
+answers to 16 requests at once leave together. hyper calls that option experimental, so no
+other row has it, and the row of `/plaintext` names it.

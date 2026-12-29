@@ -223,7 +223,7 @@ and 20 sign-ins.
 
 | | Default | Why |
 |---|---|---|
-| connections to PostgreSQL, for the whole server | at most 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. One small number for all would favor a client that sends many statements over one connection |
+| connections to PostgreSQL, for the whole server | at most 100, or one for each processor when a server has more than 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. vtr's cores share no connection, so each needs one. One small number for all would favor a client that sends many statements over one connection |
 | connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |
@@ -245,7 +245,9 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
   answer any more. Each counts once, however many are before it. What one transaction
   sends together does not count, nor has a connection any that serves one call at a time.
   `waited`: those that had to wait for a connection first, one that is just being made
-  among them, and `waited_ns` how long all of these waited together.
+  among them, and `waited_ns` how long all of these waited together. A connection that is
+  being made is not `open` yet, and a call that still waits is not in `waited` yet; so the
+  tool asks when no request is under way.
 - A number that a platform's client does not tell is `null`, and the result page says so.
 - `busy_ns`: for each processor of a server without an operating system, the time that it
   was not idle; empty for the others, whose system is asked instead.
@@ -329,6 +331,13 @@ would be most of the work.
 ## What is the same, and what is each platform's own
 
 The question for a doubt: would somebody who runs this in production write it so?
+
+The owner, 2026-12-29: "The Tokio and ASP servers should be written with high perf
+idiomatic design that those projects would consider a fair implementation."
+
+Claude's reading: the judge is a maintainer of axum and tokio-postgres, or of ASP.NET Core
+and Npgsql. Where a platform's idiom differs from what the other servers do, the idiom
+wins, as long as the answers and the work in the databases stay the same.
 
 | Must be the same | Is each platform's own |
 |---|---|

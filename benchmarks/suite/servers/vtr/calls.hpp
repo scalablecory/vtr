@@ -1,10 +1,10 @@
 // The eight calls of the shop, and the counters: what each takes and gives stands in its signature.
+// The table at the end has those of techempower.hpp too.
 #pragma once
 
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vtr/time/time.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/routes.hpp>
 
@@ -12,6 +12,7 @@
 #include "services.hpp"
 #include "sessions.hpp"
 #include "store.hpp"
+#include "techempower.hpp"
 
 namespace shop {
 
@@ -79,20 +80,15 @@ inline answer<order, web::not_found_t> my_order(services& with, signed_in me, id
   co_return std::move(*found);
 }
 
-inline counters count(const services& with) {
-  const auto ns = [](time::duration time) { return static_cast<std::uint64_t>(time.ns); };
-  const auto db = with.database.stats();
-  const auto cache = with.sessions.stats();
-  return {
-      .postgres = {db.connections, db.behind, db.waited, ns(db.waited_for)},
-      .memcached = {cache.connected ? 1u : 0u, cache.behind, cache.waited, ns(cache.waited_for)},
-      .busy_ns = {}};
+inline web::handler_task<counters> count(services& with, post_office& others, web::arena&) {
+  co_return co_await with.counting.of_all(others, with.counted());
 }
 
 using small = web::json_limit<16 * 1024>;
 
 struct api
     : web::routes<web::post<"/login", login, small>, web::get<"/counters", count>,
+                  techempower::tests,
                   web::group<"", web::filter<who_asks>, web::post<"/logout", logout>,
                              web::get<"/me", who_am_i>, web::get<"/products", products>,
                              web::get<"/products/{id}", look>, web::post<"/orders", place, small>,

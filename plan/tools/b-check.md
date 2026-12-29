@@ -8,6 +8,10 @@
   - [ ] A C++ twin that counts them in one of several tests of one program is not found by
     this: only the test with the shortest name of that program is picked. (Tools batch 26,
     2026-12-28.)
+- [ ] **B65.** `check.py` runs what `done` left out, by name, one line for each part; and
+  `done` names a hand-run test that reads a file (`conformance.py` for the shops'
+  `main.cpp`) where it says today that no known test does. (From the self-reviews of vtr's
+  shop, 2026-12-29.)
 - [ ] **B64.** Three from the PC's lead and the self-review of every core on Windows
   (2026-12-29):
   - [ ] `check.py test NAME --repeat N --at REV` runs a test N times here and at another

@@ -242,11 +242,15 @@ moves to a place twice as large, and the old one stays taken until the arena end
 can so hold up to four times its size: 100,000 numbers pushed one by one held 1 MiB for
 400 kB of them. Where you know how many will come, `reserve` avoids that.
 
-An allocation takes [about 12 instructions](README.md#benchmarks) with Clang 20, and giving
-all of them back one call. `std::pmr::monotonic_buffer_resource` is the standard's arena.
-**Take that one if you want the standard's containers in it,** such as a `std::pmr::map`.
-This one is for programs that must not throw when memory runs out, have no standard heap,
-draw from a pool, or want to take a part back.
+An allocation takes [about 12 instructions](README.md#benchmarks) with Clang 20, and
+giving all of them back one call. `std::pmr::monotonic_buffer_resource` is the standard's
+arena. **Take that one if the standard's containers are all that you want in it,** such as
+a `std::pmr::map`. This one is for programs that must not throw when memory runs out, have
+no standard heap, draw from a pool, or want to take a part back. It takes the standard's
+containers too: `alloc::arena_std_vector<std::string> names(arena);` from
+`<vtr/arena/arena_allocator.hpp>` is a `std::vector` in the arena, for elements that have
+a destructor. It must go before the arena's memory does, and throws `std::bad_alloc` when
+there is none.
 
 The newest piece can also grow where it is: `extend(piece, 100, 150)` makes 100 bytes at
 the pointer `piece` into 150. It says `false` when something came after that piece, when

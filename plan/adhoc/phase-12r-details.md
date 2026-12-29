@@ -19,13 +19,40 @@ for it, if that can be known surely.
 It needs a fresh reader when it is code. Until then the refusal says what helps for whose
 file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
 
+## The standard for the two other servers
+
+The owner, 2026-12-29, asked about askama and moka: "You can use those rust packages. The
+Tokio and ASP servers should be written with high perf idiomatic design that those
+projects would consider a fair implementation."
+
+The same day, asked about RazorSlices: "You may use whatever idiomatic packages you want.
+ASP has implemented techempower so you should probably do exactly what they're doing for
+the best perf comparison".
+
+Claude's reading: packages for these two servers need no more questions; a newer Rust or
+.NET itself does. The standard for the shop is in `benchmarks/suite/contract.md`: what
+somebody who runs it in production would write, judged by the projects' own guidance. For
+the rows of TechEmpower's tests each server gets a mode of its own that follows the
+project's entry there, with settings that a usual service would not have (the item in
+phase 16). The answers and the work in the databases stay the same for all.
+
 ## What the page says of the two servers
 
 - Of ASP.NET Core: MsQuic's version on each system (2.6.0 on Linux; Windows brings
   2.5.12), and that MsQuic makes a worker for each processor of the machine however few it
   was given; that the contract's characters in JSON turn off the fast path of its
   serializer; that its Argon2id is libsodium's, with AVX-512 where the processor has it,
-  and Rust's has AVX2.
+  and Rust's has AVX2. On one processor .NET leaves out its garbage collector for servers.
+  Npgsql 11 no longer has multiplexing, which TechEmpower's entry used with version 10. It
+  runs on .NET 10, the release with long support, though 11 is out.
+- Its `/fortunes` is a Razor component, the way that comes with the platform;
+  TechEmpower's entry uses the package RazorSlices, which is made for speed. The row says
+  so until the mode that follows that entry is there.
+- Of both: each password hash takes 19 MiB anew from the system's or the allocator's
+  memory, where vtr keeps its own.
+- The connections to PostgreSQL and the other settings with which each server was
+  measured. They are the ones with which it is fastest, looked for in the same way for
+  each: `benchmarks/suite/connections.py`.
 - Of Tokio: one task receives for all connections of HTTP/3, as a usual service has it,
   which is a limit on many cores; a logout sends memcached two commands; and over HTTP/1.1
   it closes a connection whose request body it has not read, so that a client which still
@@ -33,8 +60,36 @@ file (`mend_of` in `hal/linux/net-linux/src/secret_file.cpp`).
   one.
 - Enyim, the memcached client that most programs on .NET use, starts five timers for each
   look-up and cancels none. The difference of `/me` and a call without a token shows what
-  it costs. After one timeout it also leaves memcached alone for some seconds, so that
-  every token is asked of PostgreSQL.
+  it costs, so the page is to have that call beside `/me`. After one timeout it also
+  leaves memcached alone for some seconds, so that every token is asked of PostgreSQL.
+
+## Open in the two servers
+
+**A client that leaves Tokio's server while it writes.** When its request was a sign-in,
+a sign-out or `/updates`, the pool gets a connection back that still owes an answer. The
+next one that writes waits behind it, and `behind` does not count that (`Store::write`;
+found by reading, 2026-12-29, not tried).
+
+**Not explained, on Windows** (2026-12-29, all with other work on the PC, none compared
+with an older commit):
+
+- `test_password_hashes_hold_up_no_other_call`: one call beside the hashes took as long as
+  they, 0.5 and 2 s. Tokio's server: in 1 whole run and in 1 of 12 runs of the case alone.
+  Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
+  connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
+  server failed the changed case once, in the run without a mutation before entry 33 of
+  `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
+  has no verdict since.
+- ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
+  run, where ten times the unknown email took less than half of ten times the wrong
+  password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30
+  times.
+- The 30th of these ended without a verdict: neither passed nor failed was printed, and
+  its output was not kept. The message of commit 8eec6bba9 speaks of "none of 29 since"
+  and leaves this run out.
+
+The case of the two passwords compares measured work, so on a busy computer it may fail by
+itself. When it does so in a quiet hour, that is a finding about the server.
 
 ## What the first page looks like
 

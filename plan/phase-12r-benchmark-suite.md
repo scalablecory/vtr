@@ -254,8 +254,7 @@ for each core. For the owner: point it at any server and read the table.
           While they wait, a program that asks for any free port to listen on does not
           get one of them.
   - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
-          Core's has: those two scenarios end there with the 404 that came.
+    - [x] The shop on Tokio has `/fortunes` and `/cached-queries` too, as ASP.NET Core's.
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -367,16 +366,13 @@ for each core. For the owner: point it at any server and read the table.
         measured.
   - [x] In a result, the versions and processors of the databases (load_result_test).
   - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
-  - [x] A long run has its course, says what rose all through it and how small a rise would
-        not show (load_trend_test, load_course_test, load_long_run_test).
-    - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
-          server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
+  - [x] A long run has its course, says what rose all through it and how small a rise would not show... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] Its 20 minutes of each server on a quiet computer. Then the hour.
   - [ ] A server that answers products from its memory passes (`load/shop.cpp`, `stock`):
         try PostgreSQL's count of reads of `products` against those that were answered.
-  - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
-  - [ ] Two servers at the same share of their processors do not answer as many requests,
-        so their times do not compare: `compare` has a second table, both at the lowest
-        rate that each of them held (0285 item 4).
+  - [x] Three servers take turns as A B C, C B A (`suite_test`).
+  - [x] The page compares times at one rate that each server holds, and not at the same
+        share of their processors, where the rates differ (0285 item 4; `suite_test`).
 
 ### 2. The contract, the database and the first two servers
 
@@ -384,8 +380,8 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
-  - [ ] The baseline command asks it before it starts a server. It runs `conformance.py`
-        first, and has a fresh database for each server and protocol.
+  - [x] The baseline command asks it before it starts a server. It runs `conformance.py`
+        first, and has a fresh database for each start.
   - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
     are.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
@@ -411,16 +407,26 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
+- [ ] Not explained, on Windows
+  ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
+  - [ ] a call beside the password hashes that took as long as they;
+  - [ ] a wrong password that took more work than an unknown email;
+  - [ ] a run of that case without a verdict.
 - [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
         calls `processors.py` with its number once it listens and again after the first
         requests over HTTP/3, and a thread outside ends the run.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
-  - [ ] For Tokio also `--lent`, for each mix: how many of its connections are for orders
-        alone. The usual quarter is a guess; with orders alone ASP.NET Core uses all 100.
-  - [ ] Whether Tokio's `sign_in` and `sign_out` are better on the lent connections: their
-        commits hold up the reads that share a connection with them.
+  - [x] The search for the settings of each: `benchmarks/suite/connections.py` tries them
+        in the same way for each server and writes them for `suite.py --settings`.
+  - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
+        alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
+  - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
+        commits held up the reads that shared one with them (a reader's finding,
+        2026-12-29; not measured against the other way).
+  - [ ] A client that leaves Tokio's server while it writes: its lent connection
+        ([details](adhoc/phase-12r-details.md#open-in-the-two-servers)).
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
   - [ ] A call without a token beside `/me`, which shows what
@@ -438,8 +444,8 @@ for each core. For the owner: point it at any server and read the table.
         what callers are told is what the server kept).
   - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
         (`postgres_outage_test`).
-  - [ ] `when_all` over a span of tasks, in `coro`: TechEmpower's updates put up to 500
-        statements into one transaction.
+  - [x] `when_all` over a vector or a span of tasks, in `coro`: TechEmpower's `/queries`
+        has up to 500 statements at once (`coro_when_all_range_test`).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
@@ -449,13 +455,13 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 4. The shop on vtr, on one core
 
+*1 done: [in full](done/phase-12r-benchmark-suite.md).*
+
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
-- [ ] One command measures the three servers and makes the page above.
-- [x] vtr's server was read by somebody who has not written it: nothing on the wire is
-      left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
-      server that remembers a right password nor one that keeps products; now it does.
+  - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
+- [x] One command measures the three servers and makes the page above.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.

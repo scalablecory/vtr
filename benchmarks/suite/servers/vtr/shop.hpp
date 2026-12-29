@@ -1,7 +1,15 @@
-// The whole shop on a network: at one address, or at a second one by TLS too.
+// The whole shop, a program for every core: at one address, or at a second one by TLS too.
+//
+//   shop::post_office others;
+//   net::run_on_every_core([](auto& net, auto&... all) { return shop::serve(net, all...); },
+//                          net::one_each<shop::services>(asked.servers), others, asked);
 #pragma once
 
+#include <cstdint>
+#include <format>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/cancel.hpp>
@@ -21,26 +29,36 @@ struct options {
   places servers;
 };
 
-// Serves until `stop`, or until Ctrl-C.
+// Why the shop cannot run on so many cores, each of which needs a connection to PostgreSQL. Empty
+// when it can.
+inline std::string too_few_connections(std::uint32_t most, std::uint32_t cores) {
+  if (most >= cores)
+    return {};
+  return std::format("--connections {} is fewer than its {} processors: give at least {}, or "
+                     "start it with fewer, as in: taskset -c 0-{} shop ...",
+                     most, cores, cores, most - 1);
+}
+
+// Serves on this core until Ctrl-C. `with` is the core's own, `others` and `asked` are for all.
 template <class Network>
-task<void> serve(Network& net, const options& asked, io::cancel_token stop = {}) {
+task<void> serve(Network& net, services& with, post_office& others, const options& asked) {
   static constexpr answers says;
   static constexpr web::times patience{.silence = time::seconds(120)}; // the contract's
-  services with(net, asked.servers);
-  if (asked.listen_tls.empty()) {
-    co_await web::serve<api>(net, with, says, web::at{asked.listen}, patience, stop);
-    co_return;
-  }
-  co_await exec::when_any(
-      stop,
-      [&](io::cancel_token end) {
-        return web::serve<api>(net, with, says, web::at{asked.listen}, patience, end);
-      },
-      [&](io::cancel_token end) {
-        return web::serve<api>(
-            net, with, says, web::at{asked.listen_tls}, patience,
-            web::https{.credentials = web::from_files(asked.certificate, asked.key)}, end);
-      });
+  const auto counting = [&](io::cancel_token end) {
+    return with.counting.answer(others, [&with] { return with.counted(); }, end);
+  };
+  const auto open_at = [&](std::string_view address, auto... how) {
+    return web::serve<api>(net, with, others, says, web::at{address}, patience, std::move(how)...);
+  };
+  const auto plain = [&](io::cancel_token end) { return open_at(asked.listen, end); };
+  const auto secure = [&](io::cancel_token end) {
+    return open_at(asked.listen_tls,
+                   web::https{.credentials = web::from_files(asked.certificate, asked.key)}, end);
+  };
+  if (asked.listen_tls.empty())
+    co_await exec::when_any(counting, plain);
+  else
+    co_await exec::when_any(counting, plain, secure);
 }
 
 } // namespace shop

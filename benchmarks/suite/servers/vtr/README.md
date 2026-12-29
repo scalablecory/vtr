@@ -1,14 +1,24 @@
 # The shop on vtr
 
-The server that [the contract](../../contract.md) describes, on one core, over HTTP/1.1,
-plain and by TLS. It passes `conformance.py` in both ways, without its cases for HTTP/2
-and HTTP/3. Given more than one processor it does not start, so that no comparison counts
-those that it leaves idle. Not done yet: a measurement.
+The server that [the contract](../../contract.md) describes, on every processor that it is
+given, over HTTP/1.1, plain and by TLS. It passes `conformance.py` in both ways, without
+its cases for HTTP/2 and HTTP/3. It also has five of [TechEmpower's
+tests](../../techempower.md): `/plaintext`, `/json`, `/db`, `/queries` and `/updates`.
+Not done yet: `/fortunes` and `/cached-queries`, for which vtr needs a page from pieces
+that escape and a cache in the program; and a measurement.
 
 ```sh
-taskset -c 0 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
+shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
      --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem
 ```
+
+Each core has its own clients, its share of the 100 connections to PostgreSQL (one at
+least, so more than 100 processors open more), a connection to memcached and one password
+at a time to check. They share nothing else, but for the counters: a session lies in
+memcached and PostgreSQL, so a customer may come in on one core and leave on another. This
+is vtr's choice, and it has a price. An order waits for a connection of its own core, and
+a login for its own core's turn, also while another core has one free; the other two share
+both over all threads. Where that costs time, P99 shows it.
 
 Read `calls.hpp` first: what each call takes and gives stands in its signature, and the
 table of all calls is at the end of the file.
@@ -20,11 +30,16 @@ table of all calls is at the end of the file.
 | `answers.hpp` | the one form in which the shop says no |
 | `sessions.hpp` | tokens, and the filter that finds out who asks |
 | `store.hpp` | the statements for PostgreSQL |
-| `services.hpp` | the database, the cache and the passwords that a call works with |
+| `techempower.hpp` | the five tests of TechEmpower, with their statements |
+| `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
+| `tally.hpp` | what all cores have counted together |
 | `shop.hpp`, `main.cpp` | the server at its one or two addresses, and the command line |
 
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
-and cache.
+and cache. Its cores take turns on one thread, so it does not show a race between them.
+For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered all
+calls at once on 8 processors, 48 clients for 40 s, and then `conformance.py`: no report.
+With a race planted in it, a counter that all cores wrote without a guard, there was one.
 
 ## Beside the other two
 
@@ -32,17 +47,18 @@ Lines of source, without empty ones and those that hold a comment alone:
 
 | What | vtr | ASP.NET Core | Tokio |
 |---|---|---|---|
-| Calls, and the form of a refusal | 119 | 81 | 196 |
-| Models | 125 | 31 | 138 |
+| Calls, and the form of a refusal | 114 | 82 | 199 |
+| Models | 137 | 31 | 138 |
 | Sessions | 119 | 117 | 104 |
 | PostgreSQL | 170 | 210 | 434 |
-| Start, server, cache, passwords | 121 | 162 | 432 |
-| All | 654 | 601 | 1,304 |
+| Start, server, cache, passwords | 164 | 164 | 432 |
+| The counters of all cores | 86 | none | none |
+| All | 790 | 604 | 1,307 |
 
-ASP.NET Core's and Tokio's calls of TechEmpower, and Tokio's file for HTTP/3, are not
-counted. The sums still do not compare like with like: both others serve HTTP/2 too, and
-their counters for the clients are their own code. The rows for the calls and the models
-have the same work in all three.
+The files with TechEmpower's calls, and Tokio's file for HTTP/3, are not counted. The same
+five calls take 110 lines here and 162 in Tokio's. The sums still do not compare like with
+like: both others serve HTTP/2 too, and their counters for the clients are their own code.
+The rows for the calls and the models have the same work in all three.
 
 ## Where vtr made this shop write more
 
@@ -50,7 +66,8 @@ Each is a gap of a library, to be closed there.
 
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
-| The command line is read by hand: options, their texts, a number | 32 | its configuration | 23, `clap`, with a help text |
+| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
+| The command line is read by hand: options, their texts, a number | 41 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
 | Each model says that it is JSON | 14 | 12, in one list | 16 |
@@ -67,5 +84,5 @@ Each is a gap of a library, to be closed there.
 |---|---|---|---|
 | Placing an order, with its statements | 57 | 75 | 105 |
 | Finding out who asks, for the calls that need it (`who_asks`) | 21 | 37, a scheme and claims | a type that is taken out of the request |
-| Rows into structs | none, by the members' order | by hand, column by column | by hand, column by column |
+| Rows into structs | none, by the members' names | by hand, column by column | by hand, column by column |
 | Statements prepared, connections made again, a cache that is away | none | settings, and a `try` for the cache | the shop's own code |

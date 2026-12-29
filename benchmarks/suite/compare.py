@@ -177,12 +177,13 @@ class Line:
         # which difference would mostly have shown, and whether one side is spread much wider.
         self.change = self.chance = self.limit = None
         self.uneven = False
+        self.rare = RARE  # how rare a chance is that names a difference
         self.why = why or ('' if first and second and min(first + second) > 0
                            else 'not known of both')
 
     def named(self):
         """Whether it says that the servers differ."""
-        if self.why or self.chance > RARE or abs(math.log1p(self.change)) <= self.step * 1.01:
+        if self.why or self.chance > self.rare or abs(math.log1p(self.change)) <= self.step * 1.01:
             return False
         # What may be longer counts as it was read, so it can only be the longer one.
         before, after = self.longer
@@ -305,7 +306,7 @@ class Clearness:
         return max(one, other) > UNEVEN ** 2 * min(one, other)
 
 
-def judge(lines, places):
+def judge(lines, places, rare=RARE):
     """Gives each line its change, its chance and its limit. A line's chance is in how many ways to
     deal the starts out one line or another would be as clear as it is; those that are clearer than
     it are out of that, since they have been told apart already (Westfall and Young's step-down).
@@ -326,10 +327,11 @@ def judge(lines, places):
         each.line.chance = chance = max(chance, its)
     # What the whole page asks of a difference, and more, since this page and the next one that has
     # it know their spread only from a few starts. compare_odds_test.py tries it.
-    asked = sorted(clearest)[-1 - int(RARE * len(clearest))]
+    asked = sorted(clearest)[-1 - int(rare * len(clearest))]
     few = asked * asked / (dealing.many - 3)
     asked += SEEN_MOSTLY * math.sqrt(1 + 1.5 * few + 0.75 * few * few)
     for each in told:
+        each.line.rare = rare
         each.line.change = math.expm1(-each.above)
         each.line.uneven = each.uneven()
         if each.spread > each.rounding:  # else nobody knows how much its starts differ
@@ -633,20 +635,27 @@ def sides(words):
     return [[readable.read(name) for name in side] for side in names]
 
 
-def compared(first, second):
-    """The loads of two sides, each a list of files that were read."""
+def compared(first, second, rare=RARE, keep=None):
+    """The loads of two sides, each a list of files that were read. A page of several comparisons
+    asks for a chance that is as many times as `rare`, and shows the lines that keep(asked, line)
+    takes: chosen before the numbers are there, since the others are not judged."""
     before, after = loads_of(first), loads_of(second)
     if len(before) != len(after):
         raise Unreadable('%d loads before, and %d after' % (len(before), len(after)))
     different = other_measure(first, second)
     no_verdict = ('it was not measured alike: ' + ', '.join(different) if different
                   else not_in_turns(first, second))
+    if not no_verdict and 2 > rare * math.comb(len(first) + len(second), len(first)):
+        no_verdict = '%d starts of each are too few for a chance of 1 in %d' % (
+            len(first), round(1 / rare))
     loads = [Load(one, other, no_verdict) for one, other in zip(before, after, strict=True)]
+    for load in loads if keep else ():
+        load.lines = [line for line in load.lines if keep(load.before.asked, line)]
     in_order = sorted(each['at'] for each in first + second)
     places = [in_order.index(each['at']) for each in first + second]
     lines = [line for load in loads if not load.no_verdict for line in load.lines]
     for main in (True, False):
-        judge([line for line in lines if line.main == main], places)
+        judge([line for line in lines if line.main == main], places, rare)
     return loads
 
 

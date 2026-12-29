@@ -1,0 +1,482 @@
+#!/usr/bin/env python3
+"""../../suite.py with servers that are made up here: which starts it makes and in which order, what
+it does again after a stop or a failure, and what its page says. No server, no database and no load
+tool runs; suite.py FOLDER --starts 1 tries those.
+
+Usage: suite_test.py
+"""
+import contextlib
+import io
+import json
+import os
+import random
+import re
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
+import compare_test  # noqa: E402
+import suite  # noqa: E402
+import suite_page  # noqa: E402
+
+RATES = {'vtr': 27_000, 'tokio': 38_000, 'aspnet': 17_000}
+FOUND = {'vtr': (6000, 12_000, 18_000), 'tokio': (9000, 18_000, 27_000),
+         'aspnet': (4000, 8000, 12_000)}
+
+
+class MadeUp(suite.Suite):
+    """`does` changes what one row of a start has: a function of (server, turn, row, its file)."""
+
+    def __init__(self, folder, starts=10, servers=('vtr', 'tokio', 'aspnet'),
+                 ways=('http1', 'https'), division='1/2/4', does=None, rates=None):
+        super().__init__(folder, suite.Division(division, list(range(0, 16, 2))), list(servers),
+                         list(ways), starts, {name: __file__ for name in suite.SERVERS}, [])
+        self.load = __file__
+        self.does, self.rates = does or (lambda *_: None), rates or RATES
+        self.made, self.asked, self.dice = [], [], random.Random(5)
+        self.now = 0
+
+    def look(self):
+        pass
+
+    def conforms(self, name):
+        return ''
+
+    @contextlib.contextmanager
+    def running(self, name):
+        self.made.append(name)
+        self.now += 1
+        self.factor = 1 + 0.006 * self.dice.uniform(-1, 1)
+        yield types.SimpleNamespace(server=types.SimpleNamespace(pid=os.getpid()))
+
+    def rates_of(self, name):
+        kept = dict(zip(('25', '50', '75'), FOUND[name], strict=True))
+        suite.keep_json(self.path('rates-%s.json' % name), kept)
+        return kept
+
+    def ask(self, name, shop, way, said, *options):
+        said.write('load: something\n')
+        if '--result' not in options:
+            return 0
+        file = options[options.index('--result') + 1]
+        if os.path.exists(file):  # the load tool writes over nothing
+            return 2
+        rate = float(options[options.index('--rate') + 1]) if '--rate' in options else 0
+        seconds = int(options[options.index('--seconds') + 1])
+        self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
+        self.now += 1
+        its = compare_test.result(
+            10, round(self.factor * (1_000_000 if name == 'tokio' else 2_000_000)),
+            rate=rate, seconds=seconds, tls=way == 'https')
+        run = its['loads'][0]['runs'][0]
+        count = round(self.factor * self.rates[name] * seconds) if not rate else rate * seconds
+        row = os.path.basename(file)[:-5].split('-')[2]
+        run.update(asked=round(count), right=round(count), done_in_time=round(count),
+                   server_share=1.0 if not rate else 0.4 if row == 'common' else int(row[5:]) / 100,
+                   server_memory=round(self.factor * 50_000_000))
+        run['latency']['counts'] = [round(count)]
+        its['began'] = '2027-01-05T%02d:%02d:00Z' % divmod(self.now, 60)
+        its['server'].update(start='%d' % len(self.made), name=name)
+        its['shop'].update(began='%d' % len(self.made))
+        turn = int(os.path.basename(file).split('-')[1]) - 1
+        if self.does(name, turn, os.path.basename(file)[:-5].split('-')[2], its) != 'no file':
+            with open(file, 'w', encoding='utf-8') as f:
+                json.dump(its, f)
+        return 0
+
+
+def quiet(*_):
+    return ''
+
+
+class InAFolder(unittest.TestCase):
+    """A quiet computer, and a folder for what is measured."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.folder = os.path.join(self.temporary.name, 'baseline')
+        self.addCleanup(setattr, suite, 'wait_for_quiet', suite.wait_for_quiet)
+        self.addCleanup(setattr, suite.lock, 'measuring', suite.lock.measuring)
+        self.addCleanup(setattr, suite.processors, 'strays', suite.processors.strays)
+        suite.wait_for_quiet = quiet
+        suite.lock.measuring = lambda *_, **__: contextlib.nullcontext()
+        suite.processors.strays = lambda *_: []
+
+    def run_it(self, made):
+        """Its page, and whether each row had a number."""
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            whole = made.run()
+        with open(made.path('page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertIn(page, said.getvalue())
+        self.said = said.getvalue()
+        return page, whole
+
+
+class SuiteTest(InAFolder):
+    def test_the_servers_take_turns_and_each_start_has_each_row(self):
+        made = MadeUp(self.folder, starts=3)
+        self.run_it(made)
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet', 'aspnet', 'tokio', 'vtr',
+                                     'vtr', 'tokio', 'aspnet'])
+        rows = [row for name, row, _, _ in made.asked if row.startswith('vtr-02')]
+        self.assertEqual(sorted(rows), ['vtr-02-' + row for row in (
+            'common', 'http1', 'https', 'share25', 'share50', 'share75')])
+        self.assertEqual(rows[0], 'vtr-02-https')  # not the first row of the first start
+        self.assertEqual({(rate, seconds) for _, row, rate, seconds in made.asked
+                          if row.endswith('http1')}, {(0, 12)})
+
+    def test_the_common_rate_is_one_that_each_server_holds(self):
+        made = MadeUp(self.folder, starts=1)
+        self.run_it(made)
+        self.assertEqual({rate for _, row, rate, _ in made.asked if row.endswith('common')},
+                         {12_000})
+        self.assertEqual([rate for name, row, rate, _ in made.asked
+                          if row.startswith('tokio') and 'share' in row], [9000, 18_000, 27_000])
+
+    def test_the_page_says_first_who_answers_more(self):
+        page, whole = self.run_it(MadeUp(self.folder))
+        first, plain, second, third, about = page.splitlines()[:5]
+        self.assertTrue(plain.startswith('NOT with their best settings: '), plain)
+        self.assertRegex(first, r'^Tokio answers 4[01](\.\d)? % more requests a second than vtr\.$')
+        self.assertRegex(second, r'^Tokio answers 2\.2 times as many requests a second as ASP')
+        self.assertRegex(third, r'^vtr answers (58|59|60)(\.\d)? % more requests a second than ASP')
+        self.assertIn('10 starts of each server in turns', about)
+        self.assertRegex(page, r'HTTP/1\.1 +2[67],\d+ \(2.*the server\n')
+        self.assertIn('the same rate, P50', page)
+        self.assertIn('Processors: the server on 0, the load tool on 2,4, the databases on '
+                      '8,10,12,14.', page)
+        self.assertTrue(whole)
+        self.assertNotIn('not measured', page.lower())
+
+    def test_equal_servers_are_told_as_that_with_what_would_have_shown(self):
+        page, _ = self.run_it(MadeUp(self.folder, rates=dict.fromkeys(RATES, 20_000)))
+        self.assertRegex(page.splitlines()[0],
+                         r'no difference shown; one of [0-9.]+ % would probably have shown\.$')
+        self.assertNotIn(' answers ', page)
+
+    def test_one_start_has_numbers_and_no_verdict(self):
+        page, whole = self.run_it(MadeUp(self.folder, starts=1))
+        self.assertTrue(page.startswith('No verdict on these servers: one start each'), page[:99])
+        self.assertTrue(whole)
+        self.assertEqual(page.lower().count('no verdict'), 1)
+        self.assertRegex(page, r'HTTP/1\.1 +2\d,\d+ +3\d,\d+ +1\d,\d+ +the server\n')
+        self.assertRegex(page, r'  Tokio +[\d.]+ MB\n')
+        self.assertNotIn(' to ', page[page.index('Requests a second'):page.index('Times by')])
+
+    def test_what_all_rows_of_two_servers_have_in_common_is_said_once(self):
+        def full(name, _, row, its):
+            if name == 'tokio':
+                its['loads'][0].update(full='databases')
+                if not row.startswith('share'):
+                    its['loads'][0]['runs'][0]['server_share'] = 0.6
+        page, _ = self.run_it(MadeUp(self.folder, does=full))
+        below = page[page.index('Which differences'):]
+        self.assertEqual(below.count('no verdict'), 2)  # its two pairs
+        self.assertRegex(below, r'Tokio beside vtr: no verdict: .*the databases were full')
+        self.assertIn('vtr beside ASP.NET Core:\n', below)
+
+    def test_a_server_that_was_not_full_has_no_verdict_at_full_load(self):
+        for count, named in ((5, False), (6, True)):
+            def idle(name, turn, row, its, many=count):
+                if name == 'tokio' and row == 'http1' and turn < many:
+                    its['loads'][0].update(full='elsewhere', doubts=['the server stood in line'])
+                    its['loads'][0]['runs'][0].update(server_share=0.7, databases_share=0.2)
+            page, _ = self.run_it(MadeUp(os.path.join(self.folder, str(count)), does=idle))
+            self.assertEqual(page.startswith(
+                'vtr and Tokio: no verdict: Tokio could have done more.\n'), named, page[:200])
+            self.assertEqual(bool(re.search(r'HTTP/1\.1 .*\), NOT FULL ', page)), named)
+            self.assertEqual('Tokio: by HTTP/1.1 that is NOT its full load. In 6 of 10 starts '
+                             'nobody was full, so something held it up. Of their processors '
+                             'used: the server 82.0 %, ' in page, named)
+            self.assertEqual('  In 6 of them its threads stood in line for' in page, named)
+            self.assertIn('the same rate, P50', page)  # which has its verdicts all the same
+            self.assertRegex(page, r'  HTTPS, requests a second +\S')
+
+    def test_a_row_far_from_its_share_is_no_row_at_that_share(self):
+        def off(name, _, row, its):
+            if name == 'aspnet' and row in ('share25', 'share50'):
+                its['loads'][0]['runs'][0]['server_share'] = 0.21 if row == 'share25' else 0.44
+        page, whole = self.run_it(MadeUp(self.folder, does=off))
+        self.assertFalse(whole)
+        self.assertRegex(page, r'  ASP\.NET Core, 25 % +4,000 ')
+        self.assertRegex(page, r'  ASP\.NET Core, 50 % +not measured\n')
+        self.assertIn('  ASP.NET Core, 50 % of its processors: it used 44.0 % of them in the mean '
+                      'of the starts, at the rate that was found for 50 %\n', page)
+
+    def test_the_time_that_is_announced_is_that_of_the_starts(self):
+        # Three starts of the second trial took 127 to 132 s each.
+        self.assertAlmostEqual(MadeUp(self.folder).minutes(30), 65, delta=2)
+
+    def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
+        page, _ = self.run_it(MadeUp(self.folder, starts=5))
+        self.assertIn('too few for a chance of 1 in 300', page.splitlines()[0])
+
+    def test_what_is_there_is_not_measured_again(self):
+        self.run_it(MadeUp(self.folder, starts=2))
+        again = MadeUp(self.folder, starts=2)
+        again.look = lambda: self.fail('it looked, though it needs only the page')
+        self.run_it(again)
+        self.assertEqual(again.made, [])
+
+    def test_a_start_that_was_broken_off_is_made_again_whole(self):
+        def stop(name, turn, row, _):
+            if (name, turn, row) == ('tokio', 0, 'https'):
+                raise KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt), contextlib.redirect_stdout(io.StringIO()):
+            MadeUp(self.folder, starts=1, does=stop).run()
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'tokio-01-http1.json')))
+        page, _ = self.run_it(again := MadeUp(self.folder, starts=1))
+        self.assertEqual(again.made, ['tokio', 'aspnet'])
+        self.assertEqual(sum(row.startswith('tokio') for _, row, _, _ in again.asked), 6)
+        self.assertNotIn('not measured', page)
+
+    def test_a_folder_of_another_measure_is_refused(self):
+        self.run_it(MadeUp(self.folder, starts=1))
+        for other, name in ((MadeUp(self.folder, starts=2), 'starts'),
+                            (MadeUp(self.folder, starts=1, division='1/1/4'),
+                             'processors of the load tool')):
+            with self.assertRaisesRegex(suite.Cannot, 'Not the same: ' + name):
+                other.run()
+        changed = MadeUp(self.folder, starts=1)
+        changed.programs['tokio'] = compare_test.__file__
+        os.remove(changed.base('tokio', 0) + '.json')
+        with self.assertRaisesRegex(suite.Cannot, 'the program of tokio'):
+            changed.run()
+
+    def test_a_folder_with_other_files_is_refused(self):
+        os.makedirs(self.folder)
+        with open(os.path.join(self.folder, 'mine.txt'), 'w', encoding='utf-8'):
+            pass
+        with self.assertRaisesRegex(suite.Cannot, 'other files'):
+            MadeUp(self.folder).run()
+
+    def test_a_turn_in_which_a_server_failed_is_repeated_once(self):
+        fell = []
+
+        def wrong(name, turn, row, its):
+            if (name, turn, row) == ('tokio', 1, 'http1') and not fell:
+                fell.append(row)
+                its['loads'][0]['runs'][0]['went_wrong'] = 7
+        made = MadeUp(self.folder, does=wrong)
+        page, whole = self.run_it(made)
+        self.assertEqual(made.made[-3:], ['aspnet', 'tokio', 'vtr'])
+        self.assertEqual(len(made.made), 33)
+        self.assertTrue(whole)
+        self.assertTrue(page.startswith('Tokio answers'))
+        self.assertIn('FAILED, 7 requests went wrong', self.said)
+        self.assertTrue(os.path.exists(os.path.join(self.folder, 'failed/tokio-02.json')))
+
+    def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
+        def ends(name, turn, _, its):
+            if name == 'tokio' and turn in (1, 4):
+                its['loads'][0].update(ended='it was gone after 3 s', runs=[], failed=True)
+        made = MadeUp(self.folder, does=ends)
+        page, whole = self.run_it(made)
+        self.assertFalse(whole)
+        self.assertEqual(len(made.made), 36)
+        self.assertTrue(page.startswith('vtr answers'))
+        self.assertIn('Tokio is not in this comparison: in 2 of 10 starts it ended: it was gone '
+                      'after 3 s.', page)
+        # The same command does not try a third time.
+        self.run_it(again := MadeUp(self.folder))
+        self.assertEqual(again.made, [])
+
+    def test_a_load_without_a_result_is_a_failure_with_the_last_words_of_the_tool(self):
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=lambda name, *_: (
+            'no file' if name == 'vtr' else None)))
+        self.assertIn('vtr is not in this comparison: in 1 of 1 starts there was no result: load: '
+                      'something.', page)
+
+    def test_each_server_is_measured_on_more_than_one_processor_too(self):
+        page, whole = self.run_it(made := MadeUp(self.folder, starts=1, division='2/2/4'))
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])
+        self.assertTrue(whole)
+        self.assertIn('Processors: the server on 0,2, the load tool on 4,6, the databases on '
+                      '8,10,12,14. A server on 2 says nothing of one on many.', page)
+
+    def test_a_way_that_a_server_does_not_speak_is_a_row_with_the_reason(self):
+        page, whole = self.run_it(MadeUp(self.folder, starts=1, ways=('http1', 'https', 'h3')))
+        self.assertFalse(whole)
+        self.assertIn("vtr, HTTP/3: vtr's shop does not speak HTTP/3 yet", page)
+        self.assertRegex(page, r'HTTP/3 +not measured +38')
+
+    def test_full_databases_take_the_verdict_away(self):
+        def full(name, _, row, its):
+            if name == 'tokio' and row == 'http1':
+                its['loads'][0].update(full='databases')
+                its['loads'][0]['runs'][0]['server_share'] = 0.6
+        page, _ = self.run_it(MadeUp(self.folder, does=full))
+        self.assertIn('the databases were full, and the server had 40 % idle', page.splitlines()[0])
+        self.assertRegex(page, r'HTTP/1\.1 .*vtr: the server; Tokio: the databases were full')
+
+    def test_a_rate_that_was_not_held_shows_both_numbers(self):
+        def slower(name, _, row, its):
+            if name == 'aspnet' and row == 'share75':
+                run = its['loads'][0]['runs'][0]
+                run['done_in_time'] = 9000 * 7
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=slower))
+        self.assertIn('9,000 of 12,000 that were asked', page)
+
+    def test_a_division_has_cores_of_its_own(self):
+        self.assertEqual(suite.one_of_each_core({0, 1, 2, 5}, lambda i: i // 2), [0, 2, 5])
+        whole = suite.Division(None, list(range(8)))
+        self.assertEqual((whole.server, whole.tool, whole.databases),
+                         ([0, 1], [2, 3], [4, 5, 6, 7]))
+        for text, there in (('4/4/1', 8), ('1/2', 8), ('0/1/1', 8), ('a/1/1', 8), (None, 3)):
+            with self.assertRaises(suite.Cannot):
+                suite.Division(text, list(range(there)))
+
+    def test_other_programs_are_waited_for_and_then_named(self):
+        look = iter([(3.2, ['cc1plus']), (0.1, [])])
+        real, suite.time.sleep = suite.time.sleep, lambda _: None
+        self.addCleanup(setattr, suite.time, 'sleep', real)
+        wait = suite_wait
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(wait(60, lambda: next(look)), '')
+            self.assertEqual(wait(0, lambda: (3.2, ['cc1plus'])),
+                             '3.2 processors of other programs (cc1plus)')
+
+    def test_the_page_says_who_judged_a_server_and_only_for_the_sources_that_were_judged(self):
+        sources = suite.built.sources('tokio')
+        os.makedirs(self.folder)
+        for its, says in ((sources, 'Judged by a reader on 2027-01-04: fair, by its guide.'),
+                          ('others', 'NOT JUDGED as it is here: its sources have changed since a '
+                           'reader judged it on 2027-01-04')):
+            made = MadeUp(os.path.join(self.folder, its[:6]), starts=1)
+            made.judged = os.path.join(self.folder, 'judged.json')
+            suite.keep_json(made.judged, {'tokio': {
+                'sources': its, 'settings': 'four of something',
+                'judged': {'by': 'a reader', 'on': '2027-01-04', 'says': 'fair, by its guide.'}}})
+            page, _ = self.run_it(made)
+            self.assertIn(says, page)
+            self.assertIn('four of something', page)
+            self.assertEqual('noted for sources that have changed' in page, its == 'others')
+            self.assertEqual(page.count('NOT JUDGED: nobody has said yet'), 1)  # ASP.NET Core
+            self.assertEqual(page.count('started with --connections 20\n'), 3)
+            self.assertEqual(page.count("written by vtr's own authors"), 1)
+
+    def test_the_settings_of_a_file_are_on_the_page_and_are_another_measure(self):
+        file = os.path.join(self.temporary.name, 'settings.json')
+        ours = {'arguments': ['--connections', '16', '--lent', '4'], 'environment': {'A': 'b'}}
+        plain = {**suite.PLAIN, 'note': ''}
+        words = [self.folder, '--division', '1/1/1', '--settings', file]
+        its = suite.asked_for(words[:3]).division
+        division = [its.server, its.tool, its.databases]
+
+        def keep(**servers):
+            suite.keep_json(file, {'division': division, 'servers': servers})
+        keep(tokio={**ours, 'note': 'With 32 it was calmer.'}, vtr=plain, aspnet=plain)
+        asked = suite.asked_for(words)
+        self.assertEqual((asked.given['tokio'], asked.given['vtr']), (ours, suite.PLAIN))
+        made = MadeUp(self.folder, starts=1)
+        made.given, made.notes, made.tuned = asked.given, asked.notes, asked.tuned
+        page, _ = self.run_it(made)
+        self.assertNotIn('best settings', page)
+        self.assertIn('  started with A=b --connections 16 --lent 4\n  With 32 it was calmer.\n',
+                      page)
+        with self.assertRaisesRegex(suite.Cannot, 'settings of the servers'):
+            self.run_it(MadeUp(self.folder, starts=1))
+
+        keep(tokio=plain, vtr=plain)
+        with self.assertRaisesRegex(suite.Cannot, 'has no settings for aspnet: '):
+            suite.asked_for(words)
+        self.assertEqual(suite.asked_for([*words, '--servers', 'vtr']).given, {'vtr': suite.PLAIN})
+        for wrong in ({'other': plain}, {'tokio': suite.PLAIN}, {'tokio': []},
+                      {'tokio': {**plain, 'note': 3}},
+                      {'tokio': {**plain, 'arguments': '--connections 16'}},
+                      {'tokio': {**plain, 'environment': {'A': 1}}}):
+            keep(**{'vtr': plain, 'aspnet': plain, **wrong})
+            with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
+                suite.asked_for(words)
+        for wrong in ([], {'servers': {}}, {'division': division, 'servers': []}):
+            suite.keep_json(file, wrong)
+            with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
+                suite.asked_for(words)
+
+    def test_settings_that_were_found_on_other_processors_are_refused(self):
+        file = os.path.join(self.temporary.name, 'settings.json')
+        plain = {**suite.PLAIN, 'note': ''}
+        suite.keep_json(file, {'division': [[90], [91], [92, 93]],
+                               'servers': dict.fromkeys(suite.SERVERS, plain)})
+        with self.assertRaisesRegex(suite.Cannot, r'on processors \[\[90\], \[91\], \[92, 93\]\], '
+                                    r'and here they are on \[\[\d+\], \[\d+\], \[\d+\]\]'):
+            suite.asked_for([self.folder, '--division', '1/1/1', '--settings', file])
+
+    def test_the_garbage_collector_is_the_one_that_runs(self):
+        os.makedirs(self.folder)
+        program = os.path.join(self.folder, 'shop')
+        frame = {'name': 'Microsoft.NETCore.App', 'version': '10.0.16'}
+        for servers, processors, says in (
+                (True, 2, 'the garbage collector for servers'),
+                (True, 1, 'takes the one for workstations on one processor'),
+                (False, 2, 'the garbage collector for workstations')):
+            suite.keep_json(program + '.runtimeconfig.json', {'runtimeOptions': {
+                'includedFrameworks': [frame], 'configProperties': {'System.GC.Server': servers}}})
+            told = suite.collector_of(program, processors)
+            self.assertTrue(told.endswith(says), told)
+        self.assertEqual(suite.collector_of(os.path.join(self.folder, 'other'), 2), '')
+
+    def test_a_database_without_the_work_is_a_failure(self):
+        def lacks(name, _, row, its):
+            if name == 'vtr' and row == 'https':
+                its['loads'][0].update(failed=True, doubts=['the database does not have the work'])
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=lacks))
+        self.assertIn('vtr is not in this comparison: in 1 of 1 starts the load tool found: the '
+                      'database does not have the work.', page)
+
+    def test_a_start_that_is_not_there_yet_is_named(self):
+        made = MadeUp(self.folder, starts=2)
+        self.run_it(made)
+        os.remove(made.path('tokio-02.json'))
+        self.assertIn('Tokio is not in this comparison: 1 of 2 starts; the same command goes on.',
+                      '\n'.join(suite.suite_page.page(made.kept())))
+
+    def test_the_times_are_those_by_tls_when_it_was_measured(self):
+        page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
+        self.assertIn('\nTimes by HTTPS, all servers at the same rate:\n', page)
+        self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
+        self.assertTrue(made.asked)
+
+    def test_programs_that_computed_meanwhile_are_named(self):
+        suite.wait_for_quiet = lambda *_: '3.2 processors of other programs (cc1plus)'
+        page, _ = self.run_it(MadeUp(self.folder, starts=1))
+        self.assertIn('Other programs computed before these starts: vtr 1: 3.2 processors of '
+                      'other programs (cc1plus); Tokio 1:', page)
+
+    def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
+        for each, first in ((9, 'Tokio answers'),
+                            (10, 'THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in 20 of 180 runs')):
+            def waited(name, turn, row, its, many=each):
+                if name != 'aspnet' and row == 'http1' and turn < many:
+                    its['loads'][0]['doubts'] = ['the tool stood in line']
+            made = MadeUp(os.path.join(self.folder, str(each)), does=waited)
+            page, _ = self.run_it(made)
+            self.assertTrue(page.startswith(first), page[:200])
+
+    def test_a_server_that_ends_its_connections_after_some_requests_is_named(self):
+        def ends(name, _, row, its):
+            if name == 'vtr' and row in ('http1', 'https'):
+                run = its['loads'][0]['runs'][0]
+                run.update(ended_in_time=300_000, new_connections=250)
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=ends))
+        self.assertIn('vtr: by HTTP/1.1 its clients connected anew once in 1,200 requests, and '
+                      'that is in its numbers.', page)
+        self.assertRegex(page, 'vtr: by HTTPS .* requests, each time with a TLS handshake, and')
+        self.assertEqual(page.count('connected anew'), 2)
+
+    def test_names_that_are_unknown_or_twice_are_refused(self):
+        for words in (['--servers', 'tokio,tokio'], ['--ways', 'http9'], ['--starts', '0'],
+                      ['--program', 'vtr'], ['--division', '9/9/9']):
+            with self.assertRaises(suite.Cannot):
+                suite.asked_for([self.folder, *words])
+
+
+suite_wait = suite.wait_for_quiet
+
+if __name__ == '__main__':
+    unittest.main()

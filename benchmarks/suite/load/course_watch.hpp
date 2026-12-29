@@ -12,9 +12,11 @@ namespace load {
 
 class course_watch {
 public:
-  // Either may be null: it is not seen. Both outlive this.
-  course_watch(const server_process* server, const server_process* databases) noexcept
-      : server_(server), databases_(databases) {}
+  // Either may be null: it is not seen. All outlive this. `tool` is the program that makes the
+  // load.
+  course_watch(const server_process* server, const server_process* databases,
+               const server_process& tool) noexcept
+      : server_(server), databases_(databases), tool_(&tool) {}
 
   // Before the first piece, and at the end of each. False: the server has ended.
   [[nodiscard]] bool begin() {
@@ -51,6 +53,9 @@ private:
     if (!used || !holds)
       return false;
     out.processors = used->processors;
+    out.in_line = used->in_line;
+    if (const auto tools = since(*tool_, tool_last_))
+      out.tool_in_line = tools->in_line;
     out.holds = *holds;
     out.threads = server_last_.threads.size();
     if (!seen_.databases)
@@ -67,7 +72,8 @@ private:
 
   const server_process* server_;
   const server_process* databases_;
-  server_times server_last_, databases_last_; // at_ns is 0 before the first look
+  const server_process* tool_;
+  server_times server_last_, databases_last_, tool_last_; // at_ns is 0 before the first look
   course seen_;
 };
 
