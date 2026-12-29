@@ -279,7 +279,8 @@ The question for a doubt: would somebody who runs this in production write it so
 |---|---|
 | this contract, the statements, the number of transactions | the web framework, the JSON library, the clients of the database and the cache |
 | the limits above, the password's cost | threads, memory allocator, garbage collector, as the platform's guide for production says |
-| the certificate (ECDSA P-256), TLS 1.3, and the cipher and key exchange, by offering one of each | the TLS library |
+| the certificate (ECDSA P-256), TLS 1.3, and the cipher and key exchange, for TCP and QUIC: the load tool offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since not every server can be told to take one | the TLS library |
+| at most 100 requests at once on a connection of HTTP/2 or HTTP/3, which is ASP.NET Core's own limit | how a server shares its processors between the connections |
 | an optimized build | how the build is optimized, by documented options |
 
 Nobody keeps products or orders in the server, sends an answer that was made before its

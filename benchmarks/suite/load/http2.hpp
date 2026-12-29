@@ -9,6 +9,9 @@
 // A connection holds for each request that it may have about 120 bytes, a place for the head of
 // one answer (16 KiB, of which the system gives what is used), and the server's compression table,
 // at most 4 KiB as far as the server fills it.
+//
+// The numbers of the streams end after 2^30 requests (RFC 9113 5.1.1). A connection that has had
+// them answers what it has, and is over: the worker makes a new one.
 #pragma once
 
 #include <algorithm>
@@ -30,8 +33,9 @@
 
 namespace load {
 
-// One connection's HTTP/2.
-class http2 {
+// One connection's HTTP/2, for `MostRequests` at most: see http2 below.
+template <std::uint32_t MostRequests>
+class basic_http2 {
 public:
   static constexpr protocol speaks = protocol::http2;
 
@@ -57,7 +61,7 @@ public:
     common& operator=(const common&) = delete;
 
   private:
-    friend class http2;
+    friend class basic_http2;
     static constexpr std::size_t most_fields = 128;
     static constexpr std::size_t entry_overhead = 32; // RFC 7541 4.1
 
@@ -94,7 +98,7 @@ public:
   };
 
   // `of` outlives it.
-  explicit http2(common& of)
+  explicit basic_http2(common& of)
       : of_(&of), streams_(of.at_once_), resets_(of.at_once_ + vtr::http2::resets_owed_bound),
         table_(of.table_), table_slots_(of.table_ / common::entry_overhead),
         block_(std::make_unique_for_overwrite<std::byte[]>(answer_reader::head_room)) {}
@@ -115,6 +119,7 @@ public:
     // Room for the first write: the preface, the settings and a request.
     out_.resize(std::max<std::size_t>(1024, connection_->headers_bound(of_->asks()) + 256));
     held_ = false;
+    begun_ = 0;
   }
 
   // As http1::fill. `mark_of(i)` is the mark of the i-th request that goes out now.
@@ -124,7 +129,7 @@ public:
     std::size_t used = connection_->write_control(room);
     held_ = false;
     std::size_t count = 0;
-    for (; count < unsent; ++count) {
+    for (; count < unsent && begun_ != MostRequests; ++count, ++begun_) {
       std::uint32_t stream = 0;
       const auto wrote = connection_->write_request(of_->asks(), true, room.subspan(used), stream);
       if (!wrote) // no room, or the server takes no more at once: the next write, or a later one
@@ -151,8 +156,8 @@ public:
   }
   // The connection is of no more use.
   [[nodiscard]] bool over() const noexcept {
-    return connection_->failed() ||
-           (connection_->peer_going_away() && connection_->active_streams() == 0);
+    return connection_->failed() || ((connection_->peer_going_away() || begun_ == MostRequests) &&
+                                     connection_->active_streams() == 0);
   }
   // The server ended the connection: no answer ends so.
   template <class Asked>
@@ -228,6 +233,8 @@ private:
   std::vector<std::byte> out_;
   std::optional<vtr::http2::connection> connection_; // from begin() on
   bool held_ = false;                                // owed answers have to be written first
+  std::uint32_t begun_ = 0;                          // requests on this connection
 };
+using http2 = basic_http2<1U << 30>;
 
 } // namespace load

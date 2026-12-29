@@ -13,6 +13,9 @@
 
 namespace load {
 
+// Requests at once on a connection of HTTP/2 (contract.md, "What is the same").
+inline constexpr std::size_t most_streams = 100;
+
 // One run or several, all the same.
 struct options {
   target to;

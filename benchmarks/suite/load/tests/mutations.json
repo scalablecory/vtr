@@ -824,5 +824,50 @@
   "test": "load_words_test",
   "filter": "a server that is not full without a rate",
   "why": "a server that other programs crowd out is said to wait for its database"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "vtr::tls::suite_list<vtr::tls::aes_128_gcm_sha256>",
+  "to": "vtr::tls::default_suites",
+  "test": "load_https_test",
+  "why": "each server chooses a cipher of its own, and they are not measured with the same work"
+ },
+ {
+  "file": "benchmarks/suite/load/secure.hpp",
+  "from": "vtr::tls::group_list<vtr::tls::x25519>",
+  "to": "vtr::tls::default_groups",
+  "test": "load_https_test",
+  "why": "each server chooses a key exchange of its own"
+ },
+ {
+  "file": "benchmarks/suite/load/probe.hpp",
+  "from": " || e.is(connect_error::no_common_version))",
+  "to": ")",
+  "test": "load_https_test",
+  "why": "a server without the one key exchange is told without what it was offered"
+ },
+ {
+  "file": "benchmarks/suite/load/options.cpp",
+  "from": "out.at_once > most_streams)",
+  "to": "out.at_once > most_streams + 1)",
+  "test": "load_words_test",
+  "filter": "refused with the reason",
+  "why": "more streams than the servers of the suite take"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": " || begun_ == MostRequests) &&",
+  "to": ") &&",
+  "test": "load_http2_test",
+  "filter": "has had all its requests",
+  "why": "requests hang on a connection whose streams have no numbers left"
+ },
+ {
+  "file": "benchmarks/suite/load/http2.hpp",
+  "from": "    begun_ = 0;",
+  "to": "    begun_ += 0;",
+  "test": "load_http2_test",
+  "filter": "has had all its requests",
+  "why": "the new connection is taken for one that has had all its requests too"
  }
 ]

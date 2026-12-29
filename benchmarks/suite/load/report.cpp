@@ -1,4 +1,5 @@
 #include "report.hpp"
+#include "secure.hpp"
 
 #include <algorithm>
 #include <array>
@@ -325,10 +326,10 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const tally& all = in.all;
 
   std::string out = "\n" + what.to.address() + "\n" + std::string(name_of(what.speaks)) +
-                    (what.to.secure                   ? " by TLS 1.3, "
-                     : what.speaks == protocol::http2 ? " without TLS (h2c), "
-                                                      : ", ") +
-                    with_commas(what.connections) +
+                    (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
+                     : what.speaks == protocol::http2 ? " without TLS (h2c)"
+                                                      : "") +
+                    ", " + with_commas(what.connections) +
                     (what.connections == 1 ? " connection, " : " connections, ") +
                     with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"

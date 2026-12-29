@@ -305,9 +305,14 @@ for each core. For the owner: point it at any server and read the table.
         batches and cannot start a request at a set moment. By TLS, and without it with
         prior knowledge (h2c); `--h3c` says that there is no such thing. `--at-once` is
         the number of streams (`load_http2_test`, `load_http2_fuzz`).
-    - [ ] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
-          them the tool has to make a new one: now its requests would hang, and be told as
-          unanswered. At 10,000 a second on one connection that is 30 hours.
+    - [x] A connection of HTTP/2 has 2^30 requests in it (its stream numbers end). After
+          them the tool makes a new one (`load_http2_test`, with a limit of 50).
+    - [x] At most 100 requests at once on a connection, Kestrel's own limit, for every
+          server; `--at-once` over it is refused with that reason (`load_words_test`).
+  - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
+        them on the server's side everywhere; the report names them, and
+        `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).
+    - [ ] The same for QUIC, with HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands

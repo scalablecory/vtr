@@ -338,27 +338,31 @@ load::part a_part() {
 
 task<time::instant> now_of(network& net) { co_return net.loop().now(); }
 
+template <class Wire>
 task<load::tally> work_and_stop(network& net, load::part mine, const http2_behaviour& how,
                                 http2_served& seen, double rate, exec::open_scope& scope) {
   scope.start(load::testing::serve_http2(net, port, how, seen, scope));
   load::arrivals due(std::max(rate, 1.0), 1, 1);
   if (rate > 0)
     mine.due = &due;
-  load::worker<network, load::http2> work(net, std::move(mine));
+  load::worker<network, Wire> work(net, std::move(mine));
   auto line = [&] { return now_of(net); };
   load::tally told = co_await work.run(line);
   scope.cancel();
   co_return told;
 }
+template <class Wire>
 task<load::tally> measure(network& net, const load::part& mine, const http2_behaviour& how,
                           http2_served& seen, double rate) {
-  co_return co_await exec::with_scope(
-      [&](exec::open_scope& scope) { return work_and_stop(net, mine, how, seen, rate, scope); });
+  co_return co_await exec::with_scope([&](exec::open_scope& scope) {
+    return work_and_stop<Wire>(net, mine, how, seen, rate, scope);
+  });
 }
+template <class Wire = load::http2>
 load::tally run(const load::part& mine, const http2_behaviour& how, http2_served& seen,
                 double rate = 0) {
   network net;
-  return net::run(net, [&](network& on) { return measure(on, mine, how, seen, rate); });
+  return net::run(net, [&](network& on) { return measure<Wire>(on, mine, how, seen, rate); });
 }
 
 double ms(load::histogram::reading read) { return static_cast<double>(read.time.ns) / 1e6; }
@@ -454,6 +458,21 @@ TEST_CASE("load: a server that ends its connections as HTTP/2 has it costs no re
   CHECK_EQ(told.right, told.asked);
   CHECK_EQ(told.went_wrong(), 0u);
   CHECK(told.sent_again > 100);
+}
+
+TEST_CASE("load: a connection of HTTP/2 that has had all its requests makes room for a new one") {
+  static_assert(std::is_same_v<load::http2, load::basic_http2<(std::uint32_t{1} << 30)>>);
+  load::part what = a_part();
+  what.at_once = 4;
+  for (const double rate : {0.0, 1000.0}) {
+    http2_served seen;
+    const load::tally told = run<load::basic_http2<50>>(what, {}, seen, rate);
+    CHECK_EQ(told.right, told.asked);
+    CHECK_EQ(told.went_wrong() + told.sent_again + told.unanswered, 0u);
+    CHECK(told.right > 5000);
+    // Each connection but the last one had its 50.
+    CHECK_EQ(seen.connections, (seen.requests + 49) / 50);
+  }
 }
 
 TEST_CASE("load: a server that ends a connection of HTTP/2 without a word has dropped requests") {
@@ -589,7 +608,8 @@ TEST_CASE("load: HTTP/2 by TLS is spoken when the server chooses it, and nothing
   REQUIRE(!old);
   CHECK_EQ(old.error(),
            "localhost:8443: it refused the secure connection. Perhaps it does not speak HTTP/2 "
-           "here. Without --http2 the requests go by HTTP/1.1");
+           "here. Without --http2 the requests go by HTTP/1.1. This program offers "
+           "TLS_AES_128_GCM_SHA256 and X25519 alone");
   CHECK_EQ(none.requests, 0u);
 }
 
@@ -636,7 +656,7 @@ TEST_CASE("load: the report says by what the requests went, and HTTP/3 has no fo
     const std::vector<load::tally> runs(1);
     return load::report(*what, 1, true, runs, {});
   };
-  CHECK(has(told({"https://localhost/", "--http2"}), "\nHTTP/2 by TLS 1.3, 64 connections"));
+  CHECK(has(told({"https://localhost/", "--http2"}), "\nHTTP/2 by TLS 1.3 with TLS_AES_128_"));
   CHECK(has(told({"http://localhost/", "--http2"}), "\nHTTP/2 without TLS (h2c), 64 connections"));
   CHECK(has(told({"http://localhost/"}), "\nHTTP/1.1, 64 connections"));
 

@@ -178,10 +178,10 @@ private:
 };
 
 // The connection: its buffers, its keys and its stream over `Stream`. It never moves.
-template <io::converted_stream Stream>
+template <io::converted_stream Stream, tls_provider Provider = default_provider>
 class secure_block {
 public:
-  using client_type = tls::client<default_provider, remembering_authenticator>;
+  using client_type = tls::client<Provider, remembering_authenticator>;
   using state_type = stream_state<client_type, Stream>;
 
   // `name` is a host name or an address, of at most x509's longest.
@@ -303,10 +303,12 @@ private:
 };
 
 // Owns a block, and lets it go as it has to.
-template <io::converted_stream Stream>
+template <io::converted_stream Stream, tls_provider Provider>
 class block_owner {
+  using block_type = secure_block<Stream, Provider>;
+
 public:
-  explicit block_owner(secure_block<Stream>* one) noexcept : block_(one) {}
+  explicit block_owner(block_type* one) noexcept : block_(one) {}
   block_owner(block_owner&& other) noexcept : block_(std::exchange(other.block_, nullptr)) {}
   block_owner& operator=(block_owner&& other) noexcept {
     if (this != &other) {
@@ -316,23 +318,24 @@ public:
     return *this;
   }
   ~block_owner() { let_go(); }
-  secure_block<Stream>* operator->() const noexcept { return block_; }
-  secure_block<Stream>& operator*() const noexcept { return *block_; }
+  block_type* operator->() const noexcept { return block_; }
+  block_type& operator*() const noexcept { return *block_; }
 
 private:
   void let_go() noexcept {
     if (block_ != nullptr)
       block_->leave();
   }
-  secure_block<Stream>* block_;
+  block_type* block_;
 };
 
 // Throws: connect_error (bad_name, no_random_numbers, no_memory).
-template <io::converted_stream Stream, random::entropy_source Entropy>
-block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
-                               const remembering_authenticator& checks, Stream below,
-                               std::string_view name, std::span<const std::string_view> alpn) {
-  using block = secure_block<Stream>;
+template <tls_provider Provider, io::converted_stream Stream, random::entropy_source Entropy>
+block_owner<Stream, Provider> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
+                                         const remembering_authenticator& checks, Stream below,
+                                         std::string_view name,
+                                         std::span<const std::string_view> alpn) {
+  using block = secure_block<Stream, Provider>;
   // The pages come in powers of two.
   static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");
   if (!x509::reference_identity::from_host(name) ||
@@ -352,12 +355,12 @@ block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref
     block::free(made);
     throw;
   }
-  return block_owner<Stream>(made);
+  return block_owner<Stream, Provider>(made);
 }
 
 // secure_stream::finish. A read of what the server still says, and its goodbye.
-template <io::converted_stream Stream>
-task<void> finish(secure_block<Stream>& block, time::duration within) {
+template <io::converted_stream Stream, tls_provider Provider>
+task<void> finish(secure_block<Stream, Provider>& block, time::duration within) {
   block.state().shutdown_write();
   io::cancel_source late;
   const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within);

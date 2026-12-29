@@ -205,8 +205,11 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
     } catch (const vtr::failure& e) {
       why = e.what();
       // What a server says that speaks none of what it is offered, among other things.
-      if (e.is(vtr::tls::connect_error::refused))
+      using vtr::tls::connect_error;
+      if (e.is(connect_error::refused))
         why += perhaps;
+      if (e.is(connect_error::refused) || e.is(connect_error::no_common_version))
+        why += ". This program offers " + std::string(agreed_on) + " alone";
     }
     if (another && whom.ask_authorities())
       continue; // once: from now on `whom` has no certificate of a server

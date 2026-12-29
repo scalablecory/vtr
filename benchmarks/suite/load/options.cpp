@@ -252,6 +252,11 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal("--trust is for an https:// address: there is no certificate with http://");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
+  if (out.speaks != protocol::http1 && out.at_once > most_streams)
+    return refusal("with " + std::string(name_of(out.speaks)) + " at most " +
+                   std::to_string(most_streams) +
+                   " requests are at once on a connection, for every server alike: ASP.NET Core "
+                   "takes no more. Give more --connections");
   return out;
 }
 

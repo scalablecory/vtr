@@ -136,6 +136,11 @@ TEST_CASE("load: what cannot be done is refused with the reason") {
       CHECK(has(refusal({"localhost", name, bad}), "takes a whole number from 1"));
   }
   CHECK(has(refusal({"localhost", "--warm-up", "-1"}), "takes a whole number from 0"));
+  CHECK_EQ(refusal({"localhost", "--at-once", "101", "--http2"}),
+           "with HTTP/2 at most 100 requests are at once on a connection, for every server alike: "
+           "ASP.NET Core takes no more. Give more --connections");
+  CHECK(typed({"localhost", "--at-once", "100", "--http2"}).has_value());
+  CHECK(typed({"localhost", "--at-once", "101"}).has_value());
   const auto help = typed({"--help"});
   REQUIRE(help);
   CHECK(help->help);

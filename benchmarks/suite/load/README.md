@@ -28,12 +28,16 @@ The report names the protocol. The program never takes another one than you aske
 server that does not speak it is told as that. Beside the tests, the first three have run
 against ASP.NET Core, and both forms of HTTP/2 against a server on Tokio.
 
+By TLS the program offers one cipher and one key exchange, `TLS_AES_128_GCM_SHA256` and
+X25519, so that every server has the same work; the report names them. A server that has
+been told to take others alone refuses the connection.
+
 | Option | Meaning | Without it |
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
 | `--addresses N` | the connections go to N addresses in turn, 127.0.0.1 and those after it, on each of which the server listens | 1 |
 | `--http2` | the requests go by HTTP/2 | HTTP/1.1 |
-| `--at-once N` | requests under way on each connection: streams of HTTP/2, a pipeline with HTTP/1.1, whose answers come in order | 1 |
+| `--at-once N` | requests under way on each connection: streams of HTTP/2, at most 100, or a pipeline with HTTP/1.1, whose answers come in order | 1 |
 | `--rate N` | requests a second | as many as are answered |
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
@@ -83,7 +87,10 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   one with another content, but not where the page changes by itself.
 - **A server of HTTP/2 says how many requests it takes at once** on a connection, often
   100. The program refuses a larger `--at-once` and names the server's number: the others
-  would wait in the program, and count as the server's time.
+  would wait in the program, and count as the server's time. It asks for more than 100 of
+  no server, since ASP.NET Core takes no more.
+- A connection of HTTP/2 ends after 2^30 requests, and the program makes a new one. At
+  10,000 requests a second on one connection that is after 30 hours.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
   whole answer, those that were refused or wrong left out. They are read off a histogram
   whose error is under 1 %. A time has everything in it that a person would wait for, a
@@ -173,7 +180,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (24 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (25 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   resets and ends; by TLS and without, and servers that do not speak it.
