@@ -159,6 +159,28 @@ std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::s
   return {};
 }
 
+datagram_losses losses_in(std::uint16_t port, std::string_view list, std::string_view list6) {
+  datagram_losses out;
+  for (const std::string_view each : {list, list6}) {
+    std::istringstream lines{std::string(each)};
+    for (std::string line; std::getline(lines, line);) {
+      std::istringstream words(line);
+      const std::vector<std::string> word{std::istream_iterator<std::string>(words), {}};
+      vtr::io::ipv6_endpoint bound;
+      std::uint64_t socket = 0;
+      std::uint64_t lost = 0;
+      if (word.size() >= 13 && read_address(word[1], bound) && bound.port() == port &&
+          read_number(word[9], socket) && read_number(word[12], lost))
+        out[socket] = lost;
+    }
+  }
+  return out;
+}
+
+datagram_losses losses_until_now(std::uint16_t port) {
+  return losses_in(port, text_of("/proc/net/udp"), text_of("/proc/net/udp6"));
+}
+
 std::expected<server_process, std::string> server_process::behind(const vtr::io::ipv6_endpoint& at,
                                                                   port_kind kind) {
   const std::string lists = kind == port_kind::tcp ? "/proc/net/tcp" : "/proc/net/udp";
@@ -214,6 +236,13 @@ void server_process::call_it_by_its_processes() {
   const std::size_t all = std::max(family_of(processes_).size(), processes_.size());
   name_ = called + (all == 1 ? " (process " + std::to_string(processes_.front()) + ")"
                              : " (" + std::to_string(all) + " processes)");
+}
+
+std::vector<int> server_process::numbers() const {
+  std::vector<int> out;
+  for (const auto& [number, line] : family_of(processes_))
+    out.push_back(number);
+  return out;
 }
 
 std::optional<server_times> server_process::until_now() const {

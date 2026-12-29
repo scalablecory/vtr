@@ -311,3 +311,25 @@ TEST_CASE("load: the listening socket is the one that the kernel would choose") 
                            head + "   0: 12:3 x\n   1: " + std::string(32, 'G') + ":1F90 a 0A\n")
             .empty());
 }
+
+TEST_CASE("load: what the server's sockets had no room for is counted from moment to moment") {
+  const auto line = [](const std::string& local, int socket, int drops) {
+    return "  9: " + local + " 00000000:0000 07 00000000:00000000 00:00000000 00000000  1000" +
+           "        0 " + std::to_string(socket) + " 2 0000000000000000 " + std::to_string(drops) +
+           "\n";
+  };
+  const std::string head = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when "
+                           "retrnsmt   uid  timeout inode ref pointer drops\n";
+  const std::string all_v6 = std::string(32, '0');
+  const auto before =
+      load::losses_in(8443, head + line("0100007F:20FB", 1, 100) + line("0100007F:20FC", 2, 7),
+                      head + line(all_v6 + ":20FB", 3, 5));
+  CHECK(before == (load::datagram_losses{{1, 100}, {3, 5}}));
+  const auto after =
+      load::losses_in(8443, head + line("0100007F:20FB", 1, 130) + line("0100007F:20FC", 2, 9),
+                      head + line(all_v6 + ":20FB", 3, 5) + line(all_v6 + ":20FB", 4, 2));
+  CHECK(load::lost_between(before, after) == std::optional<std::uint64_t>(32)); // and a new one's
+  CHECK(load::lost_between(before, before) == std::optional<std::uint64_t>(0));
+  CHECK(!load::lost_between({}, after)); // the server is on another system
+  CHECK(!load::lost_between(before, {}));
+}

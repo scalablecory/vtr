@@ -1,4 +1,5 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
+#include "built.hpp"
 #include "http1.hpp"
 #include "http2.hpp"
 #include "http3.hpp"
@@ -95,19 +96,27 @@ struct bench {
 
 struct outcome {
   load::tally seen;
-  std::optional<double> share; // of the server's processors, in the measured time
-  load::server_work work;      // when there is a share
+  std::optional<double> share;                 // of the server's processors, in the measured time
+  load::server_work work;                      // when there is a share
+  std::optional<std::uint64_t> datagrams_lost; // as load::server_use's
 };
 
-// Watches the process from `start` on for `measured`, in which this thread sleeps, and notes what
-// it used. One that has ended has no share.
-void watch(const bench& on, std::int64_t start, std::chrono::seconds measured, outcome& out) {
+// Watches the server from `start` on for `measured`, in which this thread sleeps, and notes what
+// it used and lost. One that has ended has no share.
+void watch(const load::options& what, const bench& on, std::int64_t start, outcome& out) {
   using clock = std::chrono::steady_clock; // the one of net::run's loops
   const clock::time_point from{std::chrono::nanoseconds(start)};
+  const auto used = [&] { return on.process ? on.process->until_now() : std::nullopt; };
+  const auto lost = [&] {
+    return what.speaks == load::protocol::http3 ? load::losses_until_now(on.server.at.port())
+                                                : load::datagram_losses{};
+  };
   std::this_thread::sleep_until(from);
-  const auto before = on.process->until_now();
-  std::this_thread::sleep_until(from + measured);
-  const auto after = on.process->until_now();
+  const auto before = used();
+  const auto lost_before = lost();
+  std::this_thread::sleep_until(from + std::chrono::seconds(what.seconds));
+  const auto after = used();
+  out.datagrams_lost = load::lost_between(lost_before, lost());
   if (!before || !after)
     return;
   out.work = load::work_between(*before, *after);
@@ -194,8 +203,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
   }
   outcome all;
   all.seen = together(what, on, parts, [&](std::int64_t start) {
-    if (on.process)
-      watch(on, start + time::seconds(settles).ns, std::chrono::seconds(what.seconds), all);
+    watch(what, on, start + time::seconds(settles).ns, all);
   });
   all.seen.settle();
   return all;
@@ -260,6 +268,7 @@ std::string odd_processors(const load::options& what, const bench& on) {
 std::optional<load::share_result> measure_runs(const load::options& what, const bench& on) {
   std::vector<load::tally> runs;
   load::server_use use;
+  use.datagrams_lost = 0;
   bool any = false;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
     outcome one = one_run(what, on, number, load::settles(on.before, what.warm_up));
@@ -273,6 +282,10 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     if (use.unknown.empty()) // a thread may have come with the load
       use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);
+    if (!one.datagrams_lost || !use.datagrams_lost)
+      use.datagrams_lost.reset();
+    else
+      *use.datagrams_lost += *one.datagrams_lost;
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
     runs.push_back(one.seen);
@@ -563,6 +576,11 @@ int measure(const load::options& what) {
                                                                     ? load::port_kind::udp
                                                                     : load::port_kind::tcp)
                      : load::server_process::named(what.server_pid);
+  if (process && !what.built_elsewhere)
+    if (const std::string why = load::built_otherwise(process->numbers()); !why.empty()) {
+      complain(why + ". With --built-elsewhere it is measured all the same");
+      return 2;
+    }
   if (process) {
     const load::allowance its = process->processors();
     if (its.all != 0 && what.server_processors > its.all) {

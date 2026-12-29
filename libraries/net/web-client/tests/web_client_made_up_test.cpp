@@ -225,6 +225,29 @@ TEST_CASE("web client: the machine's own trouble is named in place of a server t
   expect_failure(net, ask, web::error::timed_out);
 }
 
+namespace {
+// Counts how often somebody asks what the processor has.
+struct asked_network : made_up_network {
+  mutable int asked = 0;
+  [[nodiscard]] crypto::cpu_features crypto_features() const noexcept {
+    ++asked;
+    return made_up_network::crypto_features();
+  }
+};
+} // namespace
+
+TEST_CASE("web client: an https connection asks the network what the processor has for AES") {
+  asked_network net;
+  web::testing::server lab(net, "https://lab.example"), plain(net, "http://plain.example");
+  lab.answer("/", "hello");
+  plain.answer("/", "hello");
+  CHECK_EQ(net::run(net, [](auto& on) { return request(on, "GET", "http://plain.example/", ""); }),
+           "200 OK: hello");
+  CHECK_EQ(net.asked, 0);
+  CHECK_EQ(net::run(net, ask), "200 OK: hello");
+  CHECK_EQ(net.asked, 1); // tls_connect_test: the ciphers then get what it says
+}
+
 TEST_CASE("web testing server: what drips arrives in the end") {
   made_up_network net;
   web::testing::server lab(net, "https://lab.example");

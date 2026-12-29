@@ -339,6 +339,18 @@ struct with_hosts : bare_network {
   hosts_reader resolver() noexcept { return {}; }
 };
 
+// Counts how often somebody asks what the processor has.
+struct asked_network : bare_network {
+  using bare_network::bare_network;
+  mutable int asked = 0;
+  [[nodiscard]] crypto::cpu_features crypto_features() const noexcept {
+    ++asked;
+    return {};
+  }
+};
+template <class Network>
+concept says_processor = requires(const Network& net) { net.crypto_features(); };
+
 template <class Network>
 concept talks = requires(Network& net) {
   net.tell("x");
@@ -428,6 +440,29 @@ TEST_CASE(
   CHECK(net.trouble() == net::connect_error::no_cable);
 }
 
+TEST_CASE("over_tls: its connections, and those of a program on it, ask the network below what the "
+          "processor has for AES") {
+  lab on;
+  asked_network below(on.net);
+  const auto roots = on.net.authorities();
+  auto& clock = on.net.wall_clock();
+  const auto go = [&](auto& plain) -> task<void> {
+    return [](auto& under, const auto& whom, auto& now) -> task<void> {
+      dns::over_tls net(under, {{.address = there, .name = "dns.example"}},
+                        {.authorities = whom, .clock = now});
+      auto names = net.resolver();
+      const auto found = co_await names.resolve("shop.example", dns::family::ipv4);
+      CHECK(found.code == dns::status::ok);
+      CHECK_EQ(under.asked, 1); // for the name server
+      web::client web(net, {.authorities = whom, .clock = now});
+      auto page = co_await web.get("https://shop.example/", {.within = 5_s});
+      CHECK_EQ(co_await page.text(), "open");
+      CHECK_EQ(under.asked, 2); // and for the shop
+    }(plain, roots, clock);
+  };
+  net::run(below, go);
+}
+
 TEST_CASE("over_tls: it has what the network below has, and no more") {
   using plain = made_up_network;
   using all = dns::over_tls<plain>;
@@ -438,6 +473,7 @@ TEST_CASE("over_tls: it has what the network below has, and no more") {
   CHECK((tls::knows_time<all> && !tls::knows_time<bare>));
   CHECK((sync::wakeable<all> && !sync::wakeable<bare>));
   CHECK((web::detail::keeps_secrets<all> && !web::detail::keeps_secrets<bare>));
+  CHECK((says_processor<all> && !says_processor<bare>));
   CHECK((talks<all> && !talks<bare>));
   CHECK((knows_trouble<bare> && !knows_trouble<all>));
 }

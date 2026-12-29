@@ -37,13 +37,22 @@ clock_ref clock_of(Network& net, const time_source& option) {
     raise_error(connect_error::no_clock);
 }
 
+// What the processor has for ciphers, as far as the network says it.
+template <class Network>
+crypto::cpu_features processor_of(Network& net) noexcept {
+  if constexpr (requires { net.crypto_features(); })
+    return net.crypto_features();
+  else
+    return {};
+}
+
 template <tls_provider Provider, class Network, class Stream>
 task<std::optional<secure_stream<Stream, Provider>>>
 shake_hands_trusting(Network& net, Stream stream, std::string_view name, x509::trusted_view trusted,
                      const connect_options& options, io::cancel_token stop) {
   auto block = make_block<Provider>(net.loop(), net.entropy(), clock_of(net, options.clock),
                                     remembering_authenticator(trusted, options.exactly),
-                                    std::move(stream), name, options.alpn, options.cpu);
+                                    std::move(stream), name, options.alpn, processor_of(net));
   const bool secure = co_await block->shake_hands(stop);
   if (!secure)
     co_return std::nullopt;

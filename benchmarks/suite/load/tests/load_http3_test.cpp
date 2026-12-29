@@ -148,7 +148,7 @@ TEST_CASE("load: a server that ends a connection of HTTP/3 with an error is told
   CHECK(seen.connections > 100);
   CHECK_EQ(told.right, told.asked);
   CHECK(told.thrown_back > 100);
-  CHECK_EQ(told.went_wrong(), told.thrown_back);
+  CHECK_EQ(told.went_wrong(), told.thrown_back_requests);
   CHECK(has(words_of(told), " connections were ended by the server with an error: "
                             "H3_EXCESSIVE_LOAD.\n"));
 }

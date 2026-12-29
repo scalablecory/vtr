@@ -178,6 +178,10 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.elsewhere = true;
       continue;
     }
+    if (name == "--built-elsewhere") {
+      out.built_elsewhere = true;
+      continue;
+    }
     if (name == "--http2" || name == "--http3") {
       const protocol asked = name == "--http2" ? protocol::http2 : protocol::http3;
       if (out.speaks != protocol::http1 && out.speaks != asked)
@@ -305,6 +309,9 @@ std::string_view help_text() noexcept {
          "                   that signed it, as a .pem file; or the certificate's SHA-256\n"
          "                   fingerprint. Without it, the authorities that this system trusts\n"
          "  --elsewhere      the server is on another computer, and you may load it\n"
+         "  --built-elsewhere\n"
+         "                   a server of the benchmark suite is measured though it was built from\n"
+         "                   other sources than those that are there now\n"
          "\n"
          "  load http://localhost:8080/\n"
          "  load https://localhost:8443/ --trust server.pem\n"

@@ -22,6 +22,8 @@ is for clients. A server, or a program that places each buffer itself, uses `tls
   other, named by its bytes or by its SHA-256 fingerprint as a person reads it.
 - A list that comes from a system also says whom the system distrusts, and finds an
   authority that it did not show (`x509::system_trust`; today `x509-windows`).
+- AES runs on the processor's own instructions where the network says that it has them
+  (`net.crypto_features()`), and in portable code, some hundred times slower, elsewhere.
 
 API: `vtr/tls/connect.hpp` (`connect`, `over`, `connect_options`, `trust`,
 `time_source`), `vtr/tls/exact_certificate.hpp` (`exact_certificate`),

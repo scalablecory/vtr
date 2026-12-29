@@ -14,14 +14,10 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/net/system_network.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/tls/provider.hpp>
 #include <vtr/x509/pem.hpp>
-#if defined(__x86_64__)
-#include <vtr/x86_64/crypto_features.hpp>
-#elif defined(__aarch64__)
-#include <vtr/aarch64/crypto_features.hpp>
-#endif
 
 #include "target.hpp"
 
@@ -66,16 +62,10 @@ inline constexpr std::string_view agreed_on = "TLS_AES_128_GCM_SHA256 and X25519
 template <class Stream>
 using secure_stream = vtr::tls::secure_stream<Stream, one_of_each>;
 
-// What this computer's processor has for that cipher. In portable code it is nine tenths of the
-// tool's work by HTTP/3.
+// What this computer's processor has for that cipher, for QUIC; TLS over TCP asks its network
+// itself. In portable code the cipher is nine tenths of the tool's work by HTTP/3.
 [[nodiscard]] inline vtr::crypto::cpu_features cpu_for_ciphers() noexcept {
-#if defined(__x86_64__)
-  return vtr::x86_64::crypto_features();
-#elif defined(__aarch64__)
-  return vtr::aarch64::crypto_features();
-#else
-  return {};
-#endif
+  return vtr::net::system_network::crypto_features();
 }
 
 // How a connection to a server is made secure that is offered nothing but `speaks`. `whom`
@@ -85,7 +75,6 @@ using secure_stream = vtr::tls::secure_stream<Stream, one_of_each>;
   out.authorities = whom.authorities;
   out.exactly = whom.exactly;
   out.alpn = speaks == protocol::http2 ? http2_id : http1_id;
-  out.cpu = cpu_for_ciphers();
   return out;
 }
 
