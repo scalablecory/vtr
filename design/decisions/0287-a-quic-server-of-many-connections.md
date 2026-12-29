@@ -141,7 +141,8 @@ Not built, and proposed with it:
   the connections say, and the tests ask it after each datagram.
 - An image that serves HTTP/3 has 8.4 KB more code on x86-64 and 8.2 KB on aarch64; one
   that does not has none.
-- Items 11 to 14 add 12.9 KB to such an image on x86-64 (hello_web). A small request over
+- Items 11 to 15, and the repairs made with them, add 17.4 KB to the file of such an image
+  on x86-64 (hello_web, 13.4 KB of it code). A small request over
   the in-memory link takes 328,257 instructions instead of 327,733 with fixed storage,
   both ends counted, and 329,651 with memory on demand.
 - A program without a `connection_pools` links none of what works on pools. It pays 1.5 KB
