@@ -3007,8 +3007,8 @@ Done:
     starts again at ten minutes.
   - [ ] No run yet on a finished feature of a library: the first ones show whether the
     time is enough for a header that many include.
-  - [ ] `check.py lint` without files, on a clean tree with commits ahead of main, lints
-    what the branch changed, or fails and names `--changed`. (The same self-review.)
+  - [x] `check.py lint` without files, on a clean tree with commits ahead of main, lints
+    what the branch changed, and says so. (The same self-review.)
   - [ ] A chain of checks in one job stops when one of them is killed: after a gate that
     the lead had stopped, the next one started. (From the damaged cards' self-review,
     2026-12-28.)
