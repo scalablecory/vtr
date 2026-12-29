@@ -1,4 +1,5 @@
 [
+ {"file": "hal/linux/desk-board/src/processor.cpp", "from": "  return net::system_network::crypto_features();", "to": "  return {};", "test": "desk_board_test_netns", "why": "TLS on the desk runs portable AES"},
  {"file": "hal/linux/desk-board/src/network_card.cpp", "from": "  if (look().index != before.index) {", "to": "  if (false) {", "test": "desk_board_card_test_netns", "expect": "survives", "why": "a device deleted between the look and TUNSETIFF is not made by the card: no test gets between the two calls"},
  {"file": "hal/linux/desk-board/src/network_card.cpp", "from": "  if (!before.there || !before.up) {", "to": "  if (!before.there) {", "test": "desk_board_card_test_netns", "why": "a device that is down is refused at the start"},
  {"file": "hal/linux/desk-board/src/network_card.cpp", "from": "  ::ioctl(device, TUNSETOFFLOAD, 0);", "to": "  (void)0;", "test": "desk_board_card_test_netns", "why": "offloads that an earlier program left on the device are turned off"},

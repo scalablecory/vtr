@@ -2,15 +2,18 @@
 // the kept_adapter that lies in the board, which can be moved. board.hpp makes it.
 #pragma once
 
+#include <atomic>
 #include <optional>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/hyperv/kept_adapter.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/packet.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/x86_64/crypto_features.hpp>
 
 namespace vtr::hyperv {
 
@@ -63,6 +66,21 @@ public:
 
   // Why there is no network, for the person who runs the program.
   [[nodiscard]] const char* why_gone() const noexcept { return adapter_->why_gone(); }
+
+  // net::knowing_card: what the virtual machine's processor has for AES-GCM. The first call asks it
+  // and the others read what is kept. In one byte, since an image makes a static object without a
+  // lock: cores that come at once each ask, and keep the same.
+  [[nodiscard]] static crypto::cpu_features crypto_features() noexcept {
+    constexpr unsigned char asked = 1, aes = 2, clmul = 4;
+    static constinit std::atomic<unsigned char> kept{0};
+    unsigned char it = kept.load(std::memory_order_relaxed);
+    if (it == 0) {
+      const crypto::cpu_features has = x86_64::crypto_features();
+      it = static_cast<unsigned char>(asked | (has.aes ? aes : 0) | (has.clmul ? clmul : 0));
+      kept.store(it, std::memory_order_relaxed);
+    }
+    return {.aes = (it & aes) != 0, .clmul = (it & clmul) != 0};
+  }
 
 private:
   kept_adapter* adapter_;

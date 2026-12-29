@@ -4,7 +4,8 @@
   has not reviewed it)
 - Date: 2026-12-11
 - Phase: 10
-- Governs: `examples/https/`, `hal/aarch64/`, `hal/x86_64/`, `libraries/net/tcp/`,
+- Governs: `examples/https/`, `hal/aarch64/`, `hal/x86_64/`, `hal/linux/net-linux/`,
+  `hal/windows/net-windows/`, `libraries/net/net-config/`, `libraries/net/tcp/`,
   `libraries/security/crypto/`, `libraries/security/tls-stream/`,
   `libraries/security/tls/`, `libraries/security/x509-crypto/`,
   `libraries/security/x509/`, `platforms/web-host/`, `tools/x509-certs/limbo.py`
@@ -98,15 +99,22 @@ multiply, SHA-256, SHA-512 flags) is filled by the platform: `hal/x86_64` from C
 2026-12-11, decided by Claude under the delegation): CPUID is unprivileged, and Linux
 emulates EL0 reads of the AArch64 ID registers, so no `hal/linux/` component and no
 `getauxval` is needed; the tests compare the probes with `__builtin_cpu_supports` and
-`getauxval(AT_HWCAP)`. `cpu_features` has only the AES and carry-less multiply flags
-until a SHA path exists. A provider is constructed with it and picks an
-implementation once per key setup (AES-NI with PCLMULQDQ, ARMv8 AES with PMULL, or the
-bitsliced fallback); the per-record path carries one predictable branch. When the
-build's target guarantees an instruction set (`__AES__ && __PCLMUL__ && __SSSE3__`, or
-`__ARM_FEATURE_AES`), the fallback is not compiled, and the key holds no bitsliced round
-keys (`VTR_CRYPTO_AES_GUARANTEED`; implemented for review P10C-8, checked by
-`crypto_footprint_aes_guaranteed`). Accelerated functions are compiled
-with `__attribute__((target(...)))`, so the baseline build contains them.
+`getauxval(AT_HWCAP)`. A program over `net::network` does not choose (amended 2026-12-29):
+its network says it, `net.crypto_features()`, and what sets up TLS asks there. The
+networks of Linux and Windows are of the kind `hosted`, which may not depend on
+`hal/x86_64`, so they ask as a process does (`<cpuid.h>`, `getauxval`); `net::machine`
+passes on what its card says, from `hal/x86_64`. The question makes a virtual machine
+leave its processor, so the first call asks and the network keeps the answer: who asks for
+each connection pays a load. `cpu_features` has only the AES
+and carry-less multiply flags until a SHA path exists. A provider is constructed with it
+and picks an implementation once per key setup (AES-NI with PCLMULQDQ, ARMv8 AES with
+PMULL, or the bitsliced fallback); the per-record path carries one predictable branch.
+When the build's target guarantees an instruction set
+(`__AES__ && __PCLMUL__ && __SSSE3__`, or `__ARM_FEATURE_AES`), the fallback is not
+compiled, and the key holds no bitsliced round keys (`VTR_CRYPTO_AES_GUARANTEED`;
+implemented for review P10C-8, checked by `crypto_footprint_aes_guaranteed`). Accelerated
+functions are compiled with `__attribute__((target(...)))`, so the baseline build contains
+them.
 
 **Contracts** (concepts in `vtr/crypto/concepts.hpp`; each algorithm has a contract test
 suite run against the vtr implementation and, in tests, the OpenSSL-backed adapter):

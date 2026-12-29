@@ -160,6 +160,7 @@ struct network_state {
   std::vector<std::string> told;
   std::map<std::string, made_up_file, std::less<>> files;
   bool disk_without_rights = false;
+  crypto::cpu_features processor{}; // what the test says that it has
 };
 
 } // namespace vtr::net::testing::detail

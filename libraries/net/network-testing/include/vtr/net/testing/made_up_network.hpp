@@ -29,6 +29,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -114,6 +115,9 @@ public:
   // trusts. The program looks at a certificate as it does everywhere.
   [[nodiscard]] x509::certificate_list authorities();
   [[nodiscard]] made_up_time& wall_clock() noexcept;
+  // As on a system's network, but none at first: a test runs the same code on every computer, and
+  // the portable one. `processor_has` gives it some.
+  [[nodiscard]] crypto::cpu_features crypto_features() const noexcept;
   // As on a system's network: true when the test presses Ctrl-C, false once `stop` is.
   task<bool> ctrl_c(io::cancel_token stop = {});
   // A line for the person who runs the program; `told` has them all.
@@ -189,6 +193,9 @@ public:
   // From now on others can read and change each file that is written, as on a stick, which has
   // no rights.
   void disk_without_rights() noexcept;
+  // From now on `crypto_features` says these. TLS then uses them, so the computer that runs the
+  // test must have them: a system's network says what it has.
+  void processor_has(crypto::cpu_features these) noexcept;
 
   // Lets what is on its way arrive, for a look at a server after the program has ended. The
   // servers' own questions (`heard`, `requests`) do it.

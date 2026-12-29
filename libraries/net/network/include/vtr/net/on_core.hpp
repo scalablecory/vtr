@@ -18,9 +18,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <list>
+#include <new>
 #include <optional>
 #include <type_traits>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
@@ -283,6 +285,27 @@ public:
     door_->at->most(connections);
     return true;
   }
+  // How many were open there, on all cores, when an accept failed as the last one did; for a line
+  // that says so. Nothing on one core, where who accepts counts them itself.
+  [[nodiscard]] std::optional<std::uint64_t> open_at_failure() const noexcept {
+    if (door_ == nullptr)
+      return {};
+    return door_->at->open_then();
+  }
+  // For net::together only (vtr/net/together.hpp), which has the contract.
+  template <class T>
+  detail::held_as<T>* hold(detail::release_of_held& how) try {
+    if (door_ == nullptr) {
+      how = {nullptr, [](void*, detail::held_together&) noexcept { return true; }};
+      return new detail::held_as<T>(1);
+    }
+    how = {door_->all, [](void* of, detail::held_together& it) noexcept {
+             return static_cast<detail::doors<System>*>(of)->let_go(it);
+           }};
+    return door_->all->template hold<T>(*door_->at);
+  } catch (const std::bad_alloc&) {
+    raise<out_of_space>(errc::no_buffer_space);
+  }
   void close() noexcept {
     if (alone_)
       alone_->close();
@@ -302,38 +325,13 @@ private:
   door_type* door_ = nullptr; // the network's; null with one core, and once moved from
 };
 
-// What a core knows of all of them.
-template <class System>
-class core_of_all {
-public:
-  core_of_all(detail::doors<System>* all, std::size_t index, io::cancel_source& own) noexcept
-      : all_(all), own_(&own), index_(index) {}
-  [[nodiscard]] std::size_t index() const noexcept { return index_; }
-  [[nodiscard]] std::size_t count() const noexcept { return all_ == nullptr ? 1 : all_->cores(); }
-  // One of them, for a letter that is to be sent once.
-  [[nodiscard]] bool first() const noexcept { return index_ == 0; }
-  // This core's part of what the program may have: the parts of all make `whole`, but each has
-  // one at least.
-  [[nodiscard]] std::size_t share_of(std::size_t whole) const noexcept {
-    return std::max<std::size_t>(1, whole / count() + (index_ < whole % count() ? 1 : 0));
-  }
-  // Every core's stop: ctrl_c() is true, and stop() requested, on this core when it returns.
-  void end_all() noexcept {
-    if (all_ != nullptr)
-      all_->end_all();
-    own_->request_cancel();
-  }
-  // Once end_all was called, somebody pressed Ctrl-C and a core heard of it, or a core's program
-  // has thrown.
-  [[nodiscard]] io::cancel_token stop() const noexcept { return own_->token(); }
-
-private:
-  detail::doors<System>* all_; // null on one core
-  io::cancel_source* own_;     // of this core's network
-  std::size_t index_;
-};
-
 namespace detail {
+
+// The arguments of the program on one core, for the question whether an object is one of them.
+struct lent_arguments {
+  const void* of = nullptr; // null when nobody said which there are
+  bool (*has)(const void* of, const void* object) noexcept = nullptr;
+};
 
 // What the network of a core has beside its system's. That one goes first, and coroutines that
 // nobody counts end meanwhile, which may have a listener or the stop.
@@ -342,6 +340,9 @@ struct beside_network {
   doors<System>* all_; // the run's; null on one core
   std::size_t index_;
   std::size_t free_ports_ = 0; // listens with port 0
+  bool not_the_first_ = false; // what `listen` threw last was another core's failure before
+  bool by_key_ = false;        // Ctrl-C ended a program on one core
+  lent_arguments given_{};
   io::cancel_source ending_{}; // the stop of all, seen here
   io::cancel_source quiet_{};  // ends `bell_`
   std::list<core_door<System>> doors_{};
@@ -349,6 +350,51 @@ struct beside_network {
 };
 
 } // namespace detail
+
+// What a core knows of all of them. Of its network, which outlives it.
+template <class System>
+class core_of_all {
+public:
+  explicit core_of_all(detail::beside_network<System>& own) noexcept : own_(&own) {}
+  [[nodiscard]] std::size_t index() const noexcept { return own_->index_; }
+  [[nodiscard]] std::size_t count() const noexcept {
+    return own_->all_ == nullptr ? 1 : own_->all_->cores();
+  }
+  // One of them, for a letter that is to be sent once.
+  [[nodiscard]] bool first() const noexcept { return index() == 0; }
+  // This core's part of what the program may have: the parts of all make `whole`, but each has
+  // one at least.
+  [[nodiscard]] std::size_t share_of(std::size_t whole) const noexcept {
+    return std::max<std::size_t>(1, whole / count() + (index() < whole % count() ? 1 : 0));
+  }
+  // Every core's stop: ctrl_c() is true, and stop() requested, on this core when it returns.
+  void end_all() noexcept {
+    if (own_->all_ != nullptr)
+      own_->all_->end_all();
+    own_->ending_.request_cancel();
+  }
+  // Once end_all was called, somebody pressed Ctrl-C and a core heard of it, or a core's program
+  // has thrown.
+  [[nodiscard]] io::cancel_token stop() const noexcept { return own_->ending_.token(); }
+
+  // --- for a server on all cores, as web::serve is one
+
+  // Whether Ctrl-C was why the stop came, and not the program.
+  [[nodiscard]] bool stopped_by_key() const noexcept {
+    return own_->all_ == nullptr ? own_->by_key_ : own_->all_->by_key();
+  }
+  // Whether what listen() threw here last is what another core heard before, which says so to the
+  // person at the console.
+  [[nodiscard]] bool failed_elsewhere() const noexcept { return own_->not_the_first_; }
+  // Whether the object lies in one of the program's arguments, as net::run_on_every_core gave them.
+  // One that does not was made by the program: the other cores have others.
+  [[nodiscard]] bool is_argument(const void* object) const noexcept {
+    return own_->given_.of == nullptr || own_->given_.has(own_->given_.of, object);
+  }
+
+private:
+  detail::beside_network<System>* own_;
+};
 
 // See the top of this file. It belongs to its core's thread. A function that is given one takes it
 // as `auto&` or as net::core_network&: as the system's network it would listen for itself.
@@ -359,10 +405,13 @@ class on_core : detail::beside_network<System>, public System::network {
   using beside = detail::beside_network<System>;
   using beside::all_;
   using beside::bell_;
+  using beside::by_key_;
   using beside::doors_;
   using beside::ending_;
   using beside::free_ports_;
+  using beside::given_;
   using beside::index_;
+  using beside::not_the_first_;
   using beside::quiet_;
 
 public:
@@ -389,7 +438,9 @@ public:
     exec::event_loop(this->loop(), [&] { return bell_->done(); }, static_cast<below&>(*this));
   }
 
-  [[nodiscard]] core_of_all<System> core() noexcept { return {all_, index_, ending_}; }
+  [[nodiscard]] core_of_all<System> core() noexcept { return core_of_all<System>(*this); }
+  // For who runs the program (vtr/net/every_core.hpp), before it begins.
+  void lends(detail::lent_arguments these) noexcept { given_ = these; }
 
   // As the system's network's.
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {}) {
@@ -399,17 +450,22 @@ public:
     co_return stream_type(std::move(*made));
   }
   // As the system's network's, for all cores that listen there (the top of this file). With port
-  // 0 the first call of each core is one port, the second another. Throws: as the system's.
+  // 0 the first call of each core is one port, the second another. A port that cannot be opened
+  // fails on every core that asks for it; who asks again tries it anew. Throws: as the system's;
+  // out_of_space (no_buffer_space) without memory.
   listener_type listen(const io::ipv6_endpoint& at) {
     if (all_ == nullptr)
       return listener_type(below::listen(at));
-    const std::size_t nth = at.port() == 0 ? free_ports_++ : 0;
-    auto& there = all_->listen(index_, at, nth);
+    const bool free = at.port() == 0;
+    not_the_first_ = false;
+    auto& there = all_->listen(index_, at, free ? free_ports_ : 0, &not_the_first_);
     try {
-      return listener_type(*this, doors_.emplace_back(this->loop(), *all_, there, index_));
-    } catch (...) {
+      auto& mine = doors_.emplace_back(this->loop(), *all_, there, index_);
+      free_ports_ += free ? 1 : 0; // one that failed is none: the next call is for the same port
+      return listener_type(*this, mine);
+    } catch (const std::bad_alloc&) {
       all_->leave(index_, there);
-      throw;
+      raise<out_of_space>(errc::no_buffer_space);
     }
   }
   // As the system's network's, and for all cores: one that asks after another has heard of it, or
@@ -427,8 +483,12 @@ public:
       const forward too(ending_.token(), either.source());
       heard = co_await below::ctrl_c(either.token());
     }
-    if (heard)
+    if (heard) {
+      by_key_ = true;
+      if (all_ != nullptr)
+        all_->key_pressed();
       core().end_all();
+    }
     co_return heard || ending_.requested();
   }
 

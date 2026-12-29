@@ -43,6 +43,8 @@ Footprint gate: `network_footprint`
   `at_most`), and what does not compile. The call itself is each system's.
 - `include/vtr/net/on_core.hpp`: the network of one core, with `core()` and listeners that
   all cores share.
+- `include/vtr/net/together.hpp`: an object that the cores have together at one port, for
+  who writes a server on them.
 - `include/vtr/net/detail/doors.hpp`: what the cores of one run share, and the thread that
   accepts for them.
 - `include/vtr/net/detail/dealing.hpp`: how that thread deals connections out.
@@ -83,6 +85,10 @@ but for coroutine frames, which come from the default pool.
   `std::string_view why_full(io::error why, std::span<char> room) noexcept`, for a line
   that `web::serve` tells. Systems' networks have it. Without it the server says nothing
   and pays nothing, as in an image, whose accept has no such failure.
+- On every core, `listen` throws as the system's, and `out_of_space` (`no_buffer_space`)
+  without memory. A port that the first core could not open fails on each other core that
+  asks for it, too, and is as if nobody had asked. A core that calls `listen` once more
+  tries it anew, for all.
 
 ### A network that works too
 
@@ -125,8 +131,10 @@ could not tell them from a sleeping coroutine of the program's.
   made does not compile.
 - `network_dealing_test` (27 cases): how connections are dealt out to cores, also beside a
   plain model and between threads with two ports. `network_dealing_model_test` (9 cases):
-  every schedule of a few steps loses nothing. `network_doors_test` (3 cases): where the
-  thread that accepts sleeps, and the port that its line names.
+  every schedule of a few steps loses nothing. `network_doors_test` (6 cases): where the
+  thread that accepts sleeps, the port that its line names, and a port that cannot be
+  opened. `network_doors_memory_test` (2 cases): memory refused at each step of opening
+  one, and a thread that accepts without asking for any.
 - `network_first_runs`: the example, whose server starts late.
 - The contract suite runs on both networks (`net_linux_test`, `net_windows_test`).
 - Mutations: `tests/mutations.json`.

@@ -471,6 +471,13 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The function beside `net::run`, and what is below it in the table (decision 0289).
   - [x] On Linux: `net::run_on_every_core`, `net::one_each`, `net.core().share_of(n)`,
         `sync::guarded` (`network_testing_cores_test`, `net_linux_cores_test`).
+  - [x] The network says what the processor has for AES-GCM, `net.crypto_features()`: Linux,
+        Windows, `net::machine` with the cards of Hyper-V and of the desk; the made-up
+        network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
+    - [ ] Nobody asks yet: `web::serve` (with a line where a network has no answer and TLS
+          is on), and `tls-connect` for `web-client` and `dns-over-tls`, run portable AES.
+    - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
+          its machine does not say it. No program on it has TLS.
   - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
   - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
         the socket to no port.

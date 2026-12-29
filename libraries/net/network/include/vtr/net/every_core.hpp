@@ -34,6 +34,7 @@
 #include <atomic>
 #include <concepts>
 #include <cstddef>
+#include <cstdint>
 #include <exception>
 #include <functional>
 #include <optional>
@@ -193,10 +194,20 @@ public:
                          from)) {}
   template <class Program>
   task<void> start(Network& net, const Program& program) {
+    net.lends({this, &has});
     return std::apply([&](auto&... one) { return program(net, one.it...); }, each_);
   }
 
 private:
+  // Whether the object lies in what the program is given.
+  static bool has(const void* self, const void* object) noexcept {
+    const auto in = [object](const auto& it) noexcept {
+      const auto from = reinterpret_cast<std::uintptr_t>(__builtin_addressof(it));
+      return reinterpret_cast<std::uintptr_t>(object) - from < sizeof it;
+    };
+    return std::apply([&](const auto&... one) { return (in(one.it) || ...); },
+                      static_cast<const given_here*>(self)->each_);
+  }
   each_of each_;
 };
 

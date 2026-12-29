@@ -51,5 +51,9 @@ Usage guide unchanged: a program says `net::machine_name`, which calls it.
   given, the network of each core, and one thread that accepts and deals the connections
   out (`detail/doors.hpp`, `detail/dealing.hpp`).
 Usage guide unchanged: the call is each system's, and `net-linux`'s guide shows it.
+- For a server that is one on all cores: `together.hpp`, an object that they have at one
+  port; and `core()` says whether an object is an argument of the program, whether another
+  core has heard of a failed `listen`, and whether a key stopped the program.
+Usage guide unchanged: `web::serve` asks for these, and a program does not.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.
