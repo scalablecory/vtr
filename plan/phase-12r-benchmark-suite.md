@@ -503,7 +503,12 @@ for each core. For the owner: point it at any server and read the table.
         network has none until the test says so (`net_linux_test`, `hyperv_board_test`).
     - [x] `web::serve` with `web::https` asks it, with a line at the start where a network
           has no answer (`web_server_system_test`).
-    - [ ] `tls-connect`, for `web-client` and `dns-over-tls`, runs portable AES.
+    - [x] `tls-connect`, for `web-client` and `dns-over-tls`, asks it for each connection,
+          and `connect_options::cpu` is gone. Of `web::client` by https (2026-12-29,
+          linux-clang, user space): a request for 300 bytes on a kept connection 386,400
+          instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
+          first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
+          `web_client_made_up_test`, `dns_over_tls_test`).
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
   - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.

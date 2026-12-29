@@ -152,6 +152,11 @@ public:
   {
     return plain_->wall_clock();
   }
+  [[nodiscard]] auto crypto_features() const noexcept
+    requires requires(const Plain& below) { below.crypto_features(); }
+  {
+    return plain_->crypto_features();
+  }
   // Without no_name_server: whom the machine was told to ask does not matter here.
   [[nodiscard]] std::optional<net::connect_error> trouble() const noexcept
     requires requires(const Plain& below) { below.trouble(); }

@@ -156,9 +156,9 @@ or over 16 KiB. The rest of shorter ones is waited for 100 ms.
   authorities, one certificate that is trusted alone, and never over http.
 - `web_client_unasked_test` (6 cases): a server that says more than it was asked, or sends
   heads or bits of a chunk without end.
-- `web_client_made_up_test` (13 cases): the client on `network-testing`'s network, against
-  its web server: certificates, silence, cut answers, dates, and a machine whose cable is
-  out.
+- `web_client_made_up_test` (14 cases): the client on `network-testing`'s network, against
+  its web server: certificates, silence, cut answers, dates, a machine whose cable is
+  out, and that https asks what the processor has for AES.
 - `web_client_memory_test` (3 cases): each size of block refused in turn, before a request
   is out and after; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
@@ -173,7 +173,9 @@ or over 16 KiB. The rest of shorter ones is waited for 100 ms.
 
 `web_client_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-28, linux-clang,
 `tools/bench/collect.py --runs 3`, under the measurement lock, 1-minute load 0.96 to
-1.04). Client and server share one thread, so each number holds both:
+1.04). Client and server share one thread, so each number holds both. Those over https
+were taken with portable AES on both sides; the client has used the processor's
+instructions since 2026-12-29:
 
 | a page | time |
 |---|---|

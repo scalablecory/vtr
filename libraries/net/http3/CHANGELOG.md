@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The guide's server tells TLS and QUIC what the processor has for AES
+  (`net::system_network::crypto_features()`).
 - An answer, a refusal, a read of a request's body and a handler's end give a turn to
   their own QUIC connection, no longer to every one the server holds.
 - No turn of `server` looks through its connections: a turn finds its
