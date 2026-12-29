@@ -38,6 +38,8 @@ public sealed class Passwords
                                     ['p', '=', .. var lanes]])
             throw new FormatException("A kept password is not a line of Argon2id.");
 
+        // NSec throws for an empty password. It is nobody's, and costs the same.
+        var typed = Encoding.UTF8.GetBytes(password is "" ? " " : password);
         var expected = FromBase64(hash);
         var argon2 = PasswordBasedKeyDerivationAlgorithm.Argon2id(new Argon2Parameters
         {
@@ -46,8 +48,8 @@ public sealed class Passwords
             DegreeOfParallelism = int.Parse(lanes),
         });
         return CryptographicOperations.FixedTimeEquals(
-            argon2.DeriveBytes(Encoding.UTF8.GetBytes(password), FromBase64(salt), expected.Length),
-            expected);
+            argon2.DeriveBytes(typed, FromBase64(salt), expected.Length), expected)
+            && password is not "";
     }
 
     // The PHC's base64 has no padding.

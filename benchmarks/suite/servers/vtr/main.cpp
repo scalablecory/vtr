@@ -4,6 +4,7 @@
 #include <print>
 #include <span>
 #include <string_view>
+#include <vtr/net/system_cores.hpp>
 #include <vtr/net/system_network.hpp>
 
 #include "shop.hpp"
@@ -50,6 +51,14 @@ int main(int argc, char** argv) try {
   shop::options asked;
   if (!read(asked, std::span(argv, static_cast<std::size_t>(argc)).subspan(1))) {
     std::println(stderr, "{}", usage);
+    return 2;
+  }
+  // A comparison would give it more processors than it uses, and the others all of theirs.
+  if (const std::size_t given = vtr::net::usable_cores(); given != 1) {
+    std::println(stderr,
+                 "shop: it was given {} processors and uses one so far. Start it with one, as in: "
+                 "taskset -c 0 shop ...",
+                 given);
     return 2;
   }
   vtr::net::run([&](auto& net) { return shop::serve(net, asked); });

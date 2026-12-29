@@ -30,6 +30,32 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   challenge the one it left (RFC 9000 9.3.3), so a single datagram, copied and sent from
   the client's earlier address, could end a client that only read. Back on another host it
   also kept the congestion window and the RTT of the path it left (9.4).
+- Fixed: while a client's old address was dead, the challenges sent there took from the one
+  congestion window and put off the probe timer of the new path, so that 3,000 bytes
+  written 1 s after a move could arrive 2.1 s later. Such packets count in neither now
+  (RFC 9000 9.4), carry no ACK, and come after twice the wait each time, until something
+  comes from there.
+- Fixed: a server that got a packet from a third address while the second was unproven
+  forgot the only proven one. Copies of a client's packets, sent from two new addresses,
+  could so end a client that only read, with NO_VIABLE_PATH. A connection holds three
+  paths now; an unproven one gives way before a proven one, and the server goes back to
+  the proven one that it left last (RFC 9000 9.3.2).
+- Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
+  8.2.1, 13.3), and an answer to any of the last four proves the address.
+- Fixed: packets sent to a client's old host and acknowledged after its move to another
+  still gave the new path an RTT sample and a larger window (RFC 9000 9.4). And a single
+  packet, copied and sent from another host, made the server forget both for the client's
+  own address: it keeps them now until the new address is proven.
+- Fixed: a server followed a client that moved on purpose, with a new connection ID each
+  time, three times and no more (`stats::migration_refused`). It retires the client's ID of
+  a path that it gave up now (RFC 9000 5.1.2), so the client gives another; `cid_budget`
+  bounds how many. A client does the same for a move that failed.
+- Fixed: when the client retired every ID and gave a single one, an inactive path could get
+  it, and the server went on sending with a retired one (5.1.2).
+- Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did
+  not bring the server to the client's new address. A PING goes beside it.
+- Usage guide unchanged: a server follows its clients by itself; no call or setting changes
+  with these repairs.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

@@ -152,7 +152,25 @@ TEST_CASE("postgres: a transaction asks nothing before its first statement, and 
     const std::vector<std::string> wanted{count_products, "begin isolation level read committed",
                                           add_order, take_one, "commit"};
     CHECK(here.knows.log == wanted);
+    CHECK_EQ(here.shop.stats().behind, 0u); // nobody else's answer was owed
   });
+}
+
+static task<void> takes_twice(place& here) {
+  auto buy = co_await here.shop.begin();
+  co_await vtr::when_all(buy.execute(take_one, std::int64_t{1}),
+                         buy.execute(take_one, std::int64_t{2}), buy.commit());
+}
+
+TEST_CASE("postgres: a transaction counts once behind the one whose COMMIT is not answered") {
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        co_await vtr::when_all(takes_twice(here), takes_twice(here));
+        CHECK_EQ(times(here, "commit"), 2u);
+        CHECK_EQ(here.shop.stats().behind, 1u);
+      },
+      {.connections = 1});
 }
 
 TEST_CASE("postgres: the isolation that was asked for goes with the first statement") {
