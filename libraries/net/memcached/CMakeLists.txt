@@ -6,7 +6,8 @@ vtr_library(NAME memcached KIND portable
   DEPS core charconv time allocators coro executor sync async-io network
   SOURCES src/keeper.cpp src/line.cpp src/wire.cpp)
 vtr_test(NAME memcached_wire_test SOURCES tests/memcached_wire_test.cpp DEPS memcached random)
-foreach(t memcached_cache_test memcached_random_test memcached_trouble_test)
+foreach(t memcached_cache_test memcached_cores_test memcached_random_test
+          memcached_trouble_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS memcached network-testing simulation)
 endforeach()
 vtr_test(NAME memcached_memory_test SOURCES tests/memcached_memory_test.cpp
