@@ -52,7 +52,7 @@ void connection::remove_names() noexcept {
   for (auto& c : peer_cids_) {
     if (c.named)
       seat_.owner->remove_name(seat_, name_kind::reset_token, c.token);
-    c.named = false;
+    c.named = c.unnamed = false;
   }
 }
 
@@ -117,9 +117,10 @@ void connection::name_token(peer_cid& c) noexcept {
   const bool wanted = seat_.owner != nullptr && c.live && c.used && c.has_token;
   if (wanted == c.named)
     return;
-  if (wanted) // without memory its reset is not seen, and the idle timeout ends us
+  if (wanted) { // without memory its reset is not seen, and the idle timeout ends us
     c.named = seat_.owner->add_name(seat_, name_kind::reset_token, c.token) == answer::added;
-  else {
+    c.unnamed = !c.named;
+  } else {
     seat_.owner->remove_name(seat_, name_kind::reset_token, c.token);
     c.named = false;
   }
@@ -143,8 +144,10 @@ bool connection::issue_cid() noexcept {
   for (auto& c : local_cids_) {
     if (c.live)
       continue;
-    if (!make_named_cid(c))
+    if (!make_named_cid(c)) {
+      cids_owed_ = true;
       return false;
+    }
     c.live = true;
     c.announce = true;
     c.seq = next_local_seq_++;
@@ -217,9 +220,9 @@ bool connection::on_new_connection_id(const frame& f) noexcept {
   c.cid = f.cid;
   c.has_token = true;
   c.token = f.reset_token;
-  // A path whose ID was retired moves to a live one.
+  // A path whose ID was retired moves to a live one, perhaps the new one in the same slot.
   for (auto& pa : paths_) {
-    if (!pa.live || peer_cids_[pa.peer_cid].live)
+    if (!pa.live || (peer_cids_[pa.peer_cid].live && peer_cids_[pa.peer_cid].used))
       continue;
     for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
       if (peer_cids_[i].live && !peer_cids_[i].used) {

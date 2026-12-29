@@ -12,9 +12,12 @@
 #include <vtr/random/entropy.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include "peer.hpp"
+
 using namespace vtr;
 using namespace vtr::quic;
 using namespace vtr::quic::testing;
+using namespace quic_test;
 using vtr::refused_frames::refuse_nth;
 
 namespace {
@@ -134,7 +137,88 @@ TEST_CASE("quic endpoint: a client is refused when there is no memory to find it
   }
 }
 
-TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works") {
+TEST_CASE("quic endpoint: a client is refused when there is memory for an ID of ours and none for "
+          "its own first one") {
+  rig r;
+  client_side a(1), b(2);
+  r.client_cfg.active_connection_id_limit = 7; // the index begins with room for eight
+  REQUIRE(ids_of(r.come(a)) == 7);
+  std::array<std::byte, 1500> reply{};
+  auto d = r.initial(b);
+  auto again = d;
+  {
+    refuse_nth none(1, refuse_nth::every_later);
+    CHECK(r.ep->receive(d, b.at, r.now, reply).conn == nullptr);
+    CHECK(none.refused() != 0);
+  }
+  CHECK_EQ(r.ep->statistics().refused, 1u);
+  CHECK(r.second->state() == conn_state::idle);
+  CHECK(r.ep->consistent());
+  CHECK(r.ep->receive(again, b.at, r.now, reply).accepted);
+}
+
+TEST_CASE("quic endpoint: a first ID that comes again after its connection has closed leaves the "
+          "old record") {
+  std::array<closed_connection, 1> closed;
+  rig server;
+  server.ep.emplace(server.settings(), server.slots, closed);
+  client_side stays(9), a(1), other(2), again(3);
+  (void)server.come(stays); // so one slot is left
+  // A client's first Initial, and the server closes at once.
+  std::array<std::byte, 1500> d{}, reply{};
+  const auto refused = [&](client_side& c) {
+    auto initial = server.initial(c);
+    auto got = server.ep->receive(initial, c.at, server.now, reply);
+    if (!got.accepted) { // a Retry, since no slot is free
+      c.conn.receive(std::span(reply).first(got.reply), addr(1, 443), 0, server.now);
+      initial = server.next(c);
+      got = server.ep->receive(initial, c.at, server.now, reply);
+    }
+    REQUIRE(got.accepted);
+    server.second->close(1);
+    REQUIRE(server.second->send(d, server.now).size != 0);
+  };
+  server.client_entropy = random::seeded_source(5);
+  refused(a);
+  refused(other);
+  REQUIRE(server.ep->statistics().retired == 1);
+  REQUIRE(closed[0].cid_count == 2); // ours and the client's
+  server.now += time::seconds(20);
+  server.second->on_timeout(server.now);
+  REQUIRE(server.second->state() == conn_state::closed);
+  server.client_entropy = random::seeded_source(5); // the same first ID
+  refused(again);
+  CHECK_EQ(closed[0].cid_count, 1);
+  CHECK(server.ep->consistent());
+}
+
+TEST_CASE("quic endpoint: the reset token of the ID in use is known, also after the client retired "
+          "the one before") {
+  established<> e;
+  const auto next = [&](std::uint64_t sequence, std::uint8_t mark) {
+    std::array<std::byte, reset_token_size> token{};
+    token.fill(std::byte{mark});
+    const std::array<std::byte, 8> id{std::byte{mark}, std::byte{0xEE}};
+    e.to_server(
+        frames([&](writer& w) { write_new_connection_id(w, sequence, sequence, id, token); }));
+    REQUIRE(e.h.server.state() == conn_state::established);
+    CHECK(e.h.ep->consistent());
+  };
+  next(5, 0x55); // retires all that came before
+  next(6, 0x66);
+  const auto reset_with = [&](std::uint8_t mark) {
+    std::vector<std::byte> d(60, std::byte{0x40});
+    std::fill(d.end() - reset_token_size, d.end(), std::byte{mark});
+    e.h.inject(dir::to_server, d);
+  };
+  reset_with(0x55); // retired
+  CHECK(e.h.server.state() == conn_state::established);
+  reset_with(0x66);
+  CHECK(e.h.server.state() == conn_state::draining);
+}
+
+TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works; it has "
+          "them when there is some again") {
   rig r;
   client_side a(1), b(2);
   r.client_cfg.active_connection_id_limit = 4; // so there is room for the second one's first
@@ -153,6 +237,8 @@ TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, an
   auto d = r.next(b);
   std::array<std::byte, 1500> reply{};
   CHECK(r.ep->receive(d, b.at, r.now, reply).conn == server);
+  CHECK_EQ(ids_of(*server), max_local_cids);
+  CHECK(r.ep->consistent());
 }
 
 TEST_CASE("quic endpoint: an ID that another connection has is not given twice") {

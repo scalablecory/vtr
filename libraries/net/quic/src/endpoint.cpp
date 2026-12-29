@@ -77,12 +77,27 @@ detail::seat_owner::answer endpoint::add_name(detail::seat& of, detail::name_kin
     if (index_.find(hashed, [&](std::uint32_t) { return ++same == max_same_token; }) != 0)
       return answer::taken;
   }
+  if (kind == detail::name_kind::first_id)
+    forget_records_of(hashed, name);
   return index_.insert(hashed, slot_number(of.number)) ? answer::added : answer::no_memory;
 }
 
 void endpoint::remove_name(detail::seat& of, detail::name_kind kind,
                            std::span<const std::byte> name) noexcept {
   index_.erase(hash(kind, name), slot_number(of.number));
+}
+
+void endpoint::forget_records_of(std::uint32_t hashed, std::span<const std::byte> id) noexcept {
+  while (const std::uint32_t number = index_.find(hashed, [&](std::uint32_t n) {
+    return (n & record_bit) != 0 && has_id(closed_[n & ~record_bit], id);
+  })) {
+    index_.erase(hashed, number);
+    closed_connection& k = closed_[number & ~record_bit];
+    std::size_t at = 0;
+    while (!(k.cids[at] == id))
+      ++at;
+    k.cids[at] = k.cids[--k.cid_count];
+  }
 }
 
 endpoint::place endpoint::place_for(const connection& c) noexcept {
@@ -137,8 +152,18 @@ void endpoint::no_turn(detail::seat& of) noexcept {
 
 void endpoint::ready(connection& c) noexcept {
   detail::seat& s = c.seat_;
-  if (s.owner == this && s.in != place::free && !s.detail::ready_hook::linked())
+  if (may_turn(s) && !s.detail::ready_hook::linked())
     ready_.push_back(s);
+}
+
+void endpoint::ready_first(connection& c) noexcept {
+  detail::seat& s = c.seat_;
+  if (!may_turn(s))
+    return;
+  if (s.detail::ready_hook::linked())
+    ready_list::erase(s);
+  ready_.push_front(s);
+  first_ = true;
 }
 
 void endpoint::ready_all() noexcept {
@@ -147,8 +172,13 @@ void endpoint::ready_all() noexcept {
 }
 
 connection* endpoint::next_turn(instant now, bool due_only) noexcept {
-  if (!due_only && !ready_.empty())
+  if (!due_only && !ready_.empty() && (first_ || !due_next_ || now < timers_.next())) {
+    if (!first_)
+      due_next_ = true;
+    first_ = false;
     return ready_.pop_front()->of;
+  }
+  due_next_ = false;
   detail::seat* const due = timers_.pop_expired(now);
   if (due == nullptr)
     return nullptr;
@@ -159,7 +189,7 @@ connection* endpoint::next_turn(instant now, bool due_only) noexcept {
 
 void endpoint::settle(connection& c) noexcept {
   detail::seat& s = c.seat_;
-  if (s.owner != this || s.in == place::free)
+  if (!may_turn(s))
     return;
   const instant at = c.next_timeout();
   if (s.armed()) {
@@ -263,19 +293,12 @@ connection* endpoint::slot_for(bool address_validated, instant now) noexcept {
   // ending a live handshake.
   if (connection* const c = retire_closing(now))
     return c;
-  if (!address_validated)
-    return nullptr;
   // A validated client takes the slot of a handshake whose address never was: the only
   // kind a spoofed Initial can make.
-  while (!list(place::unvalidated).empty()) {
-    detail::seat& oldest = list(place::unvalidated).front();
-    if (place_for(*oldest.of) == place::unvalidated) {
-      ++stats_.evicted;
-      return oldest.of;
-    }
-    state_changed(oldest); // its address was proven since
-  }
-  return nullptr;
+  if (!address_validated || list(place::unvalidated).empty())
+    return nullptr;
+  ++stats_.evicted;
+  return list(place::unvalidated).front().of;
 }
 
 std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,

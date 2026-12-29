@@ -1,9 +1,11 @@
 // Who has a turn at a server of many connections, and when: the driver's serve over an endpoint
 // whose clients are driven by hand here, on the simulator's datagram sockets and virtual time.
 #include <algorithm>
+#include <coroutine>
 #include <functional>
 #include <memory>
 #include <optional>
+#include <type_traits>
 #include <vector>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -23,10 +25,65 @@ namespace {
 using small_storage = connection_storage<6, 1024, 1024, 16>;
 // For more than 64 datagrams on their way.
 using large_storage = connection_storage<6, 131072, 1024, 128>;
-using driver_t = driver<sim::legacy::datagram_socket, exec::executor>;
+
+// The simulator's socket, or a failure in its place.
+template <class Make>
+struct made_by { // so that an awaiter that cannot be moved is made where it stays
+  Make make;
+  operator std::invoke_result_t<Make&>() { return make(); }
+};
+template <class Result, class Awaiter>
+struct may_fail {
+  std::optional<Result> failure;
+  std::optional<Awaiter> real;
+  template <class Make>
+  may_fail(std::optional<io::error> with, vtr::lease buffer, Make make) {
+    if (with)
+      failure.emplace(Result{std::unexpected(*with), std::move(buffer)});
+    else
+      real.emplace(made_by{[&] { return make(std::move(buffer)); }});
+  }
+  bool await_ready() noexcept { return failure || real->await_ready(); }
+  template <class Promise>
+  auto await_suspend(std::coroutine_handle<Promise> h) noexcept {
+    return real->await_suspend(h);
+  }
+  Result await_resume() { return failure ? std::move(*failure) : real->await_resume(); }
+};
+struct failing_socket {
+  using real_socket = sim::legacy::datagram_socket;
+  using endpoint_type = io::ipv4_endpoint;
+  template <class Awaiter>
+  using or_failure = may_fail<io::await_result_t<Awaiter>, Awaiter>;
+
+  real_socket real;
+  std::uint16_t bad_port = 0;           // sends to it fail
+  std::optional<io::error> receiving{}; // each receive fails so, `failures` times
+  int failures = 0;
+  std::optional<io::error> sending = io::error::network_unreachable;
+  unsigned receives = 0;
+
+  auto receive_from(vtr::lease buffer, io::cancel_token stop = {}) {
+    ++receives;
+    const bool fails = receiving && failures > 0;
+    failures -= fails;
+    return or_failure<decltype(real.receive_from(std::move(buffer), stop))>(
+        fails ? receiving : std::nullopt, std::move(buffer),
+        [this, stop](vtr::lease&& in) { return real.receive_from(std::move(in), stop); });
+  }
+  auto send_to(vtr::lease buffer, io::ipv4_endpoint to, io::cancel_token stop = {}) {
+    return or_failure<decltype(real.send_to(std::move(buffer), to, stop))>(
+        to.port() == bad_port ? sending : std::nullopt, std::move(buffer),
+        [this, to, stop](vtr::lease&& out) { return real.send_to(std::move(out), to, stop); });
+  }
+  void set_ttl(std::uint8_t) {}
+  [[nodiscard]] io::ipv4_endpoint local_endpoint() const noexcept { return real.local_endpoint(); }
+};
+using driver_t = driver<failing_socket, exec::executor>;
 
 // A client and the server's connection of its slot.
 struct guest {
+  std::uint16_t port = 50000;
   explicit guest(bool large = false)
       : more(large ? std::make_unique<std::array<large_storage, 2>>() : nullptr) {}
   small_storage server_memory, client_memory;
@@ -53,16 +110,22 @@ struct turn_log {
   }
 };
 
-// A server with `count` connections that are established and quiet, all from one address.
+// A server with `count` connections that are established and quiet, all from one address, but
+// for the first `lost` of them, which have a port that nothing can be sent to.
 struct hall {
-  explicit hall(std::size_t count, bool large = false) {
+  static constexpr std::uint16_t lost_port = 50001;
+  explicit hall(std::size_t count, bool large = false, std::size_t lost = 0) {
     for (std::size_t i = 0; i < count; ++i) {
       guests.push_back(std::make_unique<guest>(large));
+      if (i < lost)
+        guests.back()->port = lost_port;
       slots.push_back(&guests.back()->server);
     }
     ep.emplace(endpoint_config{.connection = cfg, .tls = {this, &session_of}},
                std::span<connection* const>(slots));
-    server_socket.emplace(*sim::legacy::datagram_socket::bind(net, server_at));
+    server_socket.emplace(
+        failing_socket{.real = std::move(*sim::legacy::datagram_socket::bind(net, server_at)),
+                       .bad_port = lost_port});
     client_socket.emplace(*sim::legacy::datagram_socket::bind(net, client_at));
     for (const auto& g : guests)
       REQUIRE(g->client.connect(cfg, g->client_tls, to_path(server_at), world.now()));
@@ -98,7 +161,9 @@ struct hall {
     for (bool any = true; any;) {
       any = false;
       for (std::size_t n = 0; (n = g.client.send(d, world.now()).size) != 0; any = true)
-        (void)ep->receive(std::span(d).first(n), to_path(client_at), world.now(), reply);
+        (void)ep->receive(std::span(d).first(n),
+                          to_path(io::ipv4_endpoint{client_at.address(), g.port}), world.now(),
+                          reply);
       for (std::size_t n = 0; (n = g.server.send(d, world.now()).size) != 0; any = true)
         g.client.receive(std::span(d).first(n), to_path(server_at), 0, world.now());
     }
@@ -185,7 +250,8 @@ struct hall {
   std::vector<std::unique_ptr<guest>> guests;
   std::vector<connection*> slots;
   std::optional<endpoint> ep;
-  std::optional<sim::legacy::datagram_socket> server_socket, client_socket;
+  std::optional<failing_socket> server_socket;
+  std::optional<sim::legacy::datagram_socket> client_socket;
   driver_stats stats;
   std::optional<driver_t> serving;
   turn_log log;
@@ -345,15 +411,191 @@ TEST_CASE("quic turns: while datagrams keep coming and all have a turn due, two 
     const std::uint64_t routed = h.ep->statistics().routed - before;
     if (waiting == 0 && came == 0)
       came = routed;
-    // There are always three more on their way.
+    // There are always three more on their way, for those that are last in line.
     while (waiting != 0 && posted < routed + 3 && posted < many)
-      h.say(*h.guests[posted++]);
+      h.say(*h.guests[many - ++posted]);
   };
   h.serving->wake();
   h.run(time::milliseconds(5));
   CHECK_EQ(waiting, 0u);
   CHECK(came > many / 4); // not one datagram in 64 turns
   CHECK(came < many * 5 / 8);
+}
+
+TEST_CASE("quic turns: ready ones and due ones go by turns, each in their order, and a datagram's "
+          "connection before them") {
+  hall h(6);
+  const auto of = [&](std::size_t i) { return &h.guests[i]->server; };
+  h.ep->ready(*of(0));
+  h.ep->ready(*of(1));
+  h.ep->ready(*of(2));
+  h.ep->settle(*of(3)); // the idle timeouts
+  h.ep->settle(*of(4));
+  constexpr time::instant late = time::instant::max();
+  CHECK(h.ep->next_turn(late) == of(0));
+  const connection* const due = h.ep->next_turn(late);
+  CHECK((due == of(3) || due == of(4)));
+  h.ep->ready_first(*of(5));
+  h.ep->ready_first(*of(2)); // it waits already
+  CHECK(h.ep->next_turn(late) == of(2));
+  CHECK(h.ep->next_turn(late) == of(5));
+  const connection* const other = h.ep->next_turn(late);
+  CHECK((other != due && (other == of(3) || other == of(4))));
+  CHECK(h.ep->next_turn(late) == of(1));
+  CHECK(h.ep->next_turn(late) == nullptr);
+  CHECK(h.ep->consistent());
+}
+
+TEST_CASE("quic turns: one that is woken and due has one turn, also while only due ones have any") {
+  hall h(2);
+  connection& c = h.guests[0]->server;
+  h.ep->ready(c);
+  h.ep->ready(h.guests[1]->server);
+  h.ep->settle(c);
+  constexpr time::instant late = time::instant::max();
+  CHECK(h.ep->next_turn(late, true) == &c);
+  CHECK(h.ep->next_turn(late, true) == nullptr);
+  CHECK(h.ep->next_turn(late) == &h.guests[1]->server);
+  CHECK(h.ep->next_turn(late) == nullptr);
+}
+
+TEST_CASE("quic turns: a due timer has its turn beside a connection that is woken at each of its "
+          "own") {
+  hall h(3);
+  h.begin();
+  const connection& busy = h.guests[0]->server;
+  const connection& quiet = h.guests[1]->server;
+  h.say(*h.guests[1]);
+  h.run(time::milliseconds(1));
+  const time::instant due = quiet.next_timeout(); // its delayed ACK
+  REQUIRE(due < h.world.now() + time::milliseconds(30));
+  h.log.turns.clear();
+  constexpr time::duration work = time::microseconds(20);
+  h.log.on_turn = [&](connection& c) {
+    if (&c != &busy || h.log.of(quiet) != 0 || h.log.turns.size() > 5000)
+      return;
+    h.world.wait(h.world.now() + work);
+    h.serving->wake(c);
+  };
+  h.serving->wake(h.guests[0]->server);
+  REQUIRE(h.run_until([&] { return h.log.of(quiet) != 0; }, time::seconds(1)));
+  CHECK(h.log.of(busy) > 100);
+  CHECK(h.world.now() <= due + work * 3);
+}
+
+TEST_CASE("quic turns: the connection of a datagram has the next turn, however many were woken "
+          "before it") {
+  constexpr std::size_t many = 400;
+  hall h(many);
+  h.begin();
+  const std::uint64_t before = h.ep->statistics().routed;
+  const connection* first_after = nullptr;
+  std::size_t left = 0;
+  h.log.on_turn = [&](connection& c) {
+    if (h.log.turns.size() == 1)
+      h.say(*h.guests[many - 1]);
+    if (first_after == nullptr && h.ep->statistics().routed != before) {
+      first_after = &c;
+      left = many - h.log.turns.size();
+    }
+  };
+  h.serving->wake();
+  h.run(time::milliseconds(5));
+  CHECK(first_after == &h.guests[many - 1]->server);
+  CHECK(left > many / 2); // they still waited
+}
+
+TEST_CASE("quic turns: clients that nothing can be sent to hold up no other") {
+  for (const io::error why : {io::error::network_unreachable, io::error::connection_refused})
+    for (const std::size_t lost : {3u, 10u, 100u}) {
+      hall h(lost + 1, false, lost);
+      h.server_socket->sending = why;
+      h.begin();
+      guest& good = *h.guests[lost];
+      for (std::size_t i = 0; i < lost; ++i)
+        hall::write_to(*h.guests[i]);
+      h.serving->wake();
+      time::duration longest{};
+      std::uint64_t received = 0;
+      h.log.on_turn = [&](connection& c) {
+        if (&c == &good.server)
+          received = c.statistics().datagrams_received;
+      };
+      for (int asked = 0; asked < 100; ++asked) {
+        const std::uint64_t want = good.server.statistics().datagrams_received + 1;
+        const time::instant at = h.world.now();
+        REQUIRE(good.client.ping());
+        h.post(good.client);
+        REQUIRE(h.run_until([&] { return received >= want; }, time::seconds(10)));
+        longest = std::max(longest, h.world.now() - at);
+        h.run(time::milliseconds(10));
+      }
+      CHECK(longest < time::milliseconds(1));
+      CHECK(h.stats.socket_errors > 2 * lost);  // each was tried again
+      CHECK(h.stats.socket_errors < 50 * lost); // at its own times
+      CHECK_EQ(h.stats.no_buffer, 0u);
+      // One that can be reached again gets what it missed.
+      const std::uint64_t sent = h.stats.datagrams_out;
+      h.server_socket->bad_port = 0;
+      h.run(time::seconds(3));
+      CHECK(h.stats.datagrams_out >= sent + lost);
+      CHECK(h.ep->consistent(true));
+    }
+}
+
+TEST_CASE("quic turns: failed receives stop neither turns nor sending, and are no spin") {
+  hall h(4);
+  h.server_socket->receiving = io::error::io_failure;
+  h.server_socket->failures = 1'000'000;
+  h.begin();
+  h.run(time::seconds(3));
+  CHECK(h.server_socket->receives < 20);
+  CHECK_EQ(h.stats.socket_errors, h.server_socket->receives);
+  for (int i = 0; i < 10; ++i) {
+    connection& c = h.guests[static_cast<std::size_t>(i % 4)]->server;
+    const std::uint64_t before = c.statistics().datagrams_sent;
+    REQUIRE(c.ping());
+    h.serving->wake(c);
+    h.run(time::microseconds(1));
+    CHECK_EQ(c.statistics().datagrams_sent, before + 1);
+    h.run(time::milliseconds(1));
+  }
+  CHECK(h.server_socket->receives < 22);
+  h.server_socket->failures = 0;
+  h.say(*h.guests[2]);
+  h.run(time::seconds(1)); // the longest rest
+  CHECK_EQ(h.stats.datagrams_in, 1u);
+}
+
+TEST_CASE("quic turns: what ICMP says of earlier datagrams holds up no datagram, and is no spin") {
+  hall h(4);
+  h.begin();
+  h.server_socket->receiving = io::error::connection_refused;
+  // One report before each datagram, as a stranger can have it.
+  for (int i = 0; i < 50; ++i) {
+    h.server_socket->failures = 1;
+    const std::uint64_t before = h.stats.datagrams_in;
+    guest& g = *h.guests[static_cast<std::size_t>(i % 4)];
+    REQUIRE(g.client.ping());
+    h.post(g.client);
+    REQUIRE(g.client.ping());
+    h.post(g.client);
+    h.run(time::microseconds(1));
+    CHECK_EQ(h.stats.datagrams_in, before + 2);
+  }
+  // Without end, and then a datagram: never more than 1 ms.
+  h.server_socket->failures = 1'000'000;
+  const unsigned receives = h.server_socket->receives;
+  REQUIRE(h.guests[0]->client.ping());
+  h.post(h.guests[0]->client);
+  h.run(time::milliseconds(200));
+  CHECK_EQ(h.server_socket->receives - receives, 202u); // the first two at once
+  const std::uint64_t before = h.stats.datagrams_in;
+  REQUIRE(h.guests[1]->client.ping());
+  h.post(h.guests[1]->client);
+  h.server_socket->failures = 0;
+  h.run(time::milliseconds(1));
+  CHECK_EQ(h.stats.datagrams_in, before + 1);
 }
 
 TEST_CASE("quic turns: a handler that wakes its connection at every turn does not keep the driver "

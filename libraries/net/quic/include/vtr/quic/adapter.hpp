@@ -2,9 +2,14 @@
 // connection, or a server endpoint with its connection slots, on one socket. Each turn it
 // lets the application act (the handler), sends what the connections have, then waits for
 // a datagram until the earliest connection timer, and feeds what arrives or fires what is
-// due. A failed receive or send waits (1 ms doubling to 1 s) instead of retrying at once.
-// wake() ends a wait early, for writes made outside the handler. A server's work depends on
-// the connections that something happens to, not on how many there are.
+// due. wake() ends a wait early, for writes made outside the handler. A server's work depends
+// on the connections that something happens to, not on how many there are.
+//
+// A datagram that the socket fails to send (no route, a refusal that ICMP reports, which
+// anybody can forge) is lost, as on the way, and counted in driver_stats::socket_errors: its
+// connection sends it again by its own timer, and nobody waits for it. After a failed receive
+// the next one is begun 1 ms later, doubling to 1 s; what ICMP reports of an earlier datagram
+// takes no wait the first time and 1 ms after that. Turns, timers and sending go on meanwhile.
 //
 // An empty datagram pool is answered at once (decision 0124), never waited out: a datagram
 // to send stays with its connection, which sends it at a later turn, and the driver
@@ -119,17 +124,16 @@ public:
   // `handler(connection&)` runs every turn: poll events, read, write.
   template <class Handler>
   vtr::task<void> run(connection& c, Handler& handler, io::cancel_token stop) {
-    time::duration backoff = time::milliseconds(1);
     while (!stop.requested() && c.state() != conn_state::closed) {
       handler(c);
-      co_await send_all(c, backoff, stop);
+      co_await send_all(c, stop);
       const time::instant at = c.next_timeout();
       if (at <= timers_->now()) {
         c.on_timeout(timers_->now());
         continue;
       }
       vtr::lease in;
-      const wait_result r = co_await wait(at, in, backoff, stop);
+      const wait_result r = co_await wait(at, in, stop);
       if (r == wait_result::datagram)
         c.receive(in.bytes(), to_path(source_), 0, timers_->now());
       else if (r == wait_result::timeout && timers_->now() >= c.next_timeout())
@@ -140,12 +144,14 @@ public:
 
   // Serves an endpoint until `stop`, by turns: a connection has one when a datagram went to
   // it, its timer is due, or wake() asked for it, and `handler(connection&)` runs at its
-  // start. Nothing is done for the others, whose number does not matter. After at most
-  // turns_between_looks turns the socket is looked at, however many more are due.
+  // start. Nothing is done for the others, whose number does not matter. A datagram's connection
+  // is next; then those whose timers are due and those that were woken go by turns
+  // (endpoint::next_turn). After at most turns_between_looks turns the socket is looked at,
+  // however many more are due.
   //
-  // When a datagram could not be sent (no buffer, or a failure), the connection keeps its turn
-  // and those behind it wait, until a datagram finds a buffer to be received into, a wake(),
-  // or 1 ms, doubling to longest_hold; due timers go on meanwhile.
+  // When there was no buffer to send with (the pool's, or the socket's no_buffer_space), the
+  // connection keeps its turn and those behind it wait, until a datagram finds a buffer to be
+  // received into, a wake(), or 1 ms, doubling to longest_hold; due timers go on meanwhile.
   //
   // A connection its timer closed (the idle timeout, or the end of closing or draining) gets
   // one more run, so the handler sees its closed event: a closed slot is not run again, and
@@ -158,12 +164,11 @@ public:
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
     ep.limit_receive(pool_->buffer_size());
-    time::duration backoff = time::milliseconds(1);
     std::array<std::byte, 1500> reply_buf{};
     const serving_scope scope(*this, ep);
     all_ = true;        // connections that were there before
     unsigned turns = 0; // since the last look at the socket
-    bool held = false;  // a datagram could not be sent: only due timers have turns
+    bool held = false;  // there was no buffer to send with: only due timers have turns
     time::duration hold = time::milliseconds(1);
     while (!stop.requested()) {
       if (all_) {
@@ -184,7 +189,7 @@ public:
             continue;
           }
         }
-        const send_end sent = co_await send_all(*c, backoff, stop);
+        const send_end sent = co_await send_all(*c, stop);
         if constexpr (requires { handler.sent(*c); })
           handler.sent(*c);
         if (sent != send_end::all)
@@ -205,7 +210,7 @@ public:
       }
       woken_ = false; // whom it was for is ready, and `at` knows
       vtr::lease in;
-      const wait_result r = co_await wait(at, in, backoff, stop);
+      const wait_result r = co_await wait(at, in, stop);
       if (r == wait_result::dropped)
         continue; // no connection saw it, and there is still no buffer
       held = false;
@@ -215,7 +220,7 @@ public:
       const endpoint_type from = source_;
       const auto o = ep.receive(in.bytes(), to_path(from), timers_->now(), reply_buf);
       if (o.conn != nullptr)
-        ep.ready(*o.conn);
+        ep.ready_first(*o.conn);
       if (o.reply) {
         vtr::lease out = std::move(in);
         out.clear(out.headroom());
@@ -224,18 +229,18 @@ public:
           for (std::size_t i = 0; i < o.reply; ++i)
             spare[i] = reply_buf[i];
           out.commit(static_cast<std::uint32_t>(o.reply));
-          co_await send_one(std::move(out), from, backoff, stop);
+          co_await send_one(std::move(out), from, stop);
         }
       }
     }
   }
 
 private:
-  // A wait's end: a datagram in `in`; the timer, wake() or stop; a failure (counted, its
-  // back-off waited); a datagram received into the reserve and dropped (counted).
+  // A wait's end: a datagram in `in`; the timer, wake() or stop; a failure (counted; no receive
+  // begins before receive_at_); a datagram received into the reserve and dropped (counted).
   enum class wait_result : std::uint8_t { datagram, timeout, failed, dropped };
   // How a turn's sending ended: nothing is left; more is, after so many datagrams that the
-  // others are next; or there was no buffer, or the socket did not take one.
+  // others are next; or there was no buffer, here or in the socket (or `stop`).
   enum class send_end : std::uint8_t { all, more, held };
 
   // wake(connection)'s endpoint, while serve runs.
@@ -255,7 +260,7 @@ private:
 
   // Sends everything `c` has, one datagram per buffer; with none free, what is left stays
   // with the connection (the header comment).
-  vtr::task<send_end> send_all(connection& c, time::duration& backoff, io::cancel_token stop) {
+  vtr::task<send_end> send_all(connection& c, io::cancel_token stop) {
     for (int i = 0; i < 64 && !stop.requested(); ++i) {
       vtr::lease out = pool_->try_acquire();
       if (out.empty()) {
@@ -266,45 +271,51 @@ private:
       if (d.size == 0)
         co_return send_end::all;
       out.commit(static_cast<std::uint32_t>(d.size));
-      if (!co_await send_one(std::move(out), from_path<endpoint_type>(d.to), backoff, stop))
+      if (!co_await send_one(std::move(out), from_path<endpoint_type>(d.to), stop))
         co_return send_end::held;
     }
     co_return send_end::more;
   }
 
-  vtr::task<bool> send_one(vtr::lease out, endpoint_type to, time::duration& backoff,
-                           io::cancel_token stop) {
+  // Whether the next datagram may go: not without a buffer in the socket, or after `stop`. One
+  // that failed for another reason is lost, which concerns only its own connection. It is no
+  // endless loop: a lost datagram counts as sent, so the congestion window ends it.
+  vtr::task<bool> send_one(vtr::lease out, endpoint_type to, io::cancel_token stop) {
     auto s = co_await sock_->send_to(std::move(out), to, stop);
-    if (!s.status) {
-      const io::error e = s.status.error();
-      if (e == io::error::no_buffer_space) {
-        ++stats_->no_buffer; // dropped: exhaustion is not waited out
-      } else if (e != io::error::canceled) {
-        ++stats_->socket_errors;
-        co_await back_off(backoff, stop);
-      }
-      co_return false;
+    if (s.status) {
+      ++stats_->datagrams_out;
+      co_return true;
     }
-    ++stats_->datagrams_out;
-    backoff = time::milliseconds(1);
-    co_return true;
+    const io::error e = s.status.error();
+    if (e == io::error::no_buffer_space)
+      ++stats_->no_buffer; // dropped: exhaustion is not waited out
+    else if (e != io::error::canceled)
+      ++stats_->socket_errors;
+    co_return !io::is_outcome(e);
   }
 
   // Waits for a datagram until `at` (or a wake()); with the pool empty, receives into the
-  // reserve and drops what comes (the header comment).
-  vtr::task<wait_result> wait(time::instant at, vtr::lease& in, time::duration& backoff,
-                              io::cancel_token stop) {
+  // reserve and drops what comes (the header comment). After a failed receive it only waits,
+  // until the next may begin.
+  vtr::task<wait_result> wait(time::instant at, vtr::lease& in, io::cancel_token stop) {
     if (woken_) {
       woken_ = false;
       co_return wait_result::timeout;
     }
-    if (reserve_.empty())
-      reserve_ = pool_->try_acquire();
-    vtr::lease buf = pool_->try_acquire();
+    const bool resting = timers_->now() < receive_at_;
+    vtr::lease buf;
+    if (resting) {
+      at = at < receive_at_ ? at : receive_at_;
+    } else {
+      if (reserve_.empty())
+        reserve_ = pool_->try_acquire();
+      buf = pool_->try_acquire();
+    }
     const bool dropping = buf.empty();
     io::linked_cancel_source link(stop);
-    if (dropping && reserve_.empty()) {
-      ++stats_->no_buffer; // no buffer at all: only a timer, wake() or stop ends the wait
+    if (resting || (dropping && reserve_.empty())) {
+      // Without a buffer at all, only a timer, wake() or stop ends the wait.
+      stats_->no_buffer += !resting;
       waiting_ = &link.source();
       co_await io::pause_until(*timers_, at, link.token());
       waiting_ = nullptr;
@@ -324,16 +335,18 @@ private:
     woken_ = false;
     if (dropping)
       reserve_ = std::move(c.buffer);
-    if (dropping && c.status) {
-      ++stats_->no_buffer;
-      co_return wait_result::dropped;
-    }
     if (!c.status) {
       if (c.status.error() == io::error::canceled)
         co_return wait_result::timeout;
       ++stats_->socket_errors;
-      co_await back_off(backoff, stop);
+      rest(c.status.error());
       co_return wait_result::failed;
+    }
+    reported_ = false;
+    backoff_ = time::milliseconds(1);
+    if (dropping) {
+      ++stats_->no_buffer;
+      co_return wait_result::dropped;
     }
     ++stats_->datagrams_in;
     if (c.status->truncated) {
@@ -342,15 +355,21 @@ private:
     }
     source_ = c.status->source;
     in = std::move(c.buffer);
-    backoff = time::milliseconds(1);
     co_return wait_result::datagram;
   }
 
-  // The wait after a failure, `d` doubled for the next (up to 1 s).
-  auto back_off(time::duration& d, io::cancel_token stop) noexcept {
-    const time::instant until = timers_->now() + d;
-    d = d * 2 > time::seconds(1) ? time::seconds(1) : d * 2;
-    return io::pause_until(*timers_, until, stop);
+  // After a receive that failed with `why`: when the next may begin.
+  void rest(io::error why) noexcept {
+    const time::instant now = timers_->now();
+    if (io::is_datagram_outcome(why) && !io::is_outcome(why)) {
+      // Of an earlier datagram, and perhaps a stranger's word: the datagrams that wait behind
+      // it are looked at first. Only a second one in a row waits, so that it is no spin.
+      receive_at_ = reported_ ? now + time::milliseconds(1) : now;
+      reported_ = true;
+      return;
+    }
+    receive_at_ = now + backoff_;
+    backoff_ = backoff_ * 2 > time::seconds(1) ? time::seconds(1) : backoff_ * 2;
   }
 
   Socket* sock_;
@@ -360,8 +379,12 @@ private:
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
   endpoint* serving_ = nullptr; // while serve runs
   io::cancel_source* waiting_ = nullptr;
-  bool woken_ = false; // the next wait ends at once
-  bool all_ = false;   // server: every connection has a turn
+  bool woken_ = false;    // the next wait ends at once
+  bool all_ = false;      // server: every connection has a turn
+  bool reported_ = false; // the last receive failed with what ICMP says (rest)
+  // No receive begins before it (rest), and how long the next failure moves it.
+  time::instant receive_at_ = time::instant::min();
+  time::duration backoff_ = time::milliseconds(1);
   // The buffer a wait receives into when the pool is empty (the datagram is dropped); taken
   // by the first wait that finds one, lent to each such receive and taken back from it.
   vtr::lease reserve_;

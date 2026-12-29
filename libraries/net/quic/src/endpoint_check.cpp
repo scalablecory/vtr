@@ -11,11 +11,8 @@ bool endpoint::consistent(bool settled) const noexcept {
   for (std::size_t i = 0; i < slots_.size(); ++i) {
     const connection& c = *slots_[i];
     const detail::seat& s = c.seat_;
-    // It is where its state says. A handshake whose address was proven since it was filed is
-    // moved when it is met.
     const place at = place_for(c);
-    if (s.owner != this || s.number != i || !s.detail::place_hook::linked() ||
-        (s.in != at && !(s.in == place::unvalidated && at == place::open)))
+    if (s.owner != this || s.number != i || !s.detail::place_hook::linked() || s.in != at)
       return false;
     free += at == place::free;
 
@@ -28,10 +25,12 @@ bool endpoint::consistent(bool settled) const noexcept {
     for (std::size_t n = c.routing_cids(ids), k = 0; k < n; ++k)
       if (!named(detail::name_kind::id, ids[k].bytes()))
         return false;
-    for (const auto& p : c.peer_cids_)
-      // One without a name found no memory, or too many have the same.
-      if (p.named && !(p.live && p.used && named(detail::name_kind::reset_token, p.token)))
+    for (const auto& p : c.peer_cids_) {
+      const bool wanted = at != place::free && p.live && p.used && p.has_token;
+      if (p.named ? !wanted || !named(detail::name_kind::reset_token, p.token)
+                  : wanted && !p.unnamed)
         return false;
+    }
 
     const bool is_ready = s.detail::ready_hook::linked();
     if (at == place::free && (is_ready || s.armed()))

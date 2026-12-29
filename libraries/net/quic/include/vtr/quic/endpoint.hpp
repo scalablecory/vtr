@@ -19,8 +19,9 @@
 // static key), each slot is on one list by its connection's state, and what is due is a
 // timer queue. The connections keep all three up to date themselves (detail/seat.hpp), so a
 // connection in a slot may be used directly. The index takes its memory from the default
-// pool as connections come, 16 bytes for each ID and at most twice that; with none left, a
-// client is refused, or gets fewer spare IDs.
+// pool as connections come: 16 to 32 bytes for each ID while it grows, and up to 64 after
+// most have gone. With none left, a client is refused, or has fewer spare IDs until there is
+// some again.
 #pragma once
 
 #include <array>
@@ -104,7 +105,8 @@ public:
   // from here on. They may end before it or after it.
   // `closed`: storage for the records of closing and draining connections. Empty, such a
   // connection holds its slot until its period ends, and a client that finds no slot free
-  // is refused.
+  // is refused. They are this endpoint's alone until it ends: another one that takes over its
+  // connections needs records of its own.
   endpoint(const endpoint_config& cfg, std::span<connection* const> slots,
            std::span<closed_connection> closed = {}) noexcept;
   endpoint(const endpoint&) = delete;
@@ -142,8 +144,12 @@ public:
   // Has the connection a turn soon; one that is not this endpoint's, idle or closed has none.
   void ready(connection& which) noexcept;
   void ready_all() noexcept;
-  // Takes out the next: one that is ready, in their order, or else one whose timer is due;
-  // null without. `due_only` leaves the ready ones where they are, and may give one of them.
+  // The same, and before all others: for the connection of a datagram that has just come.
+  void ready_first(connection& which) noexcept;
+  // Takes out the next; null without. The one of ready_first(), then by turns one whose timer
+  // is due and one that is ready, in their order, while there are both: so each of them waits
+  // for at most one of the other kind for each that is before it. `due_only` leaves the ready
+  // ones where they are, but for one whose timer is due.
   [[nodiscard]] connection* next_turn(instant now, bool due_only = false) noexcept;
   void settle(connection& which) noexcept;
   [[nodiscard]] bool any_ready() const noexcept { return !ready_.empty(); }
@@ -184,6 +190,13 @@ private:
   void leave(detail::seat& of) noexcept override;
   // Neither ready nor timed: it has nothing left to do.
   void no_turn(detail::seat& of) noexcept;
+  // Whether a turn of this connection has a use.
+  [[nodiscard]] bool may_turn(const detail::seat& of) const noexcept {
+    return of.owner == this && of.in != place::free;
+  }
+  // Takes the ID out of the records that had it, whose periods are over: a client that comes
+  // again and again with one ID would leave an equal entry of the index in each.
+  void forget_records_of(std::uint32_t hashed, std::span<const std::byte> id) noexcept;
 
   [[nodiscard]] std::uint32_t hash(detail::name_kind kind,
                                    std::span<const std::byte> name) const noexcept;
@@ -219,13 +232,14 @@ private:
   random::key secret_;                  // the index's
   detail::id_table index_;
   // Every connection is on one of these: free ones (the last one freed is first, its memory
-  // still in the cache), handshakes with an address nobody proved (oldest first; those proven
-  // since are taken off when they are met), other live ones, closing and draining (oldest
-  // first).
+  // still in the cache), handshakes with an address nobody proved (oldest first), other live
+  // ones, closing and draining (oldest first).
   std::array<place_list, 4> places_;
   std::size_t free_ = 0; // connections on the first
   ready_list ready_;
-  time::timer_queue<detail::seat> timers_;           // set by settle()
+  bool first_ = false;                     // the next ready one goes before a due one (ready_first)
+  bool due_next_ = false;                  // the last turn was a ready one's: a due one is next
+  time::timer_queue<detail::seat> timers_; // set by settle()
   time::timer_queue<closed_connection> record_ends_; // every record; what is over is free
   endpoint_stats stats_{};
   instant window_start_{};

@@ -566,7 +566,8 @@ private:
     std::uint64_t seq = 0;
     connection_id cid;
     bool has_token = false;
-    bool named = false; // the endpoint finds us by the token (name_token)
+    bool named = false;   // the endpoint finds us by the token (name_token)
+    bool unnamed = false; // it was told of the token and refused: no memory, or too many alike
     std::array<std::byte, reset_token_size> token{};
   };
   // One network path: the peer's address and our local socket (9). Two at most: the
@@ -882,6 +883,7 @@ private:
   std::array<local_cid, max_local_cids> local_cids_{};
   std::uint64_t next_local_seq_ = 0; // the sequence number of our next connection ID
   std::uint64_t cids_issued_ = 0;    // counted against cfg_.cid_budget
+  bool cids_owed_ = false; // no memory for a spare one: tried again with the next datagram
   std::array<peer_cid, max_peer_cids> peer_cids_{};
   std::uint64_t peer_retire_prior_to_ = 0; // the largest Retire Prior To received
   // Sequence numbers at or above peer_retire_prior_to_ we retired ourselves (migration),

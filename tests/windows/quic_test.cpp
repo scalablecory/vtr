@@ -186,12 +186,13 @@ TEST_CASE("layers: a flood of refusals never holds up a QUIC server that did not
   CHECK_EQ(s->seen.refused, 0);
 }
 
-TEST_CASE("layers: a QUIC server that has refusals reported waits after each, and serves") {
+TEST_CASE("layers: a QUIC server that has refusals reported waits 1 ms after each but the first, "
+          "and serves") {
   host h;
   auto s = std::make_unique<service>(h, refusals::reported);
   const auto start = h.ex.now();
-  CHECK(echoes(h, *s, 9, time::seconds(20)));
-  CHECK(h.ex.now() - start >= time::milliseconds(511)); // 1 + 2 + ... + 256
-  CHECK_EQ(s->seen.refused, 9);
-  CHECK_EQ(s->stats.socket_errors, 9u);
+  CHECK(echoes(h, *s, 20, time::seconds(5))); // with a wait that doubles, over eleven
+  CHECK(h.ex.now() - start >= time::milliseconds(19));
+  CHECK_EQ(s->seen.refused, 20);
+  CHECK_EQ(s->stats.socket_errors, 20u);
 }

@@ -344,6 +344,11 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
   }
   if (authenticated) {
     paths_[p].received += d.size();
+    if (cids_owed_) [[unlikely]] {
+      cids_owed_ = false;
+      while (issue_cid()) {
+      }
+    }
   } else if (state_ != conn_state::draining && state_ != conn_state::closed &&
              state_ != conn_state::closing && check_reset_token(d)) {
     ++stats_.stateless_resets;
@@ -541,7 +546,10 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
   }
   if (role_ == role::server && l == level::handshake) {
     // A Handshake packet proves the client's address (8.1), and ends Initial (4.9.1).
-    paths_[active_].validated = true;
+    if (!paths_[active_].validated) {
+      paths_[active_].validated = true;
+      enter(state_); // the endpoint no longer ends us for another client
+    }
     if (!spaces_[0].discarded)
       discard(level::initial);
   }
