@@ -139,30 +139,25 @@ that does that kind of work, not the next number (13h and 13j run before 11 and 
 
 ## Resource policies
 
-One policy each, so that components do not choose locally.
+In [plan/rules-memory.md](rules-memory.md), with the owner's directions on memory, limits and
+bodies; read it before a design that holds a buffer, a table or a limit:
 
-- **Exhaustion, by layer.** A pool or allocator that is empty returns its empty form (an
-  empty lease, `nullptr`); a memory provider returns `std::expected` with its error; an
-  I/O operation completes with `io::error::no_buffer_space`; a bounded container's
-  `push`/`add` returns `false`. These stay values because the caller can wait or retry;
-  where it cannot (a full volume, a table that must hold what was loaded) the operation
-  throws `out_of_space`, and 13i's `operator new` throws `std::bad_alloc` (decision 0096
-  item 4; it does not, until 13j's E8). Panic only where the bound is a sizing error the
-  tests find (coroutine frame storage), or a throw that has neither memory nor an
-  exception slot. The caller counts each exhaustion it absorbs and, if it retries,
-  suspends first.
-- **Timers** (decision 0093): arming cannot fail. `arm()` returns nothing, a deadline
-  always arms, and a sleep completes with success or `canceled`, so the wait after a
-  failure (`io::pause_until`) always waits. Code does not test for, count or recover
-  from a refused timer. A timer is armed and disarmed only by its own executor, on that
-  executor's core; another core asks the owner, through a cancel source or a posted
-  message.
+- what exhaustion gives, by layer, and that arming a timer cannot fail;
+- an arena for each request or response, of one type; frames without buffers;
+- pools do not limit, they take pages on demand; protocol limits do; resources grow, and
+  exhaustion fails at once;
+- sizes that depend on the machine are run-time values, and servers are ready for tens of
+  thousands of connections;
+- bodies stream; buffering is the handler's choice; the heap on no-OS.
 
 ## The owner's standing directions
 
 Directions that bind every session. Those in `CLAUDE.md`'s "State" are not repeated: the
 last line waits for a milestone, Claude declares milestones, open findings go into the
-next phase.
+next phase. Those on memory, limits and bodies are in
+[plan/rules-memory.md](rules-memory.md), the rules of a board's or a cloud's bring-up in
+[phase 15](phase-15-hardware.md), and those that ended with M5 or were replaced in
+[plan/done/rules.md](done/rules.md).
 
 - **Real hardware is a later milestone, and nothing waits for it** (the owner,
   2026-12-28): "the real board will need to wait; I need to make sure you don't block the
@@ -263,11 +258,6 @@ next phase.
   the changes against fast targeted tests before the gates, mutations and footprints
   run once. Before a measuring loop (footprint, QEMU repeats), the worker reads the
   code or the disassembly, so that one build answers the question.
-- **M5 focus** (the owner, 2026-12-19): security-related diagnostics move to M6/12h for
-  another agent (since 2026-12-28 they are phase 18's, in M9). Deliver M5 features and
-  ordinary functional regression coverage; preserve existing assertions and report carried
-  failures accurately. Exception (the owner, 2026-12-21): the intermittent host HTTPS
-  handshake failures are M5 work again (phase 12g, "M5 validation").
 - **Individual execution holds** (the owner, 2026-12-19): defer the specific held task
   and continue independent M5 work without pausing the goal. A session determination
   is a dated execution record, not a technical finding or future agent instruction.
@@ -278,13 +268,6 @@ next phase.
   owner's acceptance of a deviation.
 - **Start the next phase right away** once work is under way, without waiting for
   sign-off (2026-12-08).
-- **The delegation under the owner's goal** "Execute the plan through M5" (set again
-  2026-12-13): while it is active, the lead session decides what unblocks the plan, scope
-  moves and deferrals included, and records each in a decision record or
-  `plan/decisions-and-risks.md` as "decided by Claude under the delegation", with no
-  questions to the owner. This is item 6's exception while the goal lasts; protocol
-  deviations stay outside it. A worker does not decide these: it reports them to the
-  lead.
 - **Ad-hoc branches** (2026-12-08, 2026-12-09): the session decides design questions
   itself and records each in the branch's plan; it still asks before pushing, merging or
   any outward-facing action.
@@ -299,135 +282,25 @@ next phase.
   work; its design choices are Claude's. The conventions
   are decision 0096 (what throws and what stays a value is its item 4); how code applies
   them is `.claude/rules/errors.md`.
-- **Priority** (the owner, 2026-12-14): first the hello-web demo's completion (12d's
-  "hello-web, the full demo" and every dependency it needs, pulled forward), then
-  everything else that happens before hardware, then actual hardware. `PLAN.md`'s
-  ordering section is rewritten to it once the owner approves the reorganization
-  proposal (plan/reviews/2026-12-14-plan-reorganization.md).
 - **The development process** (the owner, 2026-12-14): work runs as the lead's loop,
   `vtr-worker` agents in worktrees each merged by the lead and followed by a self-review
   whose lessons are filed before the next brief. The mechanics are the `merge-worker`
   skill (section 0). A change to the process itself is the owner's.
-- **The active execution goal** (the owner, 2026-12-18): execute M5 to completion using
-  the defined orchestration process, with only one worker at a time. This replaces the
-  two-worker allowance for this goal; the merge, checks and post-merge self-review
-  loop still applies.
 - **Compilers as they are** (the owner, 2026-12-14): no compiler is patched and no
   feature is proposed to a compiler project; designs work with the released toolchains
   the tree uses. A design that needs a compiler change is out of scope.
-- **The heap on no-OS** (the owner, 2026-12-13): no-OS code may use 13i's heap where a
-  heap fits; pools and arenas stay preferred where performance calls for them.
-- **The milestones after M4** (the owner, 2026-12-17; `plan/milestones.md`; replaced from
-  M6 on by the entry of 2026-12-28 above): M5 the hello-web showcase (closed by its
-  dashboard page), M5b the application framework (phase 12i; the owner, 2026-12-23), M6
-  its performance, M7 encrypted DNS in hello-web, M8 the Raspberry Pi drivers on QEMU and
-  models, M9 Hyper-V and Windows, M10 to M17 one per hardware target, M18 the rest of the
-  libraries, M19 the cloud images. A milestone takes items from any phase; work it needs
-  moves ahead with it. The rules below for hardware and cloud bring-up still hold, with
-  "M5" read as "the milestone before the bring-up".
 - **Phases follow the milestones** (2026-12-17, at the owner's request to review the
   phases for cohesion): each open phase belongs to one milestone, which PLAN.md's
   milestone table names, so `tools/plan.py left --milestone MN` lists that milestone's
   work and nothing else. An item a milestone needs moves into one of that milestone's
-  phases (`tools/plan.py move`), not only the milestone's text. Hardware bring-up is one
+  phases (`tools/plan.py move`), not only the milestone's text. When a milestone closes,
+  the lead reads the next one's open items and closes, with a reason, what no user of vtr
+  would miss (Claude's rule, 2026-12-28). Hardware bring-up is one
   phase per target: 15 (x86-64 bare metal, with the method every target follows) and 15b
   to 15h; "phase 15" in a README or comment means these phases together. The parts
   that need the owner stay in the phase of the milestone that needs them, in a section
   of their own ("The owner's part", 13h's "Approvals"), replacing phase 15's "The owner's
   items" below.
-- **M5, M6 and M7 as defined on 2026-12-13** (replaced, kept for their bring-up rules):
-  - M6 is hardware bring-up: phase 15, Hyper-V included.
-  - M7 is the clouds that need the owner's accounts: phase 14.
-  - Every other phase belongs to M5 (the owner folded M5b into M5).
-  - Phases 14 and 15 start only after M5, independently of each other.
-  - Bring-up only. M6 is "the code is as done as it can possibly be; now turn subsystems
-    on one by one on real hardware until they're all tested". Phases 14 and 15 write no
-    new drivers or features.
-  - Any code they need is written before the bring-up (13f, 13k, 13g's Hyper-V and
-    phase 14's "On QEMU" part) against QEMU or a model built from
-    the best references, with the model's unconfirmed points in the README under "To
-    verify on hardware".
-  - Only the part of an item that needs a board moves to that board's bring-up phase
-    (15 to 15h), and only the part that needs a cloud instance moves to phase 14's "On
-    instances".
-  - The part of an item that needs the owner (an approval, the Windows VM, listening,
-    root on the development machine) is split out into its own item, so the software
-    around it is done without waiting; since 2026-12-17 it sits in the owner's section
-    of its milestone's phase (above), no longer in phase 15. Anything Claude can do
-    without root (a per-user build, unpacked -dev packages) is done, not moved.
-  - The 13f, 13k and 15 boundary (the owner, 2026-12-14): a driver whose device QEMU
-    models or whose registers are public is 13f's; a part known only from references
-    (device trees, other systems' drivers), a board composition, a bring-up image, or a
-    measurement that needs no board is 13k's; anything that needs a board or a unit is
-    15's (the board's phase, 15 to 15h; what needs the owner, the owner's section
-    above). A README's "To verify on hardware"
-    list is walked by the board's bring-up phase, not filed as an item in 13f.
-- **Per-request arenas** (the owner, 2026-12-13): every request or response has an arena,
-  specified by the caller, for any allocation made for it, so the caller controls the
-  lifetime of what it holds. `http` first (13h's caller-specified arenas item), then every
-  protocol and application library that allocates per request or response. Arenas are not
-  type-erased (the owner, 2026-12-16): "bumping a pointer is too cheap to introduce extra
-  overhead. the inlining potential is too great to miss out on." And there is one: "an
-  arena should be a single type. an arena itself does not need a template parameter. and
-  similarly, whatever uses an arena should really only use the single arena type. there
-  doesn't need to be more than one. the arena should pull from the buffer pool when it can
-  allocate pages of a specific length, otherwise it should allocate from the
-  general-purpose heap allocator if it needs something even larger. ... the arena should
-  be designed so its fast path is 100% inlinable while its slow path (allocating a new
-  page) is in a .cpp, ideally."
-- **Coroutine frames** (the owner, 2026-12-13): a frame carries no byte buffers or large
-  tables; those come from the buffer pool or an arena. Large frames are not encouraged.
-- **Pools do not limit; protocol limits do** (the owner, 2026-12-15): object pools,
-  buffer pools and arenas have no ceiling of their own. Where a growing allocator exists
-  they grow until the system runs out of memory; memory use is bounded at a different
-  layer, by the limits that govern the work (concurrent connections, concurrent streams,
-  maximum header size, body size, flow-control windows), which are configured and
-  enforced by the protocol and server code. No per-protocol fixed cache sized to a guess
-  (HTTP/2's frame cache, 12g (c)).
-- **Resources grow; exhaustion fails at once** (the owner, 2026-12-21; decision 0124): no
-  part of the library waits for a free buffer, slot or frame. Operation tables, buffer
-  rings and per-load tables grow from the page provider like pools; nothing has a ceiling
-  or compile-time size of its own that load can reach. Out of memory is answered at once,
-  for the one operation that met it: a refusal, a 503, `no_buffer_space`, RST_STREAM; a
-  frame that cannot be allocated fails its spawn, not the process. Review every design
-  against this, not only its cost: a wait, a retry loop or a compile-time size is a red
-  flag to trace to its cap, and a fix for one cap must not build another.
-- **Pools take pages on demand** (the owner, 2026-12-16): buffer pools, object pools and
-  arena sources get their memory dynamically from a page-level provider, "akin to
-  VirtualAlloc" (reserve and commit; `mmap` hosted, the platform's memory provider with
-  no OS), not from a general-purpose heap and not from backing arrays sized at compile
-  time. An idle image holds what it uses, not its peak; the system page heap grows from
-  the provider rather than a fixed carve at boot. Pages go back to the provider when a
-  pool can return them. The work is 12g's "Pools draw pages on demand".
-- **Between embedded and general purpose; machine-dependent sizes at run time** (the
-  owner, 2026-12-16): an image discovers the RAM it has and fills it (a Raspberry Pi
-  image is the example) as its load asks, so sizes that depend on the machine or the
-  deployment, the TCP connection table among them, are run-time values, not compile-time
-  `Limits`; a build may still fix one. A general page heap is a base feature beside the
-  specific pools. Weigh later decisions by this: strict pay-for-use stays, but "sized at
-  compile time" is not by itself a goal. Counts a server scales by (connections first)
-  have no fixed ceiling in their types: "16,384 connections is very small for a modern
-  server. We must support any number of connections with a runtime configured limit"
-  (the owner, 2026-12-16). And of QUIC's endpoint, which looks through every connection
-  for each datagram: "wow that is incredibly inefficient. the server code in vtr needs to
-  be ready to support tens of thousands of concurrent connections. that does not meet the
-  enthusiast-grade intent requirement at all!" (the owner, 2026-12-28). Claude's reading:
-  no work for one packet, timer, accept or close grows with the number of connections, in
-  every protocol and on every host, and a README's "fine for tens" is an open defect, not
-  a known hazard. Limits are configured, never a share of memory: "total
-  connection count, and total request size, are the two limiting factors. there will be
-  no 'connections take half of system memory' type limit: that is entirely unscalable
-  with regard to balancing the entire system" (the owner, 2026-12-16), and the second
-  factor is the request head: "the limit is 'total request headers (including request
-  line) size'. the 'total request size' (content-wise) doesn't make sense to restrict
-  because we should generally not be buffering content unbounded, but processing it
-  streaming-wise". Pools grow on demand to what those limits ask.
-- **Bodies stream; buffering is the handler's choice** (the owner, 2026-12-15): a
-  request or response body is never bounded by a buffer's size. The server hands a body
-  to the handler as it arrives, with the protocol's own back-pressure (TCP's window,
-  HTTP/2's and HTTP/3's stream flow control) holding the sender while the handler is
-  slow; whole-body buffering happens only where a handler asks for it (a typed body
-  parameter read into the request arena), bounded by the configured body limit.
 
 ## External test evidence
 

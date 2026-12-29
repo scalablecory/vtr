@@ -295,7 +295,7 @@ public:
   // Connections whose state is held (live or ending), and handler tasks running.
   [[nodiscard]] std::size_t sessions() const noexcept { return session_count_; }
   [[nodiscard]] std::size_t running() const noexcept { return running_; }
-  // The driver, for its wake() (a task that queued output outside a turn calls it).
+  // The driver, for its wake(connection) (a task that queued output outside a turn calls it).
   [[nodiscard]] quic::driver<Socket, Timers>& datagram_driver() noexcept { return driver_; }
   // The handler tasks' frame source. For detail::request_run only.
   [[nodiscard]] decltype(auto) task_frames() const noexcept { return frames_.get(); }
@@ -384,7 +384,10 @@ private:
                                                   alloc::arena& arena, io::cancel_token stop);
   void stream_failed(run& r, const http::request_head& head, const std::exception* what,
                      response_stream& out) noexcept;
-  void wake() noexcept { driver_.wake(); }
+  // Every connection has a turn: for what concerns all of them (a stop, the one timer).
+  void wake_all() noexcept { driver_.wake(); }
+  // Only `s`'s has: what every request does, whose cost must not grow with the connections.
+  void wake(const session& s) noexcept;
 
   Timers* timers_;
   buffer_pool* responses_;

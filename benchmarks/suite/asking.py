@@ -68,6 +68,8 @@ def ask(way, shop, method, path, head, body):
     fields = ['%s: %s' % field if field[1] else field[0] + ';' for field in head.items()]
     command = [curl(), '-q', '-sS', '-i', told, '--noproxy', '*', '--max-time', str(SECONDS),
                '--cacert', shop.certificate, '--path-as-is', '--globoff', '--request', method]
+    if scheme == 'https':  # the contract's
+        command += ['--tls13-ciphers', 'TLS_AES_128_GCM_SHA256', '--curves', 'X25519']
     for field in fields:
         command += ['-H', field]
     if body is not None:
@@ -78,19 +80,23 @@ def ask(way, shop, method, path, head, body):
     if done.returncode != 0:
         raise NoAnswer('curl %s: %s' % (told, done.stderr.decode().strip()))
     reply = io.BytesIO(done.stdout)
-    spoken, status = reply.readline().split()[:2]
-    if spoken.decode() != version:
-        raise NoAnswer('%s was spoken, not %s' % (spoken.decode(), version))
-    return Answer(int(status), http.client.parse_headers(reply), reply.read())
+    status = 100
+    while status == 100:  # curl asks before it sends a large body
+        spoken, status = reply.readline().split()[:2]
+        if spoken.decode() != version:
+            raise NoAnswer('%s was spoken, not %s' % (spoken.decode(), version))
+        status, head = int(status), http.client.parse_headers(reply)
+    return Answer(status, head, reply.read())
 
 
 class Relay:
     """Between a server and one of its databases. What that sends while `held` is not 0 arrives that
-    many seconds later, so the time of a call tells how often it waited for an answer."""
+    many seconds later, so the time of a call tells how often it waited for an answer. `noted` is
+    all that the server sent."""
 
     def __init__(self, target):
-        self.target, self.held = target, 0
-        self.listener = socket.create_server(('127.0.0.1', 0), backlog=128)
+        self.target, self.held, self.noted = target, 0, bytearray()
+        self.listener = socket.create_server(('127.0.0.1', 0), backlog=1024)
         self.port = self.listener.getsockname()[1]
         self.start(self.accept)
 
@@ -115,10 +121,10 @@ class Relay:
                 self.start(self.take, line, answers)
                 self.start(self.answer, answers, server, line)
 
-    @staticmethod
-    def ask_on(server, line):
+    def ask_on(self, server, line):
         with contextlib.suppress(OSError):
             while piece := server.recv(65536):
+                self.noted += piece
                 line.sendall(piece)
         with contextlib.suppress(OSError):
             line.shutdown(socket.SHUT_RDWR)

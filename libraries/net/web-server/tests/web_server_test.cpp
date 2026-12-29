@@ -540,10 +540,10 @@ std::vector<std::string> later_lines(const Network& net) {
   const std::vector<std::string>& all = net.told();
   return {all.begin() + (all.empty() ? 0 : 1), all.end()};
 }
-// One whose system knows the reason.
+// One that knows the reason, as a system's network does.
 struct full_machine_that_knows : full_machine {
-  static std::string_view why_full(io::error, std::span<char> room) noexcept {
-    std::string_view text = "it is Sunday";
+  static std::string_view why_full(io::error code, std::span<char> room) noexcept {
+    const std::string_view text = code == io::error::no_descriptors ? "it is Sunday" : "no memory";
     std::copy(text.begin(), text.end(), room.begin());
     return {room.data(), text.size()};
   }
@@ -561,9 +561,9 @@ task<void> full_for(scene_on<Network>& on, time::duration time) {
 
 TEST_CASE(
     "web server: that nobody gets in for want of room is told once an hour, with the reason") {
-  scene_on<full_machine> at;
+  scene_on<full_machine_that_knows> at;
   full_machine::why = io::error::no_descriptors;
-  play(at, [](scene_on<full_machine>& on) -> task<void> {
+  play(at, [](scene_on<full_machine_that_knows>& on) -> task<void> {
     caller stays(on.net);
     (void)co_await stays.connect();
     (void)co_await stays.say(get("/news"));
@@ -582,23 +582,18 @@ TEST_CASE(
   full_machine::why = io::error::no_descriptors;
   const std::vector<std::string> said = later_lines(at.net);
   REQUIRE(said.size() == 3u);
-  CHECK_EQ(said[0],
-           "no more connections get in for now, with 1 open: the system gives this program "
-           "no more of them");
-  CHECK_EQ(said[1],
-           "no more connections get in for now, with 1 open: there is no memory for another one");
+  CHECK_EQ(said[0], "no more connections get in for now, with 1 open: it is Sunday");
+  CHECK_EQ(said[1], "no more connections get in for now, with 1 open: no memory");
   CHECK(said[2].starts_with("no more connections get in for now, with "));
 }
 
-TEST_CASE("web server: a network that knows why there is no room says it in the server's line") {
-  scene_on<full_machine_that_knows> at;
-  play(at, [](scene_on<full_machine_that_knows>& on) -> task<void> {
+TEST_CASE("web server: on a network that cannot say why there is no room, nothing is told") {
+  scene_on<full_machine> at;
+  play(at, [](scene_on<full_machine>& on) -> task<void> {
     co_await full_for(on, 1_s);
     on.stop();
   });
-  const std::vector<std::string> said = later_lines(at.net);
-  REQUIRE(said.size() == 1u);
-  CHECK_EQ(said[0], "no more connections get in for now, with 0 open: it is Sunday");
+  CHECK(later_lines(at.net).empty());
 }
 
 TEST_CASE("web server: over the limit of requests is 503, and the connection stays") {

@@ -29,4 +29,6 @@ public record CountersAnswer(ClientCounters Postgres, ClientCounters Memcached, 
 [JsonSerializable(typeof(Order))]
 [JsonSerializable(typeof(Failure))]
 [JsonSerializable(typeof(CountersAnswer))]
+[JsonSerializable(typeof(Greeting))]
+[JsonSerializable(typeof(World[]))]
 public partial class ShopJson : JsonSerializerContext;

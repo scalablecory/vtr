@@ -236,7 +236,7 @@ load::tally one_second(const papers& server, const load::belief& whom, behaviour
   const load::right_answer hello{.status = 200, .content = "hello"};
   load::part mine;
   mine.to = io::ipv6_endpoint(io::ipv6_address::loopback(), 8443);
-  mine.request = "GET / HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  mine.page.authority = "localhost";
   mine.right = &hello;
   mine.connections = 4;
   how.who = &server.who;
@@ -287,7 +287,8 @@ TEST_CASE("load: the report names TLS, and how many connections were made in the
   seen.asked = seen.right = seen.done_in_time = seen.ended_in_time = 5000;
   const std::vector<load::tally> kept{seen};
   const std::string quiet = load::report(*what, 1, true, kept, {});
-  CHECK(has(quiet, "https://localhost:8443/\nHTTP/1.1 by TLS 1.3, 64 connections"));
+  CHECK(has(quiet, "https://localhost:8443/\nHTTP/1.1 by TLS 1.3 with "
+                   "TLS_AES_128_GCM_SHA256 and X25519, 64 connections"));
   CHECK(!has(quiet, "new connection"));
   seen.connected_in_time = 1234;
   const std::vector<load::tally> ended{seen};

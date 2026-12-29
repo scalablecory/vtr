@@ -4,6 +4,32 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a server's work for one datagram, due timer or new client does not grow with
+  its connections (README, "Benchmarks"). An `endpoint` finds a connection by a hash index
+  of its IDs and its client's reset tokens, has its connections in lists by state and in a
+  timer queue, and `driver::serve` gives turns only to those that something happened to.
+  The connections tell the endpoint of their IDs and states themselves; a program that
+  drives them by hand changes nothing. No packet changes.
+- Added: `driver::wake(connection)`, a turn for one connection of the server;
+  `driver::wake()` still runs all. The end of a wait by a timer now runs only the
+  connections whose timer is due: hazard "A server's connection sends in its own turn".
+- Added: for a driver of one's own, `endpoint::ready`, `ready_first`, `ready_all`,
+  `next_turn`, `settle`, `any_ready` and `next_timeout`; for tests `consistent`.
+- Fixed: a client that the socket could not send to (no route, a refusal by ICMP) made the
+  driver sleep up to a second within `serve`, and ten of them stopped the server for all
+  others. Such a datagram is lost and its connection's timers repeat it. A failed receive
+  no longer stops the turns either.
+- Fixed: a connection ID that the peer issued in the frame that retired the one in use was
+  sent to without being marked as used, so its stateless reset token was not recognised.
+- Changed: `endpoint` takes memory for its index from `alloc::default_pool`; it is neither
+  copied nor moved, and `closed_connection` is a node of its timer queue. A client that
+  there is no memory for is refused.
+- Changed: a server's connection that found no buffer to send with is tried again after 1
+  to 16 ms, no longer at its own next timer or datagram.
+- Changed: a stateless reset is found by its token, and the connection must be at the
+  source address, as before; hazard "A client's stateless reset is recognised by its token
+  alone". Eight connections at most are found by one token.
+- Hazard added: "All slots are there from the start".
 - Added: `connection::streams_acknowledged(kind)`, true while the peer has acknowledged
   every octet and FIN written on every stream of that kind (a reset stream's are not asked
   about, nor a stream with nothing written): what HTTP/3's idle bound asks of the request

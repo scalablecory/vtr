@@ -1,7 +1,11 @@
 // What a run saw: counts of how its requests ended, and the times of the right answers.
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
+#include <limits>
+#include <string_view>
 #include <utility>
 #include <vtr/time/time.hpp>
 
@@ -19,13 +23,14 @@ struct thread_use {
 struct tally {
   histogram latency;  // of the right answers, and the waits of the unanswered
   histogram lateness; // of the tool: from when a request could go out until it did
-  // The requests that count (the top of worker.hpp): asked is the sum of the six below it.
+  // The requests that count (the top of worker.hpp): asked is the sum of the seven below it.
   std::uint64_t asked = 0;
   std::uint64_t right = 0;
   std::uint64_t wrong_status = 0;
   std::uint64_t wrong_content = 0; // of another length than the right one's
   std::uint64_t changed = 0;       // of its status and length, with other bytes
   std::uint64_t lost = 0;          // the connection failed, or what came was no answer
+  std::uint64_t cut_off = 0;       // the server ended it without a whole answer, and nothing else
   std::uint64_t unanswered = 0;    // when the patience was over
   // The right answers that came in the measured time, whenever they were asked for.
   std::uint64_t done_in_time = 0;
@@ -37,6 +42,13 @@ struct tally {
   // connection of which the server had said that it ends, and on one that ended without a word.
   std::uint64_t sent_again = 0;
   std::uint64_t dropped = 0;
+  // Those that went out again since the server had ended their connection with an error; how many
+  // connections it ended so, and the last error's name.
+  std::uint64_t thrown_back = 0;
+  std::uint64_t broken_off = 0;
+  std::string_view broken_off_with; // of static storage
+  // The fewest requests that the server took at once on a connection, by its own word.
+  std::size_t least_at_once = std::numeric_limits<std::size_t>::max();
   // Those that were the first on a connection after a long idle time, and how many of them went
   // like the dropped ones. Servers end a connection that is idle for long, and a request can cross
   // with that: nobody can say of one which it was. settle() says it of many.
@@ -62,12 +74,18 @@ struct tally {
     wrong_content += other.wrong_content;
     changed += other.changed;
     lost += other.lost;
+    cut_off += other.cut_off;
     unanswered += other.unanswered;
     done_in_time += other.done_in_time;
     due_in_time += other.due_in_time;
     ended_in_time += other.ended_in_time;
     sent_again += other.sent_again;
     dropped += other.dropped;
+    thrown_back += other.thrown_back;
+    broken_off += other.broken_off;
+    if (!other.broken_off_with.empty())
+      broken_off_with = other.broken_off_with;
+    least_at_once = std::min(least_at_once, other.least_at_once);
     idle_sent += other.idle_sent;
     idle_dropped += other.idle_dropped;
     connected_in_time += other.connected_in_time;
@@ -104,7 +122,7 @@ struct tally {
 
   // The requests that did not get the right answer, or not at once.
   [[nodiscard]] std::uint64_t went_wrong() const noexcept {
-    return wrong_status + wrong_content + changed + lost + dropped;
+    return wrong_status + wrong_content + changed + lost + cut_off + dropped + thrown_back;
   }
 };
 

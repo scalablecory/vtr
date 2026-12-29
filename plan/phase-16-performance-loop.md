@@ -24,6 +24,23 @@ costs that no trace asks for stay in 12k, 12j and 17.
 
 - [ ] 1. Fair first. The repairs that change numbers are on main before a baseline counts:
       many connections, tables that grow, HTTP/3's rate, large answers. They are below.
+  - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
+        grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
+        gives a turn to its own connection alone (`http3_server_bounds_test`).
+  - [ ] HTTP/3 with 10,000 connections and more over a real socket is untested: the load
+        tool has no HTTP/3 yet.
+  - [ ] `http3::server` looks through the states of all connections in each turn
+        (`live_of`, `sweep`, `free_dead`), for each new one (`from_address`) and while it
+        stops (`slots_ended`), and its one timer turns all of them.
+  - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
+        their number is a limit that nobody configured (decision 0287 item 9).
+  - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
+        of 1.8 ms, during which the server does nothing else.
+  - [ ] On a socket that reports ICMP, reports that never end may keep a QUIC server from
+        its datagrams: two in a row make a receive wait 1 ms. By reading, not reproduced;
+        our servers' sockets do not report it.
+  - [ ] Two live paths of a QUIC connection whose IDs one NEW_CONNECTION_ID frame retires
+        can go on with the same new ID, which lets an observer link them (RFC 9000 9.5).
 - [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
       at 50 % of the processor, on this PC, then on the Linux computer.
 - [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as
@@ -171,6 +188,21 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The rules on record: a research note with every rule quoted, the archive's revision
       and its checker of answers, and which entries run beside vtr. They are third-party
       programs for development only, so a decision record; installs wait for the owner.
+  - [x] The rules for the answers, read at the source on 2026-12-28, and what differs from
+        the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
+        suite's contract.
+- [ ] The seven tests beside the shop on the benchmark suite's other two servers, checked
+      by its conformance test (`benchmarks/suite/techempower.py`) over each version of
+      HTTP.
+  - [x] ASP.NET Core, all seven: the page of `/fortunes` is a Razor component, the cache
+        of `/cached-queries` is .NET's `MemoryCache` with a limit of its size.
+  - [x] Tokio, five: `/plaintext`, `/json`, `/db`, `/queries` and `/updates`. For
+        `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
+        together, an option that hyper calls experimental; the page says so.
+  - [ ] Tokio's `/fortunes` and `/cached-queries`: they need a template library (askama)
+        and a cache library (moka), which wait for the owner's yes. Until then the
+        conformance test runs with `--without /cached-queries,/fortunes`, says so in its
+        result, and ends with 3.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in
@@ -182,11 +214,8 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
       `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
       `/cached-queries`.
-  - [ ] A client for a database, a library of its own: none is written or planned. Likely
-        PostgreSQL's protocol, whose rules on pipelining the tests spell out. A decision
-        record first, then the new-library gates, its parser fuzzed. It is by far the
-        largest part. The alternative is to close M6 with the two tests above and leave
-        this for M18's storage; the lead decides that when the record has its size.
+  - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+    pipelining.
   - [ ] What the application still needs from `web`: HTML from a template with its text
         escaped, a list that grows, a cache that evicts. Look for what is there first.
 - [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
@@ -270,7 +299,7 @@ and the last round's hardware are not in what was read. The first item settles t
 
 ## The owner's part
 
-The lead asks for all of these at once; each says what it unlocks.
+The lead asks for the first three at once; each says what it unlocks.
 
 - [ ] The way from the Hyper-V machine to the database: a port and a firewall rule. Unlocks
       the rows of vtr on Hyper-V that use the database.
@@ -278,4 +307,8 @@ The lead asks for all of these at once; each says what it unlocks.
 - [ ] When the suite may have the whole PC. Unlocks numbers above 4 threads.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
       baseline and traces.
+
+      This and the next one wait: the owner, 2026-12-28, asked whether
+      that computer may get the installs: "don't worry about the linux lead right now."
+      Nobody asks again until the suite works on this PC.
 - [ ] Starting the Linux lead, when item 12's page is there.

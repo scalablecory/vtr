@@ -7,6 +7,9 @@ products, order some, and look at their orders.
 Version 1, since the first server passed the conformance test (`conformance.py`). A change
 is a new version, and results of two versions are not compared.
 
+A second part, `techempower.md`, has seven more calls that each server answers beside
+these, for readers who know TechEmpower's tests. It changes nothing here.
+
 ## The eight calls
 
 | | Call | Answer | Database work |
@@ -81,7 +84,8 @@ Each call with a token, in this order:
 2. Else ask PostgreSQL (`session`). A row is put into memcached, and that is awaited.
 3. No row: 401. That there was none is not kept.
 
-A memcached that does not answer is a miss, not a failure. Call 1 puts the new session
+A memcached that does not answer is a miss, not a failure, also for calls 1 and 2; it is
+waited for at most 1 second for each command. Call 1 puts the new session
 into memcached too. Call 2 deletes the row first, then the key. A look-up that crosses a
 logout can keep the token good for 300 seconds more; the short time is there for that.
 
@@ -205,6 +209,10 @@ with a relay that holds back what PostgreSQL answers, and prints what each serve
 | connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |
+| connections that wait to be accepted, at each TCP port | 4,096 | Linux's own limit (`somaxconn`). With 128, Tokio's default, a client that opens thousands at once waits a second for half of them |
+| requests at once on one connection of HTTP/2 or HTTP/3 | 100 | Kestrel's default; the load tool stays within it |
+| receive buffer of the UDP port | 4 MiB asked for | one socket receives for all connections. The system gives no more than `rmem_max`; the page says what it gave |
+| TLS | TLS_AES_128_GCM_SHA256 and X25519 | the load tool offers these alone, which decides it for every server. Browsers mostly choose X25519MLKEM768 today, so the page's handshakes are cheaper than theirs |
 
 Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-256.
 
@@ -214,7 +222,9 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 `{"postgres":{"open":8,"behind":0,"waited":0,"waited_ns":0},"memcached":{"open":8,"behind":0,"waited":0,"waited_ns":0},"busy_ns":[0]}`.
 
 - `open`: connections now. `behind`: requests to it, since the start, that were sent on a
-  connection which still owed an answer. `waited`: those that had to wait for a
+  connection which still owed the answer to another one, also when nobody waits for that
+  answer any more. Each counts once, however many are before it. A connection that serves
+  one request at a time has none. `waited`: those that had to wait for a
   connection first, one that is just being made among them, and `waited_ns` how long all
   of these waited together.
 - A number that a platform's client does not tell is `null`, and the result page says so.
@@ -279,7 +289,7 @@ The question for a doubt: would somebody who runs this in production write it so
 |---|---|
 | this contract, the statements, the number of transactions | the web framework, the JSON library, the clients of the database and the cache |
 | the limits above, the password's cost | threads, memory allocator, garbage collector, as the platform's guide for production says |
-| the certificate (ECDSA P-256), TLS 1.3, and the cipher and key exchange, by offering one of each | the TLS library |
+| the certificate (ECDSA P-256), TLS 1.3, and the cipher and key exchange above | the TLS library |
 | an optimized build | how the build is optimized, by documented options |
 
 Nobody keeps products or orders in the server, sends an answer that was made before its

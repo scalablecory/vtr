@@ -39,7 +39,7 @@ def announce():
     print('ci: scope=' + CURRENT)
     if CURRENT == 'm5':
         for name in DEFERRED:
-            print('ci: NOT RUN (deferred to M6): ' + name)
+            print('ci: NOT RUN (deferred to phase 18): ' + name)
 
 
 def fresh_log(base, name):

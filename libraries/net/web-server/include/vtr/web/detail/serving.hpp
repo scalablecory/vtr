@@ -90,8 +90,6 @@ struct serving {
   unsigned untold = 0;
   line last_untold;         // it says how many came before it; to tell when `untold` is not zero
   bool tells_later = false; // a task waits to tell it
-  // Until when nothing is said of accepts that find no descriptor, and no memory.
-  time::instant quiet_about_full[2]{};
 
   io::cancel_source ending; // requested when nothing more is accepted
   io::cancel_source cut;    // requested when the time for the last answers is over
@@ -233,8 +231,8 @@ line ending_line(unsigned running, unsigned arriving, bool by_key) noexcept;
 // "still waiting: 1 handler goes on after its request was stopped"
 line waiting_line(unsigned running) noexcept;
 // "no more connections get in for now, with 1019 open: this program may have 1024 files ...".
-// `reason` is the network's; where that is empty, what `why` says.
-line full_line(unsigned open, io::error why, std::string_view reason) noexcept;
+// `reason` is the network's.
+line full_line(unsigned open, std::string_view reason) noexcept;
 
 // What a listener refused, as serve_error where that says more.
 std::optional<serve_error> why_no_listener(const failure& below, std::uint16_t port) noexcept;

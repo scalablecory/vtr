@@ -5,6 +5,7 @@
 // round-trip check).
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <vtr/http2/hpack.hpp>
 
 using namespace vtr::http2;
@@ -19,12 +20,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   // SETTINGS_HEADER_TABLE_SIZE: 4096, or 0 to 4064 (then the first block must lower it).
   const std::uint32_t settings =
       (data[0] & 0x80) ? 4096u : static_cast<std::uint32_t>(data[0]) << 5;
-  hpack::dynamic_table t(table, slots, 4096);
+  // With both upper bits the table grows from nothing, and the output has room for few octets.
+  const bool grows = (data[0] & 0xc0) == 0xc0;
+  hpack::dynamic_table t =
+      grows ? hpack::dynamic_table(nullptr, 4096, 4096) : hpack::dynamic_table(table, slots, 4096);
   hpack::decoder d(t, 4096);
   d.set_settings_max(settings); // acknowledged before the first block: an update is required
   static char out[16384 + 4096];
   static vtr::http::field fields[64];
   const std::uint32_t max_list = 256u + static_cast<std::uint32_t>(data[1]) * 64u;
+  const std::span<char> room = std::span(out).first(grows ? data[1] : sizeof out);
   // Blocks split at data-derived points.
   std::size_t at = 3;
   const std::size_t step = 1 + data[2];
@@ -37,7 +42,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   static std::byte blk[(16384 + 4096) * 2];
   while (at < size) {
     const std::size_t n = size - at < step ? size - at : step;
-    const auto r = d.decode({in + at, n}, {out, fields, max_list});
+    const auto r = d.decode({in + at, n}, {room, fields, max_list});
     at += n;
     if (!r)
       continue; // a connection would end here; keep fuzzing the table's state

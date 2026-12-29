@@ -1,4 +1,5 @@
 #include "report.hpp"
+#include "secure.hpp"
 
 #include <algorithm>
 #include <array>
@@ -82,11 +83,19 @@ void add_failures(std::string& out, const tally& all) {
        "got a content of another length than the first answer had, and do not count as done.");
   line(all.changed, "got another content than the first answer had, and do not count as done.");
   line(all.lost, "got lost with their connection, and do not count as done.");
+  line(all.cut_off, "were ended by the server without a whole answer, on a connection that went "
+                    "on, and do not count as done.");
   line(all.dropped, "were dropped: the server ended the connection without a word and without an "
                     "answer. They were sent again, and the time of both tries is in the times "
                     "above.");
   line(all.sent_again, "were sent again, as the server had said that it ends the connection. That "
                        "is ordinary.");
+  if (all.broken_off != 0)
+    out += with_commas(all.broken_off) +
+           (all.broken_off == 1 ? " connection was" : " connections were") +
+           " ended by the server with an error: " + std::string(all.broken_off_with) + ".\n";
+  line(all.thrown_back, "were thrown back by that. They were sent again, and the time of both "
+                        "tries is in the times above.");
   line(all.idle_dropped,
        "were sent again: their connection ended just after it had been idle for 100 ms or longer. "
        "The server ends such connections by itself, or it dropped the request: this program "
@@ -185,6 +194,23 @@ std::string too_little_text() {
          "process does its work. Name that one with --server-pid";
 }
 
+std::string odd_processors_text(std::string_view server, std::size_t given, std::size_t all) {
+  return std::string(server) + " was started on " + processors_text(given) +
+         ", and its threads may run on " + std::to_string(all) +
+         ": a library can choose for its own threads, as MsQuic does for HTTP/3. Say how many the "
+         "server was given, as in --server-processors " +
+         std::to_string(given);
+}
+
+std::string odd_status(std::uint16_t status) {
+  if (status < 300)
+    return "";
+  const std::string begin = "The server answers with status " + std::to_string(status) + ". ";
+  if (status == 401)
+    return begin + "It wants a sign-in: --header \"Authorization: Bearer abc\" sends one along.\n";
+  return begin + "Is it the right page?\n";
+}
+
 std::string whole_percent(double share) {
   std::array<char, 32> text;
   std::snprintf(text.data(), text.size(), "%.0f %%", share * 100);
@@ -238,6 +264,12 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back(with_commas(in.all.idle_dropped) + perhaps_dropped);
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
+  if (!server.before.steady)
+    out.push_back("not warmed up");
+  if (in.all.broken_off != 0)
+    out.push_back("connections ended with an error");
+  if (in.all.least_at_once < what.at_once)
+    out.push_back("at most " + with_commas(in.all.least_at_once) + " at once on a connection");
   if (in.rate_not_held)
     out.push_back("rate not held");
   if (in.share_moved)
@@ -313,8 +345,11 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
 
-  std::string out = "\n" + what.to.address() + "\nHTTP/1.1" +
-                    (what.to.secure ? " by TLS 1.3, " : ", ") + with_commas(what.connections) +
+  std::string out = "\n" + what.to.address() + "\n" + std::string(name_of(what.speaks)) +
+                    (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
+                     : what.speaks == protocol::http2 ? " without TLS (h2c)"
+                                                      : "") +
+                    ", " + with_commas(what.connections) +
                     (what.connections == 1 ? " connection, " : " connections, ") +
                     with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
@@ -322,9 +357,12 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (!what.server_cpu.empty())
     out += " for " + std::to_string(what.server_cpu.front()) + " % of the server's processors";
   out += "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
-         std::to_string(what.seconds) + " s after " + std::to_string(what.warm_up) +
-         " s of warm-up, " + std::to_string(threads) +
-         (threads == 1 ? " thread makes" : " threads make") + " the load\n\n";
+         std::to_string(what.seconds) + " s " +
+         (server.before.seconds != 0
+              ? "after " + std::to_string(server.before.seconds) + " s of warm-up, "
+              : "without a warm-up, ") +
+         std::to_string(threads) + (threads == 1 ? " thread makes" : " threads make") +
+         " the load\n\n";
   if (all.right == 0) {
     out += "No right answer came.\n";
     add_failures(out, all);
@@ -372,6 +410,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
   out += "\n";
 
+  if (all.least_at_once < what.at_once)
+    out += "The server took at least for a while no more than " + with_commas(all.least_at_once) +
+           " requests at once on a connection, not " + with_commas(what.at_once) +
+           ": the others waited for that, and it is in the times above. Fewer would not wait: "
+           "give more --connections, and --at-once " +
+           std::to_string(std::max<std::size_t>(all.least_at_once, 1)) + ".\n";
+  if (!server.before.steady)
+    out += "At the end of the warm-up the server's times or answers still changed from second to "
+           "second, so these numbers may be others a minute later: a longer --warm-up shows it.\n";
   add_failures(out, all);
   add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);
@@ -388,14 +435,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     if (in.tool_late)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
   } else if (!server.shares.empty() && in.share < full_server && !in.one_thread_full) {
-    out += "The server's processors were not full: it waited for something else, as a disk or a "
-           "database, or for more --connections.\n";
+    if (!in.server_in_line) // else it waited for its processors: a line below says so
+      out += "The server's processors were not full: it waited for something else, as a disk or a "
+             "database, or for more --connections.\n";
   } else {
     out += "The server had all that it could do, so these are the times of a full server. --rate "
            "or --server-cpu shows those at a set load.\n";
   }
-  if (server.too_little)
-    out += "How much the server computed is not known: " + too_little_text() + ".\n";
+  if (!server.unknown.empty())
+    out += "How much the server computed is not known: " + server.unknown + ".\n";
   if (!server.shares.empty())
     out += "The server's CPU is what " + server.name + " computed, of the time of " +
            processors_text(server.processors) +

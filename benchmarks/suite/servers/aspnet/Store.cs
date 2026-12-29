@@ -218,6 +218,80 @@ public sealed class Store(NpgsqlDataSource database)
         return lines;
     }
 
+    const string SelectWorld = "select id, randomnumber from world where id = $1";
+
+    public async Task<World> FindWorld(int id)
+    {
+        await using var connection = await Open();
+        await using var command = new NpgsqlCommand(SelectWorld, connection)
+        { Parameters = { Value(id) } };
+        await using var rows = await command.ExecuteReaderAsync();
+        await rows.ReadAsync();
+        return new(rows.GetInt32(0), rows.GetInt32(1));
+    }
+
+    public async Task<World[]> FindWorlds(int[] ids)
+    {
+        await using var connection = await Open();
+        return await FindEach(connection, SelectWorld, ids);
+    }
+
+    public async Task<World[]> FindCachedWorlds(int[] ids)
+    {
+        await using var connection = await Open();
+        return await FindEach(connection, "select id, randomnumber from cachedworld where id = $1",
+            ids);
+    }
+
+    /// <summary>Reads the rows, and keeps a new number in each.</summary>
+    public async Task<World[]> RenewWorlds(int[] ids, Func<int> draw)
+    {
+        await using var connection = await Open();
+        var worlds = await FindEach(connection, SelectWorld, ids);
+        foreach (ref var world in worlds.AsSpan())
+            world = world with { RandomNumber = draw() };
+        await using var command = new NpgsqlCommand("""
+            with locked as (
+              select id from world where id = any($1::int[]) order by id for no key update
+            )
+            update world w set randomnumber = n.number
+              from unnest($1::int[], $2::int[]) as n(id, number) join locked using (id)
+             where w.id = n.id
+            """, connection)
+        { Parameters = { Value(ids), Value(worlds.Select(world => world.RandomNumber).ToArray()) } };
+        await command.ExecuteNonQueryAsync();
+        return worlds;
+    }
+
+    /// <summary>A statement for each id, all on their way at once and each with an end of its own:
+    /// techempower.md allows no other way to save the round trips.</summary>
+    static async Task<World[]> FindEach(NpgsqlConnection connection, string select, int[] ids)
+    {
+        await using var batch = new NpgsqlBatch(connection) { EnableErrorBarriers = true };
+        foreach (var id in ids)
+            batch.BatchCommands.Add(new(select) { Parameters = { Value(id) } });
+        await using var rows = await batch.ExecuteReaderAsync();
+        var worlds = new World[ids.Length];
+        for (var i = 0; i < worlds.Length; i++)
+        {
+            await rows.ReadAsync();
+            worlds[i] = new(rows.GetInt32(0), rows.GetInt32(1));
+            await rows.NextResultAsync();
+        }
+        return worlds;
+    }
+
+    public async Task<List<Fortune>> ListFortunes()
+    {
+        await using var connection = await Open();
+        await using var command = new NpgsqlCommand("select id, message from fortune", connection);
+        await using var rows = await command.ExecuteReaderAsync();
+        var fortunes = new List<Fortune>();
+        while (await rows.ReadAsync())
+            fortunes.Add(new(rows.GetInt32(0), rows.GetString(1)));
+        return fortunes;
+    }
+
     async ValueTask<NpgsqlConnection> Open()
     {
         var opening = database.OpenConnectionAsync();

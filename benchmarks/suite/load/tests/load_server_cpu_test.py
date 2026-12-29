@@ -154,6 +154,27 @@ class ServersCpu(unittest.TestCase):
         self.assertRegex(done.stderr, r'^load: load_plain_serv \(process \d+\) may run on 2 '
                                       r'processors, so --server-processors 3 is too many')
 
+    def test_a_server_whose_threads_choose_other_processors(self):
+        told = (r'load_plain_serv \(process \d+\) was started on 1 processor, and its threads may '
+                r'run on 2: .* --server-processors 1\b')
+
+        def of(form, *args):
+            with contextlib.ExitStack() as stack:
+                with on_processors(2):
+                    port, _ = stack.enter_context(server(0, -1, 0, 100, form))
+                return load(port, '--connections=8', *args)
+        # The thread of "late" comes with the load, so only a look after that finds it.
+        for form, ends in (('strays', 2), ('late', 1)):
+            plain = of(form)
+            self.assertEqual(plain.returncode, 0, plain.stderr)
+            self.assertRegex(plain.stdout, 'How much the server computed is not known: ' + told)
+            self.assertNotIn("server's CPU  ", plain.stdout)
+            shares = of(form, '--server-cpu=50')
+            self.assertEqual(shares.returncode, ends, shares.stderr)
+            self.assertRegex(shares.stderr, '^load: ' + told)
+            given = of(form, '--server-processors=1')
+            self.assertRegex(given.stdout, r"\nserver's CPU +\d+\.\d %\n")
+
     def test_the_tools_own_processor_is_taken_by_another_program(self):
         one = min(os.sched_getaffinity(0))
         # Without a rate it has always something to do: one that sleeps is let in first.

@@ -15,14 +15,14 @@ use hyper_util::{
     service::TowerToHyperService,
 };
 use rustls::{
-    ServerConfig,
+    CipherSuite, NamedGroup, ServerConfig,
     crypto::aws_lc_rs::default_provider,
     pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject},
     version::TLS13,
 };
 use tokio::{
     io::{AsyncRead, AsyncWrite},
-    net::TcpListener,
+    net::TcpSocket,
     select,
     time::timeout,
 };
@@ -32,8 +32,14 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 use crate::http3;
 
 const HANDSHAKE_PATIENCE: Duration = Duration::from_secs(10);
-/// How long an HTTP/1.1 connection may be idle, or take to send the head of a request.
-const HEAD_PATIENCE: Duration = Duration::from_secs(120);
+/// How long a connection of HTTP/1.1 or HTTP/3 may be idle, or one of HTTP/1.1 take to send the
+/// head of a request.
+pub const IDLE_PATIENCE: Duration = Duration::from_secs(120);
+/// Of HTTP/2 and HTTP/3, on one connection.
+pub const MOST_STREAMS: u32 = 100;
+pub const LARGEST_HEAD: u32 = 32 * 1024;
+/// Connections that wait to be accepted. `TcpListener::bind` has 128, less than come at once.
+const BACKLOG: u32 = 4096;
 const STOP_PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy)]
@@ -51,15 +57,17 @@ enum Ways {
 #[derive(Clone)]
 pub struct Server {
     pub app: Router,
-    /// The tasks of connections, and of requests over HTTP/3.
+    /// The tasks of connections.
     pub running: TaskTracker,
     pub stopping: CancellationToken,
+    pipeline_flush: bool,
 }
 
 impl Server {
-    pub fn new(app: Router) -> Self {
+    pub fn new(app: Router, pipeline_flush: bool) -> Self {
         Self {
             app,
+            pipeline_flush,
             running: TaskTracker::new(),
             stopping: CancellationToken::new(),
         }
@@ -85,7 +93,15 @@ impl Server {
         key: &Path,
     ) -> Result<(), Box<dyn Error>> {
         let chain = CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
-        let mut config = ServerConfig::builder_with_provider(Arc::new(default_provider()))
+        // The contract's, so that each server does the same work for a connection and a record.
+        let mut crypto = default_provider();
+        crypto
+            .cipher_suites
+            .retain(|suite| suite.suite() == CipherSuite::TLS13_AES_128_GCM_SHA256);
+        crypto
+            .kx_groups
+            .retain(|group| group.name() == NamedGroup::X25519);
+        let mut config = ServerConfig::builder_with_provider(Arc::new(crypto))
             .with_protocol_versions(&[&TLS13])?
             .with_no_client_auth()
             .with_single_cert(chain, PrivateKeyDer::from_pem_file(key)?)?;
@@ -117,7 +133,15 @@ impl Server {
     }
 
     async fn listen(self, address: SocketAddr, ways: Ways) -> io::Result<()> {
-        let mut listener = TcpListener::bind(address).await?;
+        let socket = match address {
+            SocketAddr::V4(_) => TcpSocket::new_v4()?,
+            SocketAddr::V6(_) => TcpSocket::new_v6()?,
+        };
+        // As TcpListener::bind does: on Windows it would let another program take the port.
+        #[cfg(unix)]
+        socket.set_reuseaddr(true)?;
+        socket.bind(address)?;
+        let mut listener = socket.listen(BACKLOG)?;
         tokio::spawn(async move {
             loop {
                 // axum's own accept, which goes on after an error such as too many open files.
@@ -157,8 +181,12 @@ impl Server {
         let mut http = Builder::new(TokioExecutor::new());
         http.http1()
             .timer(TokioTimer::new())
-            .header_read_timeout(HEAD_PATIENCE);
-        http.http2().timer(TokioTimer::new());
+            .pipeline_flush(self.pipeline_flush)
+            .header_read_timeout(IDLE_PATIENCE);
+        http.http2()
+            .timer(TokioTimer::new())
+            .max_concurrent_streams(MOST_STREAMS)
+            .max_header_list_size(LARGEST_HEAD);
         let http = match version {
             Version::Http1 => http.http1_only(),
             Version::Http2 => http.http2_only(),
@@ -166,10 +194,12 @@ impl Server {
         let connection =
             http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(self.app));
         let mut connection = pin!(connection);
+        // Its own, since each wake takes the token's lock.
+        let told_to_stop = self.stopping.child_token();
         // What ends a connection early is its client's affair.
         select! {
             _ = connection.as_mut() => {}
-            () = self.stopping.cancelled() => {
+            () = told_to_stop.cancelled() => {
                 connection.as_mut().graceful_shutdown();
                 let _ = connection.await;
             }

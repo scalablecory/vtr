@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = 'bench'  # who made the cluster, let in over the socket of this user's own folder alone
 NAME = PASSWORD = 'shop'  # of the servers' user, over TCP. As public as the data
 PR_SET_PDEATHSIG = 1
+PATIENCE = 120  # seconds, for another program that has the databases
 
 
 class Missing(Exception):
@@ -45,9 +46,14 @@ def free_port():
 
 
 def schema():
-    """The contract's own text, so that there is one."""
-    with open(os.path.join(HERE, 'contract.md'), encoding='utf-8') as f:
-        return re.search(r'^## Schema\n+```sql\n(.*?)^```', f.read(), re.M | re.S).group(1)
+    """The contract's own text in each of its two parts, so that there is one, and their data."""
+    whole = ''
+    for part, data in (('contract.md', 'data.sql'), ('techempower.md', 'techempower.sql')):
+        with open(os.path.join(HERE, part), encoding='utf-8') as f:
+            whole += re.search(r'^## Schema\n+```sql\n(.*?)^```', f.read(), re.M | re.S).group(1)
+        with open(os.path.join(HERE, data), encoding='utf-8') as f:
+            whole += f.read()
+    return whole
 
 
 def ends_with_us(sig):
@@ -75,8 +81,7 @@ class Databases:
         for program in (os.path.join(self.programs, 'postgres'), self.memcached_program):
             if not os.path.exists(program):
                 raise Missing('%s is not there' % program)
-        with open(os.path.join(HERE, 'data.sql'), encoding='utf-8') as f:
-            self.sources = schema() + f.read()
+        self.sources = schema()
         made_from = hashlib.sha256(self.sources.encode()).hexdigest()[:12]
         self.cluster = os.path.join(root, 'shop-' + made_from)
         self.sockets = os.path.join(root, 'run')
@@ -111,14 +116,30 @@ class Databases:
         return self.run('psql', '-h', self.sockets, '-p', str(self.postgres), '-U', OWN, '-d',
                         database, '-v', 'ON_ERROR_STOP=1', '-XqAt', input=text)
 
+    @contextlib.contextmanager
+    def session(self):
+        """What it runs is one session, by lines in and out, and rolled back at the end."""
+        with subprocess.Popen(
+                [os.path.join(self.programs, 'psql'), '-h', self.sockets, '-p',
+                 str(self.postgres), '-U', OWN, '-d', NAME, '-XqAt'], text=True,
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=self.environment(),
+                preexec_fn=ends_with_us(signal.SIGKILL)) as psql:
+            yield psql
+
     def start(self):
         os.makedirs(self.sockets, mode=0o700, exist_ok=True)
         os.chmod(self.sockets, 0o700)
         self.lock = open(os.path.join(self.sockets, 'lock'), 'w', encoding='utf-8')
-        try:
-            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError:
-            raise Missing('the shop\'s databases run already') from None
+        end = time.monotonic() + PATIENCE
+        while True:
+            try:
+                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except OSError:
+                if time.monotonic() > end:
+                    raise Missing('the shop\'s databases run already, for another program, and did'
+                                  ' so for %d s' % PATIENCE) from None
+                time.sleep(0.5)
         if not os.path.exists(self.cluster):
             self.make()
         self.start_postgres()

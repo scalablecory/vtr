@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
-  conformance.py [--over WAY,..] [--only TEXT] SERVER [ARG...]
+  conformance.py [--part shop|techempower] [--over WAY,..] [--only TEXT] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
 names, asks every call, and stops all three. What an answer has to be comes from the database, by
-queries of this file's own. What the server sent to PostgreSQL is read from its log.
+queries of this file's own. What the server sent to PostgreSQL is read from its log. The contract
+has two parts, the shop and TechEmpower's tests (techempower.md), and --part asks for one alone.
+--without /cached-queries,/fortunes, or one of them, is for a server that does not have them yet:
+the result says so, and the exit status is 3.
 
 It does so over each version of HTTP, with fresh data for each: http1, https (HTTP/1.1 by TLS), h2c
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
@@ -19,12 +22,16 @@ import contextlib
 import datetime
 import email.utils
 import hashlib
+import http.client
 import json
 import os
 import re
+import select
+import shutil
 import signal
 import socket
 import ssl
+import struct
 import subprocess
 import sys
 import time
@@ -32,6 +39,8 @@ import unittest
 
 import asking
 import database
+import processors
+import techempower
 
 LARGEST = 2**53 - 1
 
@@ -51,9 +60,12 @@ class Shop:
         self.port, self.safe_port = database.free_port(), database.free_port()
         self.clear_port = database.free_port()
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
+        self.home = os.path.join(self.data.sockets, 'home')
 
     def start(self):
         self.data.start()
+        shutil.rmtree(self.home, ignore_errors=True)  # an earlier run's
+        os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
         key = os.path.join(self.data.sockets, 'server.key')
         subprocess.run(
@@ -69,29 +81,38 @@ class Shop:
                  '--listen-tls', '127.0.0.1:%d' % self.safe_port,
                  '--certificate', self.certificate, '--key', key],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                env={**os.environ, 'HOME': self.home},
                 preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
                 break
             if self.listens():
+                processors.keep(self.server.pid, os.sched_getaffinity(0))
                 return
             time.sleep(0.05)
         raise database.Missing('the server did not start, or does not listen at all of its ports;'
                                ' its output is in %s' % path)
 
     def listens(self):
-        """At every port that will be asked: they do not open at one moment."""
+        """At every port: they do not open at one moment, and MsQuic has started its threads when
+        the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
         with contextlib.suppress(OSError):
             for port in (self.port, self.safe_port, self.clear_port):
                 socket.create_connection(('127.0.0.1', port), 1).close()
-            if self.way != 'h3':
-                return True
-            with socket.socket(type=socket.SOCK_DGRAM) as probe:
-                try:
-                    probe.bind(('127.0.0.1', self.safe_port))
-                except OSError:
-                    return True  # the server has it
+            for _ in range(40):
+                with socket.socket(type=socket.SOCK_DGRAM) as probe:
+                    try:
+                        probe.bind(('127.0.0.1', self.safe_port))
+                    except OSError:
+                        return True  # the server has it
+                time.sleep(0.05)
+            return self.way != 'h3'
         return False
+
+    def computed(self):
+        """The processor time of the server so far, in ticks of 10 ms (proc(5), utime, stime)."""
+        with open('/proc/%d/stat' % self.server.pid, encoding='ascii') as f:
+            return sum(map(int, f.read().rpartition(')')[2].split()[11:13]))
 
     def stop(self):
         if self.server is not None and self.server.poll() is None:
@@ -167,6 +188,7 @@ def written(value):
 
 class Case(unittest.TestCase):
     maxDiff = 3000
+    shop = property(lambda self: shop)  # for the cases of another file
 
     def expect(self, answer, status, value=None):
         """The answer is this, to the byte; without a value it has no body."""
@@ -218,17 +240,19 @@ class Accounts(Case):
         self.assertNotEqual(self.login(20)[0], token)
 
     def test_a_wrong_password_and_an_unknown_email_cost_and_say_the_same(self):
-        def seconds(address, password):
-            start = time.perf_counter()
-            self.refused(401, 'wrong_email_or_password', 'POST', '/login',
-                         body={'email': address, 'password': password})
-            return time.perf_counter() - start
-        seconds('nobody@shop.test', 'password-1')  # the first may load what it needs
-        wrong = min(seconds('customer1@shop.test', 'password-2') for _ in range(5))
-        nobody = min(seconds('nobody@shop.test', 'password-1') for _ in range(5))
+        def ticks(address, password, times=10):
+            """What the server computed for it, which other programs do not make longer."""
+            start = shop.computed()
+            for _ in range(times):
+                self.refused(401, 'wrong_email_or_password', 'POST', '/login',
+                             body={'email': address, 'password': password})
+            return shop.computed() - start
+        ticks('nobody@shop.test', 'password-1')  # the first may load what it needs
+        wrong = ticks('customer1@shop.test', 'password-2')
+        nobody = ticks('nobody@shop.test', 'password-1')
         self.assertGreater(nobody, wrong / 2)
         self.assertGreater(wrong, nobody / 2)
-        seconds('CUSTOMER1@shop.test', 'password-1')
+        ticks('CUSTOMER1@shop.test', 'password-1', times=1)
 
     def test_login_refuses_what_is_not_its_json(self):
         for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
@@ -528,23 +552,127 @@ class Database(Case):
                     print('    call %s: %d' % (call, trips))
                     self.assertLessEqual(trips, most)
 
-    def test_a_client_that_goes_leaves_nothing_behind(self):
-        """No transaction that holds its locks, and no answer that the next request reads."""
-        def leave(customer, method, path, body=b''):
-            with socket.create_connection(('127.0.0.1', shop.port), 5) as line:
+    @staticmethod
+    @contextlib.contextmanager
+    def asking_many(customers, method, path, body=lambda customer: b''):
+        """The connections of clients that all ask at once, their answers not read."""
+        lines = [socket.create_connection(('127.0.0.1', shop.port), 5) for _ in customers]
+        try:
+            for line, customer in zip(lines, customers):
+                sent = body(customer)
                 line.sendall(b'%s %s HTTP/1.1\r\nHost: shop\r\nAuthorization: Bearer %s\r\n'
                              b'Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s'
-                             % (method, path, token_of(customer).encode(), len(body), body))
-                time.sleep(0.02 * (customer % 8))
+                             % (method, path, token_of(customer).encode(), len(sent), sent))
+            yield lines
+        finally:
+            for line in lines:
+                line.close()
 
-        def left_and_sold():
-            (row,) = shop.rows('select stock, (select sum(quantity) from order_lines where'
-                               ' product_id = 401) as sold from products where id = 401')
-            return row['stock'] + (row['sold'] or 0)
-        order, before = b'{"lines":[{"product_id":401,"quantity":1}]}', left_and_sold()
+    def leave(self, after, customer, method, path, body=b''):
+        """Asks, and goes that many seconds later, whether there is an answer or not."""
+        with self.asking_many([customer], method, path, lambda _: body):
+            time.sleep(after)
+
+    def test_a_burst_finds_its_tokens_in_memcached(self):
+        """More requests at once than a small pool has connections."""
+        customers = range(1000, 1250)
+        for customer in customers:
+            shop.memcached(b'set %s 0 300 %d\r\n%s\r\n' % self.cached_as(customer))
+        log = os.path.join(shop.data.sockets, 'postgres.log')
+        for many in (50, 100, 150, 200, 250, 250):  # the relay is slow to open connections
+            begun = os.path.getsize(log)
+            with (shop.cache_relay.holding(0.2),
+                  self.asking_many(customers[:many], b'GET', b'/me') as lines):
+                answers = [line.recv(4096) for line in lines]
+            for customer, answer in zip(customers, answers):
+                self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer)
+                self.assertIn(b'{"id":%d,' % customer, answer)
+        with open(log, encoding='utf-8') as f:
+            f.seek(begun)
+            asked = [sql for *_, sql in asking.statements(f.read())]
+        self.assertEqual(asked, [])
+
+    @staticmethod
+    def cached_as(customer):
+        value = '%d\n%d\ncustomer%d@shop.test\nCustomer' % (
+            customer, time.time() + 3600, customer)
+        return key_of(token_of(customer)), len(value), value.encode()
+
+    def test_password_hashes_hold_up_no_other_call(self):
+        def password(customer):
+            return written({'email': 'customer%d@shop.test' % customer, 'password': 'wrong'})
+        others = 0
+        with (contextlib.closing(http.client.HTTPConnection(
+                '127.0.0.1', shop.port, timeout=asking.SECONDS)) as other,
+              self.asking_many(range(100), b'POST', b'/login', password) as lines):
+            while len(select.select(lines, [], [], 0)[0]) < 90:
+                other.request('GET', '/nothing')
+                with other.getresponse() as answer:
+                    self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
+                others += 1
+            print(others, 'other calls', end=' ... ')
+            self.assertGreater(others, 100)
+            for line in lines:
+                line.settimeout(asking.SECONDS)
+                self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
+
+    @staticmethod
+    def left_and_sold(product):
+        (row,) = shop.rows('select stock, (select sum(quantity) from order_lines where'
+                           ' product_id = %d) as sold from products where id = %d'
+                           % (product, product))
+        return row['stock'] + (row['sold'] or 0)
+
+    @staticmethod
+    def connections(state='%'):
+        (row,) = shop.rows("select count(*) as n from pg_stat_activity where usename = 'shop'"
+                           " and state like '%s'" % state)
+        return row['n']
+
+    def test_orders_whose_clients_go_open_no_more_connections(self):
+        order, before = b'{"lines":[{"product_id":402,"quantity":1}]}', self.left_and_sold(402)
+        with shop.data.session() as other:
+            other.stdin.write('begin; select id from products where id = 402 for update;\n')
+            other.stdin.flush()
+            self.assertEqual(other.stdout.readline(), '402\n')
+            for n in range(100):
+                self.leave(0.01, 700 + n, b'POST', b'/orders', order)
+            self.assertGreater(self.connections('active'), 0)
+            self.assertLessEqual(self.connections(), 20)
+        self.until(10, lambda: not self.connections('active')
+                   and not self.connections('idle in transaction%'))
+        self.assertEqual(shop.ask('POST', '/orders', token_of(700), order).status, 201)
+        self.assertEqual(self.left_and_sold(402), before)
+
+    def test_an_order_that_fails_at_its_end_changes_nothing(self):
+        order, before = {'lines': [{'product_id': 403, 'quantity': 1}]}, self.left_and_sold(403)
+        shop.data.sql('create function refuse() returns trigger language plpgsql as'
+                      " $$ begin raise exception 'refused'; end $$")
+        for fails, kind, at in (
+                ('take', '', 'before update on products'),  # no commit is on its way behind it
+                ('place', '', 'after insert on order_lines'),
+                ('commit', 'constraint',
+                 'after insert on order_lines deferrable initially deferred')):
+            with self.subTest(fails=fails):
+                shop.data.sql('create %s trigger refuses %s for each row execute function refuse()'
+                              % (kind, at))
+                for _ in range(8):
+                    self.refused(503, 'busy', 'POST', '/orders', token_of(90), order)
+                shop.data.sql('drop trigger refuses on ' + at.split(' on ')[1].split()[0])
+                (row,) = shop.rows('select stock from products where id = 403')
+                self.assertEqual(row['stock'], 1000000000)
+                self.assertEqual(self.connections('idle in transaction%'), 0)
+        for _ in range(8):
+            self.assertEqual(shop.ask('POST', '/orders', token_of(90), order).status, 201)
+        self.assertEqual(self.left_and_sold(403), before)
+
+    def test_a_client_that_goes_leaves_nothing_behind(self):
+        """No transaction that holds its locks, and no answer that the next request reads."""
+        order, before = b'{"lines":[{"product_id":401,"quantity":1}]}', self.left_and_sold(401)
         for relay in (shop.relay, shop.cache_relay):
             with relay.holding(0.05), concurrent.futures.ThreadPoolExecutor(8) as pool:
-                gone = [pool.submit(leave, customer, *request) for customer in range(500, 564)
+                gone = [pool.submit(self.leave, 0.02 * (customer % 8), customer, *request)
+                        for customer in range(500, 564)
                         for request in ((b'POST', b'/orders', order), (b'GET', b'/me'))]
             for one in gone:
                 one.result()
@@ -552,18 +680,15 @@ class Database(Case):
             answer = shop.ask('GET', '/me', token_of(customer))
             self.assertEqual((answer.status, answer.json()['id']), (200, customer))
         self.assertEqual(shop.ask('POST', '/orders', token_of(600), order).status, 201)
-        self.until(5, lambda: shop.rows(
-            "select 1 from pg_stat_activity where usename = 'shop'"
-            " and state like 'idle in transaction%'") == [])
-        self.assertEqual(left_and_sold(), before)
+        self.until(5, lambda: not self.connections('idle in transaction%'))
+        self.assertEqual(self.left_and_sold(401), before)
 
     def test_no_more_connections_than_it_was_told(self):
         with concurrent.futures.ThreadPoolExecutor(40) as pool:
             answers = list(pool.map(lambda n: shop.ask('GET', '/products?category=1',
                                                        token_of(100 + n)).status, range(400)))
         self.assertEqual(set(answers), {200})
-        (row,) = shop.rows("select count(*) as n from pg_stat_activity where usename = 'shop'")
-        self.assertLessEqual(row['n'], 20)
+        self.assertLessEqual(self.connections(), 20)
 
 
 class Ports(Case):
@@ -596,9 +721,50 @@ class Ports(Case):
                     said += piece
             self.assertNotIn(b' 200', said)
 
+    def test_as_many_connections_wait_as_the_contract_says(self):
+        with open('/proc/sys/net/core/somaxconn', encoding='ascii') as f:
+            most = min(4096, int(f.read()))
+        for port in (shop.port, shop.safe_port, shop.clear_port):
+            said = subprocess.run(['ss', '-Hltn', 'sport = :%d' % port], capture_output=True,
+                                  text=True, check=True)
+            self.assertEqual(int(said.stdout.split()[2]), most)
+
+    def test_http2_takes_the_contracts_number_of_requests_at_once(self):
+        with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
+            line.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))
+            with line.makefile('rb') as reply:
+                head = reply.read(9)  # RFC 9113 4.1: the first frame is SETTINGS
+                self.assertEqual(head[3], 4)
+                settings = reply.read(int.from_bytes(head[:3], 'big'))
+        said = dict(struct.iter_unpack('>HI', settings))
+        self.assertEqual(said.get(3), 100)  # SETTINGS_MAX_CONCURRENT_STREAMS
+
     def test_no_older_tls(self):
         with self.assertRaises(ssl.SSLError):
             self.hello('http/1.1', most=ssl.TLSVersion.TLSv1_2).close()
+
+
+class TechEmpower(techempower.Calls, Case):
+    pass
+
+
+class TechEmpowerOnce(techempower.Once, Case):
+    pass
+
+
+class TechEmpowerAway(techempower.Away, Case):
+    pass
+
+
+class Afterwards(Case):
+    """After every other case, over each version: a run in which this fails does not count."""
+
+    def test_no_thread_leaves_the_processors_of_the_server(self):
+        self.assertEqual(shop.ask('GET', '/me', token_of(1)).status, 200)
+        self.assertEqual(processors.strays(shop.server.pid, os.sched_getaffinity(0)), [])
+
+    def test_nothing_was_written_into_the_home_of_its_user(self):
+        self.assertEqual(os.listdir(shop.home), [])
 
 
 class Neighbors(Case):
@@ -621,6 +787,55 @@ class Neighbors(Case):
             return shop.cached(token) is not None
         self.until(60, used_again)
 
+    def test_1_a_memcached_that_hangs_is_waited_for_a_second(self):
+        """For each command: a look-up that misses sends two. Eight at once, since a client can
+        see the same hang in several ways. Before each call memcached is in use again: a client
+        may leave it alone for a while."""
+        memcached = shop.data.running['memcached']
+        cold = cold_token_of(82)
+
+        def back():
+            shop.memcached(b'delete %s\r\n' % key_of(cold))
+            self.assertEqual(shop.ask('GET', '/me', cold).status, 200)
+            return shop.cached(cold) is not None
+
+        def ask(call, customer):
+            if call == '/login':
+                return shop.ask('POST', call, body={
+                    'email': 'customer%d@shop.test' % customer,
+                    'password': 'password-%d' % (customer % 10)}).status
+            return shop.ask('GET' if call == '/me' else 'POST', call, token_of(customer)).status
+        customers = range(830, 838)
+        log = os.path.join(shop.data.sockets, 'postgres.log')
+
+        def warm():
+            """Memcached answers for all of them, eight at once."""
+            begun = os.path.getsize(log)
+            list(pool.map(lambda customer: ask('/me', customer), customers))
+            with open(log, encoding='utf-8') as f:
+                f.seek(begun)
+                return not list(asking.statements(f.read()))
+        for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
+            # A logout has found its token when memcached stops, and waits for PostgreSQL.
+            held = 1 if call == '/logout' else 0
+            with concurrent.futures.ThreadPoolExecutor(8) as pool:
+                if held:
+                    self.until(30, warm)
+                with self.subTest(call=call), shop.relay.holding(held):
+                    start = time.monotonic()
+                    if not held:
+                        memcached.send_signal(signal.SIGSTOP)
+                    asked = [pool.submit(ask, call, customer) for customer in customers]
+                    time.sleep(held / 2)
+                    memcached.send_signal(signal.SIGSTOP)
+                    try:
+                        answers = [one.result() for one in asked]
+                    finally:
+                        memcached.send_signal(signal.SIGCONT)
+                    self.assertEqual(answers, [wanted] * 8)
+                    self.assertLess(time.monotonic() - start, held + commands + 1.5)
+            self.until(30, back)
+
     def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):
         token = token_of(81)
         self.assertEqual(shop.ask('GET', '/me', token).status, 200)
@@ -641,12 +856,24 @@ class Neighbors(Case):
         shop.server.wait(30)
 
 
-def passes(way, command, only):
+PARTS = ('shop', 'techempower')
+
+
+def passes(way, command, parts, only):
     """Whether all cases over it do, and there is one."""
     global shop
-    kinds = (Accounts, Cache, Products, Orders)
-    if way == 'http1':
-        kinds += (Database, Ports, Neighbors)
+    once = way == 'http1'
+    kinds = []
+    if 'shop' in parts:
+        kinds += [Accounts, Cache, Products, Orders] + [Database, Ports] * once
+    if 'techempower' in parts:
+        kinds += [TechEmpower] + [TechEmpowerOnce] * once
+    kinds += [Afterwards]
+    # These stop the databases, and at the end the server.
+    if 'techempower' in parts:
+        kinds += [TechEmpowerAway] * once
+    if 'shop' in parts:
+        kinds += [Neighbors] * once
     cases = unittest.TestSuite(
         case for kind in kinds for case in unittest.defaultTestLoader.loadTestsFromTestCase(kind)
         if only in case.id())
@@ -661,16 +888,25 @@ def passes(way, command, only):
 
 
 def main():
-    ways, only, command = list(asking.WAYS), '', sys.argv[1:]
-    while len(command) > 1 and command[0] in ('--over', '--only'):
+    ways, parts, only, command = list(asking.WAYS), PARTS, '', sys.argv[1:]
+    without = techempower.Asking.without
+    while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without'):
         if command[0] == '--over':
             ways = command[1].split(',')
+        elif command[0] == '--part':
+            parts = [command[1]]
+        elif command[0] == '--without':
+            without = command[1].split(',')
         else:
             only = command[1]
         command = command[2:]
-    if not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS):
+    if (not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS)
+            or not set(parts) <= set(PARTS)
+            or not set(without) <= {'/cached-queries', '/fortunes'}):
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    techempower.Asking.without = without
+    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     results = {}
     try:
@@ -679,7 +915,7 @@ def main():
                 results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
                 continue
             print('== over', way, flush=True)
-            results[way] = 'passed' if passes(way, command, only) else 'FAILED'
+            results[way] = passed if passes(way, command, parts, only) else 'FAILED'
     except database.Missing as why:
         print('conformance:', why, file=sys.stderr)
         return 1

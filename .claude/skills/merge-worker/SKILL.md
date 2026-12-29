@@ -453,8 +453,8 @@ finding was resolved.
    - a rule for one kind of file: `.claude/rules/<kind>.md`;
    - how workers work: `.claude/agents/vtr-worker.md`;
    - how the lead briefs or merges: this skill (section 1 or 2);
-   - a tool or script: `plan/tools.md`, an entry "From the <slug> self-review (<date>)"
-     beside the others, each tool one bullet with what it fixes;
+   - a tool or script: its bucket's file in `plan/tools/` (`plan/tools.md` lists them), an
+     entry "From the <slug> self-review (<date>)", each tool one item with what it fixes;
    - a defect or gap in code: the owning phase's item, as an unticked sub-item;
    - a test that fails only under load: `plan/upkeep.md`'s "Slow and load-sensitive
      tests", with both times;

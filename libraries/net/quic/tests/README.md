@@ -62,11 +62,52 @@ connection working.
 
 ## quic_endpoint_test
 
-18 cases. Routing, slots, short Initials and short first DCIDs, Version Negotiation,
+20 cases. Routing, slots, short Initials and short first DCIDs, Version Negotiation,
 stateless reset size and rate, a reset loop that shrinks to nothing, Retry tokens, Retry
-under slot pressure, a spoofed Initial that cannot hold the only slot, the handshake
+under slot pressure, a spoofed Initial that cannot hold the only slot, a validated client
+taking the slot of the oldest handshake whose address is not proven and never of one that
+has had a Handshake packet, the handshake
 deadline, a refused client's CONNECTION_REFUSED (for want of a slot, and when the TLS
 factory refuses), within 3x and with the IDs swapped.
+
+## quic_endpoint_churn_test
+
+10 fixed seeds of 1,500 steps: 14 clients, two to an address, for 6 slots and 3 records
+connect, move to another socket or NAT mapping, get new IDs, close, vanish, send a
+stateless reset and replay old Initials, over a link that loses, doubles and reorders.
+After each step the endpoint is asked for IDs in use, IDs of before, a record's (also to
+the nanosecond of its end) and invented ones. For every datagram `plain_endpoint.hpp`,
+which walks over all slots, IDs and records, says what must happen. Each kind of event
+comes at least 5 times. `VTR_SEEDS=1000-1999` runs others. After each datagram
+`endpoint::consistent()` compares the index, the lists and the free count with what the
+connections say.
+
+## quic_id_table_test and quic_endpoint_names_test
+
+The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
+hashes, each step compared with a plain list; more equal hashes at the end than the tail
+holds; no memory to grow or to shrink. Behind an endpoint (10): a client refused without
+memory for our ID or only for its own first one, and accepted afterwards; fewer IDs for a
+connection when there is none for more, and all of them once there is; an ID drawn that
+another connection has; one reset token for a hundred connections, and one refused for
+that; the token of the ID in use after the client retired the one before; a first ID that
+comes again after its connection's record has ended; a second endpoint over the same
+slots; and an endpoint and its connections ending in either order.
+
+## quic_turns_test
+
+20 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+by hand: whose turn a datagram, a delayed ACK and a wake is; woken and due connections by
+turns, a datagram's before them, also with 400 woken; a due timer beside a connection that
+is woken at each turn; up to 100 clients that nothing can be sent to beside one that asks
+each 10 ms; a socket without room to send or to receive; other tasks that run while no
+receive may begin; receives that fail for ever, and ICMP's reports before
+each datagram; two turns for each datagram while they keep coming; more than 64 datagrams
+from one connection; bytes written outside a turn; a wake for a connection that has ended,
+and for its slot's next client; a reset or destroyed connection whose turn waits, and one
+that ends in its turn; 400 delayed ACKs due at once, in whose midst a datagram is received
+and a stop is heard; a handler that wakes its connection at every turn; no buffer for two
+connections, which send once there is one.
 
 ## quic_streams_test
 

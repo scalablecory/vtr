@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using Enyim.Caching.Memcached;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -18,6 +19,8 @@ var postgres = Endpoint("postgres");
 var memcached = Endpoint("memcached");
 
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
+builder.WebHost.UseSockets(sockets => sockets.Backlog = 4096);
+builder.WebHost.UseQuic(quic => quic.Backlog = 4096);
 builder.WebHost.ConfigureKestrel(kestrel =>
 {
     kestrel.Listen(Endpoint("listen"));
@@ -67,8 +70,20 @@ builder.Services.AddSingleton<Store>();
 
 builder.Services.AddSingleton<ITranscoder, TextTranscoder>();
 builder.Services.AddEnyimMemcached(options =>
-    options.AddServer(memcached.Address.ToString(), memcached.Port));
+{
+    options.AddServer(memcached.Address.ToString(), memcached.Port);
+    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss.
+    var patience = TimeSpan.FromSeconds(1);
+    options.SocketPool = new()
+    {
+        MaxPoolSize = 1000,
+        QueueTimeout = patience,
+        ConnectionTimeout = patience,
+        ReceiveTimeout = patience,
+    };
+});
 builder.Services.AddSingleton<Sessions>();
+builder.Services.AddSingleton<Passwords>();
 
 // AddAuthentication would add data protection for cookies, which the shop has none of, and that
 // writes a key into the user's home.
@@ -77,8 +92,10 @@ builder.Services.AddAuthenticationCore(options =>
     options.DefaultScheme = SessionHandler.Name;
     options.AddScheme<SessionHandler>(SessionHandler.Name, null);
 });
-builder.Services.AddWebEncoders();
+// Pages are UTF-8, so only what HTML itself uses is escaped.
+builder.Services.AddWebEncoders(encoders => encoders.TextEncoderSettings = new(UnicodeRanges.All));
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<CachedWorlds>();
 
 var app = builder.Build();
 
@@ -95,6 +112,7 @@ app.UseAuthorization();
 
 app.MapPost("/login", Calls.Login);
 app.MapGet("/counters", (Store store) => store.Counters());
+TechEmpower.Map(app);
 
 var signedIn = app.MapGroup("").RequireAuthorization();
 signedIn.MapPost("/logout", Calls.Logout);
