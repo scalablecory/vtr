@@ -1,10 +1,11 @@
 // A web server on the system's own sockets, without a line of vtr, that answers each request a set
 // time after it came: what a load tool says about it can be compared with that time.
 //
-//   plain_server DELAY_US [STOP_AFTER_MS STOP_FOR_MS]
+//   plain_server DELAY_US [STOP_AFTER_MS STOP_FOR_MS [WORK_US]]
 //
 // It listens on a free port of 127.0.0.1 and prints the port. With a stop it does nothing for
-// STOP_FOR_MS, once, that long after its first request. It ends when its input is closed.
+// STOP_FOR_MS, once, that long after its first request (never when STOP_AFTER_MS is negative).
+// With WORK_US it computes for that long for each request. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -32,6 +33,17 @@ std::int64_t now_ns() {
   return t.tv_sec * 1'000'000'000LL + t.tv_nsec;
 }
 
+// Uses so much of a processor, however many others want it.
+void compute(std::int64_t ns) {
+  const auto used = [] {
+    ::timespec t{};
+    ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &t);
+    return t.tv_sec * 1'000'000'000LL + t.tv_nsec;
+  };
+  for (const std::int64_t end = used() + ns; used() < end;)
+    ;
+}
+
 struct answer {
   std::int64_t due;
   int to;
@@ -53,6 +65,7 @@ int main(int argc, char** argv) {
   const std::int64_t delay = argc > 1 ? std::atoll(argv[1]) * 1000 : 0;
   const std::int64_t stop_after = argc > 3 ? std::atoll(argv[2]) * 1'000'000 : -1;
   const std::int64_t stop_for = argc > 3 ? std::atoll(argv[3]) * 1'000'000 : 0;
+  const std::int64_t work = argc > 4 ? std::atoll(argv[4]) * 1000 : 0;
   ::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL);
   const int door = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   ::sockaddr_in at{};
@@ -97,6 +110,8 @@ int main(int argc, char** argv) {
       std::string all;
       while (!due.empty() && due.front().due <= now && due.front().to == next.to &&
              due.front().guest == next.guest) {
+        if (work > 0)
+          compute(work);
         all += text;
         due.pop_front();
       }

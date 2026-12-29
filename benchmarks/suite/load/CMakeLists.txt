@@ -7,8 +7,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 set(load_deps network http arena executor sync async-io buffer coro time)
 if(NOT WIN32)
   vtr_example(NAME load SOURCES main.cpp options.cpp report.cpp system_linux.cpp
-    DEPS ${load_deps} uri net-system)
+    server_process_linux.cpp DEPS ${load_deps} uri net-system)
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
+  vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process_linux.cpp
+    DEPS async-io time random)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   add_test(NAME load_program_test COMMAND ${Python3_EXECUTABLE}

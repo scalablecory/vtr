@@ -46,10 +46,19 @@ std::size_t most_connections() noexcept {
   return std::min<std::size_t>(files > for_the_rest ? files - for_the_rest : 1, last - first + 1);
 }
 
-vtr::time::duration thread_time() noexcept {
+thread_use thread_until_now() {
   ::timespec now{};
   ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &now);
-  return vtr::time::seconds(now.tv_sec) + vtr::time::nanoseconds(now.tv_nsec);
+  thread_use out{vtr::time::seconds(now.tv_sec) + vtr::time::nanoseconds(now.tv_nsec), {}};
+  if (std::FILE* const file = std::fopen("/proc/thread-self/schedstat", "re")) {
+    long long computed = 0;
+    long long waited = 0;
+    // NOLINTNEXTLINE(cert-err34-c): two numbers that the kernel wrote
+    if (std::fscanf(file, "%lld %lld", &computed, &waited) == 2)
+      out.in_line = vtr::time::nanoseconds(waited);
+    std::fclose(file);
+  }
+  return out;
 }
 
 void wake_on_time() noexcept { (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL); }

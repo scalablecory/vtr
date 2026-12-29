@@ -27,7 +27,8 @@ struct right_answer {
 enum class verdict : std::uint8_t {
   right,
   wrong_status,  // another status than the right one
-  wrong_content, // its status, and another length or other bytes
+  wrong_content, // its status, and another length
+  changed,       // its status and length, and other bytes
 };
 
 // One connection's reader. `right` outlives it. Its buffer has room for a whole head:
@@ -103,6 +104,7 @@ private:
     framing_ = head.body;
     left_ = head.content_length;
     at_ = 0;
+    length_ = 0;
     same_ = true;
     chunks_ = {};
     if (framing_ == vtr::http::response_framing::none ||
@@ -139,6 +141,7 @@ private:
     if (kept_ != nullptr)
       kept_->append(part.data(), part.size());
     const std::string& right = right_->content;
+    length_ += part.size();
     if (!right_->same_content || part.empty())
       return;
     if (!same_ || part.size() > right.size() - at_ ||
@@ -150,17 +153,20 @@ private:
   [[nodiscard]] verdict judge() const noexcept {
     if (status_ != right_->status)
       return verdict::wrong_status;
-    if (right_->same_content && (!same_ || at_ != right_->content.size()))
+    if (!right_->same_content)
+      return verdict::right;
+    if (length_ != right_->content.size())
       return verdict::wrong_content;
-    return verdict::right;
+    return same_ ? verdict::right : verdict::changed;
   }
 
   const right_answer* right_;
   std::string* kept_;
   vtr::http::response_parser parser_;
   vtr::http::chunked_decoder chunks_;
-  std::uint64_t left_ = 0; // bytes of the content still to come, when the head gave its length
-  std::size_t at_ = 0;     // bytes of the content that were as they should be
+  std::uint64_t left_ = 0;   // bytes of the content still to come, when the head gave its length
+  std::uint64_t length_ = 0; // bytes of the content so far
+  std::size_t at_ = 0;       // of them, those that were as they should be
   std::uint16_t status_ = 0;
   vtr::http::response_framing framing_ = vtr::http::response_framing::none;
   bool same_ = true; // all bytes of the content so far were as they should be

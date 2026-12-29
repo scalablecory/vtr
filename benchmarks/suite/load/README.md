@@ -7,19 +7,22 @@ One program that puts a load on any HTTP/1.1 server and measures it (phase 12r, 
 tools/check.py build -p linux-clang load
 build/linux-clang/vtr/load/load http://localhost:8080/
 build/linux-clang/vtr/load/load http://localhost:8080/ --rate 10000
+build/linux-clang/vtr/load/load http://localhost:8080/ --server-cpu 25,50,75
 build/linux-clang/vtr/load/load --help
 ```
 
 The first command gives the server its next request as soon as it has answered one, so it
 shows how much the server can do. The second asks for 10,000 requests a second, whatever
-the server does, and shows how long people wait at that load. The program runs on Linux
-and speaks plain HTTP/1.1.
+the server does, and shows how long people wait at that load. The third finds the rates at
+which the server uses 25, 50 and 75 % of its processors, and measures at each. The program
+runs on Linux and speaks plain HTTP/1.1.
 
 | Option | Meaning | Without it |
 |---|---|---|
 | `--connections N` | connections to the server | 64 |
 | `--at-once N` | requests under way on each connection, as a pipeline | 1 |
 | `--rate N` | requests a second | as many as are answered |
+| `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
@@ -30,20 +33,41 @@ To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
 ## What the numbers mean
 
 - **Requests a second** are right answers. An answer is right when it has the status and
-  the content of the first one, which the program asks for before the load. Wrong
-  answers and lost requests are told apart, under the table. When the first two answers
-  differ, the page changes by itself, and only the status of the others is checked.
+  the content of the first one, which the program asks for before the load. When the first
+  two answers differ, the page changes by itself, and only the status of the others is
+  checked. When most answers have the right status and length with other bytes, as those
+  of a page with a clock, these two are checked, and the program says so.
+- **What went wrong** is under the table, a line for each kind, and counted on each run's
+  line: another status, another content, requests lost with their connection, and requests
+  dropped, for which the server ended the connection without a word. A dropped one is sent
+  again. That a server ends a connection which it said it would, or one that was idle for
+  100 ms or longer, is told apart as ordinary.
+- An answer that gives no length and is cut short looks like a shorter page. It counts as
+  one with another content, but not where the page changes by itself.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
-  whole answer. They are read off a histogram whose error is under 1 %.
+  whole answer, those that were refused or wrong left out. They are read off a histogram
+  whose error is under 1 %. A time has everything in it that a person would wait for, a
+  new connection too.
+- Of an even number of runs the median is the mean of the middle two.
 - **With `--rate` a time counts from the moment that the request was due**, not from when
   it was sent. A server that stands still for a second lets everybody wait who comes in
   that second; a tool that sends nothing meanwhile would see one slow request on each
-  connection. The moments are drawn at random, as people come.
+  connection. All threads take from one line, so the number of threads changes no time.
+- **Due a second** is what was really asked for with `--rate`. The moments are drawn at
+  random, as people come, so a short run has some more or fewer than the rate. They are
+  the same for each start, so two servers get the same.
+- **A rate was held** when as many requests ended as were due. Give a slow server a
+  warm-up that is longer than its answers take.
+- **The server's CPU** is what the program that listens on the port computed, of the time
+  of the processors that its threads can use: a server with one thread is full at one
+  processor. What the system does for the server outside of its threads is not in it, nor
+  that a container may use less than its processors.
 - **Without `--rate` the times are those of a full server.** They grow with the number of
   connections, and say little about how long people wait.
 - **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
   time is longer.
-- The program says when it was itself too slow, and when a rate was not held.
+- The program says when it was itself too slow, or waited for a processor that another
+  program had, and when a rate was not held.
 
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
@@ -58,7 +82,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 - `worker.hpp`: one thread's connections and requests, over any `net::network`.
 - `answers.hpp`: reads and judges the answers of a connection.
 - `schedule.hpp`: the moments of a set rate.
+- `arrivals.hpp`: the line of due requests from which all threads take.
 - `histogram.hpp`: the times, and the percentiles.
+- `tally.hpp`: what a run saw, and how its requests ended.
+- `share.hpp`: the search for the rate at which the server uses a share of its processors.
+- `server_process.hpp`, `server_process_linux.cpp`: the program that listens on the port,
+  and what it computes.
 - `report.hpp`, `report.cpp`: the table and the lines under it.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time.
 - `tests/`: `stub_server.hpp` is a server on a made-up network and `plain_server.cpp` one
@@ -67,18 +96,23 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
 
 ## Verification
 
-- `load_histogram_test` (7 cases): the percentiles against a sorted list of the same
-  times; the schedule's rate and spread; the reader of answers at every cut.
-- `load_worker_test` (14 cases): whole runs on virtual time with exact answers: the server
-  that stands still with a rate and without, a rate that is not held, pipelines, wrong and
-  broken answers, connections that end, nobody there, a server that never answers.
-- `load_words_test` (13 cases): what is typed, the first look, and every line of the
+- `load_histogram_test` (8 cases): the percentiles against a sorted list of the same
+  times; the schedule's rate and spread; which thread gets a due request; the reader of
+  answers at every cut.
+- `load_worker_test` (19 cases): whole runs on virtual time with exact answers: the server
+  that stands still with a rate and without, a rate that is not held, the same times with
+  one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
+  clock, connections that end, nobody there, a server that never answers.
+- `load_words_test` (22 cases): what is typed, the first look, and every line of the
   report.
+- `load_share_test` (7 cases): the search against made-up servers, and the listening
+  socket.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux.
 - Mutations: `tests/mutations.json`.
 
-Beside `wrk` 4.1.0 (2026-12-28, linux-clang, 32 connections, one thread each,
-`plain_server.cpp` with a delay of 2 ms, three runs of 3 s in turn, all on 4 threads of a
-Ryzen 9 5950X in WSL2 with a load average of 5, builds among it): `wrk` had 13,194 to
-13,337 requests a second and a P50 of 2.31 to 2.32 ms; `load` 13,432 to 13,599 and 2.38
-to 2.39 ms. A comparison on a quiet computer is to come.
+Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
+in a closed loop the connections are the requests a second times the time of each, and by
+that law `load`'s figures come to 32.0 to 32.5 connections. `wrk` begins a time when its
+loop writes, and so leaves out what the request waited for that: about 12 us on quiet
+processors, and 104 to 128 us on busy ones. The quieter the computer, the nearer the two:
+P50 2.06 to 2.07 ms and 2.07 to 2.08 ms.

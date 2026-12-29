@@ -7,6 +7,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace load {
 
@@ -26,6 +27,8 @@ struct options {
   std::size_t connections = 64; // of all threads together
   std::size_t at_once = 1;      // requests on each connection
   double rate = 0;              // requests a second; 0: as many as the server answers
+  // Shares of the server's processors, in percent; the rate for each is found. Then `rate` is 0.
+  std::vector<std::uint32_t> server_cpu;
   std::uint32_t seconds = 10;
   std::uint32_t warm_up = 2; // seconds before them, of each run
   std::uint32_t runs = 3;

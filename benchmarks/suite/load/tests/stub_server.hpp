@@ -38,6 +38,11 @@ struct behaviour {
   };
   // After so many answers on a connection it ends; 0: never.
   std::uint64_t answers_each = 0;
+  // Every so manieth request of a connection brings its end, and no answer; 0: none.
+  std::uint64_t drops_each = 0;
+  // So does one that comes after so long without any; 0: none. The end comes so long after it.
+  vtr::time::duration ends_when_idle_for{};
+  vtr::time::duration ends_after{};
 };
 
 // What the server counted.
@@ -55,6 +60,7 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
   std::vector<std::byte> room(4096);
   std::string heard;
   std::uint64_t answers = 0;
+  vtr::time::instant quiet = loop.now();
   try {
     while (true) {
       auto got = co_await guest.read(vtr::lease::borrow(room), stop);
@@ -67,6 +73,13 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
       seen.most_waiting = std::max(seen.most_waiting, waiting);
       for (std::size_t end = 0; (end = heard.find("\r\n\r\n")) != std::string::npos;) {
         heard.erase(0, end + 4);
+        if (how.drops_each != 0 && answers + 1 == how.drops_each)
+          co_return;
+        if (answers != 0 && how.ends_when_idle_for != vtr::time::duration{} &&
+            loop.now() - quiet >= how.ends_when_idle_for) {
+          (void)co_await loop.sleep_for(how.ends_after, stop);
+          co_return;
+        }
         vtr::time::instant ready = loop.now();
         const vtr::time::instant goes_on = how.stands_still + how.stands_still_for;
         if (ready >= how.stands_still && ready < goes_on)
@@ -83,6 +96,7 @@ inline vtr::task<void> serve_one(vtr::net::testing::made_up_network& net,
           out = std::move(put.buffer);
           out.trim_front(*put.status);
         }
+        quiet = loop.now();
         seen.most_on_one = std::max(seen.most_on_one, answers + 1);
         if (++answers == how.answers_each)
           co_return;
