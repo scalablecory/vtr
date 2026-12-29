@@ -14,6 +14,9 @@ Hyper-V. The rest was arranged by the lead (Claude), after a reviewer's verdict:
   every real board is in M14; no milestone before that needs a board, an account or an act
   of the owner. What waits for the owner is one list in `PLAN.md`, and an unanswered line
   leaves a row "not measured".
+- **M8b, clusters,** is the owner's request of 2026-12-28 (their words are in
+  [phase 29](phase-29-clusters.md)): "This comes after M8". Claude's reading: directly
+  after it, before the framework; the letter keeps the later numbers as they are.
 - **M10, the foundations, comes before the guides (M11),** so that no guide is written for
   error handling that then changes, and before any hardware, as the owner wanted it on
   2026-12-13 (the heap, exceptions, the transactional store).
