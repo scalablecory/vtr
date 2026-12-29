@@ -89,10 +89,10 @@ public:
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   // As iocp::tcp6_listener::listen. On an address that others can reach, Windows' firewall
   // may ask the person at the screen whether they may. Its queue is the longest that Windows
-  // allows.
+  // allows: 65,535 connections may wait for an accept.
   listener_type listen(const io::ipv6_endpoint& at) {
-    constexpr int somaxconn = 0x7fffffff; // winsock2.h's: "a maximum reasonable value"
-    return listener_type::listen(port_, at, somaxconn, {.nodelay = true});
+    constexpr int longest = 65'535;
+    return listener_type::listen(port_, at, longest, {.nodelay = true});
   }
   // Why an accept found no room, for a person. Windows has no limit on a program's sockets.
   [[nodiscard]] static std::string_view why_full(io::error, std::span<char>) noexcept {

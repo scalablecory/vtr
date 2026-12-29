@@ -30,7 +30,7 @@ Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day in nanoseconds, which Windows tells in steps of
   100.
 Usage guide unchanged: `ntp::ask` reads it, and a program does not.
-- A listener's queue is as long as Windows allows (it was 128). `system_network::why_full`
+- A listener's queue is as long as Windows allows, 65,535 (it was 128). `system_network::why_full`
   says for a person why an accept found no room.
 Usage guide unchanged: a program calls `listen` as before.
 - Known hazard (README): A VPN can count as a link.

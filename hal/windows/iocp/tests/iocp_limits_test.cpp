@@ -77,7 +77,49 @@ arrival exchanged(port& p, buffer_pool& pool, udp_socket& from, udp_socket& to) 
   }
   return got;
 }
+
+// Clients that are connected, or not, to a listener that nobody accepts at.
+struct crowd {
+  int connected = 0;
+  int ended = 0;
+};
+task<void> knock(port& p, ipv4_endpoint to, io::cancel_token stop, tcp_stream* out, crowd* all) {
+  try {
+    auto s = co_await iocp::connect(p, to, stop);
+    if (s) {
+      *out = std::move(*s);
+      ++all->connected;
+    }
+  } catch (const vtr::failure&) { // refused, for the queue is full
+  }
+  ++all->ended;
+}
+// How many of so many are connected a second after they came all at once.
+int connected_of(int clients, int backlog) {
+  port p;
+  auto listener = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>(), backlog);
+  std::vector<tcp_stream> streams(static_cast<std::size_t>(clients));
+  crowd all;
+  io::cancel_source stop;
+  for (tcp_stream& one : streams)
+    start_detached(knock(p, listener.local_endpoint(), stop.token(), &one, &all));
+  const auto end = iocp::monotonic_clock{}.now() + time::seconds(1);
+  while (all.ended != clients && iocp::monotonic_clock{}.now() < end)
+    p.wait(end);
+  const int connected = all.connected;
+  stop.request_cancel();
+  CHECK(turn_until(p, [&] { return all.ended == clients; }));
+  return connected;
+}
 } // namespace
+
+TEST_CASE("iocp: a listener's queue holds as many as it was asked for, and not 200") {
+  CHECK_EQ(connected_of(1000, 4096), 1000);
+  CHECK_EQ(connected_of(1000, 0x7fffffff), 1000); // SOMAXCONN
+  CHECK_EQ(connected_of(250, 250), 250);
+  // Fewer when fewer are asked for: this counts what Windows' queue holds, and nothing else.
+  CHECK(connected_of(300, 16) < 250);
+}
 
 TEST_CASE("iocp: an accept without a free descriptor ends with no_descriptors, and the listener "
           "goes on") {
