@@ -258,6 +258,9 @@ using house_api = web::routes<web::get<"/rooms", all_rooms>, web::get<"/rooms/{i
 - **`all_rooms` copies the list.** For a long one that your object keeps, return
   `std::span<const room>`, which copies nothing. It is read after your function has
   returned, so it must never point into a local variable.
+- **Any other list works too,** alone or as a member of the struct that you return, if it
+  has `size()`, `begin()` and `end()`. The rows of a `vtr::postgres` answer are one: move
+  them into what you return, and each goes into the answer without a list in between.
 
 ### What is kept, and what is only looked at
 

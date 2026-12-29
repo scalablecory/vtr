@@ -15,10 +15,11 @@
 // exist. A last argument `json::refuse_unknown` makes a member the type does not name a
 // refusal on read (by default it is skipped).
 //
-// Two words may stand around a member pointer (decision 0255 item 3), one in the other for
-// both: `json::or_default(&settings::port)`, a member that may be absent and then keeps the
-// value that the struct gives it, and `json::at_most(20, &wish::name)`, the most elements of
-// a list, names of a map or bytes of a text.
+// Three words may stand around a member pointer (decision 0255 item 3), one in the other for
+// several: `json::or_default(&settings::port)`, a member that may be absent and then keeps
+// the value that the struct gives it; `json::at_most(20, &wish::name)`, the most elements of
+// a list, names of a map or bytes of a text; and `json::null_when_empty(&page::next)`, an
+// optional member that is written as `null` when it is empty.
 //
 // Member types (decision 0108 item 1): every integer type but `bool` and the character types,
 // `double`, `float`, `bool`, `std::string_view`, `json::bounded<char, N>` (text), an enumeration
@@ -27,11 +28,13 @@
 // `json::bounded<M, N>` in and out, `std::span<const M>` too (read into the caller's store),
 // `std::array<M, N>` out only. Where there is a heap also `std::string`, `std::vector<M>` and
 // `std::map<std::string, M>`, an object with any names; they are known by their shape, not by an
-// include (bind.hpp's `writable` and `readable`; another member type is a compile error where the
-// type is read or written). A name that is empty, repeated, or holds a byte JSON would escape or
-// one past ASCII is a compile error here, so the writer writes names as they are and the reader
-// matches them with `raw_equals`; so is one member under two names, which would let a body set it
-// twice. `fields()` (or `fields(refuse_unknown)`) describes a type with no members.
+// include. Any other class with `size()`, `begin()` and `end()` (a `std::set`, a list that makes
+// each element as it is reached) is an array out only. (bind.hpp's `writable` and `readable`;
+// another member type is a compile error where the type is read or written.) A name that is empty,
+// repeated, or holds a byte JSON would escape or one past ASCII is a compile error here, so the
+// writer writes names as they are and the reader matches them with `raw_equals`; so is one member
+// under two names, which would let a body set it twice. `fields()` (or `fields(refuse_unknown)`)
+// describes a type with no members.
 #pragma once
 
 #include <array>
@@ -68,9 +71,10 @@ struct field {
   M C::* member;
   static constexpr bool keeps_default = false;
   static constexpr std::size_t limit = no_limit;
+  static constexpr bool null_when_empty = false;
 };
 
-// One described member with a word around it: `or_default` and `at_most`.
+// One described member with a word around it: `or_default`, `at_most` or `null_when_empty`.
 template <class C, class M>
 struct worded_field {
   using owner = C;
@@ -79,15 +83,17 @@ struct worded_field {
   M C::* member;
   bool keeps_default;
   std::size_t limit;
+  bool null_when_empty;
 };
 
-// What `or_default` and `at_most` return for one member; an argument of `fields` in the
-// place of its member pointer, and of `members`.
+// What the words around one member return; an argument of `fields` in the place of its
+// member pointer, and of `members`.
 template <class C, class M>
 struct member_word {
   M C::* member;
   bool keeps_default = false;
   std::size_t limit = no_limit;
+  bool null_when_empty = false;
 };
 // What `or_default` returns for several members; an argument of `members`.
 template <class... W>
@@ -103,7 +109,7 @@ consteval member_word<C, M> or_default(M C::* member) {
 }
 template <class C, class M>
 consteval member_word<C, M> or_default(member_word<C, M> member) {
-  return {member.member, true, member.limit};
+  return {member.member, true, member.limit, member.null_when_empty};
 }
 template <class First, class Second, class... Rest>
 consteval auto or_default(First first, Second second, Rest... rest) {
@@ -118,7 +124,21 @@ consteval member_word<C, M> at_most(std::size_t most, M C::* member) {
 }
 template <class C, class M>
 consteval member_word<C, M> at_most(std::size_t most, member_word<C, M> member) {
-  return {member.member, member.keeps_default, most};
+  return {member.member, member.keeps_default, most, member.null_when_empty};
+}
+
+// A `std::optional` that is empty is written as `null`; without the word it is left out.
+// Reading is as ever: absent and `null` both leave it empty.
+template <class C, class M>
+consteval member_word<C, M> null_when_empty(member_word<C, M> member) {
+  static_assert(
+      requires(const M& m) { m.has_value(); },
+      "json::null_when_empty: the member is no std::optional, so it is never empty");
+  return {member.member, member.keeps_default, member.limit, true};
+}
+template <class C, class M>
+consteval member_word<C, M> null_when_empty(M C::* member) {
+  return null_when_empty(member_word<C, M>{member});
 }
 
 // What `fields(...)` returns: the members in order, and whether unknown ones are refused.
@@ -204,7 +224,7 @@ consteval field<C, M> make_field(std::string_view name, M C::* member) {
 }
 template <class C, class M>
 consteval worded_field<C, M> make_field(std::string_view name, member_word<C, M> word) {
-  return {name, word.member, word.keeps_default, word.limit};
+  return {name, word.member, word.keeps_default, word.limit, word.null_when_empty};
 }
 
 // Whether two described members are one member of one type: two member pointers of one type

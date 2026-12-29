@@ -17,8 +17,8 @@ With a heap (`vtr/json/json.hpp`):
   any length, one element at a time.
 - `json::explain(text, mistake)`: the line, the column, what is wrong and the line itself.
 - `json::to_text(value)`, on one line or indented.
-- `json::members()` describes a struct by its members' own names; `or_default` and
-  `at_most` say what is special about one.
+- `json::members()` describes a struct by its members' own names; `or_default`, `at_most`
+  and `null_when_empty` say what is special about one.
 - `json::names("debug", level::debug, ...)` in a function beside an enumeration: it is
   read and written by its names, and a mistake says which there are.
 - `json::most_memory<T>(bytes)`: the most memory that a stranger's text can take, known
@@ -136,7 +136,7 @@ to HTTP (decision 0108 items 1 to 7).
 - `include/vtr/json/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/json/detail/utf8.hpp`: UTF-8 well-formedness and encoding.
 - `include/vtr/json/fields.hpp`: `fields`, `field_list`, `described`, `or_default`,
-  `at_most`, `refuse_unknown`, `type_t`.
+  `at_most`, `null_when_empty`, `refuse_unknown`, `type_t`.
 - `include/vtr/json/bounded.hpp`: `bounded`.
 - `include/vtr/json/bind.hpp`: `read(text, store)`, `read_next`, `write`, `read_failure`,
   `named_read_failure`, the `readable`, `writable` and `owning` concepts, `depth`.
@@ -262,8 +262,8 @@ conversion boundary.
 - Described member types other than `fields.hpp`'s list: a compile error, which names the
   struct and the type. Among them are an enumeration without `json::names`, `char`,
   `std::unordered_map` (a stranger can choose names that collide; take a `std::map`),
-  `std::variant`, `std::deque`, and a list whose elements are optional (so a `null` in a
-  list is refused).
+  `std::variant`, and a list whose elements are optional (so a `null` in a list is
+  refused). A `std::deque`, a `std::set` and any other list are written and not read.
 - A document tree: a struct says what the text holds, `basic_reader` takes any other text.
 - A pointer's URI fragment form (RFC 6901 6).
 - A build without exceptions (`-fno-exceptions`).

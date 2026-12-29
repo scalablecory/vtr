@@ -10,8 +10,10 @@
 //   web::result<item, web::not_found_t> find(store& db, std::uint32_t id);   // GET
 //   web::created_with<item> add(store& db, item posted);                     // POST
 //
-// Results: a described `T`, or a list of them (a `std::vector`, a `json::bounded`, or a
-// `std::span<const T>` of what the program keeps; a JSON array), answers 200 with
+// Results: a described `T`, or a list of them (a `std::vector`, a `json::bounded`, a
+// `std::span<const T>` of what the program keeps, or any class that can be gone through and
+// makes each T then; a JSON array), either of which may be one that can only be moved, answers
+// 200 with
 // `Content-Type: application/json`, written by `json::write` straight into the response's
 // buffer with no copy of the document, and on into further buffers past it
 // (http::response::write); inside `web::result` and `web::created` as any result is. A body
@@ -161,13 +163,12 @@ consteval bool binds_without_throw() noexcept {
     return vtr::json::reads_without_throw<T>;
 }
 
-// A list, not a view, of described elements.
+// A list, not a view, of described elements; what it gives when gone through may be made then.
 template <class R>
 concept owning_list =
     !vtr::json::described<R> && !requires { typename R::element_type; } && requires(const R& list) {
-      requires vtr::json::described<typename R::value_type>;
+      requires vtr::json::described<std::remove_cvref_t<decltype(*list.begin())>>;
       list.size();
-      list.begin();
     };
 
 // Answers 413 with its reason phrase (written here so the adapter does not depend on the
@@ -270,7 +271,7 @@ struct body_writer<R> {
 };
 
 // A list that owns its described elements as a handler result, a JSON array: a
-// `std::vector<T>`, a `json::bounded<T, N>`, a `std::array<T, N>`.
+// `std::vector<T>`, a `json::bounded<T, N>`, a `std::array<T, N>`, a database's rows.
 template <class R>
   requires json_detail::owning_list<R> && vtr::json::writable<R>
 struct body_writer<R> {

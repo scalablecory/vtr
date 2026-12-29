@@ -79,6 +79,7 @@
 #include <vtr/uri/uri.hpp>
 #include <vtr/web/bind.hpp>
 #include <vtr/web/detail/allow.hpp>
+#include <vtr/web/detail/behind.hpp>
 #include <vtr/web/detail/heads.hpp>
 #include <vtr/web/detail/invoke.hpp>
 #include <vtr/web/detail/match.hpp>
@@ -159,17 +160,10 @@ private:
   vtr::task<void> task_; // the pulling task, owned; empty when ready
 };
 
-// An events route's writer and handler (<vtr/web/events.hpp>, which a table with one
-// includes): declared here so the router can tell an events route from another and
-// stream it without this header including the writer.
+// An events route's writer (<vtr/web/events.hpp>, which a table with one includes):
+// declared here so the router can stream it without this header including the writer.
 class event_writer;
 namespace detail {
-template <auto Fn>
-struct event_route;
-template <class H>
-struct is_event_route : std::false_type {};
-template <auto Fn>
-struct is_event_route<event_route<Fn>> : std::true_type {};
 // `T`, as a type that depends on `D` (so a template names it only when instantiated).
 template <class T, class D>
 struct dependent {
@@ -227,8 +221,9 @@ class router {
   using route_codes =
       typename detail::codes_of<typename table::template at<I>::traits::result>::type;
   static constexpr auto head_code_set = []<std::size_t... I>(std::index_sequence<I...>) {
+    using guards = detail::guard_codes<typename table::guards>;
     constexpr std::size_t named =
-        (std::size_t{0} + ... + detail::code_array(route_codes<I>{}).size());
+        (guards::named + ... + detail::code_array(route_codes<I>{}).size());
     detail::code_set<named + 7 + table::count * detail::max_predicates> s{};
     // The handlers' statuses first: use_text_head walks the list in this order, and a
     // handler's answer (200 most often) is the common one.
@@ -239,6 +234,7 @@ class router {
               s.add(c);
         }(),
         ...);
+    guards::add_to(s);
     constexpr std::uint16_t own[] = {400, 404, 405, 500, 501};
     for (const std::uint16_t c : own)
       s.add(c);
@@ -274,8 +270,15 @@ public:
   // route's body into the request's arena (or hands a body_reader route the stream), then
   // binds and calls as the others do. Throws what a plain handler throws; what a coroutine
   // handler throws comes from the await.
+  // A table with filters returns a pulled_response too: ready when the route has none and
+  // answered at once, else with the task that runs the route's filters, then the rest (go_on).
   decltype(auto) operator()(const http::request& rq, http::response& rs) {
-    if constexpr (body_routes) {
+    if constexpr (table::filtered) {
+      vtr::task<void> more;
+      detail::first_step first{more};
+      dispatch(rq, rs, first);
+      return pulled_response(std::move(more));
+    } else if constexpr (body_routes) {
       if constexpr (!table::coroutines) {
         if (rq.streamed_body() == nullptr) { // nothing to pull: answered now
           detail::no_pending out;
@@ -458,6 +461,46 @@ private:
     if constexpr (table::coroutines)
       co_await out;
   }
+  // What is left of a request after the first dispatch of a table with filters: those of the
+  // route, one after the other, then its body as pull_body has it, then the handler. Each
+  // dispatch finds the same route again, as it reads the head alone. `why`: pull_body's.
+  template <class... Guards, std::same_as<cause>... Why>
+  vtr::task<void> go_on(detail::type_list<Guards...> /*chain*/, const http::request& rq,
+                        http::response& rs, Why... why) {
+    detail::passed<Guards...> found;
+    if constexpr (sizeof...(Guards) != 0) {
+      for (std::size_t at = 0; at < sizeof...(Guards); ++at) {
+        detail::filter_step<Guards...> step{found, at};
+        dispatch_caused(rq, rs, step, nullptr, nullptr, why...);
+        co_await step.call;
+        if (!step.call.passed)
+          co_return; // answered
+      }
+    }
+    pending out; // destroyed before what the filters passed
+    detail::last_step<pending, Guards...> last{found, out};
+    if constexpr (body_routes) {
+      wanted_body wanted{};
+      reader_type reader = make_reader(rq);
+      dispatch_caused(rq, rs, last, &wanted, &reader, why...);
+      http::request whole = rq;
+      if (wanted) {
+        pulled got;
+        if constexpr (table::body_limits)
+          got = co_await read_whole(rq, whole.body, wanted);
+        else
+          got = co_await read_whole(rq, whole.body);
+        if (got == pulled::whole)
+          dispatch_caused(whole, rs, last, nullptr, &reader, why...);
+        else if (got == pulled::too_large)
+          refuse(rq, rs, 413);
+      }
+    } else {
+      dispatch_caused(rq, rs, last, nullptr, nullptr, why...);
+    }
+    if constexpr (table::coroutines)
+      co_await out;
+  }
   // The reader pull_body passes through dispatch: a body_reader over the request's stream
   // for a table with a body_reader& route, else nothing.
   static reader_type make_reader(const http::request& rq) noexcept {
@@ -578,7 +621,8 @@ private:
         matcher::read_fields(s, rq.head);
     if constexpr (table::queries.size > 0)
       matcher::read_query(s, query);
-    sink<Out> k{*this, rq, rs, query, out, wanted, reader};
+    std::conditional_t<detail::router_step<Out>, step_sink<Out>, sink<Out>> k{
+        *this, rq, rs, query, out, wanted, reader};
     if (matcher::match(s, k, path))
       return;
     // A route that takes a request names its method, so only a refusal asks about it.
@@ -621,7 +665,7 @@ private:
           return;
         }
       }
-      if constexpr (table::infos[I].accept >= 0)
+      if constexpr (table::infos[I].accept >= 0 && !detail::behind_filters<Out>)
         (void)rs.add_field("Vary", "Accept"); // the first field added: there is room
       if constexpr (table::template at<I>::body_limit != detail::no_body_limit) {
         if (rq.body.size() > table::template at<I>::body_limit) // a body given whole
@@ -629,8 +673,12 @@ private:
       }
       const detail::bind_status st = std::apply(
           [&](State&... states) {
-            return detail::invoke<typename table::template at<I>, head_codes>(out, s, rq, rs, query,
-                                                                              reader, states...);
+            if constexpr (detail::router_step<Out>)
+              return out.template run<typename table::template at<I>, head_codes>(
+                  s, rq, rs, query, reader, states...);
+            else
+              return detail::invoke<typename table::template at<I>, head_codes>(
+                  out, s, rq, rs, query, reader, states...);
           },
           self.states_);
       if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
@@ -644,6 +692,56 @@ private:
       else if constexpr (detail::is_handler_task<
                              typename table::template at<I>::traits::result>::value)
         out.record_route(self.current_, static_cast<std::uint16_t>(I));
+    }
+  };
+
+  // The sink of a table with filters (detail/behind.hpp's steps). The chosen route's handler
+  // is called from here only by the last step, or by the first for a route without filters.
+  template <class Out>
+  struct step_sink {
+    router& self;
+    const http::request& rq;
+    http::response& rs;
+    std::string_view query;
+    Out& out;
+    wanted_body* wanted;
+    reader_type* reader;
+    template <std::size_t I>
+    void take(const typename matcher::state& s) {
+      using placed = typename table::template at<I>;
+      using chain = typename detail::filters_of<placed>::type;
+      static constexpr bool guarded = !std::same_as<chain, detail::type_list<>>;
+      if constexpr (std::same_as<Out, detail::first_step>) {
+        if constexpr (guarded || detail::expects_whole_body<typename placed::traits::args>::value ||
+                      detail::is_handler_task<typename placed::traits::result>::value) {
+          if constexpr (guarded && table::infos[I].accept >= 0)
+            (void)rs.add_field("Vary", "Accept"); // a filter's answer has it too
+          if constexpr (keeps_cause)
+            out.more = self.go_on(chain{}, rq, rs, std::get<cause_source&>(self.states_).current);
+          else
+            out.more = self.go_on(chain{}, rq, rs);
+        } else {
+          detail::no_pending none;
+          sink<detail::no_pending> now{self, rq, rs, query, none, nullptr, nullptr};
+          now.template take<I>(s);
+        }
+      } else if constexpr (!std::same_as<chain, typename Out::chain>) {
+        panic("web: a request changed its route behind a filter");
+      } else if constexpr (requires { out.call; }) {
+        self.current_ = static_cast<std::uint16_t>(I);
+        const detail::bind_status st = std::apply(
+            [&](State&... states) {
+              return out.template run<placed, head_codes>(s, rq, rs, query, states...);
+            },
+            self.states_);
+        if (st != detail::bound)
+          self.refuse(rq, rs, st);
+        else
+          out.call.record_route(self.current_, static_cast<std::uint16_t>(I));
+      } else {
+        sink<Out> now{self, rq, rs, query, out, wanted, reader};
+        now.template take<I>(s);
+      }
     }
   };
 
@@ -766,14 +864,22 @@ consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
            std::same_as<std::remove_const_t<typename tb::template at<I>::traits::object>, T>) ||
           ...);
 }
+template <class T, class Guards>
+inline constexpr bool guards_take = false;
+template <class T, class... Guards>
+inline constexpr bool guards_take<T, type_list<Guards...>> =
+    ((args_take<T, typename Guards::traits::args>::value ||
+      std::same_as<std::remove_const_t<typename Guards::traits::object>, T>) ||
+     ...);
 } // namespace detail
 
-// Whether some route of `Table` binds a state object of type `T` (a `T&` parameter, or a
-// member function of `T`): a composition builds and passes a state object only when its
+// Whether some route or filter of `Table` binds a state object of type `T` (a `T&` parameter,
+// or a member function of `T`): a composition builds and passes a state object only when its
 // table asks for it, so an application that never names it pays nothing for it.
 template <class Table, class T>
 inline constexpr bool binds_state =
-    detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{});
+    detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{}) ||
+    detail::guards_take<T, typename detail::table<Table>::guards>;
 
 namespace detail {
 template <class Args>
@@ -784,12 +890,18 @@ template <class Table, std::size_t... I>
 consteval bool any_route_takes_cause(std::index_sequence<I...>) noexcept {
   return (args_take_cause<typename table<Table>::template at<I>::traits::args>::value || ...);
 }
+template <class Guards>
+inline constexpr bool guards_take_cause = false;
+template <class... Guards>
+inline constexpr bool guards_take_cause<type_list<Guards...>> =
+    (args_take_cause<typename Guards::traits::args>::value || ...);
 } // namespace detail
 
-// Whether some route of `Table` takes a web::cause (cause.hpp): a host binds a cause_source
-// only then.
+// Whether some route or filter of `Table` takes a web::cause (cause.hpp): a host binds a
+// cause_source only then.
 template <class Table>
 inline constexpr bool binds_cause =
-    detail::any_route_takes_cause<Table>(std::make_index_sequence<detail::table<Table>::count>{});
+    detail::any_route_takes_cause<Table>(std::make_index_sequence<detail::table<Table>::count>{}) ||
+    detail::guards_take_cause<typename detail::table<Table>::guards>;
 
 } // namespace vtr::web

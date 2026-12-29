@@ -66,3 +66,9 @@ Done:
   link. `libraries/net/web-server/CMakeLists.txt` filters both out by hand for
   `web_server_memory_test`. Wanted: `_vtr_refuses_nth` in `cmake/vtr.cmake` leaves such
   sources in their libraries. (From the Windows PC's `web::serve` worker, 2026-12-26.)
+- [ ] **M-new.** A `vtr_refused(NAME SOURCE DEPS EXPECT...)` helper in `cmake/vtr.cmake`
+  that registers compile-fail tests with their include directories from a target, through
+  a response file as `hello_web_events_refused` does. Today `web`, `web-json` and `json`
+  list the directories by hand, and `web_json_refused_*` failed on main from the commit
+  that gave `json` a dependency (`members`) until somebody ran them. Wanted too: `ci.sh
+  deps` refuses a list by hand. (From the shop's worker, 2026-12-29.)

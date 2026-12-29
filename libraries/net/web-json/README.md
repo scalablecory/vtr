@@ -23,7 +23,8 @@ its type's description. [USAGE.md](USAGE.md) shows it in use.
 - `std::optional<web::problem> check() const` in the type, asked before the handler is:
   what it finds is a 422 in the form of the 400 below, so no handler sees a value that the
   type does not allow.
-- `web::testing::ask` puts a request to a router without a network, for a test.
+- `web::testing::ask` puts a request to a router without a network, for a test, with an
+  `Authorization` field when a filter is to be tested.
 - 415 for a Content-Type that is absent, not `application/json` or `*/*+json`, or with a
   charset other than UTF-8, and for a Content-Encoding other than `identity` (with
   `Accept-Encoding: identity`); 413 when the arena cannot hold the decoded strings; 503
@@ -158,7 +159,7 @@ returned by then.
   `accepts` predicate.
 - A body that is a list itself (`[...]`): a compile error; give the list a name in a
   struct.
-- `ask` of a route table with a coroutine handler: a compile error.
+- `ask` of a route table with a coroutine handler or filter: a compile error.
 - A body parameter on a coroutine handler by reference (a compile error: by value only),
   on GET, HEAD, DELETE or OPTIONS routes, or two on one handler (compile errors,
   `web_json_refused_*`).

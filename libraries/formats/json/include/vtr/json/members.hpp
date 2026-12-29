@@ -8,8 +8,8 @@
 //         json::members(json::or_default(&settings::keep_days), json::refuse_unknown);
 //   };
 //
-// Its arguments are what is special about some members, in any order: `or_default` and
-// `at_most` (fields.hpp) and `refuse_unknown`. Every other member is as `fields` has it:
+// Its arguments are what is special about some members, in any order: `or_default`, `at_most` and
+// `null_when_empty` (fields.hpp) and `refuse_unknown`. Every other member is as `fields` has it:
 // required, unless it is a `std::optional`.
 //
 // Two things to know. Renaming a member changes the JSON. And a member that is added later is
@@ -45,22 +45,31 @@ struct placed_field {
   std::string_view name;
   bool keeps_default;
   std::size_t limit;
+  bool null_when_empty;
   template <class O>
   static constexpr auto& in(O& object) noexcept {
     return std::get<I>(tie_members<vtr::members::count_of<T>>(object));
   }
 };
 
+// What the words say of one member, together.
+struct said {
+  bool keeps_default = false;
+  std::size_t limit = no_limit;
+  bool null_when_empty = false;
+};
+
 template <std::size_t I, class T, class M>
-consteval void take_word(const member_word<T, M>& word, bool& keeps, std::size_t& limit) {
+consteval void take_word(const member_word<T, M>& word, said& all) {
   if (!vtr::members::is_member_at<I>(word.member))
     return;
-  keeps = keeps || word.keeps_default;
-  limit = word.limit != no_limit ? word.limit : limit;
+  all.keeps_default = all.keeps_default || word.keeps_default;
+  all.limit = word.limit != no_limit ? word.limit : all.limit;
+  all.null_when_empty = all.null_when_empty || word.null_when_empty;
 }
 template <std::size_t I, class T, class... W>
-consteval void take_word(const member_words<W...>& words, bool& keeps, std::size_t& limit) {
-  std::apply([&](const auto&... word) { (take_word<I, T>(word, keeps, limit), ...); }, words.all);
+consteval void take_word(const member_words<W...>& words, said& all) {
+  std::apply([&](const auto&... word) { (take_word<I, T>(word, all), ...); }, words.all);
 }
 
 // What a word says of a struct that is not `T`: a mistake that would be silent.
@@ -73,14 +82,14 @@ inline constexpr bool speaks_of<T, member_words<W...>> = (speaks_of<T, W> && ...
 
 template <class T, std::size_t I, class... W>
 consteval auto place_field(const std::tuple<W...>& words) {
-  bool keeps = false;
-  std::size_t limit = no_limit;
-  std::apply([&](const auto&... word) { (take_word<I, T>(word, keeps, limit), ...); }, words);
+  said all;
+  std::apply([&](const auto&... word) { (take_word<I, T>(word, all), ...); }, words);
   constexpr std::string_view name = vtr::members::name_of<T, I>;
   if (!plain_name(name))
     fields_refused("json::members: a member's name is not ASCII; describe the struct with "
                    "json::fields");
-  return placed_field<T, I, vtr::members::type_of<T, I>>{name, keeps, limit};
+  return placed_field<T, I, vtr::members::type_of<T, I>>{name, all.keeps_default, all.limit,
+                                                         all.null_when_empty};
 }
 
 } // namespace detail
