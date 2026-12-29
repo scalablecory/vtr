@@ -3005,11 +3005,13 @@ Done:
     linux-gcc, and over 6 times as long there. A factor of 7 names both, and 35 others.
 - [ ] **N178.** `tools/usage` lists the `co_await`s of a guide's example, each with the
   names that are read before it and used after it. The verdict is a person's.
-- [ ] **N175.** `check.py test NAME --stack 256K`: runs a test's program with a small
-  stack, which shows tasks that nest at `-O0` and `-Og` (`drive_bad_days_exfat_test` still
-  crashes so on linux-gcc). And a command that writes a `*_runs` test's `.out` file from
-  the program, where `usage.py refresh` does not: edits by hand lost a space. (From the
-  self-review of a thousand bad days for a drive, 2026-12-28.)
+- [x] **N175.** `check.py test NAME --stack 256K` runs a test's program with a small
+  stack, which shows tasks that nest at `-O0` and `-Og`, and `usage.py output NAME_runs`
+  writes the `.out` file of a test by its name, where `usage.py refresh` takes a whole
+  component: edits by hand lost a space. (From the self-review of a thousand bad days for
+  a drive, 2026-12-28; tools batch 28, 2026-12-28.)
+  - [ ] `drive_bad_days_exfat_test` on linux-gcc ends with SIGSEGV at 256K and passes at
+    512K; on linux-clang it passes at 256K. What nests there is not looked at (`drive`'s).
 - [ ] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
   `.claude/rules/tools.md` asks for one at a time, each with the text that must appear,
   runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong

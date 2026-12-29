@@ -1077,7 +1077,7 @@ def presets_named(text):
 
 
 # The options of `test` that say how it builds and runs.
-OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_going')
+OF_A_RUN = ('repeat', 'load', 'before', 'show', 'timeout', 'yes', 'jobs', 'keep_going', 'stack')
 
 
 def cmd_test(args):
@@ -1110,6 +1110,11 @@ def test_as_asked(args):
         if getattr(args, option, None) and not getattr(args, 'repeat', None):
             print('[FAIL] --%s goes with --repeat N' % option)
             return DID_NOT_RUN
+    if getattr(args, 'stack', None) and (getattr(args, 'repeat', None) or any(
+            not p.startswith('linux-') or p == 'linux-aarch64' for p in presets)):
+        print('[FAIL] --stack runs a program of this machine\'s Linux once: it goes with neither '
+              '--repeat nor another system\'s or processor\'s preset')
+        return DID_NOT_RUN
     if getattr(args, 'show', None) is not None:
         if getattr(args, 'repeat', None):
             print('[FAIL] --show prints one run\'s lines: it does not go with --repeat')
@@ -1280,6 +1285,17 @@ def run_found(args, preset, infos, fresh, several):
         print('[note] --without %s: no test here has such a label, all run' % ','.join(
             sorted(without)))
     build_dir = os.path.join(ROOT, 'build', preset)
+    if getattr(args, 'stack', None):
+        scripts = [n for n, (command, _) in infos
+                   if not small_stack.command(command, build_dir, args.stack)]
+        infos = [i for i in infos if i[0] not in scripts]
+        if scripts:
+            print('[%s] %d of %d not run with --stack, which is for a test that is a program, or '
+                  'an example\'s: a script starts these: %s' % (
+                      'skip' if infos else 'FAIL', len(scripts), len(scripts) + len(infos),
+                      ', '.join(scripts)))
+        if not infos:
+            return 1
     per_test = {}
     for name, (command, props) in infos:
         try:
@@ -1318,7 +1334,7 @@ def run_found(args, preset, infos, fresh, several):
     else:
         statuses = [run_one_test(args, preset, build_dir, name, command, props)
                     for name, (command, props) in infos]
-    if preset == 'linux-gcc' and args.filter is None:
+    if preset == 'linux-gcc' and not without_ctest(args):
         tell_late(preset, args.passed)
     return worst(statuses)
 
@@ -1378,6 +1394,10 @@ def test_command(args, preset, build_dir, name, command, props):
     exe = command[0] if command else ''
     is_binary = exe.startswith(build_dir + os.sep) and not exe.endswith('.py')
     limit = float(props.get('TIMEOUT', 600))
+    stack = getattr(args, 'stack', None)
+    if stack:
+        return small_stack.command(command, build_dir, stack) + (
+            [args.filter] if args.filter else []), *as_ctest(props), args.timeout or limit
     if args.filter is None:
         # -V: the harness's own summary reaches the log even when the test passes, so
         # cases skipped inside a passing binary are seen. (ctest's --timeout cannot raise a
@@ -1391,6 +1411,11 @@ def test_command(args, preset, build_dir, name, command, props):
             print('    ' + meant)
         return None
     return [exe, args.filter], *as_ctest(props), args.timeout or limit
+
+
+def without_ctest(args):
+    """Whether test_command starts the test's program itself."""
+    return args.filter is not None or bool(getattr(args, 'stack', None))
 
 
 def as_ctest(props):
@@ -1501,10 +1526,12 @@ def tell_test(args, preset, name, ran):
     """Prints what `started` gave; 0 when the test passed, KNOWN_SKIPS when this machine is known
     to skip it, 1 otherwise."""
     st, out, secs, log, left = ran
-    what = 'test %s %s%s' % (preset, name,
-                             (' "%s"' % args.filter) if args.filter is not None else '')
-    got = outcome(st, out, args.filter is not None)
-    if args.filter is None:  # a FILTER's run is part of the test's
+    stack = getattr(args, 'stack', None)
+    what = 'test %s %s%s%s' % (preset, name,
+                               (' "%s"' % args.filter) if args.filter is not None else '',
+                               ' with a stack of ' + small_stack.said(stack) if stack else '')
+    got = outcome(st, out, without_ctest(args))
+    if not without_ctest(args):  # a FILTER's run is part of the test's, --stack's another
         record_result(preset, name, got, st, out, secs)
     if got == 'ok' and getattr(args, 'passed', None) is not None:
         args.passed[name] = secs
@@ -1534,7 +1561,7 @@ def report_test(args, preset, name, what, got, st, out, secs, log):
         s = summary_line(out)
         report(True, what + (': ' + s if s else ''), secs, log)
     elif got == 'fail':
-        notes = ended_notes(st, out, args.filter is not None)
+        notes = ended_notes(st, out, without_ctest(args))
         if args.filter is not None and 'no test case ran' in out:
             notes += filter(None, [filter_mistake(preset, name, args.filter)])
         report(False, what, secs, keep_failed(log), notes + test_excerpt(out))
@@ -2015,6 +2042,7 @@ import failures  # noqa: E402  the last line of a failed `test` or `gate`
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402 a run's peak resident size, kills for memory
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lint'))
+import small_stack  # noqa: E402  `test --stack`
 import standalone_late  # noqa: E402  tests that run out of their time there
 import source_lint  # noqa: E402  the source checks, size rule included (tools/lint/)
 import py_lint  # noqa: E402  the Python checks (tools/lint/)
@@ -2230,6 +2258,9 @@ def main():
     t.add_argument('--repeat', type=positive, metavar='N',
                    help='run each test N times: one line with the passes, times and load; '
                    'every failed run is kept')
+    t.add_argument('--stack', type=small_stack.size, metavar='SIZE',
+                   help="run each test's program with a stack of SIZE (256K, 1M) in place of "
+                   '8M: one that nests tasks or recurses too deep ends with SIGSEGV')
     t.add_argument('--load', type=positive, metavar='K',
                    help='with --repeat: keep K processors busy meanwhile')
     t.add_argument('--before', metavar='DIR',
