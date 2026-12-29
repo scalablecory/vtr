@@ -155,6 +155,9 @@ public:
   // The alignment every block's room starts and ends on; the inline path serves constant
   // alignments up to it.
   static constexpr std::size_t fast_align = 16;
+  // Its pages go back to the memory of the core that made it, which locks nothing: a program on
+  // every core keeps none for all (vtr/net/every_core.hpp).
+  using for_one_core = void;
 
   // An empty arena over `memory`, which must outlive it.
   explicit arena(page_supply& memory) noexcept : memory_(&memory) {}

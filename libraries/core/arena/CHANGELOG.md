@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An arena says that it belongs to one core (`for_one_core`), so `net::run_on_every_core`
+  refuses to give one to all.
+Usage guide unchanged: a program does not write it.
 - `arena_from` and `pages_from` (decision 0251): the line that makes an arena says what it
   draws from, and what follows when the pool is empty: `then_heap`, `only`, or a heap.
 - `page_supply` is the name of what `arena_memory` was; the old name stays as an alias.

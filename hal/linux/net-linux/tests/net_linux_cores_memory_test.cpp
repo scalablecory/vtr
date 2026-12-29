@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <new>
 #include <optional>
+#include <unistd.h>
 #include <vtr/core/failure.hpp>
 #include <vtr/net/system_cores.hpp>
 #include <vtr/testing/testing.hpp>
@@ -18,11 +19,14 @@ using namespace vtr::literals;
 
 namespace {
 
-thread_local int left = INT_MAX; // requests of this thread that are still granted
+thread_local int left = INT_MAX;       // requests of this thread that are still granted
+thread_local int refused_after_ms = 0; // meanwhile other threads go on
 
 void* take(std::size_t size, std::size_t align) {
-  if (left == 0)
+  if (left == 0) {
+    ::usleep(static_cast<::useconds_t>(refused_after_ms * 1000));
     throw std::bad_alloc();
+  }
   --left;
   void* const at = std::aligned_alloc(align, (size + align - 1) / align * align);
   if (at == nullptr)
@@ -55,6 +59,40 @@ struct notes {
 };
 
 } // namespace
+
+TEST_CASE("net-linux cores: without memory for all threads no program begins on any") {
+  if (net::usable_cores() < 3)
+    SKIP("fewer than three processors here");
+  int with_none = 0;
+  bool ran = false;
+  for (int granted = 0; !ran && granted < 200; ++granted) {
+    std::atomic<int> began = 0;
+    left = granted;
+    refused_after_ms = 5; // a thread that is there already would begin in this time
+    try {
+      net::run_on_every_core(
+          net::at_most{3},
+          [](auto& /*net*/, std::atomic<int>& count) -> task<void> {
+            left = INT_MAX;
+            ++count;
+            co_return;
+          },
+          began);
+      ran = true;
+    } catch (const std::bad_alloc&) {
+    } catch (const out_of_space&) {
+    }
+    left = INT_MAX;
+    refused_after_ms = 0;
+    if (ran)
+      break;
+    // Both others when it was the first core's own network that found none; never one of them.
+    CHECK(began == 0 || began == 2);
+    with_none += began == 0;
+  }
+  CHECK(ran);
+  CHECK(with_none > 3);
+}
 
 TEST_CASE("net-linux cores: without memory for a port each core can catch it, and try again") {
   if (net::usable_cores() < 3)

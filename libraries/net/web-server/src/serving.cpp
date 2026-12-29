@@ -18,7 +18,7 @@ constexpr refusal for_another_name{
 constexpr refusal from_another_site{
     403, "A page of another website sent this request, and only this server's own pages may\n"
          "change something here. Its program can allow that website's name, with web::called.\n"};
-constexpr refusal too_many{503, "Too many requests at the same time.\n"};
+constexpr refusal too_many{503, too_many_requests};
 
 // The host of a Host field, without its port and a dot at its end.
 std::string_view host_of(std::string_view field) noexcept {

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `body_reader` and `event_writer` say that they belong to one core (`for_one_core`), so
+  `net::run_on_every_core` refuses to give one to all.
+  Usage guide unchanged: a program does not write it.
+- A router takes a state object that is const (`router<Table, const S>`), for handlers
+  with a `const S&`, an `S` (a copy) and const member functions; one that could change it
+  does not compile, and the message says so. `binds_state<Table, const S>` is that of `S`,
+  or a copy's.
+  Usage guide unchanged: its state objects are changed by their handlers.
 - Filters: `web::group<"/me", web::filter<who_asks>, ...>` runs a function before each
   route of the group, gives what it returns to the handlers that ask for it, and answers
   with its refusal otherwise, which is a 4xx or 5xx: any other status that it returns is a
@@ -15,7 +23,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   a 500.
 - `web::query` and `web::required_query` refuse a type whose `from_text` may throw, as a
   capture does.
-
 - Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
   request has a body (whole or streamed), and a pipelined next request ends the watch
   without stopping the handler; chunked bodies count too. The README's peer-watch hazard

@@ -4,7 +4,7 @@
 - Date: 2026-12-28
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
-  `libraries/net/network-testing/`, `hal/linux/net-linux/`
+  `libraries/net/network-testing/`, `libraries/net/web-server/`, `hal/linux/net-linux/`
 
 ## Context
 
@@ -94,10 +94,39 @@ Who gets a connection:
   system's own.
 - **12.** Open connections do not move (0029 item 10's first sentence stands).
 
+The web server on it:
+
+- **16.** `web::serve` is called on each core with the same options, as any program is,
+  and the servers at one port find each other (`net::together`). There is no option for
+  it: a program changes from one core to all by its call of `net::run_on_every_core`
+  alone.
+- **17.** To its clients and to the person at the console it is one server. `web::limits`
+  is that of all cores. The first core makes the key and the password, the others take
+  them, and one core has the name. A line comes once, and the ends are summed.
+- **18.** An object that a core made for itself is refused, for a client would see that of
+  the core which it happened to reach. The compiler refuses it where the call has no
+  `one_each`; otherwise the start does, by the object's address and with its type's name,
+  on one core too, so that it does not depend on the machine where it is tried.
+- **19.** A `serve` that is stopped on one core by its own program ends there alone, and a
+  line says that others may still serve, and whether the server's name is gone with it;
+  `net.core().end_all()` ends all. The alternative, that
+  one core's end ends the server of all, was built and taken out: a core that then serves
+  something else at the port meets others that have not left, and one that comes late
+  takes an old end for that of a new server. It would need rounds: the n-th `serve` at an
+  address on one core belongs to the n-th on the others.
+- **20.** What belongs to one core is refused inside of a `sync::guarded` too, for its
+  core uses it without the guard: a request's arena, a buffer, a stop token, a part of a
+  network. The type says so (`for_one_core`), and it is found in templates and in plain
+  structs. In a class with a constructor or private members nothing can be seen, which the
+  guide says.
+- **21.** What the program gives to be called, as `web::tells`, is called by one core at a
+  time, whatever port it serves.
+
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
-  theirs. It is measured before `web::serve` uses this.
+  theirs. The quiet run compares both: on a machine that is shared, a bound thread waits
+  for whatever else runs on its processor, and the comparison would show that alone.
 - **14.** Item 9: one core of the program for each processor that the process may use,
   hardware threads included, and no more than its share of time. This is an assumption,
   which the quiet run compares with one for each physical core.
@@ -118,7 +147,8 @@ What of decision 0029 is amended, for hosted programs that run this way:
   each processor, or for each physical core (item 14)? (3) Bound threads against unbound
   ones (item 13). (4) How many new connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
-- Not built yet: `web::serve` on it, Windows, HTTP/2, HTTP/3.
+- An object given as const goes to handlers that take it as const, in `web`'s router too.
+- Not built yet: Windows, HTTP/2, HTTP/3.
 - Hyper-V has no listener to share. There frames are led to their core by a hash, as in
   `multiqueue-http`. The programs stay as they are; no portable part names a thread.
 
@@ -131,5 +161,6 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - `hal/linux/net-linux`: real threads on 4 cores. The rule for cores that were woken in
   item 8 comes from there: at a load of 11, 5 of 12 runs gave 64 connections unequally
   (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
+- `libraries/net/web-server`: whole servers on made-up cores, and with real threads.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A buffer pool says that it belongs to one core (`for_one_core`), so
+  `net::run_on_every_core` refuses to give one to all.
+Usage guide unchanged: a program does not write it.
 - Quicker with many buffers or objects alive that go back in any order: one that comes back
   to a full `paged_buffer_pool` is the next one lent, and no slab changes its list for it.
   An `object_pool` with 1000 alive takes 108 instructions for each pair instead of 152

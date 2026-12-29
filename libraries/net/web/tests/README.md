@@ -70,7 +70,7 @@ What each test covers, the evidence behind the README's Verification.
   `cause_source` or none; a 401's `WWW-Authenticate` challenge named at compile time,
   including a result's alternative and one with no room for the field turned into a 500,
   and a runtime 401 without a declared challenge turned into a 500; a 507's reason on the
-  status line and as the body, and every standard status's reason body (30 cases).
+  status line and as the body, and every standard status's reason body (32 cases).
 - `web_filter_test`: what a filter passes reaches the handler; its refusal is the answer,
   before the handler's parameters are looked at, with no byte of the body read, and also
   for a handler that does not ask for what it passes; routes outside of the group, unknown
@@ -79,10 +79,10 @@ What each test covers, the evidence behind the README's Verification.
   arena back; copies of what was passed; filters and handlers that wait, throw, find no
   memory or lose their connection, and when each passed value goes; the body limit, the
   cause and `Vary` behind a filter; `web::field` in any letter case, absent, and sent
-  twice; a handler that drops the request's memory, and a status that refuses nobody (25
-  cases).
-- `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in them
-  at once, each answer with the finding of its own request (a finding shared between
+  twice; a handler that drops the request's memory, a status that refuses nobody, and
+  state objects that are const (26 cases).
+- `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in
+  them at once, each answer with the finding of its own request (a finding shared between
   requests fails all three); over HTTP/1.1, 18 forms of a target, OPTIONS, a predicate, a
   refused body that is itself a request, and `Expect: 100-continue` (7 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read

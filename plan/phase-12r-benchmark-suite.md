@@ -523,7 +523,35 @@ for each core. For the owner: point it at any server and read the table.
             that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
-  - [ ] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux.
+  - [x] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux: one server to its clients and
+        to the person at the console (`web_server_cores_test`, `web_server_threads_test`,
+        `web_server_descriptors_test`).
+    - [x] A fresh reader for the hand-over between cores and for the server on it
+          (2026-12-29). What it found is repaired: a request's arena in a `sync::guarded`
+          was a race; a program that ended its server ended one core's in silence; a
+          global object was refused with a false reason; `web::tells` ran on two threads
+          for two ports; three mutants lived; a struct with bit-fields did not compile in
+          a guard (`web_server_cores_test`, `web_server_together_test`,
+          `network_testing_cores_refused_0`, `_15` to `_18`).
+    - [ ] One server after another at the same port in one run, as a set-up page before
+          the real one: a core that comes back early joins the server that others still
+          have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
+          belongs to the n-th on the others. One core's end as the end of all was built
+          without that and taken out (decision 0289 item 19).
+    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
+          ends its server; a line says so. Another core could take it, and until then the
+          page for a foreign name could lead to an address.
+    - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
+          time that all cores close and open it again (85 MiB after 1,500).
+    - [ ] What the reader did not reach: https under load on several cores,
+          `web::found_as` with real threads, memory that runs out while it serves, more
+          than 4 cores.
+    - [ ] Its numbers, in the quiet run. A first look on a busy machine (load average 10 to
+          17, linux-clang, a page that computes for some 40 us, the load tool on a fourth
+          thread): two cores answered 1.94 and 1.97 times as many requests as one. Three
+          had too little of the machine to say; a request cost 41 us of CPU time on one,
+          two and three.
+    - [ ] Whether a thread is bound to its processor (decision 0289 item 13): measured then.
   - [ ] Windows: the accepting thread is tried first; `iocp` needs an accept that attaches
         the socket to no port.
   - [ ] A signal between cores, for event streams: what one learns reaches another's pages.
