@@ -438,8 +438,10 @@ takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One
 takes about 95 KB: 110 MB with 1,000, and with 10,000 949 MB to Kestrel and 1,052 to
 Tokio. One with larger answers has more to read into, at most 16 KiB. One address of a
 server takes about 28,000 connections, as many as Linux has ports for them; the program
-says how many `--addresses` more of them need. The two figures by TLS over TCP were taken
-with portable AES in the tool.
+says how many `--addresses` more of them need. On loopback the port of a closed connection
+is free again after a second or two; to another computer it waits a minute, so runs with
+thousands of connections there need a pause between them. The two figures by TLS over TCP
+were taken with portable AES in the tool.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
 in a closed loop the connections are the requests a second times the time of each, and by

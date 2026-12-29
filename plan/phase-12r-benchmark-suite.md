@@ -164,45 +164,7 @@ The owner's rule for us, not the tool's: 4 threads.
 
 ## What the first page looks like
 
-**Every number here is invented.** It shows the form alone.
-
-```text
-The shop, contract 1, `browse`            2027-01-05, AMD Ryzen 9 5950X, WSL2, load 0.3
-HTTP/1.1, 128 connections, 1 request at once, 5 runs of 10 s each, by turns
-32 threads of 32: server 8, tool 8, PostgreSQL 16.16 and memcached 16
-
-UNCAPPED, TLS           requests/s   (runs)        P50      P90      P99      max   server  limit
-  vtr 022127b96            101,000   (99-103k)    1.1 ms   1.9 ms   4.0 ms   21 ms    99 %   server
-  Tokio, axum 0.8.9        100,000   (97-102k)    1.2 ms   2.0 ms   4.1 ms   19 ms    99 %   server
-  ASP.NET Core 10.0.16      99,000   (96-101k)    1.2 ms   2.1 ms   4.4 ms   33 ms    98 %   server
-  not told apart
-UNCAPPED, PLAIN HTTP       ...
-
-AT 50 % OF THE CPU         rate    measured       P50      P90      P99      max
-  vtr                    50,000     50.4 %       0.4 ms   0.6 ms   1.2 ms    9 ms
-  ...
-AT ONE RATE, 49,000/s      ...
-
-SERVER THREADS                1        2        4        8       16
-  vtr                    13,000   26,000   51,000  101,000  140,000 limit: database
-  ...
-
-TO THE DATABASE         connections   sent behind another   waited for a connection
-  vtr                             8                  61 %                       2 %
-  Tokio                          16                  48 %                       2 %
-  ASP.NET Core                   64             cannot                       18 %
-
-sessions not in memcached 5.0 %, looked up in PostgreSQL (asked for: 5 %)
-wrong answers 0, errors 0, late by the tool's own fault 0.0 %
-PostgreSQL 61 %, memcached 12 %, tool 58 % busy
-This is one PC. It says nothing of a network.
-```
-
-The same page from a run that was bound has this as its second line:
-
-```text
-BOUND TO 4 OF 32 THREADS by who started it: no result to compare platforms by
-```
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How each server reaches its databases
 
@@ -283,6 +245,22 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
+    - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was
+          closed first on this side waits two minutes: a test used up 15,279 of them
+          (2026-12-29), and a browser could then have been refused. Before a load the tool
+          counts what is free. A load with a new connection for each request, and the end
+          of thousands of connections, ends them by a reset once the protocol's end has
+          been seen, or spreads them over addresses of 127/8 (`--addresses`), or stops
+          with a clear line before the ports run out.
+    - [ ] The same line on Linux, for a server on another computer. On loopback Linux
+          holds without it: 28,232 ports for each address of a server, one that waits is
+          given again after a second or two (`tcp_tw_reuse` 2, loopback alone), and a
+          connection to somewhere else may use the same port. Tried on 2026-12-29 with 200
+          ports: the 201st connection was refused, 2.5 s later there were 200 again, and
+          connections ended by a reset left none waiting. To another computer a port waits
+          60 s, and the tool says only afterwards that a connection could not be made.
+          While they wait, a program that asks for any free port to listen on does not
+          get one of them.
   - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
           Core's has: those two scenarios end there with the 404 that came.
@@ -389,10 +367,7 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The law of a closed loop (connections = requests a second x time of each), and
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
-- [x] A result as a file (`load --result`, `load_result_test`), and
-      `benchmarks/suite/compare.py` for several of each server (`compare_test`): it names
-      a difference only between five starts or more of each, measured in turns with a
-      fresh database each, and about two equal servers on 1 page of 100 at most.
+- [x] A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] How much the starts of one server differ on a quiet computer: it decides how many
         the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % twenty.
         Beside the other work of 2026-12-29 they differed by 36 %, and nothing under twice

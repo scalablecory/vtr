@@ -91,6 +91,31 @@ The last is new, and small: the tool is a thing that can do harm by a mistake.
 
 First thing to run for the owner: after 3, against hello-web.
 
+## How long the baseline takes
+
+A start is what counts (`compare.py`), and a row needs about ten of each server; so the
+runs become short, and a start serves all rows. Ten starts of three servers are 30, as
+A B C, C B A, ...: each two servers take turns, and a pair is judged from the same files.
+
+| | Seconds | How often | Minutes |
+|---|---|---|---|
+| a row for itself: databases 5, server 1, warm-up 13, five runs of 7 | 54 | 30 x 5 protocols x 4 loads | 540 |
+| one start for all rows: databases 5, server 1, warm-up 15 | 21 | 30 | 11 |
+| its rows without a rate: warm for the next protocol 5, one run of 2 + 5 | 12 | 30 x 5 protocols | 30 |
+| its rows with a rate: one run of 2 + 5 at each of three | 21 | 30 x 1 protocol | 11 |
+| before them: `conformance.py`, and the rates for three shares | 150 | 3 | 8 |
+| **together, without the first line** | | | **60** |
+
+- The first line is the plan as it was: nine hours.
+- The rates are found once for each server, before the starts. The rate at which all three
+  are compared is the lowest one held. At their own rates for a share each has its own.
+- Each start begins with another protocol, so that what the runs before left in the
+  database falls on each row alike. The databases are fresh for each start, not for each
+  protocol as the plan has it: that alone is 10 minutes more, and 42 with a server and a
+  warm-up for each.
+- Not measured yet: whether one run of 5 s is enough. It is when the noise lies between
+  the starts. Twelve starts with five runs of 5 s, split afterwards, show it.
+
 ## Not known yet
 
 - Whether closing the input of a Windows program started from WSL reaches it when the

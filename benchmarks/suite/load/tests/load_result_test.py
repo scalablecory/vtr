@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from running import PROGRAMS, load, main, number, server
@@ -75,11 +76,16 @@ class Result(unittest.TestCase):
     def test_it_tells_one_start_of_a_server_from_another(self):
         begun = []
         for _ in range(2):
+            before = time.clock_gettime(time.CLOCK_BOOTTIME)
             with server(1000, 4711) as told:
+                after = time.clock_gettime(time.CLOCK_BOOTTIME)
                 for _ in range(2):
                     self.assertEqual(load(told[0], '--result', self.name).returncode, 0)
                     its = self.read()['server']
                     begun.append(its['start'])
+                    # A process number comes again some day; with its time it does not.
+                    at = float(its['start'].split(', ')[1].split()[0])
+                    self.assertTrue(before - 0.02 <= at <= after + 0.02, (before, at, after))
                     self.assertEqual(its['arguments'][1:], ['1000', '4711'])
                     self.assertNotIn(os.path.expanduser('~'), its['arguments'][0])
                     os.unlink(self.name)
