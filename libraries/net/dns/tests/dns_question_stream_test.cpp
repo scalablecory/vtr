@@ -196,6 +196,11 @@ TEST_CASE("dns stream: an answer to an ID never used, with another question, or 
     good[4] &= std::byte{0x7f};
     return good;
   }));
+  CHECK(ends_with([](in to, const bytes&) { // the same, with nothing in it
+    bytes bare = answer(to, {.opt_records = 0, .with_question = false});
+    bare[4] &= std::byte{0x7f};
+    return bare;
+  }));
   CHECK(ends_with([](in, bytes good) { // its records run over its end
     good.pop_back();
     store_be16(good.data(), static_cast<std::uint16_t>(good.size() - 2));
@@ -397,6 +402,8 @@ TEST_CASE("dns stream: the questions of a stream that ended are asked on the nex
   CHECK(feed(b.line, together({answer(sent[0], {.address = 1}), answer(sent[1], {.address = 2})})));
   CHECK_EQ(address_in(a), 1u);
   CHECK_EQ(address_in(c), 2u);
+  b.line.ask(a);
+  CHECK(!a.answer().has_value()); // asked again, it has no answer until there is a new one
 }
 
 TEST_CASE("dns stream: a text that is no name, and a type without addresses, are refused") {
