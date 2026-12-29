@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- Nothing that is built lies beside the source. -->
+    <ArtifactsPath>$(MSBuildThisFileDirectory)../../../../build/suite/aspnet-techempower</ArtifactsPath>
+  </PropertyGroup>
+</Project>
