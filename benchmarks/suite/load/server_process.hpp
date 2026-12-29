@@ -45,9 +45,10 @@ struct server_work {
 struct holding {
   // Bytes that are its own, in memory or swapped out: not the pages of its program's file, which
   // the system can throw away. What its processes share counts once, as the largest share of one.
-  // What the system keeps for it, as the buffers of its sockets, is not in it.
+  // What the system keeps for it, as the buffers of its sockets, is not in it. On Windows it is
+  // what the system has promised them, also where nothing was written yet.
   std::uint64_t memory = 0;
-  std::uint64_t files = 0; // that are open, sockets among them
+  std::uint64_t files = 0; // that are open, sockets among them; on Windows all handles
 };
 
 // The processors on which a thread may run, by their numbers.
@@ -118,7 +119,8 @@ public:
   [[nodiscard]] processor_set given() const;
 
   // Of its first process: its arguments_to_keep(), with the program itself, and which
-  // start of a program that was, "4711, 158230.12 s after the computer's". Empty when it has ended.
+  // start of a program that was, "4711, 158230.12 s after the computer's", or on Windows
+  // "4711, 2030-01-31T12:00:00.123Z". Empty when it has ended.
   [[nodiscard]] std::vector<std::string> arguments() const;
   [[nodiscard]] std::string start() const;
 
@@ -132,6 +134,7 @@ private:
 
 // The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and tcp6,
 // or udp and udp6: those bound to that very address, or if there are none those bound to all.
+// On Linux only.
 [[nodiscard]] std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at,
                                                       std::string_view list, std::string_view list6,
                                                       port_kind kind = port_kind::tcp);
@@ -139,7 +142,7 @@ private:
 // The datagrams that the system threw away since a socket began, as the socket had no room for
 // them, by the socket's number: of all on this port of UDP, whatever address each is bound to.
 using datagram_losses = std::map<std::uint64_t, std::uint64_t>;
-// By the kernel's lists /proc/net/udp and udp6.
+// By the kernel's lists /proc/net/udp and udp6. On Linux only.
 [[nodiscard]] datagram_losses losses_in(std::uint16_t port, std::string_view list,
                                         std::string_view list6);
 // Those of now. Empty where this system has no such socket, or tells nobody.
