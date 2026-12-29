@@ -227,14 +227,18 @@ web::created_with<std::string_view> made_at(std::uint32_t good) {
   return web::created(nowhere_else(), good == 1 ? std::string_view("/seats/7") : "a b");
 }
 // Sends the request's own bytes back, and says no all the same.
-web::not_found_t sends_back(const http::request& rq, http::response& rs) {
+web::status_of<422> sends_back(const http::request& rq, http::response& rs) {
   static http::retention_budget budget{1 << 20};
   rs.forward(rq.detach(budget));
-  return web::not_found();
+  return {};
+}
+web::result<web::created_with<std::string_view>, web::not_found_t> maybe_made(std::uint32_t good) {
+  return made_at(good);
 }
 struct seats_api
     : web::routes<web::get<"/seat/{row}", seat>, web::post<"/back", sends_back>,
-                  web::get<"/maybe/{row}", maybe_seat>, web::post<"/made/{good}", made_at>> {};
+                  web::get<"/maybe/{row}", maybe_seat>, web::post<"/made/{good}", made_at>,
+                  web::post<"/perhaps/{good}", maybe_made>> {};
 struct in_bare_words {
   bare_words answer_refusal(const web::refused&) const noexcept { return {"no"}; }
 };
@@ -268,14 +272,17 @@ TEST_CASE("web server refusals: a body that a result writes for its own refusal 
         }
         const std::string back = co_await answer_to(
             on.net, "POST /back HTTP/1.1\r\nHost: localhost\r\nContent-Length: 4\r\n\r\nseat");
-        CHECK_EQ(brief(back), "404 seat");
+        CHECK_EQ(brief(back), "422 seat"); // the form, which is not asked, would make a 400 of it
         CHECK(has(back, "\r\nContent-Type: text/plain; charset=utf-8\r\n"));
-        const std::string made =
-            co_await answer_to(on.net, "POST /made/1 HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        CHECK_EQ(brief(made), "201 made");
-        const std::string nowhere =
-            co_await answer_to(on.net, "POST /made/2 HTTP/1.1\r\nHost: localhost\r\n\r\n");
-        CHECK_EQ(brief(nowhere), R"(500 {"error":"our_fault"})");
+        for (const std::string_view path : {"/made/", "/perhaps/"}) {
+          const auto create = [path](char good) {
+            return "POST " + std::string(path) + good + " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+          };
+          const std::string made = co_await answer_to(on.net, create('1'));
+          CHECK_EQ(brief(made), "201 made");
+          const std::string nowhere = co_await answer_to(on.net, create('2'));
+          CHECK_EQ(brief(nowhere), R"(500 {"error":"our_fault"})");
+        }
         on.stop();
       },
       in_json{});

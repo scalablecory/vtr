@@ -110,7 +110,7 @@ public:
       return stands_behind(leaf_.issuer, 1) ? chain_order::mixed_up : chain_order::lacks_signer;
     for (std::size_t i = 1; i + 1 < count_; ++i) {
       const auto one = x509::parse_trust_anchor(chain_[i]);
-      if (!one || one->self_issued() || !stands_at(one->issuer, i + 1))
+      if (!one || !stands_at(one->issuer, i + 1))
         return chain_order::mixed_up;
     }
     return chain_order::in_a_row;

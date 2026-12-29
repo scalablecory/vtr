@@ -209,6 +209,8 @@ TEST_CASE("web server given: a certificate that should have been renewed by now 
   CHECK_EQ(said(20), "it ends in less than 21 days" + look);
   CHECK_EQ(said(1), "it ends in less than 2 days" + look);
   CHECK_EQ(said(0), "it ends in less than a day" + look);
+  // Eleven days in all: more than a quarter of them is left, and less than a third.
+  CHECK_EQ(said(3, "260623"), "");
   // Six days in all.
   CHECK_EQ(said(2, "260627"), "");
   CHECK_EQ(said(1, "260626"), "it ends in less than 2 days" + look);
