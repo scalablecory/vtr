@@ -258,6 +258,71 @@ cores join; real sockets under ThreadSanitizer.
 - A new connection on a core that is far fuller could be given to another, for a hop with
   each packet: worth it for four connections with a hundred streams, not for thousands.
 
+## HTTP/2 and h2c (read on 2026-12-29, no code yet)
+
+**What somebody writes.** `web::h2{}` in the call. With `web::https` a client chooses in
+the handshake (ALPN `h2`, then `http/1.1`); without it a client that begins with HTTP/2's
+own first 24 bytes gets it (h2c, which browsers do not speak and proxies and load tools
+do). Who does not write it links nothing of it, and its program stays the same to the
+byte.
+
+**What the server takes for granted today: one request at a time on a connection.** Each
+of these is wrong with sixty at once:
+
+| Today | With HTTP/2 |
+|---|---|
+| `visit` is the connection and its request (`asked`, `counted_`, `streams_`) | two things: the connection, and one for each request |
+| `watched_handler`, `counted_handler`, `guarded_handler` are made once for a connection and keep the request's state | one stack of them for each request, made when it starts: the handlers stay as they are |
+| `response_written()` ends *the* request | `response_written(id)`, which `http2` has |
+| An event stream at the server's end is cut by cutting the connection (`visit::hard`) | only its own stream may be cut: others still get their answers |
+| `awaited_read` closes a connection without a request at the end | `http2` does it: GOAWAY, a last look, the close |
+| `web::limits` says "a connection has one request at a time" | the sentence goes; `requests` counts them all, whatever connection they are on |
+
+A request for whose stack there is no memory is answered 503, as `http2` does for a frame.
+
+**The end needs two signals in `http2`, which has one.** `run(stop)` asks every handler to
+stop in the moment in which it sends GOAWAY. `web::serve` promises an open request five
+seconds (`times::last_answers`) first. So `run(ending, cut)`: at `ending` GOAWAY, no new
+stream, and the streaming handlers stop; at `cut` the others too. Callers with one signal
+give it as both, and nothing changes for them.
+
+**No limit that nobody configured** (the owner). What `http2` has now, and what becomes of
+it:
+
+| Number | What it is | Proposal |
+|---|---|---|
+| 100 streams for a connection (`connection_storage`) | a limit, and memory: 107,936 bytes for each connection with 100 places | places come with the streams; the setting is not sent unless configured (RFC 9113 6.5.2: then there is no limit). No memory: that stream is refused |
+| 16 KiB for a field block, 16 KiB for the decoded list, 100 fields | memory of each idle connection | held only while a request's fields are read; the bound is `limits::header_bytes` |
+| 4 bodies at a time (`max_request_buffers`) | a limit | none; no buffer means refused, as now |
+| windows, 4 buffers of a body that a handler pulls | flow control: the client waits, nothing is refused | stays |
+| 200 resets, 1,000 control frames, 4 PINGs owed | what a hostile client may do | stays, and the README names them |
+
+The first two rows are `http2`'s own storage, which the worker for many connections looks
+at now: that one builds them, or I do, but not both. The rest here does not wait for them:
+the number of places is a template argument until then.
+
+**h2c's first bytes.** With `web::h2` and without https, up to 24 bytes are read before it
+is known who serves; then the chosen server gets them first.
+
+| The client sends | It gets |
+|---|---|
+| the 24 bytes, also one at a time | HTTP/2 |
+| `POST`, `PUT`, `PATCH`: like it for one letter | HTTP/1.1 at the first byte that differs, nothing lost |
+| a part of them, then nothing | closed after `times::head`, as a head that does not end |
+| nothing | closed after `times::silence` |
+| a part of them at the server's end | closed: no request has come |
+| `Upgrade: h2c` | HTTP/1.1; RFC 9113 3.1 took the upgrade away |
+
+**Tests, each red without its line:** sixty requests on one connection with the limit at
+ten; a wrong password on one stream beside a right one; an event stream and a slow page on
+one connection at Ctrl-C, where the page still comes; a reset stream gives its place back
+more often than there are places; 1,000 idle connections and what each holds; both first
+tables; the same pages through both versions compared; on 1, 3 and 4 cores.
+
+**Order:** the two signals in `http2`; a request's own state in `web-server`, with
+HTTP/1.1 still the only version and the sizes compared; `web::h2` over https; h2c; the
+shop.
+
 ## 4. The rest of the server
 
 - **Stop.** The run hears Ctrl-C once, for all cores, and keeps it: a core that asks late
