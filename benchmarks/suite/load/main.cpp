@@ -171,7 +171,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, bench&
     use.in_line = std::max(use.in_line, one.in_line);
     if (what.runs > 1)
       say(load::run_line(what, number, one.seen));
-    runs.push_back(std::move(one.seen));
+    runs.push_back(one.seen);
   }
   if (use.shares.size() != runs.size())
     use.shares.clear(); // the server has ended, or was started again
