@@ -1,0 +1,247 @@
+// The connections of a database and who gets which. All of it on one core.
+//
+// A single statement goes to the connection that owes the fewest answers, behind them, and never
+// to one that a transaction has. A transaction gets a connection of its own, with what is on its
+// way there still in front of it. One connection is never lent, so that a program which asks for
+// a single statement inside of its transaction does not wait for itself; only a pool that can
+// have no second connection lends its one.
+//
+// Who waits, for what, and what ends it, all within the database's limit:
+//
+//   a single statement, for a connection that takes one   one opened, freed or came back: all of
+//                                                         them are woken and look again
+//   a transaction, for a connection of its own            the same, first come first served: it
+//                                                         is handed over
+//   both, when no connection can be opened                they fail with the reason
+//
+// One connection is opened at a time: when a server is away, whoever asks meanwhile shares the
+// try, and its failure.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/core/intrusive.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/postgres/detail/line.hpp>
+#include <vtr/postgres/sign_in.hpp>
+#include <vtr/postgres/startup.hpp>
+#include <vtr/postgres/statement.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::postgres {
+
+// How a database is reached and used.
+struct database_config {
+  // "user@host/database" or "user@host:port/database"; an IPv6 address stands in [ ].
+  std::string_view address = {};
+  std::string_view password = {}; // copied, and wiped when the last connection has ended
+  // The most connections of the whole program. One that runs on several cores divides them, and
+  // each core has two at least. PostgreSQL's own limit is 100 for all its clients.
+  std::uint32_t connections = 16;
+  // What a call takes at most, its wait for a connection included.
+  time::duration within = time::seconds(30);
+  // What the server's administrator sees in its list of connections.
+  std::string_view program = "vtr";
+  // Takes a server that asks for no password though one is given here, as with "trust" in its
+  // pg_hba.conf. Without it such a server is refused (server_unproven): the password is what
+  // shows that this is the server, and not somebody in between who reads and answers everything.
+  bool trusts_any_server = false;
+};
+
+// What a database did so far.
+struct database_stats {
+  std::uint32_t connections = 0; // that take statements now
+  std::uint32_t lent = 0;        // of them, to transactions
+  std::uint64_t opened = 0;
+  std::uint64_t failed = 0;    // to be opened
+  std::uint64_t waited = 0;    // calls for which no connection was free at once
+  time::duration waited_for{}; // the time of all of them together
+  std::uint64_t notices = 0;   // that the server sent, which nobody reads
+  // Connections closed since a statement began or ended a transaction behind the library's back.
+  std::uint64_t left_in_transaction = 0;
+};
+
+namespace detail {
+
+// Who the connections are, shared by the pool and its lines. The texts lie behind the head.
+struct credentials {
+  std::uint32_t users = 1;
+  std::size_t bytes = 0; // of the texts
+  identity who;
+  std::string_view host;
+  std::uint16_t port = 5432;
+  scram_keys keys;
+
+  // Throws: invalid_argument (bad_address); out_of_space (no_memory).
+  static credentials* make(const database_config& from);
+  void let_go() noexcept;
+};
+
+// What needs the program's network, whose type the pool does not know.
+struct network_calls {
+  void* net;
+  bool (*random)(void* net, std::span<std::byte> out) noexcept; // false: there are none
+  bool (*open)(void* net, line& on) noexcept;   // starts the driver; false without memory
+  bool (*cancel)(void* net, line& on) noexcept; // asks the server to give up what runs there
+};
+
+// A request that this owns, or none.
+class asked {
+public:
+  asked() noexcept = default;
+  asked(line& on, request& what) noexcept : on_(&on), what_(&what) {}
+  asked(asked&& from) noexcept : on_(from.on_), what_(std::exchange(from.what_, nullptr)) {}
+  asked& operator=(asked&& from) noexcept {
+    asked old(std::move(*this));
+    on_ = from.on_;
+    what_ = std::exchange(from.what_, nullptr);
+    return *this;
+  }
+  ~asked() {
+    if (what_ == nullptr)
+      return;
+    if (what_->over.is_set())
+      what_->free();
+    else
+      on_->leave(*what_); // which is there as long as the request is on it
+  }
+  explicit operator bool() const noexcept { return what_ != nullptr; }
+  request* operator->() const noexcept { return what_; }
+
+private:
+  line* on_ = nullptr;
+  request* what_ = nullptr;
+};
+
+// What ask() is given.
+struct question {
+  statement_text said;
+  values_view values = {};
+  std::span<const wanted_column> wanted = {};
+  bool one_row = false;
+  line* in = nullptr;     // of a transaction; null for a single statement
+  std::uint32_t loan = 0; // its number there
+  bool commits = false;
+};
+
+// Around what makes the task of a statement: when that throws, since there is no memory for a
+// frame, the statement is missing in its transaction, whose COMMIT may be next to it already. So
+// the transaction can only be undone.
+class missing_unless_made {
+public:
+  // `in` is null for a statement that stands alone.
+  missing_unless_made(line* in, std::uint32_t loan) noexcept : in_(in), loan_(loan) {}
+  missing_unless_made(const missing_unless_made&) = delete;
+  missing_unless_made& operator=(const missing_unless_made&) = delete;
+  ~missing_unless_made() {
+    if (in_ != nullptr && in_->loan().number == loan_)
+      in_->loan().failed = true;
+  }
+  void made() noexcept { in_ = nullptr; }
+
+private:
+  line* in_;
+  std::uint32_t loan_;
+};
+
+class pool {
+public:
+  // Throws: as credentials::make; invalid_argument (bad_config) for a config that asks for no
+  // connection or no time.
+  pool(exec::executor& loop, const network_calls& net, const database_config& how,
+       std::uint32_t connections);
+  pool(const pool&) = delete;
+  pool& operator=(const pool&) = delete;
+  ~pool();
+
+  // Sends a statement and waits for its end. Empty when `stop` came first. Throws every error of
+  // the list in error.hpp, but not for rows that are fewer or more than wanted.
+  task<asked> ask(question what, io::cancel_token stop);
+  // A connection for a transaction, lent, with a share that the caller lets go; null when `stop`
+  // came first. Throws: what is wrong with the way to the server; connection_failure
+  // (timed_out).
+  task<line*> borrow(const char* begin, io::cancel_token stop);
+  // Commits the transaction, whose loan this is. Throws: as ask, and state_conflict
+  // (transaction_failed).
+  task<void> commit(line& in, std::uint32_t loan);
+  // Undoes it, and waits until the server has let go of its locks, or `within`.
+  task<void> undo(line& in, std::uint32_t loan);
+
+  [[nodiscard]] database_stats stats() const noexcept;
+
+  // --- for the lines --------------------------------------------------------------------------
+
+  [[nodiscard]] exec::executor& loop() noexcept { return *loop_; }
+  [[nodiscard]] time::duration within() const noexcept { return within_; }
+  void opened(line& which) noexcept;
+  void not_opened(const opening_failure& why) noexcept;
+  void gone(line& which, bool was_opening) noexcept;
+  // Somebody who waits may go on now.
+  void settle() noexcept;
+  bool cancel(line& on) noexcept { return net_.cancel(net_.net, on); }
+  void count_notice() noexcept { ++stats_.notices; }
+  void count_left() noexcept { ++stats_.left_in_transaction; }
+  // Keeps a line of words for a while; gives its number, never 0 but without memory.
+  std::uint32_t tell(std::string_view words) noexcept;
+  // The words that were kept last; empty when nothing went wrong yet.
+  [[nodiscard]] std::string_view last_words() const noexcept;
+
+private:
+  // Somebody who waits for a connection, in the frame of wait().
+  struct waiter : list_hook {
+    explicit waiter(exec::executor& loop) noexcept : woken(loop) {}
+    ~waiter();
+    sync::event woken;
+    line* got = nullptr; // for a transaction: lent, and not taken yet
+    std::optional<opening_failure> failed;
+  };
+  using waiters = intrusive_list<waiter>;
+
+  // The line for a single statement; null: wait. Opens another when all are at work.
+  line* choose() noexcept;
+  // The line that can be lent now, or null.
+  line* lendable() noexcept;
+  [[nodiscard]] bool may_open() const noexcept;
+  void open_one() noexcept;
+  task<line*> wait(waiters& among, time::instant end, io::cancel_token stop);
+  static void fail_all(waiters& among, const opening_failure& why) noexcept;
+  task<asked> ask_now(question what, io::cancel_token stop);
+  static void look_at(line& in, std::uint32_t loan);
+  asked put(line& on, const question& what);
+  static bool harmless(const question& what) noexcept;
+  static void judge(const request& one, const question& what, bool may_repeat);
+
+  exec::executor* loop_;
+  network_calls net_;
+  credentials* who_;
+  std::uint32_t most_;
+  time::duration within_;
+
+  intrusive_list<line> lines_;    // each until it has ended
+  std::uint32_t count_ = 0;       // of them
+  bool opening_ = false;          // one of them
+  time::instant refused_until_{}; // no more are opened beside those that there are
+  waiters singles_;
+  waiters transactions_;
+  database_stats stats_;
+
+  // The last words of the server, for who asks why something failed.
+  struct told {
+    std::uint32_t number = 0;
+    std::uint32_t size = 0;
+    std::array<char, 504> text;
+  };
+  static constexpr std::size_t most_told = 32;
+  told* told_ = nullptr; // from the first one on
+  std::uint32_t told_count_ = 0;
+};
+
+} // namespace detail
+} // namespace vtr::postgres

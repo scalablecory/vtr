@@ -41,6 +41,7 @@ error meaning_of(std::string_view sqlstate) noexcept {
 void raise_error(error code) {
   using enum error;
   switch (code) {
+  case bad_config:
   case bad_address:
   case no_such_database:
   case wrong_statement:

@@ -8,7 +8,7 @@
 //   state_conflict          the data or another transaction says no: already_exists,
 //                           missing_reference, check_failed, not_null, serialization, deadlock,
 //                           lock_unavailable, transaction_failed, too_many_rows, refused
-//   invalid_argument        the program is wrong: bad_address, no_such_database,
+//   invalid_argument        the program is wrong: bad_config, bad_address, no_such_database,
 //                           wrong_statement, wrong_value, not_allowed, unlike_struct, null_value,
 //                           kept_unread
 //   connection_failure      nobody_answers, all_places_taken, starting_up, connection_lost,
@@ -30,6 +30,7 @@ namespace vtr::postgres {
 // Each has its text below.
 enum class error : std::uint8_t {
   // The way there.
+  bad_config,
   bad_address,
   nobody_answers,
   all_places_taken, // the server has as many connections as it takes
@@ -69,10 +70,11 @@ enum class error : std::uint8_t {
   kept_unread,
 };
 
-constexpr error_list<error, 30> errors_of(error) noexcept {
+constexpr error_list<error, 31> errors_of(error) noexcept {
   using enum error;
   return {"postgres",
-          {{bad_address, "that is not a database's address: user@host/database, or "
+          {{bad_config, "a database needs at least one connection, and time for its answers"},
+           {bad_address, "that is not a database's address: user@host/database, or "
                          "user@host:port/database"},
            {nobody_answers, "no database server answers there"},
            {all_places_taken, "the server has no place for another connection"},

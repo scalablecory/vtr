@@ -184,9 +184,9 @@ bool raised_as(error code) {
 } // namespace
 
 TEST_CASE("postgres: each error is thrown as the kind that its header names") {
-  for (const error code :
-       {error::bad_address, error::no_such_database, error::wrong_statement, error::wrong_value,
-        error::not_allowed, error::unlike_struct, error::null_value, error::kept_unread})
+  for (const error code : {error::bad_config, error::bad_address, error::no_such_database,
+                           error::wrong_statement, error::wrong_value, error::not_allowed,
+                           error::unlike_struct, error::null_value, error::kept_unread})
     CHECK(raised_as<invalid_argument>(code));
   for (const error code : {error::nobody_answers, error::all_places_taken, error::starting_up,
                            error::connection_lost, error::maybe_done, error::timed_out})

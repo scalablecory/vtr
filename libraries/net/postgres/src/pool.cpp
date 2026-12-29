@@ -1,0 +1,500 @@
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cstring>
+#include <new>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/core/panic.hpp>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/io/within.hpp>
+#include <vtr/postgres/database.hpp>
+#include <vtr/postgres/detail/calls.hpp>
+#include <vtr/postgres/detail/pool.hpp>
+
+namespace vtr::postgres::detail {
+
+namespace {
+
+// After a server refused another connection, no more are asked for this long.
+constexpr time::duration rest = time::seconds(1);
+
+// The parts of an address.
+struct address_parts {
+  std::string_view user, host, database;
+  std::uint16_t port = 5432;
+};
+// Nothing when it is none.
+std::optional<address_parts> parts_of(std::string_view address) noexcept {
+  const std::size_t slash = address.find('/');
+  if (slash == std::string_view::npos)
+    return std::nullopt;
+  const std::size_t at = address.substr(0, slash).rfind('@'); // a user's name may have one
+  if (at == std::string_view::npos)
+    return std::nullopt;
+  address_parts out{.user = address.substr(0, at), .host = {}, .database = {}};
+  out.database = address.substr(slash + 1);
+  std::string_view host = address.substr(at + 1, slash - at - 1);
+  std::string_view port;
+  if (host.starts_with('[')) {
+    const std::size_t end = host.find(']');
+    if (end == std::string_view::npos)
+      return std::nullopt;
+    port = host.substr(end + 1);
+    host = host.substr(1, end - 1);
+    if (!port.empty() && port[0] != ':')
+      return std::nullopt;
+  } else if (const std::size_t colon = host.find(':'); colon != std::string_view::npos) {
+    port = host.substr(colon);
+    host = host.substr(0, colon);
+  }
+  if (!port.empty()) {
+    const char* const last = port.data() + port.size();
+    const auto [end, wrong] = std::from_chars(port.data() + 1, last, out.port);
+    if (wrong != std::errc{} || end != last || out.port == 0)
+      return std::nullopt;
+  }
+  out.host = host;
+  if (out.user.empty() || host.empty() || out.database.empty())
+    return std::nullopt;
+  return out;
+}
+
+// Whether nothing is kept of a statement whose answer never came: it only reads, as far as its
+// first word says. A function that a `select` calls can write all the same.
+bool only_reads(std::string_view text) noexcept {
+  sql_scanner sql(text);
+  auto part = sql.next();
+  while (part == sql_scanner::part::other && sql.found == "(")
+    part = sql.next();
+  if (part != sql_scanner::part::word || !one_of(sql.found, {"select", "show", "values", "table"}))
+    return false;
+  // `select ... into` makes a table.
+  while (part != sql_scanner::part::end && part != sql_scanner::part::unfinished) {
+    if (part == sql_scanner::part::word && same_word(sql.found, "into"))
+      return false;
+    part = sql.next();
+  }
+  return true;
+}
+
+constexpr std::string_view commit_text = "commit";
+
+[[noreturn]] void used_too_late() {
+  panic("postgres: a transaction was used after its commit() or rollback()");
+}
+
+} // namespace
+
+const char* begin_text(isolation how) noexcept {
+  switch (how) {
+  case isolation::read_committed:
+    break;
+  case isolation::repeatable_read:
+    return "begin isolation level repeatable read";
+  case isolation::serializable:
+    return "begin isolation level serializable";
+  }
+  // Said also when it is the server's usual one, which its administrator can change.
+  return "begin isolation level read committed";
+}
+
+// --- credentials ------------------------------------------------------------------------------
+
+credentials* credentials::make(const database_config& from) {
+  const auto parts = parts_of(from.address);
+  if (!parts)
+    raise_error(error::bad_address);
+  const std::array<std::string_view, 5> texts{parts->user, from.password, parts->database,
+                                              from.program, parts->host};
+  if (!startup::valid({texts[0], texts[1], texts[2], texts[3]}))
+    raise_error(error::bad_address);
+  std::size_t bytes = 0;
+  for (const std::string_view text : texts)
+    bytes += text.size();
+  void* const at = alloc::default_pool::allocate(sizeof(credentials) + bytes);
+  if (at == nullptr)
+    raise_error(error::no_memory);
+  auto* const out = ::new (at) credentials;
+  out->bytes = bytes;
+  out->port = parts->port;
+  auto* room = reinterpret_cast<char*>(out + 1);
+  std::array<std::string_view, 5> copies;
+  for (std::size_t i = 0; i < texts.size(); ++i) {
+    std::copy_n(texts[i].data(), texts[i].size(), room);
+    copies[i] = {room, texts[i].size()};
+    room += texts[i].size();
+  }
+  out->who = {copies[0], copies[1], copies[2], copies[3], from.trusts_any_server};
+  out->host = copies[4];
+  return out;
+}
+void credentials::let_go() noexcept {
+  if (--users != 0)
+    return;
+  crypto::wipe({reinterpret_cast<std::byte*>(this + 1), bytes});
+  const std::size_t size = sizeof(credentials) + bytes;
+  this->~credentials(); // which wipes the keys
+  alloc::default_pool::deallocate(this, size);
+}
+
+// --- the pool ---------------------------------------------------------------------------------
+
+pool::waiter::~waiter() {
+  if (list_hook::linked())
+    waiters::erase(*this);
+  if (got != nullptr) { // its caller left between the handing over and its next turn
+    got->roll_back();
+    got->let_go();
+  }
+}
+
+pool::pool(exec::executor& loop, const network_calls& net, const database_config& how,
+           std::uint32_t connections)
+    : loop_(&loop), net_(net), who_(nullptr), most_(connections), within_(how.within) {
+  if (connections == 0 || within_ <= time::duration::zero())
+    raise_error(error::bad_config);
+  who_ = credentials::make(how);
+}
+pool::~pool() {
+  if (!singles_.empty() || !transactions_.empty())
+    panic("postgres: a call still waits for a connection while its database is destroyed: the "
+          "database has to outlive the tasks that use it");
+  while (line* const one = lines_.pop_front())
+    one->orphan();
+  who_->let_go();
+  alloc::default_pool::deallocate(told_, most_told * sizeof(told));
+}
+
+// --- who gets which ---------------------------------------------------------------------------
+
+bool pool::may_open() const noexcept {
+  if (opening_ || count_ >= most_)
+    return false;
+  return count_ == 0 || loop_->now() >= refused_until_;
+}
+void pool::open_one() noexcept {
+  if (!may_open())
+    return;
+  std::array<std::byte, 8> random;
+  if (!net_.random(net_.net, random))
+    return not_opened({.code = error::no_random_numbers});
+  std::uint64_t names = 0;
+  std::memcpy(&names, random.data(), sizeof names);
+  line* const one = line::make(*this, *who_, names);
+  if (one == nullptr)
+    return not_opened({.code = error::no_memory});
+  opening_ = true;
+  ++count_;
+  lines_.push_back(*one);
+  if (net_.open(net_.net, *one))
+    return; // where it may have ended already
+  not_opened({.code = error::no_memory});
+  one->ended();
+}
+
+line* pool::choose() noexcept {
+  line* best = nullptr;
+  for (line& one : lines_)
+    if (one.takes() && !one.lent() && (best == nullptr || one.under_way() < best->under_way()))
+      best = &one;
+  if (best == nullptr || best->under_way() != 0)
+    open_one();
+  return best;
+}
+line* pool::lendable() noexcept {
+  line* best = nullptr;
+  std::uint32_t free = 0;
+  for (line& one : lines_) {
+    if (!one.takes() || one.lent())
+      continue;
+    ++free;
+    if (best == nullptr || one.under_way() < best->under_way())
+      best = &one;
+  }
+  if (free >= 2)
+    return best;
+  // The last one, only where it is the only one and will be.
+  return count_ == 1 && !may_open() ? best : nullptr;
+}
+
+void pool::settle() noexcept {
+  while (!transactions_.empty()) {
+    line* const one = lendable();
+    if (one == nullptr)
+      break;
+    waiter& first = *transactions_.pop_front();
+    one->lend(nullptr);
+    first.got = one;
+    first.woken.set();
+  }
+  const bool single =
+      std::ranges::any_of(lines_, [](const line& one) { return one.takes() && !one.lent(); });
+  if (single)
+    while (waiter* const each = singles_.pop_front())
+      each->woken.set();
+  if (!transactions_.empty() || !singles_.empty())
+    open_one();
+}
+
+void pool::opened(line& /*which*/) noexcept {
+  opening_ = false;
+  ++stats_.opened;
+  settle();
+}
+void pool::fail_all(waiters& among, const opening_failure& why) noexcept {
+  while (waiter* const each = among.pop_front()) {
+    each->failed = why;
+    each->woken.set();
+  }
+}
+void pool::not_opened(const opening_failure& why) noexcept {
+  ++stats_.failed;
+  refused_until_ = loop_->now() + rest;
+  if (std::ranges::any_of(lines_, [](const line& one) { return one.is_ready(); }))
+    return; // they do with what there is
+  fail_all(singles_, why);
+  fail_all(transactions_, why);
+}
+void pool::gone(line& which, bool was_opening) noexcept {
+  intrusive_list<line>::erase(which);
+  --count_;
+  if (was_opening)
+    opening_ = false;
+  settle();
+}
+
+task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop) {
+  const time::instant from = loop_->now();
+  ++stats_.waited;
+  waiter me(*loop_);
+  among.push_back(me);
+  settle();
+  if (!me.woken.is_set())
+    (void)co_await io::within(*loop_, end - from, stop,
+                              [&](io::cancel_token token) { return me.woken.wait(token); });
+  stats_.waited_for += loop_->now() - from;
+  if (me.failed)
+    me.failed->raise();
+  if (!me.woken.is_set() && !stop.requested())
+    raise_error(error::timed_out);
+  // A single statement chooses anew: between the call and now the line may have gone.
+  co_return std::exchange(me.got, nullptr);
+}
+
+task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
+  line* one = transactions_.empty() ? lendable() : nullptr;
+  if (one != nullptr) {
+    one->lend(begin);
+    if (one->under_way() != 0)
+      open_one();
+    co_return one;
+  }
+  one = co_await wait(transactions_, loop_->now() + within_, stop);
+  if (one != nullptr)
+    one->loan().begin = begin;
+  co_return one;
+}
+
+// --- a statement ------------------------------------------------------------------------------
+
+// Looks whether the transaction can take one more statement.
+void pool::look_at(line& in, std::uint32_t loan) {
+  if (in.loan().number != loan)
+    used_too_late();
+  if (in.loan().failed)
+    raise_error(error::transaction_failed);
+  if (!in.is_ready()) {
+    // Also when nothing was sent yet: a commit must not say that all is well.
+    in.loan().failed = true;
+    raise_error(error::connection_lost);
+  }
+}
+
+// Puts it on the line. Throws: out_of_space (no_memory); invalid_argument (wrong_value).
+asked pool::put(line& on, const question& what) {
+  request* const made = request::make(*loop_);
+  if (made == nullptr) {
+    on.loan().failed = what.in != nullptr;
+    raise_error(error::no_memory);
+  }
+  made->said = what.said;
+  made->values = what.values;
+  made->wanted = what.wanted;
+  made->one_row = what.one_row;
+  made->commits = what.commits;
+  const bool lent = what.in != nullptr;
+  if (lent) {
+    made->begins = on.loan().begin;
+    // COMMIT is no statement of the loan: with its answer the transaction has to be over.
+    made->loan = what.commits ? 0 : what.loan;
+  }
+  if (const auto wrong = on.send(*made)) {
+    made->free();
+    on.loan().failed = lent;
+    raise_error(*wrong);
+  }
+  if (lent)
+    on.loan().begin = nullptr;
+  if (what.commits)
+    on.give_back(); // whoever comes next stands behind it
+  return {on, *made};
+}
+
+// Looks why a statement gave nothing. Returns when it is to be sent once more, and throws for
+// everything else.
+void pool::judge(const request& one, const question& what, bool may_repeat) {
+  switch (one.how) {
+  case request::end::answered:
+    if (!one.nothing_done) // it ran, and only its rows are of no use
+      raise_error(harmless(what) ? *one.failure : error::kept_unread);
+    if (one.again && may_repeat)
+      return;
+    raise_error(*one.failure);
+  case request::end::unsent:
+    if (may_repeat)
+      return; // nobody has seen it: it goes to another
+    raise_error(error::connection_lost);
+  case request::end::lost:
+    raise_error(harmless(what) ? one.reason : error::maybe_done);
+  }
+}
+
+// Whether nothing is kept of a statement of which nobody knows more, or whose rows are of no use.
+bool pool::harmless(const question& what) noexcept {
+  if (what.commits)
+    return false;
+  // Its transaction has not sent its COMMIT yet, and so it will not.
+  if (what.in != nullptr && what.in->loan().number == what.loan) {
+    what.in->loan().failed = true;
+    return true;
+  }
+  return only_reads(what.said.text);
+}
+
+task<asked> pool::ask(question what, io::cancel_token stop) {
+  missing_unless_made guard(what.in, what.loan);
+  auto out = ask_now(what, stop);
+  guard.made();
+  return out;
+}
+// Nothing in it throws for want of memory once the statement is on the line: its caller would
+// take it for one that was not sent.
+task<asked> pool::ask_now(question what, io::cancel_token stop) {
+  // Of a transaction: what is not sent is missing in it, so it must not be kept.
+  line* const in = what.in;
+  if (in != nullptr) {
+    look_at(*in, what.loan);
+    in->loan().failed = what.said.wrong != nullptr || stop.requested();
+  }
+  if (what.said.wrong != nullptr) {
+    tell(what.said.wrong);
+    raise_error(error::wrong_statement);
+  }
+  const time::instant end = loop_->now() + within_;
+  bool forgotten = false; // the server had lost its plan, once
+  while (true) {
+    if (stop.requested())
+      co_return asked();
+    line* on = in;
+    if (on == nullptr) {
+      on = choose();
+      while (on == nullptr) {
+        co_await wait(singles_, end, stop);
+        if (stop.requested())
+          co_return asked();
+        on = choose();
+      }
+    }
+    asked one = put(*on, what);
+    (void)co_await io::within(*loop_, end - loop_->now(), stop,
+                              [&](io::cancel_token token) { return one->over.wait(token); });
+    if (!one->over.is_set()) {
+      const bool kept_nothing = harmless(what);
+      if (stop.requested() && !what.commits)
+        co_return asked();
+      raise_error(kept_nothing ? error::timed_out : error::maybe_done);
+    }
+    if (one->how == request::end::answered && !one->failure)
+      co_return one;
+    // It can be sent once more, or this throws.
+    judge(*one.operator->(), what, in == nullptr && (!one->again || !forgotten));
+    forgotten = forgotten || one->again;
+    if (loop_->now() >= end)
+      raise_error(error::timed_out);
+  }
+}
+
+task<void> pool::commit(line& in, std::uint32_t loan) {
+  if (in.loan().number != loan)
+    used_too_late();
+  if (in.loan().failed) {
+    in.roll_back();
+    raise_error(error::transaction_failed);
+  }
+  if (in.loan().begin != nullptr) { // nothing was asked in it
+    in.give_back();
+    co_return;
+  }
+  if (!in.is_ready()) {
+    in.give_back();
+    raise_error(error::connection_lost);
+  }
+  const asked one = co_await ask({.said = {commit_text, hash_of(commit_text), 0, nullptr},
+                                  .in = &in,
+                                  .loan = loan,
+                                  .commits = true},
+                                 {});
+  if (one->undone)
+    raise_error(error::transaction_failed);
+}
+
+task<void> pool::undo(line& in, std::uint32_t loan) {
+  if (in.loan().number != loan)
+    used_too_late();
+  request* const last = in.send_rollback();
+  if (last == nullptr) {
+    in.give_back();
+    co_return;
+  }
+  const asked one(in, *last);
+  in.give_back();
+  (void)co_await io::within(*loop_, within_, {},
+                            [&](io::cancel_token token) { return one->over.wait(token); });
+}
+
+// --- what it tells ----------------------------------------------------------------------------
+
+database_stats pool::stats() const noexcept {
+  database_stats out = stats_;
+  for (const line& one : lines_) {
+    out.connections += one.is_ready() ? 1 : 0;
+    out.lent += one.lent() ? 1 : 0;
+  }
+  return out;
+}
+
+std::uint32_t pool::tell(std::string_view words) noexcept {
+  if (told_ == nullptr) {
+    void* const at = alloc::default_pool::allocate(most_told * sizeof(told));
+    if (at == nullptr)
+      return 0;
+    told_ = static_cast<told*>(at);
+    for (std::size_t i = 0; i < most_told; ++i)
+      ::new (told_ + i) told;
+  }
+  if (++told_count_ == 0)
+    ++told_count_;
+  told& place = told_[told_count_ % most_told];
+  place.number = told_count_;
+  place.size = static_cast<std::uint32_t>(std::min(words.size(), place.text.size()));
+  std::copy_n(words.data(), place.size, place.text.data());
+  return place.number;
+}
+std::string_view pool::last_words() const noexcept {
+  if (told_ == nullptr)
+    return {};
+  const told& place = told_[told_count_ % most_told];
+  return {place.text.data(), place.size};
+}
+
+} // namespace vtr::postgres::detail

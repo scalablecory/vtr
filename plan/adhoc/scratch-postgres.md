@@ -5,9 +5,11 @@ Removed in a commit before the last report. The brief is `build/brief.md` in the
 
 ## State
 
-- [ ] Design of `postgres` sent to the lead; a reader judges it. No code before the answer
-      but what the answer cannot change (PBKDF2 in `crypto`, the names of a struct's
-      members taken out of `json`).
+- [x] Design judged; PBKDF2, `members`, messages, session, startup; the first reader's
+      findings repaired (`e4ab58ef5`).
+- [x] The pool, the driver, `database` and `transaction`, with their tests.
+- [ ] Their reader; mutation entries; README, USAGE, CHANGELOG, benchmark, examples; real
+      server; freestanding probe; the number in `core::failure`; footprint of `hello_web`.
 - [ ] 1 postgres; hand over. [ ] 2 memcached; hand over. [ ] 3 the shop; hand over.
 - [ ] 4 a sustained run of 20 minutes.
 
@@ -53,30 +55,46 @@ Beside them `postgres/testing/`: a server that is made up, for programs' own tes
 
 | Wait | Ended by |
 |---|---|
-| for a connection to open | open, refused, `within`, the token |
-| for a statement's answer | the answer, the connection's end, `within`, the token |
-| for a connection of its own (transaction), when all are taken | one that comes free, first come first served; `within`; the token |
-| the answer of a statement nobody waits for any more | read and dropped; `within` closes the connection |
+| a caller, for a connection to open | open; refused; 10 s; `within`; the token |
+| a caller, for its statement's answer | the answer, the connection's end, `within`, the token |
+| a transaction, for a connection of its own | one that comes free, first come first served; `within`; the token |
+| a connection, for the answer to a statement that nobody waits for | the answer; after 1 s without progress a cancel request, when nobody else has a statement on it; `within` more and it is closed |
+| the cancel request | the server hangs up; 5 s |
+| the reader, for bytes | bytes; the end; the line's token (`close()`) |
+| the writer, for something to send | `send()`; `close()`, which rings |
+| the writer, for a write that is stuck | done; the line's token |
+| the reader, after the writer's failure | the end; 1 s |
+
+An idle connection to a machine that is gone waits for good: nothing tells it (no
+keepalive yet; the first statement on it ends after `within`).
 
 ## References: what outlives what
 
-network > database > transactions, tasks. Answers (`row`, `rows`) hold buffers of the
-database's pool: one that outlives the database ends the program with a line that says so.
-Arguments: until the task has ended.
+network > database > transactions, tasks. Answers (`row`, `rows`) own their blocks of the
+default pool, so they may outlive the database. A line outlives the database: its driver
+ends it, and it holds the credentials meanwhile. Arguments: until the task has ended.
 
 ## Events against states
 
-States of a connection: opening, idle, statements on it, lent to a transaction, dying.
+States of a connection: opening, idle, statements on it, lent to a transaction, closing.
+"Reads" is a statement whose first word only reads; "writes" is any other.
 
 | Event | opening | idle | statements | transaction |
 |---|---|---|---|---|
-| server closes | next try once, else `nobody_answers` | replaced at the next statement, nobody hears of it | not sent yet: goes to another. Sent: `maybe_done` | not `begin` yet: another. Else `connection_lost`, nothing kept; at `commit` `maybe_done` |
-| token | the caller leaves, the opening goes on for others | - | not sent: never sent. Sent: answer dropped | rolled back, then free |
-| task destroyed | as token | - | as token | as token |
-| the database object goes | closed | closed | asserted: nobody waits | asserted |
-| server restarts (57P01) | as close | as close | as close, with its reason | as close |
-| both: token, then close | - | - | nobody to tell | connection dropped |
-| a table was changed (0A000) | - | - | prepared anew and sent once more: the server did nothing | fails: the transaction is over |
+| server closes | all who wait fail with the reason, unless another connection is there | replaced at the next statement | not given to the stream: goes to another. Given: reads `connection_lost`, writes `maybe_done` | the statement `connection_lost`, with COMMIT behind it `maybe_done`; `commit()` after it `transaction_failed`; COMMIT under way `maybe_done` |
+| 57P01 before the tag | `starting_up` | as close | the reason; nothing done | as close |
+| 53300 | `all_places_taken`, or one second without new ones when others are there | - | - | takes the only connection when it can take statements |
+| `within` | `timed_out`; the opening goes on | - | reads `timed_out`, writes `maybe_done` | `timed_out`, and it can only be undone |
+| token | empty; the opening goes on | - | empty; the answer is dropped | empty, and it can only be undone |
+| task destroyed | as the token | - | as the token | as the token |
+| the transaction object goes | - | - | - | ROLLBACK is sent; the connection is free at once, the next one stands behind it |
+| the database object goes | closed | closed | panics when somebody waits; else closed | panics |
+| no memory for a frame or buffer | `no_memory` for who waits | - | before it is sent: `no_memory` | the same, and it can only be undone |
+| 26000, 0A000 at Bind | - | - | prepared anew and sent once more, once | the failure; the transaction is over |
+| BEGIN refused | - | - | - | its failure; what follows does not run, or the connection ends with `maybe_done` |
+| a transaction open behind a single statement, or none behind one of a transaction | - | - | the connection is closed, counted | the same; `maybe_done` |
+
+Many callers against each other, with these events by chance: `postgres_random_test`.
 
 ## Questions of the rules, answered
 

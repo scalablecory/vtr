@@ -12,8 +12,6 @@
 // Without I/O, so that a test decides what is cut where and what is lost. Hosted only.
 #pragma once
 
-#include <algorithm>
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -25,10 +23,9 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/crypto/hmac.hpp>
-#include <vtr/crypto/pbkdf2.hpp>
-#include <vtr/crypto/sha2.hpp>
 #include <vtr/postgres/message.hpp>
+#include <vtr/postgres/testing/detail/scram_server.hpp>
+#include <vtr/time/time.hpp>
 
 namespace vtr::postgres::testing {
 
@@ -54,6 +51,7 @@ struct given_values {
     bool binary;
   };
   std::vector<one> all;
+  std::uint32_t connection = 0; // the number of the one on which they came
 
   // The integer at a place, from its binary form or its text.
   [[nodiscard]] std::int64_t whole(std::size_t at) const {
@@ -79,6 +77,14 @@ struct reply {
   std::string code = {};
   std::string message = {};
   std::string constraint = {};
+  // How long the server works on it. Meanwhile it takes nothing else on that connection.
+  time::duration takes = {};
+  // The connection ends then: with the error above as the last word, or without a word.
+  bool ends = false;
+  // What the statement does, for a test that keeps the data: called behind `takes`, before the
+  // answer or the end, and not for a statement that was given up. `status` is the transaction's,
+  // as status() has it.
+  std::function<void(char status)> does = {};
 
   static reply of(std::vector<row> rows) { return {.rows = std::move(rows)}; }
   static reply done(std::string tag) { return {.tag = std::move(tag)}; }
@@ -98,6 +104,8 @@ public:
     std::function<reply(const given_values&)> run;
   };
 
+  // `text` can also be "commit", "rollback" or a "begin ...": when its reply has an error or ends
+  // the connection, that is what happens.
   void on(std::string text, std::vector<column_type> columns,
           std::function<reply(const given_values&)> run) {
     known_[std::move(text)] = {std::move(columns), std::move(run)};
@@ -119,16 +127,38 @@ private:
 // One connection of a client to such a server.
 class server_side {
 public:
-  explicit server_side(made_up_database& knows) : knows_(&knows) {}
+  // `number` is the connection's, with which a client asks for its statement to be given up.
+  explicit server_side(made_up_database& knows, std::uint32_t number = 1234)
+      : knows_(&knows), number_(number) {}
 
   // Takes what the client sent and gives what the server says to it.
   std::string take(std::string_view bytes) {
     came_ += bytes;
     said_.clear();
-    while (!ended_ && take_message()) {
+    while (!ended_ && !works_on_ && take_message()) {
     }
     return std::exchange(said_, {});
   }
+  // How long the server works on a statement now; then it says more with go_on(). Zero: it
+  // waits for the client.
+  [[nodiscard]] time::duration works() const {
+    return works_on_ ? works_on_->takes : time::duration{};
+  }
+  // The statement is done, or given up since somebody asked for that.
+  std::string go_on(bool given_up = false) {
+    said_.clear();
+    const reply made = *std::exchange(works_on_, std::nullopt);
+    if (given_up && portal_.text != "commit" && portal_.text != "rollback") // which go on
+      refuse("57014", "canceling statement due to user request");
+    else
+      answer(made);
+    std::string said = std::exchange(said_, {}); // take() begins anew
+    said += take({});
+    return said;
+  }
+  // The number of the connection whose statement this client wants to be given up, when it is
+  // here for that alone.
+  [[nodiscard]] std::optional<std::uint32_t> cancels() const { return cancels_; }
   // Whether the server has closed the connection, behind what it said.
   [[nodiscard]] bool ended() const { return ended_; }
   // The transaction's state: 'I' none, 'T' open, 'E' failed.
@@ -165,8 +195,6 @@ public:
   }
 
 private:
-  using hmac = crypto::hmac<crypto::sha256>;
-  using digest = std::array<std::byte, 32>;
   struct portal {
     std::string text;
     given_values values;
@@ -215,6 +243,9 @@ private:
     greeted_ = true;
     body_reader reader(std::as_bytes(std::span(body.data(), body.size())));
     if (reader.four() == 80877102) { // it wants a statement to be given up
+      const std::uint32_t number = reader.four();
+      if (reader.four() == secret)
+        cancels_ = number;
       ended_ = true;
       return;
     }
@@ -244,59 +275,20 @@ private:
     say('S', std::string("server_version\0"
                          "16.0\0",
                          20));
-    say('K', whole_number(1234, 4) + whole_number(5678, 4));
+    say('K', whole_number(number_, 4) + whole_number(secret, 4));
     say('Z', "I");
   }
 
-  // SCRAM from the server's side: a salt that never changes, as for one user.
   void sign_in(char kind, const std::string& body) {
-    if (kind != 'p') {
-      end("08P01", "that is no answer to the sign-in");
-      return;
-    }
-    if (server_first_.empty()) {
-      const std::size_t at = body.find("n,,");
-      client_first_ = body.substr(at + 3);
-      const std::string nonce = client_first_.substr(client_first_.find(",r=") + 3) + "theirs";
-      server_first_ = "r=" + nonce + ",s=c2FsdHNhbHQ=,i=" + std::to_string(knows_->rounds);
-      say('R', whole_number(11, 4) + server_first_);
-      return;
-    }
-    const std::size_t proof_at = body.rfind(",p=");
-    const std::string signed_part =
-        client_first_ + "," + server_first_ + "," + body.substr(0, proof_at);
-    digest salted{};
-    constexpr std::string_view salt = "saltsalt";
-    crypto::pbkdf2<crypto::sha256>(salted, knows_->password, salt, knows_->rounds);
-    const auto keyed = [](const digest& key, std::string_view text) {
-      hmac with(key);
-      with.update(std::as_bytes(std::span(text.data(), text.size())));
-      return with.finish();
-    };
-    const digest client = keyed(salted, "Client Key");
-    digest proof = keyed(crypto::sha256::hash(client), signed_part);
-    for (std::size_t i = 0; i < proof.size(); ++i)
-      proof[i] ^= client[i];
-    if (body.substr(proof_at + 3) != base64(proof)) {
-      end("28P01", "password authentication failed");
-      return;
-    }
-    say('R', whole_number(12, 4) + "v=" + base64(keyed(keyed(salted, "Server Key"), signed_part)));
+    if (kind != 'p')
+      return end("08P01", "that is no answer to the sign-in");
+    if (!scram_.challenged())
+      return say('R', whole_number(11, 4) + scram_.challenge(body, knows_->rounds));
+    const auto proof = scram_.prove(body, knows_->password, knows_->rounds);
+    if (!proof)
+      return end("28P01", "password authentication failed");
+    say('R', whole_number(12, 4) + *proof);
     welcome();
-  }
-  static std::string base64(const digest& bytes) {
-    constexpr std::string_view digits =
-        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    std::string out;
-    for (std::size_t at = 0; at < bytes.size(); at += 3) {
-      std::uint32_t three = 0;
-      for (std::size_t i = 0; i < 3; ++i)
-        three = three << 8 |
-                (at + i < bytes.size() ? std::to_integer<std::uint32_t>(bytes[at + i]) : 0);
-      for (std::size_t i = 0; i < 4; ++i)
-        out += at + i > bytes.size() ? '=' : digits[three >> (18 - 6 * i) & 63];
-    }
-    return out;
   }
 
   void take(char kind, const std::string& body) {
@@ -372,19 +364,38 @@ private:
 
   void run() {
     knows_->log.push_back(portal_.text);
+    const auto* const known = knows_->find(portal_.text);
+    if (status_ == 'E' && portal_.text != "commit" && portal_.text != "rollback")
+      return refuse("25P02", "current transaction is aborted");
+    portal_.values.connection = number_;
+    const reply made = known != nullptr ? known->run(portal_.values) : reply{};
+    if (made.takes > time::duration::zero())
+      works_on_ = made;
+    else
+      answer(made);
+  }
+  void answer(const reply& made) {
+    if (made.does)
+      made.does(status_);
+    if (made.ends) {
+      if (made.code.empty())
+        ended_ = true;
+      else
+        end(made.code, made.message);
+      return;
+    }
     const auto complete = [&](std::string tag) { say('C', tag + '\0'); };
     if (portal_.text == "commit" || portal_.text == "rollback") {
       const bool failed = status_ == 'E' || portal_.text == "rollback";
-      status_ = 'I';
+      status_ = 'I'; // also when it is refused
+      if (!made.code.empty() && !failed)
+        return refuse(made.code, made.message, made.constraint);
       return complete(failed ? "ROLLBACK" : "COMMIT");
     }
-    if (status_ == 'E')
-      return refuse("25P02", "current transaction is aborted");
-    if (begins(portal_.text)) {
+    if (begins(portal_.text) && made.code.empty()) {
       status_ = 'T';
       return complete("BEGIN");
     }
-    const reply made = knows_->find(portal_.text)->run(portal_.values);
     for (const auto& row : made.rows) {
       std::string body = whole_number(static_cast<std::int64_t>(row.size()), 2);
       for (const auto& value : row)
@@ -397,12 +408,17 @@ private:
     complete(made.tag.empty() ? "SELECT " + std::to_string(made.rows.size()) : made.tag);
   }
 
+  static constexpr std::uint32_t secret = 5678;
+
   made_up_database* knows_;
+  std::uint32_t number_;
+  std::optional<std::uint32_t> cancels_;
+  std::optional<reply> works_on_;
   std::string came_, said_;
   bool greeted_ = false, signed_in_ = false, ended_ = false;
   bool skips_ = false; // behind an error, to the next Sync
   char status_ = 'I';
-  std::string client_first_, server_first_; // of SCRAM
+  detail::scram_server scram_;
   std::map<std::string, std::string> prepared_;
   portal portal_;
 };
