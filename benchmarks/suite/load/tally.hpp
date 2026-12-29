@@ -35,6 +35,17 @@ struct call_tally {
   std::uint64_t customers_right = 0;
 };
 
+// The answers that came in one piece of the measured time, whenever they were asked for. One of
+// `tally::changed` is with the right ones here: only at the end can be said what it is.
+struct piece_tally {
+  histogram latency;
+  std::uint64_t wrong = 0;
+  void add(const piece_tally& other) noexcept {
+    latency.add(other.latency);
+    wrong += other.wrong;
+  }
+};
+
 // What one thread saw, or several together.
 struct tally {
   histogram latency;  // of the right answers, and the waits of the unanswered
@@ -105,9 +116,10 @@ struct tally {
   // The answers of `changed`, until settle() has decided what they are.
   histogram changed_latency;
   std::uint64_t changed_in_time = 0;
-  bool page_changes = false;     // settle() found that the page is another one now and then
-  bool waited_for_acts = false;  // requests did, on HTTP/1.1, for one that acts (scenario.hpp)
-  std::vector<call_tally> calls; // each of the scenario, in its order; without one empty
+  bool page_changes = false;       // settle() found that the page is another one now and then
+  bool waited_for_acts = false;    // requests did, on HTTP/1.1, for one that acts (scenario.hpp)
+  std::vector<piece_tally> pieces; // of the measured time, as many as part::pieces says
+  std::vector<call_tally> calls;   // each of the scenario, in its order; without one empty
   // Of a scenario, from the run's first moment on: the requests with any answer, and of those with
   // a cold session (cold.hpp) how often one went out, and how many got a right answer.
   std::uint64_t answered_in_all = 0;
@@ -134,6 +146,11 @@ struct tally {
         calls[i].customers_drawn += other.calls[i].customers_drawn;
         calls[i].customers_right += other.calls[i].customers_right;
       }
+    if (pieces.empty())
+      pieces = other.pieces;
+    else
+      for (std::size_t i = 0; i < other.pieces.size(); ++i)
+        pieces[i].add(other.pieces[i]);
     answered_in_all += other.answered_in_all;
     cold_sent += other.cold_sent;
     cold_right += other.cold_right;

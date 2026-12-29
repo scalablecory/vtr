@@ -324,6 +324,39 @@ std::optional<server_times> server_process::until_now() const {
   return all;
 }
 
+std::optional<holding> server_process::holds() const {
+  const auto family = family_of(processes_);
+  for (const int each : processes_)
+    if (!family.contains(each))
+      return std::nullopt;
+  holding out;
+  std::uint64_t most_shared = 0;
+  for (const auto& [number, line] : family) {
+    const std::string its = "/proc/" + std::to_string(number);
+    std::uint64_t shared = 0;
+    std::istringstream lines(text_of(its + "/status"));
+    for (std::string each; std::getline(lines, each);) {
+      std::istringstream words(each); // "RssAnon:     1234 kB"
+      std::string name;
+      std::uint64_t kilobytes = 0;
+      if (!(words >> name >> kilobytes))
+        continue;
+      if (name == "RssAnon:" || name == "VmSwap:")
+        out.memory += kilobytes * 1024;
+      else if (name == "RssShmem:")
+        shared = kilobytes * 1024;
+    }
+    most_shared = std::max(most_shared, shared);
+    out.files += numbers_in(its + "/fd").size();
+  }
+  out.memory += most_shared;
+  return out;
+}
+
+void server_process::join(const server_process& other) {
+  processes_.insert(processes_.end(), other.processes_.begin(), other.processes_.end());
+}
+
 allowance server_process::processors() const {
   std::vector<processor_set> first;
   std::vector<processor_set> others;

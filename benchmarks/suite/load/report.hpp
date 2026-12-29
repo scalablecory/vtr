@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "course.hpp"
 #include "histogram.hpp"
 #include "options.hpp"
 #include "tally.hpp"
@@ -60,6 +61,14 @@ struct server_use {
   std::string cache_text = {};            // of all runs; empty: not the shop
   std::string cache_doubt = {};           // kept_work.hpp's
   std::vector<std::string> not_kept = {}; // the same; then the runs have failed
+  // What the server held at the end of each run; none: not seen.
+  std::vector<holding> holds = {};
+  std::vector<course> courses = {}; // one for each run, when the runs have pieces
+  std::string growth_text = {};     // kept_work.hpp's, of such runs together
+  // The processors on which the shop's databases may run, and the part of their time that the
+  // databases computed, one for each run; none: not seen.
+  std::size_t databases_processors = 0;
+  std::vector<double> databases_shares = {};
 };
 
 // Over this part of standing in line the server's times are not its own.
@@ -94,7 +103,20 @@ enum class limit : std::uint8_t {
 // no other program has to stop for it.
 [[nodiscard]] limit what_stops(double wanted, const server_look& last, const server_look& most,
                                double tool_busy) noexcept;
-// "  75 % is more than this server can use: it is full at 24.6 % of 4 processors, ...", for one
+// Which of the programs that work together had no more to give, so that no more requests were
+// answered. Only the server's own limit says what the server can do.
+enum class full_one : std::uint8_t {
+  nobody,    // the load was no more than was asked for, or the server is not seen
+  server,    // its processors or one of its threads, whatever else was full
+  databases, // the shop's
+  tool,      // this program
+  elsewhere, // none of the three: a disk, a lock, too few connections
+};
+[[nodiscard]] full_one who_was_full(const options& what, std::size_t threads,
+                                    std::span<const tally> runs, const server_use& server);
+// "server", "databases", "tool" and "elsewhere", as --result has them; empty for nobody.
+[[nodiscard]] std::string_view name_of(full_one who) noexcept;
+// "  75 % is more than this server can use:it is full at 24.6 % of 4 processors, ...", for one
 // that is full at `share`.
 [[nodiscard]] std::string full_text(std::uint32_t wanted, double share, std::size_t processors,
                                     limit why);

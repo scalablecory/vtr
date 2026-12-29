@@ -616,7 +616,53 @@ TEST_CASE("load: the addresses behind one are counted on from it, at the same po
   CHECK(load::address_behind(six, 0) == six);
 }
 
-TEST_CASE("load: a run that warms a server up tells each answer and its time, and no tally") {
+TEST_CASE("load: each piece of a run has the answers that came in it, and those that were wrong") {
+  load::part what = a_part();
+  what.settles = 1_s;
+  what.measured = 10_s;
+  what.pieces = 20;
+  behaviour how;
+  how.takes = 10_ms;
+  const load::tally even = run(what, how);
+  REQUIRE(even.pieces.size() == 20);
+  std::uint64_t all = 0;
+  for (const load::piece_tally& each : even.pieces) {
+    CHECK(each.latency.count() >= 49); // one at a time for half a second
+    CHECK(each.latency.count() <= 51);
+    CHECK_EQ(each.wrong, 0u);
+    all += each.latency.count();
+  }
+  CHECK_EQ(all, even.done_in_time);
+
+  // The measured time begins at 2 s, and the server stands still from 3 s to 5 s.
+  how.stands_still = time::instant{} + 3_s;
+  how.stands_still_for = 2_s;
+  const load::tally gap = run(what, how);
+  CHECK(gap.pieces[1].latency.count() > 40);
+  CHECK_EQ(gap.pieces[3].latency.count(), 0u);
+  CHECK_EQ(gap.pieces[5].latency.count(), 0u);
+  CHECK(gap.pieces[6].latency.count() > 40);
+  load::tally two;
+  two.add(gap);
+  two.add(even);
+  CHECK_EQ(two.pieces[5].latency.count(), even.pieces[5].latency.count());
+  CHECK_EQ(two.pieces[9].latency.count(),
+           gap.pieces[9].latency.count() + even.pieces[9].latency.count());
+
+  how = {};
+  how.takes = 10_ms;
+  how.answer = [good = how.answer](std::uint64_t number) {
+    return number > 600 ? "HTTP/1.1 500 X\r\nContent-Length: 0\r\n\r\n" : good(number);
+  };
+  const load::tally broken = run(what, how); // from 6 s on
+  CHECK_EQ(broken.pieces[5].wrong, 0u);
+  CHECK(broken.pieces[15].wrong >= 49);
+  CHECK_EQ(broken.pieces[15].latency.count(), 0u);
+  two.add(broken);
+  CHECK_EQ(two.pieces[15].wrong, broken.pieces[15].wrong);
+}
+
+TEST_CASE("load: a run that is watched tells each answer and its time, and can be ended early") {
   load::part what = a_part();
   load::pulse beats;
   std::atomic<bool> enough{false};
@@ -627,7 +673,7 @@ TEST_CASE("load: a run that warms a server up tells each answer and its time, an
   behaviour how;
   how.takes = 20_ms;
   const load::tally told = run(what, how);
-  CHECK_EQ(told.asked, 0u);
+  CHECK_EQ(told.asked, 2000u); // nobody ended it, so it is a run as any other
   const auto answers = static_cast<std::int64_t>(beats.answers.load());
   CHECK(answers > 1900); // 4 at once for 10 s
   CHECK(answers <= 2000);
@@ -635,7 +681,7 @@ TEST_CASE("load: a run that warms a server up tells each answer and its time, an
   CHECK(beats.waited_ns.load() / answers < (21_ms).ns);
   enough.store(true);
   const std::uint64_t before = beats.answers.load();
-  run(what, how);
+  CHECK_EQ(run(what, how).asked, 0u);
   CHECK(beats.answers.load() - before <= 4);
 }
 

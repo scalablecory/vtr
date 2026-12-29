@@ -31,6 +31,7 @@ struct warmth {
   std::uint32_t seconds = 0; // none: there was no warm-up
   bool steady = true;
   vtr::time::duration mean{}; // of a request's time, in its last second
+  double a_second = 0;        // requests that ended, in its last seconds
 };
 
 // How many seconds of a run are not measured, since its connections are new: 2, or twice what an
@@ -62,7 +63,8 @@ public:
   [[nodiscard]] warmth so_far() const {
     return {static_cast<std::uint32_t>(times_.size()),
             times_.size() >= 2 * std::size_t{window_} && agree(answers_) && agree(times_),
-            {times_.empty() ? 0 : static_cast<std::int64_t>(times_.back())}};
+            {times_.empty() ? 0 : static_cast<std::int64_t>(times_.back())},
+            times_.size() < window_ ? 0 : of(answers_, 0).mean};
   }
   [[nodiscard]] bool over() const {
     return times_.size() >= most_ || (times_.size() >= least_ && so_far().steady);

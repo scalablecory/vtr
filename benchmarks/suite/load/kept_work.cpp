@@ -1,4 +1,5 @@
 #include "kept_work.hpp"
+#include "course.hpp"
 #include "python.hpp"
 
 #include <algorithm>
@@ -139,6 +140,15 @@ std::string cache_text(std::span<const cache_use> runs) {
   }
   return "The server put " + with_commas(stored) + " sessions into memcached, and " +
          with_commas(fresh) + " were new to it.";
+}
+
+std::string growth_text(const shop_counts& before, const shop_counts& after) {
+  const auto grew = [](std::uint64_t then, std::uint64_t now) {
+    return size_text(static_cast<double>(now - std::min(then, now))); // a vacuum can shorten one
+  };
+  return "The shop's tables grew by " + grew(before.table_bytes, after.table_bytes) + ", to " +
+         size_text(static_cast<double>(after.table_bytes)) + ", and PostgreSQL wrote " +
+         grew(before.log_bytes, after.log_bytes) + " of its log.";
 }
 
 std::string cache_doubt(std::span<const cache_use> runs, std::uint32_t seconds) {

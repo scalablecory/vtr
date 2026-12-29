@@ -59,6 +59,8 @@ struct program {
 
 // The shop's databases before the first run, by ../database.py.
 struct databases {
+  std::string runs_on;             // which processors, "12,14"; empty: they were not seen
+  std::string postgres, memcached; // their versions
   std::string contract, data; // the version of ../contract.md, and what the data were made from
   std::string began;          // when this copy of the data was started, in UTC
   std::uint64_t bytes = 0;
@@ -90,6 +92,18 @@ struct call {
   static constexpr auto json = vtr::json::members();
 };
 
+// A part of a long run (course.hpp), all of one length: the requests in it, and what the server
+// and the shop's databases used in it and held at its end, when they were seen.
+struct piece {
+  std::uint64_t done = 0, wrong = 0;
+  std::int64_t p50_ns = 0, p99_ns = 0;
+  std::optional<double> server_processors;
+  std::optional<std::uint64_t> server_memory, server_files, server_threads;
+  std::optional<double> databases_processors;
+  std::optional<std::uint64_t> databases_memory;
+  static constexpr auto json = vtr::json::members();
+};
+
 // The counts are tally's.
 struct run {
   std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
@@ -97,9 +111,13 @@ struct run {
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
   // Of the shop: those that were new to its cache, and those that the server put there.
   std::optional<std::uint64_t> new_sessions, cached_sessions;
+  // What the server held at the end (holding), when it was seen.
+  std::optional<std::uint64_t> server_memory, server_files;
+  std::optional<double> databases_share; // of their processors, when they were seen
   times latency;
   times tool_late;
   std::vector<call> calls;
+  std::vector<piece> course; // of a long run, one after the other; else empty
   static constexpr auto json = vtr::json::members();
 };
 
@@ -110,6 +128,7 @@ struct load_runs {
   // An answer was wrong, or the databases do not have the work, or had an easier one than usual:
   // these are not the numbers of a server that does what it is asked for.
   bool failed = false;
+  std::string full;                // name_of(who_was_full())
   std::vector<std::string> doubts; // flaws()
   std::string report;              // what the person read, but for the address
   std::vector<run> runs;
@@ -117,7 +136,7 @@ struct load_runs {
 };
 
 struct file {
-  std::string format = "vtr load result 2";
+  std::string format = "vtr load result 3";
   std::string began; // in UTC, as 2027-01-05T10:20:30Z
   computer on;
   program tool, server;          // the server's name is empty when nobody here can see it
@@ -131,7 +150,7 @@ struct file {
 // here, and else "another computer".
 [[nodiscard]] std::string address_to_keep(const target& to, bool seen_here);
 
-[[nodiscard]] load_runs of(const options& what, std::span<const tally> runs,
+[[nodiscard]] load_runs of(const options& what, std::size_t threads, std::span<const tally> runs,
                            const server_use& server, std::string report,
                            std::vector<std::string> doubts);
 
