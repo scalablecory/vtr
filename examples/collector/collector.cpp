@@ -45,7 +45,7 @@
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/bind.hpp>   // web::field, web::required_query (web::field asked)
-#include <vtr/web/body.hpp>   // web::body_reader (asked)
+#include <vtr/web/body.hpp>   // web::body_reader (landed in 12i batch 1)
 #include <vtr/web/client.hpp> // web::client (asked)
 #include <vtr/web/events.hpp>
 #include <vtr/web/filters.hpp>         // web::filter (asked)
@@ -710,20 +710,20 @@ std::optional<std::uint32_t> verify_device_token(const app::secret& key, std::st
 // The authenticate filter: the Authorization field to the caller it proves. No field, a
 // malformed field or an unknown token is 401 with the Bearer challenge; a valid token of
 // another role is refused later by a role filter with 403.
-web::result<caller, web::unauthorized<"Bearer">> authenticate(web::field<"authorization"> given,
-                                                              const settings& cfg) {
+web::result<caller, web::unauthorized_t<"Bearer">> authenticate(
+    web::field<"authorization"> given, const settings& cfg) {
   if (!given.present)
-    return web::unauthorized<"Bearer">{};
+    return web::unauthorized<"Bearer">();
   const auto token = bearer_token(given.value);
   if (!token)
-    return web::unauthorized<"Bearer">{};
+    return web::unauthorized<"Bearer">();
   if (same_secret(cfg.user_token, *token))
     return caller{.kind = role::user};
   if (same_secret(cfg.operator_token, *token))
     return caller{.kind = role::operator_};
   if (const auto device = verify_device_token(cfg.device_key, *token))
     return caller{.kind = role::device, .device = *device};
-  return web::unauthorized<"Bearer">{};
+  return web::unauthorized<"Bearer">();
 }
 
 web::result<device_caller, web::problem> require_device(const caller& who) {
