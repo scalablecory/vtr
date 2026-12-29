@@ -155,7 +155,7 @@ class Users(unittest.TestCase):
         self.assertEqual(self.takes(20), ((tests + 50) / 2, tests + 50, tests * 2 + 20 + 240))
         self.assertEqual(self.priced.call_args.args[0], {'a': A})
 
-    def run_main(self, status=0, headers=(HEADER,), changed=(HEADER,), tests=0):
+    def run_main(self, status=0, headers=(HEADER,), changed=(HEADER,), tests=0, more=()):
         with patch.object(header_users.gate, 'gated_dirs', side_effect=lambda names: {
                 n: A if n == 'a' else None for n in names}), \
                 patch.object(header_users.gate, 'changed_since_main', return_value=changed), \
@@ -165,7 +165,7 @@ class Users(unittest.TestCase):
                 patch.object(header_users, 'compiled', return_value=status) as compiled, \
                 patch.object(header_users.users_run, 'step', return_value=tests) as step, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            got = header_users.main(['a', '--jobs', '3'])
+            got = header_users.main(['a', '--jobs', '3', *more])
         self.compiled_with = compiled.call_args and compiled.call_args.args
         self.steps = [call.args for call in step.call_args_list]
         return got, out.getvalue()
@@ -185,6 +185,10 @@ class Users(unittest.TestCase):
 
     def test_after_a_source_that_does_not_compile_no_test_runs(self):
         self.assertEqual((self.run_main(1)[0], self.steps), (1, []))
+
+    def test_only_the_sources(self):
+        self.assertEqual((self.run_main(more=['--sources'])[0], self.steps), (0, []))
+        self.assertEqual((self.run_main(1, more=['--sources'])[0], self.steps), (1, []))
 
     def test_without_a_changed_header_nothing_is_compiled(self):
         status, out = self.run_main(headers=())

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a change of a component does to the others: `check.py gate`'s step `users`.
 
-    tools/header_users.py COMPONENT[,COMPONENT...] [--limit SECONDS] [--jobs N]
+    tools/header_users.py COMPONENT[,COMPONENT...] [--limit SECONDS] [--jobs N] [--sources]
 
 When public headers of the component changed since main, those that main has too, it says
 - which `vtr` headers these newly include, themselves or through others, and which namespaces of
@@ -244,6 +244,8 @@ def main(argv=None):
     ap.add_argument('components', metavar='COMPONENT[,COMPONENT...]')
     ap.add_argument('--limit', type=float, default=LIMIT)
     ap.add_argument('--jobs', type=int, default=processors.build_jobs())
+    ap.add_argument('--sources', action='store_true',
+                    help='only the sources: `check.py done` chooses the tests itself')
     a = ap.parse_args(argv)
     dirs = gate.gated_dirs([n for n in a.components.split(',') if n])
     if not dirs or None in dirs.values():
@@ -258,7 +260,9 @@ def main(argv=None):
         status = compiled(headers, dirs.values(), names, a.jobs, a.limit)
     else:
         print('[note] users: no public header that main has changed, so no source was compiled')
-    return status or users_run.step(dirs, component_users.of, ROOT, a.jobs)
+    if status or a.sources:
+        return status
+    return users_run.step(dirs, component_users.of, ROOT, a.jobs)
 
 
 if __name__ == '__main__':

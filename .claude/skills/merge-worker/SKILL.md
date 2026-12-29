@@ -110,26 +110,26 @@ design choice in it skips this.
   can be stale). A check that code is "as before" a feature names the revision before the
   feature's first commit, not the brief's base. A brief that lists a defect's known causes
   quotes the item's whole "Done when" beside them, so the worker sees what else it covers.
-  A brief never asks the worker for `ci.sh outer` or `status outer` (`vtr-worker.md`
-  forbids running them): it names the gates and tests, and the lead runs outer on main
-  after the merge. A brief that cites a plan id another branch may be filing says "merge
-  main before writing the plan entry". A brief that lets a dev tool take a new optional
-  dependency says whether the tool still runs without it. A brief with a budget says which
-  of scope, checks and speed are fixed and which are open, the owner's words on scope
-  beside the goal, and gives every tier the owner's budget words cover, not only the one
-  at hand. A brief that bars builds says which claims it expects to stay unproven. A brief
-  that says "as X does" names the function or lines in X. A brief that runs the interop
-  runner (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once, on
-  linux-gcc. A pay-for-use brief names both programs to measure: one that uses the changed
-  code without the optional feature, and one that links the feature without using the
-  changed code. A brief quotes the plan item's own condition and does not put it in other
-  words, and asks for a number of things ("two or three") only when each is known to be
-  wanted. Where the brief departs from a plan sub-item's text, it says which wins. A brief
-  for something that shows two things beside each other (a page, a demo) has the measured
-  difference on real material first, and compares a model of a product with what was
-  measured of that product.
-  It quotes a decision's failure-path consequences (what is announced or refused when a
-  resource is refused at start), and names where out-of-tree test tools are installed
+  A brief never asks the worker for `ci.sh outer`, `status outer` or a full gate
+  (`vtr-worker.md` forbids running them): the end is `check.py done`, and the brief names
+  only what runs before it, while the work is built. A brief that cites a plan id another
+  branch may be filing says "merge main before writing the plan entry". A brief that lets
+  a dev tool take a new optional dependency says whether the tool still runs without it. A
+  brief with a budget says which of scope, checks and speed are fixed and which are open,
+  the owner's words on scope beside the goal, and gives every tier the owner's budget
+  words cover, not only the one at hand. A brief that bars builds says which claims it
+  expects to stay unproven. A brief that says "as X does" names the function or lines in
+  X. A brief that runs the interop runner (`interop-runner` label, 40 Docker cases, about
+  15 minutes) runs it once, on linux-gcc. A pay-for-use brief names both programs to
+  measure: one that uses the changed code without the optional feature, and one that links
+  the feature without using the changed code. A brief quotes the plan item's own condition
+  and does not put it in other words, and asks for a number of things ("two or three")
+  only when each is known to be wanted. Where the brief departs from a plan sub-item's
+  text, it says which wins. A brief for something that shows two things beside each other
+  (a page, a demo) has the measured difference on real material first, and compares a
+  model of a product with what was measured of that product. It quotes a decision's
+  failure-path consequences (what is announced or refused when a resource is refused at
+  start), and names where out-of-tree test tools are installed
   (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change
   the plan asks for (the Linux host's multishot listener) says which wins; a change to a
   shared backend (the ring) names a witness that links the backend without the feature. A
@@ -466,31 +466,25 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
 
 ## 3. Checks after a merge
 
-- `tools/merge.py check` (30 s): every check of the tree that needs no build.
-- `tools/merge.py tests --run`: the tests of what differs from origin/main, on the presets
-  that have them, but for those that a gate passed on the same files in a worktree of this
-  repository; without `--run` it prints the commands. A changed application runs on
-  linux-asan alone, without its long tests; a note has the commands of the rest. It starts
-  with an estimate: a run that it names as over 5 minutes is cut (`--words`, `-p`).
-- `tools/ci.sh deps` still runs. It reconfigures itself when the build manifest is stale
-  (about 75 s), and runs every tool test.
+- `tools/check.py done` on the merged tree, then `tools/merge.py push`. It is the same
+  command that the worker ran, on the same ten minutes (the owner, 2026-12-28;
+  `plan/rules.md`): it repeats nothing that passed at the same inputs in the worker's
+  worktree, and says by how much the feature went over. A merge that joins two features
+  adds their times, so merge and push one before the next when both are due. For a commit
+  of documents alone `tools/merge.py check` (30 s) is enough.
+- No `ci.sh deps`, `ci.sh outer` or gate before a push: they are the owner's and a
+  milestone's. When nobody waits, and no worker builds, `tools/ci.sh sample 5m` (below)
+  and `tools/ci.sh deps` go over what `done` left out; a fault there is main's: explained,
+  repaired as work of its own.
 - A conflict in a ratchet file that `merge.py start` leaves (`tools/lint/ratchet.json` and
   `tools/check-release/ratchet.json` when a side added entries,
   `tools/size/exceptions.json`, `tools/check-deps/*.json`): take main's side, then run the
   tool's `--prune` on the merged tree. Never hand-merge entries.
 - `tools/ci.sh compliance` when the branch changed a matrix or a file one cites.
-- When the merge joined two branches that both changed code (a conflict, or main moved
-  under the worker), `tools/mutate.py --since HEAD^2 --quiet` reruns every entry whose
-  file or oracle main's side changed since the worker's tip (`HEAD^1` would select the
-  whole branch, which the worker already ran). Run `--estimate` first; it takes the
-  tree's mutate lock, so not while a worker runs mutations in the main checkout. Skip it
-  for a merge with no code on one side.
-- When main moved far under the branch (across a tree-wide CMake change, or past the
-  component's own rules), read what `ci.sh outer` left unreached after it passes: after a
-  tree-wide change its dependents stage can leave the branch's own components among the
-  unreached. Run them directly (`check.py test -p linux-gcc --component-set A,B` and
-  `--like <app>`): the branch's tests can assert rules main changed meanwhile with no
-  merge conflict (dns's `attempts = 3` against a twin's two rounds).
+- When main moved far under the branch, the branch's tests can assert rules that main
+  changed meanwhile with no merge conflict (dns's `attempts = 3` against a twin's two
+  rounds): look at what `done` names as left out of the branch's own components, and run
+  the one that could tell.
 - The worker's removed or renamed APIs (its report): grep main for the old names, since
   a branch merged meanwhile may call them.
 - A branch that changes what a host puts on the link (a protocol's packets, a timer, a
@@ -503,22 +497,16 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   that was red before does not excuse a new one. Read a local run's own `rc=`, not the
   status of a command chained after it.
 - A change to a stream or transport's completion behaviour (how many bytes a read returns,
-  when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`): the
-  component's gate does not build them.
-- `tools/ci.sh outer` in the background after the merges of a batch, and
-  `tools/ci.sh status outer` before calling a feature done. Outer is the changed
-  components' own tests on one compiler (linux-gcc, with format, deps, compliance and the
-  tidy of what changed; every component after a change to `cmake/`, `tools/ci/` or the
-  root CMake files); linux-gcc's whole tree (the dependents), the other compilers, the
-  sanitizers and the images (kvm-x86_64 included) are the last line's, and a batch's own
-  gates cover them for the components it changed. A run the budget stopped is a failed
-  run, not one to resume: its last line and `status outer` say over budget, and the next
-  run redoes its work, so the fix is to the tier (what it builds or runs), never a second
-  run.
-- After an outer tier that passed, and while no build-heavy worker runs, `tools/ci.sh
-  sample 5m` (tests and mutation entries chosen by their history, `plan/tools.md` E30);
-  `sample 20m` when the machine is otherwise idle. A failure in a sample is handled like
-  main's: explained, filed with its owner, and not a reason to hold the merge.
+  when a wait ends) runs the application twins too (`hello_web_twin`, `m1_sim`), if the
+  worker did not: `done` takes users last, and may leave them out.
+- `tools/ci.sh outer` is a full check for the owner and a milestone. A run the budget
+  stopped is a failed run, not one to resume: its last line and `status outer` say over
+  budget, and the next run redoes its work, so the fix is to the tier (what it builds or
+  runs), never a second run.
+- After a push, and while no build-heavy worker runs, `tools/ci.sh sample 5m` (tests and
+  mutation entries chosen by their history, `plan/tools.md` E30); `sample 20m` when the
+  machine is otherwise idle. A failure in a sample is handled like main's: explained,
+  filed with its owner, and not a reason to hold the merge.
 - **The hello-web showcase** (the owner, 2026-12-15): after a merge that changes
   `examples/hello-web/hello.cpp`, its CMake line, its options or anything the image links,
   update `showcases/hello-web.md` in the same turn: its code block is the file verbatim
@@ -531,15 +519,15 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   README holds nothing of hello-web but the commands that boot it.
 - **Push main** once the checks pass (the owner, 2026-12-15): `tools/merge.py push`, after
   each worker merge, each self-review merge and the lead's own commits that follow. It
-  pushes only to `main`, never with force, and refuses when `merge.py check` or a test of
-  `merge.py tests --run` did not pass on these files, or origin moved (merge `origin/main`
-  with `start`, check, push). `push COMMIT` pushes one that was checked while newer merges
-  stand on top. After a commit of documents alone on a tested one, `check` is enough: the
-  tests' results are kept by the content of the code.
-  - It does not know of `ci.sh deps`, `outer` or `readme_image.py`: join it to them by
-    their own exit status, never a pipe's (`tools/ci.sh deps > LOG 2>&1 &&
-    tools/merge.py push`). When `git status -sb` says `ahead` before a new chain, find out
-    why first: the next chain repeats every check that failed.
+  pushes only to `main`, never with force, and refuses when `merge.py check` or the tests
+  (`check.py done`, or `merge.py tests --run`) did not pass on these files, or origin
+  moved (merge `origin/main` with `start`, check, push). `push COMMIT` pushes one that was
+  checked while newer merges stand on top. After a commit of documents alone on a tested
+  one, `check` is enough: the tests' results are kept by the content of the code.
+  - Join it to what runs before it by that command's own exit status, never a pipe's
+    (`tools/check.py done > LOG 2>&1 && tools/merge.py push`). When `git status -sb` says
+    `ahead` before a new chain, find out why first: the next chain repeats every check
+    that failed.
   - Lessons drafted while a push is pending are stashed for the self-review's merge, then
     popped; never chain a commit after `git stash pop`. Check `git status` for `UU` after
     the pop, and run `git diff --check` before the commit.

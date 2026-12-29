@@ -99,10 +99,11 @@ with tests for exhaustion, permanent failure and cancellation; arithmetic that c
 tested at the limit; for each matrix row marked `implemented`, the test that fails when
 the behaviour breaks (else `partial: <gap>` or `untested`).
 
-Then run `tools/check.py gate <name>` (it formats changed files first and names them:
-Read them again before the next Edit; a skipped test fails it) and
-`tools/compliance/compliance.py check <spec>` for each matrix touched. Its steps, for
-rerunning one:
+Each step below runs once while you develop, beside the code that it is for, with
+`tools/compliance/compliance.py check <spec>` for each matrix touched. At the end comes
+`tools/check.py done` alone, ten minutes at most (the owner, 2026-12-28); the whole
+`tools/check.py gate <name>` is the owner's and a milestone's. `lint --fix` formats the
+changed files and names them: Read them again before the next Edit.
 ```sh
 tools/check.py lint --fix                         # clang-format, then clang-tidy, changed files
 tools/check.py test <name>_test                  # linux-gcc, debug
@@ -118,7 +119,7 @@ A library made of code that exists begins with the move alone, its old user on i
 nothing behaving anew, as the first commit; README, guide and index may still be missing
 there, and the commit says so.
 
-Run early, with the first tests, not first at the gate:
+Run early, with the first tests:
 - `tools/check.py gate <name> --only release` on the skeleton, before the tests. The first
   program built with a new header is its example, and a new public template gets a line in
   a freestanding probe (`tests/freestanding/`) in the same commit;
