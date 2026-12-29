@@ -149,9 +149,9 @@ public:
   bool tells_full(bool of_descriptors, time::instant now) noexcept;
   bool tells_name(time::instant now, time::duration between) noexcept;
 
-  // The program ends its server on this core, before `ending`. When others go on, a line says so,
-  // once.
-  void ends_alone() noexcept;
+  // The program ends its server on this core, before `ending`. While others have not come to
+  // their end, a line says so: the first time, and when the server's `name` ("lamp") ends with it.
+  void ends_alone(std::string_view name) noexcept;
   // It lets nobody in any more, and has so many requests: the sum is told when all cores are there.
   void ending(unsigned running, unsigned arriving, bool by_key) noexcept;
   // The same when the time for the last answers is over.

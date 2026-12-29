@@ -97,20 +97,31 @@ TEST_CASE("servers together: the end is told once, with the sum of all") {
 
 TEST_CASE("servers together: a line says once that one ended and that others go on") {
   three it;
-  it.first.ends_alone();
+  it.first.ends_alone({});
   it.first.ending(0, 0, false);
-  CHECK(it.said == lines{"the program ended its server on one core, and it goes on on 2 others: "
+  CHECK(it.said == lines{"the program ended its server on one core, and others may still serve: "
                          "net.core().end_all() ends it on all"});
-  it.second.ends_alone();
+  it.second.ends_alone({});
   it.second.ending(0, 0, false);
   CHECK_EQ(it.said.size(), 1U);
+}
+
+TEST_CASE("servers together: the end of the core with the name is told, whoever ended before") {
+  three it;
+  it.first.ends_alone({});
+  it.first.ending(0, 0, false);
+  it.second.ends_alone("lamp");
+  REQUIRE(it.said.size() == 2);
+  CHECK_EQ(it.said[1], "the program ended its server on one core, and others may still serve, but "
+                       "the name lamp.local is no longer answered: net.core().end_all() ends it on "
+                       "all");
 }
 
 TEST_CASE("servers together: no line says that the last one ended alone") {
   three it;
   it.first.ending(0, 0, false);
   it.second.ending(0, 0, false);
-  it.third.ends_alone();
+  it.third.ends_alone("lamp");
   CHECK(it.said.empty());
 }
 

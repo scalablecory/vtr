@@ -21,8 +21,9 @@ constexpr error_list<cores_error, 2> errors_of(cores_error) noexcept {
             "may have another one. Give it there, behind the program: a sync::guarded for all "
             "cores, a global one too, or net::one_each if each is to have its own"},
            {not_alike, "the cores serve this port in different ways: web::https, its names and "
-                       "web::password are the same on all. Another server can come there when "
-                       "net::run_on_every_core has returned"}}};
+                       "web::password are the same on all. For another server there, end this one "
+                       "with net.core().end_all(), let net::run_on_every_core return, and call it "
+                       "again"}}};
 }
 
 } // namespace vtr::web

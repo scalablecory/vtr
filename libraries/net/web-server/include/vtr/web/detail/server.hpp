@@ -353,6 +353,15 @@ private:
       net_->tell(text);
   }
 
+  void end_alone() noexcept
+    requires(on_many)
+  {
+    if constexpr (has_name)
+      many_.mine.ends_alone(name_.name_here().view());
+    else
+      many_.mine.ends_alone({});
+  }
+
   vtr::task<void> accept_until_stopped(exec::open_scope& scope) {
     exec::executor& loop = net_->loop();
     // Also when this throws: what was started waits for these, and the scope for it.
@@ -388,7 +397,7 @@ private:
     }
     if constexpr (on_many)
       if (!net_->core().stop().requested())
-        many_.mine.ends_alone();
+        end_alone();
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();

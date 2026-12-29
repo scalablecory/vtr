@@ -566,15 +566,40 @@ task<void> end_soon(Network& net) {
   (void)co_await net.loop().sleep_for(100_ms);
   net.core().end_all();
 }
-template <class Network>
-task<void> serve_beside_work(Network& net, counted& all, std::atomic<int>& ended) {
+template <class Network, class... Option>
+task<void> serve_beside_work(Network& net, counted& all, std::atomic<int>& ended,
+                             Option... option) {
   io::cancel_source stop;
-  co_await when_all(web::serve<counted_api>(net, all, stop.token()), work_a_while(net, stop));
+  co_await when_all(web::serve<counted_api>(net, all, stop.token(), option...),
+                    work_a_while(net, stop));
   ended += net.loop().now() < time::instant{} + 120_ms ? 1 : 0;
 }
 task<void> look_and_stop(world& on) {
   on.got.push_back(co_await answer_to(on.net, get("/")));
   on.stop();
+}
+// Three, so that each core that still serves has one.
+task<void> look_in_secret_and_stop(world& on) {
+  for (int i = 0; i < 3; ++i) {
+    secure_caller one(on.net);
+    co_await one.connect();
+    co_await one.say(get("/"));
+    on.got.push_back(co_await one.hear());
+  }
+  on.stop();
+}
+// The core with the name ends its server after ten seconds.
+template <class Network>
+task<void> serve_by_name(Network& net, counted& all) {
+  io::cancel_source stop;
+  const auto end_later = [](Network& on, io::cancel_source& of) -> task<void> {
+    (void)co_await on.loop().sleep_for(10_s);
+    if (on.core().first())
+      of.request_cancel();
+  };
+  co_await when_all(web::serve<counted_api>(net, all, stop.token(), web::from_everywhere{},
+                                            web::found_as{"lamp"}),
+                    end_later(net, stop));
 }
 
 } // namespace
@@ -590,7 +615,32 @@ TEST_CASE("web server cores: a program ends the server of its core, and a line s
   CHECK_EQ(ended.load(), 1);
   REQUIRE(at.got.size() == 1);
   CHECK(has(at.got[0], "welcome"));
-  CHECK_EQ(at.lines("the program ended its server on one core, and it goes on on 2 others").size(),
+  CHECK_EQ(
+      at.lines("the program ended its server on one core, and others may still serve: ").size(),
+      1U);
+}
+
+TEST_CASE("web server cores: over https the others go on too when one core's server ends") {
+  world at;
+  counted all;
+  std::atomic<int> ended = 0;
+  at.net.after(150_ms, [&] { REQUIRE(at.net.loop().spawn(look_in_secret_and_stop(at))); });
+  made_up_cores on(at.net, 3);
+  on.run([](auto& net, auto& given, auto& done,
+            const auto& how) { return serve_beside_work(net, given, done, how); },
+         all, ended, kept);
+  CHECK_EQ(ended.load(), 1);
+  CHECK_EQ(count(at.got, "welcome"), 3);
+  CHECK_EQ(at.lines("and others may still serve: ").size(), 1U);
+}
+
+TEST_CASE("web server cores: a line says that the server's name ends with the core that has it") {
+  at_home at;
+  counted all;
+  at.net.after(20_s, [&] { at.stop(); });
+  made_up_cores on(at.net, 3);
+  on.run([](auto& net, auto& given) { return serve_by_name(net, given); }, all);
+  CHECK_EQ(at.lines("others may still serve, but the name lamp.local is no longer answered").size(),
            1U);
 }
 

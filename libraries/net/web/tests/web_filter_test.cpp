@@ -909,10 +909,14 @@ std::string_view opens(shop& s, const hours& of, opening at, const minutes& all)
 struct hours_api
     : web::routes<
           web::group<"", web::filter<&hours::now>, web::filter<exactly>, web::get<"/", opens>>> {};
+// Here no route takes the hours, but the filter alone.
+std::string_view opens_at(shop&, opening) { return "open\n"; }
+struct door_api : web::routes<web::group<"", web::filter<&hours::now>, web::get<"/", opens_at>>> {};
 
 } // namespace
 
 TEST_CASE("web filter: its state objects may be const, beside what other filters pass") {
+  CHECK((web::binds_state<door_api, const hours>));
   CHECK((web::binds_state<hours_api, const hours>));
   CHECK((web::binds_state<cause_api, const clock_state>));
   shop s;

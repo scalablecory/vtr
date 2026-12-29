@@ -532,6 +532,9 @@ for each core. For the owner: point it at any server and read the table.
           have, or `serve` throws. Proposal: the n-th `serve` at an address on one core
           belongs to the n-th on the others. One core's end as the end of all was built
           without that and taken out (decision 0289 item 19).
+    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
+          ends its server; a line says so. Another core could take it, and until then the
+          page for a foreign name could lead to an address.
     - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
           time that all cores close and open it again (85 MiB after 1,500).
     - [ ] What the reader did not reach: https under load on several cores,

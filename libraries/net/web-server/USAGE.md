@@ -648,7 +648,8 @@ in the `guarded`. A `web::arena` or a stop token in there does not compile. A
 
 **Ending it is for all, too.** Ctrl-C ends the server on every core. From your program
 `net.core().end_all()` does. [Work beside it](#go-on-with-your-own-work-meanwhile) that
-only returns ends the server of its own core, and a line tells you that the others go on.
+only returns ends the server of its own core, and a line tells you that others may still
+serve, and whether the name of `web::found_as` is gone with it.
 To serve something else at the same port afterwards, let `net::run_on_every_core` return
 and call it again. `net.core().first()` is true on one core alone, for work that is to be
 done once.

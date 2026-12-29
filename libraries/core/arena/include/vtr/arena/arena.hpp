@@ -105,7 +105,6 @@ struct spare_page {
 // a block: a block goes back through the hooks and pool as they are when it is given back,
 // and records neither. The spare records its own hooks and may outlive a change.
 struct page_supply {
-  using for_one_core = void;         // its arenas take and give without a lock
   vtr::buffer_pool* pages = nullptr; // pages; null: pages of page_bytes from the heap
   std::size_t page_bytes = 4096;     // with no pool (0: no page; every request is a run)
   // The general-purpose heap: blocks of `bytes` aligned to `align` (nullptr when it

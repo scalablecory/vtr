@@ -108,7 +108,8 @@ The web server on it:
   `one_each`; otherwise the start does, by the object's address and with its type's name,
   on one core too, so that it does not depend on the machine where it is tried.
 - **19.** A `serve` that is stopped on one core by its own program ends there alone, and a
-  line says that the others go on; `net.core().end_all()` ends all. The alternative, that
+  line says that others may still serve, and whether the server's name is gone with it;
+  `net.core().end_all()` ends all. The alternative, that
   one core's end ends the server of all, was built and taken out: a core that then serves
   something else at the port meets others that have not left, and one that comes late
   takes an old end for that of a new server. It would need rounds: the n-th `serve` at an

@@ -138,7 +138,9 @@ of them has the name of `web::found_as`. A line is told once for all: where they
 with the number of cores; failed handlers, one a second; what is open at the end, summed.
 A core that is not ready after one second is not waited for, and the line says so. Ctrl-C
 and `net.core().end_all()` end it on all cores. A `serve` that is stopped otherwise ends
-on its own core alone; the others go on, and a line says so once.
+on its own core alone; the others go on, and a line says so once. The name of
+`web::found_as` goes with the core that has it, and the line says that too. A connection
+that this core had just been given may be closed without an answer.
 
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
@@ -307,10 +309,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-- `web_server_cores_test` (26 cases), whole servers on the cores of a made-up machine: who
+- `web_server_cores_test` (28 cases), whole servers on the cores of a made-up machine: who
   answers, each limit, each line, the key, the password, the name, a core that is late,
   one that throws, one whose program ends its server, what is refused.
-  `web_server_together_test` (17 cases): the same counts and lines step by step.
+  `web_server_together_test` (18 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux): with real threads.
 - `web_server_refused_1` to `web_server_refused_16`: an object that no handler takes, one
   that each core made, a global one, a request's arena or body that all cores would keep,

@@ -193,6 +193,13 @@ public:
     return foreign_;
   }
   [[nodiscard]] const line& page() const noexcept { return foreign_.page(); }
+  // The name that others find it by now, as "lamp-2". Empty while there is none.
+  [[nodiscard]] line name_now() const noexcept {
+    line out;
+    if (name_)
+      out << name_->now().name;
+    return out;
+  }
 
   // Has the name until `stop`, and says goodbye. `tell` takes a line for the program's user.
   template <class Tell>
@@ -339,6 +346,8 @@ public:
     foreign_.tell = tell;
     return foreign_;
   }
+  // The name, if this core is the one that has it: nobody finds the server by it once this ends.
+  [[nodiscard]] line name_here() const noexcept { return own_ ? own_->name_now() : line{}; }
   template <class Tell>
   task<void> run(io::cancel_token stop, Tell tell) {
     if (!own_)
