@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-29
 - Phase: 12r
-- Governs: `benchmarks/suite/contract.md`, `libraries/net/memcached/`
+- Governs: `benchmarks/suite/conformance.py`, `benchmarks/suite/contract.md`,
+  `libraries/net/memcached/`
 
 ## Context
 

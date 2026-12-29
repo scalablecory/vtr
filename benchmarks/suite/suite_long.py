@@ -19,8 +19,6 @@ import suite_page
 compare = suite_page.compare
 SECONDS = 1200
 LEAST_SECONDS = 20  # a shorter run of the load tool has no course
-MOST_A_SECOND = 60_000  # requests that a server may answer on a processor
-NEW_SESSIONS = 0.05  # of them take a session that no other one has (contract.md)
 SLOWER = 'the answers became slower'
 BUSY = 'the computer was busy'
 MEMORY = "the server's memory still grew"
@@ -92,6 +90,7 @@ def lines_of(kept, seconds, row):
         out += ['%s: %s' % (title, each) for each in said]
         for i, start in enumerate(starts):
             numbers.append(['%s, run %d' % (title, i + 1), *numbers_of(start)])
+    out += suite_page.still_faster(kept)
     out += suite_page.plain_settings(kept)
     out += ['', '(`browse` by %s at full load, %d connections, %s of each run, %s.)' % (
         suite_page.WAYS[row], kept.connections, length_text(seconds),
@@ -106,7 +105,8 @@ def lines_of(kept, seconds, row):
             if start and start['busy']]
     if busy:
         out += ['', 'Other programs computed before these runs: %s.' % '; '.join(busy)]
-    return [*out, '', kept.division, *suite_page.programs(kept), *kept.said], whole
+    return [*out, '', kept.division, *suite_page.warm_ups(kept), *suite_page.programs(kept),
+            *kept.said], whole
 
 
 def length_text(seconds):
@@ -140,18 +140,24 @@ class Long(suite.Suite):
     def __init__(self, way, seconds, **more):
         super().__init__(ways=[way], starts=2, **more)
         self.seconds = seconds
-        self.cold = round(NEW_SESSIONS * MOST_A_SECOND * len(self.division.server)
-                          * (seconds + 60))
+        # And a minute and a half for the warm-up: a server that takes longer to become as fast as
+        # it is, is not one of the fastest.
+        self.cold = round(suite.NEW_SESSIONS * suite.FASTEST * len(self.division.server)
+                          * (seconds + 90))
+
+    def cold_of(self, names):
+        return self.cold
 
     def settings(self):
-        return {**super().settings(), 'seconds': [suite.WARM_UP, suite.SHORT_WARM_UP, self.seconds]}
+        return {**super().settings(), 'seconds': [suite.SHORT_WARM_UP, self.seconds]}
 
     def seconds_of(self, rate):
         return self.seconds
 
-    def minutes(self, starts):
-        # A session is written in 30 us, and a turn has two starts at most.
-        return starts * (self.seconds + 45 + self.cold * 30e-6) / 60
+    def minutes(self, names):
+        # A minute and a half of warm-up in the mean, and two starts at most.
+        return self.starts * len(names) * (
+            self.seconds + 30 + 90 + self.cold * suite.SESSION) / 60
 
     def rates_of(self, name):
         return {}

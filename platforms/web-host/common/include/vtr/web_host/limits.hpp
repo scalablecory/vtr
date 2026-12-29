@@ -6,8 +6,9 @@
 
 namespace vtr::web_host {
 
-// Connections served at once when the application sets no limit (web::connection_limit);
-// a further one gets 503 (or, on the TLS port, is closed).
+// Connections served at once when the application sets no limit (web::connection_limit), on every
+// host but Linux's, which serves as many as it has descriptors for; a further one gets 503 (or, on
+// the TLS port, is closed).
 inline constexpr unsigned default_connection_limit = 32;
 
 // The share of the connection limit each of https_server's two listeners is guaranteed
