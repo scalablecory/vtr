@@ -219,6 +219,7 @@ void connection::on_timeout(instant now) noexcept {
             last = &other;
         if (last != nullptr) {
           active_ = static_cast<std::size_t>(last - paths_.data());
+          measures_follow(i, active_);
           migrated_event_ = true;
           set_loss_timer(now); // none ran while the new path's limit held us back
         } else {

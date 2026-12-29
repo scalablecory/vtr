@@ -697,6 +697,86 @@ TEST_CASE("quic paths: back on a validated address of another host congestion co
   }
 }
 
+TEST_CASE(
+    "quic paths: what was sent to the old host and is acknowledged after the move gives the new "
+    "path no RTT and no window (9.4)") {
+  for (const bool moves : {true, false}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    REQUIRE(h.settle(time::milliseconds(200)));
+    auto inner = h.tap;
+    h.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && false; };
+    const std::uint64_t initial_window = 10 * 1200;
+    log.down.packets.clear();
+    REQUIRE(h.server.write(0, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    (void)h.flush();
+    REQUIRE(h.server.congestion().in_flight() > initial_window / 2); // so an ACK opens the window
+    const auto first = log.down.packets.front().pn, last = log.down.packets.back().pn;
+    h.now = h.now + time::milliseconds(150);
+    const std::uint8_t local = moves ? 1 : 0;
+    e.to_server(hex("01"), 0, local);
+    REQUIRE(moved_to(h, h.client_addr[local]));
+    CHECK_EQ(h.server.congestion().window(), initial_window);
+    const auto smoothed = h.server.rtt().smoothed();
+    e.to_server(frames([&](writer& w) {
+                  const std::uint64_t range[2] = {last, first};
+                  write_ack(w, 0, range);
+                }),
+                0, local);
+    REQUIRE(h.server.state() == conn_state::established);
+    if (moves) {
+      CHECK_EQ(h.server.congestion().window(), initial_window);
+      CHECK_EQ(h.server.congestion().in_flight(), 0u);
+      CHECK(!h.server.rtt().has_sample());
+    } else {
+      CHECK(h.server.congestion().window() > initial_window);
+      CHECK(h.server.rtt().smoothed() > smoothed);
+    }
+  }
+}
+
+TEST_CASE("quic paths: a copy of a packet, sent from another host, costs a client neither the "
+          "server's window nor its RTT (9.3.2, 9.4)") {
+  for (const int variant : {0, 1, 2}) { // the client's next packet; two copies; the fall back
+    established<> pair;
+    path_log log(pair);
+    auto& net = pair.h;
+    auto& server = net.server;
+    const auto own = net.client_addr[0];
+    transfer down{server, net.client, 0, pattern(60'000, 5)};
+    const auto all = [&] { return down.pump() || down.got.size() >= 60'000; };
+    REQUIRE(net.run_until(all, time::seconds(5)));
+    REQUIRE(net.settle(time::milliseconds(100)));
+    const auto window = server.congestion().window();
+    const auto smoothed = server.rtt().smoothed();
+    REQUIRE(window > 20'000);
+    const auto copy = next_packet(pair), second = next_packet(pair);
+    net.tap = [](dir, std::vector<std::byte>&) { return false; };
+    REQUIRE(server.write(0, pattern(9000), io::write_option::flush).value_or(0) == 9000);
+    (void)net.flush();
+    const auto in_flight = server.congestion().in_flight();
+    REQUIRE(in_flight > 9000);
+    inject_from(net, addr(66, 6001), copy);
+    REQUIRE(moved_to(net, addr(66, 6001)));
+    CHECK_EQ(server.congestion().in_flight(), 0u);
+    CHECK_EQ(server.congestion().window(), 12'000u);
+    if (variant == 1) {
+      inject_from(net, addr(67, 6002), second);
+      REQUIRE(moved_to(net, addr(67, 6002)));
+    }
+    if (variant == 2) {
+      REQUIRE(net.run_until([&] { return moved_to(net, own); }, time::seconds(5)));
+    } else {
+      pair.to_server(hex("01"));
+      REQUIRE(moved_to(net, own));
+    }
+    CHECK_EQ(server.congestion().window(), window);
+    CHECK(server.rtt().smoothed() == smoothed);
+    CHECK_EQ(server.congestion().in_flight(), in_flight);
+  }
+}
+
 TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of its arrived is "
           "followed (9.5)") {
   harness h;

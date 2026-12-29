@@ -42,6 +42,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the proven one that it left last (RFC 9000 9.3.2).
 - Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
   8.2.1, 13.3), and an answer to any of the last four proves the address.
+- Fixed: packets sent to a client's old host and acknowledged after its move to another
+  still gave the new path an RTT sample and a larger window (RFC 9000 9.4). And a single
+  packet, copied and sent from another host, made the server forget both for the client's
+  own address: it keeps them now until the new address is proven.
 - Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did
   not bring the server to the client's new address. A PING goes beside it.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a

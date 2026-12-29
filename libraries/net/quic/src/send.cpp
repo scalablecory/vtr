@@ -327,7 +327,7 @@ std::size_t connection::build_packet(level l, std::span<std::byte> area, std::si
   rec.pn = pn;
   rec.time = now;
   rec.size = static_cast<std::uint32_t>(total);
-  rec.path = static_cast<std::uint8_t>(p);
+  rec.epoch = epoch_;
   rec.ack_eliciting = b.eliciting;
   rec.in_flight = rec.in_flight || b.eliciting;
   ++s.next_pn;
@@ -692,8 +692,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
     if (p.ack_largest + 1 > sp.floor)
       sp.floor = p.ack_largest + 1;
   }
-  if (p.in_flight)
-    cc_.on_acked(p.size, p.time, acked_app_limited_);
+  if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
+    window->on_acked(p.size, p.time, acked_app_limited_);
   if (p.ack_eliciting && sp.ack_eliciting_in_flight)
     --sp.ack_eliciting_in_flight;
   p.live = false;
@@ -702,8 +702,8 @@ void connection::on_packet_acked(level l, detail::sent_packet& p) noexcept {
 void connection::on_packet_lost(level l, detail::sent_packet& p) noexcept {
   auto& sp = spaces_[lvl(l)];
   ++stats_.lost_packets;
-  if (p.in_flight)
-    cc_.on_lost(p.size);
+  if (new_reno* const window = window_of(p); window != nullptr && p.in_flight)
+    window->on_lost(p.size);
   if (p.ack_eliciting && sp.ack_eliciting_in_flight)
     --sp.ack_eliciting_in_flight;
   p.live = false;
@@ -762,7 +762,8 @@ bool connection::on_ack(level l, const frame& f, instant now) noexcept {
       ++stats_.missed_rtt_samples;
     }
   }
-  if (sample && eliciting) {
+  // 9.4: not one that went to another host. Only 1-RTT packets can have.
+  if (sample && eliciting && (l != level::application || largest >= epoch_from_)) {
     duration delay = duration::zero();
     if (l == level::application) {
       const std::uint64_t exp = peer_tp_applied_ ? peer_tp_.ack_delay_exponent : 3;
@@ -817,11 +818,12 @@ void connection::detect_lost(level l, instant now) noexcept {
     if (rec.pn > s.largest_acked)
       break;
     if (rec.time <= lost_before || s.largest_acked >= rec.pn + packet_threshold) {
-      if (rec.in_flight) {
+      const bool here = rec.epoch == epoch_; // a loss elsewhere says nothing of this path (9.4)
+      if (rec.in_flight && here) {
         any_lost = true;
         last_lost = std::max(last_lost, rec.time);
       }
-      if (!rtt_.has_sample() || rec.time <= rtt_.first_sample()) {
+      if (!here || !rtt_.has_sample() || rec.time <= rtt_.first_sample()) {
         run = false;
       } else if (rec.ack_eliciting) {
         if (run) {

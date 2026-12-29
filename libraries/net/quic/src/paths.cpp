@@ -6,6 +6,10 @@
 
 namespace vtr::quic {
 
+namespace {
+constexpr std::size_t lvl(level which) noexcept { return static_cast<std::size_t>(which); }
+} // namespace
+
 std::size_t connection::find_path(const path_address& a, std::uint8_t local) const noexcept {
   for (std::size_t i = 0; i < paths_.size(); ++i)
     if (paths_[i].live && paths_[i].addr == a && paths_[i].local == local)
@@ -106,11 +110,46 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
       if (paths_[old].peer_cid != pa.peer_cid)
         (void)retire_peer_cid(paths_[old].peer_cid); // kept live if nothing can track it
       paths_[old].live = false;
-      cc_.reset(cfg_.max_datagram_size);
-      rtt_.reset();
+      measure_anew();
     }
+    if (i == active_)
+      kept_.live = false; // the peer owns this address (9.4)
     (void)now;
   }
+}
+
+void connection::measure_anew() noexcept {
+  cc_.reset(cfg_.max_datagram_size);
+  rtt_.reset();
+  epoch_ = ++last_epoch_;
+  epoch_from_ = spaces_[lvl(level::application)].next_pn;
+}
+
+void connection::measures_follow(std::size_t old, std::size_t p) noexcept {
+  const auto& from = paths_[old];
+  const auto& to = paths_[p];
+  if (from.addr.same_host(to.addr))
+    return;
+  if (kept_.live && kept_.addr.same_host(to.addr)) {
+    cc_ = kept_.cc;
+    rtt_ = kept_.rtt;
+    epoch_ = kept_.epoch;
+    epoch_from_ = spaces_[lvl(level::application)].next_pn; // some before went elsewhere
+    kept_.live = false;
+    return;
+  }
+  // kept_ is of the proven host already when the way here led over another unproven one.
+  if (to.verified)
+    kept_.live = false;
+  else if (!kept_.live)
+    kept_ = {.live = true, .epoch = epoch_, .addr = from.addr, .rtt = rtt_, .cc = cc_};
+  measure_anew();
+}
+
+new_reno* connection::window_of(const detail::sent_packet& packet) noexcept {
+  if (packet.epoch == epoch_)
+    return &cc_;
+  return kept_.live && packet.epoch == kept_.epoch ? &kept_.cc : nullptr;
 }
 
 void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept {
@@ -131,12 +170,7 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   // connection back. One that was not validated yet is still being challenged.
   if (paths_[old].verified)
     challenge(old, now); // by the RTT there, so before the reset
-  if (!paths_[old].addr.same_host(paths_[p].addr)) {
-    // 9.4: another host resets congestion control and the RTT estimate, also one where the
-    // peer was before. (A fall back needs none: they are new since the move away.)
-    cc_.reset(cfg_.max_datagram_size);
-    rtt_.reset();
-  }
+  measures_follow(old, p);
   // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
   if (!paths_[p].verified) {
     start_validation(p, now);

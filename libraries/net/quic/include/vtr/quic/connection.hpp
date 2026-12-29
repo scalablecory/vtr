@@ -667,9 +667,16 @@ private:
   void heard_from(std::size_t p, std::size_t bytes) noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
-  // the path left is challenged (9.3.3), and another host resets congestion control and the
-  // RTT estimate (9.4).
+  // the path left is challenged (9.3.3), and measures_follow.
   void maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept;
+  // Path `p` is active in the place of `old`. On another host congestion control and the RTT
+  // estimate begin again (9.4), or are those that kept_ has from an address of that host.
+  void measures_follow(std::size_t old, std::size_t p) noexcept;
+  // Both begin again, and what was sent so far counts in neither.
+  void measure_anew() noexcept;
+  // The congestion control that a sent packet counts in: the active path's or kept_'s. Null
+  // for a packet sent to a host that both have left.
+  new_reno* window_of(const detail::sent_packet& packet) noexcept;
   // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
   // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,
@@ -875,6 +882,19 @@ private:
   // Recovery and congestion control.
   rtt_estimator rtt_{};
   new_reno cc_{};
+  // Another number each time that the two begin again, noted in what is sent. 0 at first.
+  std::uint32_t epoch_ = 0, last_epoch_ = 0; // the present one; the largest given out
+  std::uint64_t epoch_from_ = 0;             // 1-RTT packets below it give no RTT sample (9.4)
+  // What was measured on the way to the last proven host, while the active path is on another
+  // whose address is not proven: a copy of one packet, sent from elsewhere, costs neither the
+  // window nor the RTT (9.3.2).
+  struct kept_measures {
+    bool live = false;
+    std::uint32_t epoch = 0;
+    path_address addr{};
+    rtt_estimator rtt{};
+    new_reno cc{};
+  } kept_;
   std::uint32_t pto_count_ = 0;         // PTOs in a row, the backoff exponent (RFC 9002 6.2.1)
   instant loss_timer_ = instant::max(); // set_loss_timer's deadline
   bool handshake_ack_received_ = false; // client: an ACK of a Handshake packet arrived
