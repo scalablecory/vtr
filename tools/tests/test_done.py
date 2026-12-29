@@ -46,6 +46,13 @@ class Order(unittest.TestCase):
         self.assertEqual(self.step(item('b_test'), source), 'component')
         self.assertEqual(self.step(item('u_test', definer='examples/web'), source), 'users')
 
+    def test_only_the_test_whose_source_changed_is_a_changed_one(self):
+        both = LIB + '/src/a.cpp', LIB + '/tests/x_test.cpp'  # each reads all of tests/
+        self.assertEqual(self.step(item('b_test'), *both), 'component')
+        part = item('x_part_2')
+        part.targets = ['build/bin/x_test']
+        self.assertEqual(self.step(part, *both), 'own')
+
     def test_a_budget_of_a_user_is_a_users_test(self):
         self.assertEqual(self.step(item('web_frames', definer='examples/web'),
                                    LIB + '/src/a.cpp'), 'users')
@@ -154,6 +161,17 @@ class Chosen(unittest.TestCase):
         self.assertEqual([it.name for it in c.picks], ['changed'])
         self.assertEqual(c.kept, 1)
 
+    def test_a_test_that_failed_is_never_left_out(self):
+        tests = [(item('broken', failed=True), [LIB + '/src/a.cpp']),
+                 (item('other'), [LIB + '/src/a.cpp'])]
+        c = self.choice(tests, [{'left': {'linux-gcc broken': 'F'}}])
+        self.assertEqual(c.kept, 0)
+        c.fit(1)
+        self.assertEqual([it.name for it in c.picks], ['broken'])
+        self.assertEqual(c.left, {'linux-gcc other': 'F'})
+        c.fit(300)
+        self.assertEqual(([it.name for it in c.picks], c.left), (['broken', 'other'], {}))
+
     def test_what_is_left_is_noted_with_its_inputs(self):
         with patch.object(done, 'PRICED', 1):
             c = self.choice([(item('a'), [LIB + '/src/a.cpp']), (item('b'), [LIB + '/src/a.cpp'])])
@@ -172,6 +190,20 @@ class Chosen(unittest.TestCase):
         c = self.choice(here, presets={'windows-clang': windows})
         self.assertEqual([it.name for it in c.picks], ['a'])
 
+    def test_new_seeds_for_the_tests_that_search(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(os.path.join(d, LIB, 'tests'))
+            names = [LIB + '/tests/%s_test.cpp' % n for n in 'ab']
+            for f, text in zip(names, ('sim::search(9, run);', 'int x;')):
+                Path(d, f).write_text(text)
+            reads = [LIB + '/src/a.cpp', *names]
+            c = self.choice([(item('a_test'), reads), (item('b_test'), reads)])
+            self.assertEqual(c.searches(d), [('a_test', ['prog-a_test'])])
+
+    def test_a_changed_tool_is_not_told_as_unread(self):
+        self.assertEqual(self.choice([], files=['tools/a.py', 'tools/a.sh']).unread,
+                         {'tools/a.sh'})
+
     def test_a_document_or_a_spec_is_no_code(self):
         c = self.choice([(item('a'), [LIB + '/README.md'])],
                         files=[LIB + '/README.md', LIB + '/tests/mutations.json'])
@@ -181,7 +213,8 @@ class Chosen(unittest.TestCase):
         entry = ('s.json', 3, {'file': 'f', 'from': 'a', 'to': 'b', 'cmd': 'x'})
         with patch.object(done.pack, 'predicted', lambda keys, work, jobs=8: 500.0):
             c = self.choice([], unjudged=[entry])
-        self.assertEqual((c.mutations, c.for_tests), (done.MUTATIONS, 300 - done.MUTATIONS))
+        self.assertEqual((c.mutations, c.for_tests),
+                         (done.MUTATIONS, 300 - done.MUTATIONS - done.SEEDS))
         self.assertEqual([(it.spec, it.index) for it in c.late], [('s.json', 3)])
 
 
@@ -193,10 +226,10 @@ class Allowance(unittest.TestCase):
         self.assertEqual(done.allowance([], 'b'), (600, 0, 600))
 
     def test_a_later_one_what_is_left(self):
-        self.assertEqual(done.allowance([self.row(400), self.row(50)], 'b'), (150, 450, 600))
+        self.assertEqual(done.allowance([self.row(300), self.row(50)], 'b'), (250, 350, 600))
 
-    def test_a_repair_has_two_minutes_at_least(self):
-        self.assertEqual(done.allowance([self.row(590)], 'b'), (120, 590, 600))
+    def test_a_repair_has_three_minutes_at_least(self):
+        self.assertEqual(done.allowance([self.row(590)], 'b'), (180, 590, 600))
 
     def test_the_features_of_a_merge_add_up(self):
         rows = [self.row(500, 'one'), self.row(300, 'two')]
@@ -233,6 +266,9 @@ class Running(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = folder.name
         os.mkdir(os.path.join(self.root, 'tools'))
+        here = patch.object(history, 'ROOT', self.root)  # where its commands run
+        here.start()
+        self.addCleanup(here.stop)
 
     def run_(self, seconds=60):
         return done.Run(self.root, time.monotonic() + done.STOP + seconds)
@@ -248,8 +284,9 @@ class Running(unittest.TestCase):
         r = self.run_()
         self.assertIn('done: part: passed', self.script(r, 'print("fine")'))
         self.assertEqual((r.failed, r.unreached), ([], []))
-        said = self.script(r, 'print("x\\n[FAIL] a_test: broken\\ny"); raise SystemExit(1)')
-        self.assertIn('[FAIL] a_test: broken\ndone: part: FAILED', said)
+        said = self.script(r, 'print("x\\n[FAIL] a_test\\n why\\n[ok] b\\ny"); raise SystemExit(1)')
+        self.assertEqual(said, '[FAIL] a_test\n why\ndone: part: FAILED, '
+                         'build/ci-logs/done-part.log\n')
         self.assertEqual((r.failed, r.unreached), (['part'], []))
 
     def test_a_script_is_stopped_at_its_time(self):
@@ -278,6 +315,55 @@ class Running(unittest.TestCase):
                                'broke a rule: 5")'), ['a_test with new seeds'])
         # A test that asks for its own seeds may fail with others: that says nothing.
         self.assertEqual(seeds('print("300 runs, and 0 broke a rule"); raise SystemExit(1)'), [])
+
+
+class Whole(unittest.TestCase):
+    """done.run over a stand-in for Run that notes what it is asked for."""
+
+    def run_(self, picks, got, fails=(), left=300.0, mutations=0.0):
+        steps = {it.key: s for it, s in picks}
+        fitted = []
+        c = types.SimpleNamespace(
+            h={'linux-gcc': None}, names=['dns'], code={LIB + '/include/a.hpp'}, late=[],
+            picks=[it for it, _ in picks], steps=steps, mutations=mutations,
+            fit=fitted.append, searches=lambda root: [])
+        r = types.SimpleNamespace(failed=[], unreached=[], asked=[], left=lambda: left,
+                                  seeds=lambda tests: None)
+
+        def script(what, cmd, seconds):
+            r.asked.append((what, cmd[-1], seconds))
+            if what in fails:
+                r.failed.append(what)
+        r.script, r.front = script, lambda names: script('front', names, 0)
+        with patch.object(done, 'outcomes', return_value=got):
+            missing, front = done.run('/x', c, None, r, True)
+        self.asked, self.fitted = r.asked, fitted
+        return [it.name for it in missing], front
+
+    def test_what_failed_before_runs_before_everything(self):
+        picks = [(item('was_red'), 'failed'), (item('b'), 'component')]
+        got = {'linux-gcc was_red': 'passed', 'linux-gcc b': 'passed'}
+        self.assertEqual(self.run_(picks, got), ([], True))
+        self.assertEqual([(what, last) for what, last, _ in self.asked], [
+            ('failed tests on linux-gcc', 'was_red'), ('front', 'dns'),
+            ('users compiled', '45'), ('tests on linux-gcc', 'b')])
+        self.assertEqual(self.fitted, [300.0])  # again, with the time that is left
+
+    def test_without_a_result_it_is_missing(self):
+        self.assertEqual(self.run_([(item('a'), 'own'), (item('b'), 'own')],
+                                   {'linux-gcc b': 'notrun'})[0], ['a', 'b'])
+
+    def test_the_checks_before_that_failed_are_made_again(self):
+        red = [(item('r'), 'failed')]
+        self.assertFalse(self.run_(red, {}, fails=['front'])[1])
+        self.assertFalse(self.run_(red, {}, fails=['users compiled'])[1])
+        self.assertTrue(self.run_(red, {}, fails=['failed tests on linux-gcc'])[1])
+
+    def test_the_mutations_leave_the_tests_half_of_the_time(self):
+        self.run_([(item('b'), 'own')], {}, left=100, mutations=180)
+        self.assertEqual(self.asked[-1][2], 50)
+        self.run_([(item('b'), 'own')], {}, left=300, mutations=20)
+        self.assertEqual(self.asked[-1][2], 280)
 
 
 class End(unittest.TestCase):

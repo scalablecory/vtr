@@ -2,9 +2,10 @@
 committed or not. Ten minutes at most, builds and mutations included (the owner, 2026-12-28;
 plan/rules.md, "A finished feature waits 10 minutes at most for its tests").
 
-  1. Side by side, for FRONT seconds at most: `merge.py check`, what needs no build and the tool
-     tests that name a changed tool; and `precheck` of the changed components. Then the sources
-     of other components that include a changed header, compiled without being built.
+  1. The tests that failed the last time. Then, side by side and for FRONT seconds at most,
+     `merge.py check`, what needs no build and the tool tests that name a changed tool, the test
+     cases that matrices quote, and `precheck` of the changed components. Then the sources of
+     other components that include a changed header, compiled without being built.
   2. Tests that read a changed file, on linux-gcc, in the order of STEPS, the quick ones first in
      each step. A changed file that no test there reads brings in the tests of its component on
      another preset that is configured here.
@@ -19,8 +20,9 @@ The ten minutes are the feature's, from finished to pushed. Each run is noted be
 with its commit, and a later run on a commit that holds that one, in any worktree, gets what is
 left; so does the lead's run after the merge, where the features of several branches add up. It
 repeats nothing that passed at the same inputs, nor takes up again what was left out for want of
-time, until its inputs change. A run gets AGAIN seconds at least, for a repair, and says how far
-the feature is over. A commit that is amended or rebased takes the notes of its runs with it.
+time, until its inputs change; but a test that failed, or whose own source changed, is never left
+out: a run that does not reach it is not finished. A run gets AGAIN seconds at least, for a repair,
+and says how far the feature is over. The notes of a commit that is amended or rebased are lost.
 
 --plan prints the choice and runs nothing. It ends with 0, 1 for a fault, 3 when something that it
 had picked was not reached: then the same command goes on there."""
@@ -45,7 +47,7 @@ from mutate import unproven
 GCC = 'linux-gcc'
 ELSEWHERE = ('windows-clang', 'wasm', 'kvm-x86_64')
 # Seconds.
-TOTAL, AGAIN = 600, 120
+TOTAL, AGAIN = 600, 180
 FRONT, USERS, MUTATIONS, SEEDS = 150, 45, 180, 30
 STOP = history.STOP_GRACE  # what is running gets this long to end, inside the ten minutes
 PRICED = 150  # tests whose build is priced, the first by their order: 14 s for 200
@@ -54,18 +56,28 @@ NOT_FINISHED = 3
 WITNESSES = 10  # tests that read of the change only a script of tools/: hundreds call check.py
 
 STEPS = ('failed', 'sizes', 'own', 'killers', 'component', 'users', 'tools')
+MUST = ('failed', 'own')  # without these a feature is not finished
 WHAT = {'failed': 'failed the last time', 'sizes': 'budgets and costs', 'own': 'changed tests',
         'killers': 'killed a planted fault in a changed file', 'component': 'of the components',
         'users': 'of users', 'tools': 'that call a changed tool'}
 SIZES = re.compile(r'(?:_cost_runs|_frames|_footprint\w*|_name_sizes?)$')
 DOCUMENT = re.compile(r'(?:^|[/_-])mutations\.json$|\.md$')
+TOOL = re.compile(r'^tools/.*\.py$')
 OF_TESTS = re.compile(r'/(?:tests|examples|sim)/')
 SEARCH = re.compile(r'\bsim::search\b')
 BROKEN_SEED = re.compile(r'runs, and [1-9]\d* broke a rule|in the run of seed')
-FAILED = re.compile(r'\[FAIL\]|\[(?:survived|unexpected|invalid)\]')
+FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: FAILED', re.I)
 
 
 # -- the choice
+
+def own_source(item, path):
+    """Whether `path` is the source of the test `item` by its name, or its program's. What a test
+    reads does not tell: that has every file of its component's tests/."""
+    stem, ext = os.path.splitext(os.path.basename(path))
+    return ext in ('.cpp', '.py') and bool(OF_TESTS.search('/' + path)) and stem in {
+        item.name, *(os.path.basename(t) for t in item.targets or ())}
+
 
 def step(item, inputs, code, dirs, kills):
     """Which of STEPS the test `item` is of: it reads `inputs`, `code` changed, in the component
@@ -76,14 +88,13 @@ def step(item, inputs, code, dirs, kills):
         return 'failed'
     if ours and SIZES.search(item.name):
         return 'sizes'
-    if ours and any(OF_TESTS.search('/' + f) for f in inputs & code):
+    if ours and any(own_source(item, f) for f in inputs & code):
         return 'own'
     if kills.get(item.name):
         return 'killers'
     if ours:
         return 'component'
-    return 'tools' if all(f.startswith('tools/') and f.endswith('.py')
-                          for f in inputs & code) else 'users'
+    return 'tools' if all(TOOL.search(f) for f in inputs & code) else 'users'
 
 
 def killers(entries, code):
@@ -103,11 +114,16 @@ def order(items, steps):
 
 def pick(ordered, steps, work, seconds, jobs):
     """(those that fit in `seconds` together, the others). One that would take more than half of
-    the time is left to a longer run."""
+    the time is left to a longer run, but for those of MUST: they are picked whatever they take,
+    so a run that does not reach them is not finished."""
     packer, taken, over, witnesses = pack.Packer(work, jobs), [], [], WITNESSES
     for it in ordered:
         fits = it.key in work and (steps[it.key] != 'tools' or witnesses) and \
             pack.predicted([it.key], work, jobs) <= seconds / 2 and packer.fits(it.key, seconds)
+        if not fits and steps[it.key] in MUST:
+            fits = True
+            if it.key in work:
+                packer.take(it.key)
         witnesses -= bool(fits and steps[it.key] == 'tools')
         (taken if fits else over).append(it)
     return taken, over
@@ -126,9 +142,11 @@ class Choice:
         found = {gate.component_of(f, root) for f in self.code} - {None}
         self.names = sorted(n for n, _ in found)
         self.dirs = sorted(d for _, d in found)
-        self.picks, self.over, self.steps, self.work = [], [], {}, {}
+        self.steps, self.work = {}, {}
         self.passed = self.kept = 0
-        self.read, self.unread, self.left = set(), set(self.code), {}
+        self.read, self.left = set(), {}
+        # A script of tools/ has its tests in tools/tests/, which `merge.py check` runs.
+        self.unread = {f for f in self.code if not TOOL.search(f)}
         entries = []
         for s in specs.tracked_specs(root):
             entries += json.loads(specs.read_text(os.path.join(root, s)))
@@ -140,16 +158,15 @@ class Choice:
             h = self.h[preset] = make(root, db, preset, state)
             due += [(h, it) for it in self.reads(h, kills)]
         before = {k: fp for r in rows for k, fp in r['left'].items()}
-        again = [(h, it) for h, it in due if it.current and before.get(it.key) == it.current]
+        again = {it.key for _, it in due if it.current and before.get(it.key) == it.current and
+                 self.steps[it.key] not in MUST}
         self.kept = len(again)
-        due = {it.key: (h, it) for h, it in due if (h, it) not in again}
-        first = order([it for _, it in due.values()], self.steps)
-        for h in self.h.values():
-            self.work.update(h.work([it for it in first[:PRICED] if due[it.key][0] is h]))
+        self.due = order([it for _, it in due if it.key not in again], self.steps)
+        for preset, h in self.h.items():
+            self.work.update(h.work([it for it in self.due[:PRICED] if it.preset == preset]))
         self.late = [history.Item(history.entry_key(root, m, GCC), 'mutation', GCC,
                                   '%s#%d' % (s, i), spec=s, index=i, entry=m)
                      for s, i, m in self.unjudged(root, base)]
-        jobs = processors.build_jobs()
         self.mutations = 0.0
         if self.late:
             h = self.h[GCC]
@@ -157,8 +174,13 @@ class Choice:
             h.facts(self.late)
             self.mutations = min(MUTATIONS, pack.predicted(
                 [it.key for it in self.late], h.work(self.late)))  # in seconds times cost.JOBS
-        self.for_tests = max(0.0, seconds - self.mutations)
-        self.picks, self.over = pick(first, self.steps, self.work, self.for_tests, jobs)
+        self.fit(seconds)
+
+    def fit(self, seconds):
+        """Picks what `seconds` hold beside the mutations and the new seeds."""
+        jobs = processors.build_jobs()
+        self.for_tests = max(0.0, seconds - self.mutations - SEEDS)
+        self.picks, self.over = pick(self.due, self.steps, self.work, self.for_tests, jobs)
         self.likely = pack.predicted([it.key for it in self.picks], self.work, jobs)
         # What waited is due again when its inputs change; what this run left keeps its note.
         self.left = {it.key: it.current for it in self.over if it.current}
@@ -193,14 +215,10 @@ class Choice:
         out = []
         for it in self.picks:
             state = self.h[it.preset].state.of(it.preset)
-            if it.preset != GCC or self.steps[it.key] == 'users':
-                continue
-            for f in sorted(state.inputs(it.name)[0]):
-                if f.endswith('.cpp') and OF_TESTS.search('/' + f) and \
-                        f.startswith(tuple(d + '/' for d in self.dirs)) and \
-                        SEARCH.search(specs.read_text(os.path.join(root, f))):
-                    out.append((it.name, state.info[it.name][0]))
-                    break
+            if it.preset == GCC and self.steps[it.key] not in ('users', 'tools') and any(
+                    own_source(it, f) and SEARCH.search(specs.read_text(os.path.join(root, f)))
+                    for f in state.inputs(it.name)[0]):
+                out.append((it.name, state.info[it.name][0]))
         return out
 
 
@@ -285,7 +303,11 @@ class Run:
         """The same, of a script of tools/ that must pass."""
         status, said = self.command(what, [sys.executable, os.path.join(
             self.root, 'tools', cmd[0]), *cmd[1:]], seconds)
-        lines = [line for line in said.splitlines() if FAILED.search(line)]
+        lines, near = [], 0  # each line of a fault with the two after it, where its reason is
+        for line in said.splitlines():
+            near = 3 if FAILED.search(line) else near - 1
+            if near > 0 and (near == 3 or not line.startswith('[')):
+                lines.append(line)
         bad = status or (status is None and lines)  # one that was stopped can have told a fault
         if bad:
             self.failed.append(what)
@@ -296,9 +318,10 @@ class Run:
             ' ', '-') if bad else 'not finished' if status is None else 'passed'), flush=True)
 
     def front(self, names):
-        jobs = [('checks without a build', ['merge.py', 'check'])]
+        jobs = [('checks without a build', ['merge.py', 'check']),
+                ('quoted test cases', ['compliance/compliance.py', 'cases'])]
         if names:
-            jobs.append(('precheck', ['check.py', 'precheck', ','.join(names), '--tree']))
+            jobs.append(('precheck', ['check.py', 'precheck', ','.join(names)]))
         threads = [threading.Thread(target=self.script, args=(*job, FRONT)) for job in jobs]
         for t in threads:
             t.start()
@@ -330,18 +353,32 @@ def outcomes(db, root, since):
 
 
 def run(root, c, db, r, front):
-    """Runs the choice `c`; the picks and entries that have no result."""
+    """Runs the choice `c`: (the picks and entries that have no result, whether the checks of
+    `front` passed)."""
     started = time.time()
+
+    def tests(what, wanted, seconds):
+        for preset in c.h:
+            names = [it.name for it in c.picks if it.preset == preset and wanted(it)]
+            if names:
+                r.script('%s on %s' % (what, preset), ['check.py', 'test', '-p', preset,
+                                                       ','.join(names)], seconds)
+
+    def failed(it):
+        return c.steps[it.key] == 'failed'
+    tests('failed tests', failed, r.left())  # a repair is for these
+    before = len(r.failed + r.unreached)
     if front:
         r.front(c.names)
         if any(f.endswith(('.hpp', '.h')) for f in c.code) and c.names:
             r.script('users compiled', ['header_users.py', ','.join(c.names), '--sources',
                                         '--limit', str(USERS)], USERS + 20)
-    for preset in c.h:
-        tests = [it.name for it in c.picks if it.preset == preset]
-        if tests:
-            r.script('tests on %s' % preset, ['check.py', 'test', '-p', preset, ','.join(tests)],
-                     r.left() - c.mutations)
+    front = len(r.failed + r.unreached) == before
+    planned = len(c.picks)
+    c.fit(r.left())  # what the checks before took is known now
+    if len(c.picks) != planned:
+        print('done: there is time for %d tests now, not %d' % (len(c.picks), planned))
+    tests('tests', lambda it: not failed(it), r.left() - min(c.mutations, r.left() / 2))
     by_spec, end = {}, time.monotonic() + MUTATIONS
     for it in c.late:
         by_spec.setdefault(it.spec, []).append(str(it.index))
@@ -352,7 +389,7 @@ def run(root, c, db, r, front):
     if c.picks:
         r.seeds(c.searches(root))
     got = outcomes(db, root, started)
-    return [it for it in c.picks + c.late if it.key not in got]
+    return [it for it in c.picks + c.late if got.get(it.key, 'notrun') == 'notrun'], front
 
 
 def tell_end(c, r, missing, seconds, spent, total, out=print):
@@ -390,24 +427,22 @@ def cmd_done(args, root=check.ROOT):
     seconds, spent, total = allowance(rows, branch)
     front = not any(r['tree'] == tree and r['front'] for r in rows)
     db = store.connect(store.default_path(root))
-    c = Choice(root, db, seconds - (time.monotonic() - began) - STOP - SEEDS -
-               (FRONT + USERS if front else 0), rows)
+    c = Choice(root, db, seconds - (time.monotonic() - began) - STOP - front * (FRONT + USERS),
+               rows)
     tell_choice(c, print)
     if args.plan:
         print('done --plan: ran nothing; a run now has %s, and the choice took %d s of it' % (
             minutes(seconds), time.monotonic() - began))
         return 0
     r = Run(root, began + seconds)
-    missing = run(root, c, db, r, front)
+    missing, front = run(root, c, db, r, front)
     took = time.monotonic() - began
     status = tell_end(c, r, missing, took, spent, total)
-    passed_front = front and not any(w in r.failed + r.unreached for w in (
-        'checks without a build', 'precheck', 'users compiled'))
     with open(notes, 'a', encoding='utf-8') as f:
         f.write(json.dumps({
             'at': time.time(), 'branch': branch, 'seconds': took, 'tree': tree,
             'head': merge_state.out(root, 'rev-parse', 'HEAD').strip(),
-            'front': passed_front or not front, 'left': c.left}) + '\n')
+            'front': front, 'left': c.left}) + '\n')
     if c.code:  # what `merge.py push` asks for
         merge_state.save(root, 'tested', merge_state.content(root, True),
                          {'done': 'passed' if not status else 'failed'}, add=True)
