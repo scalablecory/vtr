@@ -146,9 +146,16 @@ five seconds at the most, and is tried again; it does not end the server.
 
 A connection that waits takes 12.0 KiB of memory with Clang 20 and 6.4 KiB with GCC 14
 (1000 connections to `porch_lamp` on Linux, resident memory before and after); half a KiB
-more once it has had a request. Its address space is the 16 KiB buffer more. Up to 16
-connections over `limits::connections` are read for a second, so that they get their 503;
-the ones after that are closed.
+more once it has had a request. Its address space is the 16 KiB buffer more.
+
+With 10,000 connections open at once, all of them asked twice by one client on the same
+machine, `porch_lamp` has 118 MiB resident over http and `porch_lamp_https` 312 MiB over
+https, and an answer takes 54 and 84 us at the median, 91 and 132 at the 99th percentile.
+The 10,000 were open after 0.5 s and 11.9 s (Ryzen 9 5950X, WSL2, Clang 20, a load of 3 to
+4 from other programs; one run each, started with a soft limit of 1024 descriptors).
+
+Up to 16 connections over `limits::connections` are read for a second, so that they get
+their 503; the ones after that are closed.
 
 With `web::password` the frame of a connection over https has 13,448 bytes with Clang, and
 7,520 without; GCC keeps such frames in the pool, and only while a request needs them. The
