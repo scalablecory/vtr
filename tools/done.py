@@ -51,6 +51,7 @@ TOTAL, AGAIN = 600, 180
 FRONT, USERS, MUTATIONS, SEEDS = 150, 45, 180, 30
 STOP = history.STOP_GRACE  # what is running gets this long to end, inside the ten minutes
 PRICED = 150  # tests whose build is priced, the first by their order: 14 s for 200
+TRY = 10  # new seeds for a test at first
 NOT_FINISHED = 3
 
 WITNESSES = 10  # tests that read of the change only a script of tools/: hundreds call check.py
@@ -278,7 +279,7 @@ class Run:
 
     def __init__(self, root, end, run_until=history.run_until):
         self.root, self.end, self.run_until = root, end, run_until
-        self.failed, self.unreached = [], []
+        self.failed, self.unreached, self.seedless = [], [], []
         self.logs = os.path.join(root, 'build', 'ci-logs')
         os.makedirs(self.logs, exist_ok=True)
 
@@ -329,20 +330,29 @@ class Run:
             t.join()
 
     def seeds(self, tests):
-        """Each of the programs `tests` with 300 seeds that nobody ran, while there is time."""
-        end, ran = time.monotonic() + SEEDS, 0
-        first = 1000 + int(time.time()) // 60 * 1000 % 10**9
-        for name, cmd in tests:
-            status, said = self.command('seeds', cmd, end - time.monotonic(), {
-                'VTR_SEEDS': '%d-%d' % (first, first + 299)})
-            ran += status is not None
-            broken = BROKEN_SEED.search(said)
-            if broken:
-                self.failed.append('%s with new seeds' % name)
-                print('[FAIL] %s: VTR_SEEDS=%d-%d: %s' % (name, first, first + 299,
-                                                          said[broken.start():][:300]))
-        if tests:
-            print('done: 300 new seeds each: %d of %d tests' % (ran, len(tests)), flush=True)
+        """Seeds that nobody ran for each of the programs `tests`: TRY of them, which tell what a
+        seed takes, then as many as its share of the time holds, 300 in all."""
+        end, ran = time.monotonic() + SEEDS, {}
+        for n, (name, cmd) in enumerate(tests):
+            now = time.monotonic()
+            until, ran[name], more = now + (end - now) / (len(tests) - n), 0, TRY
+            first = 1000 + int(time.time()) // 60 * 1000 % 10**9
+            while more >= TRY:
+                began, seeds = time.monotonic(), '%d-%d' % (first, first + more - 1)
+                status, said = self.command('seeds', cmd, until - began, {'VTR_SEEDS': seeds})
+                broken = BROKEN_SEED.search(said)
+                if broken:
+                    self.failed.append('%s with new seeds' % name)
+                    print('[FAIL] %s: VTR_SEEDS=%s: %s' % (name, seeds,
+                                                           said[broken.start():][:300]))
+                if broken or status is None:
+                    break
+                ran[name], first, now = ran[name] + more, first + more, time.monotonic()
+                more = min(300 - ran[name], int(0.8 * more * (until - now) / (now - began)))
+        self.seedless = [name for name, count in ran.items() if not count]
+        if any(ran.values()):
+            print('done: new seeds: ' + some(
+                '%s %d' % (name, count) for name, count in ran.items() if count), flush=True)
 
 
 def outcomes(db, root, since):
@@ -399,6 +409,7 @@ def tell_end(c, r, missing, seconds, spent, total, out=print):
                                                    if left[s]))] * bool(c.over) +
         ['%d tests that an earlier run had left out' % c.kept] * bool(c.kept) +
         ['%s, which no known test reads' % some(sorted(c.unread), 4)] * bool(c.unread) +
+        ['new seeds of %s, too slow for them' % some(r.seedless)] * bool(r.seedless) +
         ['linux-clang, ASan, the standalone build, fuzzing, old mutation entries']))
     if missing:
         out('not reached: %d of %d picks: %s' % (len(missing), len(c.picks) + len(c.late),

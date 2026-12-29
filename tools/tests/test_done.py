@@ -316,6 +316,32 @@ class Running(unittest.TestCase):
         # A test that asks for its own seeds may fail with others: that says nothing.
         self.assertEqual(seeds('print("300 runs, and 0 broke a rule"); raise SystemExit(1)'), [])
 
+    def test_as_many_new_seeds_as_fit(self):
+        def asked(*each, share=done.SEEDS):
+            """The numbers of seeds, and what the run says; a seed of test N takes each[N] s."""
+            now, counts = [0.0], []
+            r = done.Run(self.root, 1000.0)
+
+            def command(_what, cmd, seconds, env):
+                first, last = map(int, env['VTR_SEEDS'].split('-'))
+                takes = (last - first + 1) * cmd
+                counts.append(last - first + 1)
+                now[0] += min(takes, seconds)
+                return (0 if takes <= seconds else None), ''
+            r.command = command
+            said = io.StringIO()
+            with patch.object(done.time, 'monotonic', lambda: now[0]), \
+                    contextlib.redirect_stdout(said):
+                r.seeds([('t%d' % n, s) for n, s in enumerate(each)])
+            self.assertLessEqual(now[0], share)
+            return counts, r.seedless, said.getvalue()
+        self.assertEqual(asked(0.01), ([10, 290], [], 'done: new seeds: t0 300\n'))
+        self.assertEqual(asked(0.5)[0], [10, 40])  # 8 tenths of the 50 that 25 s hold
+        self.assertEqual(asked(2.5), ([10], [], 'done: new seeds: t0 10\n'))
+        self.assertEqual(asked(4), ([10], ['t0'], ''))
+        # One that is too slow takes its share alone.
+        self.assertEqual(asked(4, 0.01)[1:], (['t0'], 'done: new seeds: t1 300\n'))
+
 
 class Whole(unittest.TestCase):
     """done.run over a stand-in for Run that notes what it is asked for."""
@@ -370,7 +396,8 @@ class End(unittest.TestCase):
     def end(self, failed=(), unreached=(), missing=(), seconds=300, spent=0):
         c = types.SimpleNamespace(steps={'linux-gcc o': 'users'}, over=[item('o')], kept=0,
                                   unread=set(), picks=[item('p')], late=[])
-        r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached))
+        r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached),
+                                  seedless=['slow'])
         said = []
         return done.tell_end(c, r, list(missing), seconds, spent, 600, said.append), said
 
@@ -392,7 +419,8 @@ class End(unittest.TestCase):
         self.assertNotIn('OVER', self.end(spent=300)[1][-1])
 
     def test_what_was_left_out(self):
-        self.assertTrue(self.end()[1][0].startswith('left out: 1 tests (1 of users); linux-clang'))
+        self.assertTrue(self.end()[1][0].startswith(
+            'left out: 1 tests (1 of users); new seeds of slow, too slow for them; linux-clang'))
 
 
 class Results(unittest.TestCase):
