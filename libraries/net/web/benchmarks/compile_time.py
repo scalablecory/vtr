@@ -29,8 +29,11 @@ def includes():
     return ['-I' + d for d in dirs]
 
 
-def source(n, alias):
+def source(n, alias, filters=0):
     routes = [SHAPES[i % 4].format(k=i // 4) for i in range(n)]
+    if filters:
+        routes = ['web::group<"", %s>' % ',\n    '.join(
+            ['web::filter<finds<%d>>' % f for f in range(filters)] + routes)]
     table = ('using table = web::routes<%s>;' if alias else
              'struct table : web::routes<%s> {};') % ',\n    '.join(routes)
     return '\n'.join([
@@ -39,6 +42,9 @@ def source(n, alias):
         'std::string_view h0();',
         'std::string_view h1(std::uint32_t);',
         'std::string_view h2(std::uint32_t, std::string_view);',
+        'template <int N> struct found { int id = N; };',
+        'template <int N> web::result<found<N>, web::unauthorized_t<"Bearer">>',
+        'finds(web::field<"authorization">);',
         table,
         'void run(web::router<table>& r, const vtr::http::request& rq, vtr::http::response& rs) {',
         '  r(rq, rs);',
@@ -71,6 +77,8 @@ def main():
     ap.add_argument('--runs', type=int, default=3)
     ap.add_argument('--alias', action='store_true',
                     help='name the table with `using` instead of a derived struct')
+    ap.add_argument('--filters', type=int, default=0,
+                    help='put all routes into one group behind this many filters')
     args = ap.parse_args()
     counts = args.counts or [1, 10, 50, 200]
     os.makedirs(args.outdir, exist_ok=True)
@@ -78,7 +86,7 @@ def main():
     for n in counts:
         path = os.path.join(args.outdir, 'routes_%d.cpp' % n)
         with open(path, 'w') as f:
-            f.write(source(n, args.alias))
+            f.write(source(n, args.alias, args.filters))
         for name, cxx in COMPILERS.items():
             runs = [compile_once(cxx, path) for _ in range(args.runs)]
             ok = all(r[0] for r in runs)

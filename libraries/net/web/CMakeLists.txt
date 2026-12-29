@@ -63,6 +63,8 @@ vtr_example(NAME web_first SOURCES examples/web_first.cpp examples/lamps.hpp
   DEPS web uring executor pools OUTPUT examples/web_first.out DRIVER examples/web_first.py)
 vtr_example(NAME web_lamps_test SOURCES examples/web_lamps_test.cpp examples/lamps.hpp
   DEPS web web-json OUTPUT examples/web_lamps_test.out)
+vtr_example(NAME web_accounts SOURCES examples/web_accounts.cpp DEPS web web-json crypto
+  OUTPUT examples/web_accounts.out)
 vtr_example(NAME web_example SOURCES examples/web_example.cpp DEPS web
   OUTPUT examples/web_example.out FOOTPRINT web)
 # Pay-for-use: the example's table has no predicate and no coroutine route, and its state no

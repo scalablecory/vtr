@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::testing::ask` runs the filters of a table (`web::filter`), and
+  `ask_options::authorization` sends the field that one looks at.
+  Usage guide unchanged: `web`'s guide shows it, beside the filter that it tests.
 - A result may be any list of described elements that can be gone through, also one that
   makes each element then, and a type that can only be moved. The usage guide says so.
 - The guide's outputs follow `web`'s standard reason phrases: a body past the router's

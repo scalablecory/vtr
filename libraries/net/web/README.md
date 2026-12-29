@@ -554,3 +554,13 @@ AMD Ryzen 9 5950X, 1-minute load 6 to 9 (provisional: other builds were running)
 About 1 s of each is the headers. Beyond them the time grows about linearly with the
 routes. With the table named by an alias every generated function's name carries every
 route, which costs GCC four times as long at 200 routes ("Known hazards").
+
+A filter costs code, since the table is matched anew for it and for the handler
+(`--filters N`, 50 routes in one group; 2026-12-29, the same machine, 1-minute load 7,
+provisional):
+
+| Filters | GCC 14 compile | GCC `.text` | Clang 20 compile | Clang `.text` |
+|---|---|---|---|---|
+| none | 3.09 s | 31,994 B | 3.01 s | 25,967 B |
+| 1 | 4.84 s | 100,256 B | 5.44 s | 91,753 B |
+| 3 | 6.07 s | 121,917 B | 8.29 s | 119,885 B |

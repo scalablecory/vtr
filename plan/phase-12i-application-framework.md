@@ -106,17 +106,26 @@ In the proposal's order ("Order").
         those naming the replaced types, and `footprint.py` numbers for `hello_web` and
         `hello_minimal` before and after show no growth, or explain it.
 - [ ] 5. B2, what every service needs ("B2: what every service needs"):
-  - [ ] Filters: a function with a handler's binding rules whose value the routes under
+  - [x] Filters: a function with a handler's binding rules whose value the routes under
         it bind, whose outcome is the response with the body never read, that may be a
         coroutine; a handler taking `const caller&` outside such a group does not compile;
         a group without filters has no code for them. This replaces 12d's "filters on
         routes and groups" and `research/web-minimal-api.md`'s `before`/`after` sketch;
-        `after` is left out until something needs it. The router's compile benchmark
-        gains a case with filters, under a limit agreed first.
+        `after` is left out until something needs it.
+    - [ ] A filter makes a table's code three times as large, and its compile 1.6 to 1.8
+          times as long. 50 routes, `compile_time.py OUTDIR 50 --filters N`: GCC 14 31,994
+          B without, 100,256 B with one, 121,917 B with three; Clang 20 25,967, 91,753 and
+          119,885 B. The matcher is made once each for the first step, the filters and the
+          handler, and a filter's call once for each route. A dispatch that all steps
+          share would make each once. No limit is agreed yet.
+    - [ ] In a table in which no route takes a body, the server reads a request's body
+          before a filter is asked (`web`'s README).
+    - [ ] An events route cannot stand behind a filter: it does not compile.
   - [ ] Errors in one form: a result's alternatives may be any type with a status and a
         body, `web::problem` (RFC 9457) ready-made, and one state object may write every
         refusal (`web::problem_errors{}`).
-  - [ ] Parameters: `web::field<"name">`, `web::required_field<"name">`,
+  - [x] `web::field<"name">`, a header field by name.
+  - [ ] Parameters: `web::required_field<"name">`,
         `web::cookie<"name">`, `web::form<T>`, enums and `double` in queries, a body on
         DELETE.
   - [ ] Results: `web::see_other` and the other redirects, `web::accepted`,

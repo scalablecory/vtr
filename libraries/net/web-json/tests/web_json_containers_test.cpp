@@ -249,6 +249,42 @@ TEST_CASE("web json containers: ask sends the host and the type of body that it 
   CHECK(ask(f.app, "POST", "/quiet", R"({"n":1})").location.empty());
 }
 
+struct guest {
+  int number = 0;
+};
+web::result<guest, web::unauthorized_t<"Bearer">> knocks(web::field<"authorization"> given) {
+  if (given.value == "Bearer throws")
+    throw std::runtime_error("the filter's");
+  if (given.value != "Bearer seven")
+    return web::unauthorized<"Bearer">();
+  return guest{7};
+}
+point greets(const guest& who, const point& sent) { return {who.number, sent.down}; }
+
+TEST_CASE("web json containers: ask of a table with a filter gives the filter's answer") {
+  using house = web::routes<
+      web::get<"/open", corners>,
+      web::group<"/in", web::filter<knocks>, web::post<"", greets>, web::get<"/fails", fails>>>;
+  web::router<house> app;
+  CHECK_EQ(ask(app, "GET", "/open").body, R"([{"x":1,"y":2}])");
+  const auto nobody = ask(app, "POST", "/in", R"({"x":1,"y":2})");
+  CHECK_EQ(nobody.status, 401);
+  CHECK_EQ(nobody.body, "Unauthorized\n");
+  const web::testing::ask_options seven{.authorization = "Bearer seven"};
+  CHECK_EQ(ask(app, "POST", "/in", R"({"x":1,"y":2})", seven).body, R"({"x":7,"y":2})");
+  CHECK_EQ(ask(app, "POST", "/in", "{", seven).status, 400);
+  for (const bool in_filter : {true, false}) {
+    std::string said;
+    try {
+      (void)(in_filter ? ask(app, "POST", "/in", "{}", {.authorization = "Bearer throws"})
+                       : ask(app, "GET", "/in/fails", {}, seven));
+    } catch (const std::runtime_error& e) {
+      said = e.what();
+    }
+    CHECK_EQ(said, in_filter ? "the filter's"sv : "a handler's"sv);
+  }
+}
+
 TEST_CASE("web json containers: a problem that is no text is its status alone") {
   fixture f;
   const auto got = ask(f.app, "POST", "/wishes", R"({"name":"raw","wanted":20})");

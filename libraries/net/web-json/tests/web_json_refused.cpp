@@ -60,10 +60,16 @@ using table = web::routes<web::post<"/", take>>;
 #elif VTR_CASE == 4 // ask() of a handler that answers later
 web::handler_task<std::string_view> later(web::arena&) { co_return "a"; }
 using table = web::routes<web::get<"/", later>>;
+#elif VTR_CASE == 7 // ask() behind a filter that answers later
+web::handler_task<web::result<item, web::forbidden_t>> later(web::arena&) {
+  co_return web::forbidden();
+}
+std::string_view hello() { return "a"; }
+using table = web::routes<web::group<"", web::filter<later>, web::get<"/", hello>>>;
 #endif
 } // namespace
 
-#if VTR_CASE == 4
+#if VTR_CASE == 4 || VTR_CASE == 7
 int status() {
   web::router<table> r;
   return web::testing::ask(r, "GET", "/").status;

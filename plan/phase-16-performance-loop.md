@@ -118,6 +118,12 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
     awaited body that fits takes a connection buffer of its own for the request
     (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
     stream ends ("the lease stays, as the stream's body buffer").
+  - [ ] `http`: a refusal waits for the body that it refuses. `POST /me/ping` with
+    `Content-Length: 100`, 50 bytes of its body and no credential, to a route behind a
+    `web::filter`: nothing comes for 30 s, then 408 where the handler had answered 401.
+    The answer should go out at once, with the drain after it and bounded, or with a close
+    (RFC 9112, 9.3 and 9.6). Until then each stranger can hold a connection and its buffer
+    for `body_timeout` without a credential.
   - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
     block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
     connection's coroutine frame from the default pool, not an `object_pool` sized
