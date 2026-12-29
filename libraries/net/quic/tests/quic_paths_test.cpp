@@ -64,9 +64,10 @@ void there_and_back(harness& h, const path_address& other) {
   }
 }
 
-// The client's next 1-RTT datagram (one byte on stream 0), taken off the wire.
+// The client's next 1-RTT datagram (one byte on stream 0; `sender` the server: its ACK of
+// such a byte), taken off the wire.
 template <class E>
-std::vector<std::byte> next_packet(E& e) {
+std::vector<std::byte> next_packet(E& e, role sender = role::client) {
   std::vector<std::byte> copy;
   auto inner = e.h.tap;
   e.h.tap = [&](dir d, std::vector<std::byte>& b) {
@@ -76,10 +77,39 @@ std::vector<std::byte> next_packet(E& e) {
     }
     return inner(d, b);
   };
-  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  auto& writer = sender == role::client ? e.h.client : e.h.server;
+  REQUIRE(writer.write(0, hex("05"), io::write_option::flush).has_value());
   REQUIRE(e.h.run_until([&] { return !copy.empty(); }, time::seconds(1)));
   e.h.tap = inner;
   return copy;
+}
+
+// A client moves to a new port (`old_is_dead`: nobody hears the old one from then on). Its last
+// packet before a pause, an ACK, also comes from the old port, and first; then the server
+// sends. The client has nothing in flight, so it brings the server back by an answer alone.
+void reads_after_a_copy(bool old_is_dead) {
+  established<> e;
+  auto& h = e.h;
+  path_log log(e);
+  const auto old = h.client_addr[0], now_at = addr(1, 50777);
+  h.client_addr[0] = now_at;
+  if (old_is_dead)
+    log.dark = old;
+  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.run_until([&] { return moved_to(h, now_at); }, time::seconds(1)));
+  const auto proven = h.server.statistics().paths_validated;
+  REQUIRE(h.run_until([&] { return h.server.statistics().paths_validated > proven; },
+                      time::milliseconds(200)));
+  const auto copy = next_packet(e, role::server);
+  log.dark = old;
+  h.client_addr[0] = old;
+  h.inject(dir::to_server, copy);
+  h.client_addr[0] = now_at;
+  h.inject(dir::to_server, copy);
+  REQUIRE(moved_to(h, old));
+  CHECK(h.run_until([&] { return moved_to(h, now_at); }, time::milliseconds(200)));
+  transfer down{h.server, h.client, 0, pattern(30'000, 5)};
+  CHECK(h.run_until([&] { return down.pump() || down.got.size() >= 30'000; }, time::seconds(2)));
 }
 
 } // namespace
@@ -359,6 +389,41 @@ TEST_CASE("quic paths: a server that falls back to the last validated address ha
   CHECK(moved_to(h, old));
   // Before anything is sent there.
   CHECK(h.server.next_timeout() < h.now + time::seconds(5));
+}
+
+TEST_CASE("quic paths: a copy sent from an address that was validated does not end a client that "
+          "only reads (9.3.3)") {
+  reads_after_a_copy(false);
+}
+
+TEST_CASE("quic paths: a copy sent from a validated but dead address does not end one either "
+          "(9.3.3)") {
+  reads_after_a_copy(true);
+}
+
+TEST_CASE("quic paths: back on a validated address of another host congestion control and the RTT "
+          "estimate begin again (9.4)") {
+  for (const bool other_host : {true, false}) {
+    established<> e;
+    auto& h = e.h;
+    const auto old = h.client_addr[0];
+    h.client_addr[0] = other_host ? addr(9, 40000) : addr(1, 40000);
+    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.run_until([&] { return moved_to(h, h.client_addr[0]); }, time::seconds(1)));
+    transfer down{h.server, h.client, 0, pattern(30'000, 5)};
+    REQUIRE(
+        h.run_until([&] { return down.pump() || down.got.size() >= 30'000; }, time::seconds(5)));
+    REQUIRE(h.settle(time::milliseconds(100)));
+    const auto window = h.server.congestion().window();
+    REQUIRE(window > 12'000);
+    const auto validated = h.server.statistics().paths_validated;
+    h.client_addr[0] = old;
+    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(h.run_until([&] { return moved_to(h, old); }, time::seconds(1)));
+    CHECK_EQ(h.server.congestion().window(), other_host ? 12'000u : window);
+    CHECK_EQ(h.server.rtt().has_sample(), !other_host);
+    CHECK_EQ(h.server.statistics().paths_validated, validated); // it needed no new proof
+  }
 }
 
 TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of its arrived is "

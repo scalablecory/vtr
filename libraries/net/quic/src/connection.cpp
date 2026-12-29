@@ -908,23 +908,24 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   if (p == active_ || role_ == role::client)
     return;
   const std::size_t old = active_;
-  const bool same_host = paths_[old].addr.same_host(paths_[p].addr);
   active_ = p;
   ++stats_.migrations;
   migrated_event_ = true;
+  if (!paths_[old].addr.same_host(paths_[p].addr)) {
+    // 9.4: another host resets congestion control and the RTT estimate, also one where the
+    // peer was before. (A fall back needs none: they are new since the move away.)
+    cc_.reset(cfg_.max_datagram_size);
+    rtt_.reset();
+  }
+  // 9.3.3: the previous path is challenged, still the fallback while it answers. A copy
+  // that an off-path attacker forwards looks like a rebinding, also from an address that
+  // was validated; the peer's answer on the previous path (a non-probing packet) moves the
+  // connection back. One that was not validated yet is still being challenged.
+  if (paths_[old].verified)
+    challenge(old, now);
   // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
   if (!paths_[p].verified) {
-    if (!same_host) {
-      // 9.4: a new host resets congestion control and the RTT estimate.
-      cc_.reset(cfg_.max_datagram_size);
-      rtt_.reset();
-    }
     start_validation(p, now);
-    // 9.3.3: the previous path is challenged too, still the fallback while it answers.
-    // A copy an off-path attacker forwards looks like a rebinding; the peer's answer on
-    // the old path (a non-probing packet) moves the connection back.
-    if (paths_[old].verified)
-      challenge(old, now);
   } else {
     // Back on a path that was validated: no second validation (9.3 permits it), whose
     // failure would end a connection that works.
