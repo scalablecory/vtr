@@ -58,6 +58,8 @@ pub fn listen(
 
     let socket = Socket::new(Domain::for_address(address), Type::DGRAM, None)?;
     socket.set_recv_buffer_size(RECEIVE_BUFFER)?; // the system may give less
+    #[cfg(unix)]
+    socket.set_reuse_port(server.settings.reuse_port)?;
     socket.bind(&address.into())?;
     let endpoint = Endpoint::new(
         EndpointConfig::default(),

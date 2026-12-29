@@ -1,0 +1,40 @@
+# What comes from TechEmpower's repository
+
+The two programs for TechEmpower's tests follow the entries in
+[TechEmpower/FrameworkBenchmarks](https://github.com/TechEmpower/FrameworkBenchmarks) at
+57d92fbec6f8fd7431bc77326dd0484e60c96e20. They are changed, as `techempower.md` and the
+comments in them say. No other file of the suite has anything from there.
+
+| Here | There | Licence |
+|---|---|---|
+| `tokio/src/bin/techempower/`, `tokio/templates/fortunes.html.hbs` | `frameworks/Rust/axum` | the repository's, below |
+| `aspnet-techempower/` | `frameworks/CSharp/aspnetcore/src/Minimal`, and `Platform` for the cache | Apache License 2.0, Copyright (c) .NET Foundation. All rights reserved. Its text is in [this repository](../../../libraries/security/x509/tests/limbo/LICENSE) |
+
+## The repository's licence
+
+```
+Copyright (c) 2021, TechEmpower, Inc.
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+    * Redistributions of source code must retain the above copyright
+      notice, this list of conditions and the following disclaimer.
+    * Redistributions in binary form must reproduce the above copyright
+      notice, this list of conditions and the following disclaimer in the
+      documentation and/or other materials provided with the distribution.
+    * Neither the name TechEmpower, Inc. nor the names of its
+      contributors may be used to endorse or promote products derived from
+      this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL TECHEMPOWER, INC. BE LIABLE FOR ANY DIRECT,
+INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING,
+BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE,
+EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```

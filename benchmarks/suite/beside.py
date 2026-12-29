@@ -28,24 +28,33 @@ def path(name):
                           check=True).stdout.strip()
 
 
+def starter(program):
+    """beside.exe of the checkout that built the program, whose folder is the first in OURS."""
+    before, _, after = program.partition(OURS)
+    return os.path.join(before + OURS, after.split('/')[0],
+                        'beside/publish/beside/release_win-x64/beside.exe')
+
+
 class Server:
     """What conformance.py needs of subprocess.Popen, and the server's ports. `ports` are ours for
-    {http}, {clear} and {safe} in its arguments; the last has a UDP port too."""
+    {http}, {clear} and {safe} in its arguments; the last has a UDP port too. `environment` is
+    more for its own."""
 
-    def __init__(self, command, ports, log):
+    def __init__(self, command, ports, log, environment):
         self.ports, self.returncode = ports, None
         self.lock, self.lines, self.last = threading.Lock(), {}, 0
         # `http3` is None until every other port of the server is there.
         self.answers, self.ended, self.http3 = queue.SimpleQueue(), threading.Event(), None
         self.listeners = []
         program, *args = command
-        beside = os.path.join(program.partition(OURS)[0] + OURS,
-                              'beside/publish/beside/release_win-x64/beside.exe')
+        beside = starter(program)
         # As many processors as this program has. Which ones they are only Windows knows.
         given = (1 << len(os.sched_getaffinity(0))) - 1
         self.beside = subprocess.Popen(
             [beside, 'serve', str(given), path(program), *args],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c')
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c',
+            # Windows gets those alone that WSLENV names.
+            env={**os.environ, **environment, 'WSLENV': ':'.join(environment)})
         asking.Relay.start(self.read)
 
     def poll(self):

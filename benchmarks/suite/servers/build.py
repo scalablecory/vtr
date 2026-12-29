@@ -6,13 +6,18 @@
   build.py tokio-quick   # the same, hardly optimized, for a test after each change: never measured
   build.py aspnet-windows, build.py tokio-windows
                       # for Windows, with its SDK and the Rust that is there
+  build.py aspnet-techempower, tokio-techempower, or one of them with -windows behind it
+                      # the programs for TechEmpower's tests, after the entries there: Rust makes
+                      # its own for the processor of this computer alone
 
 What is built for Windows, and the crates for it, are in the folder vtr-suite of the user's folder
-for temporary files there. No tier builds these servers (decision 0285 item 2): they need the
-network once, for the packages that their lock files name. A build has two processors at most.
+for temporary files there, some 1.3 GB for each checkout; the crates are for all. No tier builds
+these servers (decision 0285 item 2): they need the network once, for the packages that their lock
+files name. A build has two processors at most.
 Beside each program a note says from which sources it was made (built.py).
 """
 import glob
+import hashlib
 import os
 import shutil
 import subprocess
@@ -31,6 +36,10 @@ QUIET = {'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
          'DOTNET_GENERATE_ASPNET_CERTIFICATE': 'false', 'DOTNET_ADD_GLOBAL_TOOLS_TO_PATH': 'false',
          'DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE': '1', 'MSBUILDDISABLENODEREUSE': '1',
          'DOTNET_CLI_USE_MSBUILD_SERVER': '0'}
+# What cargo builds beside the profile, and more for its environment.
+SHOP = 'shop', ['--bin', 'shop'], {}
+TECHEMPOWER = ('techempower', ['--bin', 'techempower', '--features', 'techempower'],
+               {'RUSTFLAGS': '-C target-cpu=native'})
 # How the one build runs that makes beside.exe, which runs all others on Windows.
 START = ['cmd.exe', '/c', 'start', '/b', '/wait', '/low', '/affinity', '3', '']
 
@@ -69,82 +78,124 @@ def dotnet(start, project, system, out, *more):
     return program
 
 
-def aspnet():
-    program = dotnet([beside(), 'build', '3'], 'aspnet/shop.csproj', 'linux-x64',
-                     os.path.join(OUT, 'aspnet'), '--self-contained', '-p:RestoreLockedMode=true')
+def aspnet(project='aspnet/shop.csproj'):
+    program = dotnet([beside(), 'build', '3'], project, 'linux-x64',
+                     os.path.join(OUT, os.path.dirname(project)), '--self-contained',
+                     '-p:RestoreLockedMode=true')
     # The runtime looks for MsQuic beside its own libraries first.
     shutil.copy(os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'),
                 os.path.dirname(program))
     return program
 
 
+def of_this_checkout(every):
+    """Its own folder in `every`, which has one for each: Windows lets nobody write a program that
+    runs, and another checkout's may. The folders of those that are gone go too."""
+    for note in glob.glob(os.path.join(every, '*/checkout')):
+        with open(note, encoding='utf-8') as f:
+            gone = not os.path.isdir(f.read())
+        if gone:
+            shutil.rmtree(os.path.dirname(note), ignore_errors=True)
+    # A short name, since some programs there take no path of more than 260 characters.
+    mine = os.path.join(every, hashlib.sha256(HERE.encode()).hexdigest()[:8])
+    os.makedirs(mine, exist_ok=True)
+    with open(os.path.join(mine, 'checkout'), 'w', encoding='utf-8') as f:
+        f.write(HERE)
+    return mine
+
+
+def windows_out():
+    return of_this_checkout(os.path.join(windows_folder('TEMP'), 'vtr-suite'))
+
+
 def for_windows(start, project, *more):
     """With the runtime that is installed there, as a program of Windows usually comes."""
-    out = os.path.join(windows_folder('TEMP'), 'vtr-suite', os.path.dirname(project))
+    out = os.path.join(windows_out(), os.path.dirname(project))
     os.makedirs(out, exist_ok=True)
     return dotnet(start, project, 'win-x64', out, '--no-self-contained',
                   '-p:ArtifactsPath=' + path(out), *more)
 
 
 def beside():
-    """What starts a program on Windows for us (Beside.cs)."""
-    return for_windows(START, 'beside/beside.csproj')
+    """What starts a program on Windows for us (Beside.cs). One that is there and from these
+    sources stays, since it may be running for a test."""
+    program = os.path.join(windows_out(), 'beside/publish/beside/release_win-x64/beside.exe')
+    if built.why_not(program) or not os.path.exists(program):
+        made_from = built.sources('beside')
+        program = for_windows(START, 'beside/beside.csproj')
+        built.note(program, 'beside', made_from)
+    return program
 
 
-def aspnet_windows():
-    return for_windows([beside(), 'build', '3'], 'aspnet/shop.csproj',
-                       '-p:RestoreLockedMode=true')
+def aspnet_windows(project='aspnet/shop.csproj'):
+    return for_windows([beside(), 'build', '3'], project, '-p:RestoreLockedMode=true')
 
 
-def tokio(profile='release'):
+def tokio(profile='release', what=SHOP):
+    name, which, more = what
     installed = database.folder()
     out = os.path.join(OUT, 'tokio')
-    program = os.path.join(out, profile, 'shop')
+    program = os.path.join(out, profile, name)
     built.forget(program)
     subprocess.run(
         ['nice', os.path.join(installed, 'cargo/bin/cargo'), '+' + RUST, 'build', '--profile',
-         profile, '--locked', '--jobs', '1', '--quiet'],
+         profile, '--locked', '--jobs', '1', '--quiet', *which],
         cwd=os.path.join(HERE, 'tokio'), check=True,
-        env={**os.environ, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
+        env={**os.environ, **more, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
              'CARGO_HOME': os.path.join(installed, 'cargo'), 'CARGO_TARGET_DIR': out})
     return program
 
 
-def tokio_windows():
+def tokio_windows(what=SHOP):
     """By the compiler that is there. Its own cargo is called, since rustup's might fetch another
     one."""
+    name, which, more = what
     found = glob.glob(os.path.join(windows_folder('USERPROFILE'),
                                    '.rustup/toolchains/*-x86_64-pc-windows-msvc/bin'))
     if len(found) != 1:
         raise OSError('%d compilers of Rust on Windows, not one' % len(found))
     helper = beside()
-    out = os.path.join(windows_folder('TEMP'), 'vtr-suite/tokio')
+    out = os.path.join(windows_out(), 'tokio')
+    # For every checkout: cargo lets one at a time write there.
     crates = os.path.join(windows_folder('TEMP'), 'vtr-suite/cargo')
     for folder in (out, crates):
         os.makedirs(folder, exist_ok=True)
-    program = os.path.join(out, 'release/shop.exe')
+    program = os.path.join(out, 'release', name + '.exe')
     tools = path(found[0])
     on_windows([helper, 'build', '3', tools + r'\cargo.exe', 'build', '--release', '--locked',
-                '--jobs', '1', '--manifest-path', path(os.path.join(HERE, 'tokio/Cargo.toml'))],
+                '--jobs', '1', '--manifest-path', path(os.path.join(HERE, 'tokio/Cargo.toml')),
+                *which],
                program,
-               {'CARGO_HOME': path(crates), 'CARGO_TARGET_DIR': path(out),
+               {**more, 'CARGO_HOME': path(crates), 'CARGO_TARGET_DIR': path(out),
                 'RUSTC': tools + r'\rustc.exe', 'RUSTDOC': tools + r'\rustdoc.exe',
                 'AWS_LC_SYS_PREBUILT_NASM': '1'})  # the crate brings what an assembler would make
     return program
 
 
-SERVERS = {'aspnet': aspnet, 'tokio': tokio, 'tokio-quick': lambda: tokio('quick'),
-           'aspnet-windows': aspnet_windows, 'tokio-windows': tokio_windows}
+TECHEMPOWER_ASPNET = 'aspnet-techempower/techempower.csproj'
+# The folder of each one's sources, and what builds it.
+SERVERS = {
+    'aspnet': ('aspnet', aspnet),
+    'aspnet-windows': ('aspnet', aspnet_windows),
+    'aspnet-techempower': ('aspnet-techempower', lambda: aspnet(TECHEMPOWER_ASPNET)),
+    'aspnet-techempower-windows': ('aspnet-techempower',
+                                   lambda: aspnet_windows(TECHEMPOWER_ASPNET)),
+    'tokio': ('tokio', tokio),
+    'tokio-quick': ('tokio', lambda: tokio('quick')),
+    'tokio-windows': ('tokio', tokio_windows),
+    'tokio-techempower': ('tokio', lambda: tokio(what=TECHEMPOWER)),
+    'tokio-techempower-windows': ('tokio', lambda: tokio_windows(TECHEMPOWER)),
+}
 
 
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in SERVERS:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    server = sys.argv[1].split('-')[0]
+    server, build = SERVERS[sys.argv[1]]
     try:
         made_from = built.sources(server)
-        program = SERVERS[sys.argv[1]]()
+        program = build()
         built.note(program, server, made_from)
         print(program)
     except (OSError, subprocess.CalledProcessError) as why:

@@ -93,6 +93,17 @@ def why_not(program, servers=SERVERS):
     return '%s was not built from the sources that are there now: build it again' % program
 
 
+def environment(program, servers=SERVERS):
+    """What the program has to find in its environment, as a file beside its sources says."""
+    try:
+        with open(program + '.sources', encoding='utf-8') as f:
+            folder = json.load(f).get('server', '')
+        with open(os.path.join(servers, folder, 'environment.json'), encoding='utf-8') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return {}  # no server of ours, or one that needs nothing
+
+
 def main():
     if len(sys.argv) == 4 and sys.argv[1] == '--note':
         note_tool(sys.argv[2], sys.argv[3])

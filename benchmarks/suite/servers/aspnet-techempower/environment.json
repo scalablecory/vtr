@@ -1,0 +1,5 @@
+{
+  "DOTNET_GCDynamicAdaptationMode": "0",
+  "DOTNET_ReadyToRun": "0",
+  "DOTNET_HillClimbing_Disable": "1"
+}
