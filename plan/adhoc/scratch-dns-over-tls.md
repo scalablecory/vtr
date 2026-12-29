@@ -7,9 +7,9 @@ core, the driver and the composed call. Removed before the report.
 - [ ] Step 2: compliance rows, the sans-I/O core with its fuzz target, the driver, the
       finished form, the twin, a real peer, a reader, mutants, the gate.
 
-Nothing here has been compiled. What the RFCs say is from memory, since no copy of them is
-in the tree. Before a compliance row is written, its sentence is read in the RFC's text.
-Numbers marked "estimate" are not measured.
+Nothing here has been compiled. Read against the texts of RFC 6891, 7766, 7828, 7830,
+7858, 7871 (its option for a client's network), 8310, 8467 and 9210; section 11 has what
+they ask for and we leave. Numbers marked "estimate" are not measured.
 
 ## The idea in five sentences
 
@@ -42,7 +42,8 @@ int main() try {
   `entropy` are `plain`'s; `resolver()` is its own. Its optional members (`authorities`,
   `wall_clock`, `tell`, `ctrl_c`, the secret files, `neighborhood`) pass through where
   `plain` has them.
-- `.address`: where the server is, an IPv4 or IPv6 address as text. `.port` is 853.
+- `.address`: where the server is, an IPv4 or IPv6 address as text. `.port` is 853, and 53
+  is refused (RFC 7858 3.1: "MUST NOT be port 53").
 - `.name`: what its certificate has to say. Up to three servers.
 - `show_trains`: the program as it was. It makes a `web::client web(net)`.
 
@@ -83,7 +84,7 @@ int vtr::platform::app_main() noexcept try {
 
 ```cpp
 std::array<std::byte, 2048> room, packet;
-dns::question_stream line(room);                              // no I/O, no allocation
+dns::question_stream line(room, dns::carrier::encrypted);     // no I/O, no allocation
 dns::stream_question www("www.example.com", dns::type_aaaa);
 dns::stream_question mail("mail.example.com", dns::type_a);
 line.ask(www);
@@ -97,7 +98,10 @@ while (!www.answer() || !mail.answer()) {
 ```
 
 - `question_stream`: RFC 7766's framing and matching on one stream, of whatever kind: IDs,
-  lengths, pieces, answers in any order.
+  lengths, pieces, answers in any order. A length and its message leave in one write.
+- `carrier::encrypted`, or `carrier::in_the_clear`: said by the caller, with no default.
+  Padding is for the first alone (RFC 7830 6: "MUST NOT use this option if the DNS
+  transport is not encrypted"), and the class cannot see what its stream is.
 - `stream_question`: one question, the caller's own object, linked into the line while it
   is open. So there is no table and no limit of its own. It leaves when it is destroyed.
 - `received`: false when the peer broke the protocol, and the stream is of no more use.
@@ -110,22 +114,18 @@ while (!www.answer() || !mail.answer()) {
 **Strict is what there is** (RFC 8310's Strict profile): the certificate is checked, and
 when no server passes, lookups fail. Nothing else happens.
 
-**The other profile is a line of the program.** Who wants plain text rather than nothing
-has `plain` in hand:
+**The other profile is not offered.** A program that wants names at any price passes
+`plain`, and says so by that: the choice is made once, from a setting or from a person's
+answer, before the work begins. It is not made in a `catch` around the same work: RFC 8310
+5.1 says that a client "MUST NOT fall back from Strict Privacy to Opportunistic Privacy
+during the resolution of a given query". The guide says that in a sentence and shows no
+such `catch`. The RFC wants Strict from who has Opportunistic (5, SHOULD), and not the
+other way round, so leaving it out is no deviation. An option for it would be a second
+path through every lookup.
 
-```cpp
-try {
-  co_await show_trains(net, "Utrecht");
-} catch (const failure& e) {
-  if (e.code() ... net::connect_error::names_not_private) // the program's decision
-    co_await show_trains(plain, "Utrecht");
-}
-```
-
-It stands in the source, where a reader finds it. A flag would be a second path through
-every lookup, and would need a memory of which server to try again when. Encrypting
-without checking who answers is left out too: for a server with a certificate of its own
-there is `.exactly`.
+`.exactly` is for a server with a certificate of its own. It accepts that one certificate
+and no other. That is not the RFC's pinned profile, which pins the key (RFC 7858 4.2);
+section 11.
 
 **What the program sees.** `net::connect_error` gets `names_not_private`: "no private name
 server could be reached, and none was asked in plain text". `web::client` and
@@ -140,6 +140,9 @@ asks `why()`.
 - **Its own name is never looked up.** The address is required, and a server without one,
   or with the two texts swapped, throws `invalid_argument` when the object is made. The
   name goes to the server in clear (SNI), beside the address that everybody sees anyway.
+  RFC 8310 (7.2) would let a strict client ask for the address in plain text, since a
+  forged one leads to a server that fails the check. We do not: it would be a question in
+  the clear. Who wants it asks `plain` and passes the address on.
 - **The check is `tls::over`'s** of `tls-connect`: name, dates, authorities, what the
   system distrusts. The options are its own: `authorities`, `exactly`, `clock`. No list,
   no `exactly`, or no clock at all is thrown when the object is made, not at the first
@@ -199,24 +202,37 @@ has to be read, or its end is not noticed.
   TLS record. IDs count up from a random start, so none comes twice on one connection;
   after 65,536 questions a new connection begins. An answer to an ID that was used and is
   no longer open is a late one, and is dropped. One to an ID that was never used, or with
-  another question in it, breaks the protocol: the connection ends.
+  another question in it, breaks the protocol: the connection ends. An answer without any
+  question section is matched by its ID alone (RFC 7766 7 allows it).
 - **When it ends**, whoever ended it, what is not answered goes out at once on a new one:
-  as long as the old one had answered something. A connection that ended without a single
-  answer fails its questions, and the resolver asks the next server. So a server that
-  closes just as a question leaves costs a handshake, one that serves a hundred questions
-  for each connection works, and one that always hangs up ends at the second.
+  RFC 7766 6.2.4, "SHOULD retry unanswered queries". Two connections in a row that end
+  without a single answer fail their questions, and the resolver asks the next server. So
+  a server that closes just as a question leaves costs a handshake, one that serves a
+  hundred questions for each connection works, and one that always hangs up ends at the
+  second. It is one bit for each server. The old connection is closed before the new one
+  opens: one at a time (6.2.2).
 - **Silent for 10 s: closed**, whether something is asked or not. That is the idle time
-  (RFC 7766 wants it short), the bound for a dead connection, and the end of the wait
-  after a sleep: both the loop's clock and the time of day are looked at, since the first
-  stands still while a computer sleeps, and there is always a clock here.
-- **At most one attempt a second** to a server that could not be had. Lookups in that
-  second fail at once with the same reason. A certificate that has expired so costs one
-  handshake a second, and not one for each name.
+  (RFC 7766 6.2.3: a client "MUST take care to minimise" it; RFC 7858 3.4: not closed at
+  once after an answer, and no number), the bound for a dead connection, and the end of
+  the wait after a sleep: both the loop's clock and the time of day are looked at, since
+  the first stands still while a computer sleeps, and there is always a clock here.
+- **A server that could not be had is left alone** for 1 s, then twice as long each time,
+  to 30 s: the numbers by which a failed name is remembered. Lookups meanwhile fail at
+  once with the same reason. An answer or `flush()` ends it. A certificate that has
+  expired so costs some 120 handshakes an hour, and not one for each name.
 - **One slow name holds up nobody**, with a server that answers out of order. One that
   answers strictly in turn makes the others wait behind it; with a second server they go
   there after 2 s. That is said in the README and not cured.
-- **Padding:** each question to the next multiple of 128 bytes (RFC 8467), with option 12.
-  The server pads its answers because we did.
+- **Padding:** each question to the next multiple of 128 bytes (RFC 8467 4.1), counted
+  without the two bytes of its length, with option 12 as the last one, of zeros. The
+  server then MUST pad its answer, to 468 or a multiple. A padded answer may not be longer
+  than the size that our OPT record names (RFC 7830 4), so over TLS that says 2,048, the
+  buffer, and not 1,232.
+- **"Tell nobody my network":** the option of RFC 7871 with a prefix length of 0, which
+  RFC 8310 11.1 asks of a client (SHOULD). Without it a resolver may tell the servers it
+  asks which network the question came from. Eight bytes, taken from the padding.
+- **No fallback without OPT here**, whatever the server says: RFC 6891 6.2.2, "if [...]
+  any future option using EDNS is required, no fallback should be performed".
 - Quiet timers (`exec::quiet_timer`) for the 10 s and for the handshake's limit: an idle
   connection does not keep `net::run` from returning.
 
@@ -232,23 +248,34 @@ records on one connection and one socket of the stack's.
   byte for byte what it was.
 - **1,232 bytes:** the largest datagram that crosses every IPv6 link whole (1,280 less 40
   and 8), and what DNS flag day 2020 asks for. More would arrive in fragments, which get
-  lost and can be forged. Never more than the buffer that waits for it.
+  lost and can be forged. Never more than the buffer that waits for it. RFC 6891 6.2.5
+  (SHOULD) would begin with some 4,096 and go down to 1,280 to 1,410; 6.2.3 (SHOULD NOT)
+  refuses a size that causes fragments where they are blocked, which nobody can know. So
+  we begin with its second step.
 - **A server that chokes on it. One rule: the OPT record goes with the first question to a
-  server, never with its repetition.** FORMERR or NOTIMP to a question with OPT: repeated
-  at once, without. Silence: repeated after 2 s, as today, without. The repetition has the
-  same ID and port, so an answer to either counts. Nothing is remembered about a server.
-  Such a server costs a round trip or 2 s for each new name; since 2019 the large
-  resolvers do not work around silence at all. The other price: when a packet was simply
-  lost, a long answer to the repetition comes cut short and is fetched over TCP, as every
-  one is today.
+  server, never with its repetition.** FORMERR without an OPT record in it, which is how a
+  server without EDNS has to answer (RFC 6891 7), or NOTIMP: repeated at once, without. A
+  FORMERR that has one comes from a server that knows EDNS and dislikes the question: a
+  failure, as today. Silence: repeated after 2 s, as today, without. The repetition has
+  the same ID and port, so an answer to either counts, one with an OPT record too. Nothing
+  is remembered about a server (a MAY). The RFC allows all of it: the record is a MAY in
+  every request (6.1.1), and "a requestor [that] detects that the remote end does not
+  support EDNS(0) [...] MAY issue queries without" (6.2.2). Silence proves nothing of the
+  kind, and does not have to. A FORMERR of a bare header, without the question, is not
+  believed over UDP (RFC 5452) and counts as silence. Such a server costs a round trip or
+  2 s for each new name; since 2019 the large resolvers do not work around silence at all.
+  The other price: when a packet was simply lost, a long answer to the repetition comes
+  cut short and is fetched over TCP, as every one is today.
 - **The upper half of the error code** in the answer's OPT is read: BADVERS would
   otherwise look like "no address of this kind". Two OPT records are no answer.
 - **Cookies (RFC 7873): no.** They help against who has to guess, which stands at one in
   1.85 billion for a question. They want 40 bytes kept for each server, and an answer
   without a cookie has to be believed all the same, as many servers know none. Who wants
   more than guessing-proof names has TLS now.
-- **Keepalive (RFC 7828): no.** It would tell us when the server means to close. We need
-  not know: a question that meets a closing connection goes out again.
+- **Keepalive (RFC 7828): no.** It is a MAY there, and a SHOULD in RFC 9210's advice to
+  operators. It asks a server to wait longer and tells us how long it does. We hold a
+  connection for 10 s only, and a question that meets a closing one goes out again. A
+  server may send the option unasked; it is ignored, as every unknown one MUST be.
 
 ## 7. What the peer may do
 
@@ -265,7 +292,9 @@ records on one connection and one socket of the stack's.
 | sets TC, though TCP has no need of it | a failure of that question |
 | says SERVFAIL or REFUSED | the next server, as today |
 | closes after each answer, or after a hundred | works, at a handshake each |
-| closes before any answer | failure; again in a second at the earliest |
+| closes before any answer | once more at once; then a failure, and it is left alone for 1 s, 2 s, to 30 s |
+| answers without the question in it | matched by the ID |
+| pads its answer badly, or not at all | believed; the names are as safe as its padding |
 | closes while nothing is asked | noticed at once; its memory goes back |
 | does not read what we send | our writes wait; silent for 10 s: closed |
 | talks without an end while nothing is asked | the first message ends the connection, unless it is a late answer |
@@ -282,7 +311,7 @@ records on one connection and one socket of the stack's.
 | the computer slept for more than 10 s | a handshake | |
 | the server is slow with this name | 10 s | `timed_out` |
 | a server that answers in turn is slow with the name before | 10 s, or 2 s with a second server | `timed_out` |
-| the server failed less than a second ago | not at all | the same reason again |
+| the server could not be had a moment ago | not at all, for 1 to 30 s | the same reason again |
 | the clock was never set | not at all | `why()`: the clock is not set |
 | the name failed before | not at all, for 1 to 30 s (RFC 9520) | `from_cache` |
 
@@ -300,9 +329,9 @@ connections as well.
 - **Discovery (RFC 9462):** a lookup over `plain` that ends in a `tls_server`; a server
   that is given at run time, for which `over_tls` is made anew.
 - **A server role:** the framing serves both ends; the rest is another library.
-- Resuming a TLS session (`tls-connect` has none), the hosts file and short names on
-  Linux: `over_tls` answers `localhost`, addresses, `.local`, `.invalid` and `.onion` as
-  `net::resolver` does. A name that is only in `/etc/hosts` is asked of the server.
+- The hosts file and short names on Linux: `over_tls` answers `localhost`, addresses,
+  `.local`, `.invalid` and `.onion` as `net::resolver` does. A name that is only in
+  `/etc/hosts` is asked of the server.
 
 ## 10. How it is tested
 
@@ -322,3 +351,19 @@ connections as well.
 - **That nothing is asked in plain text** has a test of its own: in every failing case the
   made-up network counts what went to port 53, and must count none. It is tried with a
   planted leak.
+
+## 11. What the RFCs ask for, and we do not have
+
+With the first two open, RFC 8310 is `partial` in its matrix and the README says so: these
+are MUSTs, whatever else is finished.
+
+| where | level | what | |
+|---|---|---|---|
+| RFC 8310 9 | MUST implement | resuming a TLS session without state at the server | `tls`' client can; `tls-connect` never asks for a ticket. An open item: it saves the certificates' check at each new connection, and needs a place for the ticket, which is a secret |
+| RFC 8310 9 | MUST implement | raw public keys (RFC 7250) | not in `tls`: a finding for the Linux lead. A client may only offer them with a pinned key |
+| RFC 7858 4.2 | MUST, of the pinned profile | pins of a key's SHA-256, in base64 | we do not have that profile. `.exactly` pins the whole certificate, so a renewed one with the same key is refused |
+| RFC 8310 8.1 | MUST | the whole certification path is checked | met without `.exactly`; with it, one certificate is compared instead |
+| RFC 7858 3.1 | SHOULD | leave a server that failed alone, "such as one hour" | 30 s at most: a strict client with one server would have no names for an hour because a router started anew. 8 (2) there: "wait and retry later, depending on their privacy profile" |
+| RFC 8310 11, 8.2 | SHOULD | DANE | needs DNSSEC |
+| RFC 6891 6.2.5 | SHOULD | begin with 4,096 bytes | section 6 |
+| RFC 9210 (BCP) | SHOULD | keepalive option | section 6 |
