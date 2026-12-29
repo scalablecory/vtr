@@ -568,16 +568,25 @@ std::uint64_t turns_of_a_request(std::uint8_t others) {
 
 namespace {
 
-// A streaming handler whose head the heap refuses, and which goes on for ten seconds.
-struct refused_head {
+// A streaming handler that rests a second, and whose next head or piece the heap refuses. After
+// a head it goes on for ten seconds, after a piece it returns.
+struct refused_output {
+  bool piece = false;
   exec::executor* ex = nullptr;
   heap_gate* gate = nullptr;
   bool went = true;
   template <class Body, class Out>
   vtr::task<void> stream(const http::request_head&, Body&, Out& out) {
+    if (piece)
+      (void)co_await out.write("the first");
     co_await io::pause_until(*ex, ex->now() + time::seconds(1), out.stop());
     gate->refuse_at = gate->takes;
     gate->refusals = 1000;
+    if (piece) {
+      went = co_await out.write(std::string(4096, 'p'));
+      gate->refusals = 0;
+      co_return;
+    }
     went = co_await out.flush();
     gate->refusals = 0;
     co_await io::pause_until(*ex, ex->now() + time::seconds(10), out.stop());
@@ -586,21 +595,23 @@ struct refused_head {
 
 } // namespace
 
-TEST_CASE("http3 server: a head the heap refuses resets its stream before the handler ends") {
-  refused_head h;
-  heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
-  scenario<refused_head> sc(h);
-  h.ex = &sc.fx.ex;
-  h.gate = &g;
-  gate(sc, g);
-  sc.app.close_when_done = false;
-  sc.app.requests.push_back(get("/"));
-  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
-  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(2)));
-  CHECK(!h.went);
-  CHECK(g.refused != 0u);
-  CHECK(sc.app.requests[0].reset);
-  CHECK_EQ(sc.server.running(), 1u);
+TEST_CASE("http3 server: a head or a piece the heap refuses resets its stream at once") {
+  for (const bool piece : {false, true}) {
+    refused_output h{.piece = piece};
+    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
+    scenario<refused_output> sc(h);
+    h.ex = &sc.fx.ex;
+    h.gate = &g;
+    gate(sc, g);
+    sc.app.close_when_done = false;
+    sc.app.requests.push_back(get("/"));
+    sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+    REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::seconds(2)));
+    CHECK(!h.went);
+    CHECK(g.refused != 0u);
+    CHECK(sc.app.requests[0].reset);
+    CHECK_EQ(sc.server.running(), piece ? 0u : 1u);
+  }
 }
 
 TEST_CASE("http3 server: a request gives turns to its own connection and to no other") {

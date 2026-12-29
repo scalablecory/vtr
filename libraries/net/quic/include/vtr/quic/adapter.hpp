@@ -8,8 +8,9 @@
 // A datagram that the socket fails to send (no route, a refusal that ICMP reports, which
 // anybody can forge) is lost, as on the way, and counted in driver_stats::socket_errors: its
 // connection sends it again by its own timer, and nobody waits for it. After a failed receive
-// the next one is begun 1 ms later, doubling to 1 s; what ICMP reports of an earlier datagram
-// takes no wait the first time and 1 ms after that. Turns, timers and sending go on meanwhile.
+// the next one is begun 1 ms later, doubling to 1 s (to 16 ms when the socket had no room);
+// what ICMP reports of an earlier datagram takes no wait the first time and 1 ms after that.
+// Turns, timers and sending go on meanwhile.
 //
 // An empty datagram pool is answered at once (decision 0124), never waited out: a datagram
 // to send stays with its connection, which sends it at a later turn, and the driver
@@ -94,8 +95,14 @@ public:
   // one for the datagram's connection, and one of those that wait, whose number so sinks.
   static constexpr unsigned turns_between_looks = 64;
   static constexpr unsigned turns_after_datagram = 2;
-  // How long at most it waits before it tries again to send, when it had no buffer.
+  // How long at most it waits before it tries again to send, when it had no buffer, or to
+  // receive, when the socket had none.
   static constexpr time::duration longest_hold = time::milliseconds(16);
+  // The same after a receive that failed for another reason.
+  static constexpr time::duration longest_rest = time::seconds(1);
+  // The shortest wait without a receive. One that is over at once would not suspend, and while
+  // turns wait the executor's other tasks would never run.
+  static constexpr time::duration shortest_pause = time::microseconds(50);
 
   driver(Socket& s, Timers& t, buffer_pool& pool, driver_stats& stats,
          Frames& frames = vtr::default_frames) noexcept
@@ -317,7 +324,8 @@ private:
       // Without a buffer at all, only a timer, wake() or stop ends the wait.
       stats_->no_buffer += !resting;
       waiting_ = &link.source();
-      co_await io::pause_until(*timers_, at, link.token());
+      const time::instant soonest = timers_->now() + shortest_pause;
+      co_await io::pause_until(*timers_, at < soonest ? soonest : at, link.token());
       waiting_ = nullptr;
       woken_ = false;
       co_return wait_result::timeout;
@@ -368,8 +376,10 @@ private:
       reported_ = true;
       return;
     }
-    receive_at_ = now + backoff_;
-    backoff_ = backoff_ * 2 > time::seconds(1) ? time::seconds(1) : backoff_ * 2;
+    // Want of memory passes sooner than what else can be wrong with a socket.
+    const time::duration longest = why == io::error::no_buffer_space ? longest_hold : longest_rest;
+    receive_at_ = now + (backoff_ < longest ? backoff_ : longest);
+    backoff_ = backoff_ * 2 < longest ? backoff_ * 2 : longest;
   }
 
   Socket* sock_;

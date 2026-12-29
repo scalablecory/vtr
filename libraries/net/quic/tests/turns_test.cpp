@@ -605,6 +605,49 @@ TEST_CASE("quic turns: failed receives stop neither turns nor sending, and are n
   CHECK_EQ(h.stats.datagrams_in, 1u);
 }
 
+TEST_CASE("quic turns: a socket that has no room to receive is asked again each 16 ms") {
+  hall h(1);
+  h.server_socket->receiving = io::error::no_buffer_space;
+  h.server_socket->failures = 1'000'000;
+  h.begin();
+  h.run(time::milliseconds(100)); // the rests have grown
+  const unsigned before = h.server_socket->receives;
+  h.run(time::milliseconds(1600));
+  CHECK(h.server_socket->receives - before >= 95u);
+  CHECK(h.server_socket->receives - before <= 101u);
+}
+
+TEST_CASE("quic turns: other tasks run while no receive may begin and turns wait") {
+  // Neither with a socket that fails nor with a pool that is empty from the start does a wait
+  // begin a receive, which would suspend.
+  for (const bool empty_pool : {false, true}) {
+    hall h(1);
+    std::vector<vtr::lease> held;
+    for (int i = 0; empty_pool && i < 8; ++i)
+      held.push_back(h.pool.try_acquire());
+    if (!empty_pool) {
+      h.server_socket->receiving = io::error::io_failure;
+      h.server_socket->failures = 1'000'000;
+    }
+    std::size_t turns = 0;
+    bool other_ran = false;
+    h.log.on_turn = [&](connection& c) {
+      h.world.wait(h.world.now() + time::microseconds(1));
+      if (++turns < 10'000 && !other_ran)
+        h.serving->wake(c);
+    };
+    const auto other = [](hall& in, bool& ran) -> task<void> {
+      (void)co_await in.ex.sleep_until(in.ex.now() + time::microseconds(1), {});
+      ran = true;
+    };
+    REQUIRE(h.ex.spawn(other(h, other_ran)));
+    REQUIRE(h.ex.spawn(hall::serve(h)));
+    h.run(time::milliseconds(20));
+    CHECK(other_ran);
+    CHECK(turns < 1000u);
+  }
+}
+
 TEST_CASE("quic turns: what ICMP says of earlier datagrams holds up no datagram, and is no spin") {
   hall h(4);
   h.begin();

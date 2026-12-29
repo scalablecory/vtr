@@ -62,9 +62,11 @@ connection working.
 
 ## quic_endpoint_test
 
-18 cases. Routing, slots, short Initials and short first DCIDs, Version Negotiation,
+20 cases. Routing, slots, short Initials and short first DCIDs, Version Negotiation,
 stateless reset size and rate, a reset loop that shrinks to nothing, Retry tokens, Retry
-under slot pressure, a spoofed Initial that cannot hold the only slot, the handshake
+under slot pressure, a spoofed Initial that cannot hold the only slot, a validated client
+taking the slot of the oldest handshake whose address is not proven and never of one that
+has had a Handshake packet, the handshake
 deadline, a refused client's CONNECTION_REFUSED (for want of a slot, and when the TLS
 factory refuses), within 3x and with the IDs swapped.
 
@@ -94,11 +96,12 @@ its connections ending in either order.
 
 ## quic_turns_test
 
-18 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+20 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
 by hand: whose turn a datagram, a delayed ACK and a wake is; woken and due connections by
 turns, a datagram's before them, also with 400 woken; a due timer beside a connection that
 is woken at each turn; up to 100 clients that nothing can be sent to beside one that asks
-each 10 ms; a socket without room; receives that fail for ever, and ICMP's reports before
+each 10 ms; a socket without room to send or to receive; other tasks that run while no
+receive may begin; receives that fail for ever, and ICMP's reports before
 each datagram; two turns for each datagram while they keep coming; more than 64 datagrams
 from one connection; bytes written outside a turn; a wake for a connection that has ended,
 and for its slot's next client; a reset or destroyed connection whose turn waits, and one
