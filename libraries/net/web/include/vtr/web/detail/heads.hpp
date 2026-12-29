@@ -61,12 +61,12 @@ template <class R>
 struct codes_of<R> {
   using type = codes<200>;
 };
-template <std::uint16_t C>
-struct codes_of<status_of<C>> {
+template <std::uint16_t C, fixed_string Word>
+struct codes_of<status_of<C, Word>> {
   using type = codes<C>;
 };
-template <fixed_string Challenge>
-struct codes_of<unauthorized_t<Challenge>> {
+template <fixed_string Challenge, fixed_string Word>
+struct codes_of<unauthorized_t<Challenge, Word>> {
   using type = codes<401>;
 };
 template <>
@@ -130,6 +130,21 @@ template <std::uint16_t... Codes>
 struct head_table<codes<Codes...>> {
   static constexpr http::prepared_view views[] = {http::prepared_head<text_head<Codes>>.view()...};
 };
+
+// The statuses of a router that marks refusals (refuse.hpp).
+template <class List>
+struct refusals_marked {};
+template <class List>
+struct head_table<refusals_marked<List>> : head_table<List> {};
+template <class Heads>
+inline constexpr bool marks_refusals = false;
+template <class List>
+inline constexpr bool marks_refusals<refusals_marked<List>> = true;
+// The heads for a route: without a prepared one when its handler binds the response.
+template <bool BindsResponse, class Heads>
+using heads_beside = std::conditional_t<
+    !BindsResponse, Heads,
+    std::conditional_t<marks_refusals<Heads>, refusals_marked<codes<>>, codes<>>>;
 
 // Uses the head among `heads` of the response's status (src/respond.cpp); otherwise changes
 // nothing, and the server writes the head at run time. For a response whose content type is

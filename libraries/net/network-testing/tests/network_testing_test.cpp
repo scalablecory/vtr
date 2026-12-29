@@ -2,11 +2,15 @@
 // its time and its random numbers, and what expect_failure says.
 #include "small_programs.hpp"
 
+#include <algorithm>
 #include <array>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/crypto/ecdsa.hpp>
 #include <vtr/net/testing/datagram_server.hpp>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
+#include <vtr/x509/pem.hpp>
+#include <vtr/x509/private_key.hpp>
 
 namespace {
 
@@ -249,6 +253,30 @@ TEST_CASE("network-testing: the date is the test's, and goes on with the time") 
   net.set_date(2036, 2, 29);
   CHECK_EQ(net.wall_clock().unix_ms(), 2'087'899'200'000u);
   CHECK(net.loop().now() == before);
+}
+
+TEST_CASE("network-testing: a server's files are for its name, its dates, and from the authority") {
+  made_up_network net;
+  const std::int64_t now = net.wall_clock().unix_ms() / 1000;
+  const auto files = net.certificate_for("shop.example", 30);
+  const auto chain = x509::read_pem(files.chain);
+  REQUIRE(chain.has_value());
+  REQUIRE(chain->certificates().size() == 2u);
+  const x509::certificate& own = chain->certificates()[0];
+  std::vector<std::string_view> names;
+  for (const std::string_view name : own.dns_names())
+    names.push_back(name);
+  CHECK(names == std::vector<std::string_view>{"shop.example"});
+  CHECK_EQ(own.not_before, now - 60 * 86400);
+  CHECK_EQ(own.not_after, now + 30 * 86400);
+  const x509::certificate_list trusted = net.authorities();
+  CHECK(std::ranges::equal(chain->encoded()[1], trusted.encoded()[0]));
+
+  std::array<std::byte, 32> key;
+  REQUIRE(x509::read_p256_key(files.key, key).has_value());
+  const auto signer = crypto::ecdsa_p256_sha256::signer::from_private(key);
+  REQUIRE(signer.has_value());
+  CHECK(std::ranges::equal(own.key.key, signer->public_key()));
 }
 
 TEST_CASE("network-testing: expect_failure names both failures, the time and the seed") {

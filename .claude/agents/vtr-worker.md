@@ -82,6 +82,12 @@ the lead's messages are lost with it. This file stays.
   says so. Before the first item, also run the QEMU tests of every component the batch
   changes (`check.py list --users NAME` names those outside it, the root CMakeLists'
   among them).
+- **A test that failed once** is run 12 times, at the commit before your change too, before
+  the plan or a report says "once" or "passed alone": the line gives both rates (4 of 12
+  and 4 of 12). A failure that is main's too is found, not left out.
+- **A test of threads bounds every wait,** so that a mutant is a failed check and not a run
+  without a verdict. A pause that code asks for is measured on each system at its first
+  build (Windows' default timer turns 1 ms into 15.6).
 - **A change to a type in every coroutine frame, or to a CMake default** (a frame header,
   an option turned on by default) runs every `*_runs` example and cost output in the tree
   at its first build, not at the closing gate: they print sizes. A changed CMake default

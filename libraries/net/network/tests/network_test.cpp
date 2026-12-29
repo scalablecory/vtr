@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
@@ -107,6 +108,23 @@ net::connect_error blamed(std::optional<net::connect_error> told,
   }
   CHECK(how == io::testing::thrown::connection_failure);
   return thrown;
+}
+
+// A network that counts how often its resolver was made.
+struct counted_network : net::system_network {
+  using resolver_type = made_up_names;
+  int made = 0;
+  [[nodiscard]] made_up_names resolver() {
+    ++made;
+    return made_up_names(loop(), {{"lab.example", loopback6}});
+  }
+};
+task<void> connect_by_own_names(counted_network& net, std::string host, std::uint16_t port) {
+  auto stream = co_await net::connect(net, host, port);
+  stream.close();
+  auto again = co_await net::connect(net, host, port, io::cancel_token{});
+  REQUIRE(again.has_value());
+  again->close();
 }
 
 task<int> three(net::system_network& /*net*/) { co_return 3; }
@@ -404,6 +422,28 @@ TEST_CASE("network: a coroutine that receives again and again on an open socket 
 TEST_CASE("network: connect finds a name's address of either family") {
   CHECK_EQ(connecting({"lab.example", loopback6}), "connected");
   CHECK_EQ(connecting({"lab.example", loopback4}), "connected");
+}
+
+TEST_CASE("network: connect makes the network's own resolver for a name, and not for an address") {
+  for (const auto& [host, address, made] :
+       {std::tuple{"::1", loopback6, 0}, std::tuple{"127.0.0.1", loopback4, 0},
+        std::tuple{"lab.example", loopback6, 2}}) {
+    counted_network net;
+    auto door = net.listen({address, 0});
+    net::run(net, [&](counted_network& on) {
+      return connect_by_own_names(on, host, door.local_endpoint().port());
+    });
+    CHECK_EQ(net.made, made);
+  }
+  // A name that nobody has is told as with a resolver of the program's.
+  counted_network net;
+  std::string why;
+  try {
+    net::run(net, [](counted_network& on) { return connect_by_own_names(on, "no.example", 7); });
+  } catch (const connection_failure& e) {
+    why = e.what();
+  }
+  CHECK_EQ(why, "there is no such name");
 }
 
 TEST_CASE("network: connect says which step failed") {

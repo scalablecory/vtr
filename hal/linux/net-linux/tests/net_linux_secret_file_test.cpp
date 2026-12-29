@@ -1,5 +1,6 @@
 // system_network's file for a secret: who can read it, that it is replaced whole, and what is
 // said when it cannot be read or written.
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdlib>
@@ -68,6 +69,8 @@ std::string failure_of(Call call) {
   } catch (const vtr::io_failure& e) {
     return e.is(secret_file_error::cannot_read)    ? "cannot read"
            : e.is(secret_file_error::cannot_write) ? "cannot write"
+           : e.is(secret_file_error::no_file)      ? "no file"
+           : e.is(secret_file_error::folder_shut)  ? "folder shut"
                                                    : "?";
   }
   return "none";
@@ -188,16 +191,64 @@ TEST_CASE("net linux secret file: it takes away nothing that it did not make") {
 TEST_CASE("net linux secret file: what cannot be read or written is said, and the old one stays") {
   const directory at;
   const std::string path = at / "house.key";
-  CHECK_EQ(failure_of([&] { (void)read(at.path); }), "cannot read"); // a directory
-  REQUIRE(::mkfifo((at / "pipe").c_str(), 0600) == 0);
-  CHECK_EQ(failure_of([&] { (void)read(at / "pipe"); }), "cannot read"); // and it does not wait
   CHECK_EQ(
+
       failure_of([&] { system_network::write_secret(at / "nowhere/house.key", bytes_of("x")); }),
       "cannot write");
   // A name that is taken by a directory: the new file does not stay beside it.
   REQUIRE(::mkdir(path.c_str(), 0700) == 0);
   CHECK_EQ(failure_of([&] { system_network::write_secret(path, bytes_of("x")); }), "cannot write");
-  CHECK_EQ(at.files(), 2u);
+  CHECK_EQ(at.files(), 1u);
+}
+
+TEST_CASE("net linux secret file: what is no file is told from one that is shut") {
+  const directory at;
+  CHECK_EQ(failure_of([&] { (void)read(at.path); }), "no file"); // a directory
+  REQUIRE(::mkfifo((at / "pipe").c_str(), 0600) == 0);
+  CHECK_EQ(failure_of([&] { (void)read(at / "pipe"); }), "no file"); // and it does not wait
+  CHECK_EQ(failure_of([&] { (void)read("/dev/null"); }), "no file");
+  REQUIRE(::symlink("circle", (at / "circle").c_str()) == 0);
+  CHECK_EQ(failure_of([&] { (void)read(at / "circle"); }), "no file");
+  CHECK_EQ(failure_of([&] { (void)read(at / std::string(300, 'x')); }), "no file");
+  REQUIRE(::symlink("nowhere", (at / "dangling").c_str()) == 0);
+  CHECK_EQ(read(at / "dangling"), "none");
+}
+
+// The administrator may open everything.
+TEST_CASE("net linux secret file: of a folder that is shut, nobody says that the file is there") {
+  if (::geteuid() == 0)
+    SKIP("the administrator can look into every folder");
+  const directory at;
+  const std::string folder = at / "live", path = folder + "/house.key";
+  REQUIRE(::mkdir(folder.c_str(), 0700) == 0);
+  system_network::write_secret(path, bytes_of("x"));
+  REQUIRE(::chmod(path.c_str(), 0) == 0);
+  CHECK_EQ(failure_of([&] { (void)read(path); }), "cannot read");
+  REQUIRE(::chmod(folder.c_str(), 0) == 0);
+  CHECK_EQ(failure_of([&] { (void)read(path); }), "folder shut");
+  CHECK_EQ(failure_of([&] { (void)read(folder + "/other.key"); }), "folder shut");
+  // As certbot's: the link is in a folder that is open, and leads into one that is not.
+  REQUIRE(::symlink(path.c_str(), (at / "link").c_str()) == 0);
+  CHECK_EQ(failure_of([&] { (void)read(at / "link"); }), "folder shut");
+  REQUIRE(::chmod(folder.c_str(), 0700) == 0);
+}
+
+TEST_CASE("net linux secret file: what helps depends on whose the file is") {
+  std::array<std::byte, 64> room;
+  const auto mend_of = [&](const std::string& path) {
+    const auto found = system_network::read_secret(path, room);
+    REQUIRE(found.has_value());
+    CHECK(found->others_can_read);
+    return found->mend;
+  };
+  const directory at;
+  const std::string path = at / "house.key";
+  system_network::write_secret(path, bytes_of("x"));
+  CHECK_EQ(system_network::read_secret(path, room)->mend, "");
+  REQUIRE(::chmod(path.c_str(), 0644) == 0);
+  CHECK_EQ(mend_of(path), ""); // chmod 600 does
+  // The administrator's, for everybody to read: closing it would stop other programs.
+  CHECK(mend_of("/etc/passwd").starts_with("That right looks meant"));
 }
 
 TEST_CASE("net linux secret file: a name without a directory is in the current one") {

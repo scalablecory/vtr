@@ -19,7 +19,10 @@
        "why": "smaps under qemu-user is not the program's"},
       {"test": "^secrets_windows_test$", "preset": "^windows-clang$",
        "reason": "^this Windows lets no user make a link$",
-       "why": "a link takes the administrator or the developer mode"}
+       "why": "a link takes the administrator or the developer mode"},
+      {"test": "^primes_runs$", "preset": "^windows-clang$",
+       "reason": "^Windows refuses a connection after two seconds",
+       "why": "the example has ended before Windows says that nobody answers"}
     ]
   }
 }

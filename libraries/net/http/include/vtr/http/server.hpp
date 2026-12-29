@@ -70,6 +70,10 @@
 // catch (item 21). A request the parser refuses is a value, not a throw (item 4.3: a client sends
 // one per request, so a throw would let it choose how often the server pays for one).
 //
+// What the server refuses itself (400 to 505, before the handler, or for want of a buffer or of
+// room for a connection) has a line of text for its body, and a handler with a
+// refusal_response (refusing_handler, handler.hpp) writes that body in its place.
+//
 // What a handler is given (request, response, body_stream, retained) and the concepts of the kinds
 // are in handler.hpp, included here. The connection's parts are defined in detail headers included
 // at the end: the request head and the buffered and streamed requests (detail/server_head.hpp), the
@@ -486,8 +490,13 @@ private:
   // The handler took arena_ (request::take_arena, or the body_reader's when it took
   // effect): the head's bytes went with it. Cleared when the request ends.
   bool arena_taken_ = false;
-  bool last_ = false;       // the request being served is the connection's last
-  bool abort_ = false;      // a streaming handler threw after its head: finish() resets
+  bool last_ = false;    // the request being served is the connection's last
+  bool abort_ = false;   // a streaming handler threw after its head: finish() resets
+  bool to_head_ = false; // the request being served is a HEAD, whose answer has no content
+  // That request's head for a refusing_handler; null while there is none that could be read.
+  struct no_head {};
+  [[no_unique_address]]
+  std::conditional_t<refusing_handler<Handler>, const request_head*, no_head> refused_{};
   io::cancel_token stop_{}; // run()'s, for the sends
   vtr::lease held_;         // responses waiting to leave with the next one
   // A mixed handler's streamed request's stop and peer watch (only a mixed handler's).
@@ -567,6 +576,27 @@ inline vtr::lease busy_reply(buffer_pool& pool) noexcept {
   std::memcpy(reply.append(static_cast<std::uint32_t>(busy.size())).data(), busy.data(),
               busy.size());
   return reply;
+}
+namespace detail {
+// Puts the head of a busy 503 in front of its body in `reply`, whose type `type` is; empties
+// it when there is no room (src/response.cpp).
+void busy_head(vtr::lease& reply, std::uint16_t status, std::string_view type) noexcept;
+} // namespace detail
+// The same with the body that `handler` writes for its refusals when it is a refusing_handler.
+template <class Handler>
+vtr::lease busy_reply(buffer_pool& pool, Handler& handler) noexcept {
+  if constexpr (refusing_handler<Handler>) {
+    vtr::lease reply = pool.try_acquire(response::header_room);
+    if (reply.empty())
+      return reply;
+    response rs(reply);
+    rs.status = 503;
+    handler.refusal_response(nullptr, "no room for another connection", rs);
+    detail::busy_head(reply, detail::refuses(rs.status) ? rs.status : 503, rs.content_type);
+    return reply;
+  } else {
+    return busy_reply(pool);
+  }
 }
 
 } // namespace vtr::http

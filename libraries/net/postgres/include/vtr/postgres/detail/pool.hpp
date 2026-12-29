@@ -172,6 +172,7 @@ public:
       settle();
   }
   bool cancel(line& on) noexcept { return net_.cancel(net_.net, on); }
+  void count_behind() noexcept { ++stats_.behind; }
   void count_notice() noexcept { ++stats_.notices; }
   void count_left() noexcept { ++stats_.left_in_transaction; }
   // Keeps a line of words for a while; gives its number, never 0 but without memory.

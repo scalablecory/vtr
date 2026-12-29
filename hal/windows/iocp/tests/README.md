@@ -35,5 +35,9 @@ clients and server are two programs has to see to it alone.
 - `iocp_limits_test` (6 cases): no descriptor for an accept (**by injection only**), a
   thousand connections at once that nobody accepts, an address not ours, multicast on the
   loopback interface, and a gather over 1 GiB.
+- `iocp_cancel_race_test` (1 case): another thread sends a datagram at the moment at which
+  its receive is canceled, 5,000 times; the receive ends with it, or the next one gets it.
+  The same with refusals, 1,500 of them, was tried by hand and lost none: Windows reports
+  too few in a second for a test of it.
 - The examples, whose output is compared. The usage guide shows them.
 - The upper layers over iocp: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).

@@ -17,7 +17,8 @@ what. The entry points:
   `passphrase_box` (the same under words that a person knows), `keep_password` and
   `check_password` (the line that a server keeps for a user, and the check at a login),
   `hmac<H>::verify`, the private keys `box::key`, `ed25519::key`,
-  `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`. They take
+  `ecdsa_p256_sha256::key` and `ecdsa_p384_sha384::key`, `hex` and `from_hex`, and
+  `base64url` for a token. They take
   text or bytes, and their randomness from a `random::entropy_source`.
 - Hashes, MACs and KDFs: `sha256`, `sha384`, `sha512`, `blake2b<N>`, `hmac<H>`,
   `hkdf_extract<H>`, `hkdf_expand<H>`; `argon2id`, for a key from words; `pbkdf2<H>`, for
@@ -58,6 +59,7 @@ Public headers (`include/vtr/crypto/`):
 - `include/vtr/crypto/key.hpp`: `basic_key`, a private key that is never empty, under each
   scheme's `key`.
 - `include/vtr/crypto/input.hpp`: `input`, text or bytes as a parameter, and `as_text`.
+- `include/vtr/crypto/base64.hpp`: `base64url`, for a token, written in the same way.
 - `include/vtr/crypto/hex.hpp`: `hex` and `from_hex<N>`, without a branch or an index that
   depends on a digit.
 - `include/vtr/crypto/concepts.hpp`: the `hash`, `aead`, `key_exchange`, `verifier` and

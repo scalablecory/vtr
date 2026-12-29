@@ -24,6 +24,10 @@ void write_status(http::response& rs, std::uint16_t code) noexcept;
 // a 401 without its challenge is not a valid response.
 void write_unauthorized(http::response& rs, std::string_view challenge) noexcept;
 
+// Makes `word` and a newline the body of a refusal with status `code`, unless there is no word,
+// or the response has another status by now (write_unauthorized's 500).
+void write_word(http::response& rs, std::uint16_t code, std::string_view word) noexcept;
+
 // 503 with its reason phrase and Retry-After: `retry_after_s` rounded up to a power of two
 // (at least 1, at most 2^17), from a constant table (results.hpp's unavailable_t).
 void write_unavailable(http::response& rs, std::uint32_t retry_after_s) noexcept;
