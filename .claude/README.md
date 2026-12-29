@@ -106,7 +106,7 @@ second as a pointer.
 | Three tiers under 5, 20 and 60 minutes | enforced | `tools/ci/run.py` stops a tier at its budget |
 | A test over a minute is a defect (measured on linux-gcc at load up to 16, `tests.md`) | advice; a hard limit at 120 s | `vtr_test`'s default ctest timeout |
 | No last-line run until M5 | advice | the owner, 2026-12-13 |
-| Done means gated | enforced when run | `check.py gate`, `ci.sh status outer` |
+| A finished feature's tests take ten minutes, three of them mutations | enforced when run | `check.py done` stops itself; `merge.py push` asks for it |
 | Implemented means complete and robust | advice | `adversarial-review`; `compliance.py check` for matrix claims |
 | Production-grade quality bar | advice | home `plan/rules.md` |
 | Scope belongs to the owner, unless a delegation covers it | advice | home `plan/rules.md` item 6 and "The owner's standing directions" |
@@ -183,7 +183,7 @@ second as a pointer.
 | `debug-network` | advice (a procedure and known traps) | |
 | Freestanding-runtime link error: add the function to `platforms/uefi-common/src/runtime.cpp` | advice | `rules/toolchain.md`; `new-library` step 4 |
 | `merge-worker`: the loop (slots, refilling, telling running workers), the brief (busy list, per-worker anchor lines, reserved decision numbers), merge, resume for the self-review, file its lessons, then remove the worktree | advice | |
-| `merge-worker`: checks after a merge | enforced when run | `ci.sh deps` (with `tools/decisions.py check`; reconfigure first while it cannot detect a stale manifest), `ci.sh compliance`, `ci.sh outer` |
+| `merge-worker`: checks after a merge | enforced when run | `check.py done`, `merge.py push`; `ci.sh compliance` when a matrix changed |
 | `upkeep`: the scans, pure-move fixes, a trend row per pass in `plan/upkeep.md` | advice (a procedure); each scan enforced when run | `size_check.py`, `ci.sh deps`, `decisions.py`, `compliance.py`, `adhoc.py`, `ci.sh status outer`; the scans of phase 13h's wave 3 and E1 join when they land |
 | `add-board` | advice (a procedure); its tests enforced | the footprint gate, QEMU and netns tests, the twin in ctest |
 | `session-review` | advice (a procedure) | `tools/sessions/stats.py`, `digest.py` |
@@ -235,7 +235,7 @@ second as a pointer.
 | Rule | State | Check |
 |---|---|---|
 | The brief and later messages kept in `build/brief.md`, read again after each summary | advice | |
-| A worker's own runs fit the tiers: 5 and 20 minutes, changed mutation entries only, a named fuzz target for 60 s, 5 repeats, no `ci.sh standalone` | advice; a mutation run stops at 10 minutes | `mutate.py` |
+| A worker's own runs: 5 minutes while developing, `check.py done` at the end, changed mutation entries only, a named fuzz target for 60 s, 5 repeats, no `ci.sh standalone` | advice; `done` and a mutation run stop at 10 minutes | `done.py`, `mutate.py` |
 | `main` as a ref is `origin/main`; no two builds of one preset at once | advice | |
 | No installs, reports to other projects, names, addresses or keys in the tree; the Windows PC's own rules | advice | |
 | Read `plan/rules.md` and the plan item; bounded reading (the component, one exemplar, others' READMEs and header comments, decisions and matrices by section) | advice | |
