@@ -3,6 +3,8 @@
 #include <cstdint>
 #include <cstdio>
 #include <string>
+#include <vtr/charconv/floating.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
@@ -341,6 +343,18 @@ TEST_CASE("pico text: a line is heard at the pin, whole and at its speed") {
   CHECK(held >= microseconds(86 * rest_of));
   CHECK(held < microseconds(88 * (rest_of + 1)));
   CHECK_EQ(board.faults(), 0u);
+}
+
+TEST_CASE("pico text: a line of several pieces is one line, with an empty one among them") {
+  sim_pico board;
+  pico::basic_computer computer(board.chip(), pico::text<0>);
+  pico::say("too ", "early"); // dropped
+  (void)computer.start();
+  const std::string room = "The room";
+  pico::say(room, " has ", vtr::charconv::fixed(21.46, 1), "", " degrees, for ",
+            vtr::charconv::digits(3), " days.");
+  computer.run(rest(computer.time(), milliseconds(10)));
+  CHECK_EQ(board.heard(0), "The room has 21.5 degrees, for 3 days.\r\n");
 }
 
 TEST_CASE("pico text: it goes out of each pin that a UART can send on") {

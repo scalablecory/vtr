@@ -1,0 +1,11 @@
+hello
+Type lamp on, lamp off, or temperature.
+lamp on
+The lamp is on.
+temperature
+The chip has 27 degrees Celsius.
+(The lamp is lit.)
+--- the script
+temperature
+The chip has 41 degrees Celsius.
+0 faults

@@ -21,6 +21,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   and with `watchdog` a panic's words are said after the restart. The simulated board has a
   computer at its cable. New dependency on `usb-device`. Known hazards: "A long
   computation while the computer meets the board", "The number that the computer sees".
+- `usb_text` reads what somebody types: `read_line()` gives a line of up to 80 characters
+  by value, `read()` a key, both also with a token that stops them. A part may have a
+  `woke()`, which the computer calls after each sleep. Known hazard: "The board's own
+  words as commands".
+- `spi`, a bus with a select for each chip. The simulated board has chips on it. New
+  dependency on `spi`. Known hazard: "An SPI chip that is selected before the program
+  starts".
+- `adc`, the voltage at a pin, and `temperature`, the chip's own. The simulated board has
+  voltages and a temperature. New dependency on `adc`. Known hazard: "5 V at GPIO 26, 27
+  or 28".
 - A usage guide, whose first program talks over the cable.
 - The list says each pin's level at rest (`rest.hpp`): until the program writes, and again
   after a panic, a fault or the end. The start-up sets it, also after the watchdog's

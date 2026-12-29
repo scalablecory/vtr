@@ -169,6 +169,21 @@ output switched off, one that idles high, two outputs with one period, both chan
 wrap, `stop()`, a channel that was moved from, the rounding of periods against its bound,
 and the pins' table.
 
+## rp2350_adc_test
+
+`adc_model.hpp` counts in cycles of clk_adc: a conversion takes 96 and has the voltage of
+its start, START_MANY has DIV's pace, the FIFO holds eight samples and loses what comes
+when it is full, and an access without clk_adc is a panic that names the bus fault. A knob
+stands for each assumption of `adc.hpp`: how late READY comes and goes, how long the
+sensor settles, whether switching off and on revives a converter that hangs.
+
+`rp2350_adc_test.cpp` runs `adc`'s contract suite by interrupt and polled. It covers the
+registers and the temperature's formula against literals of the datasheet, the noise of a
+sum, the rates that the divider reaches, a sensor attached during a series, the last
+sample of a stopped capture, samples that are lost (also between the look at the FIFO and
+its first word) or are past the last one asked for, a converter that is never ready, hangs
+once or for good, or has no clock, tasks that end while they wait, and `stop()`.
+
 ## rp2350_watchdog_test
 
 `watchdog_model.hpp` counts down in ticks, and notes the end and what would be reset
