@@ -274,11 +274,12 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 ## Ownership, cancellation, allocation
 
 A router holds a reference to each state object given to its constructor; they must
-outlive it. Matching borrows from the request: captures, query values and predicate fields
-are views into the request's head until bound. A capture or query value without an escape
-is bound as a view into the request; one with an escape is decoded into the request's
-arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a 405 and of
-`OPTIONS *` is a constant built at compile time, one per method set of a pattern's routes
+outlive it. One given as const goes to handlers that take `const S&` alone. Matching
+borrows from the request: captures, query values and predicate fields are views into the
+request's head until bound. A capture or query value without an escape is bound as a view
+into the request; one with an escape is decoded into the request's arena (`uri::decode`),
+once, after its route is chosen. The `Allow` field of a 405 and of `OPTIONS *` is a
+constant built at compile time, one per method set of a pattern's routes
 (`detail/allow.hpp`); only a 405 whose path reached patterns of different sets (a table
 where matching falls through, a literal's refusal tried again as a capture) builds their
 union in the same arena. Every such view lives as long as the request; a handler that

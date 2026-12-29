@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A router takes a state object that is const (`router<Table, const S>`), for handlers
+  with a `const S&` and const member functions; one that could change it does not compile,
+  and the message says so. `binds_state<Table, const S>` is that of `S`.
+  Usage guide unchanged: its state objects are changed by their handlers.
 - Fixed: a coroutine handler whose peer drops or half-closes is stopped even when its
   request has a body (whole or streamed), and a pipelined next request ends the watch
   without stopping the handler; chunked bodies count too. The README's peer-watch hazard

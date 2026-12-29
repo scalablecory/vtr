@@ -378,8 +378,8 @@ task<void> serve(Network& net, Args&&... args) {
                  ...),
                 "web::serve: no handler takes this object (its type is among the template "
                 "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
-                "the table has a parameter for it, or it is const. To end the server give the "
-                "token, stop.token()");
+                "the table has a parameter for it. To end the server give the token, "
+                "stop.token()");
   static_assert(((serve_option<Args> || detail::is_stop_token<Args> ||
                   !detail::made_on_each_core<Network, std::remove_reference_t<Args>>) &&
                  ...),

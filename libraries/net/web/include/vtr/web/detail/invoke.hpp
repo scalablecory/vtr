@@ -70,8 +70,9 @@ consteval param_kind classify() noexcept {
                   "web: a handler names no HTTP version: it takes const http::request& and "
                   "http::response&, not a version's own type (http2::response, ...)");
     return param_kind::state;
-  } else if constexpr ((std::same_as<U, State> || ...) && std::is_lvalue_reference_v<A>) {
-    static_assert(((std::same_as<U, State> ? 1 : 0) + ...) == 1,
+  } else if constexpr ((std::same_as<U, std::remove_const_t<State>> || ...) &&
+                       std::is_lvalue_reference_v<A>) {
+    static_assert(((std::same_as<U, std::remove_const_t<State>> ? 1 : 0) + ...) == 1,
                   "web::router: two state objects of one type");
     return param_kind::state;
   } else if constexpr (body_parameter<U>::enabled &&
@@ -87,17 +88,25 @@ consteval param_kind classify() noexcept {
   }
 }
 
-// The index of the state object of type U among S....
-template <class U, class... S>
+// The index among S... of the state object for a handler that takes an O& (or is a member function
+// called on an O). An object given as const is for a const O alone.
+template <class O, class... S>
 consteval std::size_t state_index() noexcept {
-  static_assert(((std::same_as<U, S> ? 1 : 0) + ... + 0) == 1,
+  using U = std::remove_const_t<O>;
+  static_assert(((std::same_as<U, std::remove_const_t<S>> ? 1 : 0) + ... + 0) == 1,
                 "web::router: a member-function handler needs one state object of its class");
-  constexpr bool same[] = {std::same_as<U, S>..., false};
+  static_assert(std::is_const_v<O> || !(std::same_as<const O, S> || ...),
+                "web::router: this handler can change an object that was given as const; it takes "
+                "const S& (a member function is const), or the object is given without const");
+  constexpr bool same[] = {std::same_as<U, std::remove_const_t<S>>..., false};
   std::size_t i = 0;
   while (!same[i])
     ++i;
   return i;
 }
+// The same for a handler's parameter A, a reference.
+template <class A, class... S>
+inline constexpr std::size_t state_for = state_index<std::remove_reference_t<A>, S...>();
 
 // A web::cause parameter's value: the router's cause_source state's, or none without one.
 template <class... S>
@@ -582,7 +591,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
       } else if constexpr (kinds[K] == param_kind::response)
         return static_cast<http::response&>(rs);
       else
-        return static_cast<A>(std::get<state_index<U, S...>()>(std::tie(states...)));
+        return static_cast<A>(std::get<state_for<A, S...>>(std::tie(states...)));
     };
     auto call = [&]() -> decltype(auto) {
       using O = typename traits::object;
@@ -595,7 +604,7 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
         else
           return Placed::handler(arg.template operator()<J>()...);
       } else {
-        auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
+        auto& object = std::get<state_index<O, S...>()>(std::tie(states...));
         if constexpr (apart)
           return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
               object, arg.template operator()<J>()...);

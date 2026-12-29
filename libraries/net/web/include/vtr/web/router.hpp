@@ -183,7 +183,8 @@ struct route_name {
 };
 
 // A table `Table` over the state objects `State...` (one of each type), each referenced:
-// they must outlive the router. A member-function handler is called on the state of its
+// they must outlive the router. A `const S` is one that no handler may change: those of the
+// table take it as `const S&`. A member-function handler is called on the state of its
 // class. One router may serve any number of connections on its core; a request is
 // matched and its handler called within one call, so nothing is shared across requests
 // but the state objects and the stats.
@@ -423,7 +424,7 @@ private:
     if constexpr (std::is_same_v<std::remove_cvref_t<A>, http::request_head>)
       return (head);
     else
-      return (std::get<std::remove_cvref_t<A>&>(states_));
+      return (std::get<detail::state_for<A, State...>>(states_));
   }
 
   // A body-route table's request: matched once; when the route chosen binds the whole body,
@@ -770,10 +771,11 @@ consteval bool any_route_takes(std::index_sequence<I...>) noexcept {
 
 // Whether some route of `Table` binds a state object of type `T` (a `T&` parameter, or a
 // member function of `T`): a composition builds and passes a state object only when its
-// table asks for it, so an application that never names it pays nothing for it.
+// table asks for it, so an application that never names it pays nothing for it. A `const T`
+// binds as `T` does; the router then refuses a handler that could change it.
 template <class Table, class T>
-inline constexpr bool binds_state =
-    detail::any_route_takes<Table, T>(std::make_index_sequence<detail::table<Table>::count>{});
+inline constexpr bool binds_state = detail::any_route_takes<Table, std::remove_const_t<T>>(
+    std::make_index_sequence<detail::table<Table>::count>{});
 
 namespace detail {
 template <class Args>

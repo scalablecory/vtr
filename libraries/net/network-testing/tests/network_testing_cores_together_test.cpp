@@ -177,6 +177,62 @@ TEST_CASE("cores: the network knows which objects are arguments of the program")
   }
 }
 
+namespace {
+template <class Network, class T>
+constexpr bool refuses = [] {
+  if constexpr (requires { Network::template is_no_argument<T>; })
+    return Network::template is_no_argument<T>;
+  return false;
+}();
+} // namespace
+
+TEST_CASE("cores: without an object of its own a core's type says what is no argument") {
+  made_up_network machine;
+  sync::guarded<house> home;
+  std::atomic<int> looked = 0;
+  // They do not depend on the machine.
+  for (const std::size_t cores : {1U, 2U}) {
+    made_up_cores(machine, cores)
+        .run(
+            [](auto& net, auto&, auto& count) -> task<void> {
+              using network = std::remove_reference_t<decltype(net)>;
+              CHECK((refuses<network, house>));
+              CHECK((!refuses<network, const house>));
+              CHECK((!refuses<network, sync::guarded<house>>));
+              CHECK((!refuses<network, std::atomic<int>>));
+              ++count;
+              co_return;
+            },
+            home, looked);
+    made_up_cores(machine, cores)
+        .run(
+            [](auto& net, auto&, auto& count) -> task<void> {
+              using network = std::remove_reference_t<decltype(net)>;
+              CHECK((!refuses<network, house>)); // it may lie in the shop
+              ++count;
+              co_return;
+            },
+            net::one_each<shop>(), looked);
+  }
+  CHECK_EQ(looked.load(), 6);
+}
+
+TEST_CASE("cores: a mistake that each core finds is for the first of them to tell") {
+  for (const std::size_t cores : {1U, 3U}) {
+    made_up_network machine;
+    std::atomic<int> tellers = 0;
+    made_up_cores(machine, cores)
+        .run(
+            [](auto& net, auto& count) -> task<void> {
+              if (net.core().tells_mistake())
+                ++count;
+              co_return;
+            },
+            tellers);
+    CHECK_EQ(tellers.load(), 1);
+  }
+}
+
 TEST_CASE("cores: a port that is taken fails on each core, and one of them is the first") {
   made_up_network machine;
   auto other_program = machine.listen(door_at);

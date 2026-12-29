@@ -33,8 +33,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "an option is there twice" "an option is there twice" "an option is there twice"
     "an option is there twice" "a name for a server that refuses them"
     "an option is there twice" "over http others on the network can read the password"
-    "an option is there twice")
-  foreach(n RANGE 10)
+    "an option is there twice" "each core has made this object for itself"
+    "this handler can change an object that was given as const")
+  foreach(n RANGE 12)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -64,6 +65,9 @@ vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
 # Linux's descriptors, which Windows has no limit of.
 vtr_test(NAME web_server_descriptors_test SOURCES tests/web_server_descriptors_test.cpp
   DEPS web-server net-linux uring)
+# net::run_on_every_core, which Linux alone has.
+vtr_test(NAME web_server_threads_test SOURCES tests/web_server_threads_test.cpp
+  DEPS web-server web-client net-linux uring sync)
 vtr_fuzz(NAME web_server_kept_file_fuzz SOURCES fuzz/kept_file_fuzz.cpp
   DEPS web-server crypto random x509 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME web_server_sign_in_fuzz SOURCES fuzz/sign_in_fuzz.cpp

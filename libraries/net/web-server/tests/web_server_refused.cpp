@@ -1,7 +1,9 @@
 // Calls of web::serve that must not compile, one for each VTR_CASE from 1 on; case 0 compiles
 // (web_server_refused_N in CMakeLists.txt, which has the texts).
 #include <string_view>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/web/events.hpp>
 #include <vtr/web/found_as.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/password.hpp>
@@ -11,7 +13,29 @@ using namespace vtr;
 
 struct house {};
 std::string_view porch(const house&) { return "off\n"; }
-struct api : web::routes<web::get<"/porch", porch>> {};
+task<void> news(web::event_writer&, const house&);
+struct api : web::routes<web::get<"/porch", porch>, web::events<"/news", news>> {};
+void light(house&);
+struct changing_api : web::routes<web::put<"/porch", light>> {};
+
+// On every core, with an object that all have, and with one that each core makes.
+void on_all(net::testing::made_up_cores& cores, const house& home);
+void on_all(net::testing::made_up_cores& cores, const house& home) {
+#if VTR_CASE == 0
+  cores.run([](auto& net, auto& given) { return web::serve<api>(net, given); }, home);
+#elif VTR_CASE == 11
+  cores.run(
+      [](auto& net, auto&) -> task<void> {
+        house own;
+        co_await web::serve<api>(net, own);
+      },
+      home);
+#elif VTR_CASE == 12
+  cores.run([](auto& net, auto& given) { return web::serve<changing_api>(net, given); }, home);
+#else
+  (void)cores, (void)home;
+#endif
+}
 
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop);
 task<void> program(net::testing::made_up_network& net, house& home, io::cancel_source& stop) {
@@ -46,5 +70,8 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::from_everywhere{}, web::password{});
 #elif VTR_CASE == 10
   co_await web::serve<api>(net, home, web::password{}, web::password_over_http{});
+#else
+  (void)net, (void)home, (void)stop;
+  co_return;
 #endif
 }

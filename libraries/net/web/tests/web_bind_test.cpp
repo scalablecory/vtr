@@ -190,6 +190,23 @@ TEST_CASE("web: a handler binds the state objects by type") {
   CHECK_EQ(a.count.hits, 2u);
 }
 
+TEST_CASE("web: a state object that is const goes to the handlers that take it as const") {
+  using reading = web::routes<web::get<"/greet", greet>, web::get<"/todos", &todos::list>,
+                              web::get<"/todos/{id}", &todos::get>>;
+  CHECK(web::binds_state<reading, const greeting>);
+  CHECK(web::binds_state<reading, const todos>);
+  CHECK(!web::binds_state<reading, const code>);
+  fixture f;
+  counter count;
+  const greeting greet{.word = "good evening"};
+  const todos list;
+  web::router<reading, const greeting, counter, const todos> handler{greet, count, list};
+  CHECK_EQ(f.send(handler, "GET", "/greet").body, "good evening"sv);
+  CHECK_EQ(f.send(handler, "GET", "/todos").body, "all"sv);
+  CHECK_EQ(f.send(handler, "GET", "/todos/1").body, "serve"sv);
+  CHECK_EQ(count.hits, 1u);
+}
+
 TEST_CASE("web: a handler allocates from the request's arena through web::arena") {
   fixture f;
   app a;
