@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `base64url` (`base64.hpp`), bytes as text for a URL or a header, such as a token.
+Usage guide unchanged: none of its programs gives out a token.
 - New: `pbkdf2` with HMAC over any hash of the library (RFC 8018), for protocols that name
   it, as PostgreSQL's sign-in does; `pbkdf2_block` is the same in steps, for a program
   that has other work to do.

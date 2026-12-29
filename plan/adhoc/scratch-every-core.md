@@ -258,6 +258,122 @@ cores join; real sockets under ThreadSanitizer.
 - A new connection on a core that is far fuller could be given to another, for a hop with
   each packet: worth it for four connections with a hundred streams, not for thousands.
 
+## HTTP/2 and h2c (read on 2026-12-29, no code yet)
+
+**What somebody writes.** `web::h2{}` in the call. With `web::https` a client chooses in
+the handshake (ALPN `h2`, then `http/1.1`); without it a client that begins with HTTP/2's
+own first 24 bytes gets it (h2c, which browsers do not speak and proxies and load tools
+do). Who does not write it links nothing of it, and its program stays the same to the
+byte.
+
+**What the server takes for granted today: one request at a time on a connection.** Each
+of these is wrong with sixty at once:
+
+| Today | With HTTP/2 |
+|---|---|
+| `visit` is the connection and its request (`asked`, `counted_`, `streams_`) | two things: the connection, and one for each request |
+| `watched_handler`, `counted_handler`, `guarded_handler` are made once for a connection and keep the request's state | one stack of them for each request, made when it starts: the handlers stay as they are |
+| `response_written()` ends *the* request | `response_written(id)`, which `http2` has |
+| An event stream at the server's end is cut by cutting the connection (`visit::hard`) | only its own stream may be cut: others still get their answers |
+| `awaited_read` closes a connection without a request at the end | `http2` does it: GOAWAY, a last look, the close |
+| `web::limits` says "a connection has one request at a time" | the sentence goes; `requests` counts them all, whatever connection they are on |
+
+A request for whose stack there is no memory is answered 503, as `http2` does for a frame.
+
+**The end needs two signals in `http2`, which has one.** `run(stop)` asks every handler to
+stop in the moment in which it sends GOAWAY. `web::serve` promises an open request five
+seconds (`times::last_answers`) first. So `run(ending, cut)`: at `ending` GOAWAY, no new
+stream, and the streaming handlers stop; at `cut` the others too. Callers with one signal
+give it as both, and nothing changes for them.
+
+GOAWAY goes in two steps (RFC 9113 6.8), which `connection::shutdown` does already: first
+with the highest number there is and a PING, so that no request on its way is lost without
+a word; after the PING's answer with the last stream that came. A request that comes
+between the two is refused by itself (REFUSED_STREAM), which tells the client that it may
+ask again elsewhere. A test holds both: the last number, and that every stream up to it
+was answered or refused by name.
+
+**No limit that nobody configured** (the owner). What `http2` has now, and what becomes of
+it:
+
+| Number | What it is | Proposal |
+|---|---|---|
+| 100 streams for a connection (`connection_storage`) | a limit, and memory: 107,936 bytes for each connection with 100 places | places come with the streams; the setting is not sent unless configured (RFC 9113 6.5.2: then there is no limit). No memory: that stream is refused |
+| 16 KiB for a field block, 16 KiB for the decoded list, 100 fields | memory of each idle connection | held only while a request's fields are read; the bound is `limits::header_bytes` |
+| 4 bodies at a time (`max_request_buffers`) | a limit | none; no buffer means refused, as now |
+| windows, 4 buffers of a body that a handler pulls | flow control: the client waits, nothing is refused | stays |
+| 200 resets, 1,000 control frames, 4 PINGs owed | what a hostile client may do | stays, and the README names them |
+
+The first two rows are `http2`'s own storage: the worker for many connections builds them.
+The other rows are built here, and do not wait for them: the number of places is a
+template argument until then.
+
+**What one client can cost that opens streams as fast as it can.** Read from the code and
+added up, not measured:
+
+- *What it pays:* a request whose fields are all in HPACK's tables is about 14 bytes.
+- *What we hold for it:* a page of 4 KiB for its head, a buffer of 4 KiB for its answer,
+  and about 700 bytes for its place: some 9 KiB, and the handler's own frame. With a body
+  also `receive_bytes` (16 KiB) and at most `body_bytes` (64 KiB), but for those the
+  client sends the bytes. So 1.6 MB from one client can hold 1 GB here.
+- *To bring down later:* the 4 KiB for the answer are not needed before the handler
+  writes. `call_handler` takes them first and an awaited handler holds them while it
+  waits; a streaming handler takes them when it writes. What has to be settled for that:
+  now a request without a buffer is refused with 503 before the handler has done anything.
+- *Why HTTP/1.1 did not have this:* there each waiting request costs the client a
+  connection and us a descriptor, of which there are only so many.
+
+| How it keeps them open | What ends each | What bounds their number |
+|---|---|---|
+| it opens no window, so no answer can go | `times::sending`, 30 s | nothing |
+| it never ends the body | `times::head` and `times::body`, 40 s | nothing |
+| the program's handler is slow, or an event stream | the handler alone | nothing |
+| it reads nothing at all | the server stops reading while it cannot write, and closes after 30 s | what fits in between |
+| it opens and resets | at once | 200 (`reset_budget`) |
+
+So no bound of the protocol stops it: the times end what is old, and not how much comes in
+30 seconds. Without a configured limit it goes on until there is no memory. Then the next
+request is refused, which may be another client's; and a system that promises more memory
+than it has (Linux does by default) can end the program before that.
+
+What a person can configure, and what a client over it sees:
+
+| `web::limits` | Counts | Over it |
+|---|---|---|
+| `connections` (there) | all of the server | 503 and closed; over https closed |
+| `requests` (there) | all of the server | 503 |
+| `requests_per_connection` (new, `no_limit`) | one HTTP/2 connection | announced to the client (SETTINGS_MAX_CONCURRENT_STREAMS), so an honest one waits and nothing fails; who ignores it is refused, REFUSED_STREAM, before memory is taken |
+
+`requests` alone does not keep one client from taking all places from the others; the new
+one does, together with `connections`, and gives a sum that a person can work out: 1,000
+connections with 100 requests each are at most 900 MB before bodies and handlers. HTTP/1.1
+has one for each connection in any case. The lead has accepted it (2026-12-29). The guide
+will say beside `web::from_everywhere`, with an example, that without it one client can
+use all memory, since a server for strangers is the one that needs it; no warning at the
+start. A request over `requests` is refused before it gets its page and its buffer.
+
+**h2c's first bytes.** With `web::h2` and without https, up to 24 bytes are read before it
+is known who serves; then the chosen server gets them first.
+
+| The client sends | It gets |
+|---|---|
+| the 24 bytes, also one at a time | HTTP/2 |
+| `POST`, `PUT`, `PATCH`: like it for one letter | HTTP/1.1 at the first byte that differs, nothing lost |
+| a part of them, then nothing | closed after `times::head`, as a head that does not end |
+| nothing | closed after `times::silence` |
+| a part of them at the server's end | closed: no request has come |
+| `Upgrade: h2c` | HTTP/1.1; RFC 9113 3.1 took the upgrade away |
+
+**Tests, each red without its line:** sixty requests on one connection with the limit at
+ten; a wrong password on one stream beside a right one; an event stream and a slow page on
+one connection at Ctrl-C, where the page still comes; a reset stream gives its place back
+more often than there are places; 1,000 idle connections and what each holds; both first
+tables; the same pages through both versions compared; on 1, 3 and 4 cores.
+
+**Order:** the two signals in `http2`; a request's own state in `web-server`, with
+HTTP/1.1 still the only version and the sizes compared; `web::h2` over https; h2c; the
+shop.
+
 ## 4. The rest of the server
 
 - **Stop.** The run hears Ctrl-C once, for all cores, and keeps it: a core that asks late

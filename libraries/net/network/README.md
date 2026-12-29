@@ -33,8 +33,9 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
 - `include/vtr/net/told_time.hpp`: the time of day of a machine without a clock, from what
   a time server told it once.
-- `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give and throw,
-  which the systems' networks have beside the concept.
+- `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give, which the
+  systems' networks have beside the concept.
+- `include/vtr/net/secret_file_error.hpp`: what those calls throw.
 - `include/vtr/net/neighborhood.hpp`: the links that a computer has neighbors on, and sockets
   in their multicast group; `neighbors` uses it, and a network may be without it.
 - `include/vtr/net/sleep_watch.hpp`: whether the computer has slept, from two of its
@@ -126,11 +127,12 @@ could not tell them from a sleeping coroutine of the program's.
 
 ## Verification
 
-- `network_test` (17 cases), on `net-linux`'s and `net-windows`' networks: what `run`
+- `network_test` (18 cases), on `net-linux`'s and `net-windows`' networks: what `run`
   gives and throws, that it waits for what was left but for a quiet timer, and its panic;
-  a network that works too; coroutines that nobody counts when a network goes; which types need the network;
-  `connect` to an address of either family, each error, the machine's own trouble in place
-  of one, and a stop during the lookup; a sleep, told from two clocks.
+  a network that works too; coroutines that nobody counts when a network goes; which types
+  need the network; `connect` to an address of either family, each error, the machine's
+  own trouble in place of one, and a stop during the lookup; that an address needs no
+  resolver; a sleep, told from two clocks.
 - `network_run_refused_0` to `_2`: a program that returns a part of the network that `run`
   made does not compile.
 - `network_dealing_test` (27 cases): how connections are dealt out to cores, also beside a

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/der.hpp>
@@ -60,6 +61,36 @@ struct accept_all {
 struct reject_all {
   bool verify(signature_algorithm, const public_key_view&, bytes, bytes) { return false; }
 };
+
+inline std::string base64(bytes in) {
+  constexpr std::string_view digits =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  for (std::size_t i = 0; i < in.size(); i += 3) {
+    unsigned three = 0;
+    for (std::size_t j = 0; j < 3; ++j)
+      three = (three << 8) | (i + j < in.size() ? std::to_integer<unsigned>(in[i + j]) : 0);
+    for (std::size_t j = 0; j < 4; ++j)
+      out += i + j > in.size() ? '=' : digits[(three >> (18 - 6 * j)) & 63];
+  }
+  return out;
+}
+
+// A block as OpenSSL writes it: 64 characters a line.
+inline std::string pem_block(std::string_view label, bytes der, std::string_view eol = "\n",
+                             std::string_view indent = "") {
+  const std::string text = base64(der);
+  std::string out;
+  const auto line = [&](std::string_view a, std::string_view b = "", std::string_view c = "") {
+    (((out += indent) += a) += b) += c;
+    out += eol;
+  };
+  line("-----BEGIN ", label, "-----");
+  for (std::size_t i = 0; i < text.size(); i += 64)
+    line(std::string_view(text).substr(i, 64));
+  line("-----END ", label, "-----");
+  return out;
+}
 
 } // namespace vtr::x509::testing
 

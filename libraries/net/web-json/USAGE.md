@@ -359,7 +359,9 @@ repeats its POST adds a second room.
 
 The 400 for a body, and the 422 of a `check()`, follow RFC 9457, "problem details", and
 tell the first mistake only. `pointer` is empty when no single member is meant, as with
-the missing bracket above.
+the missing bracket above. An object with `answer_refusal`
+([`web`'s guide](../web/USAGE.md#when-it-goes-wrong)) writes these two answers as well, in
+its own form, and is not told which member was wrong.
 
 `curl -d` sends another `Content-Type` than JSON. Write `curl -X PUT --json '{...}'`,
 which needs curl 7.82; without `-X` it is a POST.

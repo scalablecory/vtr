@@ -4,9 +4,8 @@
 #pragma once
 
 #include <cstddef>
-#include <cstdint>
 #include <string>
-#include <vtr/core/failure.hpp>
+#include <vtr/net/secret_file_error.hpp> // IWYU pragma: export
 
 namespace vtr::net {
 
@@ -20,21 +19,5 @@ struct secret_file {
   // when neither is so.
   std::string mend = {};
 };
-
-// Why there is none.
-enum class secret_file_error : std::uint8_t {
-  cannot_read,  // io_failure
-  cannot_write, // io_failure
-};
-
-constexpr error_list<secret_file_error, 2> errors_of(secret_file_error) noexcept {
-  using enum secret_file_error;
-  return {"network",
-          {{cannot_read, "the file with the program's secret is there, and cannot be read: it may "
-                         "be somebody else's, or no file"},
-           {cannot_write, "the file with the program's secret cannot be written: its directory "
-                          "must exist, and allow this program to make files"}}};
-}
-constexpr errc to_errc(secret_file_error) noexcept { return errc::io_failure; }
 
 } // namespace vtr::net

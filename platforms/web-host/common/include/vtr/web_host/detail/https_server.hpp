@@ -86,7 +86,7 @@ struct https_server<Listener, Frames, Reports, Versions, Provider>::plain_policy
     // received does not turn the close into a reset the client may see instead of the 503
     // (RFC 9293 3.10.4). Past them, or with its frame refused, the accept loop writes the
     // 503 under a short deadline and closes at once.
-    vtr::lease reply = http::busy_reply(resp_pool);
+    vtr::lease reply = http::busy_reply(resp_pool, handler);
     if (!reply.empty() && !admitted && stats.rejecting < cfg.lingering_rejections) {
       ++stats.rejecting;
       bool started = false;

@@ -205,7 +205,12 @@ public:
     } catch (...) {
       why_ = std::current_exception();
       is_.store(is::failed, std::memory_order_release);
-      throw;
+    }
+    if (why_) {
+      // This object goes with the last core that has it. One that begins a moment later would try
+      // again what has failed, and tell its lines again.
+      (void)co_await loop.sleep_for(time::milliseconds(5), stop);
+      std::rethrow_exception(why_);
     }
     is_.store(is::there, std::memory_order_release);
     co_return true;
@@ -239,25 +244,34 @@ public:
   // Throws: what the program's handler throws.
   decltype(auto) operator()(const http::request& rq, http::response& rs) {
     using answer = decltype((*inner_)(rq, rs));
-    if (!has_place(rq.head)) {
+    if (std::exchange(refused_stream_, false) || !has_place(rq.head)) {
       rs.status = too_many.status;
       (void)rs.add_field("Retry-After", "1");
-      rs.content_type = too_many.type;
-      (void)rs.write(too_many.text);
+      if constexpr (http::refusing_handler<Inner>) {
+        inner_->refusal_response(&rq.head, too_many.text, rs);
+      } else {
+        rs.content_type = too_many.type;
+        (void)rs.write(too_many.text);
+      }
       return answer();
     }
     return (*inner_)(rq, rs);
   }
+  // Asked once for each request, before either call. A stream without a place goes through the
+  // call above, which refuses it, also when a place is free by then.
   bool streams(const http::request_head& head) const noexcept
     requires(http::mixed_handler<Inner>)
   {
-    return inner_->streams(head);
+    if (!inner_->streams(head))
+      return false;
+    refused_stream_ = !has_place(head);
+    return !refused_stream_;
   }
   template <class Body, class Out>
   vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
     requires(http::mixed_handler<Inner>)
   {
-    return has_place(head) ? inner_->stream(head, body, out) : turn_away(out);
+    return inner_->stream(head, body, out);
   }
 
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept {
@@ -268,6 +282,12 @@ public:
     requires requires(Inner& r) { r.failure_response(head, thrown, rs); }
   {
     inner_->failure_response(head, thrown, rs);
+  }
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Inner>)
+  {
+    inner_->refusal_response(head, why, rs);
   }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Inner& r) { r.unix_time(); }
@@ -280,7 +300,7 @@ public:
   }
 
 private:
-  bool has_place(const http::request_head& head) noexcept {
+  bool has_place(const http::request_head& head) const noexcept {
     if (most_ == no_limit || held_ || of_->refuses(head) != nullptr)
       return true;
     held_ = all_->takes_place(most_);
@@ -290,21 +310,14 @@ private:
     if (std::exchange(held_, false))
       all_->gives_place();
   }
-  template <class Out>
-  static vtr::task<void> turn_away(Out& out) {
-    out.status = too_many.status;
-    out.content_type = too_many.type;
-    (void)out.add_field("Retry-After", "1");
-    const bool sent = co_await out.write(too_many.text);
-    if (sent)
-      (void)co_await out.finish();
-  }
 
   Inner* inner_;
   const visit* of_;
   server_of_all* all_;
   unsigned most_;
-  bool held_ = false; // a place, until the answer is written
+  // Both change in streams(), which is const by its concept.
+  mutable bool held_ = false; // a place, until the answer is written
+  mutable bool refused_stream_ = false;
 };
 
 // The compiler's name of a type, "house", at most `most_of_a_type` characters of it.

@@ -100,11 +100,16 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
   }
   if (error.status) {
     arena_.release();
+    const std::span<const char> unread = chars(in);
+    to_head_ = detail::asks_for_head({unread.data(), unread.size()});
     // The request is done with `in`: it may carry the answer (behind a held response, the
     // response pool may be empty).
     co_await send_error(error.status, error.why, &in);
     co_return false;
   }
+  to_head_ = head.method == "HEAD";
+  if constexpr (refusing_handler<Handler>)
+    refused_ = &head;
   bool keep = false;
   if constexpr (streaming) {
     keep = co_await stream_request(in, parser.head_size(), head, stop);
@@ -121,6 +126,8 @@ connection<Stream, Timers, Handler, Frames>::one_request(std::allocator_arg_t, r
     keep = co_await buffered_request(in, parser.head_size(), head, stop);
   arena_.release(); // the request ended: its arena goes back (unless the handler took it)
   arena_taken_ = false;
+  if constexpr (refusing_handler<Handler>)
+    refused_ = nullptr;
   co_return keep;
 }
 
@@ -424,7 +431,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond(vtr::lease& in, std::s
   response rs(out, resp_pool_, arena_.memory());
   detail::detach_state ds{&in, conn_pool_, head_size, b.body_size, b.consumed};
   ds.gathered = b.gathered != nullptr;
-  const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
+  const bool is_head = to_head_, keep_alive = head.keep_alive;
   bool threw = false;
   try {
     const request rq{head, body_of(in, head_size, b), &ds, arena_, stop, &arena_taken_};
@@ -457,7 +464,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     ds.stream = b.pulled.stream;
     ds.detached = unread(b); // the body's reader works in `in`: it cannot be given away
   }
-  const bool is_head = head.method == "HEAD", keep_alive = head.keep_alive;
+  const bool is_head = to_head_, keep_alive = head.keep_alive;
   bool threw = false;
   // The handler's stop: the server's, or the peer's drop while the handler waits. The
   // request is watched, body or not (watch_peer reads into `in`'s spare room; a failed
@@ -720,7 +727,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
-  response_stream out(this, head.method == "HEAD", head.version_minor == 0);
+  response_stream out(this, to_head_, head.version_minor == 0);
   body.out_ = &out; // a failed body gives the response up (body_reader::fail)
   out.keep_ = head.keep_alive && !last_;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The

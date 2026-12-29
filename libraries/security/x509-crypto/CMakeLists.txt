@@ -65,6 +65,13 @@ if(TARGET x509_crypto_calls_test)
     VTR_X509_DOCUMENTS="${CMAKE_CURRENT_SOURCE_DIR}/tests/documents")
   target_include_directories(x509_crypto_calls_test PRIVATE ${x509_dir}/tests)
 endif()
+vtr_test(NAME x509_crypto_server_credentials_test
+  SOURCES tests/x509_crypto_server_credentials_test.cpp DEPS x509-crypto random)
+if(TARGET x509_crypto_server_credentials_test)
+  target_compile_definitions(x509_crypto_server_credentials_test PRIVATE
+    VTR_X509_CERTS="${x509_dir}/tests/certs")
+  target_include_directories(x509_crypto_server_credentials_test PRIVATE ${x509_dir}/tests)
+endif()
 vtr_fuzz(NAME x509_crypto_verify_fuzz SOURCES fuzz/verify_fuzz.cpp DEPS x509-crypto
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME x509_crypto_bench SOURCES benchmarks/x509_crypto_bench.cpp DEPS x509-crypto)

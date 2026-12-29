@@ -6,6 +6,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
+- `net::connect(net, host, port)`, without a resolver: it asks for a name with one of its
+  own, which it makes only when `host` is a name. For an address nothing is opened but the
+  connection.
+Usage guide unchanged: it shows `connect` with a resolver, for many connections.
+- `secret_file_error` tells a folder that cannot be looked into (`folder_shut`) and what
+  is no file, as a pipe or a folder (`no_file`), from a file that cannot be read.
+Usage guide unchanged: it does not show the calls for a secret file.
 - A network may say why it cannot look names up (`raise_why_no_names()`), and `connect`
   throws that in the place of `names_silent` and `names_failed`. `dns-over-tls` has it.
 - `told_time.hpp`: a clock for certificates, from what a time server said once.
@@ -17,6 +24,9 @@ Usage guide unchanged: a program that has a clock and its own names sees neither
 - `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
   concept asks for neither of them.
 Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
+- `secret_file_error.hpp`: the errors of those calls, for code that a machine without files
+  compiles too.
+Usage guide unchanged: a server says these errors in words of its own.
 - `secret_file::mend`: what a person does when others can open the file, where it is not
   `chmod 600`.
 Usage guide unchanged: a server prints it, and a program does not read it.

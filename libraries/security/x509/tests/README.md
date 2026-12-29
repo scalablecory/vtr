@@ -104,6 +104,21 @@ views that stay good through a move and through growth.
 The fuzz target reads its input as a text, strictly and as a system's list, compares the
 two, and then writes the same input as PEM with a line length and line end of its choice:
 what the parser takes must come back byte for byte. Seeds in `fuzz/corpus/pem/`.
+`read_pem_chain` reads by the same code: its cases are the room, exact and one byte or one
+certificate too small, and one text of each kind of refusal.
+
+## x509_private_key_test, x509_private_key_fuzz
+
+Keys of counted bytes, written with the DER writer in both forms: with and without the
+public key, the curve named outside, inside, twice and nowhere. What a person gives in a
+key's place: nothing, a certificate, a public key, a locked key in both forms, RSA by its
+label and by its algorithm (longer than what is kept, and shorter), other curves and
+kinds, half a key, damaged lines. Every key cut short at every byte. A key that was read,
+and one that was refused, is searched for on the stack that the call ran on.
+
+The fuzz target reads its input as a key and as a chain, and compares the chain with
+`read_pem`'s; then it writes the input as a key's PEM: what is read must be 32 of its
+bytes. Seeds in `fuzz/corpus/private_key/`.
 
 ## x509_write_fuzz
 

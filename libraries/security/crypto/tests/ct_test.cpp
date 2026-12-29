@@ -18,6 +18,7 @@
 #include <valgrind/memcheck.h>
 #include <vtr/crypto/aes_gcm.hpp>
 #include <vtr/crypto/argon2.hpp>
+#include <vtr/crypto/base64.hpp>
 #include <vtr/crypto/blake2b.hpp>
 #include <vtr/crypto/box.hpp>
 #include <vtr/crypto/bytes.hpp>
@@ -265,6 +266,8 @@ template <class Key>
 Key key_through_text() {
   secret_source src;
   const Key drawn = Key::generate(src);
+  auto token = crypto::base64url(drawn.view());
+  expect(token.characters.size() == (8 * Key::size_bytes + 5) / 6, "a key as base64url");
   auto text = crypto::hex(drawn.view());
   auto kept = crypto::from_hex<Key::size_bytes>(text);
   expect(kept.has_value(), "a key through hexadecimal");

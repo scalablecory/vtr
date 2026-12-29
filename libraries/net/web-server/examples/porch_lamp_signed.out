@@ -1,0 +1,15 @@
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem &
+its certificate is for lamp.example.org, until ...
+serving on https://127.0.0.1:8080/porch and for other machines
+$ curl --cacert root.pem --resolve lamp.example.org:8080:10.0.0.7 https://lamp.example.org:8080/porch
+off
+$ fg
+./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+^C
+$ ./porch_lamp_signed lamp.example.org fullchain.pem old.pem
+old.pem, line 1: this key does not belong to the certificate: each new certificate has a key of its own, so take both files from one place
+the certificate or the key that this server was given cannot be used: a line before this says which, and why
+$ chmod 644 privkey.pem
+$ ./porch_lamp_signed lamp.example.org fullchain.pem privkey.pem
+privkey.pem holds the server's key, and others on this machine can read it: chmod 600 helps, or another owner or disk if that changes nothing
+others on this machine can read or change the server's private key: the line before this says what helps

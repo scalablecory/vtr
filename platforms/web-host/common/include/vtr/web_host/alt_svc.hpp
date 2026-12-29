@@ -152,6 +152,12 @@ public:
   {
     inner().failure_response(head, thrown, rs);
   }
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Handler>)
+  {
+    inner().refusal_response(head, why, rs);
+  }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Handler& h) { h.unix_time(); }
   {

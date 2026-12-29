@@ -8,8 +8,8 @@ Starts PostgreSQL and memcached (database.py), then SERVER with the arguments th
 names, asks every call, and stops all three. What an answer has to be comes from the database, by
 queries of this file's own. What the server sent to PostgreSQL is read from its log. The contract
 has two parts, the shop and TechEmpower's tests (techempower.md), and --part asks for one alone.
---without /cached-queries,/fortunes, or one of them, is for a server that does not have them yet:
-the result says so, and the exit status is 3.
+--without h2c,h2,h3,/cached-queries,/fortunes, or some of them, is for a server that does not have
+them yet: the result says so, and the exit status is 3. Without h2c it is given no port for that.
 
 A program that servers/build.py made from other sources than those that are there now is refused
 (built.py), and so is one of which nothing is known. --built-elsewhere takes a server that another
@@ -58,6 +58,7 @@ import techempower
 LARGEST = 2**53 - 1
 
 shop = None  # the running Shop
+without = ()  # what the server does not have, as --without names it
 
 
 class Shop:
@@ -88,18 +89,21 @@ class Shop:
             ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
              '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
              '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
-        ports = (self.port, self.clear_port, self.safe_port)
+        ports = self.ports()
         with open(path, 'wb') as log:
             if self.on_windows:
                 http, clear, safe = '{http}', '{clear}', '{safe}'
                 files = beside.path(self.certificate), beside.path(key)
             else:
-                http, clear, safe = ('127.0.0.1:%d' % port for port in ports)
+                http, clear, safe = ('127.0.0.1:%d' % port for port in
+                                     (self.port, self.clear_port, self.safe_port))
                 files = self.certificate, key
             command = [*self.command, '--listen', http,
                        *self.data.for_a_server(self.relay.port, self.cache_relay.port),
-                       '--connections', '20', '--listen-h2c', clear, '--listen-tls', safe,
+                       '--connections', '20', '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
+            if self.clear_port in ports:
+                command += ['--listen-h2c', clear]
             if self.on_windows:
                 self.server = beside.Server(command, ports, log)
             else:
@@ -125,14 +129,22 @@ class Shop:
             'the server did not start, or does not listen at all of its ports %s; its output is in'
             ' %s, and ends:' % (ports, path), *said, 'at these ports are:', *who]))
 
+    def ports(self):
+        """For TCP. On Windows what is beside the server has one for each {name} of a port."""
+        if 'h2c' in without and not self.on_windows:
+            return self.port, self.safe_port
+        return self.port, self.clear_port, self.safe_port
+
     def listens(self):
         """At every port: they do not open at one moment, and MsQuic has started its threads when
         the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
         if self.on_windows:
             return self.server.http3 or (self.server.http3 is False and self.way != 'h3')
         with contextlib.suppress(OSError):
-            for port in (self.port, self.safe_port, self.clear_port):
+            for port in self.ports():
                 socket.create_connection(('127.0.0.1', port), 1).close()
+            if 'h3' in without:
+                return True
             for _ in range(40):
                 with socket.socket(type=socket.SOCK_DGRAM) as probe:
                     try:
@@ -753,6 +765,10 @@ class Database(Case):
 class Ports(Case):
     """What each of them speaks, beside what the calls over it show."""
 
+    def has(self, what):
+        if what in without:
+            self.skipTest('a server without ' + what)
+
     def hello(self, *protocols, most=ssl.TLSVersion.TLSv1_3):
         """A connection on which the client speaks these, and trusts this server alone."""
         ways = ssl.create_default_context(cafile=shop.certificate)
@@ -766,12 +782,16 @@ class Ports(Case):
             raise
 
     def test_tls_speaks_what_the_client_asks_for(self):
-        for *asked, spoken in (('http/1.1', 'http/1.1'), ('h2', 'h2'), ('h2', 'http/1.1', 'h2')):
+        cases = [('http/1.1', 'http/1.1'), ('h2', 'h2'), ('h2', 'http/1.1', 'h2')]
+        if 'h2' in without:  # a client that would like it best gets what there is
+            cases = [('http/1.1', 'http/1.1'), ('h2', 'http/1.1', 'http/1.1')]
+        for *asked, spoken in cases:
             with self.subTest(asked=asked), self.hello(*asked) as line:
                 self.assertEqual(line.version(), 'TLSv1.3')
                 self.assertEqual(line.selected_alpn_protocol(), spoken)
 
     def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
+        self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
             line.sendall(b'GET /counters HTTP/1.1\r\nHost: shop\r\nConnection: close\r\n\r\n')
             said = b''
@@ -782,17 +802,18 @@ class Ports(Case):
 
     def test_as_many_connections_wait_as_the_contract_says(self):
         if shop.on_windows:  # which has room for 200 when it is asked as others are
-            for port in (shop.port, shop.safe_port, shop.clear_port):
+            for port in shop.ports():
                 self.assertEqual(shop.server.waiting(port), 1000)
             return
         with open('/proc/sys/net/core/somaxconn', encoding='ascii') as f:
             most = min(4096, int(f.read()))
-        for port in (shop.port, shop.safe_port, shop.clear_port):
+        for port in shop.ports():
             said = subprocess.run(['ss', '-Hltn', 'sport = :%d' % port], capture_output=True,
                                   text=True, check=True)
             self.assertEqual(int(said.stdout.split()[2]), most)
 
     def test_http2_takes_the_contracts_number_of_requests_at_once(self):
+        self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
             line.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))
             with line.makefile('rb') as reply:
@@ -976,8 +997,9 @@ def passes(way, command, parts, only):
 
 
 def main():
-    ways, parts, only, command = list(asking.WAYS), PARTS, '', sys.argv[1:]
-    without, unknown = techempower.Asking.without, False
+    global without
+    ways, parts, only, command = None, PARTS, '', sys.argv[1:]
+    unknown = False
     while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without',
                                               '--built-elsewhere'):
         if command[0] == '--built-elsewhere':
@@ -992,9 +1014,10 @@ def main():
         else:
             only = command[1]
         command = command[2:]
+    ways = ways or [way for way in asking.WAYS if way not in without]
     if (not command or command[0].startswith('-') or not set(ways) <= set(asking.WAYS)
-            or not set(parts) <= set(PARTS)
-            or not set(without) <= {'/cached-queries', '/fortunes'}):
+            or set(ways) & set(without) or not set(parts) <= set(PARTS)
+            or not set(without) <= {'h2c', 'h2', 'h3', '/cached-queries', '/fortunes'}):
         print(__doc__.strip(), file=sys.stderr)
         return 2
     if not unknown and (why := built.why_not(command[0])):

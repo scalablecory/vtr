@@ -260,6 +260,8 @@ std::optional<error> line::send(request& one) noexcept {
     return error::no_memory;
   if (under_way() == 0)
     front_since_ = loop_->now();
+  else if (pool_ != nullptr)
+    pool_->count_behind();
   one.at = added_;
   message_writer out(room);
   session_.send(one, out);

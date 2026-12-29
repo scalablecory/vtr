@@ -169,6 +169,14 @@ public:
     if (signed_in(head))
       inner_->failure_response(head, thrown, rs);
   }
+  // As the page of a failure: a stranger, and whoever has sent no head yet, gets the server's text.
+  void refusal_response(const http::request_head* head, std::string_view why,
+                        http::response& rs) noexcept
+    requires(http::refusing_handler<Inner>)
+  {
+    if (head != nullptr && signed_in(*head))
+      inner_->refusal_response(head, why, rs);
+  }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Inner& r) { r.unix_time(); }
   {
