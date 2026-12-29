@@ -493,9 +493,9 @@ TEST_CASE("web server cores: so is an arena memory that each core has made") {
   const std::string why = why_not(
       at, 2,
       [](auto& net, auto& given) {
-        return [](auto& here, counted& shared) -> task<void> {
+        return [](auto& on, counted& shared) -> task<void> {
           alloc::arena_memory own;
-          co_await web::serve<counted_api>(here, shared, web::arenas_from{own});
+          co_await web::serve<counted_api>(on, shared, web::arenas_from{own});
         }(net, given);
       },
       all);
@@ -524,12 +524,12 @@ TEST_CASE("web server cores: a core that throws ends the server on all") {
   try {
     on.run(
         [](auto& net, auto& given) {
-          return [](auto& here, counted& shared) -> task<void> {
-            if (!here.core().first()) {
-              co_await web::serve<counted_api>(here, shared);
+          return [](auto& core_net, counted& shared) -> task<void> {
+            if (!core_net.core().first()) {
+              co_await web::serve<counted_api>(core_net, shared);
               co_return;
             }
-            (void)co_await here.loop().sleep_for(100_ms);
+            (void)co_await core_net.loop().sleep_for(100_ms);
             throw std::runtime_error("no lamp");
           }(net, given);
         },
