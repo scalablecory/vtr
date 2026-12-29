@@ -9,7 +9,20 @@ the reason.
 
 ## Items
 
+- [ ] **What the PC found in `http`, `web`, `netstack`, `tls`, `ntp` and `uring` while they
+      were another lead's**, and what nobody has answered: each matter in
+      [the list](adhoc/linux-lead-open-matters.md) is repaired, or taken out with its
+      reason.
+      - [ ] First, because a program can meet it: the use after free in `http`'s
+        `pipelined_client`, shown by `research/http-turn-awaiter/turn_awaiter.cpp`.
+      - [ ] The three gaps in `http::client` that `web-client` works around.
+      - [ ] The awaiters of `http2` and `http3` that do not let go (`handlers_done`,
+        `all_ended`).
+      - [ ] The rest of the list.
+
 ### Batch 4, the network stack, lower layers (from phase 12m)
+
+*1 done: [in full](done/phase-23-network-apis.md).*
 
 The five components below have one shape (decision 0240). `netstack` was another session's
 and is not changed, so nothing that is new here is used by an image yet.
@@ -116,15 +129,6 @@ and is not changed, so nothing that is new here is used by an image yet.
         is so (2026-12-24).
       - Held by the release check: `vtr/ip/ipv4.hpp interface_config`.
       - Held by the release check: `tests/ipv6_test.cpp`.
-- [x] `udp` ([guide](../libraries/net/udp/USAGE.md)): graded shippable (2026-12-24): a
-      whole packet from a line of text, for both address families, and one read again with
-      the reason for each refusal. Target example: `examples/udp_report.cpp`.
-      - [x] `udp::write_packet`, and `udp::write_headers` for data that lies elsewhere.
-      - [x] Endpoints in place of loose addresses and ports.
-      - [x] `udp::parse(*outer, ip::verify::yes)`, whose error says why, and `checked`,
-        false when the sender made no checksum.
-      - [x] `ip::offload` in every writer.
-      - [x] IPv6 by the same names.
 - [ ] `tcp` ([guide](../libraries/net/tcp/USAGE.md)): graded shippable (2026-12-24): the
       network around a connection comes with it. Target example: `examples/tcp_page.cpp`
       with the server that it runs, `examples/page_server.hpp`. Open is only what the
@@ -247,11 +251,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       `libraries/net/net-config/examples/coffee_beans.cpp`: one coffee machine for both
       families, which orders from a shop that it knows by name, with its test, no server or
       router written.
-      - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
-        be used, says why there is none, has the routers' name servers too, clears its hooks
-        and brings a server and a router for tests (2026-12-24; `net_config_test`,
-        `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
-        By hand against dnsmasq (`libraries/net/net-config/tests/README.md`).
+      - [x] On the native stack net::any_address6 (decision 0248) waits until the address may be used, says... (done: plan/done/phase-23-network-apis.md)
       - [ ] When the cable comes back while the address is still being checked, the client
         goes from `checking` to `confirming` and stays `bound()`, so the guide's
         `has_address` says yes for up to 11 s too early (read in the code, not run).
@@ -269,12 +269,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       `libraries/net/net-config/examples/coffee_and_neighbors.cpp`: a coffee machine that
       gives itself a name, finds the grinder and follows the printers, with its test, in
       sixty lines, no class for the name or the search written.
-      - [x] On the native stack (decision 0248) `net::machine_name` binds the port, joins the
-        group, copies the services, throws with the `mdns::text_error` of a bad text, says
-        why there is no name, and finds a neighbor's address. `net::service_browser` tells of
-        each service that comes, moves or goes. The office for tests has neighbors that are
-        switched off or lose their power (2026-12-24; `net_config_test`,
-        `mdns_browse_test`). Of the responder only the hook `heard` is new.
+      - [x] On the native stack (decision 0248) net::machine_name binds the port, joins the group, copies... (done: plan/done/phase-23-network-apis.md)
       - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
         would take turns.
       - [ ] `mdns_first`, and `linklocal_first` with it, live on without a word when their
@@ -284,10 +279,7 @@ and is not changed, so nothing that is new here is used by an image yet.
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
         text, as `net::machine_name` throws, with the same conversion.
-      - [x] Numbers from a quiet machine, in the READMEs: `mdns_bench` (a flood of
-            invented
-        services, 573 ns each), `net_config_bench` and `net_config_testing_bench`
-        (2026-12-25).
+      - [x] Numbers from a quiet machine, in the READMEs: (done: plan/done/phase-23-network-apis.md)
       - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
         second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
@@ -369,11 +361,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       the fridge's `main` without a header of its own for the PC below it.
       - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
         slice 5's other half (the Linux lead's files).
-      - [x] The PC as a board on a TAP device was five copies in the examples of
-        `net-config`, `dhcp`, `dhcp6`, `linklocal` and `mdns`, 564 lines together. It is
-        `desk-board` now (decision 0271), and each program shows the network stack that it
-        makes: the seven programs with their headers had 909 lines, and have 463;
-        `fridge_first` had 135 with its header, and has 16.
+      - [x] The PC as a board on a TAP device was five copies in the examples of net-config, dhcp, dhcp6... (done: plan/done/phase-23-network-apis.md)
       - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
       - Holds 2: each failure says in words which part is missing.
       - Holds 3: the parts can be taken alone, and a test's office takes the same program.
@@ -430,11 +418,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `o.network.seg.config().loss = 0.1;` breaks 2: wanted `o.cable.loss = 0.1;`.
       - [x] "pulling the program's own cable" broke 4: `office.unplug();` and
         `office.plug_in();` (2026-12-25).
-      - [x] The defects that the guide's second reader found by reading, each shown by a
-        test first: a refused neighbor leaves no machine with an address behind;
-        `laptop_finds` throws `invalid_argument` to its caller; the 31st neighbor is
-        refused, a neighbor skips a number that is taken, and `office.add_machine(100)`
-        refuses one (2026-12-25; `net_config_testing_test`).
+      - [x] The defects that the guide's second reader found by reading, each shown by a test first: (done: plan/done/phase-23-network-apis.md)
       - [x] A task that goes round without waiting is a panic that says so, after a million
         turns without the clock moving (2026-12-25).
       - [ ] A task that never gives the loop a turn still hangs the test: nothing outside
@@ -450,7 +434,6 @@ and is not changed, so nothing that is new here is used by an image yet.
         each a line, and what such a test cannot tell is in the guide.
       - Holds 5: no example reaches around a defect, and a test ends in one line.
 
-
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
       of chance are nobody's choice. Target example: examples/crypto_backup.cpp, and
@@ -459,48 +442,21 @@ and is not changed, so nothing that is new here is used by an image yet.
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
-      - [x] A secret kept in a file by a program without a network: `secrets`, with
-            `secrets-linux` and `secrets-windows` (decision 0279). A key is read, or made
-            and kept, in one call; `crypto_backup`, `x509_device`, and the key of a web
-            server on `net-linux` and `net-windows` are kept by it (2026-12-28).
+      - [x] A secret kept in a file by a program without a network: (done: plan/done/phase-23-network-apis.md)
         - [x] `net-windows` says whether others can read or change a server's key, and the
               web server prints the two `icacls` lines that help; a test types them, for a
               path and an account's name with spaces (2026-12-28).
           - [ ] Not tried: the lines for a disk without rights, and for a file of another
                 user of the computer.
-        - [x] One lock for `net-windows` and `secrets`: `secrets::lock`, whose file stays in
-              the folder (2026-12-28).
         - [ ] The case of `secrets_windows_test` that makes symbolic links has not run: it
               takes an administrator or Windows' developer mode.
-        - [x] Closed without the change: a refusal that names its file. It would need an
-              exception class that owns a string, and decision 0096 lets a library derive
-              none. `catch (const state_conflict&)` is the contract, and a comfort in
-              `main` is not worth its first exception. The guide says to name the path
-              before the `try` and to print it, as its programs do (2026-12-28).
-        - [x] Tests run the mends that messages name, and then the program again:
-              `chmod 600` in `secrets_key.py`, the `icacls` lines in
-              `secrets_windows_test`. `crypto_backup.py` starts its program from two
-              folders (2026-12-28).
+        - [x] Tests run the mends that messages name, and then the program again: (done: plan/done/phase-23-network-apis.md)
           - [ ] `chown USER FILE` and `icacls FILE /setowner USER`, which a refusal names
                 for another user's file, are run by none: they take an administrator.
-        - [x] The first page of the guide has `path_for`, `read_or_make_key` and `read_key`
-              alone, with a thermometer that signs its readings (`secrets_key`); the other
-              names come behind it (2026-12-28).
         - [ ] The stores that systems have for passwords (Windows' DPAPI, the Secret
               Service of a Linux desktop).
-      - [x] A file locked with a passphrase: `passphrase_box`, over Argon2id (RFC 9106),
-            whose memory the caller can give, and BLAKE2b (decision 0279, 2026-12-28).
-        - [x] A vault is the guide's program for it, `crypto_vault`: the passphrase is
-              asked for twice when the file is made, after a sentence that a forgotten one
-              cannot be recovered, and nothing of it is on the command line or the screen;
-              `secrets::lock` and `secrets::replace` are around each change. Its test
-              types carelessly, from two folders and in two windows (2026-12-28).
-      - [x] A user's password is kept as a line of text, and checked at a login, in one
-            call each: `crypto::keep_password` and `check_password`, in the form that
-            Argon2's reference implementation writes. In a server `passwords::keeper` does
-            both in slices of half a millisecond, one login at a time (decision 0282,
-            2026-12-28). `web-server` does not use it: decision 0266 item 3 is where that
-            is decided.
+      - [x] A file locked with a passphrase: (done: plan/done/phase-23-network-apis.md)
+      - [x] A user's password is kept as a line of text, and checked at a login, in one call each: (done: plan/done/phase-23-network-apis.md)
         - [ ] A line of another cost takes another time: one with more memory than the
               keeper has says "no" in 70 ms where a name that nobody has takes 30, and in
               36 when the keeper was given memory for it. The guide and the README say so
@@ -572,10 +528,7 @@ and is not changed, so nothing that is new here is used by an image yet.
 - [ ] `x509-crypto` ([guide](../libraries/security/x509-crypto/USAGE.md)): whether a
       certificate's holder signed a text, asked in one line. Target example:
       examples/x509_crypto_document.cpp: it is the program that this item asked for.
-      - [x] `[[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text,`
-            broke 5: `x509_crypto::signed_by(certificate, text, signature)`, with one
-            algorithm for each kind of key and a look at keyUsage and extKeyUsage (0242
-            item 10).
+      - [x] [[nodiscard]] bool signed_by(const x509::certificate& sender, std::string_view text, broke 5... (done: plan/done/phase-23-network-apis.md)
       - [x] `std::span<const std::byte> bytes(std::string_view text) { return std::as_bytes(std::span(text)); }`
             broke 1: `signed_by` takes text as it is (0242 item 5).
       - [x] `vtr::x509_crypto::verifier signatures;` broke 1:

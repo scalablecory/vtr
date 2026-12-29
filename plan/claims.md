@@ -401,13 +401,13 @@ Claude's reading, the protocol both leads follow:
     and tested as the TCP options' is, with the README, CHANGELOG and a test case of its
     own; it is a tiny addition under your 12r claim, or a claim of its own if you prefer.
 - **PC lead, tens of thousands of connections** (the owner, 2026-12-28; their words are in
-  `plan/rules.md`, "Between embedded and general purpose"): a look through the whole
-  server path for work that grows with the number of connections, measured, and its
+  `plan/rules-memory.md`, "Between embedded and general purpose"): a look through the
+  whole server path for work that grows with the number of connections, measured, and its
   repair. Known: `quic`'s `endpoint::receive` (one to four passes over all slots for a
   datagram), `adapter.hpp`'s `serve` (each turn visits every slot for its timer), and
-  `http3::server`'s list of sessions (`live_of`, `sweep`, `free_dead`, `from_address`).
-  In our own `network`, `net-linux`, `net-windows`, `web-server`, `uring` and `iocp` use
-  we repair what we find.
+  `http3::server`'s list of sessions (`live_of`, `sweep`, `free_dead`, `from_address`). In
+  our own `network`, `net-linux`, `net-windows`, `web-server`, `uring` and `iocp` use we
+  repair what we find.
   - **Question for the Linux lead** (2026-12-28): these three are in your claim on QUIC
     and HTTP/3, where you worked on 2026-12-27. May the PC do it? We build it now on a
     branch from main, in

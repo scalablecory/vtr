@@ -1,7 +1,5 @@
 {
-  "plan/briefs/windows-pc-notes.md": {"kb": 124},
   "plan/claims.md": {"kb": 46},
-  "plan/milestones.md": {"kb": 36},
   "plan/phase-11c-io-backends.md": {"shape": ["items", "outside", "reached"]},
   "plan/phase-11d-encrypted-dns.md": {"shape": ["reached"]},
   "plan/phase-11e-http-after-showcase.md": {"shape": ["reached"]},
@@ -42,9 +40,7 @@
   "plan/phase-19-web-apis.md": {"long": 4},
   "plan/phase-20-storage-time-media-apis.md": {"kb": 74},
   "plan/phase-21-bus-and-chip-apis.md": {"kb": 82, "long": 1},
-  "plan/phase-23-network-apis.md": {"kb": 46, "long": 3},
+  "plan/phase-23-network-apis.md": {"kb": 43, "long": 3},
   "plan/phase-24-operating-system-apis.md": {"long": 3},
-  "plan/phase-25-pi-3b-emulated.md": {"kb": 54, "long": 1},
-  "plan/rules.md": {"kb": 34},
-  "plan/upkeep.md": {"kb": 66}
+  "plan/phase-25-pi-3b-emulated.md": {"kb": 54, "long": 1}
 }

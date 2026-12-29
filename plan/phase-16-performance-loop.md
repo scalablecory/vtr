@@ -277,7 +277,9 @@ The lead asks for the first three at once; each says what it unlocks.
 - [ ] The limit of 8 processors in the Hyper-V runner. Unlocks Hyper-V on every core.
 - [ ] When the suite may have the whole PC. Unlocks numbers above 4 threads.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
-      baseline and traces. This and the next one wait: the owner, 2026-12-28, asked whether
+      baseline and traces.
+
+      This and the next one wait: the owner, 2026-12-28, asked whether
       that computer may get the installs: "don't worry about the linux lead right now."
       Nobody asks again until the suite works on this PC.
 - [ ] Starting the Linux lead, when item 12's page is there.

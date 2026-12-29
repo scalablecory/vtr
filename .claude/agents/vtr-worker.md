@@ -669,8 +669,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   (`hal/README.md`, `libraries/README.md`, `platforms/README.md`, the registry) when you
   add one.
 - The first time you cite a decision record in a new place, extend its Governs line in
-  the same commit. A record starts as `proposed`, subject to `plan/rules.md` item 6's
-  `auto-accepted` and active-goal delegation provisions. Number it as the brief reserves,
+  the same commit. A record starts as `proposed`, or as `auto-accepted` where
+  `plan/rules.md` item 6 says so. Number it as the brief reserves,
   else take one with `tools/decisions.py reserve`, never a free number from the directory,
   and check it against origin's `plan/claims.md` before your report; say the number in
   your report (the lead renumbers at merge).
