@@ -377,8 +377,12 @@ for each core. For the owner: point it at any server and read the table.
         the main line, the requests a second of `browse`, seven and twelve. Beside the
         other work of 2026-12-29 they differed by 36 %, and nothing under twice as many
         requests would have shown.
-  - [ ] In a result, the versions and processors of the databases, which the baseline
-        command knows.
+  - [x] In a result, the versions and processors of the databases (load_result_test).
+  - [x] Who was full: (done: plan/done/phase-12r-benchmark-suite.md)
+  - [x] A long run has its course, and says what still grew at its end (load_course_test,
+        load_long_run_test); tried for two minutes on Tokio and ASP.NET Core.
+    - [ ] The runs of 20 minutes, on a quiet computer: `browse` without a rate on each
+          server, 23 minutes each; and one of vtr by HTTP/3. Then the hour.
   - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest

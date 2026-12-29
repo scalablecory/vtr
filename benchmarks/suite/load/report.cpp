@@ -600,7 +600,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     std::vector<double> bytes;
     for (const holding& each : server.holds)
       bytes.push_back(static_cast<double>(each.memory));
-    row out_row{"its memory", {}};
+    row out_row{"server's memory", {}};
     for (const double value : of_runs(std::move(bytes), std::less<>()))
       out_row.cells.push_back(size_text(value));
     rows.push_back(std::move(out_row));

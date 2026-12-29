@@ -138,10 +138,10 @@ while it goes on, and a server that ends is told at once with what it held last.
 
 The last quarter of the run is held against the second. Three things are named:
 
-- **The server became slower:** its requests a second, P50 or its CPU for a request by
-  more than 5 %, or P99 by more than 10 %, and beyond each single piece of the second
-  quarter. When the databases need more for a request too, that is said beside it: orders
-  make their tables longer.
+- **The answers became slower:** the requests a second, P50 or the server's CPU for a
+  request by more than 5 %, or P99 by more than 10 %, and beyond each single piece of the
+  second quarter. When the databases need more for a request too, that is said beside it:
+  orders make their tables longer.
 - **Its memory still grew at the end,** by more than 1 MB and 2 % of it, with how much
   that is a minute and for each request. A server that fills its pools or a garbage
   collector's heap grows as well, and comes to a stop: so growth that became half as fast
@@ -150,6 +150,10 @@ The last quarter of the run is held against the second. Three things are named:
 
 Growth of less than that is not seen: 1 MB in the ten minutes between the middles of the
 two quarters of a run of 20 minutes.
+
+`browse` and `mix` take a session that no cache has for one request in 20: at 40,000
+requests a second that is 2,400,000 in 20 minutes, and `benchmarks/suite/database.py
+--sessions 4000000` makes them. When there are too few the run ends with that word.
 
 ## Keeping a result, and comparing two
 

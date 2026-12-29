@@ -183,7 +183,8 @@ void add_changes(std::string& out, const options& what, const tally& seen, const
       what_did.push_back(with_time("P99", *in.tail));
     if (in.cost)
       what_did.push_back(with_time("the server's CPU for a request", *in.cost));
-    out += "The server became slower during the run. Between its second quarter and its last went ";
+    // Not "the server": its databases, this program or another one can be why.
+    out += "The answers became slower during the run. From its second quarter to its last went ";
     for (std::size_t i = 0; i < what_did.size(); ++i)
       out += (i == 0 ? "" : i + 1 == what_did.size() ? " and " : ", ") + what_did[i];
     out += ".";
@@ -292,15 +293,15 @@ std::vector<std::string> course_flaws(const options& what, const tally& seen, co
   const found in = look_for_changes(what, seen, its);
   std::vector<std::string> out;
   if (in.slower())
-    out.emplace_back("the server became slower");
+    out.emplace_back("the answers became slower");
   if (what.seconds < long_enough_for_growth)
     return out;
   if (in.memory)
-    out.emplace_back("its memory still grew");
+    out.emplace_back("the server's memory still grew");
   if (in.files)
-    out.emplace_back("its open files still grew");
+    out.emplace_back("the server's open files still grew");
   if (in.threads)
-    out.emplace_back("its threads still grew");
+    out.emplace_back("the server's threads still grew");
   return out;
 }
 

@@ -143,12 +143,12 @@ TEST_CASE("load: a server that is slower at the end is told by what became slowe
   long_run one(100);
   for (std::size_t i = 45; i < pieces; ++i)
     one.answers(i, 800, 3_ms);
-  CHECK(has(one.text(), "\nThe server became slower during the run. Between its second quarter and "
+  CHECK(has(one.text(), "\nThe answers became slower during the run. From its second quarter to "
                         "its last went requests a second from 600 to 480, P50 from 2.00 ms to 3.00 "
                         "ms, P99 from 2.00 ms to 3.00 ms and the server's CPU for a request from "
                         "1.67 ms to 2.08 ms.\n"));
   REQUIRE(one.flaws().size() == 1);
-  CHECK_EQ(one.flaws()[0], "the server became slower");
+  CHECK_EQ(one.flaws()[0], "the answers became slower");
 
   // At a set rate it answers as many, and may only need more for each.
   long_run other(1200);
@@ -197,7 +197,7 @@ TEST_CASE("load: a server that keeps something of each request is told with how 
                   "for each request.\n"));
   CHECK(!has(text, "In a run this short"));
   REQUIRE(one.flaws().size() == 1);
-  CHECK_EQ(one.flaws()[0], "its memory still grew");
+  CHECK_EQ(one.flaws()[0], "the server's memory still grew");
   // In a shorter run it is told, and is no doubt.
   one.what.seconds = 599;
   CHECK(has(one.text(), "for each request.\nIn a run this short that can be a server that has not "
@@ -221,14 +221,14 @@ TEST_CASE("load: open files and threads that become more are told, one of them t
   CHECK(has(one.text(), "\nThe server's open files still grew in number at the end: they went from "
                         "62 to 92.\n"));
   REQUIRE(one.flaws().size() == 1);
-  CHECK_EQ(one.flaws()[0], "its open files still grew");
+  CHECK_EQ(one.flaws()[0], "the server's open files still grew");
   long_run other(1200);
   for (std::size_t i = 45; i < pieces; ++i)
     ++other.its.looks[i].threads;
   CHECK(has(other.text(), "\nThe server's threads still grew in number at the end: they went from "
                           "8 to 9.\n"));
   REQUIRE(other.flaws().size() == 1);
-  CHECK_EQ(other.flaws()[0], "its threads still grew");
+  CHECK_EQ(other.flaws()[0], "the server's threads still grew");
 }
 
 TEST_CASE("load: the report has the course of each run, and the doubts of all once") {
@@ -244,13 +244,13 @@ TEST_CASE("load: the report has the course of each run, and the doubts of all on
   use.courses = {one.its, one.its};
   use.growth_text = "The shop's tables grew.";
   const std::string text = load::report(one.what, 1, true, runs, use);
-  CHECK(has(text, "\nits memory              90.0 MB      85.0 MB      95.0 MB\n"));
+  CHECK(has(text, "\nserver's memory         90.0 MB      85.0 MB      95.0 MB\n"));
   CHECK(has(text, "\nrun 1\nover the run "));
   CHECK(has(text, "\nrun 2\nover the run "));
   CHECK(has(text, "\nThe shop's tables grew.\n"));
   int told = 0;
   for (const std::string& each : load::flaws(one.what, 1, runs, use))
-    told += each == "its memory still grew" ? 1 : 0;
+    told += each == "the server's memory still grew" ? 1 : 0;
   CHECK_EQ(told, 1);
 }
 
