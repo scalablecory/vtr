@@ -33,8 +33,9 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
 - `include/vtr/net/told_time.hpp`: the time of day of a machine without a clock, from what
   a time server told it once.
-- `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give and throw,
-  which the systems' networks have beside the concept.
+- `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give, which the
+  systems' networks have beside the concept.
+- `include/vtr/net/secret_file_error.hpp`: what those calls throw.
 - `include/vtr/net/neighborhood.hpp`: the links that a computer has neighbors on, and sockets
   in their multicast group; `neighbors` uses it, and a network may be without it.
 - `include/vtr/net/sleep_watch.hpp`: whether the computer has slept, from two of its

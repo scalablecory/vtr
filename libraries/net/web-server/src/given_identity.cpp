@@ -6,7 +6,7 @@
 #include <vtr/allocators/pages.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/crypto/bytes.hpp>
-#include <vtr/net/secret_file.hpp>
+#include <vtr/net/secret_file_error.hpp>
 #include <vtr/web/detail/kept_file.hpp>
 #include <vtr/web/https_error.hpp>
 #include <vtr/x509/der.hpp>

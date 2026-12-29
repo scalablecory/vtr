@@ -24,6 +24,9 @@ Usage guide unchanged: a program that has a clock and its own names sees neither
 - `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
   concept asks for neither of them.
 Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
+- `secret_file_error.hpp`: the errors of those calls, for code that a machine without files
+  compiles too.
+Usage guide unchanged: a server says these errors in words of its own.
 - `secret_file::mend`: what a person does when others can open the file, where it is not
   `chmod 600`.
 Usage guide unchanged: a server prints it, and a program does not read it.
