@@ -63,6 +63,33 @@ phase 16). The answers and the work in the databases stay the same for all.
   it costs, so the page is to have that call beside `/me`. After one timeout it also
   leaves memcached alone for some seconds, so that every token is asked of PostgreSQL.
 
+## Open in the two servers
+
+**A client that leaves Tokio's server while it writes.** When its request was a sign-in,
+a sign-out or `/updates`, the pool gets a connection back that still owes an answer. The
+next one that writes waits behind it, and `behind` does not count that (`Store::write`;
+found by reading, 2026-12-29, not tried).
+
+**Not explained, on Windows** (2026-12-29, all with other work on the PC, none compared
+with an older commit):
+
+- `test_password_hashes_hold_up_no_other_call`: one call beside the hashes took as long as
+  they, 0.5 and 2 s. Tokio's server: in 1 whole run and in 1 of 12 runs of the case alone.
+  Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
+  connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
+  server failed the changed case once, in the run without a mutation before entry 33 of
+  `servers/mutations.json`, whose output nobody read, and then passed 6 of 6. That entry
+  has no verdict since.
+- ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
+  run, where the first took less of the processor than the second (474,531,880 cycles
+  against at least 520,337,530). Alone the case passed 29 of 30 times.
+- The 30th of these ended without a verdict: neither passed nor failed was printed, and
+  its output was not kept. The message of commit 8eec6bba9 speaks of "none of 29 since"
+  and leaves this run out.
+
+The case of the two passwords compares measured work, so on a busy computer it may fail by
+itself. When it does so in a quiet hour, that is a finding about the server.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.

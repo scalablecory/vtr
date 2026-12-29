@@ -407,6 +407,11 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
+- [ ] Not explained, on Windows
+  ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
+  - [ ] a call beside the password hashes that took as long as they;
+  - [ ] a wrong password that took less work than an unknown email;
+  - [ ] a run of that case without a verdict.
 - [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
         calls `processors.py` with its number once it listens and again after the first
@@ -420,10 +425,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
-  - [ ] A client of Tokio's server that leaves during its sign-in, sign-out or `/updates`
-        gives a lent connection back that still owes an answer. The next one that writes
-        waits behind it, and `behind` does not count that (`Store::write`; found by
-        reading, not tried).
+  - [ ] A client that leaves Tokio's server while it writes: its lent connection
+        ([details](adhoc/phase-12r-details.md#open-in-the-two-servers)).
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
   - [ ] A call without a token beside `/me`, which shows what
