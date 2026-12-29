@@ -109,7 +109,7 @@ What each test checks; the README's Verification is the summary.
   (`refusal_response`), with an object for each request and without: 413, 431 and 500; a
   status that it changes; HEAD, and a head too long to know the method; no buffer, 120
   times.
-- `http2_refused_frame_test` (4 cases): each frame that a connection asks for after its
+- `http2_refused_frame_test` (6 cases): each frame that a connection asks for after its
   own refused in turn, also the goodbye's: its handler is stopped and awaited, the client
   hears of it before that, one count for one connection; a streamed response whose end
   gets no frame.

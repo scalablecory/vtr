@@ -181,6 +181,24 @@ TEST_CASE("web server h2: a slow head ends its connection while a handler runs, 
   CHECK_EQ(busy_now, 0);
 }
 
+TEST_CASE("web server h2: a head that stops in the middle has its time while a handler runs") {
+  scene at;
+  play<api>(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        (void)co_await one.say(preface() + settings + request("/busy", 1) +
+                               request("/porch", 3).substr(0, 5));
+        on.got.push_back(co_await one.hear(3900_ms));
+        on.got.push_back(co_await one.hear(1_s));
+        on.stop();
+      },
+      web::h2{}, web::times{.head = 4_s, .last_answers = 1_min});
+  CHECK_EQ(how_many(frames_in(at.got[0]), frame_type::goaway), 0u);
+  CHECK_EQ(how_many(frames_in(at.got[1]), frame_type::goaway), 1u);
+}
+
 TEST_CASE("web server h2: a client that never sends its settings has times::head") {
   const web::times times{.silence = 9_s, .head = 4_s};
   check_about(seconds_until_closed({preface()}, 1_s, times), 4);
@@ -197,6 +215,17 @@ TEST_CASE("web server h2: heads that are whole, and a body, have more time than 
   }
   const web::times times{.silence = 9_s, .head = 4_s, .body = 30_s};
   check_about(seconds_until_closed(parts, 3_s, times), 20 * 3 + 9);
+  CHECK_EQ(how_many(frames_in(heard), frame_type::data), 10u);
+  // The same, where each head's end comes with the start of the next one.
+  parts = {preface() + settings};
+  std::string end;
+  for (char stream = 1; stream < 20; stream = static_cast<char>(stream + 2)) {
+    const std::string one = request("/porch", stream);
+    parts.push_back(end + one.substr(0, 5));
+    end = one.substr(5);
+  }
+  parts.push_back(end);
+  check_about(seconds_until_closed(parts, 3_s, times), 11 * 3 + 9);
   CHECK_EQ(how_many(frames_in(heard), frame_type::data), 10u);
   // A body's frame, 109 bytes in 22 s.
   const std::string body = a_frame(frame_type::data, last, 1, std::string(100, 'b'));
@@ -242,14 +271,32 @@ TEST_CASE("web server h2: times::silence, for a client that asks nothing more") 
 }
 
 TEST_CASE("web server h2: times::head and times::body together, for a request's body") {
-  std::vector<std::string> parts{
-      preface() + settings + a_frame(frame_type::headers, whole, 1, fields_for("/note", "PUT"))};
-  for (int i = 0; i < 20; ++i)
-    parts.push_back(a_frame(frame_type::data, 0, 1, "b"));
-  (void)seconds_until_closed(parts, 1_s, web::times{.silence = 9_s, .head = 2_s, .body = 5_s});
-  const std::vector<heard_frame> all = frames_in(heard);
+  static double answered = 0;
+  scene at;
+  play<api>(
+      at,
+      [](scene& on) -> task<void> {
+        caller one(on.net);
+        (void)co_await one.connect();
+        const time::instant begun = on.net.loop().now();
+        (void)co_await one.say(preface() + settings +
+                               a_frame(frame_type::headers, whole, 1, fields_for("/note", "PUT")));
+        (void)co_await one.hear(100_ms); // its settings
+        std::string got;
+        for (int i = 0; i < 40 && got.empty(); ++i) {
+          (void)co_await one.say(a_frame(frame_type::data, 0, 1, "b"));
+          got = co_await one.hear(500_ms);
+        }
+        answered = static_cast<double>((on.net.loop().now() - begun).ns) / 1e9;
+        on.got.push_back(got);
+        on.stop();
+      },
+      web::h2{}, web::times{.silence = 9_s, .head = 2_s, .body = 5_s});
+  const std::vector<heard_frame> all = frames_in(at.got[0]);
   CHECK_EQ(how_many(all, frame_type::headers), 1u); // 408
   CHECK_EQ(how_many(all, frame_type::rst_stream), 1u);
+  CHECK(answered >= 7);
+  CHECK(answered < 8.1); // one pause and what hear() waits after it
 }
 
 TEST_CASE("web server h2: times::sending, for an answer that no window lets go") {

@@ -376,8 +376,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   with two signals (7 cases of `http2_ending_test`); an object for each request (8 cases
   of `http2_for_one_test`); the handler's own refusals (5 cases of `http2_refusal_test`);
   the window deadline, its wait told, and control frames before
-  DATA (11 cases of `http2_window_test`); dry pools (`http2_pool_test`); each frame of a
-  connection refused in turn (4 cases of `http2_refused_frame_test`); bodies past the
+  DATA (12 cases of `http2_window_test`); dry pools (`http2_pool_test`); each frame of a
+  connection refused in turn (6 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`) and the written-stream hook (3 cases of
   `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

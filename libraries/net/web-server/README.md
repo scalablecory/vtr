@@ -355,7 +355,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   a time, a request that begins like it, `Upgrade: h2c`, clients that say nothing or stop
   in the middle of the beginning, that go or take requests back, and the end with these,
   an idle connection and a slow page.
-- `web_server_h2_bounds_test` (12 cases): clients of HTTP/2 whose head, settings or body
+- `web_server_h2_bounds_test` (13 cases): clients of HTTP/2 whose head, settings or body
   comes slowly, that let no answer go, ask nothing more, or take requests back whose
   handlers go on; HEAD without memory; a handler that fails, told.
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
