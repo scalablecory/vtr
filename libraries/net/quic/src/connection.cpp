@@ -559,14 +559,14 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
     return false;
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
+  space& s = spaces_[lvl(at)];
   if (dropped_fragment_) {
-    // Bytes of it were not kept: unacknowledged, it is declared lost and its frames come
-    // again (processing them twice is harmless: every frame is idempotent).
+    // Not acknowledged (13.1), so its frames come again: each may be applied twice.
+    s.floor = std::max(s.floor, pn + 1); // but no copy of it, nor what is older (12.3)
     restart_idle(now);
     return true;
   }
   // Record it for acknowledgement.
-  space& s = spaces_[lvl(at)];
   s.floor =
       s.received.add_drop_lowest(pn, pn + 1) > s.floor ? s.received.ranges().front().lo : s.floor;
   const bool in_order = s.largest_received == none || pn == s.largest_received + 1;

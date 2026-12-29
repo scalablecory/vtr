@@ -335,6 +335,7 @@
   "why": "a packet whose STREAM or CRYPTO fragment was dropped is not acknowledged (review P11Q-1)",
   "filter": "ranges"
  },
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "    s.floor = std::max(s.floor, pn + 1);", "to": "    (void)0;", "test": "quic_misbehaviour_test", "filter": "a copy of a packet", "why": "a packet number is processed once, also when the packet is not acknowledged (12.3)"},
  {
   "file": "libraries/net/quic/src/buffers.cpp",
   "from": "    return insert_result::no_room;",

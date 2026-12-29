@@ -46,19 +46,19 @@ stops virtual time, so a send loop is a failed check, not a hang. The test link'
 
 ## quic_misbehaviour_test
 
-41 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
+42 cases (the integrity limit among them): each nameable peer misbehaviour (flow control
 at both levels, stream limits, stream states, final sizes, ACKs of unsent packets, frames
 only a server sends, CID retirement and issue abuse, a repeated NEW_CONNECTION_ID for an
 ID we retired, unknown and truncated frames, the CONNECTION_CLOSE on the wire naming an
-unknown or forbidden frame's type, each reserved bit, empty packets, CRYPTO
-overflow, STREAM in an Initial, a coalesced packet with another DCID, TLS alerts, a bad
-Finished, a session complete without 1-RTT secrets, missing and invalid transport
-parameters, a second key update before our ACK) closes with the error RFC 9000 names, and
-the frame type; old-phase packets open with the previous key; only authenticated
-datagrams earn amplification credit; resource exhaustion (retirement loops against the
-issue budget, PATH_CHALLENGE floods, reassembly ranges, whose dropped fragments come
-again from a real sender, packet number gaps, a full sent-packet ring, slots) leaves the
-connection working.
+unknown or forbidden frame's type, each reserved bit, empty packets, CRYPTO overflow,
+STREAM in an Initial, a coalesced packet with another DCID, TLS alerts, a bad Finished, a
+session complete without 1-RTT secrets, missing and invalid transport parameters, a second
+key update before our ACK) closes with the error RFC 9000 names, and the frame type;
+old-phase packets open with the previous key; only authenticated datagrams earn
+amplification credit; resource exhaustion (retirement loops against the issue budget,
+PATH_CHALLENGE floods, reassembly ranges, whose dropped fragments come again from a real
+sender while a copy of their packet does nothing, packet number gaps, a full sent-packet
+ring, slots) leaves the connection working.
 
 ## quic_endpoint_test
 
