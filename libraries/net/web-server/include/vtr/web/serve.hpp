@@ -44,7 +44,9 @@
 // What does not end it. A client that is slow, silent, wrong or gone costs its own connection.
 // A handler that throws is a 500 for its client and a line for the program's user, with the
 // exception's text, which the client does not get. When an accept fails, for want of a
-// descriptor or of memory, the server waits and tries again every tenth of a second.
+// descriptor or of memory, the server goes on with the connections that it has, says so in a line
+// for the user, once an hour, and tries again every tenth of a second. Who knocks meanwhile waits
+// in the system's queue.
 //
 // When memory runs out, a request is answered with 503, or its connection closed where not even
 // that can be written. When it was the handler that got none, that is a failure of the handler's

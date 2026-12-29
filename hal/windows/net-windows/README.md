@@ -75,9 +75,10 @@ another reason. Sending where the link has no address of that family is a value:
 
 ## Limits and frames
 
-The port's table of operations grows. `connect` waits in one frame. Nagle's algorithm is off
-on every stream, connected or accepted: a program that writes a byte at a time sends as many
-packets.
+The port's table of operations grows. `connect` waits in one frame. Nagle's algorithm is
+off on every stream, connected or accepted: a program that writes a byte at a time sends
+as many packets. Connections that nobody has accepted yet wait in a queue as long as
+Windows allows. There is no limit on a program's sockets but memory.
 
 A neighborhood gives `net::max_links` of the links that count, and has one socket for each
 `join` and `ask`. Who waits for a change wakes each five seconds for three readings of the

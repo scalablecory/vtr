@@ -41,5 +41,12 @@ Usage guide unchanged: `net::machine_name` reads it, and a program does not.
   that another thread's values and answers reach a task of its loop.
 Usage guide unchanged: sync's guide shows both, on this network too.
 - `system_time::unix_ns`: the time of day as fine as the system tells it.
+- For servers with thousands of connections: the first `listen` of a process raises its
+  soft limit of descriptors to the hard one, a listener's queue is as long as the system
+  allows (it was 128), and `system_network::why_full` says for a person which limit an
+  accept has reached and what raises it.
+- Known hazard (README): A listener raises the limit of descriptors for the whole program.
+Usage guide unchanged: a program calls `listen` as before, and the server's guide has the
+limits.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A container's link does not count by itself.

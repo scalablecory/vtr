@@ -42,6 +42,7 @@ Footprint gate: `net-linux_footprint`
   making the ring and saying why there is none; the time of day.
 - `include/vtr/net/system_sockets.hpp`, `src/system_sockets.cpp`: its connections,
   listeners and UDP sockets, with IPv6 and without, and the errors.
+- `src/descriptors.cpp`: the process's limit of descriptors: raising it, and `why_full`.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
 - `src/neighborhood.cpp`: the links and their addresses, from rtnetlink, and when they
@@ -86,6 +87,13 @@ A ring of 256 submissions and 1024 operations, `uring`'s defaults, which grows i
 of operations. `connect` waits in one frame. Nagle's algorithm is off on every stream,
 connected or accepted: a program that writes a byte at a time sends as many packets.
 
+Each connection is a descriptor, and Linux gives a program 1024 of them unless it asks for
+more. The first `listen` of a process asks: it raises the soft limit (`RLIMIT_NOFILE`) to
+the hard one, which is often 524,288 or more. Where that is refused the old limit stays.
+`why_full` says for a person which limit is reached and what raises it. Connections that
+nobody has accepted yet wait in a queue as long as the system allows
+(`net.core.somaxconn`, 4096 by default).
+
 A neighborhood has two descriptors, and three for each socket. It looks at the first 64
 links that work, and gives `net::max_links` of those that count. Who waits for a change
 wakes each five seconds for three readings of the clock: a sleep of the computer is told
@@ -98,6 +106,12 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - **A container's link does not count by itself.** It has no device, as those of a VPN
   have none: name it with `link_choice::only`, or say `virtual_links`. Where a container
   sees the `/sys` of its computer, a link is judged by the computer's of the same name.
+- **A listener raises the limit of descriptors for the whole program.** `select()` cannot
+  watch a descriptor over 1023, and writes past its set when it is given one; a program
+  that this one starts inherits the limit, and an old one may close every possible
+  descriptor one by one. vtr does neither. A program that does sets the soft limit back
+  with `setrlimit`: after its first `listen` for itself, since no later one raises it
+  again, or in the child between `fork` and `exec`.
 
 ## Not supported
 
@@ -111,6 +125,9 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
   busy server; the unspecified address.
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.
+- `net_linux_descriptors_test` (5 cases), in child processes: the limit that the first
+  listener raises, and no later one, also where that is refused; the length of the queue;
+  what `why_full` says of each limit (the system's **by injection only**).
 - `net_linux_without_ipv6_test` (9 cases), in child processes: the contract suite where
   the kernel refuses IPv6 sockets (a filter stands for it) and where IPv6 is switched off;
   what an IPv6 address fails with; `ntp::ask` there.
