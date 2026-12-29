@@ -103,6 +103,7 @@ TEST_CASE("exfat copies: the second region is for reading, and no repair writes 
       continue;
     }
     CHECK(f.vol.reads_copy());
+    CHECK(f.vol.was_dirty()); // the second region does not know
     CHECK(same(f.get("/film.bin"), film()));
     CHECK(f.put("/new.txt", film()).error() == exfat::error::read_only);
     CHECK(f.repair().error() == exfat::error::read_only);
