@@ -693,8 +693,10 @@ struct other_server {
   std::uint16_t says = 0;
 };
 web::result<customer> relays(other_server& other) { return web::status{other.says}; }
-web::handler_task<web::result<customer>> relays_later(other_server& other, web::arena& arena) {
+web::handler_task<web::result<customer>> relays_later(shop& s, other_server& other,
+                                                      web::arena& arena) {
   (void)arena;
+  co_await s.wait;
   co_return web::status{other.says};
 }
 struct relay_api
@@ -705,31 +707,38 @@ struct relay_api
 } // namespace
 
 TEST_CASE("web filter: a status that refuses nobody is a failure, which names the filter") {
-  shop s;
+  shop here;
   other_server other;
-  web::router<relay_api, shop, other_server> app(s, other);
+  web::router<relay_api, shop, other_server> app(here, other);
   client c;
-  const answer& a = c.ask(app, "GET", "/open");
+  client meanwhile; // whose request has another route
+  const answer& a = c.got;
+  const auto ask = [&](std::string_view path, int code) {
+    other.says = static_cast<std::uint16_t>(code);
+    meanwhile.ask(app, "GET", "/open");
+    c.ask(app, "GET", path);
+    if (!c.done) {
+      meanwhile.ask(app, "GET", "/open");
+      here.wait.open();
+    }
+    here.log = here.log.substr(here.log.rfind("anybody") + 7);
+    return c.done;
+  };
   for (const std::string_view path : {"/now", "/later"}) {
     const std::string name = path == "/now" ? "relays" : "relays_later";
     for (const int code : {1, 100, 200, 201, 204, 302, 304, 399, 600, 65535}) {
-      c.ask(app, "GET", "/open");
-      s.log.clear();
-      other.says = static_cast<std::uint16_t>(code);
-      c.ask(app, "GET", path);
-      REQUIRE(c.done);
+      REQUIRE(ask(path, code));
       CHECK(a.threw); // which a server answers with 500
       CHECK(a.why.ends_with(name));
-      CHECK_EQ(s.log, "");
+      CHECK_EQ(here.log, "");
       app.on_failure(c.head, nullptr);
       CHECK_EQ(app.last_failure().path, path);
     }
     for (const int code : {400, 403, 599}) {
-      other.says = static_cast<std::uint16_t>(code);
-      c.ask(app, "GET", path);
+      REQUIRE(ask(path, code));
       CHECK(!a.threw);
       CHECK_EQ(a.status, code);
-      CHECK_EQ(s.log, "");
+      CHECK_EQ(here.log, "");
     }
   }
 }
