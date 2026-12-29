@@ -14,6 +14,7 @@ namespace vtr::testing {
 // not all. Each call has an effect that the compiler keeps, a volatile read or write.
 template <class Quick, class Slow>
 bool much_faster(Quick quick, Slow slow) {
+  constexpr std::int64_t longest = std::numeric_limits<std::int64_t>::max();
   const auto now_ns = [] {
     std::timespec now{};
     (void)std::timespec_get(&now, TIME_UTC);
@@ -23,10 +24,10 @@ bool much_faster(Quick quick, Slow slow) {
     const std::int64_t began = now_ns();
     for (int i = 0; i < 1000; ++i)
       call();
-    // Never negative, where somebody sets the clock back meanwhile.
-    return std::max<std::int64_t>(now_ns() - began, 0);
+    const std::int64_t took = now_ns() - began;
+    return took >= 0 ? took : longest; // somebody set the clock back: no round
   };
-  std::int64_t best_quick = std::numeric_limits<std::int64_t>::max(), best_slow = best_quick;
+  std::int64_t best_quick = longest, best_slow = longest;
   for (int i = 0; i < 20; ++i) {
     best_quick = std::min(best_quick, round_ns(quick));
     best_slow = std::min(best_slow, round_ns(slow));
