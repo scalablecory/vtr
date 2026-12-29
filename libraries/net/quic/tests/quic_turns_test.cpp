@@ -528,8 +528,12 @@ TEST_CASE("quic turns: a crowd that finds no buffer is kept, and served when the
   bool scarce = true;
   c.in.log.on_turn = [&](connection& which) {
     work(which);
-    for (vtr::lease next; scarce && !(next = c.in.pool.try_acquire()).empty();)
+    while (scarce) {
+      vtr::lease next = c.in.pool.try_acquire();
+      if (next.empty())
+        break;
       taken.push_back(std::move(next));
+    }
   };
   const unsigned before = c.in.server_socket->receives;
   c.in.run(time::milliseconds(20));
