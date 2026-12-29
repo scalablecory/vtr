@@ -5,7 +5,9 @@ server of stub_http3.hpp (http3_server.cpp). The exact figures are those of load
 Usage: load_http3_program_test.py LOAD HTTP3_SERVER
 """
 import re
+import signal
 import subprocess
+import threading
 import unittest
 
 from running import PROGRAMS, bound_work, main, ms, number, server
@@ -36,6 +38,25 @@ class Http3(unittest.TestCase):
         with server(1000) as told:
             done = load(told, '--connections=8')
         self.assertRegex(done.stdout, re.compile(r"^server's CPU +[0-9.]+ %$", re.M))
+        self.assertNotIn('for the server got lost is not known', done.stdout)
+
+    def test_what_the_server_has_no_room_for_is_told_as_its_side(self):
+        # It stands still for a second of the measured time, and 200 connections ask again.
+        with subprocess.Popen([PROGRAMS['server'], '1000', '200'], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as stub:
+            stopped = [threading.Timer(1.5, stub.send_signal, [signal.SIGSTOP]),
+                       threading.Timer(2.5, stub.send_signal, [signal.SIGCONT])]
+            try:
+                port, fingerprint = stub.stdout.readline().split()
+                for each in stopped:
+                    each.start()
+                done = load((int(port), fingerprint), '--connections=200', '--seconds=4')
+            finally:
+                for each in stopped:
+                    each.cancel()
+                stub.kill()
+        self.assertRegex(done.stdout,
+                         r'\n[0-9,]+ datagrams that came for the server found no more room')
 
     def test_a_server_without_room_is_told_by_its_own_word(self):
         with server(1000, 3) as told:

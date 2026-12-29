@@ -99,4 +99,16 @@ private:
                                                       std::string_view list, std::string_view list6,
                                                       port_kind kind = port_kind::tcp);
 
+// The datagrams that the system threw away since a socket began, as the socket had no room for
+// them, by the socket's number: of all on this port of UDP, whatever address each is bound to.
+using datagram_losses = std::map<std::uint64_t, std::uint64_t>;
+// By the kernel's lists /proc/net/udp and udp6.
+[[nodiscard]] datagram_losses losses_in(std::uint16_t port, std::string_view list,
+                                        std::string_view list6);
+// Those of now. Empty where this system has no such socket, or tells nobody.
+[[nodiscard]] datagram_losses losses_until_now(std::uint16_t port);
+// Those between two moments; nothing when there was no such socket at one of them.
+[[nodiscard]] std::optional<std::uint64_t> lost_between(const datagram_losses& before,
+                                                        const datagram_losses& after);
+
 } // namespace load

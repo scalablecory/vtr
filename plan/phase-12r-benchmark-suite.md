@@ -331,6 +331,15 @@ for each core. For the owner: point it at any server and read the table.
           side for a broken rule, for datagrams that the tool lost and for its own lack
           of places; a random error number had a name (`load_http3_faults_test`). The
           first three for HTTP/1.1 and HTTP/2 too, where they have them.
+    - [x] What its second reader found (2026-12-29): the tool's own delay was told with
+          `--rate` alone; one request that was refused 4,200 times counted as so many, and
+          went round without a pause; a server that refuses all, or answers against the
+          rules alone, was said to take no connection. The datagrams that the server's
+          sockets lost are told of its side, on Linux (`load_http3_faults_test`,
+          `load_http3_program_test`).
+      - [ ] A server that ends each connection gently and answers nothing gets one new
+            connection without a pause, since one that ends and still owes answers is as a
+            good server does it.
     - [ ] The tool makes one system call for each datagram: 15,285 instructions a request
           at 100 at once, against 2,846 by HTTP/1.1 (the reader, 2026-12-29). Several in
           one call (`sendmmsg` or GSO through the ring; `net::system_network`'s socket has

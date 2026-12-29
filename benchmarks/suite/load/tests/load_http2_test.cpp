@@ -579,7 +579,7 @@ TEST_CASE("load: a server that ends a connection of HTTP/2 with an error is told
   CHECK_EQ(told.right, told.asked);
   CHECK_EQ(told.sent_again + told.dropped + told.lost, 0u);
   CHECK(told.thrown_back > 100);
-  CHECK_EQ(told.went_wrong(), told.thrown_back);
+  CHECK_EQ(told.went_wrong(), told.thrown_back_requests);
   // Those of the first second do not count.
   CHECK(near(static_cast<double>(told.broken_off), static_cast<double>(seen.connections) * 10 / 11,
              10));
@@ -594,6 +594,48 @@ TEST_CASE("load: a server that ends a connection of HTTP/2 with an error is told
   CHECK(!has(text, "That is ordinary."));
   CHECK(std::ranges::contains(load::flaws(*options, 1, runs, {}),
                               std::string("connections ended with an error")));
+}
+
+TEST_CASE("load: a server of HTTP/2 that refuses is asked ever more slowly, until it answers") {
+  load::part what = a_part();
+  what.at_once = 8;
+  what.settles = {};
+  what.measured = 2_s;
+  http2_behaviour how;
+  how.answer = [](std::uint64_t) { return stream_answer{.reset = true, .refuses = true}; };
+  http2_served seen;
+  const load::tally never = run(what, how, seen);
+  CHECK_EQ(seen.connections, 1u);
+  CHECK_EQ(never.refused_requests, 8u);
+  CHECK_EQ(never.unanswered, 8u);
+  CHECK(never.refused > 8 * 15);
+  CHECK(never.refused < 8 * 55);
+
+  // The first one is answered after 300 ms, when the second is refused for the 20th time and
+  // rests: it goes out at once.
+  how.answer = [](std::uint64_t number) {
+    const bool refuses = number != 0 && number <= 20;
+    return stream_answer{
+        .takes = number == 0 ? 300_ms : 1_ms, .reset = refuses, .refuses = refuses};
+  };
+  http2_served rare;
+  const load::tally due = run(what, how, rare, 6);
+  CHECK_EQ(due.refused, 20u);
+  CHECK_EQ(due.right, due.asked);
+  CHECK(near(ms(due.latency.within(900)), 247.5, 3)); // due 53 ms after the first one
+}
+
+TEST_CASE("load: a server that ends each connection at its first request is not asked at once") {
+  load::part what = a_part();
+  what.at_once = 4;
+  http2_behaviour how;
+  how.goes_after = 1;
+  how.goes_with = http2::error_code::enhance_your_calm;
+  http2_served seen;
+  const load::tally told = run(what, how, seen);
+  CHECK_EQ(told.right, 0u);
+  CHECK(told.broken_off > 5);
+  CHECK(seen.connections < 30); // the pauses grow to a second
 }
 
 TEST_CASE(

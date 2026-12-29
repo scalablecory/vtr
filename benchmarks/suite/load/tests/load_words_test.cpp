@@ -328,10 +328,10 @@ TEST_CASE("load: a run's line says how many requests went wrong, in whatever way
   seen.wrong_content = 200;
   seen.changed = 30;
   seen.lost = 4;
-  seen.dropped = 50'000;
+  seen.right_late = 50'000; // answered in the end
   CHECK(has(load::run_line(what, 1, seen), ", P99 1.00 ms; 51,234 went wrong\n"));
   seen.malformed = 100'000;
-  seen.refused = 2'000'000;
+  seen.cut_off = 2'000'000;
   CHECK(has(load::run_line(what, 1, seen), ", P99 1.00 ms; 2,151,234 went wrong\n"));
 }
 
@@ -341,7 +341,7 @@ TEST_CASE("load: the report says who broke a rule, refused a request or lost a d
   seen.malformed = 100;
   seen.cut_off = 200;
   seen.reset_with = "H3_INTERNAL_ERROR";
-  seen.refused = 300;
+  seen.refused = seen.refused_requests = 300;
   seen.broke_rules = 1;
   seen.broke_rule = "H3_FRAME_ERROR";
   seen.unanswered = 500;
@@ -353,7 +353,7 @@ TEST_CASE("load: the report says who broke a rule, refused a request or lost a d
                   "has a head over 16 KB, and do not count as done.\n"));
   CHECK(has(text, "\nThe server's reason, the last time: H3_INTERNAL_ERROR.\n"));
   CHECK(has(text, "\n300 requests (1.5 %) were refused by the server before it had begun with "
-                  "them. They were sent again,"));
+                  "them. They were sent again, after a pause when it refused one after another,"));
   CHECK(has(text, "\n1 connection was ended by this program, since the server broke a rule: "
                   "H3_FRAME_ERROR.\n"));
   CHECK(has(text, "\n400 requests (2.0 %) of these never got a stream: the server took no more at "
@@ -370,20 +370,78 @@ TEST_CASE("load: the report says who broke a rule, refused a request or lost a d
 TEST_CASE("load: requests that were dropped have a line, and those sent again as usual another") {
   const load::options what = *typed({"localhost"});
   load::tally seen = ten_seconds(1000, 1_ms);
-  seen.dropped = 500;
+  seen.dropped = seen.dropped_requests = 500;
   CHECK(has(told(what, {seen}),
             "\n500 requests (5.0 %) were dropped: the server ended the connection without a word"));
   CHECK(!has(told(what, {seen}), "ordinary"));
-  seen.dropped = 0;
-  seen.sent_again = 500;
+  seen.dropped = seen.dropped_requests = 0;
+  seen.sent_again = seen.sent_again_requests = 500;
   CHECK(has(told(what, {seen}), "\n500 requests (5.0 %) were sent again, as the server had said"));
   CHECK(!has(told(what, {seen}), "dropped"));
   // Which it was nobody knows, so it is not said to be ordinary.
-  seen.sent_again = 0;
-  seen.idle_dropped = 20;
+  seen.sent_again = seen.sent_again_requests = 0;
+  seen.idle_dropped = seen.idle_requests = 20;
   CHECK(has(told(what, {seen}), "\n20 requests (0.20 %) were sent again: their connection ended "
                                 "just after it had been idle"));
   CHECK(!has(told(what, {seen}), "ordinary"));
+}
+
+TEST_CASE("load: a request that went out again and again is one request, and its times are told") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 1_ms);
+  seen.refused_requests = 1;
+  seen.refused = 4200;
+  seen.dropped_requests = 2;
+  seen.dropped = 4300;
+  seen.sent_again_requests = 3;
+  seen.sent_again = 4400;
+  seen.thrown_back_requests = 4;
+  seen.thrown_back = 4500;
+  const std::string text = told(what, {seen});
+  CHECK(has(text, "\n1 request (0.01 %) were refused by the server before it had begun with them, "
+                  "4,200 times in all. They"));
+  CHECK(has(text, "\n2 requests (0.02 %) were dropped, 4,300 times in all: the server"));
+  CHECK(has(text, "\n3 requests (0.03 %) were sent again, 4,400 times in all, as the server"));
+  CHECK(has(text, "\n4 requests (0.04 %) were thrown back by that, 4,500 times in all. They"));
+  CHECK_EQ(seen.went_wrong(), 0u); // which of them had an answer is counted by itself
+}
+
+TEST_CASE("load: without a rate the tool's own delay is told too, and the server is not full") {
+  const load::options what = *typed({"localhost"});
+  load::tally seen = ten_seconds(1000, 40_ms);
+  seen.lateness = {};
+  for (int i = 0; i < 200; ++i)
+    seen.lateness.add(10_ms);
+  const auto late = [&](const load::server_use& server) {
+    return told(what, {seen}, true, server);
+  };
+  const std::string alone = late({});
+  CHECK(has(alone,
+            "\nOf these times the tool itself took at least P50 10.0 ms, P99 10.0 ms. That is "
+            "over a tenth: they are the tool's as much as the server's, and the server may "
+            "be able to do more.\n"));
+  CHECK(!has(alone, "all that it could do"));
+  CHECK(load::flaws(what, 1, {&seen, 1}, {}) == std::vector<std::string>{"the tool was late"});
+  // Idle processors are no word of a disk then, and full ones are the server's all the same.
+  CHECK(!has(late({"shop", 4, {0.3}}), "waited for something else"));
+  CHECK(has(late({"shop", 4, {0.97}}), "all that it could do"));
+  CHECK(!has(told(what, {ten_seconds(1000, 40_ms)}), "the tool itself"));
+}
+
+TEST_CASE("load: datagrams that a server of HTTP/3 lost are told of its side, or as not known") {
+  const std::vector<load::tally> runs = {ten_seconds(1000, 1_ms)};
+  const load::options quic = *typed({"https://localhost/", "--http3"});
+  const auto text = [&](std::optional<std::uint64_t> lost) {
+    return told(quic, runs, true, {.datagrams_lost = lost});
+  };
+  CHECK(has(text(61'000), "\n61,000 datagrams that came for the server found no more room in its "
+                          "sockets, and the system threw them away. This program sent the same "
+                          "again after a while, and that wait is in the times above.\n"));
+  CHECK(has(text(1), "\n1 datagram that came for the server found no more room in its sockets, and "
+                     "the system threw it away."));
+  CHECK(!has(text(0), "datagram"));
+  CHECK(has(text(std::nullopt), "\nWhether datagrams for the server got lost is not known: "));
+  CHECK(!has(told(*typed({"localhost"}), runs), "datagram")); // TCP has none
 }
 
 TEST_CASE("load: a server that takes only some of the connections: how many would do") {
@@ -574,7 +632,7 @@ TEST_CASE("load: requests that were perhaps dropped are marked on the run's line
   const load::options what = *typed({"localhost"});
   load::tally seen = ten_seconds(1000, 1_ms);
   CHECK(!has(load::run_line(what, 1, seen), "perhaps"));
-  seen.idle_dropped = 12;
+  seen.idle_requests = 12;
   CHECK(has(load::run_line(what, 1, seen), "; 12 perhaps dropped\n"));
   CHECK(load::flaws(what, 1, {&seen, 1}, {}) == std::vector<std::string>{"12 perhaps dropped"});
 }
@@ -692,7 +750,7 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   const load::tally good = ten_seconds(1000, 1_ms);
   CHECK(flaws(good, fine) == words{});
   load::tally bad = good;
-  bad.dropped = 1200;
+  bad.right_late = 1200;
   CHECK(flaws(bad, fine) == words{"1,200 went wrong"});
   bad = good;
   bad.unanswered = 7;

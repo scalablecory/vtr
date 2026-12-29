@@ -48,6 +48,17 @@ struct tally {
   std::uint64_t dropped = 0;
   // Times that the server refused a request alone, before it had begun with it: it went out again.
   std::uint64_t refused = 0;
+  // The five counts of what went out again are of times: a request can be in one of them more than
+  // once. These are the requests, each once for each count.
+  std::uint64_t sent_again_requests = 0;
+  std::uint64_t dropped_requests = 0;
+  std::uint64_t refused_requests = 0;
+  std::uint64_t thrown_back_requests = 0;
+  std::uint64_t idle_requests = 0;
+  // Of `right` and of `changed`, those whose request had been dropped, refused or thrown back
+  // before; and of the others those that had been idle_dropped.
+  std::uint64_t right_late = 0, changed_late = 0;
+  std::uint64_t right_after_idle = 0, changed_after_idle = 0;
   // Those that went out again since their connection had ended with an error. How many connections
   // the server ended so, and how many this program, since the server had broken a rule; and the
   // last error's name of each kind, of static storage.
@@ -56,7 +67,8 @@ struct tally {
   std::string_view broken_off_with;
   std::uint64_t broke_rules = 0;
   std::string_view broke_rule;
-  // Datagrams that came and that a socket of this program had no room for, in the whole run.
+  // Datagrams that came and that a socket of this program had no room for, since the measured time
+  // began.
   std::uint64_t datagrams_lost = 0;
   // The fewest requests that the server took at once on a connection, by its own word.
   std::size_t least_at_once = std::numeric_limits<std::size_t>::max();
@@ -99,6 +111,15 @@ struct tally {
     dropped += other.dropped;
     refused += other.refused;
     thrown_back += other.thrown_back;
+    sent_again_requests += other.sent_again_requests;
+    dropped_requests += other.dropped_requests;
+    refused_requests += other.refused_requests;
+    thrown_back_requests += other.thrown_back_requests;
+    idle_requests += other.idle_requests;
+    right_late += other.right_late;
+    right_after_idle += other.right_after_idle;
+    changed_late += other.changed_late;
+    changed_after_idle += other.changed_after_idle;
     broken_off += other.broken_off;
     if (!other.broken_off_with.empty())
       broken_off_with = other.broken_off_with;
@@ -130,11 +151,17 @@ struct tally {
   // the same moment, which is a matter of microseconds: when more than one in a hundred went so,
   // the server dropped them.
   void settle() noexcept {
-    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent)
+    if (idle_dropped > 1 && idle_dropped * 100 > idle_sent) {
       dropped += std::exchange(idle_dropped, 0);
+      dropped_requests = std::min(asked, dropped_requests + std::exchange(idle_requests, 0));
+      right_late += std::exchange(right_after_idle, 0);
+      changed_late += std::exchange(changed_after_idle, 0);
+    }
     if (changed <= right)
       return;
     page_changes = true;
+    right_late += std::exchange(changed_late, 0);
+    right_after_idle += std::exchange(changed_after_idle, 0);
     right += changed;
     changed = 0;
     done_in_time += changed_in_time;
@@ -143,10 +170,10 @@ struct tally {
     changed_latency = {};
   }
 
-  // The requests that did not get the right answer, or not at once.
+  // The requests that got a wrong answer or lost it, or the right one only after they had gone
+  // wrong. Each counts once, so there are never more than were asked.
   [[nodiscard]] std::uint64_t went_wrong() const noexcept {
-    return wrong_status + wrong_content + changed + malformed + lost + cut_off + dropped + refused +
-           thrown_back;
+    return wrong_status + wrong_content + changed + malformed + lost + cut_off + right_late;
   }
 };
 

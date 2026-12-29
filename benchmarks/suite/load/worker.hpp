@@ -257,6 +257,10 @@ private:
       switch (how) {
       case end::right:
         ++seen_.right;
+        if ((one.had & after_trouble) != 0)
+          ++seen_.right_late;
+        else if ((one.had & after_idle) != 0)
+          ++seen_.right_after_idle;
         seen_.latency.add(now - one.due);
         break;
       case end::wrong_status:
@@ -267,6 +271,10 @@ private:
         break;
       case end::changed:
         ++seen_.changed;
+        if ((one.had & after_trouble) != 0)
+          ++seen_.changed_late;
+        else if ((one.had & after_idle) != 0)
+          ++seen_.changed_after_idle;
         seen_.changed_latency.add(now - one.due);
         break;
       case end::malformed:
