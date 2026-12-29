@@ -5,9 +5,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - An answer, a refusal, a read of a request's body and a handler's end give a turn to
-  their own QUIC connection, no longer to every one the server holds. A stop and the
-  server's one timer still turn all of them, and each turn still looks through the states
-  of all connections (`server`'s list), so the work of a turn grows with their number.
+  their own QUIC connection, no longer to every one the server holds.
+- No turn of `server` looks through its connections: a turn finds its
+  connection's state without a search (`quic::connection::user`), the timer for
+  `stall_timeout`, `idle_timeout` and a stop gives a turn to those that are due alone, and
+  `max_connections_per_address` counts in a tree of addresses. Only a stop and its end
+  still turn every connection. The state of a connection whose slot another client takes
+  goes at that moment, not at the next turn. Over a real socket
+  (a program like `examples/http3_first.cpp` with more slots and AES-NI, 2,000 requests a
+  second for five seconds, on a busy PC) a request took 44,200 instructions with 100
+  connections and 48,500 with 10,000, all answered.
+- `max_connections_per_address` takes a record of an address from the server's heap; a
+  connection for which there is none is closed (`refused_connections`).
 - Fixed: a response whose head the heap refused is reset at once, not when its handler
   ends.
 - Usage guide unchanged: no call and no answer differs.

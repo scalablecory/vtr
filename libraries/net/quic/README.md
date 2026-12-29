@@ -64,8 +64,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information, and the
-  stream send and receive buffers.
+  `connection_storage`), its `config`, `stats`, events and close information, the
+  stream send and receive buffers, and `connection_user`, what a protocol over QUIC keeps
+  for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
   connection ID, Version Negotiation, Retry, stateless resets, the records
   (`closed_connection`) that answer for closed connections whose slots went to others, and
@@ -250,7 +251,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   error. `quic_endpoint_test` (20): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
-  `quic_endpoint_names_test` (10) and `quic_id_table_test` (6): the index, also without
+  `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
 - One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost

@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `driver::wake(connection)`, a turn for one connection of the server;
   `driver::wake()` still runs all. The end of a wait by a timer now runs only the
   connections whose timer is due: hazard "A server's connection sends in its own turn".
+- Added: `connection_user`, what a protocol over QUIC keeps for a connection
+  (`connection::set_user`, `user`): found without a search, and told when the connection
+  is made anew or destroyed. `endpoint::slot_of` and `in_use`.
 - Added: for a driver of one's own, `endpoint::ready`, `ready_first`, `ready_all`,
   `next_turn`, `settle`, `any_ready` and `next_timeout`; for tests `consistent`.
 - Fixed: a client that the socket could not send to (no route, a refusal by ICMP) made the

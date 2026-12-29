@@ -27,11 +27,15 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).
-  - [ ] HTTP/3 with 10,000 connections and more over a real socket is untested: the load
-        tool has no HTTP/3 yet.
-  - [ ] `http3::server` looks through the states of all connections in each turn
-        (`live_of`, `sweep`, `free_dead`), for each new one (`from_address`) and while it
-        stops (`slots_ended`), and its one timer turns all of them.
+  - [x] No turn of `http3::server` looks through its connections
+        (`http3_server_many_test`): a request takes 44,200 instructions with 100 of them,
+        46,300 with 1,000 and 48,500 with 10,000, over a real socket at 2,000 requests a
+        second.
+  - [ ] Those were runs of five seconds on loopback with a trial server, whose UDP receive
+        buffer of 4 MiB was set by hand: no host of ours asks for one, and what comes in
+        while a server is busy may then be dropped. 40,000 connections are untested.
+  - [ ] A request with 100 connections takes four turns, 44,200 instructions, against two
+        and 29,200 with 10: the acknowledgement goes in a packet of its own.
   - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
         their number is a limit that nobody configured (decision 0287 item 9).
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
