@@ -9,7 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   away and stays with it while it is incomplete; the body reader pauses the watch before
   each read and restarts it after, so one read is outstanding. A request whose body fills
   the buffer with no spare room is not watched while the handler leaves it unread. A
-  failed read leaves the buffer and the body borrowed from it intact.
+  pipelined request already in the buffer after a buffered awaited request ends the watch
+  without stopping its handler. A failed read leaves the buffer and the body borrowed
+  from it intact.
   Usage guide unchanged: the guide does not mention the peer watch.
 - `reason_phrase` (`parser.hpp`) names every standard HTTP status, the registered
   extensions (507 among them) and the 1xx, 2xx and 3xx codes it left as "Status": 401,

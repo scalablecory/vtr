@@ -446,6 +446,7 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
   peer_watch watch;
   watch.in = &in;
   watch.dropped = &handler_stop.source();
+  watch.consumed = b.consumed;
   if constexpr (pulling) {
     if (b.pulled.reader != nullptr) {
       watch.reader = b.pulled.reader;
@@ -555,6 +556,8 @@ vtr::task<void> connection<Stream, Timers, Handler, Frames>::watch_peer(peer_wat
   for (;;) {
     if (w.quit.requested() || w.in->tailroom() == 0)
       break;
+    if (w.reader == nullptr && w.in->size() > w.consumed)
+      break; // a pipelined request is already buffered, not a drop
     const body_buffered before =
         w.reader != nullptr ? w.reader->buffered_state() : body_buffered::complete;
     if (w.reader != nullptr && before == body_buffered::more)

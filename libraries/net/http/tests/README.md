@@ -31,7 +31,8 @@ What each test covers, the evidence behind the README's Verification.
 - `tests/http_awaited_test.cpp` (`http_awaited_test`): the awaited kind: the response sent
   only when the awaitable completes, its throw a 500 before the head, pipelining, no
   response buffer (503), frames from the allocator given; the peer watch: a half-close or
-  a reset stops the handler, with or without a body, `detach()` refused while watched.
+  a reset stops the handler, with or without a body, a pipelined request already in the
+  buffer ends the watch without stopping the handler, `detach()` refused while watched.
 - `tests/http_mixed_test.cpp` (`http_mixed_test`, 19 cases): the mixed kind: requests
   served by the kind `streams(head)` picks, pipelined in order; a held awaited response
   sent before the close of the streamed request behind it that aborts (with nothing

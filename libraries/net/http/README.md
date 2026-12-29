@@ -136,7 +136,8 @@ between two per request:
   connection's allocator) by reading its buffer's spare room; the peer's end of stream or
   a failed read requests the stop. The watch reads body bytes into the buffer for the
   handler (it does not take them away), keeps watching while the body is incomplete, and
-  a pipelined request after the body ends it and stays for the next request; a body
+  a pipelined request after the body, already in the buffer or read later, ends it and
+  stays for the next request; a body
   reader pauses the watch before it reads and restarts it as it returns to the handler,
   so one read is outstanding at a time. `detach()` is refused while a read is
   outstanding; a failed read leaves the buffer, and the body in it, intact.

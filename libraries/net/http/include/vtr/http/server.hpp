@@ -256,8 +256,10 @@ private:
   // `reader` is the request's body reader when it has one (a mixed request, or a pulling
   // request); the watch reads body bytes into `in` for it (not steals them), keeps
   // watching while the body is incomplete, and ends without a loss when the body is
-  // complete with a pipelined request after it (buffered or read later). `reading` is true
-  // while a read is outstanding: `detach()` is refused then. `start_on_read` lets the body
+  // complete with a pipelined request after it (buffered or read later). `consumed` is what
+  // `in` held of this request when the handler ran; without a reader, bytes beyond it are
+  // already a pipelined request and end the watch without a loss. `reading` is true while
+  // a read is outstanding: `detach()` is refused then. `start_on_read` lets the body
   // reader restart the watch as it returns to the handler; false during the post-handler
   // drain.
   struct peer_watch {
@@ -266,6 +268,7 @@ private:
     io::cancel_source quit;               // cancels the watch's read
     vtr::task<void> task;                 // watch_peer, while it runs
     body_reader* reader = nullptr;
+    std::size_t consumed = 0; // bytes of `in` holding this request
     peer_loss lost = peer_loss::none;
     bool reading = false;
     bool start_on_read = false;

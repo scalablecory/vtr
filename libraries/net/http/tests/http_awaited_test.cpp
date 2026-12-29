@@ -186,6 +186,22 @@ TEST_CASE("http: an awaited handler stops when its peer half-closes while it wai
   CHECK(reply.ends_with("\r\n\r\nwaited /watch")); // and its answer still goes out
 }
 
+TEST_CASE("http: an awaited handler answers when its peer half-closes after a body and a "
+          "pipelined request") {
+  afixture f;
+  std::string reply;
+  const instant start = f.w.now();
+  REQUIRE(f.run(exchange(
+      f,
+      "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx"
+      "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
+      &reply)));
+  CHECK(!f.h.stopped);
+  CHECK(f.w.now() - start >= seconds(60)); // the handler's own sleep ended it, not the peer
+  CHECK(reply.ends_with("\r\n\r\nwaited /x"));
+  CHECK_EQ(f.h.calls, 2);
+}
+
 TEST_CASE("http: an awaited handler stops when its peer resets while it waits after a body") {
   afixture f;
   auto [client, server] = sim::legacy::make_stream_pair(f.b);
@@ -205,14 +221,11 @@ TEST_CASE("http: an awaited handler stops when its peer resets while it waits af
 TEST_CASE("http: an awaited handler cannot detach its request while the peer is watched") {
   afixture f;
   std::string reply;
-  REQUIRE(f.run(exchange(f,
-                         "GET /detach HTTP/1.1\r\nHost: a\r\n\r\n"
-                         "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
-                         &reply, 0, {}, false))); // open: the server's idle timeout ends it
+  REQUIRE(f.run(
+      exchange(f, "GET /detach HTTP/1.1\r\nHost: a\r\n\r\n", &reply, 0, {}, false)));
   CHECK(!f.h.detached);
   CHECK_EQ(f.h.budget.refused, 1u);
-  CHECK(reply.find("waited /detach") != std::string::npos);
-  CHECK(reply.find("waited /x") != std::string::npos); // the connection served on
+  CHECK(reply.ends_with("\r\n\r\nwaited /detach")); // the connection served it
 }
 
 TEST_CASE("http: the statuses a handler answers for a failed upstream have their reasons") {
