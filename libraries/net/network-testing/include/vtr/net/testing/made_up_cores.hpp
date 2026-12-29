@@ -160,10 +160,14 @@ struct made_up_system {
   // The loop looks at every core in each of its turns.
   struct bell {
     void ring() noexcept {}
-    static task<void> wait(made_up_core& net, io::cancel_token stop) {
+  };
+  struct ear {
+    ear(made_up_core& on, bell&) noexcept : net(on) {}
+    task<void> wait(io::cancel_token stop) {
       sync::event never(net.loop());
       (void)co_await never.wait(stop);
     }
+    made_up_core& net;
   };
   struct watched {};
   struct sleep {

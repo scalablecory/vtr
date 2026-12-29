@@ -17,14 +17,17 @@ port serves. [USAGE.md](USAGE.md) shows it in use.
   sources a DNS resolver takes.
 - Everything over IPv4 and over IPv6, where sockets are dual-stack: an IPv4 peer appears
   as a mapped address.
-- A doorbell that any thread rings to wake the port's (decision 0214).
+- A doorbell that any thread rings to wake the port's (decision 0214), also by a ringer
+  that is there before the port and after it.
+- A listener that belongs to no port, whose connections any port can serve.
 - A hook for another completion queue served by the same loop (`packet_source`), and the
   option `registered_io`, which opens a socket for `hal/windows/rio`.
 
 API: `vtr/iocp/port.hpp` (`port`, `monotonic_clock`, `from_win32`, `packet_source`),
 `vtr/iocp/net.hpp` (`tcp_stream`, `tcp_listener`, `connect`, `udp_socket`,
 `udp_socket_source`, `tcp_stream_source`, and `tcp6_stream` and the others for IPv6),
-`vtr/iocp/doorbell.hpp` (`doorbell`).
+`vtr/iocp/doorbell.hpp` (`doorbell`, `ringer`),
+`vtr/iocp/unattached.hpp` (`unattached_listener`).
 Without an executor, the port is the only loop: `examples/iocp_echo.cpp`.
 
 Untrusted input: none (Windows parses the network; the ancillary data comes from it).
@@ -36,6 +39,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   flight), `op_payload` (what an operation keeps), addresses and error codes.
 - `include/vtr/iocp/net.hpp`: the sockets, their options and sources, and `connect`.
 - `include/vtr/iocp/doorbell.hpp`, `src/doorbell.cpp`: the doorbell, linked only where used.
+- `include/vtr/iocp/unattached.hpp`: a listener without a port, for a thread that accepts
+  for others.
 - `src/native.hpp`: an operation's storage as Windows sees it, and ntdll's functions.
 - `src/port.cpp`: the port, its timer, cancellation and close.
 - `src/net.cpp`: the operations and the sockets' opening.
@@ -58,7 +63,11 @@ an open socket.
 A doorbell is the one object here that other threads touch, and only through `ring()`,
 which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can
 ring it any more and no wait is pending. A wait that is canceled or abandoned leaves its
-rings for the next.
+rings for the next. A `ringer` is an object of its own for threads that ring while no port
+is there: it outlives the doorbells that are opened on it, one at a time.
+
+An `unattached_listener` is of one thread at a time. What it accepts is a socket's number,
+which the caller attaches to a port or discards.
 
 A port belongs to one thread. Its slots come from `alloc::pages` in 16 KiB chunks, or from
 the `io::op_page_source` it is given. An operation that cannot get one fails at once with
@@ -88,6 +97,8 @@ them.
   has no port left. Connections that ended keep theirs for minutes.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
+- An `unattached_listener` throws as `listen`, and `invalid_argument` for `registered_io`;
+  its `accept` throws nothing: a socket, `nobody`, or the code.
 - A UDP receive and send keep `io::is_datagram_outcome`'s codes as values, since any host
   can forge the ICMP message behind them: on a socket bound with `report_unreachable`, a
   port unreachable is `connection_refused`, once, on the next receive. They throw
@@ -152,8 +163,8 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loo
 `tests/mutations.json`.
 
 - The async-io contracts over IPv4 and IPv6, the promises of decision 0211, the port's
-  waits and errors, the doorbell, and the limits. No descriptor for an accept is tested
-  **by injection only**.
+  waits and errors, the doorbell, the listener without a port, and the limits. No
+  descriptor for an accept is tested **by injection only**.
 - The upper layers over it: `tests/windows/` (HTTP, HTTP/2, TLS, QUIC, DNS, NTP, DHCP).
 - **Not run**: the exchange stream contract (`stream_exchange_contract.hpp`); iocp has no
   native exchange stream.

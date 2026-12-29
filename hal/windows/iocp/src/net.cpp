@@ -5,6 +5,7 @@
 #include <memory>
 #include <vtr/io/gather.hpp>
 #include <vtr/iocp/net.hpp>
+#include <vtr/iocp/unattached.hpp>
 
 #include <mstcpip.h>
 
@@ -85,6 +86,14 @@ void bind_or_raise(native_socket socket, const socket_address& at, bool any_port
   if (code == WSAEACCES)
     io::raise_failure(io::error::address_in_use);
   raise_last();
+}
+
+// Throws: as bind_or_raise.
+void listen_or_raise(native_socket socket, const socket_address& at, bool any_port, int backlog) {
+  raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));
+  bind_or_raise(socket, at, any_port);
+  if (::listen(socket, queue_of(backlog)) != 0)
+    raise_last();
 }
 
 using name_function = int(WSAAPI*)(SOCKET, ::sockaddr*, int*);
@@ -377,11 +386,7 @@ basic_tcp_listener<E> basic_tcp_listener<E>::listen(port& p, const E& ep, int ba
   basic_tcp_listener listener;
   listener.socket_ = new_socket(p, is_v6<E>, SOCK_STREAM, o.registered_io);
   listener.options_ = o;
-  const native_socket socket = listener.socket_.socket();
-  raise_unless(set_option(socket, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, on));
-  bind_or_raise(socket, to_native(ep), ep.port() == 0);
-  if (::listen(socket, queue_of(backlog)) != 0)
-    raise_last();
+  listen_or_raise(listener.socket_.socket(), to_native(ep), ep.port() == 0, backlog);
   return listener;
 }
 
@@ -389,6 +394,75 @@ template <io::endpoint E>
 E basic_tcp_listener<E>::local_endpoint() const noexcept {
   return name_of<E>(socket_.socket(), &::getsockname);
 }
+
+// --- a listener without a port ---------------------------------------------------------------
+
+// Winsock counts who uses it: each port does, and each of these, which may outlive the ports.
+unattached_listener::unattached_listener(const io::ipv6_endpoint& at, int backlog,
+                                         const tcp_options& options) {
+  if (options.registered_io)
+    raise<invalid_argument>(errc::invalid_argument);
+  ::WSADATA data;
+  if (::WSAStartup(MAKEWORD(2, 2), &data) != 0)
+    io::raise_failure(io::error::io_failure);
+  try {
+    socket_ = ::WSASocketW(AF_INET6, SOCK_STREAM, 0, nullptr, 0,
+                           WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT);
+    if (socket_ == no_socket)
+      raise_last();
+    raise_unless(set_option(socket_, IPPROTO_IPV6, IPV6_V6ONLY, off));
+    raise_unless(set_option(socket_, IPPROTO_TCP, TCP_NODELAY, DWORD{options.nodelay}));
+    ::u_long at_once = 1;
+    if (::ioctlsocket(socket_, FIONBIO, &at_once) != 0)
+      raise_last();
+    listen_or_raise(socket_, to_native(at), at.port() == 0, backlog);
+  } catch (...) {
+    close();
+    ::WSACleanup();
+    throw;
+  }
+}
+unattached_listener::~unattached_listener() {
+  close();
+  ::WSACleanup();
+}
+
+io::result<native_socket> unattached_listener::accept() noexcept {
+  if (socket_ == no_socket)
+    return std::unexpected(io::error::closed);
+  // It has the listener's options, and what a port does not expect of a socket: that it does
+  // not wait, and its event, which has to go first.
+  const native_socket made = ::accept(socket_, nullptr, nullptr);
+  if (made == no_socket) {
+    const int code = ::WSAGetLastError();
+    return std::unexpected(code == WSAEWOULDBLOCK ? nobody
+                                                  : from_win32(static_cast<std::uint32_t>(code)));
+  }
+  ::u_long waits = 0;
+  if (::WSAEventSelect(made, nullptr, 0) != 0 || ::ioctlsocket(made, FIONBIO, &waits) != 0) {
+    ::closesocket(made);
+    return std::unexpected(io::error::connection_aborted);
+  }
+  return made;
+}
+
+void unattached_listener::announce_by(void* event) {
+  if (socket_ == no_socket)
+    io::raise_failure(io::error::closed);
+  if (::WSAEventSelect(socket_, event, FD_ACCEPT) != 0)
+    raise_last();
+}
+
+io::ipv6_endpoint unattached_listener::local_endpoint() const noexcept {
+  return name_of<io::ipv6_endpoint>(socket_, &::getsockname);
+}
+
+void unattached_listener::close() noexcept {
+  if (const native_socket mine = std::exchange(socket_, no_socket); mine != no_socket)
+    ::closesocket(mine);
+}
+
+void discard(native_socket socket) noexcept { ::closesocket(socket); }
 
 // --- datagrams ------------------------------------------------------------------------------
 

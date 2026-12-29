@@ -26,6 +26,11 @@ void without_ipv6(bool now) noexcept;
 // Whether the guard there lets a UDP socket be bound to `address`, a sockaddr of `size` bytes,
 // in a program that `asks` name servers (ASKS_NAMES in its CMake line).
 bool may_bind_datagrams(const void* address, int size, bool asks) noexcept;
+// How many of the computer's ports for outgoing connections wait since a client of a listener of
+// this program closed first; there too.
+int ports_left();
+// Panics when they are more than `most`. Each program with a listener does it at its end.
+void end_if_ports_are_left(int most);
 
 inline void print(const io::testing::report& r) {
   if (!r.ok())

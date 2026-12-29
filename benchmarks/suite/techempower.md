@@ -123,6 +123,11 @@ These are TechEmpower's, over HTTP/1.1; the suite also takes them over the other
 which the project never did. The 16 requests at once are not in the rules but in its load
 script (`toolset/test_types/plaintext/plaintext.py`).
 
+**The main line of a comparison** is the requests a second of `/db`, without a rate, named
+before the first measurement: a small answer that needs the database, as most requests of
+real sites do, and all three servers have it. Where a page has it at several numbers of
+connections, these lines are judged together and apart from all others (`contract.md`).
+
 ## What differs from the project's own runs
 
 The page says these, since each moves the numbers:

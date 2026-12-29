@@ -640,14 +640,31 @@ void describe(load::kept::file& out, const bench& on) {
   out.tool = {.name = "load",
               .made_from = load::kept::origin_in(load::note_about_this()),
               .processors = out.on.for_the_tool,
-              .threads = on.threads};
+              .threads = on.threads,
+              .runs_on = load::numbers_text(load::server_process::this_one().given()),
+              .start = {},
+              .arguments = {}};
   if (!on.process)
     return;
   const auto now = on.process->until_now();
   out.server = {.name = on.process->name(),
                 .made_from = load::kept::origin_in(load::note_about(on.process->numbers())),
                 .processors = on.processors,
-                .threads = now ? now->threads.size() : 0};
+                .threads = now ? now->threads.size() : 0,
+                .runs_on = load::numbers_text(on.process->given()),
+                .start = on.process->start(),
+                .arguments = on.process->arguments()};
+}
+
+// The databases as --result keeps them.
+load::kept::databases databases_of(const load::shop_counts& now, const load::cold_line& cold) {
+  return {.contract = now.contract,
+          .data = now.data,
+          .began = now.began,
+          .bytes = now.bytes,
+          .new_orders = now.new_orders,
+          .cold_used = cold.next - 1,
+          .cold = cold.last};
 }
 
 // Now, in UTC.
@@ -670,8 +687,11 @@ int measure(const load::options& what) {
     kept.emplace(what.result);
   std::optional<load::cold_file> cold;
   if (const load::scenario_line* const line = load::find_scenario(what.mix.name);
-      line != nullptr && line->shop)
-    cold.emplace(counts().cold_file);
+      line != nullptr && line->shop) {
+    const load::shop_counts now = counts();
+    cold.emplace(now.cold_file);
+    result.shop = databases_of(now, cold->line());
+  }
   const std::unique_ptr<load::scenario> mix =
       what.mix.name.empty() ? nullptr
                             : load::make_scenario(what.mix, cold ? &cold->line() : nullptr);

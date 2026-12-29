@@ -3,6 +3,7 @@
 #include "../cold.hpp"
 #include "../kept_work.hpp"
 #include "../python.hpp"
+#include "../result.hpp"
 
 #include <array>
 #include <cstdlib>
@@ -43,7 +44,10 @@ const load::shop_counts before = {.orders = orders_before,
                                   .customers = 700,
                                   .asked = 90,
                                   .stored = 40,
-                                  .cold_file = {}};
+                                  .cold_file = {},
+                                  .contract = {},
+                                  .data = {},
+                                  .began = {}};
 // The counts after so many new orders, with three lines and five pieces each, and sessions.
 load::shop_counts after(std::uint64_t orders, std::int64_t sessions = 0) {
   load::shop_counts out = before;
@@ -234,8 +238,48 @@ TEST_CASE("load: a server that looks for sessions in its own memory is a doubt")
   CHECK_EQ(doubt({own}), "It was asked for 50 sessions, and 1,000 requests with one were answered: "
                          "the server looks for them elsewhere, so its work was easier than it is "
                          "to be.");
-  own.asked = 999; // it did so once
-  CHECK(has(doubt({own}), "asked for 999 sessions"));
+  // With 100 under way at once so many questions may have been given up when memcached stood still.
+  own.asked = 900;
+  CHECK_EQ(doubt({own}), "");
+  own.asked = 899;
+  CHECK(has(doubt({own}), "asked for 899 sessions"));
+}
+
+TEST_CASE("load: a result tells no name of a computer and no query of an address") {
+  using load::kept::address_to_keep;
+  const auto to = [](std::string host, std::string path, bool secure = false) {
+    load::target out;
+    out.host = host;
+    out.port = 8080;
+    out.authority = (host.contains(':') ? "[" + host + "]" : host) + ":8080";
+    out.path = std::move(path);
+    out.secure = secure;
+    return out;
+  };
+  CHECK_EQ(address_to_keep(to("127.0.0.1", "/a/b"), false), "http://127.0.0.1:8080/a/b");
+  CHECK_EQ(address_to_keep(to("127.0.0.1", "/a?key=sesame"), true), "http://127.0.0.1:8080/a?...");
+  CHECK_EQ(address_to_keep(to("localhost", "/", true), true), "https://localhost:8080/");
+  CHECK_EQ(address_to_keep(to("::1", "/"), true), "http://[::1]:8080/");
+  CHECK_EQ(address_to_keep(to("anns-computer", "/"), true), "http://localhost:8080/");
+  CHECK_EQ(address_to_keep(to("anns-computer", "/a", true), false), "https://another computer/a");
+  CHECK_EQ(address_to_keep(to("192.0.2.7", "/?"), false), "http://another computer/?...");
+}
+
+TEST_CASE("load: runs with a wrong answer, or work that the databases do not have, have failed") {
+  load::options what;
+  const auto failed = [&what](const load::tally& one, const load::server_use& use) {
+    return load::kept::of(what, std::vector{one}, use, "", {}).failed;
+  };
+  CHECK(!failed({}, {}));
+  load::tally wrong_one;
+  wrong_one.wrong_status = 1;
+  CHECK(failed(wrong_one, {}));
+  load::server_use use;
+  use.cache_doubt = "It was asked for 0 sessions.";
+  CHECK(failed({}, use));
+  use = {};
+  use.not_kept.emplace_back("it has 0 orders");
+  CHECK(failed({}, use));
 }
 
 TEST_CASE("load: a server whose sessions do not stay in memcached is a doubt") {

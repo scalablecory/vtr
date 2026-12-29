@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <memory>
+#include <optional>
 #include <vtr/core/panic.hpp>
 #include <vtr/iocp/doorbell.hpp>
 
@@ -13,11 +14,22 @@ namespace {
 constexpr auto status_canceled = static_cast<NTSTATUS>(0xc0000120);
 } // namespace
 
-// The one part another thread touches is `rung` and the event. The event is auto-reset and
-// stays set until a tie or a packet takes it, so a ring at any moment is either in the count
-// that is read next or has left the event set for the next tie.
+ringer::ringer() : event_(::CreateEventW(nullptr, FALSE, FALSE, nullptr)) {
+  if (event_ == nullptr)
+    io::raise_failure(from_win32(::GetLastError()));
+}
+ringer::~ringer() { ::CloseHandle(event_); }
+void ringer::ring() noexcept {
+  // The count first: the event says that it is there.
+  rung_.fetch_add(1, std::memory_order_release);
+  ::SetEvent(event_);
+}
+
+// The one part another thread touches is the ringer. Its event is auto-reset and stays set
+// until a tie or a packet takes it, so a ring at any moment is either in the count that is
+// read next or has left the event set for the next tie.
 struct doorbell::state : packet_source {
-  explicit state(port& p) noexcept : on(p) {
+  state(port& p, ringer* given) : on(p), by(given != nullptr ? *given : own.emplace()) {
     pass = [](packet_source& s, bool) noexcept { return static_cast<state&>(s).look(); };
     packet = [](packet_source& s) noexcept {
       auto& arrived = static_cast<state&>(s);
@@ -32,9 +44,8 @@ struct doorbell::state : packet_source {
   state(const state&) = delete;
   state& operator=(const state&) = delete;
   ~state() {
-    for (HANDLE handle : {wait_packet, event})
-      if (handle != nullptr)
-        ::CloseHandle(handle);
+    if (wait_packet != nullptr)
+      ::CloseHandle(wait_packet);
   }
 
   // Ends the pending wait if it can be, else has the event's next set queue a packet. True
@@ -43,7 +54,7 @@ struct doorbell::state : packet_source {
     if (waiter == nullptr)
       return false;
     if (!waiter->canceled_) {
-      const std::uint64_t count = rung.exchange(0, std::memory_order_acquire);
+      const std::uint64_t count = by.rung_.exchange(0, std::memory_order_acquire);
       if (count == 0) { // a ring already counted had left the event set
         tie();
         return false;
@@ -63,7 +74,7 @@ struct doorbell::state : packet_source {
     if (std::exchange(tied, true))
       return;
     BOOLEAN signaled = FALSE;
-    const NTSTATUS status = ::NtAssociateWaitCompletionPacket(wait_packet, on.handle(), event,
+    const NTSTATUS status = ::NtAssociateWaitCompletionPacket(wait_packet, on.handle(), by.event_,
                                                               static_cast<packet_source*>(this),
                                                               nullptr, 0, 0, &signaled);
     VTR_ASSERT(status >= 0); // made at open, and in use only while tied
@@ -71,20 +82,19 @@ struct doorbell::state : packet_source {
   }
 
   port& on;
-  HANDLE event = nullptr;             // auto-reset
-  HANDLE wait_packet = nullptr;       // ties the event to the port, once per tie
-  std::atomic<std::uint64_t> rung{0}; // since the last completed wait
-  std::uint64_t taken = 0;            // by the last completed wait
-  wait_awaiter* waiter = nullptr;     // the pending wait
-  bool tied = false;                  // a packet of ours is, or will be, on the port
-  bool orphan = false;                // the doorbell is gone; the packet's arrival frees this
+  std::optional<ringer> own;      // when it was opened without one
+  ringer& by;                     // not touched once the doorbell is gone
+  HANDLE wait_packet = nullptr;   // ties the event to the port, once per tie
+  std::uint64_t taken = 0;        // by the last completed wait
+  wait_awaiter* waiter = nullptr; // the pending wait
+  bool tied = false;              // a packet of ours is, or will be, on the port
+  bool orphan = false;            // the doorbell is gone; the packet's arrival frees this
 };
 
-doorbell doorbell::open(port& p) {
-  auto made = std::make_unique<state>(p);
-  made->event = ::CreateEventW(nullptr, FALSE, FALSE, nullptr);
-  if (made->event == nullptr)
-    io::raise_failure(from_win32(::GetLastError()));
+doorbell doorbell::open(port& p) { return make(p, nullptr); }
+doorbell doorbell::open(port& p, ringer& by) { return make(p, &by); }
+doorbell doorbell::make(port& p, ringer* by) {
+  auto made = std::make_unique<state>(p, by);
   if (const NTSTATUS status =
           ::NtCreateWaitCompletionPacket(&made->wait_packet, GENERIC_ALL, nullptr);
       status < 0)
@@ -92,11 +102,7 @@ doorbell doorbell::open(port& p) {
   return doorbell(made.release());
 }
 
-void doorbell::ring() noexcept {
-  // The count first: the event says that it is there.
-  state_->rung.fetch_add(1, std::memory_order_release);
-  ::SetEvent(state_->event);
-}
+void doorbell::ring() noexcept { state_->by.ring(); }
 
 std::uint64_t doorbell::rings() const noexcept { return state_->taken; }
 
@@ -138,7 +144,7 @@ void doorbell::wait_awaiter::await_suspend(std::coroutine_handle<> waiter) noexc
       self.on_->on.serve(*self.on_);
     });
   // Rings that an earlier packet announced with nobody waiting are in the count alone.
-  if (canceled_ || on_->rung.load(std::memory_order_relaxed) != 0)
+  if (canceled_ || on_->by.rung_.load(std::memory_order_relaxed) != 0)
     on_->on.serve(*on_);
   else
     on_->tie();

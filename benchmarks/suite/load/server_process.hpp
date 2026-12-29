@@ -55,6 +55,16 @@ struct allowance {
 [[nodiscard]] allowance allowance_of(std::span<const processor_set> first,
                                      std::span<const processor_set> others);
 
+// "0-3,8": the processors of a set by their numbers.
+[[nodiscard]] std::string numbers_text(const processor_set& which);
+
+// A program's arguments as a result may keep them. A password can be in any of them, in any form,
+// so nothing is guessed: the program itself is kept, with "~" for `home`, the names of its
+// options, and of the options that the suite's servers have the numbers and the addresses on this
+// computer. For all else stands "(not kept)".
+[[nodiscard]] std::vector<std::string> arguments_to_keep(std::span<const std::string> arguments,
+                                                         std::string_view home);
+
 // What a file of the system's says; empty when it cannot be read, which a process of anybody's
 // brings about that ends after its file was opened.
 [[nodiscard]] std::string text_of(const std::string& path);
@@ -73,6 +83,8 @@ public:
   behind(const vtr::io::ipv6_endpoint& at, port_kind kind = port_kind::tcp);
   // The error: which of the numbers is no process.
   [[nodiscard]] static std::expected<server_process, std::string> named(std::vector<int> numbers);
+  // This program.
+  [[nodiscard]] static server_process this_one();
 
   // "hello_web (process 4711)", or "nginx (5 processes)".
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
@@ -87,6 +99,13 @@ public:
 
   // On how many processors it may run, by its threads of now.
   [[nodiscard]] allowance processors() const;
+  // Those on which the first threads of its processes may run.
+  [[nodiscard]] processor_set given() const;
+
+  // Of its first process: its arguments_to_keep(), with the program itself, and which
+  // start of a program that was, "4711, 158230.12 s after the computer's". Empty when it has ended.
+  [[nodiscard]] std::vector<std::string> arguments() const;
+  [[nodiscard]] std::string start() const;
 
 private:
   void call_it_by_its_processes();

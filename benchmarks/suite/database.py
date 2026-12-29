@@ -59,7 +59,11 @@ select row_to_json(q) from (select
    ) l on l.order_id = placed.id where placed.total_cents is distinct from l.total) as bad_totals,
   (select count(*) from lines join products p on p.id = lines.product_id
     where lines.price_cents <> p.price_cents) as bad_prices,
-  (select coalesce(sum(customer_id), 0) from placed) as customers) q;""" % {
+  (select coalesce(sum(customer_id), 0) from placed) as customers,
+  (select count(*) from placed) as new_orders,
+  pg_database_size(current_database()) as bytes,
+  to_char(pg_postmaster_start_time() at time zone 'utc',
+          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began) q;""" % {
       'orders': FIRST_ORDERS, 'stock': FIRST_STOCK}
 
 
@@ -94,6 +98,11 @@ def schema():
     return whole
 
 
+def contract_version():
+    with open(os.path.join(HERE, 'contract.md'), encoding='utf-8') as f:
+        return re.search(r'^Version (\d+),', f.read(), re.M).group(1)
+
+
 def ends_with_us(sig):
     """For a child, before it becomes its program: it gets `sig` when the parent has gone."""
     parent = os.getpid()
@@ -122,8 +131,8 @@ class Databases:
             if not os.path.exists(program):
                 raise Missing('%s is not there' % program)
         self.sources = schema()
-        made_from = hashlib.sha256(self.sources.encode()).hexdigest()[:12]
-        self.cluster = os.path.join(root, 'shop-' + made_from)
+        self.made_from = hashlib.sha256(self.sources.encode()).hexdigest()[:12]
+        self.cluster = os.path.join(root, 'shop-' + self.made_from)
         self.sockets = os.path.join(root, 'run')
         self.postgres, self.memcached = free_port(), free_port()
         self.running = {}
@@ -269,7 +278,8 @@ class Databases:
                 # fill it at once (mg with N) has none.
                 if name := {b'cmd_get': 'asked', b'cmd_set': 'stored'}.get(words[1]):
                     counts[name] = int(words[2])
-        return {**counts, 'cold_file': self.cold_file}
+        return {**counts, 'cold_file': self.cold_file, 'contract': contract_version(),
+                'data': self.made_from}
 
     def spawn(self, name, args, sig):
         log = open(os.path.join(self.sockets, name + '.log'), 'wb')

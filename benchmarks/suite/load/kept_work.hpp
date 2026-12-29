@@ -28,6 +28,10 @@ struct shop_counts {
   std::uint64_t bad_totals = 0, bad_prices = 0, customers = 0;
   std::uint64_t asked = 0, stored = 0; // memcached's look-ups and values, since it began
   std::string cold_file;               // for cold_file
+  // The version of contract.md, what the data were made from, when this copy was started in UTC,
+  // its size, and how many of the orders are new.
+  std::string contract, data, began;
+  std::uint64_t bytes = 0, new_orders = 0;
   static constexpr auto json = vtr::json::members();
 };
 // Of now. The error is a line for the person: no shop's database runs here.
