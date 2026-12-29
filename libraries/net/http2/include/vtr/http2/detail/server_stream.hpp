@@ -602,7 +602,21 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   } else if (q.failed && q.status != 0 && !q.head_sent) {
     q.answer = q.status;
   } else if (!out.finished_) {
-    (void)co_await out.finish();
+    bool refused = false;
+    try {
+      (void)co_await out.finish();
+    } catch (const vtr::out_of_space&) {
+      refused = true;
+    } catch (const std::bad_alloc&) {
+      refused = true;
+    }
+    if (refused) { // the response's end had no frame: as no_buffer()
+      ++self.stats_->no_frame;
+      if (q.head_sent)
+        q.reset = true;
+      else
+        q.answer = 503;
+    }
   }
   q.out = nullptr;
   co_await end_of_run{&self, &c};

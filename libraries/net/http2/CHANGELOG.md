@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: a connection that got no memory for a later frame ended while its handlers still
+  ran on what it held. They are stopped and awaited now, and the client's connection
+  closes at once. A streamed response whose end got no frame ended the program; it is a
+  503, or its stream is reset.
+- `server_config::head_timeout` (none by default): the time for the client's preface, a
+  field block to its last CONTINUATION, and each frame but DATA. New hazard: "No deadline
+  for a head unless one is configured".
+- The handlers of streams that a client has reset count to the limit on its streams until
+  they have ended.
+- Fix: a HEAD whose head got no memory was answered 503 with content.
+- Usage guide: its server sets `head_timeout`.
 - A handler with `refusal_response` (`http::refusing_handler`) writes the body of the
   server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503. For that and the
   announced limit below hello_web has 256 bytes more on x86-64: a head that is refused for

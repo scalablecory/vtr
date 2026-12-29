@@ -240,6 +240,7 @@ private:
     to.max_request_buffers = ~std::uint32_t{0};
     to.request_timeout = from.head_timeout + from.body_timeout;
     to.window_timeout = from.write_timeout;
+    to.head_timeout = from.head_timeout;
     return to;
   }
 

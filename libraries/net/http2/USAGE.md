@@ -81,7 +81,8 @@ int main(int argc, char** argv) {
                                   h1_stats, most, stop.token()));
 
   vtr::http2::server_config h2_config; // 100 streams a connection
-  // Each request's head and body within 40 s, as HTTP/1.1's 10 s and 30 s: none unless set.
+  // A head within 10 s of its first octet, as HTTP/1.1's; with its body 40 s: none unless set.
+  h2_config.head_timeout = vtr::time::seconds(10);
   h2_config.request_timeout = vtr::time::seconds(40);
   // A response held back by a closed window for 30 s, as HTTP/1.1's write_timeout: reset.
   h2_config.window_timeout = vtr::time::seconds(30);
@@ -386,6 +387,7 @@ The server answers what it can tell from the frames before or without the handle
 | stopped sending a body while a streaming handler waits in a read, for `read_timeout` | 408, if the response has not started | `timeouts` |
 | sent nothing for `read_timeout` while no handler runs (`idle_timeout` with no stream open) | GOAWAY, the connection closes | `timeouts` |
 | kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
+| sent a head, or its first settings, in pieces for longer than `head_timeout` (none unless set: the example sets it) | GOAWAY, the connection closes | `timeouts` |
 | kept a stream's window closed, no DATA of its response sent for `window_timeout` (none unless set: the example sets it) | RST_STREAM CANCEL; the connection's other streams go on | `window_timeouts` |
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
 | met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
@@ -416,16 +418,17 @@ body did not fit its storage is `complete` with `truncated` set: the rest was re
 thrown away. The client has no deadline for a whole exchange: a server that sends a frame
 before each `read_timeout` keeps it waiting.
 
-Three holds a client can take that the defaults do not end. Without `request_timeout`, a
-client that keeps a request arriving, a frame before each `read_timeout`, holds its
-stream as long as it likes; the example sets one. Without `window_timeout`, a client that
-never reopens a stream's window holds the response waiting for it; the example sets one,
-and past it the stream is reset. It bounds a wait with no DATA sent, not the whole
-response, so a download of any size whose window keeps reopening goes on, and so does one
-whose client reopens it by a few octets just inside each deadline. And while DATA that a
-peer sent before it
-acknowledged the server's SETTINGS does not fit its stream's buffers, the connection reads
-nothing more, and its other streams wait up to `read_timeout`.
+Four holds a client can take that the defaults do not end. Without `head_timeout`, a
+client that sends a head an octet at a time keeps its connection. Without
+`request_timeout`, a client that keeps a request arriving, a frame before each
+`read_timeout`, holds its stream as long as it likes; the example sets both. Without
+`window_timeout`, a client that never reopens a stream's window holds the response waiting
+for it; the example sets one, and past it the stream is reset. It bounds a wait with no
+DATA sent, not the whole response, so a download of any size whose window keeps reopening
+goes on, and so does one whose client reopens it by a few octets just inside each
+deadline. And while DATA that a peer sent before it acknowledged the server's SETTINGS
+does not fit its stream's buffers, the connection reads nothing more, and its other
+streams wait up to `read_timeout`.
 
 ## Testing your program
 

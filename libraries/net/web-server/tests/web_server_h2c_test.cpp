@@ -1,11 +1,11 @@
 // web::serve with web::h2 and without https, on a made-up network: what a connection's first bytes
 // make of it, and what becomes of one that sends too few.
+#include "http2_by_hand.hpp"
 #include "http2_caller.hpp"
 #include "lamp_house.hpp"
 #include <string>
 #include <string_view>
 #include <vector>
-#include <vtr/http2/frame.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h2.hpp>
 
@@ -20,27 +20,6 @@ time::duration waited{};
 
 std::vector<wanted> a_page_and_a_switch() { return {{"/porch"}, {"/porch/on", "PUT"}}; }
 
-// HTTP/2's own beginning, and a SETTINGS frame with nothing in it.
-std::string preface() {
-  return std::string(reinterpret_cast<const char*>(http2::client_preface.data()),
-                     http2::client_preface.size());
-}
-const std::string settings("\0\0\0\4\0\0\0\0\0", 9);
-const std::string settings_seen("\0\0\0\4\1\0\0\0\0", 9);
-
-// The frames of a request for `path` (shorter than 127 letters), and of one that is taken back.
-std::string request(std::string_view path, char stream) {
-  std::string fields = "\x82\x86"; // GET, http
-  fields += '\x04';
-  fields += static_cast<char>(path.size());
-  fields += path;
-  fields += "\x01\x09localhost";
-  std::string all{'\0', '\0', static_cast<char>(fields.size()), '\1', '\5', '\0', '\0', '\0'};
-  return all + stream + fields;
-}
-std::string taken_back(char stream) {
-  return std::string("\0\0\4\3\0\0\0\0", 8) + stream + std::string("\0\0\0\x08", 4);
-}
 // How often `part` is in `text`.
 std::size_t times_in(std::string_view text, std::string_view part) {
   std::size_t count = 0;

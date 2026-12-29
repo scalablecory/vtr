@@ -84,7 +84,7 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     announce(ev.authority); // before the response's HEADERS
 
   stream_ctx* entry = new_ctx(ev.stream);
-  if (!entry) { // only while reset streams' awaited handlers still hold slots
+  if (!entry) { // only while the handlers of reset streams still run and count to the limit
     ++stats_->refused_no_slot;
     c_->reset(ev.stream, error_code::refused_stream); // the client may retry it
     return;
@@ -164,6 +164,7 @@ std::uint16_t
 server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
                                                                 const event& ev) noexcept {
   static_assert(std::is_trivially_destructible_v<http::request_head>); // never destroyed
+  c.head_request = ev.method == "HEAD"; // first: a refusal below has no content for one
   // The arena has no ceiling (the decoder bounded the fields): a failed allocation is its
   // memory refusing, answered 503.
   alloc::arena& arena = c.arena;
@@ -192,7 +193,6 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
   // (RFC 9113 6.5.2), and a list over it is too_large.
   head->field_count = static_cast<std::uint32_t>(fields.size());
   c.head = head;
-  c.head_request = ev.method == "HEAD";
   return 0;
 }
 

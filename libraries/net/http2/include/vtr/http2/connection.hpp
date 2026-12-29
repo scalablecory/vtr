@@ -311,6 +311,13 @@ public:
   // --- state ----------------------------------------------------------------------------
   [[nodiscard]] bool failed() const noexcept { return failed_; }
   [[nodiscard]] bool going_away() const noexcept { return goaway_sent_ || failed_; }
+  // What receive() has taken ends inside something that is to come in one go: the peer's
+  // preface with its SETTINGS (from the start on), a field block whose CONTINUATION is still
+  // due, or a frame in pieces that is not DATA. A caller bounds how long that lasts.
+  [[nodiscard]] bool amid_head() const noexcept {
+    return !settings_received_ || in_block_ ||
+           (piece_.kind != piece_kind::none && piece_.kind != piece_kind::data);
+  }
   // shutdown() was called: from the first of a server's two GOAWAY frames.
   [[nodiscard]] bool shutting_down() const noexcept { return goaway_first_ || going_away(); }
   [[nodiscard]] bool peer_going_away() const noexcept { return peer_goaway_; }

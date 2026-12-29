@@ -373,10 +373,12 @@ added up, not measured:
 | How it keeps them open | What ends each | What bounds their number |
 |---|---|---|
 | it opens no window, so no answer can go | `times::sending`, 30 s | nothing |
+| it opens its window by a byte every 29 s (HTTP/1.1: reads so slowly) | nothing: the 30 s begin again with each piece that goes (phase 16, item 14) | nothing |
+| it sends a head slowly | `times::head`, 10 s, and with it the whole connection | one for a connection |
 | it never ends the body | `times::head` and `times::body`, 40 s | nothing |
 | the program's handler is slow, or an event stream | the handler alone | nothing |
 | it reads nothing at all | the server stops reading while it cannot write, and closes after 30 s | what fits in between |
-| it opens and resets | at once | 200 (`reset_budget`) |
+| it opens and resets | the stream at once, its handler when it sees its stop | 200 (`reset_budget`), one earned back for each answer; the handlers that still run count to the limit on requests |
 
 So no bound of the protocol stops it: the times end what is old, and not how much comes in
 30 seconds. Without a configured limit it goes on until there is no memory. Then the next

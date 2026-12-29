@@ -191,6 +191,12 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
+- [ ] 14. A lowest rate for an answer, for HTTP/1.1, HTTP/2 and HTTP/3 together. Today
+      `web::times::sending` (30 s) begins again with each piece that goes, so a client
+      that takes a byte every 29 s holds an answer, its memory and its place for as long
+      as it likes, in each version (a reader's finding, 2026-12-29). Kestrel's default is
+      240 bytes a second after 5 s of grace. An event stream has no such rate, and a phone
+      with a bad link must still get its page.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

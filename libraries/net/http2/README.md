@@ -195,7 +195,11 @@ passes bounds every read too, and is answered 408 (`request_timeouts`). A respon
 waits for flow-control window with no DATA of it sent for `window_timeout` (none by
 default) has its stream reset (CANCEL) and its buffers given back (`window_timeouts`);
 that deadline bounds every read too, and each DATA frame of the stream restarts it, so a
-long response whose window keeps reopening is never cut. A handler with
+long response whose window keeps reopening is never cut. The client's preface with its
+SETTINGS, a request's field block to its last CONTINUATION, and any other frame but DATA
+have `head_timeout` (none by default) from their first octet: past it the connection ends
+with GOAWAY, whatever else it carries, since nothing behind a frame that is not whole can
+be read (`timeouts`). A handler with
 `window_waiting(std::uint32_t, const window_wait&) noexcept` is told once each time such a
 deadline starts: whether the stream's window or the connection's is closed, its credit,
 the response's bytes held, and the deadline (decision 0244 amendment A4), and with
@@ -248,14 +252,18 @@ An awaited handler's task frame comes from `alloc::default_pool`, not from the r
 arena: the handler may take the arena and give it back while its task still runs. No
 frame is a 503 (`server_stats::no_frame`). The task holds its stream's slot, its request
 buffer and its response buffer until it ends. A reset stream's task is stopped and its
-answer dropped when it ends; until then the slot stays held, and a new stream past the
-slots is refused with REFUSED_STREAM (RFC 9113 8.7, counted in `refused_no_slot`). The
+answer dropped when it ends; until then the slot stays held and counts to the limit on
+streams that the client was told (`connection::stream_limit`), so that streams opened and
+reset do not make more handlers run than that: a new stream past it is refused with
+REFUSED_STREAM (RFC 9113 8.7, counted in `refused_no_slot`). The
 connection ends only after every task has ended, so no task outlives what it borrows.
 
 `serve()`'s connection task takes its frame from the `frames` given (`alloc::default_pool`
 when none). A refused one (decision 0124) closes that connection at once, before its
-SETTINGS, counted in `frame_refusals`, and the loop serves the next; a frame the
-connection needs later being refused ends it the same way. The task takes the accepted
+SETTINGS, counted in `frame_refusals`, and the loop serves the next. A frame the
+connection needs later being refused closes it at once, without GOAWAY; its handlers are
+stopped and awaited, and it is counted there too (`server_connection::run` throws
+`out_of_space` after that). The task takes the accepted
 stream by reference and moves it in before its first suspension (`http::spawner`).
 
 ### Errors
@@ -303,7 +311,8 @@ Every limit is a template argument or a config value; the defaults:
 - Each config has a `valid()` saying what it refuses (`config::valid`: settings outside
   RFC 9113 6.5.2's ranges, a connection window under 65,535, empty budgets;
   `server_config::valid` and `client_config::valid`: also timeouts and the accept backoff
-  that are not positive, a negative `request_timeout`, no request buffers). An invalid
+  that are not positive, a negative `request_timeout`, `window_timeout` or
+  `head_timeout`, no request buffers). An invalid
   one is refused where it is used: a `connection` starts failed and writes nothing,
   `serve()` returns at once, a server connection closes its stream at once
   (`server_stats::invalid_config`), and `client::exchange` sends nothing and fails every
@@ -329,6 +338,10 @@ Every limit is a template argument or a config value; the defaults:
   each `read_timeout`, holds that response's buffers. Set, the stream is reset (CANCEL)
   once its response has waited that long with no DATA sent (the web hosts set it to
   HTTP/1.1's `write_timeout`).
+- **No deadline for a head unless one is configured.** `server_config::head_timeout` has
+  no default: unset, a client that sends an octet of a HEADERS frame before each
+  `idle_timeout` keeps its connection for ever (the web hosts set it to HTTP/1.1's
+  `head_timeout`).
 - **A slow reader of a response is bounded per window update only.** `window_timeout`
   bounds a stall, not the whole response: a client that reopens a stream's window by a
   few octets just inside each deadline holds the response as long as it lasts, as an
@@ -363,7 +376,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   with two signals (7 cases of `http2_ending_test`); an object for each request (8 cases
   of `http2_for_one_test`); the handler's own refusals (5 cases of `http2_refusal_test`);
   the window deadline, its wait told, and control frames before
-  DATA (11 cases of `http2_window_test`); dry pools (`http2_pool_test`); bodies past the
+  DATA (11 cases of `http2_window_test`); dry pools (`http2_pool_test`); each frame of a
+  connection refused in turn (4 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`) and the written-stream hook (3 cases of
   `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

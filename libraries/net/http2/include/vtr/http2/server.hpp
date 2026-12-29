@@ -185,10 +185,17 @@ struct server_config {
   // (HTTP/1.1's write_timeout on one send). Zero: no such deadline (a client that never
   // reopens a window, and sends a frame before each read_timeout, holds the response).
   time::duration window_timeout{};
+  // How long the client may take over what comes in one go: its preface with its SETTINGS (from
+  // the connection's start), a request's field block from the first octet of its HEADERS to the
+  // end of the last CONTINUATION, and each other frame but DATA (HTTP/1.1's head_timeout). Past
+  // it the connection ends with GOAWAY, whatever else it carries, for nothing after a frame that
+  // is not whole can be read; counted in timeouts. Zero: no such deadline (a client that sends an
+  // octet before each idle_timeout keeps its connection for ever).
+  time::duration head_timeout{};
 
   // Refuses a protocol config that is not valid, a timeout or accept backoff that is not
   // positive (a backoff of 0 would spin on a failing accept), a negative linger,
-  // request_timeout or window_timeout, and no
+  // request_timeout, window_timeout or head_timeout, and no
   // request buffers (every request with a body would be refused). serve() returns at once
   // and a server_connection closes its stream at once (counted in invalid_config) when the
   // config is not valid. A server_connection whose handler's always_fields are not a
@@ -197,7 +204,7 @@ struct server_config {
     const time::duration zero{};
     return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&
            linger >= zero && accept_backoff > zero && max_request_buffers > 0 &&
-           request_timeout >= zero && window_timeout >= zero;
+           request_timeout >= zero && window_timeout >= zero && head_timeout >= zero;
   }
 };
 
@@ -216,13 +223,15 @@ struct server_stats {
   std::uint64_t invalid_config = 0; // streams closed at once: server_config::valid() is false
   // Handlers that threw: answered by their failure_response, or a bare 500.
   std::uint64_t handler_failures = 0;
-  // Awaited handlers not started for want of their task's frame: answered 503.
+  // Awaited handlers not started for want of their task's frame: answered 503. And streaming
+  // ones whose response's end had none: the same, or a reset after the head.
   std::uint64_t no_frame = 0;
-  // Connections serve() accepted whose task's frame, or a frame the task needed, was
-  // refused (out of memory, decision 0124): closed, counted.
+  // Connections whose task's frame (serve()), or a frame the task needed, was refused (out of
+  // memory, decision 0124): closed, counted, their handlers stopped and awaited first.
   std::uint64_t frame_refusals = 0;
-  // Streams refused (REFUSED_STREAM) because every slot held a stream, some of them reset
-  // while their awaited handlers were still running.
+  // Streams refused (REFUSED_STREAM) because as many as the connection may have open
+  // (connection::stream_limit) were held, some of them reset while their awaited handlers were
+  // still running.
   std::uint64_t refused_no_slot = 0;
   // Streams refused (REFUSED_STREAM, not processed: the client may retry them) because they
   // opened after the server's stop (or `ending`), between its two GOAWAY frames.
@@ -360,7 +369,9 @@ public:
   server_connection(const server_connection&) = delete;
 
   // Serves the connection until it has ended and every handler has returned. At `stop`: GOAWAY,
-  // no new stream, and every handler's stop is requested.
+  // no new stream, and every handler's stop is requested. Both throw out_of_space when a frame
+  // that the connection needs is refused: the stream is closed then, and every handler has
+  // returned.
   vtr::task<void> run(io::cancel_token stop) { return serve_until<false>(stop); }
   // The same with time for the last answers. At `ending`: GOAWAY, no new stream, and the stop of
   // the streaming handlers alone. The requests that are open go on, one still arriving too. At
@@ -568,6 +579,7 @@ private:
   };
 
   stream_ctx* ctx(std::uint32_t id) noexcept;
+  // A free slot, emptied, for stream `id`; null when the limit on streams is held.
   stream_ctx* new_ctx(std::uint32_t id) noexcept;
   // Makes the request's own object in its slot (one_each), the one place where one is made; false
   // when its constructor threw (counted): the slot then has none. clear() ends it.
@@ -726,11 +738,17 @@ private:
   void note_buffers() noexcept;
   // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
   bool take_output() noexcept;
+  // The connection's first step: its config looked at, its two buffers and a pulled body's
+  // window. False when it cannot be served: counted, its stream closed.
+  [[nodiscard]] bool may_begin() noexcept;
   // The connection's loop, run()'s. `Apart`: `stop` is run()'s `ending`, and its `cut` is in
   // wake_.stop.
   template <bool Apart>
   vtr::task<void> serve_until(io::cancel_token stop);
   vtr::task<bool> flush();
+  // Before a read, with head_timeout set: starts head_until_ when something that is to come in
+  // one go has begun, ends it when nothing has; true when it has passed.
+  [[gnu::noinline]] bool head_late() noexcept;
   vtr::task<read_result> read_more(io::cancel_token stop, bool stopping);
   vtr::task<void> finish(bool goaway);
 
@@ -749,6 +767,9 @@ private:
   // responses waiting for window; zero when none has one. Set by on_request and
   // arm_windows, recomputed by expire_requests.
   time::instant next_request_until_{};
+  // When what the client has begun must be whole (server_config::head_timeout); zero: nothing
+  // begun. Set by head_late, cleared by the loop once it is whole.
+  time::instant head_until_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume
   // when it waits for the last handlers, and whether one ended since the loop last looked.
