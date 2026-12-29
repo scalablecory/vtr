@@ -22,7 +22,8 @@ left; so does the lead's run after the merge, where the features of several bran
 repeats nothing that passed at the same inputs, nor takes up again what was left out for want of
 time, until its inputs change; but a test that failed, or whose own source changed, is never left
 out: a run that does not reach it is not finished. A run gets AGAIN seconds at least, for a repair,
-and says how far the feature is over. The notes of a commit that is amended or rebased are lost.
+and says how far the feature is over. The runs of an amended commit count; those before a rebase
+onto a newer origin/main do not.
 
 --plan prints the choice and runs nothing. It ends with 0, 1 for a fault, 3 when something that it
 had picked was not reached: then the same command goes on there."""
@@ -54,13 +55,11 @@ PRICED = 150  # tests whose build is priced, the first by their order: 14 s for 
 TRY = 10  # new seeds for a test at first
 NOT_FINISHED = 3
 
-WITNESSES = 10  # tests that read of the change only a script of tools/: hundreds call check.py
-
-STEPS = ('failed', 'sizes', 'own', 'killers', 'component', 'users', 'tools')
+STEPS = ('failed', 'sizes', 'own', 'killers', 'component', 'users')
 MUST = ('failed', 'own')  # without these a feature is not finished
 WHAT = {'failed': 'failed the last time', 'sizes': 'budgets and costs', 'own': 'changed tests',
         'killers': 'killed a planted fault in a changed file', 'component': 'of the components',
-        'users': 'of users', 'tools': 'that call a changed tool'}
+        'users': 'of users'}
 SIZES = re.compile(r'(?:_cost_runs|_frames|_footprint\w*|_name_sizes?)$')
 DOCUMENT = re.compile(r'(?:^|[/_-])mutations\.json$|\.md$')
 TOOL = re.compile(r'^tools/.*\.py$')
@@ -93,9 +92,7 @@ def step(item, inputs, code, dirs, kills):
         return 'own'
     if kills.get(item.name):
         return 'killers'
-    if ours:
-        return 'component'
-    return 'tools' if all(TOOL.search(f) for f in inputs & code) else 'users'
+    return 'component' if ours else 'users'
 
 
 def killers(entries, code):
@@ -117,15 +114,14 @@ def pick(ordered, steps, work, seconds, jobs):
     """(those that fit in `seconds` together, the others). One that would take more than half of
     the time is left to a longer run, but for those of MUST: they are picked whatever they take,
     so a run that does not reach them is not finished."""
-    packer, taken, over, witnesses = pack.Packer(work, jobs), [], [], WITNESSES
+    packer, taken, over = pack.Packer(work, jobs), [], []
     for it in ordered:
-        fits = it.key in work and (steps[it.key] != 'tools' or witnesses) and \
-            pack.predicted([it.key], work, jobs) <= seconds / 2 and packer.fits(it.key, seconds)
+        fits = it.key in work and pack.predicted([it.key], work, jobs) <= seconds / 2 and \
+            packer.fits(it.key, seconds)
         if not fits and steps[it.key] in MUST:
             fits = True
             if it.key in work:
                 packer.take(it.key)
-        witnesses -= bool(fits and steps[it.key] == 'tools')
         (taken if fits else over).append(it)
     return taken, over
 
@@ -133,20 +129,18 @@ def pick(ordered, steps, work, seconds, jobs):
 class Choice:
     """What the ten minutes hold: `picks` and `over`, history.Items; `steps`, {key: its step};
     `passed`, how many tests passed at these inputs already; `kept`, how many an earlier run left
-    out; `late`, the branch's entries without a verdict; `unread`, changed files that no known
-    test reads."""
+    out; `callers`, how many read of the change only a script of tools/, which has tests of its
+    own in tools/tests/ that `merge.py check` runs; `late`, the branch's entries without a
+    verdict; `unread`, changed files that no known test reads."""
 
     def __init__(self, root, db, seconds, rows, make=history.History):
         base = merge_state.base_of(root)
-        self.files = set(merge_state.changed(root, base))
-        self.code = {f for f in self.files if not DOCUMENT.search(f)}
+        self.code = {f for f in merge_state.changed(root, base) if not DOCUMENT.search(f)}
         found = {gate.component_of(f, root) for f in self.code} - {None}
         self.names = sorted(n for n, _ in found)
         self.dirs = sorted(d for _, d in found)
         self.steps, self.work = {}, {}
-        self.passed = self.kept = 0
-        self.read, self.left = set(), {}
-        # A script of tools/ has its tests in tools/tests/, which `merge.py check` runs.
+        self.passed = self.callers = 0
         self.unread = {f for f in self.code if not TOOL.search(f)}
         entries = []
         for s in specs.tracked_specs(root):
@@ -157,12 +151,12 @@ class Choice:
                 continue
             state = self.h[GCC].state if self.h else None
             h = self.h[preset] = make(root, db, preset, state)
-            due += [(h, it) for it in self.reads(h, kills)]
+            due += self.reads(h, kills)
         before = {k: fp for r in rows for k, fp in r['left'].items()}
-        again = {it.key for _, it in due if it.current and before.get(it.key) == it.current and
+        again = {it.key for it in due if it.current and before.get(it.key) == it.current and
                  self.steps[it.key] not in MUST}
         self.kept = len(again)
-        self.due = order([it for _, it in due if it.key not in again], self.steps)
+        self.due = order([it for it in due if it.key not in again], self.steps)
         for preset, h in self.h.items():
             self.work.update(h.work([it for it in self.due[:PRICED] if it.preset == preset]))
         self.late = [history.Item(history.entry_key(root, m, GCC), 'mutation', GCC,
@@ -188,22 +182,23 @@ class Choice:
 
     def reads(self, h, kills):
         """The tests of `h` that read the change and did not pass at these inputs."""
-        out = []
-        state = h.state.of(h.preset)
+        out, read, state = [], set(), h.state.of(h.preset)
         for it in h.load(('ctest',)):
             got = state.inputs(it.name)
             if got is None or not got[0] & self.code:
                 continue
             step_ = step(it, got[0], self.code, self.dirs, kills)
-            if h.preset != GCC and (step_ in ('users', 'tools') or not got[0] & self.unread):
+            if h.preset != GCC and (step_ == 'users' or not got[0] & self.unread):
                 continue
-            self.read |= got[0]
+            read |= got[0]
             self.steps[it.key] = step_
             if it.facts.at_current and it.facts.last['outcome'] in store.GOOD:
                 self.passed += 1
+            elif step_ == 'users' and all(TOOL.search(f) for f in got[0] & self.code):
+                self.callers += 1
             else:
                 out.append(it)
-        self.unread -= self.read
+        self.unread -= read
         return out
 
     @staticmethod
@@ -216,7 +211,7 @@ class Choice:
         out = []
         for it in self.picks:
             state = self.h[it.preset].state.of(it.preset)
-            if it.preset == GCC and self.steps[it.key] not in ('users', 'tools') and any(
+            if it.preset == GCC and self.steps[it.key] != 'users' and any(
                     own_source(it, f) and SEARCH.search(specs.read_text(os.path.join(root, f)))
                     for f in state.inputs(it.name)[0]):
                 out.append((it.name, state.info[it.name][0]))
@@ -253,15 +248,19 @@ def note_path(root):
     return os.path.join(os.path.dirname(store.default_path(root)), 'done.jsonl')
 
 
-def runs_of(root, path):
-    """The noted runs of this feature: on a commit that HEAD holds and origin/main does not."""
+def runs_of(root, path, branch):
+    """The noted runs of this feature: on a commit that HEAD holds and origin/main does not, or
+    on one of `branch` that neither holds, amended since, after the branch left origin/main."""
     try:
         with open(path, encoding='utf-8') as f:
             rows = [json.loads(line) for line in f if line.strip()]
     except (OSError, ValueError):
         return []
     new = set(merge_state.out(root, 'rev-list', 'HEAD', '^' + merge_state.MAIN).split())
-    return [r for r in rows if r['head'] in new]
+    pushed = set(merge_state.out(root, 'rev-list', merge_state.MAIN).split())
+    left = int(merge_state.out(root, 'log', '-1', '--format=%ct', merge_state.base_of(root)))
+    return [r for r in rows if r['head'] in new or (
+        r['branch'] == branch != 'HEAD' and r['at'] > left and r['head'] not in pushed)]
 
 
 def allowance(rows, branch):
@@ -384,10 +383,7 @@ def run(root, c, db, r, front):
             r.script('users compiled', ['header_users.py', ','.join(c.names), '--sources',
                                         '--limit', str(USERS)], USERS + 20)
     front = len(r.failed + r.unreached) == before
-    planned = len(c.picks)
     c.fit(r.left())  # what the checks before took is known now
-    if len(c.picks) != planned:
-        print('done: there is time for %d tests now, not %d' % (len(c.picks), planned))
     tests('tests', lambda it: not failed(it), r.left() - min(c.mutations, r.left() / 2))
     by_spec, end = {}, time.monotonic() + MUTATIONS
     for it in c.late:
@@ -408,6 +404,7 @@ def tell_end(c, r, missing, seconds, spent, total, out=print):
         ['%d tests (%s)' % (len(c.over), ', '.join('%d %s' % (left[s], WHAT[s]) for s in STEPS
                                                    if left[s]))] * bool(c.over) +
         ['%d tests that an earlier run had left out' % c.kept] * bool(c.kept) +
+        ['%d tests that call a changed tool' % c.callers] * bool(c.callers) +
         ['%s, which no known test reads' % some(sorted(c.unread), 4)] * bool(c.unread) +
         ['new seeds of %s, too slow for them' % some(r.seedless)] * bool(r.seedless) +
         ['linux-clang, ASan, the standalone build, fuzzing, old mutation entries']))
@@ -434,7 +431,7 @@ def cmd_done(args, root=check.ROOT):
         return check.DID_NOT_RUN
     notes, branch = note_path(root), merge_state.out(
         root, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
-    rows, tree = runs_of(root, notes), merge_state.content(root)
+    rows, tree = runs_of(root, notes, branch), merge_state.content(root)
     seconds, spent, total = allowance(rows, branch)
     front = not any(r['tree'] == tree and r['front'] for r in rows)
     db = store.connect(store.default_path(root))

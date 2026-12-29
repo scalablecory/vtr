@@ -3003,8 +3003,8 @@ Done:
     30 s at most: 600 seeds of one twin found the only fault that needed a run at the
     end, where its own 20 had passed on three compilers. (From the DNS over TLS
     self-review, 2026-12-28.)
-  - [ ] A commit that is amended or rebased loses the notes of its runs, so the feature
-    starts again at ten minutes.
+  - [x] The runs on a commit that was amended since count for the feature, by the branch's
+    name. Those before a rebase onto a newer origin/main do not.
   - [ ] No run yet on a finished feature of a library: the first ones show whether the
     time is enough for a header that many include.
   - [x] `check.py lint` without files, on a clean tree with commits ahead of main, lints

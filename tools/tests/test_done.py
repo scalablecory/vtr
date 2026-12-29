@@ -61,11 +61,6 @@ class Order(unittest.TestCase):
         self.assertEqual(self.step(item('y', definer=LIB + '-more/tests'), LIB + '/src/a.cpp'),
                          'users')
 
-    def test_only_a_tool_changed_for_it(self):
-        other = item('w_footprint', definer='examples/web')
-        self.assertEqual(self.step(other, 'tools/check.py'), 'tools')
-        self.assertEqual(self.step(other, 'tools/check.py', LIB + '/src/a.cpp'), 'users')
-
     def test_quick_ones_first_in_a_step(self):
         its = [item('slow', 9), item('quick', 1), item('unknown', None), item('first', 50)]
         steps = {it.key: 'component' for it in its}
@@ -99,12 +94,6 @@ class Pick(unittest.TestCase):
     def test_one_without_a_price_is_left(self):
         its = [item('a')]
         self.assertEqual(self.pick(its, {}, 100), ([], ['a']))
-
-    def test_ten_witnesses_of_a_tool(self):
-        its = [item('t%02d' % n) for n in range(12)]
-        work = {it.key: ({}, [0.1]) for it in its}
-        self.assertEqual(self.pick(its, work, 300, 'tools')[1], ['t10', 't11'])
-        self.assertEqual(self.pick(its, work, 300)[1], [])
 
 
 class FakeHistory:
@@ -200,6 +189,16 @@ class Chosen(unittest.TestCase):
             c = self.choice([(item('a_test'), reads), (item('b_test'), reads)])
             self.assertEqual(c.searches(d), [('a_test', ['prog-a_test'])])
 
+    def test_who_calls_a_changed_tool_is_counted_and_not_run(self):
+        web = {'definer': 'examples/web'}
+        c = self.choice([(item('footprint', **web), ['tools/a.py']),
+                         (item('user', **web), ['tools/a.py', LIB + '/src/a.cpp']),
+                         (item('own'), ['tools/a.py']),
+                         (item('red', failed=True, **web), ['tools/a.py'])],
+                        files=['tools/a.py', LIB + '/src/a.cpp'])
+        self.assertEqual([it.name for it in c.picks], ['red', 'own', 'user'])
+        self.assertEqual((c.callers, c.over), (1, []))
+
     def test_a_changed_tool_is_not_told_as_unread(self):
         self.assertEqual(self.choice([], files=['tools/a.py', 'tools/a.sh']).unread,
                          {'tools/a.sh'})
@@ -255,9 +254,15 @@ class Notes(unittest.TestCase):
             git('update-ref', 'refs/remotes/origin/main', ids[0])
             git('checkout', '-q', '--detach', ids[1])
             path = os.path.join(d, 'notes')
-            self.assertEqual(done.runs_of(d, path), [])
-            Path(path).write_text(''.join(json.dumps({'head': i}) + '\n' for i in ids))
-            self.assertEqual([r['head'] for r in done.runs_of(d, path)], [ids[1]])
+            self.assertEqual(done.runs_of(d, path, 'b'), [])
+            now = time.time() + 9
+            Path(path).write_text(''.join(json.dumps(
+                {'head': head, 'branch': branch, 'at': at}) + '\n' for head, branch, at in (
+                    (ids[0], 'b', now), (ids[1], 'other', 1), (ids[2], 'other', now),
+                    ('amended', 'b', now), ('before', 'b', 1), ('elsewhere', 'HEAD', now))))
+            self.assertEqual([r['head'] for r in done.runs_of(d, path, 'b')],
+                             [ids[1], 'amended'])
+            self.assertEqual([r['head'] for r in done.runs_of(d, path, 'HEAD')], [ids[1]])
 
 
 class Running(unittest.TestCase):
@@ -395,7 +400,7 @@ class Whole(unittest.TestCase):
 class End(unittest.TestCase):
     def end(self, failed=(), unreached=(), missing=(), seconds=300, spent=0):
         c = types.SimpleNamespace(steps={'linux-gcc o': 'users'}, over=[item('o')], kept=0,
-                                  unread=set(), picks=[item('p')], late=[])
+                                  callers=0, unread=set(), picks=[item('p')], late=[])
         r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached),
                                   seedless=['slow'])
         said = []
