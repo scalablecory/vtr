@@ -13,6 +13,9 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
 
 - `net::system_network`: a `net::network` (`network`'s concept) over io_uring.
 - `net::run(program)`: makes one, runs the program on it, and gives what it returned.
+- `net::run_on_every_core(program, shared...)`: runs it once on each core that the process
+  may use, with one thread that accepts and deals the connections out. What the cores
+  share has to be made for that, or it does not compile.
 - Says why there are no sockets: a kernel without io_uring, an old one, a rule that
   forbids it, or no memory.
 - A machine without IPv6 notices nothing: connections, listeners and UDP sockets are IPv4
@@ -24,12 +27,14 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
   order (`web::serve` does); `tell` prints a line for them.
 
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_time`),
+`vtr/net/system_cores.hpp` (`run_on_every_core`, `core_network`, `usable_cores`),
 `vtr/net/system_sockets.hpp` (`system_stream`, `system_listener`, `system_socket`,
 `system_error`), `vtr/net/system_neighborhood.hpp` (`system_neighborhood`,
 `system_group_socket`). In CMake `net-system` stands for it.
 
 Examples: `examples/net_linux_first.cpp` (a door bell on a TCP port),
-`examples/whos_there.cpp` (many connections at the same time), `examples/net_app_test.cpp`
+`examples/whos_there.cpp` (many connections at the same time),
+`examples/ticket_machine.cpp` (a program on every core), `examples/net_app_test.cpp`
 and `examples/thermometer_test.cpp` (testing such programs, on `network-testing`'s
 network), `examples/net_linux_cost.cpp` (the objects' sizes).
 
@@ -42,6 +47,9 @@ Footprint gate: `net-linux_footprint`
   making the ring and saying why there is none; the time of day.
 - `include/vtr/net/system_sockets.hpp`, `src/system_sockets.cpp`: its connections,
   listeners and UDP sockets, with IPv6 and without, and the errors.
+- `include/vtr/net/system_cores.hpp`, `src/system_cores.cpp`: a program on every core: how
+  many there are, the threads, their bells, and the listening sockets of the thread that
+  accepts. What the cores do with it is `network`'s (`on_core.hpp`, `detail/doors.hpp`).
 - `src/descriptors.cpp`: the process's limit of descriptors: raising it, and `why_full`.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
@@ -81,6 +89,12 @@ with `not_found` for a link that went, and with `address_in_use` when another pr
 keeps port 5353 to itself. Sending where there is no address of that family, or no link
 any more, is a value: `network_unreachable`.
 
+`run_on_every_core` throws what the program threw on the core where it threw first, or a
+constructor of `one_each`, after all cores have ended; `invalid_argument` for
+`at_most{0}`; `out_of_space` with `no_space` when the system refuses a thread, with the
+program begun on no core. An accept that fails is told to one core, whose `accept` gives
+it, and the next try comes 100 ms later.
+
 ## Limits and frames
 
 A ring of 256 submissions and 1024 operations, `uring`'s defaults, which grows its table
@@ -94,6 +108,13 @@ the hard one, which is often 524,288 or more. Where that is refused the old limi
 nobody has accepted yet wait in a queue as long as the system allows
 (`net.core.somaxconn`, 4096 by default).
 
+On every core: the processors of the process's affinity, and no more than its share of
+time rounded up; a thread for each, unbound, and one more that accepts. Each core has a
+ring, a descriptor for its bell, and room for 1024 accepted connections at each port; when
+all are full, the rest wait in the system's queue. With one core there is no thread, bell
+or room. A connection that waits for a core that computes goes to a sleeping one after 1
+to 2 ms; a core that the system has not let run yet keeps its connections for 16 ms more.
+
 A neighborhood has two descriptors, and three for each socket. It looks at the first 64
 links that work, and gives `net::max_links` of those that count. Who waits for a change
 wakes each five seconds for three readings of the clock: a sleep of the computer is told
@@ -103,6 +124,14 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 - **Two networks in one program are two loops.** What is made from one cannot be awaited
   on the other.
+- **What the cores share without saying so.** The compiler refuses an argument that is not
+  made for several threads. It does not see a global variable, a pointer in a `const`
+  object, or a `mutable` member: [the guide](USAGE.md#use-every-core) says what to write.
+- **A program that listens anew for ever grows.** On every core, the memory of a port that
+  was closed (about 16 KB for each core) goes back when the run ends, since its last
+  connections may live on. A server that keeps its ports is not touched.
+- **On every core, memory that runs out as a port is opened ends the program.** The thread
+  that accepts keeps a list of the ports, and has nobody to tell when it cannot grow.
 - **A container's link does not count by itself.** It has no device, as those of a VPN
   have none: name it with `link_choice::only`, or say `virtual_links`. Where a container
   sees the `/sys` of its computer, a link is judged by the computer's of the same name.
@@ -123,6 +152,10 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address.
+- `net_linux_cores_test` (13 cases), with real threads: connections evenly on four cores,
+  thousands that come and go, a core that computes, a program that throws, Ctrl-C, one
+  core without a thread, the affinity, no thread to be had, no descriptor left. Step by
+  step in `network-testing` (`network_testing_cores_test`).
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.
 - `net_linux_descriptors_test` (5 cases), in child processes: the limit that the first
@@ -148,12 +181,13 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_printers_avahi`: a program finds avahi in the place of a printer on two
   links, connects to it, keeps it when one link is cut, and finds it by IPv6 alone.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
-  computer answers, one refuses and one says nothing; `net_app_test_runs`,
+  computer answers, one refuses and one says nothing; `ticket_machine_runs`, where eight
+  draw 100 numbers at the same time; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a real kernel from before Linux 5.11, or one built without IPv6; names
-  beside systemd-resolved; a datagram whose checksum is wrong; the order of addresses that
-  RFC 8981 makes.
+- **Not tested**: more than four cores with real threads; a real kernel from before Linux
+  5.11, or one built without IPv6; names beside systemd-resolved; a datagram whose
+  checksum is wrong; the order of addresses that RFC 8981 makes.
 
 ## Benchmarks
 

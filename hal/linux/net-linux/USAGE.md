@@ -135,6 +135,104 @@ goes on when all that was started in it has ended.
 The functions take `auto& net` and `auto& names`: they run on every network that has the
 calls of [network](../../../libraries/net/network/README.md).
 
+## Use every core
+
+`net::run` has one core. When that is not enough, the same program runs on all of them,
+once on each. A ticket machine, where nobody may draw the number of somebody else:
+
+<!-- example: examples/ticket_machine.cpp -->
+```cpp
+// A ticket machine at a busy counter, on every core: whoever connects draws a number, and nobody
+// has the same. When the roll of 100 is empty, it goes home. Try it with `nc localhost 7001`.
+#include <algorithm>
+#include <array>
+#include <cstdio>
+#include <span>
+#include <string>
+#include <vtr/core/failure.hpp>
+#include <vtr/net/system_cores.hpp>
+#include <vtr/sync/guarded.hpp>
+
+using namespace vtr;
+
+struct roll {
+  int drawn = 0;
+  int left = 100;
+};
+
+// Runs once on each core, with a network of its own. All of them have the one roll.
+task<void> hand_out(auto& net, sync::guarded<roll>& tickets) {
+  auto door = net.listen({io::ipv6_address::any(), 7001}); // one door, whose visitors they share
+  const io::cancel_token over = net.core().stop();
+  while (!over.requested()) {
+    auto visitor = co_await door.accept(over);
+    if (!visitor)
+      continue; // it has hung up already, or the roll is empty
+    // What belongs together is done in one with().
+    const roll now = tickets.with([](roll& it) {
+      if (it.left != 0) {
+        ++it.drawn;
+        --it.left;
+      }
+      return it;
+    });
+    const std::string words = "number " + std::to_string(now.drawn) + "\n";
+    std::array<std::byte, 32> room;
+    auto text = lease::borrow(room);
+    std::ranges::copy(std::as_bytes(std::span(words)), text.append(words.size()).begin());
+    (void)co_await visitor->write(std::move(text));
+    if (now.left == 0)
+      net.core().end_all(); // the other cores too
+  }
+}
+
+int main() try {
+  sync::guarded<roll> paper;
+  net::run_on_every_core([](auto& net, auto& tickets) { return hand_out(net, tickets); }, paper);
+  std::printf("%d numbers drawn\n", paper.with([](const roll& it) { return it.drawn; }));
+} catch (const failure& e) { // the port is taken, or this system gives no sockets
+  return std::puts(e.what()), 1;
+}
+```
+
+<!-- output: examples/ticket_machine.out -->
+```text
+100 numbers drawn
+```
+
+Each core has a network and a loop of its own, so within one of them nothing changes: no
+locks, and what a `co_await` waits for stays there. `net.listen` at the same address is
+one door for all. A new visitor goes to the core that has the fewest, and from one that
+computes to one that has time.
+
+What the cores have together stands behind the program:
+
+| You give | What the cores have |
+| --- | --- |
+| a `sync::guarded<roll>`, a `std::atomic` | one, which all of them change |
+| a `const` object, or one made in the call | one, which nobody changes |
+| `net::one_each<shop>(settings)` | each a `shop` of its own; what one changes there, the others do not see |
+
+Anything else does not compile, and the compiler's message says which of the three to
+take. `with()` is short and waits for nothing, because another core stands still
+meanwhile.
+
+- `net.core().share_of(90)`: this core's part of a number that is meant for the whole
+  program, such as the connections to a database.
+- `net.core().first()`: true on one of them, for what is to happen once.
+- `net.core().stop()` and `end_all()`: the stop of all cores. `net.ctrl_c()` stops all
+  too, and so does a program that throws; the call then throws the same.
+- `net::at_most{4}` before the program: four cores, or fewer where there are fewer.
+
+**What the compiler does not see.** It looks at the types that you give, not at what the
+program reaches in another way. These compile, and go wrong now and then under load:
+
+- A global or `static` variable that the program changes. Give it as an argument.
+- A pointer in a `const` object: the object is constant, what it points to is not. Put
+  the thing itself in, or a `sync::guarded` around it.
+- A `mutable` member, such as a cache that a `const` function fills. Each core gets its
+  own cache with `net::one_each`, or all share one in a `sync::guarded`.
+
 ## Know what it costs
 
 <!-- example: examples/net_linux_cost.cpp#cost -->
@@ -175,6 +273,8 @@ algorithm is off). Write a message whole, or many small packets go.
   above. `net.connect`, to an address, throws the same kind with the system's words.
 - **A task that never ends** keeps `net::run` from returning. Start it in
   `exec::with_scope`, which stops it with the rest.
+- On every core, a program that does not listen to `net.core().stop()` keeps the others
+  from returning. After five seconds a line on the console says which core still runs.
 - A machine without IPv6 runs the same programs, over IPv4. What needs an IPv6 address
   there fails at once: `this system has no IPv6, and that address needs it`.
 

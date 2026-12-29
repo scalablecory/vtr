@@ -257,8 +257,9 @@ TEST_CASE("dealing: a thing between cores that wake slowly waits twice as long e
   const auto ring = [&](std::size_t i) noexcept { where = i; };
   std::vector<int> moved_at;
   for (int look = 0; look < 600; ++look) {
-    // The other one wakes when the thing has gone on, and sleeps again.
+    // The other one wakes when the thing has gone on, and sleeps again; this one computes.
     const std::size_t late = 1 - where;
+    on.cores[where].idle(false);
     CHECK(on.drain(late).empty());
     on.cores[late].idle(true);
     CHECK(on.seats[late].prepare_sleep());
@@ -268,6 +269,27 @@ TEST_CASE("dealing: a thing between cores that wake slowly waits twice as long e
   }
   CHECK(moved_at == std::vector<int>({1, 3, 6, 11, 20, 37, 70, 135, 264, 393, 522}));
   CHECK(on.drain(where) == std::vector<int>({0}));
+}
+
+TEST_CASE("dealing: a core that was rung and has not run yet keeps its things for 16 looks") {
+  // Whether the core runs before the look `runs_at`, and then computes.
+  const auto moved_at = [](int runs_at) {
+    table<8> on(2);
+    on.cores[0].idle(true);
+    on.cores[1].idle(true);
+    CHECK(on.dealer.deal(0, true, no_ring) == dealt::given);
+    int look = 0;
+    for (; on.dealer.moved() == 0 && look < 100; ++look) {
+      if (look == runs_at)
+        on.cores[0].idle(false);
+      CHECK(on.dealer.look(no_ring, no_drop));
+    }
+    CHECK(on.drain(1) == std::vector<int>({0}));
+    return look - 1;
+  };
+  CHECK_EQ(moved_at(100), 17); // it never runs: the first look only saw it
+  CHECK_EQ(moved_at(5), 5);
+  CHECK_EQ(moved_at(0), 1);
 }
 
 TEST_CASE("dealing: after a refusal a look is due until the thing has a place") {
@@ -346,15 +368,17 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       bool withdrawn = false;
       int moves = 0;
       int patience = 1; // looks
+      int excused = 0;  // looks at a core that has not run yet
     };
     std::deque<waiting> cells;
     std::size_t has = 0; // that it took and that have not ended
     bool idle = false;
+    bool rung = false;   // was idle until something came, and has not run since
     bool helps = false;  // was idle until something of this look came
     bool missed = false; // something was withdrawn since it last looked
   };
-  std::array<int, 5> happened{};
-  for (unsigned seed = 1; seed <= 20; ++seed) {
+  std::array<int, 6> happened{};
+  for (unsigned seed = 1; seed <= 40; ++seed) {
     std::mt19937 random(seed);
     table<room> on(cores);
     std::array<plain, cores> all{};
@@ -390,7 +414,7 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         refused = !to;
         if (to) {
           all[*to].cells.push_back({.thing = next});
-          all[*to].idle = false;
+          all[*to].rung |= std::exchange(all[*to].idle, false);
           last = *to;
         }
         ++next;
@@ -407,7 +431,8 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         for (; all[who].has != 0; --all[who].has)
           on.seats[who].ended();
       } else if (what == 8) {
-        all[who].idle = !all[who].idle;
+        all[who].idle = !all[who].idle && !all[who].rung;
+        all[who].rung = false;
         on.cores[who].idle(all[who].idle);
       } else {
         std::array<std::size_t, cores> before{};
@@ -424,6 +449,11 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
               --one.patience;
               continue;
             }
+            if (all[from].rung && one.excused != 16) {
+              ++one.excused;
+              ++happened[5];
+              continue;
+            }
             const auto to = chosen(from);
             if (!to)
               continue;
@@ -433,7 +463,7 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
             all[*to].cells.push_back(
                 {.thing = one.thing, .moves = moves, .patience = 1 << (moves - 1)});
             all[*to].helps |= all[*to].idle;
-            all[*to].idle = false;
+            all[*to].rung |= std::exchange(all[*to].idle, false);
             last = *to;
             ++happened[2];
             if (moves > 2)
@@ -452,9 +482,9 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       CHECK_EQ(on.dealer.held(), held);
     }
   }
-  // Given, refused, moved, looks, and moved for the third time or more.
+  // Given, refused, moved, looks, moved for the third time or more, and excused.
   for (const int times : happened)
-    CHECK(times > 200);
+    CHECK_EQ(std::min(times, 200), 200);
 }
 
 // Nothing else that the two threads do puts their steps in an order, so ThreadSanitizer sees when

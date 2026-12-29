@@ -5,10 +5,13 @@
 // thing goes to the core that has the fewest over all ports, by the dealing thread's count of what
 // it gave and the core's of what has ended. What a core has not taken by the second look goes to
 // one whose loop sleeps, if there is one: a core that computes keeps nobody waiting whom another
-// could serve, and gets nothing more, at any port, until it has looked. A thing that keeps coming
-// to cores that do not look waits twice as long before each further move, so that it does not go
-// round between cores that wake slowly. What waits at a core that has left goes to the others, and
-// with nobody left back to the caller. So each thing is taken once, or handed back once.
+// could serve, and gets nothing more, at any port, until it has looked. One that slept, was rung
+// and has not run yet does not compute: on a busy machine all of them are late, and a thing that
+// went from one to the next would end where the most are. It keeps its things for 16 looks more. A
+// thing that keeps coming to cores that do not look waits twice as long before each further move,
+// so that it does not go round between cores that wake slowly. What waits at a core that has left
+// goes to the others, and with nobody left back to the caller. So each thing is taken once, or
+// handed back once.
 //
 //   the dealing thread                             a core
 //     dealer.deal(thing, counts, ring)               seat.join()
@@ -57,11 +60,16 @@ template <class T, std::size_t N, class A = sync::std_atomics>
 class dealt_core {
 public:
   // The core: its loop goes to sleep, or has woken. A hint, which may be late.
-  void idle(bool is) noexcept { idle_.store(is ? 1 : 0, std::memory_order_relaxed); }
+  void idle(bool is) noexcept {
+    loop_.store(is ? loop_state::sleeps : loop_state::awake, std::memory_order_relaxed);
+  }
 
 private:
   friend dealer<T, N, A>;
-  alignas(sync::cache_line) typename A::template atomic<std::uint32_t> idle_{0};
+  // `rung` is the dealing thread's word for one that slept: it has been given something, and has
+  // not run since.
+  enum class loop_state : std::uint32_t { awake, sleeps, rung };
+  alignas(sync::cache_line) typename A::template atomic<loop_state> loop_{loop_state::awake};
   // The dealing thread's alone.
   alignas(sync::cache_line) seat<T, N, A>* first_ = nullptr; // its seats, one for each port
   bool helps_ = false; // it slept, and this look has given it something: it may have more
@@ -138,6 +146,7 @@ private:
     // The dealer's alone.
     std::uint8_t moves = 0;    // from cores that did not look
     std::uint8_t patience = 0; // looks that it waits here before it may move
+    std::uint8_t excused = 0;  // looks after those that found its core rung
   };
 
   // What the core writes and the dealer reads.
@@ -215,6 +224,10 @@ public:
           --waiting.patience;
           continue;
         }
+        if (!left && waiting.excused != most_excused && loop_of(from) == loop_state::rung) {
+          ++waiting.excused;
+          continue;
+        }
         if (all_busy)
           continue;
         bool any = false;
@@ -254,8 +267,14 @@ public:
 private:
   using state = typename seat_type::cell_state;
   using cell_type = typename seat_type::cell;
+  using loop_state = typename core_type::loop_state;
   static constexpr unsigned most_moves = 8; // counted; the wait grows no more after them
+  // How many looks more a core gets that was rung and that its system has not let run yet.
+  static constexpr std::uint8_t most_excused = 16;
 
+  [[nodiscard]] loop_state loop_of(std::size_t i) const noexcept {
+    return cores_[i].loop_.load(std::memory_order_relaxed);
+  }
   [[nodiscard]] std::size_t none() const noexcept { return seats_.size(); }
   static std::uint32_t load_of(const seat_type& one) noexcept {
     return one.given_ - one.ended_.load(std::memory_order_acquire);
@@ -292,7 +311,7 @@ private:
         continue;
       any = true;
       const bool still = stands_still(i);
-      const bool sleeps = cores_[i].helps_ || cores_[i].idle_.load(std::memory_order_relaxed) != 0;
+      const bool sleeps = cores_[i].helps_ || loop_of(i) == loop_state::sleeps;
       if (quick && (still || !sleeps))
         continue;
       if (state_at(one, one.put_) != state::free)
@@ -317,10 +336,15 @@ private:
     ++one.put_;
     one.given_ += counts ? 1 : 0;
     last_ = to;
-    // Until it sleeps the next time; what else this look has may still go there.
-    if (cores_[to].idle_.load(std::memory_order_relaxed) != 0) {
+    at.excused = 0;
+    // Until it sleeps the next time; what else this look has may still go there. An exchange, for
+    // a core that wakes meanwhile and computes is not to be taken for one that has not run.
+    if (loop_state now = loop_of(to); now == loop_state::sleeps) {
       cores_[to].helps_ = true;
-      cores_[to].idle_.store(0, std::memory_order_relaxed);
+      while (!cores_[to].loop_.compare_exchange_weak(now, loop_state::rung,
+                                                     std::memory_order_relaxed) &&
+             now == loop_state::sleeps) {
+      }
     }
     at.state.store(state::given, std::memory_order_release);
     if (one.flag_.should_ring())

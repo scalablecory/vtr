@@ -50,6 +50,6 @@ Usage guide unchanged: a program says `net::machine_name`, which calls it.
 - `every_core.hpp` and `on_core.hpp` (decision 0289): what a program on every core may be
   given, the network of each core, and one thread that accepts and deals the connections
   out (`detail/doors.hpp`, `detail/dealing.hpp`).
-Usage guide unchanged: no system has the call yet, only `network-testing`'s made-up cores.
+Usage guide unchanged: the call is each system's, and `net-linux`'s guide shows it.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.

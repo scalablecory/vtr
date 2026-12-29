@@ -4,11 +4,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME net-linux KIND hosted
   DEPS core coro time buffer random random-linux async-io executor dns dns-linux uring network
-    secrets secrets-linux x509 x509-linux
+    secrets secrets-linux topology-linux x509 x509-linux
   SOURCES src/console.cpp src/descriptors.cpp src/group_socket.cpp src/neighborhood.cpp
-          src/secret_file.cpp src/system_network.cpp src/system_sockets.cpp)
+          src/secret_file.cpp src/system_cores.cpp src/system_network.cpp src/system_sockets.cpp)
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME net_linux_test SOURCES tests/net_linux_test.cpp DEPS net-linux uring)
+vtr_test(NAME net_linux_cores_test SOURCES tests/net_linux_cores_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_start_test SOURCES tests/net_linux_start_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_descriptors_test SOURCES tests/net_linux_descriptors_test.cpp
   DEPS net-linux uring)
@@ -52,6 +53,8 @@ vtr_example(NAME net_linux_first SOURCES examples/net_linux_first.cpp DEPS net-l
   OUTPUT examples/net_linux_first.out DRIVER examples/net_linux_first.py FOOTPRINT net-linux)
 vtr_example(NAME whos_there SOURCES examples/whos_there.cpp examples/knock.hpp
   DEPS net-linux uring OUTPUT examples/whos_there.out DRIVER examples/whos_there.py)
+vtr_example(NAME ticket_machine SOURCES examples/ticket_machine.cpp DEPS net-linux uring
+  OUTPUT examples/ticket_machine.out DRIVER examples/ticket_machine.py)
 vtr_example(NAME net_app_test SOURCES examples/net_app_test.cpp examples/knock.hpp
   DEPS network-testing OUTPUT examples/net_app_test.out)
 vtr_example(NAME thermometer_test SOURCES examples/thermometer_test.cpp

@@ -252,9 +252,9 @@ private:
       std::size_t i = 0;
       for (made_up_core_network& net : *nets) {
         const std::size_t core = i++;
+        all->dealt(core).idle(false);
         if (now < of->of_[core].still_until)
           continue;
-        all->dealt(core).idle(false);
         net.awake();
         const bool found = net.look();
         progress |= found;
