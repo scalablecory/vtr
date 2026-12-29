@@ -81,7 +81,7 @@
 - [ ] **B24.** `test_check_build.py` runs real `ninja -n -d explain` on its fixture, so a
   change in ninja's wording fails loudly. (From the 13h split-tooling self-review,
   2026-12-14.)
-- [ ] **B-new.** `check.py done` leaves programs that print one world's story out of its
+- [ ] **B67.** `check.py done` leaves programs that print one world's story out of its
   new seeds: `simulation_story_test` and `simulation_pizza_runs` break their rule on
   purpose, so with other seeds they always "fail", and every change to `simulation` ends
   FAILED. (Phase 16, a QUIC server's one socket, 2026-12-29.)

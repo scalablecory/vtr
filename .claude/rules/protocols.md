@@ -34,7 +34,8 @@ other side is a stranger to a client too.
   the second throw away what the first gave?
 - For each thing that we refuse, end or delay, and for each repair that does so: which
   honest peers do the same (a browser that cancels, a slow phone, a router that changes a
-  port)? A test for each, before a reader sees it.
+  port)? A test for each, before a reader sees it, and a row for each setting that the
+  peer's own program can choose (an empty connection ID).
 - What does a second protocol for the same server do when each of its requests for memory
   is refused in turn? The first one's sweep is its first test.
 - For each error: who reads it, and can they do what it says?
