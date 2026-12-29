@@ -29,9 +29,12 @@ algorithm and invents none.
   as there are cores. Not the plain way, for the owner's words above.
 - **One `sync::guarded` around all of it.** The least code. On four and more cores a
   request with many look-ups waits for the others (the table below).
-- **Hits that read without a lock,** by a version for each group of entries. No better
-  than 64 parts at the median and better at P99, but for values alone that are copied as
-  plain bytes, and so a second implementation beside one for texts.
+- **Hits that read without a lock,** by a version for each group of entries. Faster
+  than 64 parts in every row of the table (a hundred look-ups on 8 cores: 3.6 and 4.0 us
+  at the median, not 5.4 and 5.8), but slower at the median when the cores do nothing but
+  look up (6.0 and 7.1 us, not 5.1 and 6.8). It is right only for values that are copied
+  as plain bytes, so it would be a second implementation beside one for texts. Turned down
+  for that, not for its speed.
 - **LRU.** A hit moves its entry, and in every draw below it finds less.
 - **S3-FIFO**: lower misses than twelve others over 6,594 traces by its authors' own
   measurement, with two queues, a list of what went, and three numbers to set.
@@ -105,11 +108,13 @@ that there is.
 **In the comparison** all three servers have one cache for all threads, with the same
 limit of 10,000, and each row lies there once.
 
-**The longest walk.** When every entry was used since the hand last came by, the next one
-that comes walks past all of its part. Without parts that was 20 us for 10,000 entries,
-0.2 ms for 100,000 and 3 ms for a million, once, after which the bits are clear. A part
-has a 64th of them: by these numbers some 0.05 ms for a million, under that part's guard
-alone. To be measured with the library.
+**The longest walk** was 843 to 1,223 steps of 10,000 in the draws below, and all 9,999
+when a pass over all keys came between; with 1,000 entries it was 887 to 999. When every
+entry was used since the hand last came by, the next one that comes walks past all of its
+part. Without parts that was 20 us for 10,000 entries, 0.2 ms for 100,000 and 3 ms for a
+million, once, after which the bits are clear. A part has a 64th of them: by these numbers
+some 0.05 ms for a million, under that part's guard alone. To be measured with the
+library.
 
 ## Evidence
 
@@ -131,10 +136,11 @@ two requests; median / P99 in ns.
 
 One look-up costs a tenth of a microsecond either way, and one guard would do. With a
 hundred for each request, as `/cached-queries` has, one guard has the better median and a
-P99 of about 2 ms on 8 cores: a thread that loses its processor while it is in the guard
-holds up all others, and on this machine that happens. With 64 parts P99 was 0.02 and 0.27
-ms. The median of 5 to 6 us instead of 1.4 is what one copy for all costs a request of a
-hundred look-ups, 0.05 us each. On a quiet machine the difference between one guard and 64
+P99 of about 2 ms on 8 cores. The likely cause, not looked at, is a thread that loses its
+processor to another program while it is in the guard, and holds up all others. With 64
+parts P99 was 0.27 ms in one run and 0.02 in the other. The median of 5.4 and 5.8 us
+instead of 1.4 and 1.3 is what one copy for all costs a request of a hundred look-ups,
+some 0.04 us each. On a quiet machine the difference between one guard and 64
 parts may vanish; that is measured before the parts are built, and if it does, the parts
 go. The count that the parts share (item 4) was not in the probe.
 
