@@ -93,11 +93,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] A QUIC client of ours whose port changes under way can stand still until its idle
         timeout, in two ways that the server cannot mend. (1) Its probes repeat lost
         NEW_CONNECTION_ID frames alone; these are probing frames (RFC 9000 9.1), so the
-        server does not move and acknowledges to the dead address: 2 of 300 uploads with
-        5 % loss, one of them seen in its trail. A PING in such a probe mends it, which
-        changes a packet's form, so it is asked first. (2) A client that only downloads
-        has nothing in flight: 21 of 300 at 5 % loss. It has to ask (`ping()`) when what
-        it waits for stops coming; HTTP/3's client could.
+        server does not move and acknowledges to the dead address: 2 of 300 uploads with 5
+        % loss, one of them seen in its trail. A PING in such a probe mends it (the lead:
+        yes; RFC 9000 19.2 lets either side send one at any time). Test: those uploads.
+        (2) A client that only downloads has nothing in flight: 21 of 300 at 5 % loss. It
+        has to ask (`ping()`) when what it waits for stops coming; HTTP/3's client could.
   - [ ] There is no limit for each address on a QUIC server's handshakes (decision 0287
         item 15): one real address can answer the Retries and fill their memory for 10 s
         at a time. The same for the slots. Many users may share an address (a NAT), so the

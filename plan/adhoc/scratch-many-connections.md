@@ -288,5 +288,40 @@ asked the same. `cid_table` alone has its own.
 4. Growing slots; then memory 1 to 4.
 5. Patches in `plan/reviews/` for the lines marked "finding, theirs".
 
+## The run at 10,000 and 40,000 in the quiet window
+
+The server is `hello_web` as it ships (one thread, one UDP socket), no longer a trial
+program. Both programs run in a network namespace of their own: its ports are 1024 to
+65535, so 40,000 clients fit on one address, and no setting of the machine changes. The
+script `shipped.py` is a scratch file of this work's worker; tried with 20 connections. It
+stops both programs when they take over 16 GB or less than 6 GB stay available.
+
+Before the window, on main: `tools/check.py build -p linux-clang hello_web,load`. In it,
+from the checkout, with the server on one core and the tool on four others:
+
+```sh
+export SERVER_CPUS=0 TOOL_CPUS=2,4,6,8
+run="unshare -Urn python3 -u shipped.py $PWD"
+$run 100 10 --threads=4 --runs=3 --warm-up=5 --rate=2000     # 1.5 min, to compare with
+$run 10000 10 --threads=4 --runs=3 --warm-up=10 --rate=2000  # 2 min
+$run 10000 10 --threads=4 --runs=3 --warm-up=10              # 2 min, as busy as it gets
+$run 40000 20 --threads=4 --runs=3 --warm-up=10 --rate=2000  # 3 min, some 7 GB
+$run 40000 20 --threads=4 --runs=3 --warm-up=10              # 3 min, some 7 GB
+```
+
+12 minutes in all, up to 15 when a warm-up takes its longest. The minutes are worked out
+from the runs of the trial server on 4 threads: 10,000 connections were there after 8 s,
+40,000 after 33 s, and each run waits 35 s at its end, past the idle limit of 30 s, to see
+what the server gives back.
+
+What each run has to show: every connection answered and none refused; the time at 40,000
+beside that at 100; the memory before, at its peak and after; the datagrams that the
+socket had no room for. The third and fifth will show those (41 requests of 10,000
+connections without an answer before, phase 16), which is a known limit of one socket.
+
+It says nothing about HTTP/1.1 and HTTP/2 with so many: `hello_web` serves 32 connections
+of TCP at once, which is `web::connection_limit`'s default and one of the numbers that
+have to go.
+
 Questions for the lead: the bound of unvalidated handshakes (section 5: more Retries than
 today); whether raising the descriptor limit may be `net-linux`'s, as the default.

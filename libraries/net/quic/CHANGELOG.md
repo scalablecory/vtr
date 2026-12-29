@@ -26,6 +26,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the client had come back to was lost; it had no loss timer after falling back to that
   address; and it refused a client none of whose 1-RTT packets had arrived before the
   change, until the idle timeout.
+- Fixed: a server that followed a packet back to an address it had validated did not
+  challenge the one it left (RFC 9000 9.3.3), so a single datagram, copied and sent from
+  the client's earlier address, could end a client that only read. Back on another host it
+  also kept the congestion window and the RTT of the path it left (9.4).
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

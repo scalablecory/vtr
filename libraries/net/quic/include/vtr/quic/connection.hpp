@@ -652,8 +652,9 @@ private:
   // until one is chosen) and returns its index.
   std::size_t add_path(const path_address& a, std::uint8_t local) noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
-  // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated
-  // (a new host also resets congestion control and the RTT estimate, 9.4).
+  // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
+  // the path left is challenged (9.3.3), and another host resets congestion control and the
+  // RTT estimate (9.4).
   void maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept;
   // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
