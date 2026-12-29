@@ -5,6 +5,8 @@
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <filesystem>
@@ -75,6 +77,7 @@ bool is_kernels(int process, int thread) {
 struct process_line {
   int parent = 0;
   vtr::time::duration children{};
+  std::int64_t start_ms = 0; // after the computer's
 };
 std::optional<process_line> line_of(int process) {
   const std::string text = text_of("/proc/" + std::to_string(process) + "/stat");
@@ -86,11 +89,26 @@ std::optional<process_line> line_of(int process) {
   process_line out;
   std::int64_t own = 0;
   std::int64_t systems = 0;
-  if (word.size() < 15 || !read_number(word[1], out.parent) || !read_number(word[13], own) ||
-      !read_number(word[14], systems))
+  std::int64_t start = 0;
+  if (word.size() < 20 || !read_number(word[1], out.parent) || !read_number(word[13], own) ||
+      !read_number(word[14], systems) || !read_number(word[19], start))
     return std::nullopt;
   static const std::int64_t tick_ns = 1'000'000'000 / ::sysconf(_SC_CLK_TCK);
   out.children = vtr::time::nanoseconds((own + systems) * tick_ns);
+  out.start_ms = start * (tick_ns / 1'000'000);
+  return out;
+}
+
+// The processors on which a thread may run; nothing when it has ended.
+std::optional<processor_set> allowed(int thread) {
+  ::cpu_set_t its;
+  CPU_ZERO(&its);
+  if (::sched_getaffinity(thread, sizeof its, &its) != 0)
+    return std::nullopt;
+  processor_set out;
+  static_assert(CPU_SETSIZE <= processor_set().size());
+  for (std::size_t i = 0; i < CPU_SETSIZE; ++i)
+    out[i] = CPU_ISSET(i, &its);
   return out;
 }
 
@@ -229,6 +247,39 @@ std::expected<server_process, std::string> server_process::named(std::vector<int
   return out;
 }
 
+server_process server_process::this_one() {
+  server_process out;
+  out.processes_.push_back(::getpid());
+  out.call_it_by_its_processes();
+  return out;
+}
+
+processor_set server_process::given() const {
+  processor_set out;
+  for (const int each : processes_)
+    out |= allowed(each).value_or(processor_set());
+  return out;
+}
+
+std::vector<std::string> server_process::arguments() const {
+  std::istringstream words(text_of("/proc/" + std::to_string(processes_.front()) + "/cmdline"));
+  std::vector<std::string> out;
+  for (std::string each; std::getline(words, each, '\0');)
+    out.push_back(each);
+  const char* const home = std::getenv("HOME");
+  return arguments_to_keep(out, home != nullptr ? home : "");
+}
+
+std::string server_process::start() const {
+  const auto line = line_of(processes_.front());
+  if (!line)
+    return "";
+  std::array<char, 80> text{};
+  std::snprintf(text.data(), text.size(), "%d, %.2f s after the computer's", processes_.front(),
+                static_cast<double>(line->start_ms) / 1000);
+  return text.data();
+}
+
 void server_process::call_it_by_its_processes() {
   std::string called = text_of("/proc/" + std::to_string(processes_.front()) + "/comm");
   while (!called.empty() && called.back() == '\n')
@@ -278,15 +329,10 @@ allowance server_process::processors() const {
   std::vector<processor_set> others;
   for (const auto& [number, line] : family_of(processes_))
     for (const int thread : numbers_in("/proc/" + std::to_string(number) + "/task")) {
-      ::cpu_set_t its;
-      CPU_ZERO(&its);
-      if (is_kernels(number, thread) || ::sched_getaffinity(thread, sizeof its, &its) != 0)
+      if (is_kernels(number, thread))
         continue;
-      processor_set all;
-      static_assert(CPU_SETSIZE <= processor_set().size());
-      for (std::size_t i = 0; i < CPU_SETSIZE; ++i)
-        all[i] = CPU_ISSET(i, &its);
-      (thread == number ? first : others).push_back(all); // the first one has the process's number
+      if (const auto its = allowed(thread)) // the first one has the process's number
+        (thread == number ? first : others).push_back(*its);
     }
   return allowance_of(first, others);
 }

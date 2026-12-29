@@ -28,7 +28,9 @@ class Answers(socketserver.StreamRequestHandler):
             self.wfile.write(b'STAT cmd_get %d\r\nSTAT cmd_set %d\r\nSTAT pid 1\r\nEND\r\n'
                              % (counts['asked'], counts['stored']))
         elif word == b'counts':
-            self.wfile.write(json.dumps({name: value for name, value in counts.items()
+            its = {'new_orders': counts['orders'] - 200_000, 'bytes': 40_000_000,
+                   'began': '2027-01-05T10:20:30.000000Z', **counts}
+            self.wfile.write(json.dumps({name: value for name, value in its.items()
                                          if name not in ('asked', 'stored')}).encode())
 
 

@@ -8,8 +8,10 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from running import PROGRAMS, load, main, number, server
@@ -17,6 +19,7 @@ from running import PROGRAMS, load, main, number, server
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
 import built  # noqa: E402
 import compare  # noqa: E402
+import readable  # noqa: E402
 
 
 class Result(unittest.TestCase):
@@ -45,14 +48,14 @@ class Result(unittest.TestCase):
         with open(self.name, encoding='utf-8') as f:
             self.assertNotIn('sesame', f.read())
         # The same percentiles by compare.py's own reading, and the same rate.
-        side = compare.Side([one])
-        self.assertEqual(len(side.runs), 2)
+        self.assertEqual(readable.read(self.name)['loads'], [one])
+        self.assertEqual(len(one['runs']), 2)
         for name, per_mille in (('P50', 500), ('P90', 900), ('P99', 990)):
-            values, _ = side.times(per_mille)
+            values = [compare.within(each['latency'], per_mille)[0] for each in one['runs']]
             told_here = [compare.time_text(value) for value in (min(values), max(values))]
             row = re.search(r'^latency %s +.*$' % name, done.stdout, re.M).group(0)
             self.assertEqual(re.split(r'  +', row)[2:], told_here)
-        self.assertAlmostEqual(compare.median(side.rate()),
+        self.assertAlmostEqual(compare.Side([one]).rates()[0],
                                number_of_first(done.stdout, 'requests a second'), delta=1)
         for each in one['runs']:
             self.assertEqual(sum(each['latency']['counts']), each['right'])
@@ -63,7 +66,48 @@ class Result(unittest.TestCase):
         self.assertEqual(result['server']['threads'], 1)
         self.assertEqual(result['server']['made_from']['commit'], '')
         self.assertTrue(result['tool']['made_from']['compilers'])
+        self.assertFalse(one['failed'])
+        self.assertIsNone(result.get('shop'))
+        self.assertEqual((one['asked']['warm_up_seconds'], one['asked']['warmed_up_in']), (0, 0))
+        for each in ('tool', 'server'):  # this process gave them its own
+            self.assertEqual(numbers(result[each]['runs_on']), os.sched_getaffinity(0))
         self.assertEqual(os.listdir(self.folder), ['one.json'])
+
+    def test_it_tells_one_start_of_a_server_from_another(self):
+        begun = []
+        for _ in range(2):
+            before = time.clock_gettime(time.CLOCK_BOOTTIME)
+            with server(1000, 4711) as told:
+                after = time.clock_gettime(time.CLOCK_BOOTTIME)
+                for _ in range(2):
+                    self.assertEqual(load(told[0], '--result', self.name).returncode, 0)
+                    its = self.read()['server']
+                    begun.append(its['start'])
+                    # A process number comes again some day; with its time it does not.
+                    at = float(its['start'].split(', ')[1].split()[0])
+                    self.assertTrue(before - 0.02 <= at <= after + 0.02, (before, at, after))
+                    self.assertEqual(its['arguments'][1:], ['(not kept)'] * 2)
+                    self.assertNotIn(os.path.expanduser('~'), its['arguments'][0])
+                    os.unlink(self.name)
+        self.assertRegex(begun[0], r"^\d+, \d+\.\d\d s after the computer's$")
+        self.assertEqual(begun[0], begun[1])
+        self.assertEqual(begun[2], begun[3])
+        self.assertNotEqual(begun[0], begun[2])
+
+    def test_a_query_is_in_no_part_of_it(self):
+        with server(1000) as told:
+            done = subprocess.run(
+                [PROGRAMS['load'], 'http://127.0.0.1:%d/?key=sesame' % told[0], '--threads=1',
+                 '--seconds=1', '--runs=1', '--warm-up=0', '--result', self.name],
+                capture_output=True, text=True, timeout=30, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('/?key=sesame\n', done.stdout)
+        (one,) = self.read()['loads']
+        address = 'http://127.0.0.1:%d/?...' % told[0]
+        self.assertEqual(one['asked']['address'], address)
+        self.assertTrue(one['report'].startswith('\n' + address + '\n'), one['report'])
+        with open(self.name, encoding='utf-8') as f:
+            self.assertNotIn('sesame', f.read())
 
     def test_a_server_of_the_suite_brings_its_note(self):
         shop = os.path.join(self.folder, 'shop')
@@ -117,6 +161,15 @@ class Result(unittest.TestCase):
         else:
             self.assertGreater(first['asked']['rate'], 0)
             self.assertEqual(len(first['runs']), 1)
+
+
+def numbers(text):
+    """Those of "0-3,8"."""
+    found = set()
+    for part in text.split(','):
+        first, _, last = part.partition('-')
+        found |= set(range(int(first), int(last or first) + 1))
+    return found
 
 
 def number_of_first(text, name):
