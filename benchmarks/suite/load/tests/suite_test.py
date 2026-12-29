@@ -10,6 +10,7 @@ import io
 import json
 import os
 import random
+import re
 import sys
 import tempfile
 import types
@@ -72,8 +73,9 @@ class MadeUp(suite.Suite):
             rate=rate, seconds=seconds, tls=way == 'https')
         run = its['loads'][0]['runs'][0]
         count = round(self.factor * self.rates[name] * seconds) if not rate else rate * seconds
+        row = os.path.basename(file)[:-5].split('-')[2]
         run.update(asked=round(count), right=round(count), done_in_time=round(count),
-                   server_share=1.0 if not rate else 0.4,
+                   server_share=1.0 if not rate else 0.4 if row == 'common' else int(row[5:]) / 100,
                    server_memory=round(self.factor * 50_000_000))
         run['latency']['counts'] = [round(count)]
         its['began'] = '2027-01-05T%02d:%02d:00Z' % divmod(self.now, 60)
@@ -138,7 +140,8 @@ class SuiteTest(InAFolder):
 
     def test_the_page_says_first_who_answers_more(self):
         page, whole = self.run_it(MadeUp(self.folder))
-        first, second, third, about = page.splitlines()[:4]
+        first, plain, second, third, about = page.splitlines()[:5]
+        self.assertTrue(plain.startswith('NOT with their best settings: '), plain)
         self.assertRegex(first, r'^Tokio answers 4[01](\.\d)? % more requests a second than vtr\.$')
         self.assertRegex(second, r'^Tokio answers 2\.2 times as many requests a second as ASP')
         self.assertRegex(third, r'^vtr answers (58|59|60)(\.\d)? % more requests a second than ASP')
@@ -158,8 +161,56 @@ class SuiteTest(InAFolder):
 
     def test_one_start_has_numbers_and_no_verdict(self):
         page, whole = self.run_it(MadeUp(self.folder, starts=1))
-        self.assertIn('no verdict: one start each', page.splitlines()[0])
+        self.assertTrue(page.startswith('No verdict on these servers: one start each'), page[:99])
         self.assertTrue(whole)
+        self.assertEqual(page.lower().count('no verdict'), 1)
+        self.assertRegex(page, r'HTTP/1\.1 +2\d,\d+ +3\d,\d+ +1\d,\d+ +the server\n')
+        self.assertRegex(page, r'  Tokio +[\d.]+ MB\n')
+        self.assertNotIn(' to ', page[page.index('Requests a second'):page.index('Times by')])
+
+    def test_what_all_rows_of_two_servers_have_in_common_is_said_once(self):
+        def full(name, _, row, its):
+            if name == 'tokio':
+                its['loads'][0].update(full='databases')
+                if not row.startswith('share'):
+                    its['loads'][0]['runs'][0]['server_share'] = 0.6
+        page, _ = self.run_it(MadeUp(self.folder, does=full))
+        below = page[page.index('Which differences'):]
+        self.assertEqual(below.count('no verdict'), 2)  # its two pairs
+        self.assertRegex(below, r'Tokio beside vtr: no verdict: .*the databases were full')
+        self.assertIn('vtr beside ASP.NET Core:\n', below)
+
+    def test_a_server_that_was_not_full_has_no_verdict_at_full_load(self):
+        for count, named in ((5, False), (6, True)):
+            def idle(name, turn, row, its, many=count):
+                if name == 'tokio' and row == 'http1' and turn < many:
+                    its['loads'][0].update(full='elsewhere', doubts=['the server stood in line'])
+                    its['loads'][0]['runs'][0].update(server_share=0.7, databases_share=0.2)
+            page, _ = self.run_it(MadeUp(os.path.join(self.folder, str(count)), does=idle))
+            self.assertEqual(page.startswith(
+                'vtr and Tokio: no verdict: Tokio could have done more.\n'), named, page[:200])
+            self.assertEqual(bool(re.search(r'HTTP/1\.1 .*\), NOT FULL ', page)), named)
+            self.assertEqual('Tokio: by HTTP/1.1 that is NOT its full load. In 6 of 10 starts '
+                             'nobody was full, so something held it up. Of their processors '
+                             'used: the server 82.0 %, ' in page, named)
+            self.assertEqual('  In 6 of them its threads stood in line for' in page, named)
+            self.assertIn('the same rate, P50', page)  # which has its verdicts all the same
+            self.assertRegex(page, r'  HTTPS, requests a second +\S')
+
+    def test_a_row_far_from_its_share_is_no_row_at_that_share(self):
+        def off(name, _, row, its):
+            if name == 'aspnet' and row in ('share25', 'share50'):
+                its['loads'][0]['runs'][0]['server_share'] = 0.21 if row == 'share25' else 0.44
+        page, whole = self.run_it(MadeUp(self.folder, does=off))
+        self.assertFalse(whole)
+        self.assertRegex(page, r'  ASP\.NET Core, 25 % +4,000 ')
+        self.assertRegex(page, r'  ASP\.NET Core, 50 % +not measured\n')
+        self.assertIn('  ASP.NET Core, 50 % of its processors: it used 44.0 % of them in the mean '
+                      'of the starts, at the rate that was found for 50 %\n', page)
+
+    def test_the_time_that_is_announced_is_that_of_the_starts(self):
+        # Three starts of the second trial took 127 to 132 s each.
+        self.assertAlmostEqual(MadeUp(self.folder).minutes(30), 65, delta=2)
 
     def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
         page, _ = self.run_it(MadeUp(self.folder, starts=5))
@@ -323,8 +374,9 @@ class SuiteTest(InAFolder):
         asked = suite.asked_for(words)
         self.assertEqual((asked.given['tokio'], asked.given['vtr']), (ours, suite.PLAIN))
         made = MadeUp(self.folder, starts=1)
-        made.given, made.notes = asked.given, asked.notes
+        made.given, made.notes, made.tuned = asked.given, asked.notes, asked.tuned
         page, _ = self.run_it(made)
+        self.assertNotIn('best settings', page)
         self.assertIn('  started with A=b --connections 16 --lent 4\n  With 32 it was calmer.\n',
                       page)
         with self.assertRaisesRegex(suite.Cannot, 'settings of the servers'):

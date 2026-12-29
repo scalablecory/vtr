@@ -234,7 +234,13 @@ page names them. Such a file, with what is fastest for each server, comes from
 `python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in less than half an
 hour: it tries each server with the numbers of connections to PostgreSQL in its list, and
 the best of them again in turns. A file that was made with another division, or lacks a
-server, is refused.
+server, is refused. Without `--settings` the page says that these are not the servers'
+best settings.
+
+What a row has to have: at full load, that the server was full in half of its starts or
+more, else the page says NOT FULL beside the number and gives no verdict on it; at 25, 50
+or 75 % of its processors, that it used within 5 points of that in the mean of its starts,
+else it is not measured.
 
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
 `--seconds` of them, and names those that became slower, kept more and more memory, stood

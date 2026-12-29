@@ -92,6 +92,7 @@ def lines_of(kept, seconds, row):
         out += ['%s: %s' % (title, each) for each in said]
         for i, start in enumerate(starts):
             numbers.append(['%s, run %d' % (title, i + 1), *numbers_of(start)])
+    out += suite_page.plain_settings(kept)
     out += ['', '(`browse` by %s at full load, %d connections, %s of each run, %s.)' % (
         suite_page.WAYS[row], kept.connections, length_text(seconds),
         'a fresh server and a fresh database for each')]

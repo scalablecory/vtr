@@ -160,6 +160,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
         can go on with the same new ID, which lets an observer link them (RFC 9000 9.5).
 - [ ] 2. The baseline: every row of the suite for vtr, Tokio and ASP.NET Core, uncapped and
       at 50 % of the processor, on this PC, then on the Linux computer.
+  - [ ] Before it, one start of ASP.NET Core alone on one processor, on a quiet computer: a
+        trial on a busy one had 3,422 requests a second by HTTP/1.1, where another run had
+        16,735 on two processors. If it stays there, what does it do with its processor?
+  - [ ] A server that the page calls NOT FULL: what did it wait for?
 - [ ] 3. Traces of the same rows: VTune, uProf, and an image's own samples, which 12r has as
       "later" and this phase needs.
 - [ ] 4. The buckets. A list in the tree gives each function its area: system and
