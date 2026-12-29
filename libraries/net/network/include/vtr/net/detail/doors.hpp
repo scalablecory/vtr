@@ -198,8 +198,10 @@ public:
 
   // Until quit().
   void keep() noexcept {
-    while (!quit_.load(std::memory_order_acquire))
-      sleep_.wait(asked_, round());
+    while (!quit_.load(std::memory_order_acquire)) {
+      const std::optional<time::duration> most = round(); // first: it writes `asked_`
+      sleep_.wait(asked_, most);
+    }
     close_all();
   }
   // Any thread, once no core runs any more.
@@ -282,6 +284,7 @@ private:
   void close(port& one) noexcept {
     if (std::exchange(one.gone_, true))
       return;
+    const io::ipv6_endpoint at = one.local_endpoint();
     one.door_.close();
     const auto drop = [&](const arrival& thing) noexcept {
       System::drop(thing.connection);
@@ -291,7 +294,7 @@ private:
       drop({.connection = *std::exchange(one.hand_, std::nullopt)});
     (void)one.dealer_->look([](std::size_t) noexcept {}, drop);
     if (one.dropped() != 0)
-      System::tell_dropped(one.dropped(), one.asked_);
+      System::tell_dropped(one.dropped(), at);
   }
 
   // Those who wait at the door, until nobody does or no core has room.

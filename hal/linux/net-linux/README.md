@@ -49,7 +49,7 @@ Footprint gate: `net-linux_footprint`
   listeners and UDP sockets, with IPv6 and without, and the errors.
 - `include/vtr/net/system_cores.hpp`, `src/system_cores.cpp`: a program on every core: how
   many there are, the threads, their bells, and the listening sockets of the thread that
-  accepts. What the cores do with it is `network`'s (`on_core.hpp`, `detail/doors.hpp`).
+  accepts. What the cores do with it is `network`'s.
 - `src/descriptors.cpp`: the process's limit of descriptors: raising it, and `why_full`.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.

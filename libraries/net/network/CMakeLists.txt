@@ -5,6 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME network KIND portable HEADER_ONLY
   DEPS core random coro time async-io buffer executor dns sync)
 vtr_test(NAME network_dealing_test SOURCES tests/network_dealing_test.cpp DEPS network)
+vtr_test(NAME network_doors_test SOURCES tests/network_doors_test.cpp DEPS network)
 vtr_test(NAME network_dealing_model_test SOURCES tests/network_dealing_model_test.cpp DEPS network
   TIMEOUT 60 SHARDS 4)
 if(TARGET network_dealing_model_test)
