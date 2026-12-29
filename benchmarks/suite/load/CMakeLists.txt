@@ -40,7 +40,7 @@ if(NOT WIN32)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
-      load_built_test load_scenario_program_test load_result_test)
+      load_no_share_test load_long_run_test load_built_test load_scenario_program_test load_result_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)

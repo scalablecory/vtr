@@ -390,13 +390,17 @@ std::string percent(double share) {
 
 limit what_stops(double wanted, const server_look& last, const server_look& most,
                  double tool_busy) noexcept {
-  if (most.busiest > full_thread && most.share <= full_server)
+  // A look varies by less than that. What a server can do is no reason for less than it did.
+  const bool was_over = most.share > wanted + 0.05;
+  if (!was_over && most.busiest > full_thread && most.share <= full_server)
     return limit::thread;
   if (line_is_why(last.share, last.in_line, wanted))
     return limit::line;
-  if (most.share > full_server)
+  if (!was_over && most.share > full_server)
     return limit::processors;
-  return tool_busy > busy_share ? limit::tool : limit::elsewhere;
+  if (tool_busy > busy_share)
+    return limit::tool;
+  return was_over ? limit::held_up : limit::elsewhere;
 }
 
 std::string full_text(std::uint32_t wanted, double share, std::size_t processors, limit why) {
@@ -530,8 +534,7 @@ namespace {
 // What was asked for: the lines above a report's table.
 std::string head_of(const options& what, std::size_t threads, const server_use& server) {
   std::string out =
-      "\n" + what.to.address() +
-      (what.mix.name.empty() ? "" : ", the scenario " + what.mix.name) +
+      "\n" + what.to.address() + (what.mix.name.empty() ? "" : ", the scenario " + what.mix.name) +
       (what.mix.count != 0 ? " with " + std::to_string(what.mix.count) + " rows" : "") + "\n" +
       std::string(name_of(what.speaks)) +
       (what.to.secure                   ? " by TLS 1.3 with " + std::string(agreed_on)
@@ -544,13 +547,23 @@ std::string head_of(const options& what, std::size_t threads, const server_use& 
                        : std::string("as many requests as are answered");
   if (!what.server_cpu.empty())
     out += " for " + std::to_string(what.server_cpu.front()) + " % of the server's processors";
-  out += "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
+  return out + "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
          std::to_string(what.seconds) + " s " +
          (server.before.seconds != 0
               ? "after " + std::to_string(server.before.seconds) + " s of warm-up, "
               : "without a warm-up, ") +
          std::to_string(threads) + (threads == 1 ? " thread makes" : " threads make") +
          " the load\n\n";
+}
+
+} // namespace
+
+std::string report(const options& what, std::size_t threads, bool same_content,
+                   std::span<const tally> runs, const server_use& server) {
+  const doubts in = doubts_of(what, threads, runs, server);
+  const tally& all = in.all;
+  const bool mix = !what.mix.name.empty();
+  std::string out = head_of(what, threads, server);
   if (all.right == 0) {
     out += "No right answer came.\n";
     add_failures(out, all, mix);

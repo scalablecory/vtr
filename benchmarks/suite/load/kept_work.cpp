@@ -146,8 +146,8 @@ std::string growth_text(const shop_counts& before, const shop_counts& after) {
   const auto grew = [](std::uint64_t then, std::uint64_t now) {
     return size_text(static_cast<double>(now - std::min(then, now))); // a vacuum can shorten one
   };
-  return "The shop's tables grew by " + grew(before.table_bytes, after.table_bytes) + ", to " +
-         size_text(static_cast<double>(after.table_bytes)) + ", and PostgreSQL wrote " +
+  return "The shop's tables grew by " + grew(before.bytes, after.bytes) + ", to " +
+         size_text(static_cast<double>(after.bytes)) + ", and PostgreSQL wrote " +
          grew(before.log_bytes, after.log_bytes) + " of its log.";
 }
 

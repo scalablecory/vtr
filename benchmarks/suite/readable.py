@@ -4,7 +4,7 @@ import datetime
 import json
 import math
 
-FORMAT = 'vtr load result 2'  # load/result.hpp writes it: change both
+FORMAT = 'vtr load result 3'  # load/result.hpp writes it: change both
 
 
 class Unreadable(Exception):
@@ -25,7 +25,8 @@ PROGRAM = {'name': str, 'made_from': ORIGIN, 'processors': int, 'threads': int, 
            'start': str, 'arguments': [str]}
 TIMES = {'up_to_ns': [int], 'counts': [int], 'most_ns': int, 'unfinished_from_ns': Maybe(int)}
 RUN = {'asked': int, 'right': int, 'done_in_time': int, 'went_wrong': int, 'unanswered': int,
-       'server_share': Maybe(float), 'latency': TIMES,
+       'server_share': Maybe(float), 'databases_share': Maybe(float),
+       'server_memory': Maybe(int), 'latency': TIMES,
        'calls': [{'name': str, 'latency': TIMES}]}
 ASKED = {'address': str, 'protocol': str, 'tls': bool, 'scenario': str, 'count': int,
          'connections': int, 'addresses': int, 'at_once': int, 'rate': float,
@@ -33,9 +34,10 @@ ASKED = {'address': str, 'protocol': str, 'tls': bool, 'scenario': str, 'count':
 FILE = {'began': str,
         'on': {'processor': str, 'processors': int, 'system': str, 'load_before': float},
         'tool': PROGRAM, 'server': PROGRAM,
-        'shop': Maybe({'contract': str, 'data': str, 'began': str, 'bytes': int,
-                       'new_orders': int, 'cold_used': int, 'cold': int}),
-        'loads': [{'asked': ASKED, 'missing': str, 'failed': bool, 'doubts': [str],
+        'shop': Maybe({'runs_on': str, 'postgres': str, 'memcached': str, 'contract': str,
+                       'data': str, 'began': str, 'bytes': int, 'new_orders': int,
+                       'cold_used': int, 'cold': int}),
+        'loads': [{'asked': ASKED, 'missing': str, 'failed': bool, 'full': str, 'doubts': [str],
                    'runs': [RUN]}]}
 KINDS = {str: 'a text', int: 'a whole number that is not negative', float: 'a number',
          bool: 'true or false'}

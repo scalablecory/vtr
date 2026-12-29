@@ -434,7 +434,7 @@
   "file": "benchmarks/suite/load/main.cpp",
   "from": "  if (!believable(what, full.best)) {",
   "to": "  if (!believable(what, full.best) && false) {",
-  "test": "load_server_cpu_test",
+  "test": "load_no_share_test",
   "why": "the rate for a share is looked for though another process does the work"
  },
  {
@@ -582,8 +582,8 @@
  },
  {
   "file": "benchmarks/suite/load/report.cpp",
-  "from": "  if (most.busiest > full_thread && most.share <= full_server)",
-  "to": "  if (most.busiest > full_thread * 2 && most.share <= full_server)",
+  "from": "  if (!was_over && most.busiest > full_thread && most.share <= full_server)",
+  "to": "  if (!was_over && most.busiest > full_thread * 2 && most.share <= full_server)",
   "test": "load_words_test",
   "filter": "a full thread is named before",
   "why": "a full server is told to stop other programs"
@@ -632,7 +632,7 @@
   "file": "benchmarks/suite/load/main.cpp",
   "from": "    if (its.all != 0 && what.server_processors > its.all) {",
   "to": "    if (its.all != 0 && what.server_processors > its.all + 9) {",
-  "test": "load_server_cpu_test",
+  "test": "load_no_share_test",
   "why": "shares are told of processors that the server does not have"
  },
  {
@@ -879,8 +879,8 @@
  {"file": "benchmarks/suite/load/http1.hpp", "from": "    const std::size_t count = std::min(unsent, of_->batch_.size() / of_->size_);", "to": "    const std::size_t count = std::min(unsent, std::size_t{1});", "test": "load_program_test", "why": "each request has a write of its own, and the tool uses the processors that the server needs"},
  {"file": "benchmarks/suite/load/link.hpp", "from": "    const instant now = server_spoke();", "to": "    instant now = server_spoke();\n    for (int turn = 0; turn < 100; ++turn)\n      now = of_->loop_->now();", "test": "load_program_test", "why": "the tool is slow for each request, and nobody sees it"},
  {"file": "benchmarks/suite/load/server_process.cpp", "from": "  out.threads_agree = with_repeats == out.all; // no processor is in two kinds", "to": "  out.threads_agree = with_repeats >= out.all;", "test": "load_share_test", "filter": "on which its threads agree", "why": "threads that a library binds to the whole computer count as what the server was given"},
- {"file": "benchmarks/suite/load/main.cpp", "from": "  if (const std::string odd = odd_processors(what, on); !odd.empty()) {\n    complain(odd);\n    return 1;", "to": "  if (const std::string odd = odd_processors(what, on); !odd.empty() && false) {\n    complain(odd);\n    return 1;", "test": "load_server_cpu_test", "why": "threads that come with the load are not seen, and the shares are of too few processors"},
- {"file": "benchmarks/suite/load/main.cpp", "from": "      use.unknown = odd_processors(what, on);", "to": "      use.unknown = \"\";", "test": "load_server_cpu_test", "why": "a run tells a share though the server's threads differ in their processors"},
+ {"file": "benchmarks/suite/load/main.cpp", "from": "  if (const std::string odd = odd_processors(what, on); !odd.empty()) {\n    complain(odd);\n    return 1;", "to": "  if (const std::string odd = odd_processors(what, on); !odd.empty() && false) {\n    complain(odd);\n    return 1;", "test": "load_no_share_test", "why": "threads that come with the load are not seen, and the shares are of too few processors"},
+ {"file": "benchmarks/suite/load/main.cpp", "from": "      use.unknown = odd_processors(what, on);", "to": "      use.unknown = \"\";", "test": "load_no_share_test", "why": "a run tells a share though the server's threads differ in their processors"},
  {"file": "benchmarks/suite/load/warm_up.hpp", "from": "std::min(last.error, before.error)", "to": "((last.error + before.error) / 2)", "test": "load_histogram_test", "filter": "until the seconds agree", "why": "a server that became faster a moment ago counts as steady, since its last seconds vary"},
  {"file": "benchmarks/suite/load/warm_up.hpp", "from": "&& agree(answers_) && agree(times_)", "to": "&& agree(times_)", "test": "load_histogram_test", "filter": "until the seconds agree", "why": "a server that answers more and more counts as steady while its times are the same"},
  {"file": "benchmarks/suite/load/warm_up.hpp", "from": "    return times_.size() >= most_ || (", "to": "    return times_.size() >= 10 * most_ || (", "test": "load_histogram_test", "filter": "that never settles ends", "why": "the warm-up of a server that never settles takes many times as long as it says"},

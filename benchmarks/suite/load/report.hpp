@@ -97,10 +97,12 @@ enum class limit : std::uint8_t {
   processors, // they are full
   tool,       // the tool's own threads were busy
   elsewhere,  // it waited for something that is no processor
+  held_up,    // it did not hold a rate for a share that it had been far above before
 };
 // By the last look and the one with the largest share, and the part of the time for which the
 // tool's threads were busy. A full thread comes first: it stands in line as well, a little, and
-// no other program has to stop for it.
+// no other program has to stop for it. A server whose largest share was clearly over the wanted one
+// is never full at less.
 [[nodiscard]] limit what_stops(double wanted, const server_look& last, const server_look& most,
                                double tool_busy) noexcept;
 // Which of the programs that work together had no more to give, so that no more requests were

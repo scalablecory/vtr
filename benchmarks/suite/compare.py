@@ -96,6 +96,15 @@ def share_text(value):
     return '%.1f %%' % (value * 100)
 
 
+def size_text(value):
+    """As the load tool writes it: of a million bytes each."""
+    for unit, name in ((1e9, 'GB'), (1e6, 'MB'), (1e3, 'KB')):
+        if value >= unit * 0.9995:
+            break
+    value /= unit
+    return '%.*f %s' % (2 if value < 9.995 else 1 if value < 99.95 else 0, value, name)
+
+
 def percent_text(part):
     return '%.*f %%' % (1 if abs(part) < 0.0995 else 0, abs(part) * 100)
 
@@ -115,9 +124,21 @@ class Side:
         return [statistics.median(run['done_in_time'] / load['asked']['seconds']
                                   for run in load['runs']) for load in self.loads]
 
-    def shares(self):
-        shares = [[run.get('server_share') for run in load['runs']] for load in self.loads]
-        return [] if any(None in each for each in shares) else list(map(statistics.median, shares))
+    def seen(self, what):
+        """Of each start the median of a part of its runs; none when a run does not have it."""
+        its = [[run.get(what) for run in load['runs']] for load in self.loads]
+        return [] if any(None in each for each in its) else list(map(statistics.median, its))
+
+    def full_before_the_server(self):
+        """Which of the databases and the load tool could do no more in most of the starts, while
+        the server could, with the server's part that was idle; empty: neither."""
+        for who, name in (('databases', 'the databases were full'),
+                          ('tool', 'the load tool was full')):
+            its = [load for load in self.loads if load['full'] == who]
+            if 2 * len(its) > len(self.loads):
+                return '%s, and the server had %.0f %% idle' % (
+                    name, 100 * max(0, 1 - statistics.fmean(Side(its).seen('server_share'))))
+        return ''
 
     def times(self, per_mille, call=None):
         """Of each start the median of its runs, whether one of the starts' may be longer, and why
@@ -192,8 +213,13 @@ def lines_of(before, after):
     asked = before.asked
     rates.main = asked['scenario'] in MAIN and not asked['rate'] and not asked.get('server_cpu')
     yield rates
-    # Their share says how much of the server that took. It is no virtue to have more or less.
-    yield Line("server's CPU", before.shares(), after.shares(), share_text, ('more', 'less'))
+    # What it took: of the server at the end of a run, and of the databases that it asked.
+    for name, what, text in (("server's CPU", 'server_share', share_text),
+                             ("server's memory", 'server_memory', size_text),
+                             ("databases' CPU", 'databases_share', share_text)):
+        seen = before.seen(what), after.seen(what)
+        if any(seen) or what == 'server_share':  # a load without databases has no work of theirs
+            yield Line(name, *seen, text, ('more', 'less'))
 
     def times(name, per_mille, call=None):
         first, a, why = before.times(per_mille, call)
@@ -367,8 +393,10 @@ def about(side, files):
         lines += ['  tool: %d threads on %d processors (%s), %s' % (
             tool['threads'], tool['processors'], tool['runs_on'], made_from(tool))]
         if shop:
-            lines += ['  database: %d MB, of version %s of the contract' % (
-                round(shop['bytes'] / 1e6), shop['contract'])]
+            lines += ['  databases: %d MB, of version %s of the contract, PostgreSQL %s and '
+                      'memcached %s on processors %s' % (
+                          round(shop['bytes'] / 1e6), shop['contract'], shop['postgres'],
+                          shop['memcached'], shop['runs_on'] or 'that were not seen')]
         last, told = told, re.sub(r':\d{4,}', '', '\n'.join(lines))  # each start has other ports
         if told != last:
             yield from lines
@@ -406,6 +434,9 @@ def not_alike(before, after):
         ('compiler of the tool', lambda f: f['tool']['made_from'].get('compilers')),
         ('which processors the server has', lambda f: f['server']['runs_on']),
         ('which processors the tool has', lambda f: f['tool']['runs_on']),
+        ('which processors the databases have', lambda f: (f.get('shop') or {}).get('runs_on')),
+        ('version of PostgreSQL', lambda f: (f.get('shop') or {}).get('postgres')),
+        ('version of memcached', lambda f: (f.get('shop') or {}).get('memcached')),
     ], every)
     # Of two programs these differ by themselves.
     alike = [every] if len({name_of(f['server']) for f in every}) == 1 else [before, after]
@@ -495,7 +526,7 @@ def not_in_turns(before, after):
 
 
 def not_whole(before, after):
-    """Why these runs are no measurement; empty: they are."""
+    """Why these runs are no measurement of the servers; empty: they are."""
     for name, side in (('before', before), ('after', after)):
         for load in side.loads:
             if not load['runs']:
@@ -507,7 +538,9 @@ def not_whole(before, after):
                 run['asked'] for load in side.loads for run in load['runs'])))
         if any(load['failed'] for load in side.loads):
             return 'the runs %s failed: %s' % (name, ', '.join(doubts_of(side)))
-    return ''
+    full = ['%s %s' % (name, its) for name, side in (('before', before), ('after', after))
+            if (its := side.full_before_the_server())]
+    return 'these numbers are not the servers\' own: %s' % '; '.join(full) if full else ''
 
 
 def doubts_of(side):

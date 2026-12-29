@@ -14,7 +14,7 @@ import tempfile
 import time
 import unittest
 
-from running import PROGRAMS, load, main, number, server
+from running import PROGRAMS, found, load, main, number, server
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
 import built  # noqa: E402
@@ -53,12 +53,16 @@ class Result(unittest.TestCase):
         for name, per_mille in (('P50', 500), ('P90', 900), ('P99', 990)):
             values = [compare.within(each['latency'], per_mille)[0] for each in one['runs']]
             told_here = [compare.time_text(value) for value in (min(values), max(values))]
-            row = re.search(r'^latency %s +.*$' % name, done.stdout, re.M).group(0)
+            row = found(r'^latency %s +.*$' % name, done.stdout)[0]
             self.assertEqual(re.split(r'  +', row)[2:], told_here)
         self.assertAlmostEqual(compare.Side([one]).rates()[0],
                                number_of_first(done.stdout, 'requests a second'), delta=1)
         for each in one['runs']:
             self.assertEqual(sum(each['latency']['counts']), each['right'])
+            self.assertGreater(each['server_memory'], 10_000)
+            self.assertGreater(each['server_files'], 4)  # its connections among them
+            self.assertEqual(each['course'], [])  # it was short
+        self.assertEqual(one['full'], 'elsewhere')  # a server that waits for each answer
         self.assertGreater(result['on']['processors'], 0)
         self.assertGreaterEqual(result['on']['load_before'], 0)
         self.assertEqual(result['tool']['threads'], 1)
@@ -165,11 +169,11 @@ class Result(unittest.TestCase):
 
 def numbers(text):
     """Those of "0-3,8"."""
-    found = set()
+    out = set()
     for part in text.split(','):
         first, _, last = part.partition('-')
-        found |= set(range(int(first), int(last or first) + 1))
-    return found
+        out |= set(range(int(first), int(last or first) + 1))
+    return out
 
 
 def number_of_first(text, name):
