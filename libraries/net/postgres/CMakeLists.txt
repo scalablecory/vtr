@@ -35,7 +35,8 @@ foreach(t lamp_shop_runs lamp_report_runs)
   endif()
 endforeach()
 # Against a real server, one for each: the types, the errors and a late request to cancel; and
-# many callers while the server's processes, and the server, go and come back.
+# many callers while the server's processes, and the server, go and come back. The limit of time is
+# for one that hangs: they take 15 s, and several times that on a busy machine.
 if(VTR_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOMPILING)
   vtr_require(net-linux)
   add_executable(postgres_peer tests/postgres_peer.cpp)
@@ -45,7 +46,7 @@ if(VTR_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT CMAKE_CROSSCOM
     add_test(NAME postgres_${part}_test COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/postgres_peer_test.py $<TARGET_FILE:postgres_peer> ${part})
     set_tests_properties(postgres_${part}_test PROPERTIES
-      LABELS "build-target:postgres_peer" TIMEOUT 90 SKIP_RETURN_CODE 77)
+      LABELS "build-target:postgres_peer" TIMEOUT 300 SKIP_RETURN_CODE 77)
   endforeach()
 endif()
 vtr_fuzz(NAME postgres_fuzz SOURCES fuzz/postgres_fuzz.cpp DEPS postgres

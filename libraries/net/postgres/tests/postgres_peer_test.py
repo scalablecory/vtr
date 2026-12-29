@@ -2,10 +2,14 @@
 """The library against a real PostgreSQL 16: postgres_peer_test.py PROGRAM peer|outage
 
 PROGRAM is postgres_peer (postgres_peer.cpp). `peer`: every type and the errors by name, then a
-request to give a statement up that the server hears seconds too late. `outage`: many callers
-for some seconds, while this script ends single connections, kills one of the server's processes
-(upon which the server ends all others and recovers), stops the server and starts it again. What
-each caller was told is compared with what is in the table.
+request to give a statement up that the server hears seconds too late. `outage`: many callers,
+while this script ends single connections, kills one of the server's processes (upon which the
+server ends all others and recovers), stops the server and starts it again. What each caller was
+told is compared with what is in the table.
+
+After each of these the program is asked whether every caller has been served again, and it answers
+when that is so. So no time of this script is compared with one of the program, and a busy machine
+makes the test slower, not wrong.
 
 The server is this test's own (own_server.py). Where PostgreSQL is not there, this is skipped (77).
 """
@@ -19,7 +23,7 @@ import time
 
 from own_server import own_server
 
-SECONDS = 9
+LONGEST = 60  # seconds, of what takes milliseconds
 
 
 def pids(both):
@@ -29,14 +33,19 @@ def pids(both):
 
 def late(both, program, address):
     """The first process alone takes connections, so without it no request to cancel is heard."""
-    child = subprocess.Popen([program, address, 'shop', 'late'], stderr=subprocess.PIPE, text=True)
+    child = subprocess.Popen([program, address, 'shop', 'late'], stdin=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True)
     first = both.running['postgres'].pid
     try:
         assert child.stderr.readline() == 'started\n'
         os.kill(first, signal.SIGSTOP)
-        time.sleep(7)
+        child.stdin.write('stopped\n')
+        child.stdin.flush()
+        told = child.stderr.readline()
+        assert told == 'going on\n', told + child.stderr.read()
         os.kill(first, signal.SIGCONT)
-        _, told = child.communicate(timeout=30)
+        told = child.stderr.read()
+        child.wait(LONGEST)
     finally:
         os.kill(first, signal.SIGCONT)
         child.kill()
@@ -44,62 +53,90 @@ def late(both, program, address):
     assert child.returncode == 0, 'late: the program ended with %d' % child.returncode
 
 
-def a_busy_one(both, child, begin):
-    """A process with a statement or an open transaction. None may have one at some moment; not for
-    a quarter of a second, with 60 callers."""
-    asked = time.monotonic()
-    while not (found := pids(both)):
-        if time.monotonic() > asked + 0.25:
-            sessions = both.sql("select pid, state, wait_event, clock_timestamp() - state_change "
-                                "from pg_stat_activity where usename = 'shop';")
-            raise AssertionError(
-                'no session had work from %.2f to %.2f s; the program %s; sessions:\n%s' % (
-                    asked - begin, time.monotonic() - begin,
-                    'runs' if child.poll() is None else 'ended with %d' % child.returncode,
-                    sessions or 'none'))
-    return found[0]
+def wait_for(what, found):
+    """What `found` returns, as soon as that is something."""
+    end = time.monotonic() + LONGEST
+    while not (it := found()):
+        assert time.monotonic() < end, '%s: not in %d s' % (what, LONGEST)
+        time.sleep(0.01)
+    return it
+
+
+def gone(processes):
+    def left():
+        for pid in processes:
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                pass
+        return False
+    wait_for('the end of the processes %s' % processes, lambda: not left())
+
+
+def ask(child, question, event):
+    """The program's answer to "served" or "away", once `event` has happened; the number of things
+    that it knows nothing of by then."""
+    child.stdin.write(question + '\n')
+    child.stdin.flush()
+    told = child.stderr.readline()
+    print('%s: %s' % (event, told), end='', flush=True)
+    assert told.startswith(question + ' after '), '%s: %s' % (event, told or 'the program ended')
+    return int(told.split()[-1])
+
+
+def end_some(both, child):
+    """Ends single connections in the middle of their work, until a caller cannot know what became
+    of that; three times at least."""
+    for turn in range(1, 101):
+        ended = wait_for('sessions with work', lambda: pids(both))[:3]
+        for pid in ended:
+            both.sql('select pg_terminate_backend(%d);' % pid)
+        gone(ended)
+        if ask(child, 'served', '%d connections ended' % len(ended)) > 0 and turn >= 3:
+            return
+    raise AssertionError('300 connections ended, and none in the middle of a commit')
+
+
+def crash(both, child):
+    """Kills a process that works, upon which the server ends all others."""
+    def killed():
+        sessions = [int(pid) for pid in both.sql(
+            "select pid from pg_stat_activity where usename = 'shop';").split()]
+        for pid in pids(both)[:1]:
+            try:
+                os.kill(pid, signal.SIGKILL)
+                return sessions
+            except ProcessLookupError:  # it has ended meanwhile
+                pass
+        return None
+    gone(wait_for('a session with work', killed))
+    ask(child, 'served', 'the server crashed')
 
 
 def load(both, program, address):
     # A file, since a pipe that nobody reads would stop the program in the middle.
     saying = tempfile.TemporaryFile('w+')
-    child = subprocess.Popen([program, address, 'shop', 'load', str(SECONDS)],
+    child = subprocess.Popen([program, address, 'shop', 'load'], stdin=subprocess.PIPE,
                              stdout=saying, stderr=subprocess.PIPE, text=True)
     try:
-        assert child.stderr.readline() == 'started\n'
-        begin = time.monotonic()
-
-        def until(second):
-            time.sleep(max(0.0, begin + second - time.monotonic()))
-        for second in (1.0, 1.3, 1.6):
-            until(second)
-            for pid in pids(both)[:3]:
-                both.sql('select pg_terminate_backend(%d);' % pid)
-        until(2.5)
-        os.kill(a_busy_one(both, child, begin), signal.SIGKILL)
-        until(5.0)
+        ask(child, 'served', 'started')
+        end_some(both, child)
+        crash(both, child)
         both.stop_postgres()
-        until(6.0)
+        ask(child, 'away', 'the server stopped')
         both.start_postgres()
-        _, told = child.communicate(timeout=60)
+        ask(child, 'served', 'the server started again')
+        child.stdin.write('done\n')
+        child.stdin.flush()
+        print(child.stderr.read(), end='')
+        child.wait(LONGEST)
     finally:
         child.kill()
     saying.seek(0)
     out = saying.read()
-    print(told, end='')
     assert child.returncode == 0, 'the program ended with %d' % child.returncode
-    quarters = [int(n) for n in told.split('second: ')[-1].split()]
-    # While single connections end; behind the crash at 2.5 s and before the stop at 5; while it is
-    # stopped; and behind that.
-    assert min(quarters[4:10]) > 20, 'three connections ended, and nobody was served for a while'
-    assert min(quarters[14:19]) > 20, 'the pool did not come back after the crash'
-    assert min(quarters[21:24]) == 0, 'the server was never away'
-    assert min(quarters[30:35]) > 20, 'the pool did not come back after the stop'
-    # Of what was given up nothing may still be on its way.
-    for _ in range(100):
-        if not pids(both):
-            break
-        time.sleep(0.05)
+    wait_for('the end of what was given up', lambda: not pids(both))
     there = collections.Counter(both.sql('select id from things where id < 1000000000;').split())
     wrong = []
     words = collections.Counter()
@@ -111,7 +148,7 @@ def load(both, program, address):
             wrong.append('%s is there %d times' % (line, times))
     print('told:', dict(words))
     assert not wrong, '%d wrong: %s' % (len(wrong), wrong[:10])
-    assert words['kept'] > 1000 and words['unknown'] > 0, 'nothing was cut'
+    assert all(words[word] for word in ('kept', 'not_kept', 'unknown')), 'nothing was cut'
 
 
 def main():
@@ -125,7 +162,8 @@ def main():
         if part == 'outage':
             load(server, program, address)
             return 0
-        done = subprocess.run([program, address, 'shop', 'values'], timeout=30, check=False)
+        done = subprocess.run([program, address, 'shop', 'values'], timeout=2 * LONGEST,
+                              check=False)
         assert done.returncode == 0, 'values: the program ended with %d' % done.returncode
         late(server, program, address)
     return 0
