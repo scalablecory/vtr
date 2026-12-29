@@ -171,7 +171,7 @@ class Long(suite.Suite):
         kept = suite.read_json(self.path('suite.json')) or {}
         return self.settings().items() <= kept.items() and all(
             self.start_of(name, 0) and (self.start_of(name, 1) or not self.doubted(name))
-            for name in self.servers if name not in self.cannot())
+            for name in self.servers)
 
     def write_page(self):
         lines, good = lines_of(self.kept(), self.seconds, self.ways[0])

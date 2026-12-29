@@ -1170,7 +1170,6 @@
  {"file": "benchmarks/suite/suite.py", "from": "            if os.listdir(self.folder):", "to": "            if False:", "test": "suite_test", "why": "somebody's files are mixed with the measurement's"},
  {"file": "benchmarks/suite/suite.py", "from": "                self.set_aside(turn, rows)", "to": "                pass", "test": "suite_test", "why": "a turn with a failure is not repeated"},
  {"file": "benchmarks/suite/suite.py", "from": "return 'there was no result: ' + last_line(file + '.txt')", "to": "return 'there was no result'", "test": "suite_test", "why": "nobody learns what the load tool said"},
- {"file": "benchmarks/suite/suite.py", "from": "if (most := SERVERS[name].most) and most < many}", "to": "if (most := SERVERS[name].most) and most < 0 * many}", "test": "suite_test", "why": "a server on one core is measured on more"},
  {"file": "benchmarks/suite/suite.py", "from": "if load.get('ended'):", "to": "if False:", "test": "suite_test", "why": "a server that ended counts as measured"},
  {"file": "benchmarks/suite/suite.py", "from": "if server + tool + stores > len(there):", "to": "if server + tool + stores > 99 * len(there):", "test": "suite_test", "why": "programs share cores without a word"},
  {"file": "benchmarks/suite/suite.py", "from": "        if busy <= QUIET:", "to": "        if busy <= 99:", "test": "suite_test", "why": "nobody waits for a quiet computer"},

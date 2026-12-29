@@ -241,13 +241,12 @@ class SuiteTest(InAFolder):
         self.assertIn('vtr is not in this comparison: in 1 of 1 starts there was no result: load: '
                       'something.', page)
 
-    def test_a_server_that_cannot_be_measured_has_the_reason(self):
-        page, whole = self.run_it(made := MadeUp(self.folder, division='2/2/4',
-                                                 ways=('http1', 'https', 'h3')))
-        self.assertNotIn('vtr', made.made)
-        self.assertFalse(whole)
-        self.assertIn("vtr is not in this comparison: vtr's shop runs on 1 processor so far, and "
-                      'here a server has 2: --division 1/... measures it.', page)
+    def test_each_server_is_measured_on_more_than_one_processor_too(self):
+        page, whole = self.run_it(made := MadeUp(self.folder, starts=1, division='2/2/4'))
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])
+        self.assertTrue(whole)
+        self.assertIn('Processors: the server on 0,2, the load tool on 4,6, the databases on '
+                      '8,10,12,14. A server on 2 says nothing of one on many.', page)
 
     def test_a_way_that_a_server_does_not_speak_is_a_row_with_the_reason(self):
         page, whole = self.run_it(MadeUp(self.folder, starts=1, ways=('http1', 'https', 'h3')))

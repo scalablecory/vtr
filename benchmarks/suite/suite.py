@@ -65,15 +65,14 @@ class Cannot(Exception):
 
 
 class Server:
-    """`speaks` has the ways of asking.WAYS; `most` is on how many processors it can be measured,
-    and `ours` that vtr's own build makes it."""
+    """`speaks` has the ways of asking.WAYS, and `ours` that vtr's own build makes it."""
 
-    def __init__(self, program, speaks, most=None, ours=False):
-        self.program, self.speaks, self.most, self.ours = program, speaks, most, ours
+    def __init__(self, program, speaks, ours=False):
+        self.program, self.speaks, self.ours = program, speaks, ours
 
 
 SERVERS = {
-    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), most=1, ours=True),
+    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), ours=True),
     'tokio': Server('build/suite/tokio/release/shop', tuple(suite_page.WAYS)),
     'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
                      tuple(suite_page.WAYS)),
@@ -343,7 +342,7 @@ class Suite:
         """Refuses a folder of another measurement: a page never mixes two."""
         now = {**self.settings(), 'the load tool': digest(self.load),
                **{'the program of ' + name: digest(self.programs[name])
-                  for name in self.servers if name not in self.cannot()}}
+                  for name in self.servers}}
         kept = read_json(self.path('suite.json'))
         if kept is None:
             os.makedirs(self.folder, exist_ok=True)
@@ -362,14 +361,6 @@ class Suite:
                          'the same: %s. Take a new folder, or the options that it was begun with' %
                          (self.folder, ', '.join(other)))
 
-    def cannot(self):
-        """The servers that this division cannot measure, each with the reason."""
-        many = len(self.division.server)
-        return {name: "%s's shop runs on %d processor%s so far, and here a server has %d: "
-                      '--division %d/... measures it' % (
-                          suite_page.TITLES[name], most, 's' * (most > 1), many, most)
-                for name in self.servers if (most := SERVERS[name].most) and most < many}
-
     def spoken(self, name):
         return [way for way in self.ways if way in SERVERS[name].speaks]
 
@@ -386,7 +377,7 @@ class Suite:
                 conformance.Shop, 'settings'):
             problems.append('conformance.py cannot start a server with settings of a file yet')
         for name in self.servers:
-            if name in self.cannot() or name in self.elsewhere:
+            if name in self.elsewhere:
                 continue
             if SERVERS[name].ours:
                 problems.append(not_built(SERVERS[name].program))
@@ -598,8 +589,6 @@ class Suite:
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else judged.get(name, {})))
-        for name, why in self.cannot().items():
-            out.without[name, None] = why
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -621,7 +610,7 @@ class Suite:
         kept = read_json(self.path('suite.json')) or {}
         return self.settings().items() <= kept.items() and all(
             (read_json(self.base(name, turn) + '.json') or {'failed': 'not there'})['failed'] == ''
-            for name in self.servers if name not in self.cannot() for turn in range(self.starts))
+            for name in self.servers for turn in range(self.starts))
 
     def run(self):
         """Whether each row has a number."""
@@ -631,8 +620,8 @@ class Suite:
             print(self.division.text())
             with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE) if self.starts > 1
                   else contextlib.nullcontext()):  # a trial has no verdict that others could spoil
-                names = [name for name in self.servers if name not in self.cannot()
-                         and self.spoken(name) and not self.conforms(name)]
+                names = [name for name in self.servers
+                         if self.spoken(name) and not self.conforms(name)]
                 rates = {name: self.rates_of(name) for name in names}
                 common = min((its['75'] for its in rates.values()
                               if isinstance(its.get('75'), int)), default=None)
