@@ -85,6 +85,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
 - `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
+- `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
