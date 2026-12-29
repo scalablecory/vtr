@@ -225,7 +225,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   batch such an item comes after the small ones. The same half page, with a table of each
   party's state against each event, for a remedy that changes what a call means to others
   (another core, another program, the next call), also when a finding or the lead proposed
-  it.
+  it. The second repair in one state machine waits for its table of states and events, with
+  a test named in each cell.
+- What your own change made dearer is not "unexplained" before you have counted what the
+  budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
   line of code: (1) the call written wrongly in ten ways (arguments swapped, a unit
   mistaken, the answer dropped, braces added until it compiles, a temporary kept): what
