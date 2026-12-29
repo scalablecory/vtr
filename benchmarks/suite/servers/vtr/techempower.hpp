@@ -110,15 +110,22 @@ inline web::handler_task<worlds> several(services& with, queries wanted, web::ar
   co_return co_await worlds_of(with.database, arena, ids);
 }
 
-inline web::handler_task<worlds> update(services& with, queries wanted, web::arena& arena) {
+// As many ids as wanted, all of them different.
+inline alloc::arena_std_vector<std::int32_t> different_ids(services& with, count wanted,
+                                                           alloc::arena& arena) {
   alloc::arena_std_vector<std::int32_t> ids(arena);
-  ids.reserve(static_cast<std::size_t>(wanted.value.value));
-  std::bitset<rows + 1> taken; // each id once
-  while (std::cmp_less(ids.size(), wanted.value.value))
+  ids.reserve(static_cast<std::size_t>(wanted.value));
+  std::bitset<rows + 1> taken;
+  while (std::cmp_less(ids.size(), wanted.value))
     if (const std::int32_t id = drawn(with); !taken.test(static_cast<std::size_t>(id))) {
       taken.set(static_cast<std::size_t>(id));
       ids.push_back(id);
     }
+  return ids;
+}
+
+inline web::handler_task<worlds> update(services& with, queries wanted, web::arena& arena) {
+  const alloc::arena_std_vector<std::int32_t> ids = different_ids(with, wanted.value, arena);
   worlds found = co_await worlds_of(with.database, arena, ids);
   for (world& each : found)
     each.randomnumber = drawn(with);
