@@ -91,8 +91,9 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (29 cases), against servers on the loopback interface: a word there
-  and back; ALPN; one cipher and key exchange alone; until when the server's certificate
+- `tls_connect_test` (30 cases), against servers on the loopback interface: a word there
+  and back; ALPN; one cipher and key exchange alone; what the ciphers hear of the
+  processor; until when the server's certificate
   is good; a certificate out of its dates, for another name, from nobody, a device's own,
   one that a system distrusts; `exactly`, with the right one and each wrong one, by its
   bytes and by its fingerprint; one whose authority only the system knows, or is in the
