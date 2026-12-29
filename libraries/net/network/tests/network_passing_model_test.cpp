@@ -131,6 +131,7 @@ bool holds_under(const scenario& how) {
         return [all] {
           while (all->take_one()) {
           }
+          model::drain_stores(); // which would else go to the ring when it is gone
           return !all->torn && all->given == all->taken &&
                  all->ring.refused() == static_cast<std::uint64_t>(all->dropped);
         };
