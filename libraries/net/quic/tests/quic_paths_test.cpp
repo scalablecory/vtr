@@ -1,6 +1,7 @@
 // Paths (RFC 9000 8.2, 9): the size of path validation's datagrams, what moves the
 // connection and what does not, the state a new host starts again, the previous path's
 // validation after a peer moves, and the end of a connection with no path left.
+#include <utility>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -21,6 +22,7 @@ struct seen {
   path_address to; // to_client: where the server sent it
   std::uint8_t local;
   bool challenge = false, response = false, probing_only = true;
+  std::array<std::byte, 8> data{}; // the challenge's
 };
 
 // Opens both directions' 1-RTT packets and records each datagram; `dark` loses those to
@@ -40,6 +42,8 @@ struct path_log {
       for (std::size_t i = before; i < s.packets.size(); ++i)
         for (const auto& f : s.packets[i].frames()) {
           x.challenge |= f.type == frame_type::path_challenge;
+          if (f.type == frame_type::path_challenge)
+            x.data = f.path_data;
           x.response |= f.type == frame_type::path_response;
           x.probing_only &= is_probing(f.type);
         }
@@ -53,6 +57,13 @@ struct path_log {
 
 bool moved_to(const harness& h, const path_address& a) { return h.server.peer_address() == a; }
 
+// So much time goes by, and what is due in it happens.
+void pause(harness& h, duration length) {
+  const instant end = h.now + length;
+  REQUIRE(h.settle(length));
+  h.now = end;
+}
+
 // The client sends a byte from `other`, then one from its own address, which the server
 // follows each time.
 void there_and_back(harness& h, const path_address& other) {
@@ -61,6 +72,20 @@ void there_and_back(harness& h, const path_address& other) {
     h.client_addr[0] = a;
     REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
     REQUIRE(h.run_until([&] { return moved_to(h, a); }, time::seconds(1)));
+  }
+}
+
+// Takes the 1-RTT packet, which is the last one, out of a datagram.
+void cut_one_rtt(std::vector<std::byte>& datagram) {
+  std::size_t at = 0;
+  while (at < datagram.size()) {
+    header head;
+    if (!is_long_header(datagram[at])) {
+      datagram.resize(at);
+    } else {
+      REQUIRE(parse_header(std::span(datagram).subspan(at), 8, head) == header_status::ok);
+      at += head.length;
+    }
   }
 }
 
@@ -82,6 +107,13 @@ std::vector<std::byte> next_packet(E& e, role sender = role::client) {
   REQUIRE(e.h.run_until([&] { return !copy.empty(); }, time::seconds(1)));
   e.h.tap = inner;
   return copy;
+}
+
+// The server gets `packet` from `source`, which need not be the client's.
+void inject_from(harness& h, const path_address& source, std::span<const std::byte> packet) {
+  const auto own = std::exchange(h.client_addr[0], source);
+  h.inject(dir::to_server, packet);
+  h.client_addr[0] = own;
 }
 
 // A client moves to a new port (`old_is_dead`: nobody hears the old one from then on). Its last
@@ -337,7 +369,7 @@ TEST_CASE("quic paths: an address that the client only passed through does not h
   // The next challenge there is due after a PTO of the initial RTT (999 ms), and the only
   // datagram from there was too small for it.
   std::size_t challenges = 0, from_there = 0;
-  (void)h.run_until([] { return false; }, time::milliseconds(1500));
+  pause(h, time::milliseconds(1500));
   for (const auto& x : log.all) {
     from_there += x.way == dir::to_client && x.to == *log.dark ? x.size : 0;
     challenges += x.challenge && x.to == *log.dark ? 1 : 0;
@@ -401,6 +433,255 @@ TEST_CASE("quic paths: a copy sent from a validated but dead address does not en
   reads_after_a_copy(true);
 }
 
+TEST_CASE("quic paths: copies sent from several new addresses do not cost a client that only reads "
+          "its proven one (9.3.2)") {
+  for (const int copies : {1, 2, 3, 5}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    const auto own = h.client_addr[0];
+    std::vector<std::vector<std::byte>> packets; // the client's ACKs, none of which arrived
+    for (int i = 0; i < copies; ++i)
+      packets.push_back(next_packet(e, role::server));
+    // Nobody hears the strangers' addresses; the first challenges of the own one are lost.
+    const instant heard = h.now + time::milliseconds(500);
+    auto inner = h.tap;
+    h.tap = [&](dir d, std::vector<std::byte>& b) {
+      return inner(d, b) && (d == dir::to_server || (h.tap_to == own && h.now >= heard));
+    };
+    std::uint16_t port = 6000;
+    for (const auto& packet : packets) {
+      inject_from(h, addr(66, ++port), packet);
+      CHECK(moved_to(h, addr(66, port)));
+    }
+    CHECK(h.run_until([&] { return moved_to(h, own); }, time::seconds(2)));
+    transfer down{h.server, h.client, 0, pattern(30'000, 5)};
+    CHECK(h.run_until([&] { return down.pump() || down.got.size() >= 30'000; }, time::seconds(2)));
+    CHECK(h.server.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic paths: of two proven addresses the server goes back to the one it left last "
+          "(9.3.2)") {
+  for (const int variant : {0, 1, 2, 3}) {
+    const bool fourth = (variant & 1) != 0; // another stranger's address after the first
+    const bool returned = (variant & 2) != 0;
+    const auto second = addr(1, 50777), stranger = addr(66, 6001);
+    std::vector<std::byte> answer;
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    const auto own = returned ? h.client_addr[0] : second; // the one it left last
+    for (const auto& a : {second, own}) {
+      h.client_addr[0] = a;
+      REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+      pause(h, time::milliseconds(300));
+    }
+    const auto proven = h.server.statistics().paths_validated;
+    REQUIRE(proven >= 2u); // both
+    const auto copy = next_packet(e);
+    // The client's answer is held back, and nothing else reaches the server.
+    auto inner = h.tap;
+    h.tap = [&](dir d, std::vector<std::byte>& b) {
+      (void)inner(d, b);
+      if (d == dir::to_server && answer.empty() && log.all.back().response)
+        answer = b;
+      return d == dir::to_client && h.tap_to == own && answer.empty();
+    };
+    inject_from(h, stranger, copy);
+    REQUIRE(moved_to(h, stranger));
+    REQUIRE(h.run_until([&] { return !answer.empty(); }, time::seconds(1)));
+    // It comes after a later packet, so it proves its address and moves nothing.
+    const auto last = fourth ? addr(67, 6002) : stranger;
+    inject_from(h, last, next_packet(e));
+    inject_from(h, own, answer);
+    CHECK_EQ(h.server.statistics().paths_validated, proven + 1);
+    const auto& server = e.h.server;
+    REQUIRE(server.peer_address() == last);
+    REQUIRE(e.h.run_until([&] { return !(server.peer_address() == last); }, time::seconds(5)));
+    CHECK(server.peer_address() == own);
+    CHECK(server.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic paths: challenges to an address where nobody is any more come ever later (9.4)") {
+  for (const bool other_host : {false, true}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    log.dark = h.client_addr[0];
+    h.client_addr[0] = other_host ? addr(9, 40000) : addr(1, 40000);
+    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    REQUIRE(
+        h.run_until([&] { return h.server.statistics().path_failures == 1; }, time::seconds(5)));
+    std::vector<instant> sent;
+    for (const auto& x : log.all)
+      if (x.challenge && x.to == *log.dark)
+        sent.push_back(x.at);
+    REQUIRE(sent.size() >= 4); // a lost one or two do not decide
+    for (std::size_t i = 2; i < sent.size(); ++i)
+      CHECK((sent[i] - sent[i - 1]) - (sent[i - 1] - sent[i - 2]) * 2 > time::milliseconds(-1));
+    CHECK(moved_to(h, h.client_addr[0]));
+  }
+}
+
+TEST_CASE("quic paths: an address where nobody is any more does not hold up what goes to the new "
+          "one (9.4)") {
+  for (const int pause_ms : {100, 500, 1000, 2000}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    log.dark = h.client_addr[0];
+    h.client_addr[0] = addr(1, 40000);
+    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    pause(h, time::milliseconds(pause_ms));
+    REQUIRE(moved_to(h, h.client_addr[0]));
+    for (const auto& x : log.all) // nor an ACK, which nobody would read there
+      CHECK(x.probing_only || x.way == dir::to_server || !(x.to == *log.dark));
+    CHECK_EQ(h.server.congestion().in_flight(), 0u);
+    const instant began = h.now;
+    transfer down{h.server, h.client, 0, pattern(3000, 5)};
+    CHECK(h.run_until([&] { return down.pump() || down.got.size() >= 3000; }, time::seconds(5)));
+    CHECK(h.now - began < time::milliseconds(50)); // one way takes 10
+  }
+}
+
+TEST_CASE("quic paths: a packet that is lost on the new path is repeated while the old one is "
+          "challenged (9.4)") {
+  int crossed = 0; // runs with a challenge between the loss and the repeat
+  // The loss at many moments, so that a challenge falls into the wait of some.
+  for (int after = 50; after < 400; after += 10) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    log.dark = h.client_addr[0];
+    h.client_addr[0] = addr(1, 40000);
+    REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+    pause(h, time::milliseconds(after));
+    auto inner = h.tap;
+    bool lost = false;
+    h.tap = [&](dir d, std::vector<std::byte>& b) {
+      const bool goes = inner(d, b);
+      if (d == dir::to_server || lost || !(h.tap_to == h.client_addr[0]))
+        return goes;
+      lost = true;
+      return false;
+    };
+    const instant began = h.now;
+    const std::size_t before = log.all.size();
+    transfer down{h.server, h.client, 0, pattern(10, 5)};
+    CHECK(h.run_until([&] { return down.pump() || down.got.size() >= 10; }, time::seconds(5)));
+    CHECK(lost);
+    for (std::size_t i = before; i < log.all.size(); ++i)
+      crossed += log.all[i].challenge && log.all[i].at > began && log.all[i].to == *log.dark;
+    CHECK(h.now - began < time::milliseconds(80)); // a PTO and one way, not one put off
+  }
+  CHECK(crossed > 0);
+}
+
+TEST_CASE("quic paths: a PING that is owed goes on the active path, not with a challenge of the "
+          "other (9.4)") {
+  established<> e;
+  auto& h = e.h;
+  const auto old = h.client_addr[0], now_at = addr(1, 40000);
+  h.client_addr[0] = now_at;
+  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.run_until([&] { return moved_to(h, now_at); }, time::seconds(1)));
+  pause(h, time::milliseconds(200));
+  path_log log(e);
+  const auto copy = next_packet(e, role::server);
+  h.client_addr[0] = old;
+  h.inject(dir::to_server, copy);
+  h.client_addr[0] = now_at;
+  REQUIRE(moved_to(h, old));
+  REQUIRE(h.server.ping());
+  log.all.clear();
+  pause(h, time::milliseconds(5));
+  std::size_t challenged = 0, pinged = 0;
+  for (const auto& x : log.all) {
+    challenged += x.challenge && x.to == now_at;
+    pinged += !x.probing_only && x.to == old;
+  }
+  CHECK_EQ(challenged, 1u);
+  CHECK_EQ(pinged, 1u);
+}
+
+TEST_CASE("quic paths: challenges to a new address come ever later while nothing comes from there, "
+          "else after a PTO each (RFC 9002 6.2.1)") {
+  for (const bool silent : {true, false}) {
+    established<> e;
+    auto& h = e.h;
+    path_log log(e);
+    log.dark = addr(1, 40000);
+    h.client_addr[0] = *log.dark;
+    // Much comes from there, so no limit of the server's holds a challenge back.
+    REQUIRE(h.client.write(0, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    REQUIRE(h.run_until([&] { return moved_to(h, *log.dark); }, time::seconds(1)));
+    REQUIRE(h.settle(time::milliseconds(15))); // the rest of it
+    auto inner = h.tap;
+    h.tap = [&](dir d, std::vector<std::byte>& b) {
+      const bool goes = inner(d, b);
+      return goes && !(silent && d == dir::to_server);
+    };
+    const instant began = h.now;
+    while (h.now - began < time::seconds(2)) {
+      (void)h.client.write(0, hex("05"), io::write_option::flush);
+      pause(h, time::milliseconds(20));
+    }
+    std::vector<instant> sent;
+    for (const auto& x : log.all)
+      if (x.challenge && x.to == *log.dark)
+        sent.push_back(x.at);
+    REQUIRE(sent.size() >= 4);
+    if (silent)
+      CHECK(sent.size() <= 7); // 0, 1, 3, 7, 15, 31 PTOs, and one more at most
+    else
+      CHECK(sent.size() >= 12);
+    for (std::size_t i = 1; i < sent.size(); ++i)
+      CHECK(sent[i] - sent[i - 1] > time::milliseconds(20)); // a PTO is over the round trip
+  }
+}
+
+TEST_CASE("quic paths: every PATH_CHALLENGE has data of its own, and an answer that takes longer "
+          "than the PTO still proves the address (8.2.1, 13.3)") {
+  for (const bool answered : {false, true}) {
+    established<> pair;
+    auto& net = pair.h;
+    path_log log(pair);
+    const auto moved = addr(1, 40000);
+    if (!answered) {
+      log.dark = moved;
+      pause(net, time::milliseconds(200)); // no late ACK makes the PTO longer
+    }
+    const auto proven = net.server.statistics().paths_validated;
+    net.client_addr[0] = moved;
+    net.opts.link.latency = time::milliseconds(300); // many PTOs of the way so far
+    const instant began = net.now;
+    // Long enough for more challenges than the server remembers, or for the first one's answer:
+    // it is there 0.9 s after the move, and that of the second comes at 1.3 s.
+    while (net.now - began < time::milliseconds(answered ? 1000 : 2900)) {
+      (void)net.client.write(0, hex("05"), io::write_option::flush);
+      pause(net, time::milliseconds(20));
+    }
+    std::vector<std::array<std::byte, 8>> data;
+    std::vector<instant> at;
+    for (const auto& x : log.all)
+      if (x.challenge && x.to == moved) {
+        data.push_back(x.data);
+        at.push_back(x.at);
+      }
+    REQUIRE(data.size() >= (answered ? 2u : 6u));
+    // The four that the server remembers go back over two fifths of the time so far, or more.
+    for (std::size_t i = 4; i < at.size(); ++i)
+      CHECK((at[i] - at[i - 3]) * 5 >= (at[i] - at[0]) * 2);
+    for (std::size_t i = 0; i < data.size(); ++i)
+      for (std::size_t other = 0; other < i; ++other)
+        CHECK(data[i] != data[other]);
+    if (answered)
+      CHECK_EQ(net.server.statistics().paths_validated, proven + 1);
+  }
+}
+
 TEST_CASE("quic paths: back on a validated address of another host congestion control and the RTT "
           "estimate begin again (9.4)") {
   for (const bool other_host : {true, false}) {
@@ -426,21 +707,211 @@ TEST_CASE("quic paths: back on a validated address of another host congestion co
   }
 }
 
+TEST_CASE(
+    "quic paths: what was sent to the old host and is acknowledged after the move gives the new "
+    "path no RTT and no window (9.4)") {
+  struct world {
+    bool moves;
+    bool lost;   // the client says that it got the last packet only
+    bool proven; // it answers the challenge to its new address before that
+  };
+  for (const auto& [moves, lost, proven] :
+       {world{true, false, false}, world{true, false, true}, world{true, true, false},
+        world{false, false, false}, world{false, true, false}}) {
+    established<> pair;
+    auto& net = pair.h;
+    auto& server = net.server;
+    path_log log(pair);
+    REQUIRE(net.settle(time::milliseconds(200)));
+    auto inner = net.tap;
+    net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && false; };
+    const std::uint64_t initial_window = 10 * 1200;
+    log.down.packets.clear();
+    REQUIRE(server.write(0, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    (void)net.flush();
+    REQUIRE(server.congestion().in_flight() > initial_window / 2); // so an ACK opens the window
+    const auto first = log.down.packets.front().pn, last = log.down.packets.back().pn;
+    net.now = net.now + time::milliseconds(150);
+    const std::uint8_t local = moves ? 1 : 0;
+    pair.to_server(hex("01"), 0, local);
+    REQUIRE(moved_to(net, net.client_addr[local]));
+    CHECK_EQ(server.congestion().window(), initial_window);
+    const auto smoothed = server.rtt().smoothed();
+    if (proven) {
+      (void)net.flush();
+      const auto asked = std::find_if(log.all.begin(), log.all.end(), [&](const seen& x) {
+        return x.challenge && x.to == net.client_addr[local];
+      });
+      REQUIRE(asked != log.all.end());
+      const auto before = server.statistics().paths_validated;
+      pair.to_server(
+          frames([&](writer& w) { write_path_frame(w, frame_type::path_response, asked->data); }),
+          0, local);
+      REQUIRE(server.statistics().paths_validated == before + 1);
+    }
+    const auto on_its_way = server.congestion().in_flight();
+    const std::uint64_t range[2] = {last, lost ? last : first};
+    pair.to_server(frames([&](writer& w) { write_ack(w, 0, range); }), 0, local);
+    REQUIRE(server.state() == conn_state::established);
+    if (moves) {
+      CHECK_EQ(server.congestion().window(), initial_window);
+      if (!lost) // else what is repeated is on its way already
+        CHECK_EQ(server.congestion().in_flight(), on_its_way);
+      CHECK(!server.rtt().has_sample());
+    } else if (lost) {
+      CHECK(server.congestion().window() < initial_window);
+    } else {
+      CHECK(server.congestion().window() > initial_window);
+      CHECK(server.rtt().smoothed() > smoothed);
+    }
+  }
+}
+
+TEST_CASE("quic paths: a copy of a packet, sent from another host, costs a client neither the "
+          "server's window nor its RTT (9.3.2, 9.4)") {
+  for (const int variant : {0, 1, 2}) { // the client's next packet; two copies; the fall back
+    established<> pair;
+    path_log log(pair);
+    auto& net = pair.h;
+    auto& server = net.server;
+    const auto own = net.client_addr[0];
+    transfer down{server, net.client, 0, pattern(60'000, 5)};
+    const auto all = [&] { return down.pump() || down.got.size() >= 60'000; };
+    REQUIRE(net.run_until(all, time::seconds(5)));
+    REQUIRE(net.settle(time::milliseconds(100)));
+    const auto window = server.congestion().window();
+    const auto smoothed = server.rtt().smoothed();
+    REQUIRE(window > 20'000);
+    const auto copy = next_packet(pair), second = next_packet(pair);
+    const auto inner = net.tap;
+    net.tap = [&](dir d, std::vector<std::byte>& b) { return inner(d, b) && false; };
+    log.all.clear();
+    const auto next = *server.open_stream(stream_kind::bidi);
+    REQUIRE(server.write(next, pattern(8000), io::write_option::flush).value_or(0) == 8000);
+    (void)net.flush();
+    const auto in_flight = server.congestion().in_flight();
+    REQUIRE(in_flight > 8000);
+    inject_from(net, addr(66, 6001), copy);
+    REQUIRE(moved_to(net, addr(66, 6001)));
+    CHECK_EQ(server.congestion().in_flight(), 0u);
+    CHECK_EQ(server.congestion().window(), 12'000u);
+    if (variant == 1) {
+      inject_from(net, addr(67, 6002), second);
+      REQUIRE(moved_to(net, addr(67, 6002)));
+    }
+    if (variant == 2) {
+      // The client answers the challenge at its own address and sends nothing else.
+      (void)net.flush();
+      const auto asked = std::find_if(log.all.begin(), log.all.end(),
+                                      [&](const seen& x) { return x.challenge && x.to == own; });
+      REQUIRE(asked != log.all.end());
+      pair.to_server(
+          frames([&](writer& w) { write_path_frame(w, frame_type::path_response, asked->data); }));
+      REQUIRE(moved_to(net, addr(66, 6001)));
+      REQUIRE(net.run_until([&] { return moved_to(net, own); }, time::seconds(5)));
+    } else {
+      pair.to_server(hex("01"));
+      REQUIRE(moved_to(net, own));
+    }
+    CHECK_EQ(server.congestion().window(), window);
+    CHECK(server.rtt().smoothed() == smoothed);
+    CHECK_EQ(server.congestion().in_flight(), in_flight);
+  }
+}
+
+TEST_CASE("quic paths: a client that moves on purpose again and again is followed each time "
+          "(5.1.2, 9.5)") {
+  struct world {
+    double loss;
+    std::uint64_t ids; // of the client's that the server holds
+    std::uint64_t seed;
+  };
+  for (const world& a : {world{0, 4, 1}, world{0, 2, 1}, world{0.05, 4, 1}, world{0.05, 4, 2},
+                         world{0.05, 4, 3}, world{0.2, 4, 1}, world{0.2, 4, 2}, world{0.2, 4, 3}}) {
+    harness h({.seed = a.seed, .link = {.loss = a.loss}});
+    h.scfg->active_connection_id_limit = a.ids;
+    h.reconfigure_server();
+    REQUIRE(h.handshake());
+    for (std::uint8_t move = 1; move <= 10; ++move) {
+      const std::uint8_t local = move & 1;
+      const auto place = addr(static_cast<std::uint8_t>(100 + move), 40000);
+      h.client_addr[local] = place;
+      const auto there = [&] {
+        if (h.client.local_path() != local)
+          (void)h.client.migrate(local); // again when a validation failed
+        return h.client.local_path() == local && moved_to(h, place);
+      };
+      REQUIRE(h.run_until(there, time::seconds(20)));
+      const auto id = *h.client.open_stream(stream_kind::bidi);
+      transfer up{h.client, h.server, id, pattern(3000, 5)};
+      REQUIRE(h.run_until([&] { return up.pump(); }, time::seconds(20)));
+      transfer down{h.server, h.client, id, pattern(3000, 6)};
+      REQUIRE(h.run_until([&] { return down.pump(); }, time::seconds(20)));
+      // Of two IDs the second is given up on the proof only, and what replaces it can be lost.
+      if (a.ids == 2 || a.loss > 0)
+        pause(h, time::seconds(1));
+    }
+    // Where what replaces an ID gets lost, the client may have to come again before it is followed.
+    if (a.loss == 0)
+      CHECK_EQ(h.server.statistics().migration_refused, 0u);
+    CHECK(h.server.statistics().migrations >= 10u);
+    CHECK(h.client.state() == conn_state::established);
+  }
+}
+
+TEST_CASE("quic paths: when the client retires every ID and gives one, it is the active path's; "
+          "nothing goes with an old one (5.1.2, 9.5)") {
+  established<> pair;
+  auto& net = pair.h;
+  REQUIRE(net.client.migrate(1));
+  REQUIRE(net.run_until([&] { return moved_to(net, net.client_addr[1]); }, time::seconds(1)));
+  REQUIRE(net.settle(time::milliseconds(200)));
+  // The ID of the server's that the client sends to since its move.
+  net.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_server)
+      pair.server_cid.assign(b.begin() + 1, b.begin() + 9);
+    return true;
+  };
+  REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(net.settle(time::milliseconds(100)));
+  const auto fresh = hex("0a0a0a0a0a0a0a0a"), later = hex("0b0b0b0b0b0b0b0b");
+  const auto give = [&](std::uint64_t sequence, std::span<const std::byte> cid) {
+    std::array<std::byte, reset_token_size> token{};
+    token.fill(cid[0]);
+    pair.to_server(frames([&](writer& w) { write_new_connection_id(w, sequence, 20, cid, token); }),
+                   0, 1);
+  };
+  std::size_t sent = 0, old = 0;
+  net.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_client && !is_long_header(b[0])) {
+      ++sent;
+      old += !std::equal(fresh.begin(), fresh.end(), b.begin() + 1);
+    }
+    return false;
+  };
+  give(20, fresh);
+  REQUIRE(net.server.write(0, pattern(3000), io::write_option::flush).value_or(0) == 3000);
+  (void)net.flush();
+  CHECK(sent >= 3u);
+  CHECK_EQ(old, 0u);
+  // There is none for the first address, so the client is not followed there until it gives one.
+  const auto refused = net.server.statistics().migration_refused;
+  pair.to_server(hex("01"), 0, 0);
+  CHECK(moved_to(net, net.client_addr[1]));
+  CHECK_EQ(net.server.statistics().migration_refused, refused + 1);
+  give(21, later);
+  pair.to_server(hex("01"), 0, 0);
+  CHECK(moved_to(net, net.client_addr[0]));
+  CHECK(net.server.state() == conn_state::established);
+}
+
 TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of its arrived is "
           "followed (9.5)") {
   harness h;
   bool lost = true;
   h.tap = [&](dir d, std::vector<std::byte>& b) {
-    std::size_t at = 0; // the 1-RTT packet of a datagram is its last one
-    while (d == dir::to_server && lost && at < b.size()) {
-      header head;
-      if (!is_long_header(b[at])) {
-        b.resize(at);
-      } else {
-        REQUIRE(parse_header(std::span(b).subspan(at), 8, head) == header_status::ok);
-        at += head.length;
-      }
-    }
+    if (d == dir::to_server && lost)
+      cut_one_rtt(b);
     return !b.empty();
   };
   REQUIRE(h.handshake());
@@ -452,4 +923,28 @@ TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of
   CHECK(h.run_until([&] { return up.pump() || up.got.size() >= 3000; }, time::seconds(5)));
   CHECK(moved_to(h, h.client_addr[0]));
   CHECK_EQ(h.server.statistics().migration_refused, 0u);
+}
+
+TEST_CASE("quic paths: a client that repeats only NEW_CONNECTION_ID, a probing frame, is followed "
+          "to its new address (9.1, RFC 9002 6.2.4)") {
+  harness h;
+  const auto old = h.client_addr[0];
+  bool lost = true, moved = false;
+  h.tap = [&](dir d, std::vector<std::byte>& b) {
+    if (d == dir::to_client)
+      return !(moved && h.tap_to == old); // the NAT forgot the old port
+    if (lost)
+      cut_one_rtt(b);
+    return !b.empty();
+  };
+  REQUIRE(h.handshake());
+  // The new IDs that the client announced are lost, and so is its last ACK, which would move
+  // the server.
+  (void)h.run_until([] { return false; }, time::milliseconds(20));
+  const std::uint64_t probes = h.client.statistics().pto_count;
+  moved = true;
+  h.client_addr[0] = addr(9, 40000);
+  lost = false;
+  REQUIRE(h.run_until([&] { return h.client.statistics().pto_count > probes; }, time::seconds(2)));
+  CHECK(h.run_until([&] { return moved_to(h, h.client_addr[0]); }, time::milliseconds(50)));
 }

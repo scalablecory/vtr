@@ -375,8 +375,9 @@ private:
     bool unnamed = false; // it was told of the token and refused: no memory, or too many alike
     std::array<std::byte, reset_token_size> token{};
   };
-  // One network path: the peer's address and our local socket (9). Two at most: the
-  // active one and one being probed.
+  // One network path: the peer's address and our local socket (9). Three at
+  // most: the active one, the last proven one while that is unproven (the way back, 9.3.2),
+  // and one of which a packet has just come.
   struct path {
     bool live = false;
     path_address addr{};
@@ -385,15 +386,22 @@ private:
     bool verified = false;              // path validation succeeded (8.2), or the handshake's path
     bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
     bool challenge_outstanding = false; // one was sent and no matching response yet
-    std::array<std::byte, 8> challenge{};        // its data, from the entropy source
+    std::uint32_t challenged = 0;       // PATH_CHALLENGEs of this validation, all with other data
+    // The data of the last of them, from the entropy source (8.2.1): of number n at n modulo
+    // the size. An answer to any of these counts.
+    std::array<std::array<std::byte, 8>, 4> challenges{};
+    instant challenge_began{};                   // when the first of them was made
     instant challenge_deadline = instant::max(); // validation fails at this time
     instant challenge_next = instant::max();     // when to send another PATH_CHALLENGE
-    std::uint8_t challenges_sent = 0;
-    bool response_pending = false; // a PATH_RESPONSE is owed, echoing `response`
+    duration challenge_wait{};                   // from the last one to that; doubles
+    instant inactive_since{};                    // when it was last left, else first seen
+    bool response_pending = false;               // a PATH_RESPONSE is owed, echoing `response`
     std::array<std::byte, 8> response{};
     std::uint64_t received = 0, sent = 0; // anti-amplification (8.1)
-    std::size_t peer_cid = 0;             // index into peer_cids_
-    connection_id dcid;                   // our ID the peer last sent to on this path
+    // Index into peer_cids_; its size: the peer retired it and there is no other yet, which
+    // the active path never has.
+    std::size_t peer_cid = 0;
+    connection_id dcid; // our ID the peer last sent to on this path
   };
   // A RETIRE_CONNECTION_ID owed (queued) or in flight, kept until acknowledged (5.1.2).
   struct retirement {
@@ -610,6 +618,13 @@ private:
   bool track_retire(std::uint64_t seq) noexcept;
   // Retires the peer's ID in slot `i` ourselves (not by Retire Prior To).
   bool retire_peer_cid(std::size_t i) noexcept;
+  // Retires each of the peer's IDs that was used and that no path has any more (5.1.2), so that
+  // the peer gives new ones: with none left its next move could not be followed. Called when a
+  // path is given up, never for the ID that packets go to, so no RETIRE_CONNECTION_ID names
+  // its own packet's (19.16).
+  void retire_unused_ids() noexcept;
+  // Gives path `p` an unused ID of the peer's. False when there is none.
+  bool take_peer_cid(std::size_t p) noexcept;
   // Whether a RETIRE_CONNECTION_ID is queued to send.
   bool retire_owed() const noexcept;
   // A RETIRE_CONNECTION_ID for `seq` was acknowledged (its entry goes) or lost (queued
@@ -648,19 +663,42 @@ private:
   void on_retry(std::span<const std::byte> pkt, const header& h) noexcept;
   // The index of the live path with this address and local socket; paths_.size() if none.
   std::size_t find_path(const path_address& a, std::uint8_t local) const noexcept;
-  // Replaces the inactive path with a new one to `a` (sharing the active path's peer ID
-  // until one is chosen) and returns its index.
-  std::size_t add_path(const path_address& a, std::uint8_t local) noexcept;
+  // The index for a new path: a free one, else that of the inactive path that is worth the
+  // least: an unproven one before a proven one, then the one that was left first.
+  std::size_t spare_path() const noexcept;
+  // Puts a new path to `a` in place of path `p`, sharing the active path's peer ID until one
+  // is chosen.
+  void add_path(std::size_t p, const path_address& a, std::uint8_t local) noexcept;
+  // A datagram of `bytes` that authenticated came on path `p`: it counts for the 3x limit
+  // (8.1). While a challenge is unanswered there, somebody is, so the next one is due a PTO
+  // after the last, or a quarter of the validation's time so far: the last ones always go back
+  // over half of it, so that an answer which takes longer than the PTO finds its challenge.
+  void heard_from(std::size_t p, std::size_t bytes) noexcept;
+  // The active path is proven. When fewer of the peer's IDs are unused than inactive paths have
+  // one of their own, and none is on its way, gives up the one of these that was left first, with
+  // its ID. So of four IDs one or more is always there for the next move; a peer that gives two
+  // has to answer a RETIRE_CONNECTION_ID before.
+  void spare_an_id() noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
-  // the path left is challenged (9.3.3), and another host resets congestion control and the
-  // RTT estimate (9.4).
+  // the path left is challenged (9.3.3), and measures_follow.
   void maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept;
+  // Path `p` is active in the place of `old`. On another host congestion control and the RTT
+  // estimate begin again (9.4), or are those that kept_ has from an address of that host.
+  void measures_follow(std::size_t old, std::size_t p) noexcept;
+  // Both begin again, and what was sent so far counts in neither.
+  void measure_anew() noexcept;
+  // The congestion control that a sent packet counts in: the active path's or kept_'s. Null
+  // for a packet sent to a host that both have left.
+  new_reno* window_of(const detail::sent_packet& packet) noexcept;
   // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
   // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,
   // leaving `verified` as it is; on an entropy failure counts a path failure.
   void challenge(std::size_t p, instant now) noexcept;
+  // Draws the data of the next PATH_CHALLENGE on `pa` and owes it. False, and a path failure
+  // counted, when the entropy source fails.
+  bool owe_challenge(path& pa) noexcept;
 
   // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;
@@ -819,7 +857,7 @@ private:
   std::size_t retire_count_ = 0; // entries of retires_ in use (the first retire_count_)
 
   // Paths.
-  std::array<path, 2> paths_{};
+  std::array<path, 3> paths_{};
   std::size_t active_ = 0; // the path packets are sent on
   // The largest packet number of a non-probing packet received (9.3), once there is one.
   std::uint64_t largest_nonprobing_ = 0;
@@ -858,6 +896,19 @@ private:
   // Recovery and congestion control.
   rtt_estimator rtt_{};
   new_reno cc_{};
+  // Another number each time that the two begin again, noted in what is sent. 0 at first.
+  std::uint32_t epoch_ = 0, last_epoch_ = 0; // the present one; the largest given out
+  std::uint64_t epoch_from_ = 0;             // 1-RTT packets below it give no RTT sample (9.4)
+  // What was measured on the way to the last proven host, while the active path is on another
+  // whose address is not proven: a copy of one packet, sent from elsewhere, costs neither the
+  // window nor the RTT (9.3.2).
+  struct kept_measures {
+    bool live = false;
+    std::uint32_t epoch = 0;
+    path_address addr{};
+    rtt_estimator rtt{};
+    new_reno cc{};
+  } kept_;
   std::uint32_t pto_count_ = 0;         // PTOs in a row, the backoff exponent (RFC 9002 6.2.1)
   instant loss_timer_ = instant::max(); // set_loss_timer's deadline
   bool handshake_ack_received_ = false; // client: an ACK of a Handshake packet arrived
