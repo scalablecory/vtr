@@ -9,13 +9,13 @@ shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:112
      --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem
 ```
 
-Each core has its own clients, its share of the 100 connections to PostgreSQL, a
-connection to memcached and one password at a time to check. They share nothing else, but
-for the counters: a session lies in memcached and PostgreSQL, so a customer may come in on
-one core and leave on another. This is vtr's choice, and it has a price. An order waits
-for a connection of its own core, and a login for its own core's turn, also while another
-core has one free; the other two share both over all threads. Where that costs time, P99
-shows it.
+Each core has its own clients, its share of the 100 connections to PostgreSQL (one at
+least, so more than 100 processors open more), a connection to memcached and one password
+at a time to check. They share nothing else, but for the counters: a session lies in
+memcached and PostgreSQL, so a customer may come in on one core and leave on another. This
+is vtr's choice, and it has a price. An order waits for a connection of its own core, and
+a login for its own core's turn, also while another core has one free; the other two share
+both over all threads. Where that costs time, P99 shows it.
 
 Read `calls.hpp` first: what each call takes and gives stands in its signature, and the
 table of all calls is at the end of the file.
@@ -47,9 +47,9 @@ Lines of source, without empty ones and those that hold a comment alone:
 | Models | 137 | 31 | 138 |
 | Sessions | 119 | 117 | 104 |
 | PostgreSQL | 170 | 210 | 434 |
-| Start, server, cache, passwords | 141 | 164 | 432 |
-| The counters of all cores | 78 | none | none |
-| All | 757 | 604 | 1,307 |
+| Start, server, cache, passwords | 154 | 164 | 432 |
+| The counters of all cores | 86 | none | none |
+| All | 778 | 604 | 1,307 |
 
 ASP.NET Core's and Tokio's calls of TechEmpower, and Tokio's file for HTTP/3, are not
 counted. The sums still do not compare like with like: both others serve HTTP/2 too, and
@@ -62,8 +62,8 @@ Each is a gap of a library, to be closed there.
 
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
-| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 78 | none, all threads share one pool | none, all threads share one pool |
-| The command line is read by hand: options, their texts, a number | 32 | its configuration | 23, `clap`, with a help text |
+| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
+| The command line is read by hand: options, their texts, a number | 41 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
 | Each model says that it is JSON | 14 | 12, in one list | 16 |
