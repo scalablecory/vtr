@@ -27,7 +27,30 @@ FOUND = {'vtr': (6000, 12_000, 18_000), 'tokio': (9000, 18_000, 27_000),
          'aspnet': (4000, 8000, 12_000)}
 
 
-class MadeUp(suite.Suite):
+class Warming:
+    """The warm-ups of servers that are made up. `course` gives the requests a second of a piece by
+    (server, which start of it, way, number of the piece), or None for one without a result."""
+    course = staticmethod(lambda *_: 5000)
+
+    def begin_warming(self):
+        self.pieces = []  # (server, start, way, options), in the order in which they were asked
+
+    def warm_one(self, name, start, way, said, options):
+        said.write('load: the sessions were used up\n')
+        number = sum(each[:3] == (name, start, way) for each in self.pieces)
+        self.pieces.append((name, start, way, options))
+        rate = self.course(name, start, way, number)
+        if rate is None:
+            return 1
+        its = compare_test.result(rate * 8 // 10, seconds=8, tls=way == 'https')
+        its['loads'][0]['doubts'] = ['the tool stood in line'] if rate % 10 == 1 else []
+        its['began'], its['shop']['began'] = '2027-01-05T00:00:00Z', '1'
+        its['loads'][0]['failed'] = True  # its work cannot be found beside another load's
+        suite.keep_json(options[options.index('--result') + 1], its)
+        return 0
+
+
+class MadeUp(Warming, suite.Suite):
     """`does` changes what one row of a start has: a function of (server, turn, row, its file)."""
 
     def __init__(self, folder, starts=10, servers=('vtr', 'tokio', 'aspnet'),
@@ -38,6 +61,7 @@ class MadeUp(suite.Suite):
         self.does, self.rates = does or (lambda *_: None), rates or RATES
         self.made, self.asked, self.dice = [], [], random.Random(5)
         self.now = 0
+        self.begin_warming()
 
     def look(self):
         pass
@@ -64,6 +88,8 @@ class MadeUp(suite.Suite):
         file = options[options.index('--result') + 1]
         if os.path.exists(file):  # the load tool writes over nothing
             return 2
+        if os.path.basename(file).startswith('warming-'):
+            return self.warm_one(name, self.made.count(name), way, said, options)
         rate = float(options[options.index('--rate') + 1]) if '--rate' in options else 0
         seconds = int(options[options.index('--seconds') + 1])
         self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
@@ -208,9 +234,79 @@ class SuiteTest(InAFolder):
         self.assertIn('  ASP.NET Core, 50 % of its processors: it used 44.0 % of them in the mean '
                       'of the starts, at the rate that was found for 50 %\n', page)
 
-    def test_the_time_that_is_announced_is_that_of_the_starts(self):
-        # Three starts of the second trial took 127 to 132 s each.
-        self.assertAlmostEqual(MadeUp(self.folder).minutes(30), 65, delta=2)
+    def test_the_time_that_is_announced_is_that_of_the_starts_and_their_warm_ups(self):
+        made = MadeUp(self.folder)
+        names = list(RATES)
+        os.makedirs(self.folder)
+        made.cold = 200_000
+        self.assertAlmostEqual(made.minutes(names), 77, delta=2)
+        suite.keep_json(made.path('warm-up-aspnet.json'), {'seconds': 120})
+        self.assertAlmostEqual(made.minutes(names), 94, delta=2)
+
+    def test_a_start_begins_with_a_warm_up_by_all_ways_until_it_brings_nothing(self):
+        def course(name, start, way, number):
+            if name == 'aspnet' and way == 'https':  # which .NET compiles later
+                return min(6000, 1000 + 1000 * number)
+            return 5000
+        made = MadeUp(self.folder, starts=2)
+        made.course = course
+        page, _ = self.run_it(made)
+        for name, count in (('vtr', 4), ('aspnet', 9)):
+            for way in ('http1', 'https'):  # both go on while one of them brings something
+                self.assertEqual(sum(its[:3] == (name, 2, way) for its in made.pieces), count)
+        for _, _, _, options in made.pieces:
+            self.assertEqual(options[:4], ('--warm-up', '0', '--seconds', '8'))
+        self.assertIn('Full load before the first number of each start, until 24 s of it brought '
+                      'less than 3 % more: vtr 32 s, Tokio 32 s, ASP.NET Core 72 s.', page)
+        self.assertNotIn('STILL GETTING FASTER', page)
+        self.assertIn('requests a second by HTTP/1.1 after 72 s of warm-up,', self.said)
+        self.assertFalse([name for name in os.listdir(self.folder) if name.startswith('warming')])
+
+    def test_a_server_that_still_became_faster_is_named_beside_its_numbers(self):
+        made = MadeUp(self.folder)
+        made.course = lambda name, start, way, number: 5000 if (name, start) != (
+            'aspnet', 3) else round(1000 * 1.05 ** number)
+        page, whole = self.run_it(made)
+        self.assertTrue(whole)
+        line = ('ASP.NET Core WAS STILL GETTING FASTER when its warm-up ended, after 240 s of '
+                'load, in 1 of 10 starts: it can do more than its numbers say.\n')
+        self.assertIn(line, page)
+        self.assertLess(page.index(line), page.index('Times by'))
+        self.assertIn('ASP.NET Core 53 s in the mean (32 s to 240 s).', page)
+
+    def test_a_warm_up_without_a_result_is_a_failure_with_its_reason(self):
+        made = MadeUp(self.folder, starts=1)
+        made.course = lambda name, start, way, number: None if (name, way, number) == (
+            'vtr', 'https', 2) else 5000
+        page, _ = self.run_it(made)
+        self.assertIn('vtr is not in this comparison: in 1 of 1 starts while it warmed up by '
+                      'HTTPS, there was no result: load: the sessions were used up.', page)
+
+    def test_there_are_sessions_enough_for_the_fastest_server_and_the_same_for_all(self):
+        made = MadeUp(self.folder)
+        # Nobody knows it yet: the longest warm-up, a minute, 60,000 a second, 5 %, a fifth over.
+        self.assertEqual(made.cold, 1_080_000)
+        self.assertEqual(MadeUp(self.folder, division='2/2/4').cold, 2_160_000)
+        made.warmth_of = {'vtr': {'seconds': 32, 'rates': [20_000, 40_000]}, 'tokio': None,
+                          'aspnet': {'seconds': 104, 'rates': [2000, 8000]}}.get
+        # Two warm-ups, two rows of 17 s at full load and four of 12 s at half of it: 122 s.
+        self.assertEqual(made.cold_of(list(RATES)), 300_000)
+        self.assertEqual(made.cold_of(['aspnet']), 200_000)
+        used = []
+        made.one_start = lambda *_: used.append(made.cold)
+        made.write_page = lambda: True
+        with contextlib.redirect_stdout(io.StringIO()):
+            made.run()
+        self.assertEqual(set(used), {300_000})
+
+    def test_the_orders_that_a_faster_server_has_written_are_told(self):
+        def writes(name, turn, row, its):
+            its['shop']['new_orders'] = {'vtr': 150_200, 'tokio': 180_400, 'aspnet': 40_000}[
+                name] if row == 'https' else 7
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=writes))
+        self.assertIn('beside the 200,000 that were there: vtr 150,000, Tokio 180,000, ASP.NET '
+                      'Core 40,000. Who', page)
+        self.assertNotIn('Orders that', self.run_it(MadeUp(self.folder + '-2', starts=1))[0])
 
     def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
         page, _ = self.run_it(MadeUp(self.folder, starts=5))

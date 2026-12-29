@@ -6,16 +6,23 @@ them, on the same division of the processors.
   connections.py FOLDER [--division 1/2/4] [--servers vtr,tokio,aspnet] [--try]
 
 It is done in the same way for each server, by the usual load without a rate (`browse`, HTTP/1.1,
-64 connections). Each start of a server has fresh databases.
+64 connections). Each start of a server has fresh databases, and begins with that load until the
+server no longer gets faster (warming.py).
 
-1. Each setting of the list below gets one start.
-2. The three best get another, in the opposite order, but for those that were far behind.
-3. The best two of these, and the best one with what is only for some servers, get four runs more
-   each: two starts in turns with two runs. What is only for some is Tokio on one thread when it has
-   one processor, and .NET's collector with all its heaps when it has more. The setting with the
-   most requests a second in these runs is the server's.
+1. Each number of connections in the list below gets one start, from the fewest on, and the end of
+   that load is its result. More are not tried once two in a row were far behind the best. When the
+   fewest are the best, still fewer are tried. For Tokio, which lends some of its connections to who
+   writes, the best two then get the other share of lent ones.
+2. The best two, and the best one with what is only for some servers, get four runs each: two starts
+   in turns with two runs. What is only for some is Tokio on one thread when it has one processor,
+   and .NET's collector with all its heaps when it has more. The setting with the most requests a
+   second in these runs is the server's.
 
-After the runs of step 3 each start gets a load at half of the server's rate. When another setting
+In step 1 ASP.NET Core's server is told to compile its code again without a delay, which saves a
+minute of each start. That makes it 4 % slower in the end, so it serves to choose the two alone. In
+step 2, as in suite.py, it has .NET's own setting.
+
+After the runs of step 2 each start gets a load at half of the server's rate. When another setting
 of that step has a clearly lower P99 there, settings.json has a note of it for the page.
 
 The same command goes on in a folder that was begun. Keep the computer quiet, as for suite.py.
@@ -34,25 +41,32 @@ import compare
 import database
 import lock
 import readable
+import warming
 
-WARM_UP, SHORT_WARM_UP, SECONDS = 15, 3, 6
+SHORT_WARM_UP, SECONDS = 3, 6
 START = 9  # seconds for the start and end of a server and its databases, about
-KEPT = 3  # settings that get a second start, when they reach
-NEAR = 0.85  # of the best one's rate
+NEAR = 0.85  # of the best one's rate: a setting below that is far behind
 STARTS, RUNS = 2, 2  # at the end
 CLEARLY = 0.8  # of the P99 that the fastest setting has
+
+# How many connections, at most 100 (contract.md). Npgsql gives one to one statement at a time, so
+# few make the 64 requests wait.
+COUNTS = {'vtr': (4, 8, 16, 32, 64, 100), 'tokio': (4, 8, 16, 32, 64, 100),
+          'aspnet': (8, 16, 32, 64, 100)}
+FEWER = {'vtr': ((2, 3), (1,)), 'tokio': ((2, 3),), 'aspnet': ((4, 6), (2,))}
+SHARE, OTHER_SHARE = 4, 2  # one in so many of Tokio's is lent to who writes
+# In step 1, so that the order of the settings is known sooner.
+AT_FIRST = {'aspnet': (('DOTNET_TC_CallCountingDelayMs', '0'),)}
+WARM = {'aspnet': (56, 104)}  # seconds of load until it no longer gets faster: in step 1, and later
+NOTHING = ((), ())
 
 
 def most(connections, lent=None):
     return ('--connections', str(connections), *(('--lent', str(lent)) if lent else ()))
 
 
-# At most 100 (contract.md). Npgsql gives a connection to one statement at a time, so few make the
-# 64 requests wait. Tokio's server has some of its connections for who writes.
-SETTINGS = {'vtr': [most(n) for n in (4, 8, 16, 32, 64, 100)],
-            'tokio': [most(n, n // part) for n in (4, 8, 16, 32, 64, 100) for part in (4, 2)],
-            'aspnet': [most(n) for n in (8, 16, 32, 64, 100)]}
-NOTHING = ((), ())
+def setting_of(name, count, share=SHARE):
+    return most(count, max(1, count // share) if name == 'tokio' else None), ()
 
 
 def tried_last(name, processors):
@@ -74,14 +88,6 @@ def by_rate(rates):
     return sorted(rates, key=lambda setting: -statistics.mean(rates[setting]))
 
 
-def near(rates):
-    """The settings that get a second start: two at least, or there is nothing to choose from."""
-    order = by_rate(rates)
-    least = NEAR * statistics.mean(rates[order[0]])
-    return [setting for place, setting in enumerate(order[:KEPT])
-            if place < 2 or statistics.mean(rates[setting]) >= least]
-
-
 def note_of(chosen, late, rate):
     """`late` has the P99 of each start in ns, {setting: [ns]}, at `rate`."""
     other = min(late, key=lambda setting: statistics.mean(late[setting]))
@@ -99,35 +105,54 @@ class Sweep:
 
     def __init__(self, base, short=False):
         self.base, self.names, self.short = base, base.servers, short
-        self.settings = {name: [(each, ()) for each in SETTINGS[name][:2 if short else None]]
-                         for name in self.names}
         self.starts = 1 if short else STARTS
-        self.done, self.busy = 0, []  # starts, and the results of those on a busy computer
+        self.done, self.busy = 0, []  # starts, and the files of those on a busy computer
+        # For twice the shortest warm-up; a server that needs longer is not one of the fastest.
+        base.cold = base.cold_for(2 * warming.SHORTEST + RUNS * SECONDS)
 
     def tried_last(self, name):
         return tried_last(name, len(self.base.division.server))
 
+    def possible(self, name, counts):
+        """vtr's server has a connection for each processor at least."""
+        least = len(self.base.division.server) if name == 'vtr' else 1
+        return [count for count in counts if count >= least]
+
     def minutes(self):
-        """At most, about, when nothing is there yet."""
-        one = START + WARM_UP + SECONDS + 2
-        last = START + WARM_UP + RUNS * (SECONDS + 1) + SHORT_WARM_UP + SECONDS + 3
+        """About, when nothing is there yet and the fewest connections are not the best."""
         seconds = 0
         for name in self.names:
-            count = len(self.settings[name])
+            first, later = map(warming.took, WARM.get(name, (warming.SHORTEST,) * 2))
+            count = len(self.possible(name, COUNTS[name])[:2 if self.short else None])
+            count += 2 * (name == 'tokio' and not self.short)
             finals = 2 + (self.tried_last(name) != NOTHING)
-            seconds += (count + min(count, KEPT)) * one + finals * self.starts * last
+            last = START + later + RUNS * (SECONDS + 1) + SHORT_WARM_UP + SECONDS + 3
+            seconds += count * (START + first) + finals * self.starts * last
         return seconds / 60
+
+    @contextlib.contextmanager
+    def running(self, name, setting, more=()):
+        self.base.given[name] = {'arguments': list(setting[0]),
+                                 'environment': dict((*setting[1], *more))}
+        with self.base.running(name) as shop:
+            yield shop
+
+    def warm(self, name, setting, shop, file):
+        """Until it no longer gets faster, by HTTP/1.1."""
+        try:
+            return self.base.warm(name, shop, ['http1'], file)
+        except suite.Cannot as why:
+            raise suite.Cannot('%s with %s: %s' % (name, text(setting), why)) from None
 
     def results(self, name, setting, which, loads):
         """One start with some loads, each a list of the load tool's options. Their results; what
         is there is not measured again."""
-        files = [self.base.path('%s %s, %s, load %d' % (name, text(setting), which, n + 1))
-                 for n in range(len(loads))]
+        start = self.base.path('%s %s, %s' % (name, text(setting), which))
+        files = ['%s, load %d' % (start, n + 1) for n in range(len(loads))]
         if not all(os.path.exists(file + '.json') for file in files):
             suite.remove(*(file + '.json' for file in files))
-            self.base.given[name] = {'arguments': list(setting[0]),
-                                     'environment': dict(setting[1])}
-            with self.base.running(name) as shop:
+            with self.running(name, setting) as shop:
+                self.slow_to_warm(name, setting, self.warm(name, setting, shop, start))
                 for file, options in zip(files, loads, strict=True):
                     with open(file + '.txt', 'w', encoding='utf-8') as said:
                         self.base.ask(name, shop, 'http1', said, *options, '--seconds',
@@ -157,30 +182,60 @@ class Sweep:
         print('%-7s %-64s %s%s' % (name, text(setting), ' '.join('%9.0f' % one for one in rates),
                                    more), flush=True)
 
-    def rates(self, name, setting, which):
-        """Requests a second, of one run."""
-        (load,) = self.results(name, setting, which, [['--warm-up', str(WARM_UP)]])
-        found = rates_of(load)
-        self.tell(name, setting, found)
-        return found
+    @staticmethod
+    def slow_to_warm(name, setting, its):
+        if not its['steady']:
+            print('%s with %s was still getting faster after %d s' % (
+                name, text(setting), its['seconds']), flush=True)
+
+    def first(self, name, setting):
+        """Step 1: requests a second at the end of the warm-up of one start, which is kept."""
+        file = self.base.path('%s %s, start 1' % (name, text(setting)))
+        its = suite.read_json(file + '.json')
+        if its is None:
+            with self.running(name, setting, AT_FIRST.get(name, ())) as shop:
+                its = self.warm(name, setting, shop, file)
+            suite.keep_json(file + '.json', its)
+        self.slow_to_warm(name, setting, its)
+        self.done += 1
+        if its['disturbed']:
+            self.busy.append([file + '.json'])
+        self.tell(name, setting, [its['rate']], '   after %d s' % its['seconds'])
+        return its['rate']
 
     def last(self, name, setting, which, half):
         """Requests a second of some runs, and the P99 at the rate `half`."""
         full, calm = self.results(name, setting, which, [
-            ['--warm-up', str(WARM_UP), '--runs', str(RUNS)],
+            ['--warm-up', str(SHORT_WARM_UP), '--runs', str(RUNS)],
             ['--warm-up', str(SHORT_WARM_UP), '--rate', str(half)]])
         found, (late, _) = rates_of(full), compare.within(calm['runs'][0]['latency'], 990)
         self.tell(name, setting, found, '   P99 %s at %d/s' % (compare.time_text(late), half))
         return found, late
 
+    def by_count(self, name):
+        """{how many connections: requests a second}, of those that are worth a start."""
+        rates = {}
+        for count in self.possible(name, COUNTS[name])[:2 if self.short else None]:
+            rates[count] = self.first(name, setting_of(name, count))
+            if len(rates) > 2 and max(list(rates.values())[-2:]) < NEAR * max(rates.values()):
+                break
+        for fewer in () if self.short else FEWER[name]:
+            if max(rates, key=rates.get) != min(rates):
+                break
+            for count in self.possible(name, fewer):
+                rates[count] = self.first(name, setting_of(name, count))
+        return rates
+
     def of(self, name):
         """The server's part of settings.json."""
-        rates = {setting: self.rates(name, setting, 'start 1') for setting in self.settings[name]}
-        kept = near(rates)
-        for setting in reversed(self.settings[name]):
-            if setting in kept:
-                rates[setting] += self.rates(name, setting, 'start 2')
-        finals = by_rate({setting: rates[setting] for setting in kept})[:2]
+        counts = self.by_count(name)
+        rates = {setting_of(name, count): [rate] for count, rate in counts.items()}
+        if name == 'tokio' and not self.short:
+            for count in sorted(counts, key=counts.get)[:-3:-1]:
+                other = setting_of(name, count, OTHER_SHARE)
+                if other not in rates:  # of 2 and of 3 either share is one
+                    rates[other] = [self.first(name, other)]
+        finals = by_rate(rates)[:2]
         half = round(statistics.mean(rates[finals[0]]) / 2)
         if (more := self.tried_last(name)) != NOTHING:
             finals.append((finals[0][0] + more[0], finals[0][1] + more[1]))
@@ -205,14 +260,15 @@ class Sweep:
         measure = {'programs': {name: suite.digest(self.base.programs[name])
                                 for name in self.names},
                    'load tool': suite.digest(self.base.load), 'division': division,
-                   'seconds': [WARM_UP, SHORT_WARM_UP, SECONDS], 'short': self.short}
+                   'warm-up': warming.RULE, 'seconds': [SHORT_WARM_UP, SECONDS],
+                   'short': self.short}
         kept = suite.read_json(self.base.path('sweep.json'))
         if kept not in (None, measure):
             raise suite.Cannot('%s was begun with other programs or another division: take a new '
                                'folder' % self.base.folder)
         suite.keep_json(self.base.path('sweep.json'), measure)
         print(self.base.division.text())
-        print('at most about %.0f minutes when nothing is there yet; requests a second:' %
+        print('about %.0f minutes when nothing is there yet; requests a second:' %
               self.minutes(), flush=True)
         chosen, failed = {}, False
         with (contextlib.nullcontext() if self.short else

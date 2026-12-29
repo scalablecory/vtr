@@ -9,6 +9,8 @@ import itertools
 import statistics
 
 import compare
+import database
+import warming
 
 PAIR_RARE = 1 / 300
 MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads waited in none of 12
@@ -247,6 +249,44 @@ def idle_servers(kept):
                        'were there, or its own threads for each other.' % lines)
 
 
+def still_faster(kept):
+    """The servers whose warm-up ended at its longest time."""
+    for name in kept.servers:
+        its = [start['warm-up'] for start in kept.starts[name] if start and 'warm-up' in start]
+        if climbing := [each['seconds'] for each in its if not each['steady']]:
+            yield ('%s WAS STILL GETTING FASTER when its warm-up ended, after %d s of load, in %d '
+                   'of %d starts: it can do more than its numbers say.' % (
+                       TITLES[name], max(climbing), len(climbing), len(its)))
+
+
+def warm_ups(kept):
+    """How long each server took to become as fast as it is."""
+    took = {name: [start['warm-up']['seconds'] for start in kept.starts[name]
+                   if start and 'warm-up' in start] for name in kept.servers}
+    if any(took.values()):
+        yield ('Full load before the first number of each start, until %d s of it brought less '
+               'than %.0f %% more: %s.' % (
+                   warming.PIECE * warming.QUIET, 100 * warming.FASTER, ', '.join(
+                       '%s %.0f s%s' % (
+                           TITLES[name], statistics.mean(its), '' if min(its) == max(its) else
+                           ' in the mean (%d s to %d s)' % (min(its), max(its)))
+                       for name, its in took.items() if its)))
+
+
+def orders(kept):
+    """5 of 100 requests write an order, so a faster server has larger tables."""
+    written = {name: [max(file['shop']['new_orders'] for file in start['rows'].values()
+                          if file.get('shop')) for start in kept.starts[name]
+                      if start and any(file.get('shop') for file in start['rows'].values())]
+               for name in kept.servers}
+    if any(map(any, written.values())):
+        yield ('Orders that a start had written before its last row, beside the %s that were '
+               'there: %s. Who answers more writes more of them.' % (
+                   '{:,}'.format(database.FIRST_ORDERS), ', '.join(
+                       '%s %s' % (TITLES[name], '{:,}'.format(round(statistics.mean(its), -3)))
+                       for name, its in written.items() if its)))
+
+
 def median_time(kept, name, row, per_mille):
     times, longer, why = side(kept, name, row).times(per_mille)
     return why or ('> ' if longer else '') + compare.time_text(compare.mean(times))
@@ -399,6 +439,7 @@ def page(kept):
         WAYS[main], kept.connections, 'one start' if count == 1 else '%d starts' % count,
         '' if count == 1 else ' in turns'), '']
     out += full_load(kept, notes)
+    out += still_faster(kept)
     out += reconnects(kept)
     out += ['', *at_rates(kept, rates_way, notes)]
     out += ['', 'Memory at the end of a run by %s:' % WAYS[main],
@@ -417,7 +458,7 @@ def page(kept):
             if start and start['busy']]
     if busy:
         out += ['', 'Other programs computed before these starts: %s.' % '; '.join(busy)]
-    out += ['', kept.division, *programs(kept), *kept.said]
+    out += ['', kept.division, *warm_ups(kept), *orders(kept), *programs(kept), *kept.said]
     return out
 
 

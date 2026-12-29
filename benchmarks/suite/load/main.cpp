@@ -214,7 +214,7 @@ load::warmth warm(const load::options& what, const bench& on) {
   if (what.warm_up == 0)
     return {};
   say("Warming the server up for " + std::to_string(what.warm_up) +
-      " s, and for longer until its times no longer change.\n");
+      " s, and for longer while its last seconds still differ from those before them.\n");
   load::warm_up judge(what.warm_up);
   std::optional<load::arrivals> due;
   if (what.rate > 0)
