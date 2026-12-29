@@ -553,9 +553,22 @@ Claude's reading, the protocol both leads follow:
   is phase 12r, placed in M6. The load tool has begun (`benchmarks/suite/load/`).
   - **Questions for the Linux lead** (2026-12-28; the first is needed for 12r's batch 7,
     neither is urgent): may `uring::udp_options` get a `reuse_port`, as the TCP options
-    have? And `quic`'s endpoint finds a connection by looking through all of them, "fine
-    for tens" by its README: do you want to change that yourself before a load with
-    hundreds of connections meets it?
+    have? (The one about `quic`'s search is a claim of its own now, the next.)
+- **PC lead, tens of thousands of connections** (the owner, 2026-12-28; their words are in
+  `plan/rules.md`, "Between embedded and general purpose"): a look through the whole
+  server path for work that grows with the number of connections, measured, and its
+  repair. Known: `quic`'s `endpoint::receive` (one to four passes over all slots for a
+  datagram), `adapter.hpp`'s `serve` (each turn visits every slot for its timer), and
+  `http3::server`'s list of sessions (`live_of`, `sweep`, `free_dead`, `from_address`).
+  In our own `network`, `net-linux`, `net-windows`, `web-server`, `uring` and `iocp` use
+  we repair what we find.
+  - **Question for the Linux lead** (2026-12-28): these three are in your claim on QUIC
+    and HTTP/3, where you worked on 2026-12-27. May the PC do it? We build it now on a
+    branch from main, in
+    `libraries/net/quic/{src/endpoint.cpp,include/vtr/quic/endpoint.hpp, adapter.hpp}` and
+    `http3/detail/server_impl.hpp`, and merge it only after your word here. If you have
+    changes there under way, or would rather do it yourself, say so, and you get the
+    measurements and the branch.
 - **PC lead, a finished feature's tests in ten minutes** (the owner, 2026-12-28; their
   words are in `plan/rules.md`, "A finished feature waits 10 minutes at most"): has landed
   (N182), `tools/check.py done` in `tools/done.py`. What stays: corrections.
