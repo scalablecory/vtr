@@ -349,6 +349,15 @@ and the last round's hardware are not in what was read. The first item settles t
         `/cached-queries` is moka's (the owner said yes to both, 2026-12-29). For
         `/plaintext` alone `--pipeline-flush` lets the answers of one connection leave
         together, an option that hyper calls experimental; the page says so.
+- [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
+      implemented techempower so you should probably do exactly what they're doing for the
+      best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode
+      of its own for each server, so that nothing of it reaches the shop, after
+      `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
+      there: packages and versions, data access, page, cache, build flags and settings.
+      The page names the entry and its revision, and what differs from the shop's mode.
+      The number of connections to PostgreSQL is theirs scaled to the processors, or the
+      best of `benchmarks/suite/connections.py`, whichever is faster.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

@@ -25,11 +25,16 @@ The owner, 2026-12-29, asked about askama and moka: "You can use those rust pack
 Tokio and ASP servers should be written with high perf idiomatic design that those
 projects would consider a fair implementation."
 
-Claude's reading: the yes is for these two and what they depend on; another package, a
-newer Rust or a newer .NET is a new question. The standard is in
-`benchmarks/suite/contract.md`: the projects' own guidance and their TechEmpower entries
-are what a reader holds the servers against, and the answers and the work in the databases
-stay the same for all.
+The same day, asked about RazorSlices: "You may use whatever idiomatic packages you want.
+ASP has implemented techempower so you should probably do exactly what they're doing for
+the best perf comparison".
+
+Claude's reading: packages for these two servers need no more questions; a newer Rust or
+.NET itself does. The standard for the shop is in `benchmarks/suite/contract.md`: what
+somebody who runs it in production would write, judged by the projects' own guidance. For
+the rows of TechEmpower's tests each server gets a mode of its own that follows the
+project's entry there, with settings that a usual service would not have (the item in
+phase 16). The answers and the work in the databases stay the same for all.
 
 ## What the page says of the two servers
 
@@ -41,8 +46,8 @@ stay the same for all.
   Npgsql 11 no longer has multiplexing, which TechEmpower's entry used with version 10. It
   runs on .NET 10, the release with long support, though 11 is out.
 - Its `/fortunes` is a Razor component, the way that comes with the platform;
-  TechEmpower's entry uses the package RazorSlices, which is faster. The row says so until
-  the owner has said whether the package may be used (asked 2026-12-29).
+  TechEmpower's entry uses the package RazorSlices, which is made for speed. The row says
+  so until the mode that follows that entry is there.
 - Of both: each password hash takes 19 MiB anew from the system's or the allocator's
   memory, where vtr keeps its own.
 - The connections to PostgreSQL and the other settings with which each server was
