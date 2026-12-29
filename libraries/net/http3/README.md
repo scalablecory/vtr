@@ -241,6 +241,8 @@ What each test checks is in `tests/README.md`.
   own connection alone, each connection's own deadline, a connection's state gone when it
   is made anew or the server ends, and each address's count against a plain table, also
   without memory.
+- `http3_memory_test` (5 cases): QUIC's memory on demand, when its pool is dry: which
+  answers are reset, and that the others go on.
 - `http3_server_many_test` (3 cases): the instructions of a request with 1,000 connections
   against those with 10, a slot taken by another client while the first one's handler
   runs, and the server's end with 1,000 requests under way.

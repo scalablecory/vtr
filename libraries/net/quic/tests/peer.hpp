@@ -183,6 +183,27 @@ inline bool has_frame(const std::vector<opened_packet>& ps, frame_type t) {
   return false;
 }
 
+// The types of the packets in a datagram (short headers carry 8-byte IDs here).
+inline std::vector<packet_type> types(std::span<const std::byte> d) {
+  std::vector<packet_type> out;
+  std::size_t at = 0;
+  while (at < d.size()) {
+    header h;
+    if (parse_header(d.subspan(at), 8, h) != header_status::ok)
+      break;
+    out.push_back(h.type);
+    if (h.type != packet_type::initial && h.type != packet_type::handshake &&
+        h.type != packet_type::zero_rtt)
+      break;
+    at += h.length;
+  }
+  return out;
+}
+
+inline bool carries(std::span<const std::byte> d, packet_type t) {
+  return std::ranges::contains(types(d), t);
+}
+
 inline std::vector<std::byte> stream_frame(stream_id id, std::uint64_t off, std::size_t len,
                                            bool fin) {
   return frames([&](writer& w) {

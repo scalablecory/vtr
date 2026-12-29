@@ -108,6 +108,7 @@ struct fetched {
   bool connected = false;       // the handshake completed
   bool ended = false;           // the driver's run returned
   std::uint64_t advertised = 0; // the server's max_udp_payload_size, once connected
+  bool retried = false;         // the server let it in only after a Retry
 };
 
 // Runs `app` over a fresh QUIC connection from the client host to `to` (the application's
@@ -137,6 +138,7 @@ task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
     co_await driver.run(conn, app, stop);
   out->connected = conn.handshake_confirmed() || app.closed();
   out->advertised = conn.peer_parameters().max_udp_payload_size;
+  out->retried = conn.peer_parameters().has_retry_scid;
   out->ended = true;
 }
 

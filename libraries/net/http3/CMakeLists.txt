@@ -12,6 +12,7 @@ vtr_test(NAME http3_steps_test SOURCES tests/http3_steps_test.cpp DEPS http3 ran
 vtr_test(NAME http3_streams_test SOURCES tests/http3_streams_test.cpp DEPS http3 random)
 vtr_test(NAME http3_pulled_test SOURCES tests/http3_pulled_test.cpp DEPS http3 random)
 vtr_test(NAME http3_blocked_test SOURCES tests/http3_blocked_test.cpp DEPS http3 random)
+vtr_test(NAME http3_memory_test SOURCES tests/http3_memory_test.cpp DEPS http3 random)
 # The server over the simulator's datagrams, QUIC's handshake from its test double.
 vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)

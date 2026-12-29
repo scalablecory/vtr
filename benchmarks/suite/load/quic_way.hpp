@@ -114,6 +114,8 @@ public:
     }
     vtr::quic::connection_memory out;
     out.streams = streams_;
+    out.keys = &keys_;
+    out.previous_key = &previous_key_;
     for (std::size_t level = 0; level < vtr::quic::level_count; ++level) {
       out.sent[level] = level == 2 ? std::span(sent_) : std::span(early_[level]);
       out.ack_only[level] = acks_[level];
@@ -149,6 +151,8 @@ private:
   std::array<std::array<vtr::quic::detail::sent_packet, 8>, 2> early_{};
   std::vector<vtr::quic::detail::sent_packet> sent_;
   std::array<std::array<vtr::quic::detail::ack_only_packet, 16>, 3> acks_{};
+  vtr::quic::detail::early_keys keys_{};
+  vtr::quic::packet_key previous_key_{};
   std::unique_ptr<std::byte[]> room_;
 };
 

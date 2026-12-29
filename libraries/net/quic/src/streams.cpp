@@ -1,10 +1,81 @@
 // The QUIC connection's streams as the application uses them (RFC 9000 2 to 4): writing,
-// reading, the ends of both directions, and when a stream's slot is free again. Opening
-// streams and the frames that the peer sends for them are in connection.cpp.
+// reading, the ends of both directions, and which slot a stream has and until when. Opening
+// our own streams and the frames that the peer sends for them are in connection.cpp.
 #include <algorithm>
 #include <vtr/quic/connection.hpp>
 
 namespace vtr::quic {
+
+detail::stream_slot* connection::find_stream(stream_id id) noexcept {
+  for (auto& s : mem_.streams)
+    if (s.used && s.id == id)
+      return &s;
+  return nullptr;
+}
+
+const detail::stream_slot* connection::find_stream(stream_id id) const noexcept {
+  for (const auto& s : mem_.streams)
+    if (s.used && s.id == id)
+      return &s;
+  return nullptr;
+}
+
+std::size_t connection::free_slots() const noexcept {
+  std::size_t n = 0;
+  for (const auto& s : mem_.streams)
+    n += !s.used;
+  return n;
+}
+
+detail::stream_slot* connection::new_slot(stream_id id) noexcept {
+  const auto slot = std::ranges::find(mem_.streams, false, &detail::stream_slot::used);
+  if (slot == mem_.streams.end())
+    return nullptr;
+  slot->clear();
+  slot->used = true;
+  slot->id = id;
+  slot->rx_limit = slot->rx.cap;
+  return &*slot;
+}
+
+detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err) noexcept {
+  err = transport_error::no_error;
+  const bool uni = is_uni(id);
+  const std::uint64_t index = stream_index(id);
+  if (is_local(id, role_)) {
+    const std::uint64_t opened = uni ? next_local_uni_ : next_local_bidi_;
+    if (index >= opened) {
+      err = transport_error::stream_state_error; // a stream we have not opened (19.8)
+      return nullptr;
+    }
+    return find_stream(id);
+  }
+  std::uint64_t& next = uni ? next_peer_uni_ : next_peer_bidi_;
+  const std::uint64_t limit = uni ? local_max_uni_ : local_max_bidi_;
+  if (index >= limit) {
+    err = transport_error::stream_limit_error; // 4.6
+    return nullptr;
+  }
+  if (index < next)
+    return find_stream(id); // null: closed, the frame is ignored
+  // Opening a stream opens the lower ones of its type (3.2).
+  detail::stream_slot* s = nullptr;
+  while (next <= index) {
+    const stream_id nid = (next << 2) | (id & 3);
+    s = new_slot(nid);
+    if (!s) {
+      err = transport_error::internal_error; // cannot happen: the limit counts slots
+      return nullptr;
+    }
+    s->rx_state = detail::recv_state::recv;
+    s->tx_state = uni ? detail::send_state::none : detail::send_state::ready;
+    s->tx_limit = uni ? 0 : peer_tp_.initial_max_stream_data_bidi_local;
+    s->ev_opened = true;
+    ++next;
+  }
+  owe_streams(uni);
+  return s;
+}
 
 std::size_t connection::writable(stream_id id) const noexcept {
   const auto* s = find_stream(id);
@@ -29,8 +100,14 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::reset);
   if (s->fin)
     return std::unexpected(stream_error::finished);
-  if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
-    s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
+  grow_ring(*s, data.size());
+  if (s->tx.mem == nullptr && !data.empty() &&
+      (mem_.pools == nullptr || !(this->*pooled().take_write_ring)(*s, data.size()))) {
+    ++stats_.no_memory;
+    return std::unexpected(stream_error::no_memory);
+  }
+  if (s->tx.base == s->tx.end)
+    ring_moved(s, instant::max()); // from here on it waits for the peer
   const std::size_t n = s->tx.write(data);
   if (n < data.size())
     s->was_blocked = true;
@@ -74,8 +151,11 @@ std::expected<std::size_t, stream_error> connection::read(stream_id id, std::spa
     return std::unexpected(stream_error::reset);
   }
   const std::size_t n = s->rx.consume(out);
-  if (n)
+  if (n) {
     on_app_read(*s, n);
+    ring_moved(s, instant::max());
+    give(*s, detail::ring_end::read);
+  }
   if (s->rx_state == detail::recv_state::data_recvd && s->rx.read == s->final_size) {
     s->rx_state = detail::recv_state::data_read;
     fin = true;
@@ -103,6 +183,7 @@ std::expected<void, stream_error> connection::reset_stream(stream_id id,
   s->fin_pending = false;
   s->tx.lost.clear();
   s->blocked_pending = false;
+  give(*s, detail::ring_end::send_over);
   return {};
 }
 
@@ -120,6 +201,19 @@ std::expected<void, stream_error> connection::stop_sending(stream_id id,
   return {};
 }
 
+bool connection::kept(detail::recv_buffer::insert_result r) noexcept {
+  using enum detail::recv_buffer::insert_result;
+  if (r == ok)
+    return true;
+  if (r == no_room) {
+    ++stats_.range_overflows;
+    dropped_fragment_ = true;
+    return true;
+  }
+  fail(transport_error::internal_error); // ring_for did not see what the frame needs
+  return false;
+}
+
 void connection::maybe_free(detail::stream_slot& s) noexcept {
   using detail::recv_state;
   using detail::send_state;
@@ -135,7 +229,8 @@ void connection::maybe_free(detail::stream_slot& s) noexcept {
     credit_since_ = std::min(credit_since_, now_);
     owe_streams(uni);
   }
-  s.shrink();
+  give(s, detail::ring_end::stream_over);
+  s.shrink(); // back to the storage's ring, where it has one
   s.used = false;
 }
 

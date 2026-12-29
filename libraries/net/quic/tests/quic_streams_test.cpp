@@ -77,6 +77,30 @@ TEST_CASE("quic streams: STOP_SENDING for a local stream not yet opened is STREA
   CHECK_EQ(e.h.server.close_reason().frame, 0x05u);
 }
 
+TEST_CASE("quic streams: a STOP_SENDING that comes again is told once, and with its own code") {
+  established<> e;
+  (void)events_of(e.h, e.h.server);
+  const auto stop = frames([](writer& w) { write_stop_sending(w, 0, 8); });
+  e.to_server(frames([](writer& w) {
+    write_stop_sending(w, 0, 8);
+    write_reset_stream(w, 0, 7, 1);
+  }));
+  std::vector<std::uint64_t> reset, stopped;
+  const auto look = [&] {
+    for (const event& one : events_of(e.h, e.h.server)) {
+      if (one.kind == event_kind::stream_reset)
+        reset.push_back(one.code);
+      if (one.kind == event_kind::stop_sending)
+        stopped.push_back(one.code);
+    }
+  };
+  look();
+  e.to_server(stop); // its packet's ACK was lost, or a frame of it found no memory
+  look();
+  CHECK(reset == std::vector<std::uint64_t>{7});
+  CHECK(stopped == std::vector<std::uint64_t>{8});
+}
+
 TEST_CASE("quic streams: STOP_SENDING for a peer stream not yet opened opens it and resets it") {
   established<> e;
   auto s = sniff(e, dir::to_client);

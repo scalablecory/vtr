@@ -49,30 +49,56 @@ void send_buffer::move_to(std::byte* m, std::uint32_t c) noexcept {
 }
 
 void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
-  if (!lent.empty() || tx.base < tx.cap || tx.end - tx.next >= packet)
+  if (large || tx.base < tx.cap || tx.end - tx.next >= packet)
     return;
   vtr::lease ring = rings.try_acquire();
   if (ring.capacity() <= tx.cap) // none, or none larger
     return;
-  own_ring = {tx.mem, tx.cap};
+  if (lent.empty() && tx.mem != nullptr)
+    own_ring = {tx.mem, tx.cap};
   tx.move_to(ring.storage(), ring.capacity());
   lent = std::move(ring);
+  large = true;
+  small = false;
 }
 
 void stream_slot::shrink() noexcept {
   if (lent.empty())
     return;
+  if (own_ring.empty())
+    return drop_send_ring();
   tx.reset(own_ring.data(), static_cast<std::uint32_t>(own_ring.size()));
   own_ring = {};
+  large = false;
   lent.reset();
 }
 
 void stream_slot::clear() noexcept {
   shrink();
-  const std::span<std::byte> send(tx.mem, tx.cap), receive(rx.mem, rx.cap);
+  std::byte* const send = tx.mem;
+  std::byte* const receive = rx_ring.empty() ? rx.mem : nullptr;
+  const std::uint32_t send_cap = tx.cap, receive_cap = rx.cap;
   *this = stream_slot{};
-  tx.reset(send.data(), static_cast<std::uint32_t>(send.size()));
-  rx.reset(receive.data(), static_cast<std::uint32_t>(receive.size()));
+  tx.reset(send, send_cap);
+  rx.reset(receive, receive_cap);
+}
+
+bool stream_slot::take_send_ring(vtr::lease ring) noexcept {
+  if (ring.empty())
+    return false;
+  lent = std::move(ring);
+  tx.mem = lent.storage();
+  tx.cap = lent.capacity();
+  return true;
+}
+
+void stream_slot::drop_send_ring() noexcept {
+  if (lent.empty() || !own_ring.empty())
+    return;
+  tx.mem = nullptr;
+  tx.cap = rx.cap; // rings on demand: both directions' are of one size
+  large = small = false;
+  lent.reset();
 }
 
 bool send_buffer::next_range(std::uint64_t limit, std::size_t max, std::uint64_t& off,
@@ -159,6 +185,8 @@ recv_buffer::insert_result recv_buffer::insert(std::uint64_t off,
     highest = end;
   if (end <= read || d.empty())
     return insert_result::ok;
+  if (mem == nullptr)
+    return insert_result::no_ring;
   std::size_t skip = 0;
   if (off < read) {
     skip = static_cast<std::size_t>(read - off);
@@ -178,6 +206,8 @@ std::size_t recv_buffer::contiguous() const noexcept {
 
 std::span<const std::byte> recv_buffer::peek() const noexcept {
   const std::size_t n = contiguous();
+  if (n == 0)
+    return {}; // there may be no ring
   const std::size_t at = static_cast<std::size_t>(read % cap);
   const std::size_t first = n < cap - at ? n : cap - at;
   return std::span<const std::byte>(mem + at, first);
