@@ -2981,6 +2981,15 @@ Done:
   - [ ] `mutate.py` compiles its mutants four at a time whatever the limit is
     (`tools/mutate/compile.py`, `JOBS`), and `tools/ci/unit_tests.py` runs up to its own
     number of tests.
+- [ ] **N-new-b.** Found while building tools batch 28 (2026-12-28).
+  - [ ] `mutate.py --check-spec` refuses a right `filter` when a test's cases are in a
+    header that it includes and its `.cpp` has one of its own: `test_problems`
+    (`tools/mutate/spec.py`) reads the `.cpp` alone. Seen with a case added to
+    `wide_text32_test.cpp`, whose others are in `wide_text_tests.hpp` under a macro's
+    name. Without one in the `.cpp` such a filter is not checked at all.
+  - [ ] Of two entries that are the same word for word, only the last gets the verdict of
+    a run (`wanted` in `last_verdicts`, `tools/mutate/unproven.py`): the gate then says
+    that the other never ran. `--check-spec` could refuse the second. (By reading.)
 - [x] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed
@@ -3012,11 +3021,12 @@ Done:
   a drive, 2026-12-28; tools batch 28, 2026-12-28.)
   - [ ] `drive_bad_days_exfat_test` on linux-gcc ends with SIGSEGV at 256K and passes at
     512K; on linux-clang it passes at 256K. What nests there is not looked at (`drive`'s).
-- [ ] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
+- [x] **N173.** `tools/plant.py precheck COMPONENT`: plants the four faults that
   `.claude/rules/tools.md` asks for one at a time, each with the text that must appear,
   runs `precheck`, puts the files back, and prints `[found]`, `[not found]` or `[wrong
   plant]` when something else failed. Two of four plants by hand were wrong. (From the
-  self-review of tools batch 27, 2026-12-28.)
+  self-review of tools batch 27, 2026-12-28.) On `i2s` it finds the four in 79 s; what a
+  component has nothing for is named `[skip]`. (Tools batch 28, 2026-12-28.)
 - [x] **N172.** `mutate.py --since origin/main --near-hunks 5 --list` took 105 s, most of
   it for reading the CMake files of 14 presets. (Tools batch 27, 2026-12-28.) It takes
   12 s, and 22 s when a CMake file changed (at a load of 5; tools batch 28, 2026-12-28).
