@@ -36,6 +36,16 @@ And later the same day, word for word:
 
 > note the 4 threads are just while you're developing it. it's not a hard limit for the tool.
 
+And on 2026-12-29, when a comparison of nearly three hours was about to start, and then
+about the order of the work:
+
+> Lets not waste time run ing a benchmark that well just rerun later. That is 2hr. You need to be testing that it works fully, not partially, before you start getting numbers. The plan has the other lead also getting numbers too.
+
+> Re evaluate your focus. [...] Get these benchmarks ready.
+
+Claude's reading: no measuring and no tuning until every server, protocol, system and
+scenario runs for a few seconds in one check. What the check shows missing is the work.
+
 The rest of this file is Claude's reading, by an agent and the PC lead, but where the
 owner is named.
 
@@ -215,6 +225,10 @@ for each core. For the owner: point it at any server and read the table.
   - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
         `benchmarks/suite/load`, a program of its own that needs no suite.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
+  - [x] The suite's own warm-up (`warming.py`): ASP.NET Core on one processor became four
+        times as fast in 100 s, and the rule above let it go after 16.
+    - [ ] TechEmpower's tests get it too, each before its first row, once the suite
+          measures them.
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
     - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was

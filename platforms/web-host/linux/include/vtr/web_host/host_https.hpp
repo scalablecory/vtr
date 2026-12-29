@@ -63,14 +63,14 @@ public:
   explicit secure_server(std::tuple<const Options&...> options) noexcept
     requires(!H3)
       : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
-        connections_(web_host::connection_limit_of(options)) {}
+        connections_(served_connections(options)) {}
   // With web::h3: its side built from the options too (constructed apart, so a program
   // without it builds nothing of it, at -Og included).
   template <class... Options>
   explicit secure_server(std::tuple<const Options&...> options) noexcept
     requires(H3)
       : secure_(&std::get<const Https&>(options)), label_(mdns_label(options)),
-        connections_(web_host::connection_limit_of(options)), h3_(options) {}
+        connections_(served_connections(options)), h3_(options) {}
 
   // Listens on the HTTPS port and builds the TLS server (a panic when getrandom fails, the
   // key is not the leaf's, or with web::mdns given credentials whose leaf does not cover
@@ -235,7 +235,7 @@ private:
   struct no_identity {};
   const Https* secure_;
   const char* label_;    // web::mdns's label, which the certificate covers; nullptr: none
-  unsigned connections_; // served at once over both ports (web::connection_limit)
+  unsigned connections_; // served at once over both ports (served_connections)
   std::optional<served_listener_type<V6>> listener_; // the HTTPS port's, from open
   // Without credentials, the self-signed identity, from open; nothing otherwise.
   [[no_unique_address]] std::conditional_t<self_signed, web_host::self_signed*, no_identity>

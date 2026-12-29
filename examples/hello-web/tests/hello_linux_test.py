@@ -631,25 +631,17 @@ def check_page_option(binary):
 
 
 def check_descriptor_limit(binary):
-    """The host raises RLIMIT_NOFILE's soft limit to its hard limit, and exits 2 naming
-    web::connection_limit when even the hard limit cannot hold the connections, the
-    listeners and its reserve (so EMFILE never reaches accept); why not, or None."""
+    """The host raises RLIMIT_NOFILE's soft limit to its hard limit, and exits 2 when even the
+    hard limit leaves no descriptor for a connection; why not, or None."""
     _, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
     if hard != resource.RLIM_INFINITY and hard < 1024:
         return 'the hard RLIMIT_NOFILE is %d: too small to show the soft one raised' % hard
     tight = subprocess.run([binary, '--port', '8082'], capture_output=True, text=True,
                            timeout=10, check=False,
                            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (40, 40)))
-    if tight.returncode != 2 or 'web::connection_limit:' not in tight.stderr or \
-            'RLIMIT_NOFILE allows 40\n' not in tight.stderr:
+    if tight.returncode != 2 or 'RLIMIT_NOFILE allows 40 descriptors' not in tight.stderr:
         return 'RLIMIT_NOFILE 40: exit %d, stderr %r; wanted 2 and the refusal' % (
             tight.returncode, tight.stderr[-300:])
-    # The count: each connection, the two listeners, each listener's accept queue (as many
-    # connections, and one it closes as overflow) and the reserve of 64 (web/app.hpp).
-    asked = re.search(r'(\d+) connections need (\d+) descriptors', tight.stderr)
-    if not asked or int(asked.group(2)) != 3 * int(asked.group(1)) + 68:
-        return 'RLIMIT_NOFILE 40: the descriptors needed are not 3 * connections + 68: %r' % (
-            tight.stderr[-300:])
     proc = subprocess.Popen(
         [binary, '--port', '8082'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (40, hard)))

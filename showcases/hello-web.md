@@ -628,14 +628,15 @@ Part by part:
   pool holds one 4 KiB page, DHCPv6's and mDNS's 8 KiB each (the README's table, from a
   test build of the image that reports them).
 - **Connections** are a run-time limit, not a table sized at compile time: hello.cpp
-  passes none, so the host serves its default of 32 at once; an image that wants more
-  passes `web::connection_limit{N}` in its `web::run` call (the UEFI image reads no
-  start-up options, so the call is its configuration). The TCP connection table grows in
-  chunks as connections come, and at boot the image prints the limit, the request head's
-  limit and what they imply at worst (each connection's buffers and head, and the body
-  `POST /items` may pull) beside the RAM it found, flagging a configuration that could ask
-  for more: it is reported, not refused, since past what memory holds a connection is
-  turned away like any other back-pressure (a SYN dropped, a 503).
+  passes none, so an image serves its default of 32 at once and the Linux process as many
+  as it may have descriptors for; an image that wants more passes
+  `web::connection_limit{N}` in its `web::run` call (the UEFI image reads no start-up
+  options, so the call is its configuration). The TCP connection table grows in chunks as
+  connections come, and at boot the image prints the limit, the request head's limit and
+  what they imply at worst (each connection's buffers and head, and the body `POST /items`
+  may pull) beside the RAM it found, flagging a configuration that could ask for more: it
+  is reported, not refused, since past what memory holds a connection is turned away like
+  any other back-pressure (a SYN dropped, a 503).
 
 ## Prepared responses
 

@@ -1,6 +1,8 @@
 // When a server has warmed up. A program that compiles its code while it runs (.NET, Java) is
 // several times as slow in its first seconds, and becomes faster in steps; others fill their
-// caches. So the load goes on until what the server does no longer changes, for any server.
+// caches. So the load goes on while its last seconds still differ from those before, for any
+// server. A climb that takes minutes, with quiet stretches in it, can end it too soon:
+// ../warming.py looks at longer pieces for the suite.
 #pragma once
 
 #include <algorithm>
