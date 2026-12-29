@@ -39,8 +39,8 @@ select 1 + (n - 1) % 20,
  order by n;
 
 insert into orders (customer_id, placed_at, total_cents)
-select 1 + (n - 1) % 10000, timestamptz '2026-01-01 00:00:00Z' + n * interval '1 minute', 0
-  from generate_series(1, 50000) n
+select 1 + (n - 1) % 10000, timestamptz '2026-01-01 00:00:00Z' + n * interval '10 seconds', 0
+  from generate_series(1, 200000) n
  order by n;
 insert into order_lines (order_id, product_id, quantity, price_cents)
 select o.id, p.id, 1 + (o.id + k) % 3, p.price_cents

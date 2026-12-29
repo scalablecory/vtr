@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
+#include <ctime>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -60,6 +61,16 @@ inline unsigned long value_after(std::string_view text, std::string_view name) {
   return std::strtoul(number_after(text, name).c_str(), nullptr, 10);
 }
 inline std::string two(unsigned value) { return (value < 10 ? "0" : "") + std::to_string(value); }
+// So many seconds from now, by this computer's clock, in its quotes.
+inline std::string time_in(long long seconds) {
+  const std::time_t when = std::time(nullptr) + static_cast<std::time_t>(seconds);
+  std::tm parts{};
+  ::gmtime_r(&when, &parts);
+  std::string out(22, ' ');
+  std::strftime(out.data(), out.size() + 1, "\"%Y-%m-%dT%H:%M:%SZ\"", &parts);
+  return out;
+}
+constexpr long long day_seconds = 86'400;
 
 class shop {
 public:
@@ -70,7 +81,8 @@ public:
   answer ask(const load::request_text& what, unsigned who) const {
     const std::string_view path = what.path;
     if (what.method == "POST" && path == "/login")
-      return {200, "{\"token\":\"" + std::string(41, 'x') + "-_\",\"expires_at\":" + now + "}"};
+      return {200, "{\"token\":\"" + std::string(41, 'x') +
+                       "-_\",\"expires_at\":" + time_in(30 * day_seconds) + "}"};
     if (what.method == "POST" && path == "/logout")
       return {204, ""};
     if (what.method == "POST" && path == "/orders")
@@ -106,7 +118,7 @@ public:
 
 private:
   using line = std::pair<unsigned long, unsigned long>; // product, quantity
-  static constexpr const char* now = "\"2026-12-28T17:47:27Z\"";
+  mutable unsigned placed_ = 0; // orders, each of which gets the next number
 
   static std::string stock(unsigned long id) { return id == 10000 ? "0" : "999999998"; }
   static std::string page(unsigned long category, unsigned long after) {
@@ -147,22 +159,17 @@ private:
              ",\"price_cents\":" + std::to_string(price(product)) + "}";
     return total(of) + ",\"lines\":[" + out + "]";
   }
-  // Minute by minute, as a person would count.
+  // One in ten seconds, by whole days, hours and minutes, as a person would count.
   static std::string time_of(unsigned id) {
-    unsigned month = 1, day = 1, hour = 0, minute = 0;
-    for (unsigned i = 0; i < id; ++i) {
-      if (++minute < 60)
-        continue;
-      minute = 0;
-      if (++hour < 24)
-        continue;
-      hour = 0;
-      if (++day <= 31)
-        continue;
-      day = 1;
-      ++month;
-    }
-    return "\"2026-" + two(month) + "-" + two(day) + "T" + two(hour) + ":" + two(minute) + ":00Z\"";
+    unsigned day = 1, hour = 0, minute = 0;
+    for (; id >= 24 * 360; id -= 24 * 360)
+      ++day;
+    for (; id >= 360; id -= 360)
+      ++hour;
+    for (; id >= 6; id -= 6)
+      ++minute;
+    return "\"2026-01-" + two(day) + "T" + two(hour) + ":" + two(minute) + ":" + two(id * 10) +
+           "Z\"";
   }
   std::string list(unsigned who) const {
     std::string out;
@@ -173,18 +180,19 @@ private:
                ",\"placed_at\":" + time + sum + "}";
     };
     for (unsigned i = new_orders; i != 0; --i)
-      add(50000 + i * 7, now, ",\"total_cents\":4711");
-    for (unsigned k = 5; k-- != 0;)
+      add(200'000 + i * 7, time_in(-60), ",\"total_cents\":4711");
+    for (unsigned k = 20; k-- != 0;)
       add(who + 10000 * k, time_of(who + 10000 * k), total(first(who + 10000 * k)));
     return "{\"orders\":[" + out + "]}";
   }
-  static std::string placed(std::string_view body) {
+  std::string placed(std::string_view body) const {
     std::vector<line> of;
     for (std::size_t at = body.find("product_id"); at != body.npos;
          at = body.find("product_id", at + 1))
       of.emplace_back(value_after(body.substr(at), "product_id\":"),
                       value_after(body.substr(at), "quantity\":"));
-    return "{\"id\":50001,\"placed_at\":" + std::string(now) + lines(std::move(of)) + "}";
+    return "{\"id\":" + std::to_string(200'000 + ++placed_) + ",\"placed_at\":" + time_in(0) +
+           lines(std::move(of)) + "}";
   }
 };
 

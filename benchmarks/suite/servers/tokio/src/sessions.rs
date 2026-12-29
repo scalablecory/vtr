@@ -1,5 +1,7 @@
 //! Who a token stands for: from memcached, else from PostgreSQL.
 
+use std::ops::RangeInclusive;
+
 use axum::{
     extract::FromRequestParts,
     http::{header::AUTHORIZATION, request::Parts},
@@ -15,7 +17,8 @@ use crate::{
 };
 
 const LIFETIME: TimeDelta = TimeDelta::days(30);
-const CACHE_SECONDS: i64 = 300;
+/// For each value another number, so that sessions which came together do not end together.
+const CACHE_SECONDS: RangeInclusive<i64> = 150..=300;
 
 pub struct Session {
     pub customer: Customer,
@@ -100,7 +103,7 @@ async fn find(shop: AppState, token: &TokenHash) -> Result<Option<Customer>, Fai
 async fn keep(shop: AppState, key: &str, session: &Session) {
     let left = (session.expires - Utc::now())
         .num_seconds()
-        .min(CACHE_SECONDS);
+        .min(rand::random_range(CACHE_SECONDS));
     if left < 1 {
         return; // to memcached 0 means for ever
     }

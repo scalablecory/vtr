@@ -1,12 +1,15 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
 #include "built.hpp"
+#include "cold.hpp"
 #include "http1.hpp"
 #include "http2.hpp"
 #include "http3.hpp"
+#include "kept_work.hpp"
 #include "options.hpp"
 #include "probe.hpp"
 #include "quic_way.hpp"
 #include "report.hpp"
+#include "result.hpp"
 #include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
@@ -14,10 +17,12 @@
 #include "worker.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -42,10 +47,6 @@ void say(std::string_view text) {
   std::fwrite(text.data(), 1, text.size(), stdout);
   std::fflush(stdout);
 }
-
-constexpr std::string_view more_cold =
-    "Fill the database again (benchmarks/suite/database.py), leave --cold-from out, and let the "
-    "runs be shorter, fewer or slower";
 
 void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
 
@@ -98,6 +99,9 @@ struct bench {
   std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
   load::warmth before = {};                    // how the warm-up went, before all runs and looks
+  std::vector<load::kept::load_runs>* loads = nullptr; // for --result
+  // Of the last load, warm-up or run: tally::left_open. Only the thread of main() uses it.
+  mutable std::uint64_t left_open = 0;
 };
 
 struct outcome {
@@ -194,6 +198,7 @@ load::tally together(const load::options& what, const bench& on,
       std::rethrow_exception(failed[i]);
     all.add(seen[i]);
   }
+  on.left_open = all.left_open();
   return all;
 }
 
@@ -203,10 +208,11 @@ void need_cold(const bench& on) {
   const load::scenario* const mix = on.server.right.of;
   if (mix != nullptr && mix->cold() && mix->cold()->too_few)
     throw std::runtime_error(
-        "the shop's " + load::with_commas(load::cold_sessions) +
+        "the shop's " + load::with_commas(mix->cold()->last) +
         " sessions that no cache has were used up, so the rest of the run was an easier load and "
-        "is not told. " +
-        std::string(more_cold));
+        "is not told. Start the databases anew with more of them, as in benchmarks/suite/"
+        "database.py --sessions " +
+        std::to_string(std::uint64_t{mix->cold()->last} * 5));
 }
 
 // One run of all threads, measured after so many seconds of the same load: its connections are
@@ -286,6 +292,36 @@ std::string odd_processors(const load::options& what, const bench& on) {
   return load::odd_processors_text(on.process->name(), on.processors, now.all);
 }
 
+// What the shop's databases hold now. Throws: std::runtime_error, with a line for the person, when
+// they cannot be asked.
+load::shop_counts counts() {
+  auto now = load::count_shop();
+  if (!now)
+    throw std::runtime_error(now.error());
+  return *std::move(now);
+}
+
+// One run, as one_run(), with what the shop's databases say of it added to `use`.
+outcome one_counted_run(const load::options& what, const bench& on, std::uint32_t number,
+                        load::server_use& use) {
+  const std::uint32_t settles = load::settles(on.before, what.warm_up);
+  const load::scenario* const mix = on.server.right.of;
+  if (mix == nullptr || !mix->cold())
+    return one_run(what, on, number, settles);
+  const load::shop_counts before = counts();
+  const std::uint64_t left_open = on.left_open;
+  outcome out = one_run(what, on, number, settles);
+  const load::shop_counts after = counts();
+  for (std::string& each : load::not_kept(*mix, out.seen, before, after, left_open))
+    use.not_kept.push_back((what.runs > 1 ? "after run " + std::to_string(number) + ": " : "") +
+                           std::move(each));
+  use.cache.push_back(load::use_of_cache(*mix, out.seen, before, after, left_open,
+                                         what.connections * what.at_once));
+  use.cache_text = load::cache_text(use.cache);
+  use.cache_doubt = load::cache_doubt(use.cache, settles + what.seconds + 3);
+  return out;
+}
+
 // All runs of one load, and their table. Nothing when no right answer came.
 std::optional<load::share_result> measure_runs(const load::options& what, const bench& on) {
   std::vector<load::tally> runs;
@@ -293,7 +329,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   use.datagrams_lost = 0;
   bool any = false;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
-    outcome one = one_run(what, on, number, load::settles(on.before, what.warm_up));
+    outcome one = one_counted_run(what, on, number, use);
     any = any || one.seen.right != 0;
     if (one.share) {
       use.shares.push_back(*one.share);
@@ -320,16 +356,20 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   }
   use.processors = on.processors;
   use.before = on.before;
-  say(load::report(what, on.threads, on.server.right.same_content, runs, use));
+  std::string text = load::report(what, on.threads, on.server.right.same_content, runs, use);
+  say(text);
+  load::share_result out;
+  out.flaws = load::flaws(what, on.threads, runs, use);
+  if (on.loads != nullptr)
+    on.loads->push_back(load::kept::of(what, runs, use, std::move(text), out.flaws));
   if (!any)
     return std::nullopt;
-  load::share_result out;
   if (!what.server_cpu.empty() && use.shares.empty())
     out.missing = "how much it computed is not known";
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
-  out.flaws = load::flaws(what, on.threads, runs, use);
   out.runs = std::move(runs);
+  out.failed = !use.not_kept.empty();
   return out;
 }
 
@@ -487,13 +527,23 @@ int measure_shares(const load::options& what, const bench& on) {
       at.server_cpu = {wanted};
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
-        failed = failed || !result.missing.empty();
-        if (!found.rough.empty())
+        failed = failed || result.failed || !result.missing.empty();
+        if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);
+          if (on.loads != nullptr)
+            on.loads->back().doubts.push_back(found.rough);
+        }
       } else {
         result.missing = "no right answer came";
         failed = true;
       }
+    } else if (on.loads != nullptr) {
+      load::options at = what;
+      at.server_cpu = {wanted};
+      load::server_use use;
+      use.before = on.before;
+      on.loads->push_back(load::kept::of(at, {}, use, "", {}));
+      on.loads->back().missing = found.missing;
     }
     result.asked = wanted;
     all.push_back(std::move(result));
@@ -560,40 +610,73 @@ bool has_addresses(const load::options& what, const load::belief& whom,
   return !silent;
 }
 
-// Whether the sessions that are left are enough for runs at the set rate; says it when not.
+// Whether the sessions that are left are enough for runs at the set rate; says it when not. The
+// warm-up of `logout` needs them too, and may last for longer than is asked for.
 bool enough_cold(const load::options& what, const load::scenario* mix) {
-  if (mix == nullptr || !mix->cold() || what.rate <= 0)
+  if (mix == nullptr || !mix->cold() || what.mix.name == "login")
     return true;
-  const double each = what.mix.name == "logout" ? 1 : load::cold_in_100 / 100.0;
-  const double needs = what.rate * each * what.seconds * what.runs;
-  const double left = load::cold_sessions + 1.0 - what.mix.cold_from;
+  const load::scenario::cold_use has = *mix->cold();
+  const std::uint32_t left = has.last + 1 - has.next;
+  const bool all = what.mix.name == "logout";
+  const std::uint64_t seconds =
+      std::uint64_t{what.seconds + load::settles({}, what.warm_up)} * what.runs +
+      (all ? what.warm_up : 0);
+  const double needs = std::max(1.0, std::ceil(what.rate * (all ? 1 : load::cold_in_100 / 100.0) *
+                                               static_cast<double>(seconds)));
   if (needs <= left)
     return true;
-  complain("these runs need " + load::with_commas(static_cast<std::uint64_t>(needs)) +
-           " sessions of the shop that no cache has, and from --cold-from " +
-           std::to_string(what.mix.cold_from) + " on there are " +
-           load::with_commas(static_cast<std::uint64_t>(left)) + ". " + std::string(more_cold));
+  const auto count = static_cast<std::uint64_t>(needs);
+  complain("this needs " + load::with_commas(count) +
+           " sessions of the shop that no cache has, and of " + load::with_commas(has.last) +
+           " there are " + load::with_commas(left) +
+           " left. Start the databases anew, with more of them if you need them: "
+           "benchmarks/suite/database.py --sessions " +
+           std::to_string(std::max<std::uint64_t>(count + count / 5, load::cold_line().last)));
   return false;
 }
 
+// What --result needs beside the runs. The server is asked while it is there.
+void describe(load::kept::file& out, const bench& on) {
+  out.tool = {.name = "load",
+              .made_from = load::kept::origin_in(load::note_about_this()),
+              .processors = out.on.for_the_tool,
+              .threads = on.threads};
+  if (!on.process)
+    return;
+  const auto now = on.process->until_now();
+  out.server = {.name = on.process->name(),
+                .made_from = load::kept::origin_in(load::note_about(on.process->numbers())),
+                .processors = on.processors,
+                .threads = now ? now->threads.size() : 0};
+}
+
+// Now, in UTC.
+std::string now_text() {
+  const std::time_t now = std::time(nullptr);
+  std::array<char, 32> text;
+  text[0] = 0;
+  if (const std::tm* const utc = std::gmtime(&now))
+    std::strftime(text.data(), text.size(), "%Y-%m-%dT%H:%M:%SZ", utc);
+  return text.data();
+}
+
 int measure(const load::options& what) {
+  // Before anything else makes the computer busy, or a run is made whose result has no place.
+  load::kept::file result;
+  result.began = now_text();
+  result.on = load::about_this_computer();
+  std::optional<load::kept::place> kept;
+  if (!what.result.empty())
+    kept.emplace(what.result);
+  std::optional<load::cold_file> cold;
+  if (const load::scenario_line* const line = load::find_scenario(what.mix.name);
+      line != nullptr && line->shop)
+    cold.emplace(counts().cold_file);
   const std::unique_ptr<load::scenario> mix =
-      what.mix.name.empty() ? nullptr : load::make_scenario(what.mix);
+      what.mix.name.empty() ? nullptr
+                            : load::make_scenario(what.mix, cold ? &cold->line() : nullptr);
   if (!enough_cold(what, mix.get()))
     return 2;
-  // However it ends, the next run has to know which sessions this one has used.
-  struct last_word {
-    const load::scenario* mix;
-    std::uint32_t from;
-    ~last_word() {
-      const auto cold = mix != nullptr ? mix->cold() : std::nullopt;
-      if (cold && cold->next > load::cold_sessions)
-        say("The next run needs a new database: this one's sessions are used up.\n");
-      else if (cold && cold->next > from)
-        say("For the next run on this database: --cold-from " + std::to_string(cold->next) + "\n");
-    }
-  };
-  const last_word at_the_end{mix.get(), what.mix.cold_from};
   const load::most_connections room = load::make_room();
   if (what.connections > room.files) {
     complain("this program may hold " + load::with_commas(room.files) + " connections, not " +
@@ -657,16 +740,26 @@ int measure(const load::options& what) {
     complain("the server has ended");
     return 1;
   }
-  if (!what.server_cpu.empty()) {
+  if (!what.server_cpu.empty())
     if (const std::string odd = odd_processors(what, on); !odd.empty()) {
       complain(odd);
       return 2;
     }
-    on.before = warm(what, on);
-    return measure_shares(what, on);
-  }
+  if (kept)
+    on.loads = &result.loads;
   on.before = warm(what, on);
-  return measure_runs(what, on) ? 0 : 1;
+  if (kept)
+    describe(result, on);
+  int code = 1;
+  if (!what.server_cpu.empty())
+    code = measure_shares(what, on);
+  else if (const auto all = measure_runs(what, on); all && !all->failed)
+    code = 0;
+  if (!result.loads.empty()) {
+    kept->keep(result);
+    say("The result is in " + what.result + ".\n");
+  }
+  return code;
 }
 
 } // namespace

@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/random/generator.hpp>
 #include <vtr/testing/testing.hpp>
@@ -137,6 +138,23 @@ TEST_CASE("load: each step of the histogram ends where the next begins, up to 10
     CHECK_EQ(load::detail::step_of(end), step);
     CHECK_EQ(load::detail::step_of(end + 1_ns), step + 1);
   }
+}
+
+TEST_CASE("load: the steps of a histogram are told in order, with all that they hold") {
+  load::histogram seen;
+  CHECK(!seen.unfinished_from());
+  for (const std::int64_t ns : {5, 5, 700, 1'000'000})
+    seen.add(time::nanoseconds(ns));
+  std::vector<std::pair<std::int64_t, std::uint64_t>> told;
+  const auto take = [&](time::duration up_to, std::uint64_t count) {
+    told.emplace_back(up_to.ns, count);
+  };
+  seen.each_step(take);
+  // 700 is in a step of 4 ns, and a million in one of 4,096.
+  CHECK(told == decltype(told){{5, 2}, {703, 1}, {1'003'519, 1}});
+  CHECK(!seen.unfinished_from());
+  seen.add_unfinished(time::nanoseconds(701));
+  CHECK_EQ(seen.unfinished_from()->ns, 703);
 }
 
 TEST_CASE("load: two histograms add up to the one of all times") {

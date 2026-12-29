@@ -7,7 +7,12 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <ctime>
+#include <limits>
+#include <memory>
+#include <new>
 #include <string>
 #include <vector>
 #include <vtr/core/panic.hpp>
@@ -20,8 +25,13 @@ constexpr std::uint32_t customers = 10'000;
 constexpr std::uint32_t products = 10'000;
 constexpr std::uint32_t categories = 20;
 constexpr std::uint32_t on_a_page = 20;
-constexpr std::uint32_t first_orders = 50'000; // those at the start, five for each customer
+constexpr std::uint32_t orders_of_each = 20;      // customer at the start, as many as a page has
+constexpr std::uint32_t first_orders = 200'000;   // all of these
+constexpr std::uint32_t first_order_seconds = 10; // from one to the next, from first_day on
+constexpr std::int64_t first_day = 1'767'225'600; // data.sql's order 0, in Unix time
 constexpr std::size_t token_size = 43;
+constexpr std::int64_t token_seconds = std::int64_t{30} * 24 * 3600; // it is good for
+constexpr std::int64_t an_hour = 3600; // that the clocks of the two computers may differ
 
 // The names of the calls, in the contract's order.
 constexpr std::array<std::string_view, 8> names = {
@@ -96,14 +106,42 @@ three_lines first_lines(std::uint32_t id) noexcept {
     out[k] = {1 + (id * 3 + k * 37) % 9999, 1 + (id + k) % 3};
   return sorted(out);
 }
-// In its quotes: so many minutes after 2026 began, which are fewer than 60 days.
+// In its quotes: all are within the first month of 2026.
 std::string first_time(std::uint32_t id) {
-  const std::uint32_t day = id / 1440;
-  std::array<char, 40> text;
-  std::snprintf(text.data(), text.size(), "\"2026-%02u-%02uT%02u:%02u:00Z\"", day < 31 ? 1U : 2U,
-                day < 31 ? day + 1 : day - 30, id / 60 % 24, id % 60);
+  static_assert(first_orders * first_order_seconds < 31 * 86'400);
+  const std::uint32_t seconds = id * first_order_seconds;
+  std::array<char, 48> text;
+  std::snprintf(text.data(), text.size(), "\"2026-01-%02uT%02u:%02u:%02uZ\"", 1 + seconds / 86'400,
+                seconds / 3600 % 24, seconds / 60 % 60, seconds % 60);
   return text.data();
 }
+
+// Which numbers of new orders were answered. The system gives the memory for them as they come:
+// 128 MB for all of them, and 60 KB for half a million.
+class number_set {
+public:
+  number_set()
+      : words_(static_cast<std::uint64_t*>(std::calloc(most / 64, sizeof(std::uint64_t)))) {
+    if (words_ == nullptr)
+      throw std::bad_alloc();
+  }
+  // False when it is there already, or larger than an order's number becomes in a day. Any thread
+  // may call it.
+  bool add(std::uint64_t number) const noexcept {
+    if (number >= most)
+      return false;
+    const std::uint64_t bit = std::uint64_t{1} << number % 64;
+    return (std::atomic_ref(words_.get()[number / 64]).fetch_or(bit, std::memory_order_relaxed) &
+            bit) == 0;
+  }
+
+private:
+  static constexpr std::uint64_t most = std::uint64_t{1} << 30;
+  struct give_back {
+    void operator()(std::uint64_t* words) const noexcept { std::free(words); }
+  };
+  std::unique_ptr<std::uint64_t[], give_back> words_;
+};
 
 // "[{...},{...}]" of an order.
 void order_lines(content_check& in, const three_lines& lines) {
@@ -122,7 +160,8 @@ public:
   // Of 1,000 requests so many are each call.
   using shares = std::array<std::uint16_t, names.size()>;
 
-  shop(const shares& of, std::uint32_t cold_from) : cold_(cold_from) {
+  // `cold` outlives it; none: one of its own.
+  shop(const shares& of, cold_line* cold) : cold_(cold != nullptr ? cold : &own_cold_) {
     std::uint32_t sum = 0;
     for (std::size_t i = 0; i < of.size(); ++i) {
       sum += of[i];
@@ -197,7 +236,7 @@ public:
       out.path = "/orders";
       break;
     case order:
-      out.path = "/orders/" + std::to_string(who + customers * detail.below(5));
+      out.path = "/orders/" + std::to_string(who + customers * detail.below(orders_of_each));
       break;
     }
     if (one.cold)
@@ -229,7 +268,9 @@ public:
                c == '-' || c == '_';
       });
       in.is("\",\"expires_at\":");
-      in.time();
+      const std::int64_t ends = in.time() - token_seconds;
+      const std::int64_t now = seconds_now();
+      in.need(ends >= now - an_hour && ends <= now + an_hour);
       in.is("}");
       break;
     }
@@ -267,19 +308,22 @@ public:
     case buy: {
       const three_lines lines = sorted(wanted(detail));
       in.is("{\"id\":");
-      in.need(in.number() > first_orders);
+      const std::uint64_t id = in.number();
+      in.need(id > first_orders);
       in.is(",\"placed_at\":");
-      in.time();
+      const std::int64_t when = in.time();
+      const std::int64_t now = seconds_now();
+      in.need(when >= now - an_hour && when <= now + an_hour);
       in.is(",\"total_cents\":").is(total_of(lines)).is(",\"lines\":");
       order_lines(in, lines);
       in.is("}");
-      break;
+      return in.whole() && placed_.add(id - first_orders);
     }
     case orders:
       own_orders(in, who);
       break;
     case order: {
-      const std::uint32_t id = who + customers * detail.below(5);
+      const std::uint32_t id = who + customers * detail.below(orders_of_each);
       const three_lines lines = first_lines(id);
       in.is("{\"id\":").is(id).is(",\"placed_at\":").is(first_time(id));
       in.is(",\"total_cents\":").is(total_of(lines)).is(",\"lines\":");
@@ -296,12 +340,28 @@ public:
     return its == login || its == logout || its == buy;
   }
 
+  [[nodiscard]] new_rows leaves(std::size_t number) const noexcept override {
+    const kind its = kinds_[number];
+    return {.orders = its == buy ? 1 : 0, .sessions = its == login ? 1 : its == logout ? -1 : 0};
+  }
+
+  [[nodiscard]] bool has_session(std::size_t number) const noexcept override {
+    return kinds_[number] != login;
+  }
+  [[nodiscard]] std::uint32_t customer_of(const call& one) const noexcept override {
+    return customer(one);
+  }
+
   [[nodiscard]] std::optional<cold_use> cold() const noexcept override {
-    const std::uint32_t next = cold_.load(std::memory_order_relaxed);
-    return cold_use{std::min(next, cold_sessions + 1), next > cold_sessions + 1};
+    const std::uint32_t next = std::atomic_ref(cold_->next).load(std::memory_order_relaxed);
+    const std::uint32_t last = cold_->last;
+    return cold_use{std::min(next, last + 1), last, next > last + 1};
   }
 
 private:
+  static std::int64_t seconds_now() noexcept {
+    return static_cast<std::int64_t>(std::time(nullptr));
+  }
   struct page_of {
     std::uint32_t category, number;
     explicit page_of(draws& detail) noexcept
@@ -330,30 +390,30 @@ private:
     return 1 + (one.session - 1) % customers;
   }
 
-  // The newest 20: those of this run, and behind them the five of the start, as far as they fit.
+  // The newest 20, each older than the one before: those of this run, and behind them as many of
+  // the start as fit.
   static void own_orders(content_check& in, std::uint32_t who) {
-    std::uint32_t known = who + 4 * customers; // the next one of the start; 0: all were there
-    std::uint32_t count = 0;
+    static_assert(orders_of_each == on_a_page);
+    std::uint32_t known = who + (orders_of_each - 1) * customers; // the next one of the start
+    std::uint64_t above = std::numeric_limits<std::uint64_t>::max();
     std::string_view before = "{\"orders\":[{\"id\":";
-    while (count < on_a_page && in.next_is(before)) {
+    for (std::uint32_t i = 0; i < on_a_page && in.good(); ++i) {
       const std::uint64_t id = in.is(before).number();
+      in.need(id < above);
       in.is(",\"placed_at\":");
       if (id > first_orders) {
-        in.need(known == who + 4 * customers); // it is newer than all of those
-        in.time();
+        const std::int64_t when = in.time();
+        in.need(when > first_day && when <= seconds_now() + an_hour);
         in.is(",\"total_cents\":");
         in.need(in.number() != 0);
       } else {
-        in.need(id == known && known != 0);
-        if (!in.good())
-          return;
+        in.need(id == known);
         in.is(first_time(known)).is(",\"total_cents\":").is(total_of(first_lines(known)));
-        known = known > customers ? known - customers : 0;
+        known -= customers; // there are 20, so the last one ends this
       }
-      ++count;
+      above = id;
       before = "},{\"id\":";
     }
-    in.need(count == on_a_page || known == 0);
     in.is("}]}");
   }
 
@@ -362,11 +422,12 @@ private:
     // Who signs out cannot do it twice.
     out.cold = which == logout || (which != login && !warms && random.below(100) < cold_in_100);
     if (out.cold) {
-      out.session = cold_.load(std::memory_order_relaxed);
-      while (out.session <= cold_sessions + 1 &&
-             !cold_.compare_exchange_weak(out.session, out.session + 1, std::memory_order_relaxed))
+      const std::atomic_ref next(cold_->next);
+      out.session = next.load(std::memory_order_relaxed);
+      while (out.session <= cold_->last + 1 &&
+             !next.compare_exchange_weak(out.session, out.session + 1, std::memory_order_relaxed))
         ;
-      if (out.session <= cold_sessions)
+      if (out.session <= cold_->last)
         return out;
       out.cold = false; // cold() tells of it
     }
@@ -380,13 +441,15 @@ private:
   std::vector<kind> kinds_;
   std::vector<std::string_view> names_;
   std::vector<std::string> tokens_; // of the sessions that are used again and again
-  std::atomic<std::uint32_t> cold_;
+  cold_line own_cold_;
+  cold_line* cold_;
   std::atomic<std::uint32_t> in_turn_{0};
+  number_set placed_; // the orders that were answered as new
 };
 
 } // namespace
 
-std::unique_ptr<scenario> make_shop(std::string_view name, std::uint32_t cold_from) {
+std::unique_ptr<scenario> make_shop(std::string_view name, cold_line* cold) {
   struct entry {
     std::string_view name;
     shop::shares of;
@@ -407,7 +470,7 @@ std::unique_ptr<scenario> make_shop(std::string_view name, std::uint32_t cold_fr
   }};
   for (const entry& each : all)
     if (each.name == name)
-      return std::make_unique<shop>(each.of, cold_from);
+      return std::make_unique<shop>(each.of, cold);
   return nullptr;
 }
 

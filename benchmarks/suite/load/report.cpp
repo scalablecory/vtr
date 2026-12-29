@@ -16,6 +16,7 @@ namespace {
 constexpr double busy_share = 0.7;
 // Behind the number of requests whose connection ended after an idle time.
 constexpr const char* perhaps_dropped = " perhaps dropped";
+constexpr const char* perhaps_lost = " perhaps lost by the server";
 // How far the share of the runs may be from the one that the rate was found for.
 double share_may_move(double wanted) { return std::clamp(0.1 * wanted, 0.01, 0.05); }
 
@@ -125,6 +126,11 @@ void add_failures(std::string& out, const tally& all, bool mix) {
        "were sent again: their connection ended just after it had been idle for 100 ms or longer. "
        "The server ends such connections by itself, or it dropped the request: this program "
        "cannot tell.");
+  line(
+      all.idle_lost,
+      "that change something got lost with a connection that ended just after it had been idle for "
+      "100 ms or longer, and do not count as done. The server ends such connections by itself, or "
+      "it dropped the request: this program cannot tell, and does not send such a request twice.");
   line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
                        "above.");
   line(all.never_sent, "of these never got a stream: the server took no more at once on their "
@@ -160,6 +166,7 @@ void add_calls(std::string& out, const options& what, std::size_t runs, const ta
   constexpr std::size_t cell_width = 11;
   out += "of these" + std::string(name_width - 8, ' ') + padded("a second", cell_width) +
          padded("P50", cell_width) + padded("P90", cell_width) + padded("P99", cell_width) + "\n";
+  std::uint64_t told = 0; // without a right answer
   for (const call_tally& each : all.calls) {
     const std::uint64_t in_all_runs = std::uint64_t{what.seconds} * runs;
     if (each.done_in_time == 0 && each.not_right == 0)
@@ -172,7 +179,12 @@ void add_calls(std::string& out, const options& what, std::size_t runs, const ta
     if (each.not_right != 0)
       out += "    " + with_commas(each.not_right) + " without a right answer";
     out += "\n";
+    told += each.not_right;
   }
+  if (const std::uint64_t left = all.asked - all.right; left > told)
+    out += with_commas(left - told) + (left - told == 1 ? " request" : " requests") +
+           " never got a place on a connection, so nobody drew which call it would be: only the "
+           "numbers of all calls together have that.\n";
   out += "\n";
 }
 
@@ -368,6 +380,12 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back(with_commas(in.all.went_wrong()) + " went wrong");
   if (in.all.idle_requests != 0)
     out.push_back(with_commas(in.all.idle_requests) + perhaps_dropped);
+  if (in.all.idle_lost != 0)
+    out.push_back(with_commas(in.all.idle_lost) + perhaps_lost);
+  if (!server.not_kept.empty())
+    out.push_back("the database does not have the work");
+  if (!server.cache_doubt.empty())
+    out.push_back("not the cache's usual work");
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
   if (!server.before.steady)
@@ -431,7 +449,7 @@ std::string run_line(const options& what, std::size_t number, const tally& seen)
          time_text(seen.latency.within(500)) + ", P99 " + time_text(seen.latency.within(990)) +
          (seen.went_wrong() != 0 ? "; " + with_commas(seen.went_wrong()) + " went wrong" : "") +
          (seen.idle_requests != 0 ? "; " + with_commas(seen.idle_requests) + perhaps_dropped : "") +
-         "\n";
+         (seen.idle_lost != 0 ? "; " + with_commas(seen.idle_lost) + perhaps_lost : "") + "\n";
 }
 
 double median(std::vector<double> values) { return of_runs(std::move(values), std::less<>())[0]; }
@@ -525,6 +543,13 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   out += "\n";
   add_calls(out, what, runs.size(), all);
 
+  if (!server.not_kept.empty()) {
+    out += "THE DATABASE DOES NOT HAVE THIS WORK, so these numbers are not the shop's:\n";
+    for (const std::string& each : server.not_kept)
+      out += "  " + each + "\n";
+  }
+  if (!server.cache_text.empty())
+    out += server.cache_text + (server.cache_doubt.empty() ? "" : " " + server.cache_doubt) + "\n";
   if (all.waited_for_acts)
     out += "A request that changes something goes alone on its connection, as HTTP/1.1 wants it, "
            "and what was to go with it waited. That is in the times above, and with HTTP/2 or "

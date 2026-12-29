@@ -125,7 +125,7 @@ inline bool near(double value, double wanted, double within) {
 }
 inline std::uint64_t ends_of(const tally& seen) {
   return seen.right + seen.wrong_status + seen.wrong_content + seen.changed + seen.malformed +
-         seen.lost + seen.cut_off + seen.unanswered;
+         seen.lost + seen.cut_off + seen.idle_lost + seen.unanswered;
 }
 inline std::string words_of(const tally& told) {
   const std::vector<const char*> typed{"https://localhost/", "--http3"};

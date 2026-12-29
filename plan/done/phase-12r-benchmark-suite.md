@@ -79,6 +79,22 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         rules alone, was said to take no connection. The datagrams that the server's
         sockets lost are told of its side, on Linux (`load_http3_faults_test`,
         `load_http3_program_test`).
+- Under "Closed loop and open loop (decision 0285 item 3), --connections, --at-once, --rate, --seconds, --warm-up, --runs; P50, P90, P99 and the maximum from a histogram of its own whose error is under 1 %; the largest and least of the runs":
+  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name
+        (`--scenario`), each answer compared with the right one. An order is never sent
+        behind another request of HTTP/1.1, nor another behind it (RFC 9112 9.3.2), and
+        the report says so when `--at-once` is over 1 (`load_mix_test`,
+        `load_scenario_program_test`). By hand against both servers (2026-12-29): every
+        call of the shop, and the mix by all three protocols.
+    - [x] The mix weighs the same for a fast server and a slow one, a session that no
+          cache has is used once whoever forgets what, and a server that keeps nothing
+          fails: the database is asked after each run (`load_kept_work_test`,
+          `load_scenario_program_test`). A long run has more such sessions
+          (`database.py --sessions`).
+    - [x] The new orders have the totals of their lines, the products' prices and the
+          customers who sent them (their numbers, added up), and memcached was asked for
+          each session (`load_kept_work_test`). What was answered is on the disk
+          (`conformance.py`; `synchronous_commit` turned off fails it on both servers).
 
 ## 2. The contract, the database and the first two servers
 
@@ -182,3 +198,22 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         instructions before and 31,400 after; one for 1 MiB 549 and 5.1 million; the
         first with its handshake 12.9 and 11.6 million (`tls_connect_test`,
         `web_client_made_up_test`, `dns_over_tls_test`).
+- Under "The function beside net::run, and what is below it in the table (decision 0289)":
+  - [x] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux: one server to its clients and
+        to the person at the console (`web_server_cores_test`, `web_server_threads_test`,
+        `web_server_descriptors_test`).
+    - [x] A fresh reader for the hand-over between cores and for the server on it
+          (2026-12-29). What it found is repaired: a request's arena in a `sync::guarded`
+          was a race; a program that ended its server ended one core's in silence; a
+          global object was refused with a false reason; `web::tells` ran on two threads
+          for two ports; three mutants lived; a struct with bit-fields did not compile in
+          a guard (`web_server_cores_test`, `web_server_together_test`,
+          `network_testing_cores_refused_0`, `_15` to `_18`).
+
+## 3. The two clients, as far as the shop needs them
+
+- [x] libraries/net/memcached (0285 item 8) with `get`, `fill`, `find` and `remove` over
+      one connection for each core, and its fuzz target. What was removed does not come
+      back, in every order of a few steps (`memcached_orders_test`), under faults by
+      chance (`memcached_random_test`) and with a real memcached that is stopped, killed
+      and started again (`memcached_peer_test`); decision 0288 says how.

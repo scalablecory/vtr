@@ -786,11 +786,21 @@ TEST_CASE("load: each warning under a table has its words for the summary's row"
   CHECK(flaws(good, server) == words{"the server stood in line"});
 }
 
-TEST_CASE("load: a scenario is read with its count and its first session") {
-  const auto shop = typed({"localhost:8080", "--scenario", "browse", "--cold-from", "301"});
+TEST_CASE("load: the file for a result has a name, or there is none") {
+  const auto kept = typed({"localhost", "--result=a.json"});
+  REQUIRE(kept);
+  CHECK_EQ(kept->result, "a.json");
+  const auto told = typed({"localhost"});
+  REQUIRE(told);
+  CHECK(told->result.empty());
+  CHECK_EQ(refusal({"localhost", "--result"}), "--result needs a file after it");
+  CHECK_EQ(refusal({"localhost", "--result="}), "--result needs a file after it");
+}
+
+TEST_CASE("load: a scenario is read with its count") {
+  const auto shop = typed({"localhost:8080", "--scenario", "browse"});
   REQUIRE(shop);
   CHECK_EQ(shop->mix.name, "browse");
-  CHECK_EQ(shop->mix.cold_from, 301u);
   CHECK_EQ(shop->mix.count, 0u);
   const auto rows = typed({"--count=500", "localhost:8080/", "--scenario=queries"});
   REQUIRE(rows);
@@ -801,15 +811,10 @@ TEST_CASE("load: a scenario is read with its count and its first session") {
             .starts_with("there is no scenario \"Browse\". There are browse, browse-login, "));
   CHECK(refusal({"localhost", "--scenario"}).ends_with("cached-queries, fortunes"));
   CHECK(has(refusal({"localhost", "--scenario="}), "needs a name after it, one of browse, "));
-  CHECK_EQ(refusal({"localhost", "--count", "5"}),
-           "--count and --cold-from belong to a --scenario");
-  CHECK_EQ(refusal({"localhost", "--cold-from", "5"}),
-           "--count and --cold-from belong to a --scenario");
+  CHECK_EQ(refusal({"localhost", "--count", "5"}), "--count belongs to a --scenario");
   CHECK(
       has(refusal({"localhost", "--scenario", "db", "--count", "5"}), "db has no number of rows"));
   CHECK(has(refusal({"localhost", "--scenario", "queries", "--count", "501"}), "from 1 to 500"));
-  CHECK(has(refusal({"localhost", "--scenario", "login", "--cold-from", "5"}), "login has none"));
-  CHECK(has(refusal({"localhost", "--scenario", "me", "--cold-from", "200001"}), "1 to 200000"));
   CHECK_EQ(refusal({"localhost/products", "--scenario", "products"}),
            "a --scenario has pages of its own: give the server's address alone, without "
            "\"/products\"");
@@ -836,6 +841,14 @@ TEST_CASE("load: the table of a scenario has a line for each call that was made"
   seen.calls[1].latency.add(5_ms);
   seen.calls[2].name = "POST /login";
   seen.wrong_content = 3;
+  seen.asked = seen.right + 3;
+  CHECK(!has(told(what, {seen, seen}), "never got a place"));
+  load::tally short_of_places = seen;
+  short_of_places.asked += 2; // of which nobody knows which calls they would have been
+  short_of_places.unanswered = 2;
+  CHECK(has(told(what, {seen, short_of_places}),
+            "\n2 requests never got a place on a connection, so nobody drew which call it would "
+            "be: only the numbers of all calls together have that.\n"));
   const std::string text = told(what, {seen, seen});
   CHECK(has(text, "\nhttp://localhost:8080/, the scenario queries with 7 rows\n"));
   CHECK(has(text, "\nof these                  a second        P50        P90        P99\n"
@@ -851,6 +864,46 @@ TEST_CASE("load: the table of a scenario has a line for each call that was made"
   // One call alone is the whole table.
   seen.calls.resize(1);
   CHECK(!has(told(what, {seen}), "of these "));
+}
+
+TEST_CASE("load: what the databases lack stands before all that is said of the numbers") {
+  const load::options what = *typed({"localhost:8080", "--scenario", "buy"});
+  load::server_use use;
+  use.cache_text = "memcached was asked.";
+  const load::tally seen = ten_seconds(1000, 2_ms);
+  const std::vector<load::tally> runs = {seen};
+  const std::string good = load::report(what, 1, true, runs, use);
+  CHECK(has(good, "\nmemcached was asked.\n"));
+  CHECK(!has(good, "DATABASE"));
+  const auto flaw = [&](std::string_view name) {
+    for (const std::string& each : load::flaws(what, 1, runs, use))
+      if (each == name)
+        return true;
+    return false;
+  };
+  CHECK(!flaw("the database does not have the work"));
+  CHECK(!flaw("not the cache's usual work"));
+  use.not_kept = {"it has 0 orders more", "and no lines"};
+  use.cache_doubt = "Hardly.";
+  const std::string bad = load::report(what, 1, true, runs, use);
+  CHECK(has(bad, "\nTHE DATABASE DOES NOT HAVE THIS WORK, so these numbers are not the shop's:\n"
+                 "  it has 0 orders more\n  and no lines\nmemcached was asked. Hardly.\n"));
+  CHECK(flaw("the database does not have the work"));
+  CHECK(flaw("not the cache's usual work"));
+}
+
+TEST_CASE("load: orders that crossed with an idle connection's end have a line of their own") {
+  const load::options what = *typed({"localhost:8080", "--scenario", "buy"});
+  load::tally seen = ten_seconds(1000, 2_ms);
+  seen.asked += 3;
+  seen.idle_lost = 3;
+  const std::string text = told(what, {seen});
+  CHECK(has(text, "that change something got lost with a connection that ended just after it had "
+                  "been idle"));
+  CHECK(has(text, "does not send such a request twice."));
+  CHECK_EQ(seen.went_wrong(), 0u);
+  CHECK(has(load::run_line(what, 1, seen), "; 3 perhaps lost by the server\n"));
+  CHECK(!has(load::run_line(what, 1, ten_seconds(1000, 2_ms)), "perhaps"));
 }
 
 TEST_CASE("load: without a right answer there is no table of zeros") {

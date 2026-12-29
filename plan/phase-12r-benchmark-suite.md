@@ -283,17 +283,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
-  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name
-        (`--scenario`), each answer compared with the right one. An order is never sent
-        behind another request of HTTP/1.1, nor another behind it (RFC 9112 9.3.2), and
-        the report says so when `--at-once` is over 1 (`load_mix_test`,
-        `load_scenario_program_test`). By hand against both servers (2026-12-29): every
-        call of the shop, and the mix by all three protocols.
+  - [x] The shop's mix of calls, each of its calls alone, and TechEmpower's tests, by name (--scenario)... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] The shop on Tokio has no `/fortunes` and no `/cached-queries`, which ASP.NET
           Core's has: those two scenarios end there with the 404 that came.
-    - [ ] A database holds 200,000 sessions that no cache has, each used once: 4 million
-          requests of the mix, or 200,000 sign-outs. A long run needs more, or a new
-          database for each run (`--cold-from`).
   - [x] HTTPS for HTTP/1.1, by TLS 1.3 (load_secure_test, and load_https_test against OpenSSL). (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
@@ -315,8 +307,9 @@ for each core. For the owner: point it at any server and read the table.
           wrong.
     - [ ] With a token and 100 requests at once, 1 % of the shop's answers on Tokio take 1
           or 2 seconds, by HTTP/2 as by HTTP/3, and none do that the databases are not
-          asked for (P99 7 to 14 ms). Not looked into: the shop, or the relays of
-          `conformance.py` through which it was run (2026-12-29). `load
+          asked for (P99 7 to 14 ms). It is not the relays of `conformance.py`: without
+          them the mix by HTTP/2, 10 at once on 32 connections, has P99 1.59 s too
+          (2026-12-29). The cause is not looked into. With the relays: `load
           https://127.0.0.1:PORT/products/1 --trust=server.pem --header "Authorization:
           Bearer <of customer 1>" --http2 --at-once=100 --connections=4`, on a busy
           computer: 3,238 a second, P50 31.6 ms, P90 1.02 s, P99 2.07 s; with `--http3`
@@ -396,7 +389,10 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The law of a closed loop (connections = requests a second x time of each), and
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
-- [ ] A result as a file, and `compare` for two of them.
+- [x] A result as a file (`load --result`, `load_result_test`), and
+      `benchmarks/suite/compare.py` for two of them or for several of each (`compare_test`).
+  - [ ] In a result, which processors each side was bound to, and not only how many; and the
+        versions and processors of the databases, which the baseline command knows.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
         rate that each of them held (0285 item 4).
@@ -407,7 +403,10 @@ for each core. For the owner: point it at any server and read the table.
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
-  - [ ] The baseline command asks it before it starts a server.
+  - [ ] The baseline command asks it before it starts a server. It runs `conformance.py`
+        first, and has a fresh database for each server and protocol.
+  - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
+    are.
 - [ ] A server that is started on Windows for load runs in a job object with a limit on
       its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
@@ -472,11 +471,7 @@ for each core. For the owner: point it at any server and read the table.
         statements into one transaction.
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
-- [x] libraries/net/memcached (0285 item 8) with `get`, `fill`, `find` and `remove` over
-      one connection for each core, and its fuzz target. What was removed does not come
-      back, in every order of a few steps (`memcached_orders_test`), under faults by
-      chance (`memcached_random_test`) and with a real memcached that is stopped, killed
-      and started again (`memcached_peer_test`); decision 0288 says how.
+- [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Later: whoever asks while another fills waits for it a short time, bounded by
         `within`. A price that everybody asks for ends for all at one moment, and today
         all of them go to the database.
@@ -523,16 +518,7 @@ for each core. For the owner: point it at any server and read the table.
             that the ciphers get its answer.
     - [ ] The board of a PC (`examples/fridge/pc_board.hpp`) has the driver's own card, so
           its machine does not say it. No program on it has TLS.
-  - [x] `web::serve` on it, with HTTP/1.1 and HTTPS, on Linux: one server to its clients and
-        to the person at the console (`web_server_cores_test`, `web_server_threads_test`,
-        `web_server_descriptors_test`).
-    - [x] A fresh reader for the hand-over between cores and for the server on it
-          (2026-12-29). What it found is repaired: a request's arena in a `sync::guarded`
-          was a race; a program that ended its server ended one core's in silence; a
-          global object was refused with a false reason; `web::tells` ran on two threads
-          for two ports; three mutants lived; a struct with bit-fields did not compile in
-          a guard (`web_server_cores_test`, `web_server_together_test`,
-          `network_testing_cores_refused_0`, `_15` to `_18`).
+  - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] One server after another at the same port in one run, as a set-up page before
           the real one: a core that comes back early joins the server that others still
           have, or `serve` throws. Proposal: the n-th `serve` at an address on one core

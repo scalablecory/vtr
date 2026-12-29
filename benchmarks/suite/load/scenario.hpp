@@ -14,6 +14,8 @@
 #include <string>
 #include <string_view>
 
+#include "cold.hpp"
+
 namespace load {
 
 // Random numbers (SplitMix64). The same seed gives the same ones.
@@ -103,43 +105,50 @@ public:
   // connection of HTTP/1.1 nothing is sent before its answer (RFC 9112 9.3.2).
   [[nodiscard]] virtual bool acts(const call& one) const noexcept = 0;
 
-  // Of the sessions that are used once: the number of the next one, and whether there were too
-  // few, so that the run was not what it should be.
+  // How many rows a right answer to the call `number` stands for, in the database: more, or fewer.
+  struct new_rows {
+    int orders = 0, sessions = 0;
+  };
+  [[nodiscard]] virtual new_rows leaves(std::size_t) const noexcept { return {}; }
+  // Whether the call `number` carries a session, for which the server asks its cache.
+  [[nodiscard]] virtual bool has_session(std::size_t) const noexcept { return false; }
+  // The number of the customer who sends it.
+  [[nodiscard]] virtual std::uint32_t customer_of(const call&) const noexcept { return 0; }
+
+  // Of the sessions that are used once: the number of the next one, how many there are, and
+  // whether there were too few, so that the run was not what it should be.
   struct cold_use {
     std::uint32_t next = 1;
+    std::uint32_t last = 0;
     bool too_few = false;
   };
   // Nothing: this scenario has none.
   [[nodiscard]] virtual std::optional<cold_use> cold() const noexcept { return std::nullopt; }
 };
 
-// How many cold sessions the shop has, and in how many of 100 requests one goes along
-// (contract.md).
-inline constexpr std::uint32_t cold_sessions = 200'000;
-inline constexpr std::uint32_t cold_in_100 = 5;
-
 // What stands beside a scenario's name on the command line.
 struct scenario_choice {
   std::string name;
-  std::uint32_t count = 0;     // rows, for the calls that take a number; 0: as many as usual
-  std::uint32_t cold_from = 1; // the first cold session
+  std::uint32_t count = 0; // rows, for the calls that take a number; 0: as many as usual
 };
 
 struct scenario_line {
   std::string_view name, what;
   std::uint32_t usual_count = 0; // 0: it takes no --count
   bool shop = false;             // it needs the shop's database, and signs in by itself
-  bool uses_cold = false;
 };
 // All names, with a few words for each.
 [[nodiscard]] std::span<const scenario_line> scenarios() noexcept;
 [[nodiscard]] const scenario_line* find_scenario(std::string_view name) noexcept;
 
-// None when there is no such name. Throws: std::bad_alloc.
-[[nodiscard]] std::unique_ptr<scenario> make_scenario(const scenario_choice& what);
+// None when there is no such name. The shop takes its cold sessions from `cold`, which outlives it;
+// without one they are those of a fresh database, and nobody else knows of it.
+// Throws: std::bad_alloc.
+[[nodiscard]] std::unique_ptr<scenario> make_scenario(const scenario_choice& what,
+                                                      cold_line* cold = nullptr);
 
 // The parts of it (shop.cpp, web_tests.cpp).
-[[nodiscard]] std::unique_ptr<scenario> make_shop(std::string_view name, std::uint32_t cold_from);
+[[nodiscard]] std::unique_ptr<scenario> make_shop(std::string_view name, cold_line* cold);
 [[nodiscard]] std::unique_ptr<scenario> make_web_test(std::string_view name, std::uint32_t count);
 
 // Goes through a text that has to be this and nothing else.
@@ -192,8 +201,8 @@ public:
     if (good_)
       left_.remove_prefix(at);
   }
-  // "2026-12-28T17:47:27Z", in quotes.
-  void time() noexcept;
+  // "2026-12-28T17:47:27Z", in quotes, and of a day that there is: in seconds since 1970 began.
+  std::int64_t time() noexcept;
   void need(bool so) noexcept { good_ = good_ && so; }
 
   [[nodiscard]] bool next_is(std::string_view text) const noexcept {

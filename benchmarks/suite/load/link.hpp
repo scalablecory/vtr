@@ -72,7 +72,8 @@ enum class end : std::uint8_t {
   changed,
   malformed,
   lost,
-  cut_off
+  cut_off,
+  crossed // lost, by the end of an idle connection or by the server's fault: nobody can say
 };
 
 // One connection and the requests that are sent on it, which come from a `Link`. The worker counts
@@ -382,6 +383,7 @@ private:
       }
       one.could_go = instant::max(); // once, should it go out again
       one.went_out = true;
+      of_->seen_.cold_sent += one.what.cold ? 1 : 0;
       at(sent_).its = one;
     }
   }
@@ -396,15 +398,17 @@ private:
     if (was_current)
       on_->left();
   }
+  // Servers end a connection that was idle for long, and a request can cross with that.
+  [[nodiscard]] bool may_have_crossed() const noexcept {
+    return woke_ != instant::max() && of_->loop_->now() - woke_ < long_idle;
+  }
   void send_again(std::size_t i, fate what) {
-    // Servers end a connection that was idle for long, and a request can cross with that.
-    const bool may_have_crossed = woke_ != instant::max() && of_->loop_->now() - woke_ < long_idle;
     auto& seen = of_->seen_;
     if (what == fate::announced)
       send_again(i, after_goodbye, seen.sent_again, seen.sent_again_requests);
     else if (what == fate::thrown_back)
       send_again(i, after_error, seen.thrown_back, seen.thrown_back_requests);
-    else if (may_have_crossed)
+    else if (may_have_crossed())
       send_again(i, after_idle, seen.idle_dropped, seen.idle_requests);
     else
       send_again(i, after_drop, seen.dropped, seen.dropped_requests);
@@ -432,8 +436,12 @@ private:
     const bool any = answered_ != 0;
     const std::size_t all = sent_;
     for (std::size_t place = 0, i = 0; place < all; ++place) {
-      if (wire_.fate_of(place, at(i).mark, left_, any) == fate::lost || may_have_acted(at(i)))
-        finish(i, end::lost, now); // the next one is at i now
+      // After each the next one is at i.
+      const fate its = wire_.fate_of(place, at(i).mark, left_, any);
+      if (its == fate::lost)
+        finish(i, end::lost, now);
+      else if (may_have_acted(at(i)))
+        finish(i, its == fate::dropped && may_have_crossed() ? end::crossed : end::lost, now);
       else
         ++i;
     }
