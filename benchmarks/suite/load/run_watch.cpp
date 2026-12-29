@@ -37,7 +37,9 @@ bool sleep_or_asked(clock::time_point until) {
 void follow(const options& what, const bench& on, clock::time_point from, signals& threads,
             outcome& out) {
   const std::size_t pieces = pieces_of(what.seconds);
-  course_watch its(on.process ? &*on.process : nullptr, on.databases ? &*on.databases : nullptr);
+  const server_process tool = server_process::this_one();
+  course_watch its(on.process ? &*on.process : nullptr, on.databases ? &*on.databases : nullptr,
+                   tool);
   bool there = its.begin();
   auto [answers, waited] = threads.sum();
   const std::size_t each_line = what.seconds < 60 ? pieces + 1 : pieces / 10;

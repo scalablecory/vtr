@@ -165,10 +165,19 @@ What rose only near the end is told and is no doubt, since the run ended too ear
 "Only late in the run went the server's memory where it was lowest from 80.0 MB to 95.0
 MB. The run is too short to say whether that goes on: --seconds 3600 tells."
 
+**One run does not tell whether the answers became slower by the server.** Of 100 steady
+runs up to 11 show it by chance, when each piece is like the one before it. So run the
+same load again: a slowdown that is the server's comes back. And when other programs had
+the processors, the report says "the computer was busy" instead and has no doubt about
+the server: this program's threads stood in line for more than 5 % of the time in which
+they wanted a processor, or the server's did for more of it than before, though a request
+cost the server no more.
+
 What was not named may still be there, and how much of it depends on how the times vary:
-"A steady rise of less than this over the whole run may have gone unseen: P50 3.0 %, P99
-13.2 %, the server's memory 1.00 MB, which is 72.0 MB a day." A rise of so much is named
-in about four runs of five.
+"A steady change of less than this over the whole run may have gone unseen: requests a
+second 4.3 %, P50 4.5 %, P99 19.8 %, the server's CPU for a request 4.5 %, the server's
+memory 1.50 MB, which is 108 MB a day." A change of so much is named in four runs of five
+or more. Where that would be more than half, it says that the run is too short to tell.
 
 `browse` and `mix` take a session that no cache has for one request in 20: at 40,000
 requests a second that is 2,400,000 in 20 minutes, and `benchmarks/suite/database.py
@@ -481,18 +490,19 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   server's window holds back, wrong answers counted for their call, and the first look.
 - `load_words_test` (46 cases): what is typed, the first look, and every line of the
   report.
-- `load_trend_test` (9 cases): 300 made-up runs of each kind, healthy and ill, and how
+- `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
-- `load_course_test` (15 cases): made-up courses and every line on them, also of a run
+- `load_course_test` (18 cases): made-up courses and every line on them, also of a run
   that was ended; the last piece's end for every length up to a day; and what a process
   holds.
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
-  also when the server is killed in the next one; and what Ctrl+C leaves.
+  also when the server is killed in the next one; what Ctrl+C leaves; and that a program
+  which was started deaf to it goes on.
 - `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (14 cases): what the databases may hold after a run by its
+- `load_kept_work_test` (15 cases): what the databases may hold after a run by its
   answers, at the last number that is right and the first that is not, after an earlier
   run that went wrong; how often the cache is asked and lacks a session; the file with the
   next cold session; a script's answer; and what a result tells of an address, and of runs
