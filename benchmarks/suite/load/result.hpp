@@ -79,7 +79,8 @@ struct run {
   std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
   std::uint64_t went_wrong = 0, idle_lost = 0, unanswered = 0, new_connections = 0;
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
-  std::optional<std::uint64_t> cold_sessions, cache_misses;  // of the shop
+  // Of the shop: those that were new to its cache, and those that the server put there.
+  std::optional<std::uint64_t> new_sessions, cached_sessions;
   times latency;
   times tool_late;
   std::vector<call> calls;

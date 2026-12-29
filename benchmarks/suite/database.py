@@ -265,8 +265,10 @@ class Databases:
             for words in iter(lambda: reply.readline().split(), [b'END']):
                 if not words:
                     raise Missing('memcached told no numbers')
-                if words[1] in (b'get_misses', b'get_hits'):
-                    counts[words[1].decode().removeprefix('get_')] = int(words[2])
+                # Its misses are no such number: a client that asks for a key and for the right to
+                # fill it at once (mg with N) has none.
+                if name := {b'cmd_get': 'asked', b'cmd_set': 'stored'}.get(words[1]):
+                    counts[name] = int(words[2])
         return {**counts, 'cold_file': self.cold_file}
 
     def spawn(self, name, args, sig):

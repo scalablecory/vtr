@@ -26,8 +26,8 @@ struct shop_counts {
   // Of the new orders: those whose total is not that of their lines, the lines whose price is not
   // the product's, and the numbers of their customers, added up.
   std::uint64_t bad_totals = 0, bad_prices = 0, customers = 0;
-  std::uint64_t misses = 0, hits = 0; // that memcached had since it began
-  std::string cold_file;              // for cold_file
+  std::uint64_t asked = 0, stored = 0; // memcached's look-ups and values, since it began
+  std::string cold_file;               // for cold_file
   static constexpr auto json = vtr::json::members();
 };
 // Of now. The error is a line for the person: no shop's database runs here.
@@ -45,8 +45,7 @@ struct shop_counts {
 [[nodiscard]] cache_use use_of_cache(const scenario& of, const tally& run,
                                      const shop_counts& before, const shop_counts& after,
                                      std::uint64_t left_open, std::uint64_t at_once);
-// "memcached did not have the session of 5,012 requests, and 5,003 carried one that it cannot
-// have."
+// "The server put 5,012 sessions into memcached, and 5,003 were new to it."
 [[nodiscard]] std::string cache_text(std::span<const cache_use> runs);
 // What these runs, each of so many seconds from its connections to its end, show of a cache that is
 // not used as a shop's is; empty: nothing.

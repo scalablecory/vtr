@@ -287,8 +287,10 @@ also be measured alone, login too.
 5 of 100 requests, whatever their call, carry a cold session, each used once, so that
 memcached does not have it and PostgreSQL is asked. Which is the next one is kept in a
 file beside the database (`run/cold`), from which every run takes its own, also two at the
-same time or one that is broken off. memcached's own count of misses is on the page, and
-is compared with the number of cold sessions that were sent. A run that would need more of
+same time or one that is broken off. memcached's own count of what was stored is on
+the page, and is compared with the number of cold sessions that were sent and of logins.
+Its count of misses would not do: a look-up that is also a claim to fill (decision 0288)
+counts as a hit. A run that would need more of
 them than are left is refused, and one without a rate ends when they are used up.
 
 A long run gets as many as it needs from the start: `database.py --sessions N` goes on

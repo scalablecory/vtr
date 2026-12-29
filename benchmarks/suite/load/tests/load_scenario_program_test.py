@@ -69,8 +69,8 @@ class Calls(http.server.BaseHTTPRequestHandler):
         return {'orders': 200_000, 'lines': 600_000, 'sold': 0, 'taken': 0, 'bad_totals': 0,
                 'bad_prices': 0, 'customers': 0,
                 'sessions': 210_000 - used + cls.idle,
-                'hits': used if cls.how == 'warm' else 0,
-                'misses': 0 if cls.how in ('warm', 'own') else used}
+                'asked': 0 if cls.how == 'own' else used,
+                'stored': 0 if cls.how == 'warm' else used}
 
 
 def serve(how):
@@ -150,8 +150,8 @@ class Scenario(unittest.TestCase):
         with Shop() as shop:
             done = shop.load('logout', '--runs=2')
             self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-            self.assertIn('memcached did not have the session of ', done.stdout)
-            self.assertNotIn('easier', done.stdout)
+            self.assertRegex(done.stdout, r'\nThe server put [\d,]+ sessions into memcached, and '
+                             r'[\d,]+ were new to it\.\n')
             after = shop.next_cold()
             again = shop.load('logout')
             self.assertEqual(again.returncode, 0, again.stderr + again.stdout)
@@ -201,7 +201,7 @@ class Scenario(unittest.TestCase):
         with Shop('warm') as shop:
             done = shop.load('logout')
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("They had been used before, so the server's work was easier", done.stdout)
+        self.assertIn(' were new to it. They had been used before, or the server ', done.stdout)
 
     def test_a_cache_that_is_not_asked_is_a_doubt(self):
         with Shop('own') as shop:

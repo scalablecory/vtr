@@ -63,8 +63,8 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
             .new_connections = its.connected_in_time,
             .server_share = std::nullopt,
             .server_busiest_thread = std::nullopt,
-            .cold_sessions = std::nullopt,
-            .cache_misses = std::nullopt,
+            .new_sessions = std::nullopt,
+            .cached_sessions = std::nullopt,
             .latency = of(its.latency),
             .tool_late = of(its.lateness),
             .calls = {}};
@@ -73,8 +73,8 @@ load_runs of(const options& what, std::span<const tally> runs, const server_use&
     if (server.shares.size() == runs.size() && server.busiest.size() == runs.size())
       one.server_busiest_thread = server.busiest[i];
     if (server.cache.size() == runs.size()) {
-      one.cold_sessions = server.cache[i].cold;
-      one.cache_misses = server.cache[i].misses;
+      one.new_sessions = server.cache[i].fresh;
+      one.cached_sessions = server.cache[i].stored;
     }
     for (const call_tally& each : its.calls)
       one.calls.push_back({.name = std::string(each.name),

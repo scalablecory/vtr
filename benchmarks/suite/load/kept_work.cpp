@@ -42,7 +42,7 @@ struct growth {
   }
 };
 
-// The most sessions that a cache which keeps them can lack in a run, beside the cold ones: each
+// The most sessions that a cache which keeps them can lack in a run, beside the new ones: each
 // warm one that is asked for once for every time in which it can end there, and again when the next
 // request for it comes before the first one has brought it. The square root is for the chance in
 // how many different ones are drawn.
@@ -110,44 +110,50 @@ std::vector<std::string> not_kept(const scenario& of, const tally& run, const sh
 
 cache_use use_of_cache(const scenario& of, const tally& run, const shop_counts& before,
                        const shop_counts& after, std::uint64_t left_open, std::uint64_t at_once) {
-  cache_use out{.cold = run.cold_sent,
-                .misses = after.misses - before.misses,
-                .hits = after.hits - before.hits,
-                .cold_right = run.cold_right,
+  cache_use out{.fresh = run.cold_sent,
+                .stored = after.stored - before.stored,
+                .asked = after.asked - before.asked,
+                .fresh_right = run.cold_right,
                 .left_open = left_open,
                 .at_once = at_once};
   std::uint64_t drawn = 0;
-  for (std::size_t i = 0; i < run.calls.size(); ++i)
+  for (std::size_t i = 0; i < run.calls.size(); ++i) {
     if (of.has_session(i)) {
       out.session_right += run.calls[i].right_in_all;
       drawn += run.calls[i].drawn;
     }
+    if (of.leaves(i).sessions > 0) {
+      out.fresh += run.calls[i].drawn;
+      out.fresh_right += run.calls[i].right_in_all;
+    }
+  }
   out.warm = drawn - std::min(drawn, run.cold_sent);
   return out;
 }
 
 std::string cache_text(std::span<const cache_use> runs) {
-  std::uint64_t cold = 0, misses = 0;
+  std::uint64_t fresh = 0, stored = 0;
   for (const cache_use& each : runs) {
-    cold += each.cold;
-    misses += each.misses;
+    fresh += each.fresh;
+    stored += each.stored;
   }
-  return "memcached did not have the session of " + with_commas(misses) + " requests, and " +
-         with_commas(cold) + " carried one that it cannot have.";
+  return "The server put " + with_commas(stored) + " sessions into memcached, and " +
+         with_commas(fresh) + " were new to it.";
 }
 
 std::string cache_doubt(std::span<const cache_use> runs, std::uint32_t seconds) {
   for (const cache_use& each : runs) {
-    if (each.hits + each.misses < each.session_right)
-      return "It was asked for " + with_commas(each.hits + each.misses) + " sessions, and " +
+    if (each.asked < each.session_right)
+      return "It was asked for " + with_commas(each.asked) + " sessions, and " +
              with_commas(each.session_right) +
              " requests with one were answered: the server looks for them elsewhere, so its work "
              "was easier than it is to be.";
-    if (each.misses < each.cold_right)
-      return "They had been used before, so the server's work was easier than it is to be.";
-    if (each.misses > each.cold + each.left_open + renewed(each, seconds))
-      return "The server does not keep sessions in memcached, or not for as long as it is to, or "
-             "memcached is too small.";
+    if (each.stored < each.fresh_right)
+      return "They had been used before, or the server does not keep each session there: its work "
+             "was not what it is to be.";
+    if (each.stored > each.fresh + each.left_open + renewed(each, seconds))
+      return "The others were there and were gone again: the server does not keep them for as long "
+             "as it is to, or memcached is too small.";
   }
   return "";
 }

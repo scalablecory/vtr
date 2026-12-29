@@ -115,11 +115,11 @@ TechEmpower's tests: `--help` lists them.
   there, two at once take different ones, and nobody has to know the number. There are
   200,000, enough for 4 million requests of the shop, and for 200,000 of `logout`;
   `database.py --sessions N` makes more. When they run out the program ends with an error
-  and tells no numbers: from there on it was an easier load. The report says how often
-  memcached did not have a session, and doubts the run when one that is used once was
-  there, when others are missing again and again, and when memcached was asked less often
-  than requests with a session were answered: the server keeps them in its own memory
-  then.
+  and tells no numbers: from there on it was an easier load. The report says how many
+  sessions the server put into memcached, and doubts the run when one that is new was not
+  among them, when others are put there again and again, and when memcached was asked less
+  often than requests with a session were answered: the server keeps them in its own
+  memory then.
 - **The warm-up** goes through the shop's 10,000 other sessions in turn, so that they are
   in the server's cache. With a small `--rate` it does not reach all of them: 15 seconds
   of 500 requests a second are 7,500.
