@@ -478,6 +478,9 @@ for each core. For the owner: point it at any server and read the table.
       back, in every order of a few steps (`memcached_orders_test`), under faults by
       chance (`memcached_random_test`) and with a real memcached that is stopped, killed
       and started again (`memcached_peer_test`); decision 0288 says how.
+  - [ ] Later: whoever asks while another fills waits for it a short time, bounded by
+        `within`. A price that everybody asks for ends for all at one moment, and today
+        all of them go to the database.
 
 ### 4. The shop on vtr, on one core
 

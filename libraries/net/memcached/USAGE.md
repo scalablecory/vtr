@@ -99,9 +99,9 @@ and `vtr::net-system` for the network of the system you build for.
 
 `fill` takes what `get` gave, and says for how long the answer is good: `5_min`, or
 `memcached::until_evicted`, which is until the server needs the room. When ten ask at once
-for what is not there, the first one fills, and the `fill` of the others does nothing. So
-write it the same way for all. The server keeps the place for ten seconds: what takes
-longer to find out is not kept.
+for what is not there, all ten find it out by themselves; the first one fills, and the
+`fill` of the others does nothing. So write it the same way for all. The server keeps the
+place for ten seconds: what takes longer to find out is not kept.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
