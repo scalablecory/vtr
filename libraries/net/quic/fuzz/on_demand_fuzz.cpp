@@ -22,7 +22,8 @@
 //
 // Forgiven: a packet that ends the connection does not come again. When rings were short, a
 // frame before the one that broke the rule may have been skipped, so from there on only the
-// states and the reasons are compared, and that no ring is left.
+// states and the reasons are compared, and that no ring is left. If that packet did lack a
+// ring, the skipped frame can have broken a rule too, and the reasons' codes may differ.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -233,13 +234,13 @@ std::int64_t write_of(connection& c, std::span<const std::byte> octets, bool end
   return n ? static_cast<std::int64_t>(*n) : -1 - static_cast<std::int64_t>(n.error());
 }
 
-// `ended`: by a packet of which a frame may have been skipped.
-void compare(connection& lean, connection& fixed, bool ended) {
+// `ended`: by a packet of which a frame may have been skipped; `skipped`: one was.
+void compare(connection& lean, connection& fixed, bool ended, bool skipped) {
   if (lean.state() != fixed.state())
     differs("state");
   const close_info& a = lean.close_reason();
   const close_info& b = fixed.close_reason();
-  if (a.code != b.code || a.local != b.local || a.app != b.app)
+  if ((a.code != b.code && !skipped) || a.local != b.local || a.app != b.app)
     differs("reason of the close");
   if (ended)
     return;
@@ -263,7 +264,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     differs("the handshake");
   const std::size_t rings = static_cast<std::size_t>(in[0]) % 5;
   std::array<std::vector<lease>, 2> held; // the server's rings, and the client's
-  std::array<bool, 2> ended{};            // the header's "Forgiven", for each side
+  std::array<bool, 2> ended{}, skipped{}; // the header's "Forgiven", for each side
   const auto storage_of = [&](bool client) -> lean_storage& {
     return client ? lean.link.cs.front() : lean.link.ss.front();
   };
@@ -281,7 +282,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     const seen other = fixed.look(fixed.side(client), left);
     if (!ended[client])
       same(one, other);
-    compare(lean.side(client), fixed.side(client), ended[client]);
+    compare(lean.side(client), fixed.side(client), ended[client], skipped[client]);
   };
   const auto settle = [&](duration time) {
     if (!lean.link.settle(time) || !fixed.link.settle(time))
@@ -310,6 +311,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       lean.packet(client, number, octets);
       if (went_on && target.state() != conn_state::established) {
         ended[client] = true;
+        skipped[client] = target.statistics().no_memory != refused;
       } else if (target.statistics().no_memory != refused) {
         held[client].clear();
         lean.packet(client, ++number, octets);

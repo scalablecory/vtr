@@ -324,6 +324,21 @@ TEST_CASE("quic short of rings: bytes behind a gap leave the last ring to those 
   CHECK_EQ(e.server_rings(), held.size());
 }
 
+TEST_CASE("quic short of rings: a packet that lacked a ring counts, also when it ends the "
+          "connection") {
+  lean_pair e;
+  e.quiet();
+  e.deafen_client();
+  const auto held = lean::take_all(e.server().rings);
+  auto frames = stream_frame(4, 0, 10, false);
+  frames.push_back(std::byte{0x3f}); // no frame has this type
+  e.to_server(frames);
+  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
+  CHECK(e.h.server.state() == conn_state::closing);
+  CHECK_EQ(e.h.server.close_reason().code,
+           static_cast<std::uint64_t>(transport_error::frame_encoding_error));
+}
+
 TEST_CASE("quic short of rings: a skipped frame's packet is authentic, so its key counts") {
   lean_pair e;
   e.quiet();

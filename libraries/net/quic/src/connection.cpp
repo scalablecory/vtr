@@ -542,12 +542,13 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
     got_server_packet_ = true;
   bool eliciting = false, probing_only = true;
   dropped_fragment_ = ring_missing_ = false;
-  if (!process_frames(at, payload, path_index, h.dcid, eliciting, probing_only))
+  const bool obeyed = process_frames(at, payload, path_index, h.dcid, eliciting, probing_only);
+  stats_.no_memory += ring_missing_;
+  if (!obeyed)
     return false;
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
   space& s = spaces_[lvl(at)];
-  stats_.no_memory += ring_missing_;
   if (dropped_fragment_ || ring_missing_) {
     // Not acknowledged (13.1), so its frames come again: each may be applied twice.
     s.floor = std::max(s.floor, pn + 1); // but no copy of it, nor what is older (12.3)
@@ -931,24 +932,6 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
     paths_[p].challenge_pending = false;
     paths_[p].challenge_deadline = instant::max();
   }
-}
-
-std::size_t connection::choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept {
-  // 9.5: never one ID to two peer addresses, except that a peer whose packets keep their
-  // DCID did not move on purpose (a NAT rebinding): it MAY keep the current one.
-  if (paths_[active_].dcid == dcid) {
-    ++stats_.cid_reused;
-    return peer_cids_.size();
-  }
-  for (std::size_t i = 0; i < peer_cids_.size(); ++i) {
-    if (peer_cids_[i].live && !peer_cids_[i].used) {
-      paths_[p].peer_cid = i;
-      peer_cids_[i].used = true;
-      name_token(peer_cids_[i]);
-      return i;
-    }
-  }
-  return peer_cids_.size() + 1;
 }
 
 bool connection::migrate(std::uint8_t local) noexcept {

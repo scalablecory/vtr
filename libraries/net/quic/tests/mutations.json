@@ -401,7 +401,7 @@
   "filter": "NAT rebinding"
  },
  {
-  "file": "libraries/net/quic/src/connection.cpp",
+  "file": "libraries/net/quic/src/connection_ids.cpp",
   "from": "  if (paths_[active_].dcid == dcid) {",
   "to": "  if (true || paths_[active_].dcid == dcid) {",
   "test": "quic_connection_test",
@@ -1012,5 +1012,6 @@
  {"file": "libraries/net/quic/src/closing.cpp", "from": "          set_loss_timer(now); // none ran while the new path's limit held us back", "to": "          (void)0;", "test": "quic_paths_test", "filter": "falls back to the last validated address", "why": "after falling back to the validated address what is in flight has a loss timer (RFC 9002 A.6)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "    paths_[p].challenge_outstanding = false;\n    paths_[p].challenge_pending = false;\n    paths_[p].challenge_deadline = instant::max();", "to": "    (void)0;", "test": "quic_paths_test", "filter": "an answer that never comes ends", "why": "back on a validated address no unanswered challenge ends the connection (RFC 9000 9.3)"},
  {"file": "libraries/net/quic/src/connection.cpp", "from": "  if (at != level::initial) // from", "to": "  if (at == level::application) // from", "test": "quic_paths_test", "filter": "before any 1-RTT packet", "why": "a rebinding is known by the ID of the Handshake packets too (RFC 9000 9.5)"},
- {"file": "libraries/net/quic/src/send.cpp", "from": "        amp_budget(other) >= least_datagram) {", "to": "        (true || amp_budget(other) >= least_datagram)) {", "test": "quic_paths_test", "filter": "only passed through", "why": "a challenge that the anti-amplification limit holds back does not hold back the active path"}
+ {"file": "libraries/net/quic/src/send.cpp", "from": "        amp_budget(other) >= least_datagram) {", "to": "        (true || amp_budget(other) >= least_datagram)) {", "test": "quic_paths_test", "filter": "only passed through", "why": "a challenge that the anti-amplification limit holds back does not hold back the active path"},
+ {"file": "libraries/net/quic/src/connection.cpp", "from": "  stats_.no_memory += ring_missing_;\n  if (!obeyed)\n    return false;", "to": "  if (!obeyed)\n    return false;\n  stats_.no_memory += ring_missing_;", "test": "quic_short_of_rings_test", "filter": "also when it ends the connection", "why": "a packet that lacked a ring counts, also when a later frame of it ends the connection"}
 ]

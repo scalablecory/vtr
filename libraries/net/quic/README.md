@@ -295,7 +295,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
-  when, and its pools without a buffer. `quic_short_of_rings_test` (6): what counts of a
+  when, and its pools without a buffer. `quic_short_of_rings_test` (7): what counts of a
   packet for whose bytes there is no ring, and that nothing of it counts twice.
   `quic_shared_rings_test` (20): who gives way, and 20 clients at a few rings. Seven of
   these suites also run over such connections (`quic_connection_on_demand_test` and the
