@@ -161,6 +161,10 @@ the first one:
   in most of the run can look the same, and a longer run tells.
 - **Its open files or threads still became more,** by more than four, in the same way.
 
+What rose only near the end is told and is no doubt, since the run ended too early for it:
+"Only late in the run went the server's memory where it was lowest from 80.0 MB to 95.0
+MB. The run is too short to say whether that goes on: --seconds 3600 tells."
+
 What was not named may still be there, and how much of it depends on how the times vary:
 "A steady rise of less than this over the whole run may have gone unseen: P50 3.0 %, P99
 13.2 %, the server's memory 1.00 MB, which is 72.0 MB a day." A rise of so much is named
@@ -199,7 +203,33 @@ suite's servers have (`--connections`, `--threads`, `--listen`, ...). For all el
 "(not kept)", so `compare.py` cannot tell whether that was the same.
 
 A file that is there already is never written over, and whether one can be made is tried
-before the runs. When a run ends with an error there is none.
+before the runs. One in which the server ended has the runs before that and is marked as
+failed; without any answer to measure there is no file.
+
+### All servers in one command
+
+```sh
+python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https
+```
+
+This makes the baseline: ten starts of each server of the suite in turns, by each version
+of HTTP, and a page that begins with who answers more. It first asks each server whether
+it does what the contract says. The three numbers are the cores of the server, of this
+program and of the databases. The same command goes on in a folder that was begun, and
+`--starts 1` tries everything in a few minutes. Two servers are judged by `compare.py`,
+each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
+could not be measured stands there with its reason.
+
+`--settings FILE` starts servers with other arguments than `--connections 20`, as
+`{"tokio": {"arguments": ["--connections", "16"], "environment": {}}}`, and the page names
+them.
+
+**Who says that it is fair.** The page names each server's versions and settings, and who
+judged that its own project would call it a fair implementation. `../judged.json` has what
+no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
+and `says`, and `sources`, the files that this is about, as `built.sources(NAME)` of
+`../built.py` counts them. When a file of the server changes, the page says that nobody
+has judged it as it is.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
@@ -451,10 +481,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   server's window holds back, wrong answers counted for their call, and the first look.
 - `load_words_test` (46 cases): what is typed, the first look, and every line of the
   report.
-- `load_trend_test` (8 cases): 300 made-up runs of each kind, healthy and ill, and how
+- `load_trend_test` (9 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
-- `load_course_test` (14 cases): made-up courses and every line on them, also of a run
+- `load_course_test` (15 cases): made-up courses and every line on them, also of a run
   that was ended; the last piece's end for every length up to a day; and what a process
   holds.
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
@@ -495,6 +525,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
   keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
+- `suite_test`: `suite.py` with servers that are made up: whose turn it is, what is done
+  again after a stop or a failure, and the page with its reasons. No real server runs.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.

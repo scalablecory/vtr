@@ -205,6 +205,14 @@ std::string with_time(std::string_view name, const change& its) {
   return from_to(name, time_of(its.before), time_of(its.after));
 }
 
+// "A, B and C".
+std::string listed(const std::vector<std::string>& each) {
+  std::string out;
+  for (std::size_t i = 0; i < each.size(); ++i)
+    out += (i == 0 ? "" : i + 1 == each.size() ? " and " : ", ") + each[i];
+  return out;
+}
+
 // "The answers ... to its end went A, B and C.", of those that rose in this way; else nothing.
 void add_slower(std::string& out, const found& in, bool by_line) {
   std::vector<std::string> what_did;
@@ -225,9 +233,32 @@ void add_slower(std::string& out, const found& in, bool by_line) {
                "by a line through its last three quarters, went "
              : "The answers became slower toward the end of the run. From its second quarter to "
                "its last went ";
-  for (std::size_t i = 0; i < what_did.size(); ++i)
-    out += (i == 0 ? "" : i + 1 == what_did.size() ? " and " : ", ") + what_did[i];
-  out += ".\n";
+  out += listed(what_did) + ".\n";
+}
+
+// The run that tells whether something goes on.
+std::string a_longer_run(double seconds) {
+  return "--seconds " +
+         std::to_string(std::lround(std::max(2 * long_enough_for_growth, 3 * seconds))) + " tells";
+}
+
+// What rose near the end alone. That is no doubt of what was measured until then.
+void add_late(std::string& out, double seconds, const found& in) {
+  std::vector<std::string> what_did;
+  const auto add = [&](std::string_view name, const trend& its, auto text) {
+    if (its.late)
+      what_did.push_back(from_to(name, text(its.late->before), text(its.late->after)));
+  };
+  add("requests a second", in.gap, [](double ns) { return whole(1e9 / ns); });
+  add("P50", in.middle, time_of);
+  add("P99", in.tail, time_of);
+  add("the server's CPU for a request", in.cost, time_of);
+  add("the server's memory where it was lowest", in.memory, size_text);
+  add("its open files", in.files, whole);
+  add("its threads", in.threads, whole);
+  if (!what_did.empty())
+    out += "Only late in the run went " + listed(what_did) +
+           ". The run is too short to say whether that goes on: " + a_longer_run(seconds) + ".\n";
 }
 
 void add_growth(std::string& out, double seconds, const tally& seen, const found& in) {
@@ -254,10 +285,8 @@ void add_growth(std::string& out, double seconds, const tally& seen, const found
   count("threads", in.threads);
   if (!in.memory.up && !in.files.up && !in.threads.up)
     return;
-  const double longer = std::max(2 * long_enough_for_growth, 3 * seconds);
-  out += "That can also be a server that fills its pools, or has not collected its garbage yet: "
-         "--seconds " +
-         std::to_string(std::lround(longer)) + " tells.\n";
+  out += "That can also be a server that fills its pools, or has not collected its garbage yet: " +
+         a_longer_run(seconds) + ".\n";
 }
 
 // What the run says nothing of, though nothing was named.
@@ -347,6 +376,7 @@ std::string course_text(double seconds, const tally& seen, const course& its) {
     out += with_time("The databases' CPU for a request went", *in.databases_cost.up) +
            " in that time: they have more rows to look through, and the times may be theirs.\n";
   add_growth(out, seconds, seen, in);
+  add_late(out, seconds, in);
   add_unseen(out, seconds, in);
   return out;
 }
