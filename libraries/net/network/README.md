@@ -74,7 +74,8 @@ but for coroutine frames, which come from the default pool.
 - A network whose system limits a program's connections may explain an accept that failed
   with `no_descriptors` or `no_buffer_space` by a member
   `std::string_view why_full(io::error why, std::span<char> room) noexcept`, for a line
-  that `web::serve` tells: empty when it knows no more. `net-linux` has it.
+  that `web::serve` tells. Systems' networks have it. Without it the server says nothing
+  and pays nothing, as in an image, whose accept has no such failure.
 
 ### A network that works too
 
