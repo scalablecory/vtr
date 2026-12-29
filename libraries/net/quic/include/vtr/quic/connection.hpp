@@ -102,11 +102,10 @@ struct config {
   // of it is acknowledged; a dry pool leaves it the smaller one. Null: every stream keeps that.
   // Must outlive the connection's storage.
   buffer_pool* send_rings = nullptr;
-  // With connection_memory::rings: a packet that is dropped for want of a ring this long after
-  // the first of an unbroken row of them closes the connection with INTERNAL_ERROR, which
-  // gives back what it holds. A packet that got its rings ends the row, and so does a pause as
-  // long as this. Zero: never closed for it (the idle timeout still counts, which a dropped
-  // packet does not restart).
+  // With connection_memory::rings: a packet that lacks a ring this long after the first of an
+  // unbroken row of them closes the connection with INTERNAL_ERROR, which gives back what it
+  // holds. A frame that got one ends the row, and so does a pause as long as this. Zero: never
+  // closed for it (the idle timeout still counts, which such a packet restarts).
   duration ring_timeout = time::seconds(10);
 };
 
@@ -128,7 +127,8 @@ struct stats {
   std::uint64_t evicted_records = 0, // sent-packet records evicted as lost (ring full)
       range_overflows = 0;           // a range set was full (a received fragment dropped and its
                                      // packet left unacknowledged, or an acknowledged range resent)
-  // With connection_memory::rings: packets dropped whole and writes refused for want of a ring.
+  // With connection_memory::rings: packets of which bytes were left out, and writes refused,
+  // for want of a ring.
   std::uint64_t no_memory = 0;
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
   // ACKs that RFC 9002 5.1 takes an RTT sample from whose largest acknowledged was an
@@ -494,10 +494,12 @@ private:
   // The handshake's buffer, laid out for the first two levels. False when there is none.
   bool take_handshake_memory() noexcept;
   void give_handshake_memory() noexcept;
-  // A ring for each stream that `payload` has bytes for, before anything of it counts: false
-  // when one is missing, and then none was taken. `out_taken` when one was.
-  bool take_rings_for(level at, std::span<const std::byte> payload, bool& out_taken) noexcept;
-  bool take_ring_for(const frame& f, bool& out_taken) noexcept; // one of its STREAM frames
+  // The ring that the bytes of a STREAM or CRYPTO frame need, taken into `hold` when `rx` has
+  // none. False: there is none free. The caller skips the frame then, before anything of it
+  // counts but after all that would fail the connection; the packet's other frames count, and
+  // the packet is not acknowledged, so it comes again. No frame needs more than the ring of its
+  // own stream, so bytes that fill a gap are never kept waiting by another stream's.
+  bool ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& hold) noexcept;
   // What became of a frame's bytes: false when there was no ring for them after all, which
   // fails the connection. Bytes for which there was no room make the packet count as lost.
   bool kept(detail::recv_buffer::insert_result r) noexcept;
@@ -506,7 +508,7 @@ private:
   void give_crypto_ring() noexcept; // the 1-RTT CRYPTO bytes', once TLS has read them
   // Gives back the ring of the 1-RTT CRYPTO we sent (session tickets) once all is acknowledged.
   void give_ticket_ring() noexcept;
-  // Counts a packet dropped for want of a ring; the connection fails when they go on too long.
+  // Counts a packet that lacked a ring; the connection fails when they go on too long.
   void ring_refused(instant now) noexcept;
   // The read key of the phase before goes where late packets find it, or is wiped.
   void keep_previous_key() noexcept;
@@ -774,12 +776,13 @@ private:
   // A STREAM or CRYPTO fragment of the packet being processed did not fit its range set:
   // the packet is not acknowledged, so the peer sends the bytes again.
   bool dropped_fragment_ = false;
+  bool ring_missing_ = false; // the same for a frame that was skipped (ring_for)
 
   // Memory on demand (on_demand.cpp); all empty without connection_memory::rings.
   detail::handshake_block* block_ = nullptr; // at the start of handshake_
   vtr::lease handshake_;                     // until both early levels are discarded
   vtr::lease crypto_tx_, crypto_rx_;         // the 1-RTT CRYPTO rings, while bytes lie in them
-  // The unbroken row of packets dropped for want of a ring (config::ring_timeout): its first
+  // The unbroken row of packets that lacked a ring (config::ring_timeout): its first
   // and its last; all-max: none.
   instant refused_first_ = instant::max(), refused_last_{};
 

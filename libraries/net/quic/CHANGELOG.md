@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `quic_on_demand_fuzz` compares it with fixed storage.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
+- Fixed: a STOP_SENDING that the peer repeated was told to the program again
+  (`event_kind::stop_sending`), and one in the same packet as a RESET_STREAM gave both
+  events the later frame's code.
 - Fixed: a copy of a packet that was left unacknowledged, since it had a fragment with one
   gap too many, was processed again (RFC 9000 12.3).
 - Changed: `connection_memory` and `connection_storage` are in `connection_memory.hpp`,

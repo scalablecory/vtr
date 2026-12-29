@@ -56,65 +56,22 @@ void connection::give_handshake_memory() noexcept {
   handshake_.reset();
 }
 
-bool connection::take_ring_for(const frame& f, bool& out_taken) noexcept {
-  detail::stream_slot* slot = find_stream(f.stream);
-  if (slot != nullptr) {
-    const bool reads = slot->rx_state == detail::recv_state::recv ||
-                       slot->rx_state == detail::recv_state::size_known;
-    if (!reads || slot->rx.mem != nullptr || f.offset + f.data.size() <= slot->rx.read)
-      return true;
-  } else {
-    // A stream that the packet opens: a free slot keeps the ring for it (new_slot).
-    const bool uni = is_uni(f.stream);
-    const std::uint64_t index = stream_index(f.stream);
-    if (is_local(f.stream, role_) || index < (uni ? next_peer_uni_ : next_peer_bidi_) ||
-        index >= (uni ? local_max_uni_ : local_max_bidi_))
-      return true; // closed, or an error that its frame will give
-    for (auto& s : mem_.streams) {
-      if (s.used)
-        continue;
-      if (s.rx_ring.empty())
-        slot = slot == nullptr ? &s : slot;
-      else if (s.id == f.stream)
-        return true;
-    }
-    if (slot == nullptr)
-      return true;
-    slot->clear();
-    slot->id = f.stream;
-  }
-  if (!slot->take_receive_ring(*mem_.rings))
-    return false;
-  out_taken = true;
-  return true;
-}
-
-bool connection::take_rings_for(level at, std::span<const std::byte> payload,
-                                bool& out_taken) noexcept {
-  if (mem_.rings == nullptr || at != level::application)
+bool connection::ring_for(const frame& f, detail::recv_buffer& rx, vtr::lease& hold) noexcept {
+  if (rx.mem != nullptr || mem_.rings == nullptr || f.data.empty() ||
+      f.offset + f.data.size() <= rx.read)
     return true;
-  reader r(payload);
-  while (!r.empty()) {
-    frame f;
-    if (parse_frame(r, f) != transport_error::no_error)
-      return true; // the connection fails at it, whatever came before
-    bool there = true;
-    if (f.type == frame_type::stream && !f.data.empty()) {
-      there = take_ring_for(f, out_taken);
-    } else if (f.type == frame_type::crypto && spaces_[app].crx.mem == nullptr &&
-               f.offset + f.data.size() > spaces_[app].crx.read) {
-      crypto_rx_ = mem_.rings->try_acquire();
-      spaces_[app].crx.mem = crypto_rx_.storage();
-      there = !crypto_rx_.empty();
-      out_taken |= there;
-    }
-    if (!there) {
-      give_idle_rings();
-      return false;
-    }
+  hold = mem_.rings->try_acquire();
+  // Bytes behind a gap hold their ring until the gap is filled, so they do not take the last
+  // one: it stays for bytes that can be read at once, after which it is free again. Else the
+  // rings could all wait for bytes whose packets need another one.
+  if (f.offset > rx.read && mem_.rings->try_acquire().empty())
+    hold.reset();
+  rx.mem = hold.storage();
+  if (hold.empty()) {
+    ring_missing_ = true;
+    return false;
   }
-  if (out_taken)
-    refused_first_ = instant::max();
+  refused_first_ = instant::max();
   return true;
 }
 
@@ -127,7 +84,7 @@ bool connection::kept(detail::recv_buffer::insert_result r) noexcept {
     dropped_fragment_ = true;
     return true;
   }
-  fail(transport_error::internal_error); // take_rings_for did not see what the frame needs
+  fail(transport_error::internal_error); // ring_for did not see what the frame needs
   return false;
 }
 

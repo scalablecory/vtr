@@ -36,6 +36,12 @@ never pauses, and asks two tables at each lookup; it was not needed.
 needs its own memory and a way from a connection to its entry. A record inside the
 connection (chosen) needs neither. A client's connection pays its 88 bytes too, of 27 KB.
 
+**What a packet does that finds no ring for one of its frames.** To drop it whole is the
+simplest to say, and needs a look through each packet before its first frame counts. But
+a client's repeats carry the bytes of several streams, so the frame that would fill a gap
+is dropped for want of another stream's ring, and clients lock each other out. Item 11 was
+chosen; the evidence has both.
+
 ## Decision
 
 - **1. One index for all that finds a connection.** Every ID that a server's connection
@@ -71,6 +77,19 @@ connection (chosen) needs neither. A client's connection pays its 88 bytes too, 
   connection's timers repeat it: a client without a route, or an ICMP message that a
   stranger made up, must not stop the server.
 
+- **11. Without a ring a frame is skipped, not its packet.** With memory on demand
+  (`lean_connection_storage`) a STREAM or CRYPTO frame whose bytes find no ring is judged
+  by every rule first (direction, limits, windows, final size), then left out, and counts
+  for nothing. The packet's other frames count. The packet is not acknowledged, so the
+  peer sends all of it again in another, and what counted before does nothing the second
+  time. No copy of the first packet is processed (RFC 9000 12.3): its number is below what
+  the space accepts. This is also what happens to a fragment with one gap too many. Such
+  a packet was received and is authentic, so it starts the idle time anew and may update
+  the keys.
+- **12. Bytes behind a gap do not take the last free ring.** They hold their ring until
+  the gap is filled. If all rings waited so, the packets that fill the gaps, whose other
+  frames need a ring too, would find none.
+
 Not built, and proposed with it:
 
 - **9. Slots on demand.** A slot is made when a client comes and none is free, at an
@@ -102,5 +121,20 @@ Not built, and proposed with it:
   8.9, so the last two are noisy). The other
   operations are in the README of `quic`. It is one operation in a benchmark, no server
   with real clients.
+- Items 11 and 12: 20 clients on the simulated link, each with streams of 1,000 to 11,000
+  bytes both ways, whose server connections share one pool of rings. Clients that got all
+  their bytes; the others were closed:
+
+  | Rings | Loss | Packet dropped whole | Item 11 alone | Items 11 and 12 |
+  |---|---|---|---|---|
+  | 4 | none | 11 | 6 | 20 |
+  | 4 | 5 % | 1 | 11 | 20 |
+  | 8 | none | 12 | 20 | 20 |
+  | 8 | 5 % | 20 | 20 | 20 |
+  | 16, 32 | both | 20 | 20 | 20 |
+
+  With other seeds, in 16 worlds of 4 to 7 rings: without loss all 320 clients got their
+  bytes, at 5 % loss 316 and at 20 % 266. A client's repeats come at doubling distances,
+  and each needs luck twice, on the link and with a ring.
 - `quic_endpoint_churn_test`: random lives of clients, each datagram compared with a model
   that walks over all connections as the code did before.

@@ -111,9 +111,9 @@ struct stream_slot {
   bool fin_pending = false;     // FIN still to be sent (again)
   bool fin_acked = false;
   bool flush = false;           // send what is buffered without waiting for a full packet
-  std::uint64_t reset_code = 0; // our RESET_STREAM
+  std::uint64_t reset_code = 0; // our RESET_STREAM, also one that a STOP_SENDING asked for
   std::uint64_t stop_code = 0;  // our STOP_SENDING
-  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM or STOP_SENDING
+  std::uint64_t peer_code = 0;  // the peer's RESET_STREAM
   bool max_data_pending = false, blocked_pending = false, reset_pending = false,
        stop_pending = false;
   std::uint64_t blocked_at = 0;
@@ -140,9 +140,8 @@ struct stream_slot {
   void clear() noexcept;
 
   // The rest is for rings on demand, and does nothing in a slot with rings of its own.
-  // A ring for tx, or for rx, which has none: false when the pool is dry.
+  // A ring for tx, which has none: false when the pool is dry.
   bool take_send_ring(buffer_pool& rings) noexcept;
-  bool take_receive_ring(buffer_pool& rings) noexcept;
   // Gives tx's ring back when all of it is acknowledged (drop: whatever it holds). A writer
   // that waits for room keeps it: it would need one again at once, and might not get it.
   void give_send_ring() noexcept {

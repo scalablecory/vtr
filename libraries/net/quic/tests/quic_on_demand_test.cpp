@@ -9,6 +9,7 @@
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include "lean.hpp"
 #include "peer.hpp"
 
 using namespace vtr;
@@ -17,25 +18,6 @@ using namespace vtr::quic::testing;
 using namespace quic_test;
 
 namespace {
-
-constexpr std::size_t ring = 8192;
-using lean = pooled_connection_storage<16, ring, 4096, 64>;
-using lean_harness = basic_harness<lean>;
-
-struct lean_pair : established<lean> {
-  using established<lean>::established;
-
-  lean& server() { return h.ss.front(); }
-  lean& client() { return h.cs.front(); }
-  // Rings that the server, or the client, holds now.
-  std::size_t server_rings() { return server().rings.stats().live_bytes / ring; }
-  std::size_t client_rings() { return client().rings.stats().live_bytes / ring; }
-  void quiet() { REQUIRE(h.settle(time::milliseconds(300))); }
-  // The client goes deaf: packets forged in its name are acknowledged to it otherwise.
-  void deafen_client() {
-    h.tap = [](dir d, std::vector<std::byte>&) { return d == dir::to_server; };
-  }
-};
 
 // The client's receive rings, which are the server's credit, are larger than the server's
 // send rings. A harness makes the client's storage first.
@@ -47,32 +29,6 @@ struct roomy_client : lean {
   bool is_client = std::exchange(next_is_client, !next_is_client);
   pool wide{65536, left};
 };
-
-std::size_t opened(lean_pair& e) {
-  std::size_t count = 0;
-  for (const event& one : e.h.events(e.h.server))
-    count += one.kind == event_kind::stream_opened;
-  return count;
-}
-
-std::size_t read_all(connection& c, stream_id id) {
-  std::array<std::byte, 2 * ring> into{};
-  bool fin = false;
-  const auto n = c.read(id, into, fin);
-  return n ? *n : 0;
-}
-
-bool was_reset(connection& c, stream_id id) {
-  std::array<std::byte, 8> into{};
-  bool fin = false;
-  const auto n = c.read(id, into, fin);
-  return !n && n.error() == stream_error::reset;
-}
-
-std::vector<std::byte> join(std::vector<std::byte> first, const std::vector<std::byte>& second) {
-  first.insert(first.end(), second.begin(), second.end());
-  return first;
-}
 
 } // namespace
 
@@ -102,37 +58,6 @@ TEST_CASE("quic on demand: a ring is held while bytes wait for their ACK or for 
   REQUIRE(e.h.server.read(0, some, fin).has_value());
   CHECK_EQ(e.server_rings(), 1u);
   CHECK_EQ(read_all(e.h.server, 0), 2000u);
-  CHECK_EQ(e.server_rings(), 0u);
-}
-
-TEST_CASE("quic on demand: a packet that lacks one of its rings changes nothing, and counts "
-          "when it comes again") {
-  lean_pair e;
-  e.quiet();
-  (void)e.h.events(e.h.server);
-  e.deafen_client();
-  auto held = e.server().take_all(e.server().rings);
-  held.pop_back(); // one ring is left, and the packet needs two
-  const auto received = e.h.server.statistics().packets_received;
-  // The first bytes of two new streams, a reset of an old one, then the end of the third.
-  const auto payload = join(
-      join(stream_frame(4, 0, 10, true), frames([](writer& w) { write_reset_stream(w, 0, 7, 1); })),
-      stream_frame(8, 0, 20, true));
-  e.to_server(payload);
-  CHECK_EQ(e.h.server.statistics().packets_received, received + 1);
-  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
-  CHECK(e.h.events(e.h.server).empty());
-  CHECK_EQ(read_all(e.h.server, 4), 0u);
-  held.push_back(e.server().rings.try_acquire());
-  CHECK(!held.back().empty()); // the first stream's went back
-  held.clear();
-  --e.pn; // the same packet number: it was not taken for received
-  e.to_server(payload);
-  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
-  CHECK_EQ(opened(e), 2u);
-  CHECK_EQ(read_all(e.h.server, 4), 10u);
-  CHECK_EQ(read_all(e.h.server, 8), 20u);
-  CHECK(was_reset(e.h.server, 0));
   CHECK_EQ(e.server_rings(), 0u);
 }
 
@@ -216,33 +141,13 @@ TEST_CASE("quic on demand: a packet that breaks a rule leaves no ring for the fr
 }
 
 TEST_CASE("quic on demand: bytes without a ring to lie in end the connection, not the program") {
-  // No packet is known that comes so far: take_rings_for finds each ring before the first frame
-  // counts. So the ring is taken away here, from a connection that does not look for one.
+  // No packet is known that comes so far: ring_for skips a frame that has none. So the ring is
+  // taken away here, from a connection that does not look for one.
   established<> e;
   for (auto& slot : e.h.ss.front().streams)
     slot.rx.mem = nullptr;
   e.to_server(stream_frame(0, 1, 10, false));
   CHECK(e.server_failed(transport_error::internal_error));
-}
-
-TEST_CASE("quic on demand: a refused packet does not count as the peer's key update") {
-  lean_pair e;
-  e.quiet();
-  e.deafen_client();
-  packet_key now, next;
-  REQUIRE(now.install(e.suite, e.h.ctls.secret(level::application, true)));
-  REQUIRE(now.next(next));
-  const bool phase = e.h.server.key_phase();
-  const auto packet = seal_packet(next, packet_type::one_rtt, e.server_cid, {}, e.pn,
-                                  stream_frame(4, 0, 10, false), 0, !phase);
-  auto held = e.server().take_all(e.server().rings);
-  e.h.inject(dir::to_server, packet);
-  CHECK_EQ(e.h.server.statistics().no_memory, 1u);
-  CHECK_EQ(e.h.server.key_phase(), phase);
-  held.clear();
-  e.h.inject(dir::to_server, packet);
-  CHECK_EQ(e.h.server.key_phase(), !phase);
-  CHECK_EQ(read_all(e.h.server, 4), 10u);
 }
 
 TEST_CASE("quic on demand: bytes that were read already need no ring") {

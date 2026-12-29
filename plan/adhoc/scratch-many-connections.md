@@ -206,21 +206,16 @@ and 2 GB for 10,000 and 50,000, instead of 3.6 and 18. That is between HTTPS and
 is. With them (`lean_connection_storage`), a stream has a ring only while bytes lie in it,
 and the memory of the handshake is one buffer.
 
-- **A packet without a ring is refused whole.** After decryption and the duplicate check,
-  before the key phase, any frame or any count changes, the payload is read once for STREAM
-  and CRYPTO frames with bytes that a ring must hold. Each stream without one gets it then;
-  a stream that the packet opens has it put in a free slot under its ID. One refusal gives
-  all of the packet's back, and the packet is as lost: no ACK, no idle restart, nothing
-  counted but the refusal. What a packet did not use (a stream already read to there) goes
-  back at its end. A CONNECTION_CLOSE in such a packet is lost with it; the idle timeout
-  ends that connection.
-- **No standstill.** The first refusal starts a clock, a packet that got its rings stops it,
-  and so does a pause of the whole time without a refusal (a client that gave up; its
+- **A frame without a ring is skipped** (decision 0287, items 11 and 12): each frame takes
+  its ring when it is applied, after every rule that could end the connection. The rest of
+  its packet counts, and the packet is not acknowledged, so all of it comes again.
+- **No standstill.** The first refusal starts a clock, a packet that got its rings stops
+  it, and so does a pause of the whole time without a refusal (a client that gave up; its
   repeats come at doubling distances, so the clock always runs out before such a pause). A
   refusal after `config::ring_timeout` (10 s) closes the connection with INTERNAL_ERROR.
-  Who holds rings and does nothing with them is the stall bound's of HTTP/3, not QUIC's.
-  Refused packets do not feed the idle timeout. A write that gets no ring says so at once
-  (`stream_error::no_memory`): HTTP/3 resets that request.
+  Who holds rings and does nothing with them is the stall bound's of HTTP/3, not QUIC's. A
+  packet with a skipped frame feeds the idle timeout. A write that gets no ring says so at
+  once (`stream_error::no_memory`): HTTP/3 resets that request.
 - **One limit for all bytes.** Both pools are the program's: `paged_buffer_pool` over
   `alloc::limited` is the limit for all connections together. The header says so.
 - **When each part of the handshake ends.** Initial keys and records: the first Handshake

@@ -28,23 +28,14 @@ std::size_t connection::free_slots() const noexcept {
 }
 
 detail::stream_slot* connection::new_slot(stream_id id) noexcept {
-  // A slot with a ring in it waits for the stream it was taken for (take_ring_for).
-  detail::stream_slot* slot = nullptr;
-  for (auto& s : mem_.streams) {
-    if (s.used || (!s.rx_ring.empty() && s.id != id))
-      continue;
-    slot = &s;
-    if (mem_.rings == nullptr || !s.rx_ring.empty())
-      break;
-  }
-  if (slot == nullptr)
+  const auto slot = std::ranges::find(mem_.streams, false, &detail::stream_slot::used);
+  if (slot == mem_.streams.end())
     return nullptr;
-  if (slot->rx_ring.empty())
-    slot->clear(); // else it is clear but for the ring
+  slot->clear();
   slot->used = true;
   slot->id = id;
   slot->rx_limit = slot->rx.cap;
-  return slot;
+  return &*slot;
 }
 
 detail::stream_slot* connection::peer_stream(stream_id id, transport_error& err) noexcept {

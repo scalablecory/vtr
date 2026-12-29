@@ -12,12 +12,17 @@
 // says), else a packet's frames; bit 3: a write ends its stream, and a packet's bytes are left
 // unread. At most 64 records. Neither side hears the other: each takes only what the input sends.
 //
-// Invariants: what the pair on demand refuses for want of a ring (stats::no_memory) changed
-// nothing, so it is not given to the other pair, and after each record both pairs are the same:
-// state, reason of the close, events, bytes read, bytes sent, and what is acknowledged. Once all
-// is read and both are closed, no ring is left. (The order of streams within one packet may
-// differ, so events are compared sorted, and packets by their bytes in all. Key updates are left
+// Invariants: a write that finds no ring (stats::no_memory) changed nothing, so the other pair
+// does not get it. A packet that lacks one counted in part: the pair on demand gets its frames
+// again under the next number, with rings enough, and the other pair gets them once, under that
+// number. After each record both pairs are the same: state, reason of the close, events, bytes
+// read, bytes sent, and what is acknowledged. Once all is read and both are closed, no ring is
+// left. (Events are compared sorted, and packets by their bytes in all. Key updates are left
 // out: without a ring the key before is gone, and late packets with it.)
+//
+// Forgiven: a packet that ends the connection does not come again. When rings were short, a
+// frame before the one that broke the rule may have been skipped, so from there on only the
+// states and the reasons are compared, and that no ring is left.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -228,13 +233,16 @@ std::int64_t write_of(connection& c, std::span<const std::byte> octets, bool end
   return n ? static_cast<std::int64_t>(*n) : -1 - static_cast<std::int64_t>(n.error());
 }
 
-void compare(connection& lean, connection& fixed) {
+// `ended`: by a packet of which a frame may have been skipped.
+void compare(connection& lean, connection& fixed, bool ended) {
   if (lean.state() != fixed.state())
     differs("state");
   const close_info& a = lean.close_reason();
   const close_info& b = fixed.close_reason();
   if (a.code != b.code || a.local != b.local || a.app != b.app)
     differs("reason of the close");
+  if (ended)
+    return;
   if (lean.statistics().bytes_sent != fixed.statistics().bytes_sent)
     differs("bytes sent");
   for (stream_id id = 0; id < 64; ++id)
@@ -255,13 +263,26 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     differs("the handshake");
   const std::size_t rings = static_cast<std::size_t>(in[0]) % 5;
   std::array<std::vector<lease>, 2> held; // the server's rings, and the client's
+  std::array<bool, 2> ended{};            // the header's "Forgiven", for each side
+  const auto storage_of = [&](bool client) -> lean_storage& {
+    return client ? lean.link.cs.front() : lean.link.ss.front();
+  };
+  const auto leave_few = [&](bool client) {
+    held[client] = lean_storage::take_all(storage_of(client).rings);
+    held[client].resize(held[client].size() - std::min(rings, held[client].size()));
+  };
   for (const bool client : {false, true}) {
-    lean_storage& storage = client ? lean.link.cs.front() : lean.link.ss.front();
-    if (storage.rings.stats().live_bytes != 0)
+    if (storage_of(client).rings.stats().live_bytes != 0)
       differs("an idle connection holds a ring");
-    held[client] = lean_storage::take_all(storage.rings);
-    held[client].resize(held[client].size() - rings);
+    leave_few(client);
   }
+  const auto same_again = [&](bool client, bool left) {
+    const seen one = lean.look(lean.side(client), left);
+    const seen other = fixed.look(fixed.side(client), left);
+    if (!ended[client])
+      same(one, other);
+    compare(lean.side(client), fixed.side(client), ended[client]);
+  };
   const auto settle = [&](duration time) {
     if (!lean.link.settle(time) || !fixed.link.settle(time))
       __builtin_trap(); // a flood, or events due without end
@@ -285,35 +306,35 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           write_of(fixed.side(client), octets, eighth) != wrote)
         differs("a write");
     } else {
-      const auto& rings_of = (client ? lean.link.cs : lean.link.ss).front().rings;
-      const std::size_t before = rings_of.stats().live_bytes;
+      const bool went_on = target.state() == conn_state::established;
       lean.packet(client, number, octets);
-      if (target.statistics().no_memory == refused)
-        fixed.packet(client, number, octets);
-      else if (rings_of.stats().live_bytes != before)
-        differs("a refused packet took a ring");
-      ++number;
+      if (went_on && target.state() != conn_state::established) {
+        ended[client] = true;
+      } else if (target.statistics().no_memory != refused) {
+        held[client].clear();
+        lean.packet(client, ++number, octets);
+        if (target.statistics().no_memory != refused + 1)
+          differs("no ring though all are free");
+        leave_few(client);
+      }
+      fixed.packet(client, number++, octets);
     }
     if ((control & 2) != 0)
       settle(time::milliseconds(50));
-    for (const bool which : {false, true}) {
-      const bool left = eighth && (control & 4) == 0;
-      same(lean.look(lean.side(which), left), fixed.look(fixed.side(which), left));
-      compare(lean.side(which), fixed.side(which));
-    }
+    for (const bool which : {false, true})
+      same_again(which, eighth && (control & 4) == 0);
   }
   settle(time::milliseconds(300));
   for (const bool which : {false, true}) {
-    same(lean.look(lean.side(which), false), fixed.look(fixed.side(which), false));
-    compare(lean.side(which), fixed.side(which));
+    same_again(which, false);
     lean.side(which).close(0, {});
   }
   if (!lean.link.settle(time::seconds(30)))
     __builtin_trap();
   for (const bool client : {false, true}) {
     held[client].clear();
-    lean_storage& storage = client ? lean.link.cs.front() : lean.link.ss.front();
-    if (lean.side(client).state() != conn_state::closed || storage.rings.stats().live_bytes != 0)
+    if (lean.side(client).state() != conn_state::closed ||
+        storage_of(client).rings.stats().live_bytes != 0)
       differs("a closed connection holds a ring");
   }
   return 0;

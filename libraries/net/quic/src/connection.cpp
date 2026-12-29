@@ -502,15 +502,7 @@ bool connection::process_packet(std::span<std::byte> pkt, const header& h, std::
     ++stats_.duplicates;
     return false;
   }
-  bool taken = false;
-  if (!take_rings_for(l, plain, taken)) {
-    ring_refused(now); // as if it had been lost: nothing of it counts
-    return false;
-  }
-  const bool processed = process_payload(l, plain, h, p, pn, next_phase, now);
-  if (taken || !crypto_rx_.empty())
-    give_idle_rings(); // for bytes that were there already, or that TLS has read
-  return processed;
+  return process_payload(l, plain, h, p, pn, next_phase, now);
 }
 
 bool connection::next_read_phase(std::uint64_t pn, instant now) noexcept {
@@ -554,13 +546,15 @@ bool connection::process_payload(level at, std::span<const std::byte> payload, c
   if (role_ == role::client && at != level::initial)
     got_server_packet_ = true;
   bool eliciting = false, probing_only = true;
-  dropped_fragment_ = false;
+  dropped_fragment_ = ring_missing_ = false;
   if (!process_frames(at, payload, path_index, h.dcid, eliciting, probing_only))
     return false;
   if (state_ == conn_state::draining || state_ == conn_state::closed)
     return true;
   space& s = spaces_[lvl(at)];
-  if (dropped_fragment_) {
+  if (ring_missing_)
+    ring_refused(now);
+  if (dropped_fragment_ || ring_missing_) {
     // Not acknowledged (13.1), so its frames come again: each may be applied twice.
     s.floor = std::max(s.floor, pn + 1); // but no copy of it, nor what is older (12.3)
     restart_idle(now);
@@ -715,12 +709,13 @@ bool connection::on_crypto(level l, const frame& f) noexcept {
     fail(crypto_alert(alert_unexpected_message));
     return false;
   }
-  const auto r = s.crx.insert(f.offset, f.data);
-  if (r == detail::recv_buffer::insert_result::beyond) {
+  if (f.offset + f.data.size() > s.crx.read + s.crx.cap) {
     fail(transport_error::crypto_buffer_exceeded, static_cast<std::uint64_t>(f.type));
     return false;
   }
-  if (!kept(r) || !deliver_crypto(l))
+  if (!ring_for(f, s.crx, crypto_rx_))
+    return true;
+  if (!kept(s.crx.insert(f.offset, f.data)) || !deliver_crypto(l))
     return false;
   // RFC 9001 4.1.3: once TLS reads at a later level (its read keys are in), this level's
   // flow has ended; data past what TLS consumed (with a gap, which TLS never sees) is a
@@ -765,6 +760,7 @@ bool connection::deliver_crypto(level l) noexcept {
       return false;
     }
   }
+  give_crypto_ring();
   return after_tls();
 }
 
@@ -1017,13 +1013,14 @@ bool connection::on_stream(const frame& f) noexcept {
     fail(transport_error::flow_control_error, ft);
     return false;
   }
-  if (end > s->rx.highest) {
-    rx_data_ += end - s->rx.highest;
-    if (rx_data_ > rx_max_data_) {
-      fail(transport_error::flow_control_error, ft);
-      return false;
-    }
+  const std::uint64_t more = end > s->rx.highest ? end - s->rx.highest : 0;
+  if (rx_data_ + more > rx_max_data_) {
+    fail(transport_error::flow_control_error, ft);
+    return false;
   }
+  if (!ring_for(f, s->rx, s->rx_ring))
+    return true; // skipped before anything of it counts: the peer sends it again
+  rx_data_ += more;
   if (f.fin && !known) {
     s->final_size = end;
     s->rx_state = detail::recv_state::size_known;
@@ -1105,14 +1102,12 @@ bool connection::on_stop_sending(const frame& f) noexcept {
     fail(err, ft);
     return false;
   }
-  if (!s)
+  // A repeat finds nothing more to stop, and is not told again.
+  if (!s || (s->tx_state != detail::send_state::ready && s->tx_state != detail::send_state::send &&
+             s->tx_state != detail::send_state::data_sent))
     return true;
-  s->peer_code = f.error_code;
   s->ev_stop = true;
-  // 3.5: answer with RESET_STREAM, with the code it gave.
-  if (s->tx_state == detail::send_state::ready || s->tx_state == detail::send_state::send ||
-      s->tx_state == detail::send_state::data_sent)
-    (void)reset_stream(s->id, f.error_code);
+  (void)reset_stream(s->id, f.error_code); // 3.5: with the code it gave
   return true;
 }
 
@@ -1226,7 +1221,7 @@ bool connection::poll_event(event& e) noexcept {
     if (s.ev_stop) {
       s.ev_stop = false;
       e.kind = event_kind::stop_sending;
-      e.code = s.peer_code;
+      e.code = s.reset_code; // which on_stop_sending took from it
       return true;
     }
     if (s.ev_readable) {

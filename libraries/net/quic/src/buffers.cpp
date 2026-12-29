@@ -88,12 +88,6 @@ bool stream_slot::take_send_ring(buffer_pool& rings) noexcept {
   return !lent.empty();
 }
 
-bool stream_slot::take_receive_ring(buffer_pool& rings) noexcept {
-  rx_ring = rings.try_acquire();
-  rx.mem = rx_ring.storage();
-  return !rx_ring.empty();
-}
-
 void stream_slot::drop_send_ring() noexcept {
   if (lent.empty() || !own_ring.empty())
     return;

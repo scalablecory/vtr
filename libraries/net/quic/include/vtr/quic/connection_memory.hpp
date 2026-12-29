@@ -17,10 +17,10 @@
 //   A connection whose state is `closed` holds nothing: bytes that were not read by then are
 //   gone, and read() gives none. (They can still be read while it is closing or draining.)
 //   A dry pool is answered at once: accept() and connect() are false; a write is
-//   `stream_error::no_memory`; a packet that brings bytes for which there is no ring is
-//   dropped whole, before any of its frames counts, so the peer sends it again
-//   (stats::no_memory). A connection that goes on so for config::ring_timeout is closed with
-//   INTERNAL_ERROR.
+//   `stream_error::no_memory`; of a packet that brings bytes for which there is no ring,
+//   these bytes are left out and the rest counts. It is not acknowledged, so the peer sends
+//   it again (stats::no_memory). Bytes behind a gap leave the pool's last ring to others. A
+//   connection that goes on so for config::ring_timeout is closed with INTERNAL_ERROR.
 //
 // The two pools are the place for a limit over all connections together: a peer's byte on a
 // stream holds a whole buffer, and the number of connections alone does not bound how many.

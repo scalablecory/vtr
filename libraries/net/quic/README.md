@@ -223,11 +223,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **All slots are there from the start.** Their number is a server's limit, and their
   memory is taken whether they are or not. With `connection_storage` that is all memory;
   with `lean_connection_storage` the rings and the handshakes' buffers are not in it.
-- **Dry pools end connections.** With `lean_connection_storage` a packet that needs a ring
-  is dropped when there is none, and comes again; a connection to which that happens for
-  `config::ring_timeout` (10 s) is closed with INTERNAL_ERROR. A client's one byte on a
-  stream holds a whole ring until it is read, so a program that wants a limit sets one on
-  the pools (`alloc::limited`).
+- **Dry pools end connections.** With `lean_connection_storage` bytes for which there is
+  no ring are left out, and their packet comes again; a connection to which that happens
+  for `config::ring_timeout` (10 s) is closed with INTERNAL_ERROR. A client's one byte on
+  a stream holds a whole ring until it is read, so a program that wants a limit sets one
+  on the pools (`alloc::limited`).
 - **Slots under spoofed Initials.** A handshake holds its slot until
   `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
@@ -282,10 +282,12 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- `quic_on_demand_test` (24): what a connection with memory on demand holds and until
-  when, and its pools without a buffer. Seven of these suites also run over such
-  connections (`quic_connection_on_demand_test` and the like).
-- One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when
+- `quic_on_demand_test` (22): what a connection with memory on demand holds and until
+  when, and its pools without a buffer. `quic_short_of_rings_test` (6): what counts of a
+  packet for whose bytes there is no ring, and that nothing of it counts twice. Seven of
+  these suites also run over such connections (`quic_connection_on_demand_test` and the
+  like).
+- One behaviour a case: `quic_streams_test` (30, stream and flow-control frames, when
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,
