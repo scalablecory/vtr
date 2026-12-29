@@ -377,14 +377,14 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] Its counters have no number of open connections, nor of requests that waited for a
         connection to memcached: neither client tells it.
 - [ ] The server on Tokio, for Windows and Linux.
-  - [ ] On Linux: HTTP/1.1, HTTPS, HTTP/2 by TLS and without, HTTP/3. Over HTTP/1.1 it passes
-        28 of the 29 cases of the conformance test (2026-12-28); the last has to learn
-        `waited_ns` of `/counters`. The others were asked by hand.
+  - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and
+        with it, and HTTP/3 (2026-12-28), with the round trips to PostgreSQL that the
+        contract allows.
   - [ ] On Windows: not built.
-- [ ] The conformance test over each version of HTTP. `benchmarks/suite/ask3` asks over
-      HTTP/3 with vtr's own QUIC, which neither Kestrel nor quinn shares.
-  - [ ] vtr's shop does share it: for that one a second client is needed, a small one on
-        `quinn` and `h3` beside `ask3`.
+- [x] The conformance test over each version of HTTP, by a private curl that shares no code
+      with any server, vtr's own included. It holds back what the databases answer, to
+      count round trips and to let clients leave in the middle of a call. Without that
+      curl HTTP/3 is told as not run.
 - [ ] Each of the two read once by somebody who has not written it, with the questions
       "would an expert of this platform write it so, what did we leave slow, and what did
       we make special?"
@@ -488,6 +488,11 @@ for each core. For the owner: point it at any server and read the table.
 - [x] MsQuic (the owner, 2026-12-28): "you may download MsQuic". Claude's reading: the
       table's row, from Microsoft's own package server, unpacked into the same folder
       without root or a new package source, and for ASP.NET Core's server alone.
+- [x] A curl with HTTP/3 (the owner, 2026-12-28): "download and install a private build of
+      curl with h3?", "or just build it". It is 8.24.0 from the releases of
+      `github.com/stunnel/static-curl` (`linux-x86_64-glibc`), one static file with
+      ngtcp2 1.26.0, nghttp3 1.19.0 and nghttp2 1.71.0, at `curl-8.24.0/curl` of the
+      folder; `VTR_BENCH_CURL` names another. The system's curl is as it was.
 
   | What | Download | Where | For |
   |---|---|---|---|
@@ -512,6 +517,9 @@ for each core. For the owner: point it at any server and read the table.
   | `libevent-2.1-7t64_2.1.12-stable-9ubuntu2.3_amd64.deb` | `8f358cc7ed3386eafe4a6be830d4b1552e35951466791c41e182d14850d9ff77` |
   | `rustup-init` for x86_64 Linux | `dd881cd289f588cae10e098b675fe77e2dc66cba7246a2ef2381f33a0f363c13` |
   | `channel-rust-1.101.0.toml`, which has the sums of Rust's parts | `b750ac42a1da37e4f7cb272b27926dccfd7832a5c502ec5706a4bb9c6e1f441f` |
+  | `libmsquic_2.6.0_amd64.deb`, as in Microsoft's package index | `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9` |
+  | the archive of curl 8.24.0, as in its release | `64033a145eede3af9bf5eb91fdd1d6422b53cbb8d00f1c17aadeed55b6e937fd` |
+  | `curl` in it | `3536115b687c1518019c2b2af3365115999ac64829eca341982947ac5829544f` |
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.
