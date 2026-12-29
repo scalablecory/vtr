@@ -421,12 +421,14 @@ TEST_CASE("load: an order on a connection that the server ends with an error is 
   what.part.measured = 100_s;
   shopkeeper shop;
   http2_behaviour how = http2_shop(shop);
-  how.goes_after = 1;
+  how.goes_after = 2; // the first is answered: without that the server answers nothing
   how.goes_with = http2::error_code::internal_error;
   http2_served seen;
-  // Each comes after a pause, so it could have crossed with the end of an idle connection. Before
-  // settle(), which tells that so many cannot have done so.
+  // Most come after a pause, so by the time alone they could have crossed with the end of an idle
+  // connection. Before settle(), which tells that so many cannot have done so.
   const load::tally told = run(what, how, seen, 5);
+  CHECK(told.right > 100);
+  CHECK(told.idle_sent > 100);
   CHECK(told.lost > 100);
   CHECK_EQ(told.idle_lost, 0u);
   CHECK(told.left_open() >= told.lost); // the server may have done them, and later than the run

@@ -205,6 +205,11 @@ TEST_CASE("load: what changes in the shop is held to what it can be") {
   const std::size_t last = right.rfind(",{\"id\":");
   CHECK(!orders->is_right(list.one, right.substr(0, last) + "]}"));
   CHECK(!orders->is_right(list.one, "{\"orders\":[]}"));
+  // Or it is there with another number.
+  const std::size_t number = last + std::string_view(",{\"id\":").size();
+  std::string other = right;
+  other.replace(number, right.find(',', number) - number, "0");
+  CHECK(!orders->is_right(list.one, other));
 }
 
 TEST_CASE("load: a time in an answer is one that is on a calendar, and that can be") {
