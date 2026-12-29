@@ -332,9 +332,13 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The same for QUIC, with HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
+    - [ ] `tls-connect` offers publicly what a client of QUIC needs of its `tls::detail`:
+          the check of a server's certificate that keeps why it said no
+          (`remembering_authenticator`), and that reason thrown as `connect` throws it
+          (`raise_error`).
   - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
         (`plan/rules.md`, "Between embedded and general purpose"). Measured with 10,000,
-        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 3 KB
+        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 4 KB
         each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
         through before the first request is due and after the last, at no time between.
     - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
