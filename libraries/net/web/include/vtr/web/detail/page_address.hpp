@@ -33,9 +33,10 @@ public:
     // an '&' is the usual thing.
     if (byte <= 0x20 || c == '\\' || (c == '&' && at_ != place::query && at_ != place::fragment))
       odd_ = true;
-    // Behind an empty value, "//" would begin a site; and a number has no other part.
-    if ((is_mailbox() && (c == '/' || c == '#')) ||
-        (is_phone() && (c == '/' || c == '#' || c == '?')))
+    // Behind an empty value, "//" would begin a site; a %40 would be a second '@'; and a number
+    // has no other part.
+    if ((is_mailbox() && (c == '/' || c == '#' || c == '%')) ||
+        (is_phone() && (c == '/' || c == '#' || c == '?' || c == '%')))
       odd_ = true;
     const bool dot = c == '.' || dot_escape(c);
     if (at_ == place::path || at_ == place::slash) {

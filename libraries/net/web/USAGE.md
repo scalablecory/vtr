@@ -501,8 +501,11 @@ GET /?from=%26&today=true: 200
   another, as `<html>` does in the layout.
 - Where no text is safe, a value does not compile, and the message says what to write
   instead: `href="{url}"`, where a stranger's address could be a script; `onclick="..."`
-  and `<script>`, which take a value from `data-value="{it}"`; a value without quotes; and
-  words that a browser obeys, as in `rel`, `target`, `type` or a script's `nonce`.
+  and `<script>`, which take a value from `data-value="{it}"`; a value without quotes;
+  words that a browser obeys, as in `rel`, `target`, `type` or a script's `nonce`; and
+  attributes that are not the standard's, as a library's `x-text`.
+- In a script on the page, write a space behind each `<`: `i < n`. A piece has 8 KB at
+  most; a longer script has a file of its own.
 - An error page can be returned at any time, `if (!found) return missing(answer);`: what
   the first page had written is gone.
 - A browser drops a line end right behind the tag of a `pre` element. It is kept when the

@@ -36,16 +36,26 @@ public:
     std::string_view word;
     Meaning is;
   };
-  consteval explicit page_dictionary(const entry (&all)[N]) noexcept {
-    std::size_t filled = 0;
+  // `plain` are more words, all of one meaning, with a space between two.
+  consteval explicit page_dictionary(const entry (&some)[N], std::string_view plain = {},
+                                     Meaning of_plain = {}) noexcept {
+    entry all[room]{};
+    std::size_t filled = 0, count = 0;
+    for (const entry& each : some)
+      all[count++] = each;
+    while (!plain.empty()) {
+      const std::size_t end = plain.find(' ');
+      all[count++] = {plain.substr(0, end), of_plain};
+      plain.remove_prefix(end == std::string_view::npos ? plain.size() : end + 1);
+    }
     for (std::size_t size = 0; size <= longest; ++size) {
       from_[size] = static_cast<std::uint8_t>(filled);
       for (const entry& each : all)
-        if (each.word.size() == size)
+        if (size != 0 && each.word.size() == size)
           sorted_[filled++] = each;
     }
     from_[longest + 1] = static_cast<std::uint8_t>(filled);
-    if (filled != N)
+    if (filled != count)
       a_word_is_too_long();
   }
   [[nodiscard]] constexpr Meaning find(std::string_view word, Meaning otherwise) const noexcept {
@@ -58,10 +68,10 @@ public:
   }
 
 private:
-  static constexpr std::size_t longest = 31;
+  static constexpr std::size_t longest = 31, room = 255;
   static void a_word_is_too_long() noexcept; // no constant expression
 
-  entry sorted_[N]{};
+  entry sorted_[room]{};
   std::uint8_t from_[longest + 2]{}; // where the words of a length begin
 };
 
@@ -71,8 +81,7 @@ enum class page_tag : std::uint8_t {
   text_only,       // a title: no tag is read in it
   text_after_line, // a textarea, of which a browser drops a line end that comes first
   drops_line,      // the same with tags in it
-  closed,          // its content is no text, and ends at its own end tag
-  script,          // the same, in which `<!--` has a meaning
+  closed,          // a script and its like: no text, and it ends at its own end tag
   noscript,        // text or tags, as the browser runs scripts or not
   endless,         // no tag ends it
   animation,       // of SVG: sets an attribute of its parent, which may be an address
@@ -87,7 +96,7 @@ inline constexpr page_dictionary<page_tag, 17> page_tags({{"title", page_tag::te
                                                           {"noframes", page_tag::closed},
                                                           {"style", page_tag::closed},
                                                           {"xmp", page_tag::closed},
-                                                          {"script", page_tag::script},
+                                                          {"script", page_tag::closed},
                                                           {"noscript", page_tag::noscript},
                                                           {"plaintext", page_tag::endless},
                                                           {"animate", page_tag::animation},
@@ -98,6 +107,7 @@ inline constexpr page_dictionary<page_tag, 17> page_tags({{"title", page_tag::te
 
 // What an attribute's value is to a browser.
 enum class page_attribute : std::uint8_t {
+  unknown, // in no list here: a library's scripts may run it, or an old browser obey it
   words,   // a text, a number or an ID, which does nothing by itself
   truth,   // the same, in which a bool is a word too
   boolean, // the attribute is there or is not
@@ -217,16 +227,32 @@ inline constexpr page_dictionary<page_attribute, 105> page_attributes(
      {"imagesrcset", page_attribute::script},
      {"srcdoc", page_attribute::script},
      {"srcset", page_attribute::script},
-     {"style", page_attribute::script}});
+     {"style", page_attribute::script}},
+    // The rest of the index, `role` and `property`; then what a drawing says in numbers and words.
+    "abbr accept accesskey alt autocapitalize autocomplete autocorrect blocking class closedby "
+    "color colorspace cols colspan commandfor content contenteditable coords datetime decoding "
+    "dir dirname download draggable enterkeyhint fetchpriority for form headers headingoffset "
+    "height high hreflang id imagesizes inputmode itemprop itemref kind label lang list loading "
+    "low max maxlength media min minlength name optimum pattern placeholder popover "
+    "popovertarget popovertargetaction preload property role rows rowspan scope shape size sizes "
+    "slot span spellcheck srclang start step tabindex title translate value width wrap "
+    "writingsuggestions "
+    "cx cy d dominant-baseline dx dy fill-opacity fill-rule font-family font-size font-style "
+    "font-weight fr fx fy gradienttransform gradientunits letter-spacing markerheight markerwidth "
+    "offset opacity orient pathlength patterntransform patternunits points preserveaspectratio r "
+    "refx refy rotate rx ry startoffset stop-opacity stroke-dasharray stroke-dashoffset "
+    "stroke-linecap stroke-linejoin stroke-opacity stroke-width text-anchor textlength transform "
+    "viewbox visibility x x1 x2 y y1 y2",
+    page_attribute::words);
 
 constexpr page_attribute attribute_of(std::string_view name) noexcept {
   if (name.size() > 2 && page_lower(name[0]) == 'o' && page_lower(name[1]) == 'n')
     return page_attribute::script;
-  const page_attribute found = page_attributes.find(name, page_attribute::words);
-  if (found != page_attribute::words || name.size() < 6)
-    return found;
-  return begins_with_word(name, "aria-") || begins_with_word(name, "data-") ? page_attribute::truth
-                                                                            : found;
+  // htmx runs what stands in its attributes, whose names it takes with data- too.
+  if (name.size() > 5 && !begins_with_word(name, "data-hx-") &&
+      (begins_with_word(name, "aria-") || begins_with_word(name, "data-")))
+    return page_attribute::truth;
+  return page_attributes.find(name, page_attribute::unknown);
 }
 
 // Whether what a <meta> of this name says is shown or read by others, and obeyed by no browser.

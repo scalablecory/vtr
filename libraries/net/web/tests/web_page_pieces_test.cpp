@@ -46,6 +46,9 @@ std::string places() {
     case page_place::mailbox:
       out += 'm';
       break;
+    case page_place::mailbox_part:
+      out += 'M';
+      break;
     case page_place::phone:
       out += 'n';
       break;
@@ -87,7 +90,7 @@ TEST_CASE("web: a name in the quotes of an attribute is found, whatever stands a
   CHECK_EQ(places<"<p title=\"{a}\" class='x {b} y'>{c}</p>">(), "aat");
   CHECK_EQ(places<"<p title = \n\"{a}\"\tid\n=\n'{b}'>">(), "aa");
   CHECK_EQ(places<"<p title=\"a>b<c '{a}\">{b}">(), "at");
-  CHECK_EQ(places<"<input value=x/y value2='{a}'/>{b}">(), "at");
+  CHECK_EQ(places<"<input value=x/y title='{a}'/>{b}">(), "at");
   CHECK_EQ(places<"<input disabled title=\"{a}\" class='{b}'/title='{c}'>">(), "aaa");
   CHECK_EQ(places<"<script src=\"/a/{a}\" data-of=\"{b}\">if (a < b) go();</script>{c}">(), "sdt");
   CHECK_EQ(places<"<style media=\"{a}\">p {{ color: red }}</style>{b}">(), "at");
@@ -108,7 +111,10 @@ TEST_CASE("web: a name in an address stands behind its path's '/', its '?' or it
 
 TEST_CASE("web: a mailbox stands behind mailto:, and a number to call behind tel:") {
   CHECK_EQ(places<"<a href=\"mailto:{a}?subject={b}\"><a href='MailTo:{c}@shop.example'>">(),
-           "mwm");
+           "mwM");
+  CHECK_EQ(places<"<a href=\"mailto:{a}@{b},{c},d@{d}?cc=@{e}\"><a href=\"/@{f}\">">(), "MMmMww");
+  CHECK(fault<"<a href=\"mailto:{a}%40x\">">() == page_fault::address_text);
+  CHECK(fault<"<a href=\"tel:%2A{a}\">">() == page_fault::address_text);
   CHECK_EQ(places<"<a href=\"tel:{a}\"><a href='tel:+49-{b}'>">(), "nn");
   // An empty value would leave tel://, behind which a browser reads a site.
   CHECK(fault<"<a href=\"tel:{a}//\">">() == page_fault::address_text);
@@ -212,8 +218,18 @@ TEST_CASE("web: each attribute of the HTML standard is one of a known kind") {
   CHECK_EQ(names, std::size_t{146 + 17});
   CHECK(web::detail::attribute_of("data-x") == web::detail::page_attribute::truth);
   CHECK(web::detail::attribute_of("aria-label") == web::detail::page_attribute::truth);
-  CHECK(web::detail::attribute_of("a-name-of-a-program's-own-that-is-long") ==
-        web::detail::page_attribute::words);
+  CHECK(web::detail::attribute_of("y2") == web::detail::page_attribute::words);
+}
+
+TEST_CASE("web: an attribute that is not the standard's takes no value") {
+  for (const std::string_view name :
+       {"x-text", "v-html", "hx-on", "hx-vals", "data-hx-on", "DATA-HX-vals", "@click", ":class",
+        "data-", "aria-", "titles", "a-name-of-a-program's-own-that-is-long"})
+    CHECK(web::detail::attribute_of(name) == web::detail::page_attribute::unknown);
+  CHECK(fault<"<p x-text=\"{a}\">">() == page_fault::unknown_attribute);
+  CHECK(fault<"<p @click='go({a})'>">() == page_fault::unknown_attribute);
+  CHECK(fault<"<p data-hx-vals=\"{a}\">">() == page_fault::unknown_attribute);
+  CHECK_EQ(written<"<p x-data=\"{{ open: false }}\">">(), "<p x-data=\"{ open: false }\">");
 }
 
 TEST_CASE("web: a word that a browser obeys is the program's own") {
@@ -285,8 +301,8 @@ TEST_CASE("web: a name where no text is safe is refused, with what it stands in"
 TEST_CASE("web: a tag whose attributes a browser obeys takes no value") {
   CHECK(fault<"<meta http-equiv=\"refresh\" content=\"0;url={a}\">">() == page_fault::commands);
   CHECK(fault<"<meta content=\"0;url={a}\" HTTP-EQUIV=refresh>">() == page_fault::commands);
-  CHECK(fault<"<set attributeName=\"href\" to=\"{a}\">">() == page_fault::commands);
-  CHECK(fault<"<Animate attributeName=\"href\" values=\"{a}\">">() == page_fault::commands);
+  CHECK(fault<"<set attributeName=\"href\" to=\"{a}\">">() == page_fault::unknown_attribute);
+  CHECK(fault<"<Animate attributeName=\"href\" id=\"{a}\">">() == page_fault::commands);
   CHECK_EQ(places<"<p>{a}</p><meta http-equiv=\"refresh\" content=\"5\">{b}">(), "tt");
 }
 
@@ -340,40 +356,34 @@ TEST_CASE("web: HTML that a browser would mend is refused") {
   CHECK(fault<"<!-->x-->">() == page_fault::comment_end);
   CHECK(fault<"<!--->x-->">() == page_fault::comment_end);
   CHECK(fault<"<!-- x --!> y -->">() == page_fault::comment_end);
-  CHECK(fault<"<script>let a = \"<!--<script>\";</script>">() == page_fault::comment_in_script);
   CHECK(fault<"<title><b>x</b></title>">() == page_fault::tag_in_text);
   CHECK(fault<"<textarea></title></textarea>">() == page_fault::tag_in_text);
 }
 
-TEST_CASE("web: a script or a style ends at the same place when it is read as tags") {
-  constexpr auto open = page_fault::open_in_script;
-  CHECK(fault<"<style>/*<a title=\"*/</style><p title=\"{t}\">z</p>">() == open);
-  CHECK(fault<"<script>x(\"<a title = '</script>">() == open);
-  CHECK(fault<"<script>'</a title=\"'</script>">() == open);
-  CHECK(fault<"<iframe><a b c=x d='</iframe>">() == open);
-  CHECK(fault<"<style><!-- p {{ }}</style>">() == open);
-  CHECK(fault<"<style><![CDATA[ > </style>">() == open);
-  CHECK(fault<"<style><![CDATA[ > <a b=\" ]]></style>">() == open);
-  CHECK_EQ(at_fault<"<style><b><!-- --><a b=\"</style>">(), "<a b=\"");
-  // What the end tag closes in both, and what is closed before it.
-  CHECK(fault<"<script>for (i = 0; i <n; ++i) s = \"it's\";</script>">() == page_fault::none);
-  CHECK(fault<"<script>x = '<a title=\"y\" b=\\'z\\'>'; if (a <b && c= </script>">() ==
-        page_fault::none);
-  CHECK(fault<"<script>a<b;'\"=\"c ='</script>">() == page_fault::none);
-  CHECK(fault<"<style><!-- a > b --></style><style><!--></style>">() == page_fault::none);
-  CHECK(fault<"<style><!--x--!></style><style><?x \" <!y ' </ z</style>">() == page_fault::none);
-  CHECK(fault<"<style><![CDATA[ p {{ a: b }} ]]></style>">() == page_fault::none);
-  CHECK(fault<"<style>a < b <3 \"</style>">() == page_fault::none);
+TEST_CASE("web: in a script or a style nothing begins a tag but its own end") {
+  constexpr auto tag = page_fault::tag_in_script;
+  CHECK(fault<"<style>/*<a title=\"*/</style><p title=\"{t}\">z</p>">() == tag);
+  CHECK(fault<"<svg><style>a<p><script>/*</style><b>{v}</b><script src=\"/x\"></script></svg>">() ==
+        tag);
+  CHECK(fault<"<script>'</a>'</script>">() == tag);
+  CHECK(fault<"<script>'</ '</script>">() == tag);
+  CHECK(fault<"<script>let a = \"<!--<script>\";</script>">() == tag);
+  CHECK(fault<"<style><![CDATA[ ]]></style>">() == tag);
+  CHECK(fault<"<style><?x</style>">() == tag);
+  CHECK(fault<"<iframe><b></b></iframe>">() == tag);
+  CHECK(fault<"<script>if (i <Z) x();</script>">() == tag);
+  CHECK(fault<"<script>x</scripts>">() == tag);
+  CHECK_EQ(at_fault<"<script>i<n</script>">(), "<n");
+  CHECK_EQ(places<"<script>i < n; j <= 3; k <3; '<'</script><STYLE>\"'<</style >{a}">(), "t");
 }
 
 TEST_CASE("web: a noscript ends at the same place with scripts and without them") {
   CHECK_EQ(places<"<noscript>{a}<img src=\"/{b}\"></NoScript>{c}">(), "tst");
   CHECK(fault<"<noscript><p title=\"</noscript>{a}\"></noscript>">() == page_fault::tag);
   CHECK(fault<"<noscript><!-- </noscript> --></noscript>{a}">() == page_fault::tag);
-  CHECK(fault<"<noscript><style></noscript></style></noscript>{a}">() == page_fault::tag);
   CHECK(fault<"<noscript><noscript></noscript></noscript>{a}">() == page_fault::tag);
   CHECK(fault<"<noscript>{a}">() == page_fault::ends_inside);
-  CHECK(fault<"<noscript><style></noscript>">() == page_fault::ends_inside);
+  CHECK(fault<"<noscript><style></noscript>">() == page_fault::tag_in_script);
   CHECK_EQ(at_fault<"<p><noscript><noscript></noscript></noscript>">(), "<noscript>");
 }
 
@@ -387,9 +397,23 @@ page_fault fault_of_spaces() {
   return web::detail::page_reader<Size + 1>::read(html).fault;
 }
 } // namespace
-TEST_CASE("web: a piece of more than 32 KB is refused") {
-  CHECK(fault_of_spaces<32768>() == page_fault::none);
-  CHECK(fault_of_spaces<32769>() == page_fault::too_long);
+TEST_CASE("web: a piece of more than 8 KB is refused") {
+  CHECK(fault_of_spaces<8192>() == page_fault::none);
+  CHECK(fault_of_spaces<8193>() == page_fault::too_long);
+}
+
+namespace {
+// Full of short tags with attributes, which are the most work for each byte.
+consteval web::fixed_string<8193> full_of_tags() {
+  constexpr std::string_view one = "<p class=\"a\" id=\"b\">text</p>";
+  web::fixed_string<8193> html;
+  for (std::size_t i = 0; i < 8192; ++i)
+    html.text[i] = i < 8192 / one.size() * one.size() ? one[i % one.size()] : ' ';
+  return html;
+}
+} // namespace
+TEST_CASE("web: a compiler has steps enough for 8 KB of tags") {
+  CHECK(page_read<full_of_tags()>.fault == page_fault::none);
 }
 
 TEST_CASE("web: a piece ends between tags") {
@@ -406,8 +430,7 @@ TEST_CASE("web: a piece ends between tags") {
   CHECK(fault<"<!--">() == page_fault::ends_inside);
   CHECK(fault<"<!doctype html">() == page_fault::ends_inside);
   CHECK(fault<"<script>x">() == page_fault::ends_inside);
-  CHECK(fault<"<script>x</scripts>">() == page_fault::ends_inside);
-  CHECK(fault<"<script>x</script">() == page_fault::ends_inside);
+  CHECK(fault<"<script>x</script ">() == page_fault::ends_inside);
   CHECK(fault<"<title>x">() == page_fault::ends_inside);
   CHECK(fault<"<textarea>">() == page_fault::ends_inside);
 }

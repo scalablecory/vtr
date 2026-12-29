@@ -11,7 +11,6 @@
 #include <string_view>
 #include <utility>
 #include <vtr/web/detail/page_address.hpp>
-#include <vtr/web/detail/page_closed.hpp>
 #include <vtr/web/detail/page_fault.hpp>
 #include <vtr/web/detail/page_words.hpp>
 #include <vtr/web/detail/pattern.hpp>
@@ -27,6 +26,7 @@ enum class page_place : std::uint8_t {
   word,          // in an address: a part of a segment, of the query or of the fragment
   whole_segment, // in an address: all that stands between two '/'
   mailbox,       // behind mailto:
+  mailbox_part,  // the same, of a mailbox whose '@' is the program's
   phone,         // behind tel:
   paint,         // in an attribute of a drawing: a color, or a name in url(#...)
 };
@@ -62,7 +62,7 @@ class page_reader {
 public:
   static constexpr page_piece<N> read(const fixed_string<N>& html) noexcept {
     page_reader all(html.view());
-    if (N > 0x8000 + 1) // Clang gives up a little above it, and does not say why
+    if (N > 0x2000 + 1) // dense tags of twice the size are too many steps for Clang
       (void)all.fail(page_fault::too_long, 0, 0);
     else if (all.content({}) && all.ends_whole())
       all.end_literal();
@@ -213,18 +213,17 @@ private:
       return fail_at_end();
     return at_ == end ? end_tag() : fail(page_fault::tag, from, to);
   }
-  // To the end tag of a script, or of another element whose content is no text.
-  constexpr bool closed_content(std::string_view name, bool is_script) noexcept {
-    const std::size_t from = at_;
+  // To the end tag of a script, or of another element whose content is no text. In a drawing a
+  // browser reads the content as tags: nothing in it may begin one, for both to end here.
+  constexpr bool closed_content(std::string_view name) noexcept {
     for (keep_to('<'); !ended(); keep_to('<')) {
       if (at_brace()) {
         if (!no_value(page_fault::script))
           return false;
       } else if (at_end_tag(name)) {
-        const std::size_t open = open_at_end(in_, from, at_);
-        return open == at_ ? end_tag() : fail(page_fault::open_in_script, open, at_);
-      } else if (is_script && rest().starts_with("<!--")) {
-        return fail(page_fault::comment_in_script, at_, at_ + 4);
+        return end_tag();
+      } else if (is_page_letter(next(1)) || next(1) == '/' || next(1) == '!' || next(1) == '?') {
+        return fail(page_fault::tag_in_script, at_, at_ + 2);
       } else {
         keep();
       }
@@ -362,8 +361,7 @@ private:
     case page_tag::noscript:
       return noscript(from - 1);
     case page_tag::closed:
-    case page_tag::script:
-      return closed_content(name, is == page_tag::script);
+      return closed_content(name);
     default:
       return true;
     }
@@ -428,9 +426,11 @@ private:
     keep();
     const std::size_t from = at_;
     for (keep_to(quote); !ended() && next() != quote; keep_to(quote)) {
-      if (kind == page_attribute::script || kind == page_attribute::order) {
-        if (!no_value(kind == page_attribute::script ? page_fault::script_attribute
-                                                     : page_fault::order))
+      if (kind == page_attribute::script || kind == page_attribute::order ||
+          kind == page_attribute::unknown) {
+        if (!no_value(kind == page_attribute::script  ? page_fault::script_attribute
+                      : kind == page_attribute::order ? page_fault::order
+                                                      : page_fault::unknown_attribute))
           return false;
         continue;
       }
@@ -495,8 +495,16 @@ private:
     keep();
     const std::size_t from = at_, before = out_.count;
     page_address link;
+    std::size_t mailbox = before; // its first value
+    bool has_site = false;        // the mailbox, by a '@' of the program's
     while (!ended() && next() != quote) {
       if (!at_brace()) {
+        has_site = has_site || (link.is_mailbox() && next() == '@');
+        if (next() == ',' || next() == '?') {
+          end_mailbox(mailbox, has_site);
+          mailbox = out_.count;
+          has_site = false;
+        }
         if (link.ends_segment(next()) && !end_segment(link))
           return false;
         link.take(next());
@@ -520,11 +528,17 @@ private:
         return false;
       link.word(out_.count - 1, value_from, at_);
     }
+    end_mailbox(mailbox, has_site);
     if (!end_segment(link))
       return false;
     if (out_.count != before && link.is_odd())
       return fail(page_fault::address_text, from, at_);
     return end_of_quotes();
+  }
+  // The values from `first` on are of one mailbox.
+  constexpr void end_mailbox(std::size_t first, bool has_site) noexcept {
+    for (; has_site && first != out_.count; ++first)
+      out_.parts[first].place = page_place::mailbox_part;
   }
   constexpr bool end_segment(page_address& link) noexcept {
     const page_address::ended_segment done = link.end_segment();

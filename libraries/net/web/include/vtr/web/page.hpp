@@ -33,19 +33,20 @@
 //                                  asks for anything else, url(...) before all, is `none`.
 //
 // Anywhere else (a whole address, a script, a style, on..., a word that a browser obeys, as in
-// rel, type or target, a tag's name, a value without quotes, a comment) a value does not compile,
-// and the compiler says what to write instead. Nor does HTML that a browser would mend: a piece
-// begins and ends between tags. Whether each element is ended is not looked at.
+// rel, type or target, an attribute that is not the standard's, a tag's name, a value without
+// quotes, a comment) a value does not compile, and the compiler says what to write instead. Nor
+// does HTML that a browser would mend: a piece begins and ends between tags, and has 8 KB at
+// most. In a script a space follows each `<` (`i < n`). Whether each element is ended is not
+// looked at.
 //
 // The page is written into the response as it is made, and not copied again. When there is no
 // buffer left for it, `add` goes on without a word and the answer is a 500: no page goes out
 // that is cut off. A page that is not returned (the handler threw, or answered with a status)
 // is taken out of the response. One that is begun while another is being made, as the error page
 // that a function returns, takes the response over: what the first had written is gone, and what
-// it still adds is not written.
+// it still adds is not written. Between two pieces, write nothing to the response by hand.
 //
-// What it cannot know: that a script on the page runs an attribute's text as a program, as some
-// libraries do with attributes of their own.
+// What it cannot know: that a script on the page runs a data-... attribute's text as a program.
 #pragma once
 
 #include <array>
@@ -138,7 +139,9 @@ private:
     else if constexpr (Place == detail::page_place::whole_segment)
       put_segment(before, text);
     else if constexpr (Place == detail::page_place::mailbox)
-      put_mailbox(before, text);
+      put_mailbox(before, text, true);
+    else if constexpr (Place == detail::page_place::mailbox_part)
+      put_mailbox(before, text, false);
     else if constexpr (Place == detail::page_place::phone)
       put_phone(before, text);
     else if constexpr (Place == detail::page_place::paint)
@@ -160,7 +163,7 @@ private:
   void put_escaped(std::string_view before, std::string_view text) noexcept;
   void put_word(std::string_view before, std::string_view text) noexcept;
   void put_segment(std::string_view before, std::string_view text) noexcept;
-  void put_mailbox(std::string_view before, std::string_view text) noexcept;
+  void put_mailbox(std::string_view before, std::string_view text, bool may_have_site) noexcept;
   void put_phone(std::string_view before, std::string_view text) noexcept;
   void put_paint(std::string_view before, std::string_view text) noexcept;
 

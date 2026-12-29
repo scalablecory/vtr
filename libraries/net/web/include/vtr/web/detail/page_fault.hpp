@@ -22,8 +22,7 @@ enum class page_fault : std::uint8_t {
   tag,
   no_space,
   comment_end,
-  comment_in_script,
-  open_in_script,
+  tag_in_script,
   tag_in_text,
   ends_inside,
   // Where a value stands:
@@ -32,6 +31,7 @@ enum class page_fault : std::uint8_t {
   comment,
   script,
   script_attribute,
+  unknown_attribute,
   order,
   meta,
   drawing,
@@ -57,7 +57,7 @@ constexpr std::string_view explain(page_fault why) noexcept {
   case page_fault::none:
     break;
   case page_fault::too_long:
-    return "a piece has 32 KB at most; give it to add in two";
+    return "a piece has 8 KB at most: split it into two pieces";
   case page_fault::brace:
     return "a brace that belongs to the text is written twice: {{ and }}";
   case page_fault::name:
@@ -79,12 +79,10 @@ constexpr std::string_view explain(page_fault why) noexcept {
            "&#39; or &quot;";
   case page_fault::comment_end:
     return "a comment begins with <!-- and a space, and ends with -->";
-  case page_fault::comment_in_script:
-    return "a <!-- in a script changes where the script ends";
-  case page_fault::open_in_script:
-    return "in a drawing (<svg>) a browser reads this script or style as tags, and what begins "
-           "here is not closed in it: a quote in a tag, a <!-- or a <![CDATA[. Write the < in "
-           "another way, \\x3c in a script's text, or put it into a file of its own";
+  case page_fault::tag_in_script:
+    return "`@` in a script or a style begins a tag for a browser that reads it as a part of a "
+           "drawing (<svg>), and it would end elsewhere. Write a space behind the <, as in "
+           "i < n, or put the script into a file of its own";
   case page_fault::tag_in_text:
     return "a title or a textarea holds text alone; a < in it is written &lt;";
   case page_fault::ends_inside:
@@ -106,6 +104,9 @@ constexpr std::string_view explain(page_fault why) noexcept {
     return "`@` stands in an attribute that is a script or a style (on..., style, srcset, "
            "srcdoc), where no text is safe. Give it to data-value=\"@\", or choose a class. "
            "Braces of the script's own are written twice: {{~}}";
+  case page_fault::unknown_attribute:
+    return "`@` stands in an attribute that is not the standard's, and a script may run what is "
+           "in it: write data-..., or the word itself";
   case page_fault::order:
     return "`@` stands in an attribute whose words a browser obeys (rel, target, type, method, "
            "sandbox and their like): write the word itself, in one piece for each case";
@@ -123,8 +124,8 @@ constexpr std::string_view explain(page_fault why) noexcept {
            "or tel:";
   case page_fault::address_text:
     return "an address with a value in it has no space, no \\, no unfinished %.. and no & "
-           "before its ?, for which a browser reads something else (nor / or # behind mailto: "
-           "and tel:): `@`";
+           "before its ?, for which a browser reads something else (nor /, # or % behind "
+           "mailto: and tel:): `@`";
   case page_fault::dots:
     return "`@` stands with other values or dots alone between two / of an address, and could "
            "be the .. that leads elsewhere. One value for each, or a letter beside it";

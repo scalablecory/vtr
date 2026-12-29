@@ -131,12 +131,14 @@ void page::put_segment(std::string_view before, std::string_view text) noexcept 
   put_word(before, text.empty() || text == ".." ? "." : text);
 }
 
-void page::put_mailbox(std::string_view before, std::string_view text) noexcept {
+void page::put_mailbox(std::string_view before, std::string_view text,
+                       bool may_have_site) noexcept {
   // `?` and `&` begin a subject or a copy, a comma or a `;` another mailbox, for a mail program
   // that has undone the %.. .
   const std::size_t at = text.find('@');
   if (text.find_first_of("?&,;<>\r\n") != std::string_view::npos ||
-      (at != std::string_view::npos && text.find('@', at + 1) != std::string_view::npos)) {
+      (at != std::string_view::npos &&
+       (!may_have_site || text.find('@', at + 1) != std::string_view::npos))) {
     put(before);
     return;
   }

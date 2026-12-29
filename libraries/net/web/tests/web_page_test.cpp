@@ -116,6 +116,13 @@ TEST_CASE("web: a letter goes to one mailbox, and a call to one number") {
   CHECK_EQ(mail("a+b%\"'@x.example"), "<a href=\"mailto:a%2Bb%25%22%27@x.example?subject=a\">");
   CHECK_EQ(html<"<a href=\"mailto:{it}@shop.example\">">(text{"ann"}),
            "<a href=\"mailto:ann@shop.example\">");
+  // Where the program has written the '@', a value has none.
+  CHECK_EQ(html<"<a href=\"mailto:{it}@shop.example\">">(text{"ann@evil.example"}),
+           "<a href=\"mailto:@shop.example\">");
+  CHECK_EQ(html<"<a href=\"mailto:ann@{it}?subject={it}\">">(text{"x@y"}),
+           "<a href=\"mailto:ann@?subject=x%40y\">");
+  CHECK_EQ(html<"<a href=\"mailto:bob@shop.example,{it}\">">(text{"ann@x.example"}),
+           "<a href=\"mailto:bob@shop.example,ann@x.example\">");
   for (const std::string_view it : {"", "a@b,c@d", "a@b;c", "a,b", "a?bcc=c@d", "a@b&cc=c", "a@b@c",
                                     "A <a@b>", "a>", "a\nb@c", "a\rb@c"})
     CHECK_EQ(mail(it), "<a href=\"mailto:?subject=a\">");

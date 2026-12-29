@@ -67,6 +67,8 @@ std::string written(page_place place, std::string_view it) {
     return written_in<"<a href=\"/{it}\">">(it);
   case page_place::mailbox:
     return written_in<"<a href=\"mailto:{it}\">">(it);
+  case page_place::mailbox_part:
+    return written_in<"<a href=\"mailto:a@{it}\">">(it);
   case page_place::phone:
     return written_in<"<a href=\"tel:{it}\">">(it);
   case page_place::paint:

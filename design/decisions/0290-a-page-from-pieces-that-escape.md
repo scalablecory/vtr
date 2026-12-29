@@ -122,7 +122,9 @@ What the build added or did otherwise, and why:
   and their like). A stranger's word there is no text but a permission, so a value does
   not compile. Nor does it in the `content` of a `<meta>`, unless its name is one that
   others read (`description`, `og:title`) and no browser obeys. The price: a page cannot
-  give its scripts a `nonce` made for each answer.
+  give its scripts a `nonce` made for each answer. A name in no list takes no value
+  either: libraries run what stands in attributes of their own (`x-text`, `hx-on`).
+  `data-...` and `aria-...` do, but for `data-hx-...`, which htmx runs.
 - **In a drawing** `fill`, `stroke`, `stop-color`, `flood-color` and `lighting-color` take
   a color. They would take `url(https://...)` too, and the browser asks that site, so a
   value whose `(` does not belong to a color is written as `none`. `mask`, `clip-path`,
@@ -130,9 +132,10 @@ What the build added or did otherwise, and why:
   `url(#{name})`.
 - **An address** may be relative, `http:`, `https:`, `tel:{phone}` or `mailto:{email}`.
   One mailbox and one number: `a@b,c@d`, `a@b?bcc=...` and the control codes of a phone
-  (`*#06#`) are left out, and the link does nothing. With a value in it, an address has no
-  space, no `\`, no unfinished `%`, and no `&` before its `?`: a browser reads such an
-  address otherwise than it stands.
+  (`*#06#`) are left out, and the link does nothing. In `mailto:{name}@shop.example` the
+  site is the program's, so a value with an `@` is left out too. With a value in it, an
+  address has no space, no `\`, no unfinished `%`, and no `&` before its `?`: a browser
+  reads such an address otherwise than it stands.
 - **Item 4, the space before it stays.** An attribute that is not there leaves the space
   that stood before it, or `value=x checked="{done}"/>` would become `value=x/>`. For the
   same reason a space, a `/` or the tag's end follows each value in quotes, or the piece
@@ -147,8 +150,9 @@ What the build added or did otherwise, and why:
   reads tags there. So a value may stand in it, as between tags, and a piece where the two
   would find different ends does not compile. A `<script>` or `<style>` in an `<svg>` or a
   `<math>` is read as tags, and the `<svg>` may stand in an earlier piece. So wherever a
-  script or a style stands, what looks like a tag, a comment or a `<![CDATA[` in it is
-  closed before it ends, and it ends at the same place in both readings.
+  script or a style stands, a `<` in it that a letter, `/`, `!` or `?` follows does not
+  compile, but for its own end tag. The price is a space: `i < n`, not `i<n`.
+- **A piece has 8 KB at most**, which Clang can read however dense its tags are.
 - **A piece that ends in `&` or `&amp`** does not compile: the next one would go on with
   it.
 - **Fractions** do not compile; the program chooses the places (`charconv::fixed`).
