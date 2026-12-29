@@ -91,7 +91,8 @@ private:
   bool rung_ = false;
 };
 
-// Bytes in one piece, from default_pool, that grows.
+// Bytes in one piece, from default_pool, that grows. Mirrored in
+// libraries/net/memcached/include/vtr/memcached/detail/buffers.hpp: change both.
 class out_bytes {
 public:
   out_bytes() noexcept = default;

@@ -32,9 +32,10 @@ namespace {
 // The console hears of a server that is away once in this time.
 constexpr time::duration told_every = time::minutes(1);
 
-void look_at(std::string_view key) {
-  if (!good_key(key))
+std::string_view good(const key_text& key) {
+  if (key.text().empty())
     raise<invalid_argument>(error::bad_key);
+  return key.text();
 }
 
 // Whole seconds, none of them lost: a part of one is one. For more than nothing.
@@ -192,34 +193,35 @@ answer::kind keeper::said(const call& who, io::cancel_token stop) noexcept {
   return out;
 }
 
-task<std::optional<found>> keeper::get(std::string_view key, io::cancel_token stop) {
+task<std::optional<found>> keeper::get(key_text key, io::cancel_token stop) {
   const inside here(*this);
-  look_at(key);
+  const command what{.what = command::kind::get, .key = good(key)};
   call me(*loop_);
-  if (stop.requested() || !ask({.what = command::kind::get, .key = key}, {}, me))
+  if (stop.requested() || !ask(what, {}, me))
     co_return std::nullopt;
   (void)co_await me.wait(stop);
   (void)said(me, stop);
   co_return std::move(me.value);
 }
-task<bool> keeper::remove(std::string_view key, io::cancel_token stop) {
+task<change> keeper::remove(key_text key, io::cancel_token stop) {
   const inside here(*this);
-  look_at(key);
+  const command what{.what = command::kind::remove, .key = good(key)};
   call me(*loop_);
-  if (stop.requested() || !ask({.what = command::kind::remove, .key = key}, {}, me))
-    co_return false;
+  if (stop.requested() || !ask(what, {}, me))
+    co_return change::unsure;
   (void)co_await me.wait(stop);
   const answer::kind got = said(me, stop);
-  co_return got == answer::kind::done || got == answer::kind::not_found;
+  const bool gone = got == answer::kind::done || got == answer::kind::not_found;
+  co_return gone ? change::done : change::unsure;
 }
-task<bool> keeper::set(std::string_view key, std::span<const std::byte> value,
-                       std::optional<time::duration> keep_for, io::cancel_token stop) {
+task<change> keeper::set(entry put, io::cancel_token stop) {
   const inside here(*this);
-  look_at(key);
+  const std::span<const std::byte> value = put.value.bytes();
+  const std::optional<time::duration> keep_for = put.keep_for.time();
   // What is not to be kept must not leave the value before it there.
   const bool fits = value.size() <= largest_value_;
   const bool over = keep_for && *keep_for <= time::duration::zero();
-  command what{.what = command::kind::remove, .key = key};
+  command what{.what = command::kind::remove, .key = good(put.key)};
   if (fits && !over) {
     what.what = command::kind::set;
     what.value_size = static_cast<std::uint32_t>(value.size());
@@ -227,11 +229,12 @@ task<bool> keeper::set(std::string_view key, std::span<const std::byte> value,
   }
   call me(*loop_);
   if (stop.requested() || !ask(what, value, me))
-    co_return false;
+    co_return change::unsure;
   (void)co_await me.wait(stop);
   const answer::kind got = said(me, stop);
   counts_.refused += fits ? 0 : 1;
-  co_return fits && (got == answer::kind::done || got == answer::kind::not_found);
+  const bool so = fits && (got == answer::kind::done || got == answer::kind::not_found);
+  co_return so ? change::done : change::unsure;
 }
 
 cache_stats keeper::stats() const noexcept {

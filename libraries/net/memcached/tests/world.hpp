@@ -74,6 +74,15 @@ inline task<std::string> text_of(cache& from, std::string_view key, io::cancel_t
   const auto got = co_await from.get(key, stop);
   co_return got ? std::string(got->text()) : "none";
 }
+// Whether it was done.
+inline task<bool> puts(cache& to, memcached::entry what, io::cancel_token stop = {}) {
+  const memcached::change is = co_await to.set(what, stop);
+  co_return is == memcached::change::done;
+}
+inline task<bool> drops(cache& from, memcached::key_text key, io::cancel_token stop = {}) {
+  const memcached::change is = co_await from.remove(key, stop);
+  co_return is == memcached::change::done;
+}
 // For calls that run beside others.
 inline task<void> note(std::string& out, cache& from, std::string_view key,
                        io::cancel_token stop = {}) {

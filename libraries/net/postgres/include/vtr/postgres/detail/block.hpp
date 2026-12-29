@@ -1,6 +1,9 @@
 // Where the server's bytes lie: blocks that the connection which reads into them shares with the
 // answers that look into them. The last one to let go gives a block back, so an answer stays
 // good when its connection, or its database, is gone.
+//
+// block and receive_buffer are mirrored in libraries/net/memcached/include/vtr/memcached/detail/
+// buffers.hpp, where an answer lies in one block: change both.
 #pragma once
 
 #include <algorithm>

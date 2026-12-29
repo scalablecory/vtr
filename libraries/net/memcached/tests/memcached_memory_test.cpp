@@ -22,7 +22,7 @@ seen* now = nullptr;
 task<void> work(place& here) {
   static const std::string value(20'000, 'v'); // more than one block
   try {
-    now->kept = co_await here.kept.set({.key = "a", .value = value, .keep_for = 1_min});
+    now->kept = co_await puts(here.kept, {.key = "a", .value = value, .keep_for = 1_min});
   } catch (const out_of_space&) {
   }
   try {
@@ -59,7 +59,7 @@ TEST_CASE("memcached: every refused block is a miss or a refused frame, and it g
       (void)co_await here.wait(1_min);
       (void)co_await here.kept.get("wake");
       (void)co_await here.wait(1_s);
-      CHECK(co_await here.kept.set({.key = "b", .value = "last", .keep_for = 1_min}));
+      CHECK(co_await puts(here.kept, {.key = "b", .value = "last", .keep_for = 1_min}));
       CHECK_EQ(co_await text_of(here.kept, "b"), "last");
       CHECK(here.server.open() <= 1);
     });

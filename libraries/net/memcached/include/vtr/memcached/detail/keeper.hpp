@@ -18,6 +18,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/memcached/config.hpp>
 #include <vtr/memcached/detail/line.hpp>
+#include <vtr/memcached/entry.hpp>
 #include <vtr/memcached/found.hpp>
 #include <vtr/memcached/wire.hpp>
 #include <vtr/time/time.hpp>
@@ -43,11 +44,9 @@ public:
   ~keeper();
 
   // The three throw invalid_argument (bad_key).
-  task<std::optional<found>> get(std::string_view key, io::cancel_token stop);
-  // `keep_for` null: until evicted.
-  task<bool> set(std::string_view key, std::span<const std::byte> value,
-                 std::optional<time::duration> keep_for, io::cancel_token stop);
-  task<bool> remove(std::string_view key, io::cancel_token stop);
+  task<std::optional<found>> get(key_text key, io::cancel_token stop);
+  task<change> set(entry put, io::cancel_token stop);
+  task<change> remove(key_text key, io::cancel_token stop);
 
   [[nodiscard]] cache_stats stats() const noexcept;
 

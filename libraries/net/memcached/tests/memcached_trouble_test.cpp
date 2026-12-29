@@ -65,8 +65,8 @@ TEST_CASE("memcached: a server that nobody can reach is asked once a second, and
     cache away(here.net, {.address = "[::1]:1"});
     for (int i = 0; i < 40; ++i) {
       CHECK_EQ(co_await text_of(away, "a"), "none");
-      CHECK(!co_await away.set({.key = "a", .value = "v", .keep_for = 1_s}));
-      CHECK(!co_await away.remove("a"));
+      CHECK(!co_await puts(away, {.key = "a", .value = "v", .keep_for = 1_s}));
+      CHECK(!co_await drops(away, "a"));
       (void)co_await here.wait(100_ms);
     }
     CHECK(away.stats().last_trouble == trouble::nobody_answers);
@@ -80,7 +80,7 @@ TEST_CASE("memcached: a server that nobody can reach is asked once a second, and
 
 TEST_CASE("memcached: a server that was started again is asked at once") {
   run([](place& here) -> task<void> {
-    CHECK(co_await here.kept.set({.key = "a", .value = "1", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = "1", .keep_for = until_evicted}));
     here.server.hang_up();
     (void)co_await here.wait(10_ms);
     CHECK(!here.kept.stats().connected);
@@ -205,12 +205,12 @@ TEST_CASE("memcached: a server that trickles is given up, and nothing piles up b
 
 TEST_CASE("memcached: a refusal is one call's, and the connection goes on") {
   run([](place& here) -> task<void> {
-    CHECK(co_await here.kept.set({.key = "a", .value = "old", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = "old", .keep_for = until_evicted}));
     here.server.full = true;
-    CHECK(!co_await here.kept.set({.key = "a", .value = "new", .keep_for = until_evicted}));
+    CHECK(!co_await puts(here.kept, {.key = "a", .value = "new", .keep_for = until_evicted}));
     CHECK_EQ(co_await text_of(here.kept, "a"), "none");
     here.server.full = false;
-    CHECK(co_await here.kept.set({.key = "a", .value = "new", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = "new", .keep_for = until_evicted}));
     CHECK_EQ(co_await text_of(here.kept, "a"), "new");
     CHECK_EQ(here.server.connections, 1U);
     CHECK_EQ(here.kept.stats().refused, 1U);
@@ -225,7 +225,7 @@ TEST_CASE("memcached: what does not fit the first command ends the connection") 
     static std::string says;
     says = wrong;
     run([](place& here) -> task<void> {
-      CHECK(co_await here.kept.remove("warm")); // which was number 1
+      CHECK(co_await drops(here.kept, "warm")); // which was number 1
       here.server.instead = [](std::string_view command, std::string answer) {
         return command.starts_with("mg") ? says : answer;
       };
@@ -273,7 +273,7 @@ TEST_CASE("memcached: a port on which each connection is closed at once is left 
 
 TEST_CASE("memcached: a server that vanished is noticed by the first call, however long ago") {
   run([](place& here) -> task<void> {
-    CHECK(co_await here.kept.set({.key = "a", .value = "1", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = "1", .keep_for = until_evicted}));
     here.server.vanish();
     (void)co_await here.wait(time::hours(3));
     std::string text;

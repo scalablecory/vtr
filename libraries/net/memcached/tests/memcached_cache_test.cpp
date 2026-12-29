@@ -7,6 +7,9 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/testing/panics.hpp>
@@ -40,13 +43,13 @@ task<bool> is_bad_key(task<T> call) {
 TEST_CASE("memcached: a value that was set is found until it is removed") {
   const auto told = run([](place& here) -> task<void> {
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "none");
-    CHECK(co_await here.kept.set({.key = "lamp", .value = "blue", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "lamp", .value = "blue", .keep_for = until_evicted}));
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "blue");
-    CHECK(co_await here.kept.set({.key = "lamp", .value = "red", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "lamp", .value = "red", .keep_for = until_evicted}));
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "red");
-    CHECK(co_await here.kept.remove("lamp"));
+    CHECK(co_await drops(here.kept, "lamp"));
     CHECK_EQ(co_await text_of(here.kept, "lamp"), "none");
-    CHECK(co_await here.kept.remove("lamp")); // it is not there, as was asked for
+    CHECK(co_await drops(here.kept, "lamp")); // it is not there, as was asked for
     CHECK_EQ(here.server.connections, 1U);
     const auto stats = here.kept.stats();
     CHECK(stats.connected);
@@ -63,14 +66,15 @@ TEST_CASE("memcached: a value that was set is found until it is removed") {
 
 TEST_CASE("memcached: a value is any bytes, and an empty one is not none") {
   run([](place& here) -> task<void> {
-    CHECK(co_await here.kept.set({.key = "a", .value = "", .keep_for = until_evicted}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = "", .keep_for = until_evicted}));
     const auto empty = co_await here.kept.get("a");
     REQUIRE(empty);
     CHECK(empty->text().empty());
     std::array<std::byte, 256> all;
     for (std::size_t i = 0; i < all.size(); ++i)
       all[i] = static_cast<std::byte>(i);
-    CHECK(co_await here.kept.set(
+    CHECK(co_await puts(
+        here.kept,
         {.key = "b", .value = std::span<const std::byte>(all), .keep_for = until_evicted}));
     const auto got = co_await here.kept.get("b");
     REQUIRE(got);
@@ -81,7 +85,7 @@ TEST_CASE("memcached: a value is any bytes, and an empty one is not none") {
 TEST_CASE("memcached: a time goes in whole seconds, and none of them is lost") {
   run([](place& here) -> task<void> {
     const auto keep = [&](memcached::keep_time time) {
-      return here.kept.set({.key = "a", .value = "v", .keep_for = time});
+      return puts(here.kept, {.key = "a", .value = "v", .keep_for = time});
     };
     CHECK(co_await keep(300_s));
     CHECK(co_await keep(time::nanoseconds(1)));
@@ -100,8 +104,8 @@ TEST_CASE("memcached: a time goes in whole seconds, and none of them is lost") {
 TEST_CASE("memcached: a value whose time is over is not kept, nor the one before it") {
   run([](place& here) -> task<void> {
     for (const auto time : {time::duration::zero(), time::seconds(-1), time::duration::min()}) {
-      CHECK(co_await here.kept.set({.key = "a", .value = "old", .keep_for = 10_s}));
-      CHECK(co_await here.kept.set({.key = "a", .value = "new", .keep_for = time}));
+      CHECK(co_await puts(here.kept, {.key = "a", .value = "old", .keep_for = 10_s}));
+      CHECK(co_await puts(here.kept, {.key = "a", .value = "new", .keep_for = time}));
       CHECK(here.server.entries.empty());
     }
     CHECK_EQ(here.kept.stats().refused, 0U);
@@ -112,10 +116,10 @@ TEST_CASE("memcached: a value over the most is not sent, and the one before it g
   run(
       [](place& here) -> task<void> {
         const std::string fits(1000, 'v');
-        CHECK(co_await here.kept.set({.key = "a", .value = fits, .keep_for = 10_s}));
+        CHECK(co_await puts(here.kept, {.key = "a", .value = fits, .keep_for = 10_s}));
         CHECK_EQ(co_await text_of(here.kept, "a"), fits);
         const std::string more(1001, 'v');
-        CHECK(!co_await here.kept.set({.key = "a", .value = more, .keep_for = 10_s}));
+        CHECK(!co_await puts(here.kept, {.key = "a", .value = more, .keep_for = 10_s}));
         CHECK(here.server.entries.empty());
         CHECK_EQ(here.server.log.back(), "md a O3");
         CHECK_EQ(here.kept.stats().refused, 1U);
@@ -144,7 +148,7 @@ TEST_CASE("memcached: a value of the largest size comes back as it was, in piece
     std::string value(1024 * 1024, '?');
     for (std::size_t i = 0; i < value.size(); ++i)
       value[i] = static_cast<char>(i * 7 + i / 251);
-    CHECK(co_await here.kept.set({.key = "a", .value = value, .keep_for = 10_s}));
+    CHECK(co_await puts(here.kept, {.key = "a", .value = value, .keep_for = 10_s}));
     for (const std::size_t piece : {65536U, 4095U}) {
       here.server.piece = piece;
       const auto got = co_await here.kept.get("a");
@@ -226,6 +230,31 @@ TEST_CASE("memcached: a key that would be more than one word is refused, and not
     CHECK_EQ(co_await text_of(here.kept, "a"), "none");
     CHECK_EQ(here.server.log.size(), before + 1);
   });
+}
+
+TEST_CASE("memcached: a key made on the spot is good, however late its call runs") {
+  run([](place& here) -> task<void> {
+    const std::string part(60, 'k'); // too long for a string that holds its letters itself
+    auto put = here.kept.set({.key = "one:" + part, .value = "1", .keep_for = until_evicted});
+    auto got = here.kept.get("one:" + part);
+    auto gone = here.kept.remove("one:" + part);
+    const std::string over_it(64, 'x');
+    CHECK(co_await std::move(put) == memcached::change::done);
+    CHECK_EQ((co_await std::move(got)).has_value(), true);
+    CHECK(co_await std::move(gone) == memcached::change::done);
+    CHECK_EQ(here.server.log[1], "mg one:" + part + " v O2");
+    CHECK(here.server.entries.empty());
+  });
+}
+
+TEST_CASE("memcached: a value that nobody would hold does not compile") {
+  using memcached::value_view;
+  CHECK(!std::is_constructible_v<value_view, std::string>);
+  CHECK(!std::is_constructible_v<value_view, const std::string>);
+  CHECK(std::is_constructible_v<value_view, std::string&>);
+  CHECK(std::is_constructible_v<value_view, const std::string&>);
+  CHECK(std::is_constructible_v<value_view, std::string_view>);
+  CHECK(std::is_constructible_v<value_view, const char*>);
 }
 
 TEST_CASE("memcached: an address is a host with or without a port") {

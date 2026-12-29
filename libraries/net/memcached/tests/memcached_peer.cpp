@@ -52,6 +52,11 @@ task<std::optional<std::string>> next_line(exec::executor& loop) {
   }
 }
 
+task<bool> puts(memcached::cache& to, memcached::entry what) {
+  const memcached::change is = co_await to.set(what);
+  co_return is == memcached::change::done;
+}
+
 std::string pattern(std::size_t size, std::size_t seed) {
   std::string out(size, '\0');
   for (std::size_t i = 0; i < size; ++i)
@@ -62,39 +67,40 @@ std::string pattern(std::size_t size, std::size_t seed) {
 task<std::string> values(memcached::cache& at, exec::executor& loop) {
   for (const std::size_t size : {0U, 1U, 4096U, 16384U, 100'000U, 1'000'000U}) {
     const std::string value = pattern(size, size);
-    if (!co_await at.set({.key = "a", .value = value, .keep_for = 1_min}))
+    if (!co_await puts(at, {.key = "a", .value = value, .keep_for = 1_min}))
       co_return "a value was not kept";
     const auto got = co_await at.get("a");
     if (!got || got->text() != value)
       co_return "a value did not come back";
   }
   const std::string longest(memcached::most_key, 'k');
-  if (!co_await at.set({.key = longest, .value = "long", .keep_for = time::hours(24 * 365)}))
+  if (!co_await puts(at, {.key = longest, .value = "long", .keep_for = time::hours(24 * 365)}))
     co_return "the longest key and time were refused";
   const auto kept = co_await at.get(longest); // a time over 30 days would be one in 1971
   if (!kept || kept->text() != "long")
     co_return "a value with a long time is gone";
-  if (!co_await at.set({.key = "a", .value = "x", .keep_for = time::duration::zero()}))
+  if (!co_await puts(at, {.key = "a", .value = "x", .keep_for = time::duration::zero()}))
     co_return "a value without a time was not taken off";
   const auto over = co_await at.get("a");
   if (over)
     co_return "a value without a time is there";
-  if (!co_await at.set({.key = "short", .value = "x", .keep_for = 1_s}))
+  if (!co_await puts(at, {.key = "short", .value = "x", .keep_for = 1_s}))
     co_return "a short time was refused";
   (void)co_await loop.sleep_for(3_s);
   const auto late = co_await at.get("short");
   if (late)
     co_return "a value outlived its time";
   for (int turn = 0; turn < 2; ++turn) { // the second time nothing is there
-    const bool gone = co_await at.remove(longest);
-    if (!gone)
+    const memcached::change gone = co_await at.remove(longest);
+    if (gone != memcached::change::done)
       co_return "a remove was not done";
   }
   const auto removed = co_await at.get(longest);
   if (removed)
     co_return "a removed value is there";
   // memcached's own largest: an item with its key and head is 1 MiB, so this one is too large.
-  if (co_await at.set({.key = "short", .value = pattern(1024 * 1024, 1), .keep_for = 1_min}))
+  const std::string large = pattern(1024 * 1024, 1);
+  if (co_await puts(at, {.key = "short", .value = large, .keep_for = 1_min}))
     co_return "a value was kept that is too large";
   const auto stats = at.stats();
   co_return stats.unanswered == 0 && stats.refused == 1 && stats.opened == 1 ? "good"
@@ -105,7 +111,7 @@ task<void> one_of_many(memcached::cache& at, std::size_t which, std::size_t& goo
   const std::string key = "caller" + std::to_string(which);
   for (std::size_t turn = 0; turn < 20; ++turn) {
     const std::string value = pattern((which * 37 + turn * 101) % 3000, which + turn);
-    const bool kept = co_await at.set({.key = key, .value = value, .keep_for = 1_min});
+    const bool kept = co_await puts(at, {.key = key, .value = value, .keep_for = 1_min});
     const auto got = co_await at.get(key);
     if (kept && got && got->text() == value)
       ++good;
@@ -133,8 +139,8 @@ task<std::string> fill(memcached::cache& at) {
   const std::string value = pattern(10'000, 3);
   for (int i = 0; i < 10'000; ++i) {
     const std::uint64_t before = at.stats().refused;
-    if (co_await at.set(
-            {.key = "fill" + std::to_string(i), .value = value, .keep_for = until_evicted}))
+    if (co_await puts(
+            at, {.key = "fill" + std::to_string(i), .value = value, .keep_for = until_evicted}))
       continue;
     co_return at.stats().refused == before + 1 ? "good" : "it failed otherwise";
   }
@@ -166,7 +172,7 @@ task<std::string> answer(Network& net, memcached::cache& at, std::string_view li
       if (got || what == "get")
         co_return got ? std::string(got->text()) : "none";
     } else {
-      const bool kept = co_await at.set({.key = key, .value = value, .keep_for = 1_min});
+      const bool kept = co_await puts(at, {.key = key, .value = value, .keep_for = 1_min});
       if (kept || what != "until-set")
         co_return kept ? "yes" : "no";
     }

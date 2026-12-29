@@ -87,7 +87,7 @@ task<void> ask(run_state& state, place& here, std::size_t key, io::cancel_token 
 task<void> change(run_state& state, place& here, std::size_t key, io::cancel_token stop) {
   key_state& mine = state.keys[key];
   if (state.one_of(4) == 0) {
-    const bool gone = co_await here.kept.remove(name_of(key), stop);
+    const bool gone = co_await drops(here.kept, name_of(key), stop);
     if (gone)
       mine.sure = mine.next;
     state.seen.removed += gone ? 1 : 0;
@@ -97,7 +97,7 @@ task<void> change(run_state& state, place& here, std::size_t key, io::cancel_tok
   mine.unsure.insert(number); // while it is on its way
   const std::string value = value_of(key, number);
   const bool kept =
-      co_await here.kept.set({.key = name_of(key), .value = value, .keep_for = 1_min}, stop);
+      co_await puts(here.kept, {.key = name_of(key), .value = value, .keep_for = 1_min}, stop);
   ++(kept ? state.seen.kept : state.seen.not_kept);
   if (!kept)
     co_return;
@@ -172,7 +172,7 @@ task<void> evening(run_state& state, place& here) {
   (void)co_await here.kept.get("wake");
   (void)co_await here.wait(100_ms);
   const bool kept =
-      co_await here.kept.set({.key = "last", .value = "good", .keep_for = until_evicted});
+      co_await puts(here.kept, {.key = "last", .value = "good", .keep_for = until_evicted});
   state.trial.must(kept, "a last call works");
   state.trial.must(here.server.open() <= 1, "{} connections are open", here.server.open());
   const auto stats = here.kept.stats();
