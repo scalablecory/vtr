@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string_view>
+#include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/when_any.hpp>
 #include <vtr/io/cancel.hpp>
@@ -33,13 +34,13 @@ task<void> serve(Network& net, services& with, post_office& others, const option
   const auto counting = [&](io::cancel_token end) {
     return with.counting.answer(others, [&with] { return with.counted(); }, end);
   };
-  const auto plain = [&](io::cancel_token end) {
-    return web::serve<api>(net, with, others, says, web::at{asked.listen}, patience, end);
+  const auto open_at = [&](std::string_view address, auto... how) {
+    return web::serve<api>(net, with, others, says, web::at{address}, patience, std::move(how)...);
   };
+  const auto plain = [&](io::cancel_token end) { return open_at(asked.listen, end); };
   const auto secure = [&](io::cancel_token end) {
-    return web::serve<api>(net, with, others, says, web::at{asked.listen_tls}, patience,
-                           web::https{.credentials = web::from_files(asked.certificate, asked.key)},
-                           end);
+    return open_at(asked.listen_tls,
+                   web::https{.credentials = web::from_files(asked.certificate, asked.key)}, end);
   };
   if (asked.listen_tls.empty())
     co_await exec::when_any(counting, plain);
