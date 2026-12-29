@@ -1,0 +1,11 @@
+$ clinic 192.0.2.53 dns.example
+Monday to Friday, 8:00 to 17:00
+(asked in private on 1 connection: [AAAA] clinic.example, [A] clinic.example; in the clear: 0)
+$ clinic 192.0.2.53 dns.other.example
+clinic.example: names could not be looked up in private: the name server's certificate is for another name
+$ clinic 127.0.0.2 dns.example
+clinic.example: names could not be looked up in private: the name server cannot be reached, or does not answer
+(now the clinic is in this computer's hosts file)
+$ clinic 127.0.0.2 dns.example
+Monday to Friday, 8:00 to 17:00
+(in the clear: 0)

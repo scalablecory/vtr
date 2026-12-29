@@ -112,6 +112,7 @@ public:
   [[nodiscard]] std::span<const known_server> servers() const noexcept {
     return std::span(servers_).first(count_);
   }
+  [[nodiscard]] Plain& plain() const noexcept { return *plain_; }
   // A clock that shows less than 2025-01-01 was never set, and no certificate can be checked. The
   // same bound as `before_vtr` in tls-connect's detail/secure_block.hpp, which refuses the
   // certificate: change both. It is asked for here so that a lookup fails before anything is sent,
@@ -236,6 +237,12 @@ private:
       unasked.type = type;
       unasked.code = status::server_failure;
       co_return unasked;
+    }
+    // A machine that has just been switched on may wait longer for its address than a lookup does
+    // for an answer.
+    if constexpr (requires { book::plain().wait_for_way(base::servers(), stop); }) {
+      if (!is_address(host.view()))
+        co_await book::plain().wait_for_way(base::servers(), stop);
     }
     const result found = co_await this->ask(host, type, stop);
     if (found.code != status::canceled)

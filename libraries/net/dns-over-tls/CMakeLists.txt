@@ -10,6 +10,19 @@ endforeach()
 # Through the finished calls of other libraries, which take a network and know nothing of this one.
 vtr_test(NAME dns_over_tls_test SOURCES tests/dns_over_tls_test.cpp
   DEPS dns-over-tls network-testing web-client web-server ntp-keeper sync)
+vtr_test(NAME dns_over_tls_office_test SOURCES tests/dns_over_tls_office_test.cpp
+  DEPS dns-over-tls web-client ntp net-config net-config-testing network-testing)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # its servers are a script's, in a network namespace
+  vtr_example(NAME clinic SOURCES examples/clinic.cpp DEPS dns-over-tls web-client net-system
+    OUTPUT examples/clinic.out DRIVER examples/clinic.py)
+endif()
+vtr_example(NAME clinic_test SOURCES examples/clinic_test.cpp
+  DEPS dns-over-tls web-client network-testing OUTPUT examples/clinic_test.out)
+vtr_example(NAME check_names SOURCES examples/check_names.cpp
+  DEPS dns-over-tls network-testing OUTPUT examples/check_names.out)
+vtr_example(NAME pill_box SOURCES examples/pill_box.cpp
+  DEPS dns-over-tls web-client ntp ntp-keeper net-config net-config-testing network-testing
+  OUTPUT examples/pill_box.out)
 if(TARGET dns_over_tls_memory_test) # its pages come from the test (refusing_pages.hpp)
   set_target_properties(dns_over_tls_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(dns_over_tls_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
