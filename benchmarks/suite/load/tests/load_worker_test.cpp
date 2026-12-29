@@ -424,7 +424,10 @@ TEST_CASE("load: a connection that ends after some answers costs no request") {
     CHECK(seen.connections > 1000);
     CHECK_EQ(told.lost, 0u);
     CHECK_EQ(told.right, told.asked);
-    CHECK((says_so ? told.sent_again : told.dropped) > 2 * seen.connections);
+    // All four go out again at each end, and one of eleven ends is in the warm-up, which does not
+    // count: 3.64 for each connection.
+    const auto again = static_cast<double>(says_so ? told.sent_again : told.dropped);
+    CHECK(near(again / static_cast<double>(seen.connections), 40.0 / 11, 0.1));
     CHECK_EQ(says_so ? told.dropped : told.sent_again, 0u);
     CHECK_EQ(told.failed_connects, 0u);
   }
@@ -492,6 +495,7 @@ TEST_CASE("load: a server that never answers leaves waits of which only the leas
     CHECK_EQ(told.done_in_time, 0u);
     CHECK_EQ(told.unanswered, told.asked);
     CHECK_EQ(told.latency.count(), told.asked);
+    CHECK_EQ(told.silent, 2u);
     // Those of the warm-up too, on which nothing comes: in the closed loop there are no others.
     CHECK(near(static_cast<double>(told.asked), rate > 0 ? 110 : 2, rate > 0 ? 30 : 0));
     CHECK(told.latency.within(10).at_least);
@@ -519,6 +523,47 @@ TEST_CASE("load: answers in small pieces and in chunks are read as well") {
     CHECK(told.right > 1000);
     CHECK_EQ(told.right, told.asked);
   }
+}
+
+TEST_CASE("load: answers and heads that fill the room to read into are read as well") {
+  // From one that just fits the first room to a head of nearly all that a head may have, some
+  // behind others in one piece. With 985 to 1000 the first room ends within "Content-Length: 5".
+  for (const std::size_t extra : {900, 985, 990, 995, 1000, 1024, 3000, 16'000}) {
+    load::part what = a_part();
+    what.at_once = 3;
+    what.warm_up = {}; // the room grows with the first answers, and these count
+    behaviour how;
+    how.answer = [extra](std::uint64_t) {
+      return "HTTP/1.1 200 OK\r\nX: " + std::string(extra, 'x') +
+             "\r\nContent-Length: 5\r\n\r\nhello";
+    };
+    const load::tally told = run(what, how);
+    CHECK(told.right > 1000);
+    CHECK_EQ(told.right, told.asked);
+  }
+  const std::string large(100'000, 'y');
+  const load::right_answer page{.status = 200, .content = large};
+  load::part what = a_part();
+  what.right = &page;
+  behaviour how;
+  how.answer = [&](std::uint64_t) {
+    return "HTTP/1.1 200 OK\r\nContent-Length: 100000\r\n\r\n" + large;
+  };
+  const load::tally told = run(what, how);
+  CHECK(told.right > 1000);
+  CHECK_EQ(told.right, told.asked);
+}
+
+TEST_CASE("load: the addresses behind one are counted on from it, at the same port") {
+  const auto at = [](std::uint8_t third, std::uint8_t last) {
+    return io::ipv6_endpoint(
+        io::ipv4_endpoint(io::ipv4_address::from_octets(127, 0, third, last), port));
+  };
+  CHECK(load::address_behind(at(0, 1), 0) == at(0, 1));
+  CHECK(load::address_behind(at(0, 1), 2) == at(0, 3));
+  CHECK(load::address_behind(at(0, 255), 1) == at(1, 0));
+  const io::ipv6_endpoint six(io::ipv6_address::loopback(), port);
+  CHECK(load::address_behind(six, 0) == six);
 }
 
 TEST_CASE("load: a content that ends with the connection is whole at its end") {

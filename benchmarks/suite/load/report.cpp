@@ -13,14 +13,10 @@ namespace {
 
 // Over this share of its time the tool may be what limits the requests.
 constexpr double busy_share = 0.7;
+// Behind the number of requests whose connection ended after an idle time.
+constexpr const char* perhaps_dropped = " perhaps dropped";
 // How far the share of the runs may be from the one that the rate was found for.
 double share_may_move(double wanted) { return std::clamp(0.1 * wanted, 0.01, 0.05); }
-
-std::string percent(double share) {
-  std::array<char, 32> text;
-  std::snprintf(text.data(), text.size(), "%.1f %%", share * 100);
-  return text.data();
-}
 
 std::string padded(std::string text, std::size_t width) {
   return text.size() < width ? std::string(width - text.size(), ' ') + text : text;
@@ -101,6 +97,18 @@ void add_failures(std::string& out, const tally& all) {
     out += with_commas(all.failed_connects) + " times the server did not take a connection.\n";
 }
 
+// So that a server that keeps its connections is not compared unawares with one that does not.
+void add_new_connections(std::string& out, const tally& all, bool secure) {
+  const std::uint64_t made = all.connected_in_time;
+  if (made == 0)
+    return;
+  out += with_commas(made) + (made == 1 ? " new connection was" : " new connections were") +
+         " made in the measured time" + (secure ? ", each with a TLS handshake" : "") + ", for " +
+         with_commas(all.ended_in_time) +
+         " requests. That is work of the server, and in the times of the requests that waited for "
+         "it.\n";
+}
+
 // A run in which some connections had answers and others never one.
 void add_silent(std::string& out, std::size_t connections, std::span<const tally> runs) {
   std::uint64_t most = 0;
@@ -118,7 +126,8 @@ void add_silent(std::string& out, std::size_t connections, std::span<const tally
 // What the numbers of the runs are weakened by.
 struct doubts {
   tally all;
-  double share = 0; // the median, when it is known
+  double share = 0;   // the median, when it is known
+  double busiest = 0; // of all runs
   bool rate_not_held = false, tool_late = false;
   bool share_moved = false;
   bool one_thread_full = false; // while the server's processors are not
@@ -138,7 +147,9 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
   }
   if (!server.shares.empty()) {
     out.share = median(server.shares);
-    out.one_thread_full = server.busiest > full_thread && out.share < full_server;
+    if (!server.busiest.empty())
+      out.busiest = *std::max_element(server.busiest.begin(), server.busiest.end());
+    out.one_thread_full = out.busiest > full_thread && out.share < full_server;
     if (!what.server_cpu.empty()) {
       const double wanted = what.server_cpu.front() / 100.0;
       out.share_moved = std::abs(out.share - wanted) > share_may_move(wanted);
@@ -180,6 +191,39 @@ std::string whole_percent(double share) {
   return text.data();
 }
 
+std::string percent(double share) {
+  std::array<char, 32> text;
+  std::snprintf(text.data(), text.size(), "%.1f %%", share * 100);
+  return text.data();
+}
+
+limit what_stops(double wanted, const server_look& last, const server_look& most,
+                 double tool_busy) noexcept {
+  if (most.busiest > full_thread && most.share <= full_server)
+    return limit::thread;
+  if (line_is_why(last.share, last.in_line, wanted))
+    return limit::line;
+  if (most.share > full_server)
+    return limit::processors;
+  return tool_busy > busy_share ? limit::tool : limit::elsewhere;
+}
+
+std::string full_text(std::uint32_t wanted, double share, std::size_t processors, limit why) {
+  // To the decimal that is told, it has got there, and does not stay.
+  const bool just = share * 100 + 0.05 >= wanted;
+  return "  " + std::to_string(wanted) +
+         (just ? " % is all that this server can use, so it does not stay there: it is full at "
+               : " % is more than this server can use: it is full at ") +
+         percent(share) + " of " + processors_text(processors) +
+         (why == limit::thread ? ", since one of its threads computes all the time.\n" : ".\n");
+}
+
+std::string rough_rate(double rate_of_a_point) {
+  if (rate_of_a_point <= 0.1)
+    return "";
+  return "1 point of its CPU is " + whole_percent(rate_of_a_point) + " of the rate";
+}
+
 std::string processors_text(std::size_t count) {
   return with_commas(count) + (count == 1 ? " processor" : " processors");
 }
@@ -190,6 +234,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
   std::vector<std::string> out;
   if (in.all.went_wrong() != 0)
     out.push_back(with_commas(in.all.went_wrong()) + " went wrong");
+  if (in.all.idle_dropped != 0)
+    out.push_back(with_commas(in.all.idle_dropped) + perhaps_dropped);
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
   if (in.rate_not_held)
@@ -242,6 +288,7 @@ std::string run_line(const options& what, std::size_t number, const tally& seen)
          with_commas(a_second(what, seen.done_in_time)) + " requests a second, P50 " +
          time_text(seen.latency.within(500)) + ", P99 " + time_text(seen.latency.within(990)) +
          (seen.went_wrong() != 0 ? "; " + with_commas(seen.went_wrong()) + " went wrong" : "") +
+         (seen.idle_dropped != 0 ? "; " + with_commas(seen.idle_dropped) + perhaps_dropped : "") +
          "\n";
 }
 
@@ -266,8 +313,8 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   const doubts in = doubts_of(what, threads, runs, server);
   const tally& all = in.all;
 
-  std::string out = "\nhttp://" + what.to.authority + what.to.path + "\nHTTP/1.1, " +
-                    with_commas(what.connections) +
+  std::string out = "\n" + what.to.address() + "\nHTTP/1.1" +
+                    (what.to.secure ? " by TLS 1.3, " : ", ") + with_commas(what.connections) +
                     (what.connections == 1 ? " connection, " : " connections, ") +
                     with_commas(what.at_once) + " at once on each, ";
   out += what.rate > 0 ? with_commas(static_cast<std::uint64_t>(what.rate)) + " requests a second"
@@ -298,10 +345,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     rates("due a second", &tally::due_in_time);
   rates("requests a second", &tally::done_in_time);
   if (!server.shares.empty()) {
-    row used{"server's CPU", {}};
-    for (const double value : of_runs(server.shares, std::less<>()))
-      used.cells.push_back(percent(value));
-    rows.push_back(std::move(used));
+    const auto parts = [&](std::string_view name, const std::vector<double>& values) {
+      row out_row{name, {}};
+      for (const double value : of_runs(values, std::less<>()))
+        out_row.cells.push_back(percent(value));
+      rows.push_back(std::move(out_row));
+    };
+    parts("server's CPU", server.shares);
+    if (!server.busiest.empty())
+      parts("its busiest thread", server.busiest);
   }
   rows.push_back(times("latency P50", runs, [](const tally& t) { return t.latency.within(500); }));
   rows.push_back(times("latency P90", runs, [](const tally& t) { return t.latency.within(900); }));
@@ -321,6 +373,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   out += "\n";
 
   add_failures(out, all);
+  add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);
   if (what.rate > 0) {
     const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs.size();
@@ -346,13 +399,15 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (!server.shares.empty())
     out += "The server's CPU is what " + server.name + " computed, of the time of " +
            processors_text(server.processors) +
-           (what.server_processors != 0 ? ", as --server-processors says.\n"
-                                        : ", on which it may run.\n");
+           (what.server_processors != 0 ? ", as --server-processors says."
+                                        : ", on which it may run.") +
+           " Its busiest thread is told of one processor: near 100 % its requests wait for that "
+           "thread, however idle the other processors are.\n";
   if (server.hidden != 0)
     out += "Beside it " + with_commas(server.hidden) +
            " more sockets listen there, of processes of another user, whose work is not in it.\n";
   if (in.one_thread_full)
-    out += "One thread of the server computed for " + whole_percent(server.busiest) +
+    out += "One thread of the server computed for " + whole_percent(in.busiest) +
            " of the time: it is full, though the server's processors are not.\n";
   if (in.server_in_line)
     out += in_line_text(server.in_line) + ", so the times are longer than its own.\n";
@@ -374,12 +429,13 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   return out;
 }
 
-std::string summary(const options& what, std::size_t processors,
+std::string summary(const options& what, std::string_view server, std::size_t processors,
                     std::span<const share_result> all) {
   constexpr std::size_t width = 13;
-  std::string out = "\nThe server's CPU, of " + processors_text(processors) + "\n" +
-                    "asked for      used    requests a second" + padded("P50", width) +
-                    padded("P90", width) + padded("P99", width) + "\n";
+  std::string out = "\nThe CPU that " + std::string(server) + " used, of " +
+                    processors_text(processors) + "\n" +
+                    "asked for      used    its busiest thread    requests a second" +
+                    padded("P50", width) + padded("P90", width) + padded("P99", width) + "\n";
   for (const share_result& each : all) {
     out += padded(std::to_string(each.asked) + " %", 9);
     if (!each.missing.empty()) {
@@ -389,7 +445,7 @@ std::string summary(const options& what, std::size_t processors,
     std::vector<std::uint64_t> rates;
     for (const tally& run : each.runs)
       rates.push_back(a_second(what, run.done_in_time));
-    out += padded(percent(each.share), 10) +
+    out += padded(percent(each.share), 10) + padded(percent(each.busiest), 22) +
            padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
     for (const std::uint32_t place : {500U, 900U, 990U})
       out +=

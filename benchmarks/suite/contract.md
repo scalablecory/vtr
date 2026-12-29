@@ -216,6 +216,10 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 and database are `shop`. It uses the processors that it was started with, and ends at
 SIGTERM or Ctrl-C.
 
+With `--listen-tls 127.0.0.1:8443 --certificate FILE --key FILE`, both files PEM, it
+answers the same calls there as well, by TLS 1.3 alone: HTTP/1.1 and HTTP/2, as the client
+asks for by ALPN.
+
 ## The data at the start
 
 Made by the database from the formulas in `data.sql`, so that it is the same everywhere

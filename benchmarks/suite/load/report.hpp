@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "histogram.hpp"
@@ -29,7 +30,9 @@ struct server_use {
   std::vector<double> shares; // of their time, from 0 to 1, one for each run; none: not seen
   // Of the time in which its threads wanted a processor, the part in which another thread had it.
   double in_line = 0;
-  double busiest = 0;      // of its threads, the part of the time in which it computed
+  // The part of the time for which the busiest of its threads computed: 1 is a full thread. One
+  // for each run, where there are shares.
+  std::vector<double> busiest = {};
   std::size_t hidden = 0;  // sockets that listen beside its own, of processes of other users
   bool too_little = false; // it computed less than so many requests can need: somebody else did
 };
@@ -48,9 +51,35 @@ inline constexpr double full_server = 0.85;
 // there it would have come at least half-way from `share` to `wanted`. A server that computes next
 // to nothing stands in line for a large part of that, and has lost nothing by it.
 [[nodiscard]] bool line_is_why(double share, double in_line, double wanted) noexcept;
+
+// What the server computed in one look: its share, and of its threads the busiest and the line.
+struct server_look {
+  double share = 0, busiest = 0, in_line = 0;
+};
+// What kept a server from a share.
+enum class limit : std::uint8_t {
+  thread,     // one of its threads is full; more processors would change nothing
+  line,       // it stood in line for its processors
+  processors, // they are full
+  tool,       // the tool's own threads were busy
+  elsewhere,  // it waited for something that is no processor
+};
+// By the last look and the one with the largest share, and the part of the time for which the
+// tool's threads were busy. A full thread comes first: it stands in line as well, a little, and
+// no other program has to stop for it.
+[[nodiscard]] limit what_stops(double wanted, const server_look& last, const server_look& most,
+                               double tool_busy) noexcept;
+// "  75 % is more than this server can use: it is full at 24.6 % of 4 processors, ...", for one
+// that is full at `share`.
+[[nodiscard]] std::string full_text(std::uint32_t wanted, double share, std::size_t processors,
+                                    limit why);
+// What makes a found rate less exact, for the summary too; empty when a point of the server's
+// processors is a small part of the rate (share_search::rate_of_a_point).
+[[nodiscard]] std::string rough_rate(double rate_of_a_point);
 [[nodiscard]] std::string too_little_text();
-// "27 %".
+// "27 %", and "27.4 %".
 [[nodiscard]] std::string whole_percent(double share);
+[[nodiscard]] std::string percent(double share);
 // "1 processor", "4 processors".
 [[nodiscard]] std::string processors_text(std::size_t count);
 // "Its threads stood in line for a processor for 19 % of the time that they wanted one", without
@@ -80,11 +109,13 @@ struct share_result {
   std::uint32_t asked = 0; // percent
   std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
   double share = 0;        // that was measured, the median of the runs
+  double busiest = 0;      // of its threads, the same
   std::vector<tally> runs;
   std::vector<std::string> flaws;
 };
-// The medians of several shares of so many processors under each other.
-[[nodiscard]] std::string summary(const options& what, std::size_t processors,
-                                  std::span<const share_result> all);
+// The medians of several shares under each other. `server` is the program whose shares they are,
+// of so many processors.
+[[nodiscard]] std::string summary(const options& what, std::string_view server,
+                                  std::size_t processors, std::span<const share_result> all);
 
 } // namespace load

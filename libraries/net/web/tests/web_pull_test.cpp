@@ -47,6 +47,14 @@ std::string_view get_text(seen& s) {
 
 struct api : web::routes<web::post<"/text", post_text>, web::get<"/text", get_text>> {};
 
+// A whole-body handler beside a described-body route: the table pulls for the PUT too,
+// though the POST's body parameter is the other route.
+std::string_view put_bytes(seen& s, web::body_bytes body) {
+  s.body.assign(reinterpret_cast<const char*>(body.data()), body.size());
+  return "taken";
+}
+struct raw_beside_api : web::routes<web::post<"/text", post_text>, web::put<"/text", put_bytes>> {};
+
 // Body routes and a bodyless one that take the request's cause: its id as the body ("#7").
 std::string caused_text(web::cause why) { return "#" + std::to_string(why.id); }
 std::string_view post_caused(seen& s, text_body body, web::cause why) {
@@ -77,6 +85,34 @@ struct peek {
 constexpr std::size_t text_limit = 100;
 struct limited_api : web::routes<web::post<"/text", post_text, web::json_limit<text_limit>>,
                                  web::put<"/text", post_text>, web::get<"/text", get_text>> {};
+
+// A streaming body route and a bodyless route beside it: the reader gives pieces as they
+// arrive without the router holding them.
+web::handler_task<std::string_view> stream_text(seen& s, web::body_reader& body,
+                                                web::arena& arena) {
+  (void)arena;
+  std::string got;
+  for (;;) {
+    const auto piece = co_await body.read();
+    if (!piece)
+      co_return "failed";
+    if (piece->empty())
+      break;
+    got.append(reinterpret_cast<const char*>(piece->data()), piece->size());
+  }
+  s.body = std::move(got);
+  co_return "streamed";
+}
+struct stream_api : web::routes<web::post<"/text", stream_text>, web::get<"/text", get_text>> {};
+
+// A handler that binds the request sees no body in any table (bind.hpp).
+std::string_view see_request(seen& s, const http::request& rq) {
+  s.body.assign(reinterpret_cast<const char*>(rq.body.data()), rq.body.size());
+  return "seen";
+}
+struct request_only_api : web::routes<web::post<"/text", see_request>> {};
+struct request_beside_api
+    : web::routes<web::post<"/text", post_text>, web::put<"/text", see_request>> {};
 
 // A body given in pieces, as a server's reader gives them: each read() the next piece,
 // then an empty one, or a failure in place of the end with `fails`. With `squat`, each
@@ -137,15 +173,18 @@ struct pull_fixture {
   template <class Router>
   std::pair<std::uint16_t, std::string>
   send(Router& r, std::string_view method, scripted_reader& reader, std::uint64_t length,
-       web::cause_source* causes = nullptr, web::cause why = {}) {
+       web::cause_source* causes = nullptr, web::cause why = {}, bool with_body = true) {
     http::request_head head{};
     head.method = method;
     head.target = "/text";
     head.host = "example.com";
-    head.body = length != 0 ? http::framing::length : http::framing::chunked;
+    head.body = !with_body    ? http::framing::none
+                : length != 0 ? http::framing::length
+                              : http::framing::chunked;
     head.content_length = length;
     http::body_stream stream(reader);
-    vtr::http::detail::detach_state lent{nullptr, nullptr, 0, 0, 0, true, &stream};
+    vtr::http::detail::detach_state lent{
+        nullptr, nullptr, 0, 0, 0, true, with_body ? &stream : nullptr};
     vtr::alloc::arena arena(*source);
     reader.arena = &arena;
     http::request rq(head, {}, &lent, arena);
@@ -196,6 +235,89 @@ std::string pattern(std::size_t n, char from) {
 TEST_CASE("web pull: a router with a body route is a pulling handler, one without is not") {
   CHECK(http::pulling_handler<web::router<api, seen>>);
   CHECK(!http::pulling_handler<web::router<plain_api, seen>>);
+}
+
+TEST_CASE("web pull: a whole-body route beside a described-body route still gets its body") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<raw_beside_api, seen> r(s);
+  scripted_reader reader{.pieces = {"ab", "cd"}};
+  const auto [status, body] = f.send(r, "PUT", reader, 4);
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "taken");
+  CHECK_EQ(s.body, "abcd");
+  scripted_reader other{.pieces = {"xy"}};
+  const auto [post_status, post_body] = f.send(r, "POST", other, 2);
+  CHECK_EQ(post_status, 200);
+  CHECK_EQ(post_body, "taken");
+  CHECK_EQ(s.body, "xy");
+}
+
+TEST_CASE("web pull: a body_reader route reads a body larger than the arena as it arrives") {
+  pull_fixture<8 * 1024> f;
+  seen s;
+  web::router<stream_api, seen> r(s);
+  scripted_reader reader{.pieces = {pattern(5000, 'a'), pattern(5000, 'b'), pattern(5000, 'c')}};
+  const std::string whole = reader.pieces[0] + reader.pieces[1] + reader.pieces[2];
+  const auto [status, body] = f.send(r, "POST", reader, whole.size());
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "streamed");
+  CHECK(s.body == whole);
+  CHECK_EQ(reader.reads, 4u);
+  CHECK(f.used < 4096); // only the handler's frame, not the body
+}
+
+TEST_CASE("web pull: a body_reader route reads an empty piece when the request has no body") {
+  pull_fixture<8 * 1024> f;
+  seen s;
+  web::router<stream_api, seen> r(s);
+  scripted_reader reader{};
+  const auto [status, body] = f.send(r, "POST", reader, 0, nullptr, {}, false);
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "streamed");
+  CHECK(s.body.empty());
+  CHECK_EQ(reader.reads, 0u);
+}
+
+TEST_CASE("web pull: a bodyless route beside a body_reader route reads no body") {
+  pull_fixture<8 * 1024> f;
+  seen s;
+  web::router<stream_api, seen> r(s);
+  scripted_reader reader{.pieces = {pattern(4000, 'a')}};
+  const auto [status, body] = f.send(r, "GET", reader, 4000);
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "got");
+  CHECK_EQ(reader.reads, 0u);
+  CHECK_EQ(s.gets, 1u);
+}
+
+TEST_CASE("web: a handler's request has no raw body whichever route table it is in") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::router<request_only_api, seen> plain(s);
+  web::router<request_beside_api, seen> beside(s);
+  const std::string text = "abcd";
+  const auto send_body = [&](auto& r, std::string_view method) {
+    http::request_head head{};
+    head.method = method;
+    head.target = "/text";
+    head.host = "example.com";
+    head.body = http::framing::length;
+    head.content_length = text.size();
+    vtr::alloc::arena arena(*f.source);
+    vtr::http::detail::detach_state lent{nullptr, nullptr, 0, 0, 0, true, nullptr};
+    const http::request rq(head, std::as_bytes(std::span(text.data(), text.size())), &lent, arena);
+    vtr::lease out = f.pool.try_acquire(http::response::header_room);
+    http::response rs(out);
+    (void)r(rq, rs);
+    return rs.status;
+  };
+  CHECK_EQ(send_body(plain, "POST"), 200);
+  CHECK(s.body.empty());
+  CHECK_EQ(send_body(beside, "PUT"), 200);
+  CHECK(s.body.empty());
+  CHECK_EQ(send_body(beside, "POST"), 200); // the described body still binds
+  CHECK_EQ(s.body, text);
 }
 
 TEST_CASE("web pull: a declared body in pieces is read whole into the arena, allocated once") {

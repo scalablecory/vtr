@@ -63,7 +63,36 @@ class Program(unittest.TestCase):
         self.assertIn('--runs takes a whole number from 1 to 1000, not "0"', done.stderr)
         done = load(1, '--connections=1000000')
         self.assertEqual(done.returncode, 2)
-        self.assertIn('connections to one server, not 1000000', done.stderr)
+        self.assertRegex(done.stderr, r'ports for [0-9,]+ connections to one address, not for '
+                                      r'1,000,000\. .* add --addresses \d+\n$|ulimit -Hn')
+
+    def test_ten_thousand_connections(self):
+        with server(2000) as (port, _):
+            done = load(port, '--connections=10000', '--rate=2000')
+            few = load(port, '--connections=64', '--rate=2000')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('HTTP/1.1, 10,000 connections,', done.stdout)
+        self.assertNotIn('lost', done.stdout)
+        # Each request has its own connection, and waits no longer for that.
+        self.assertLess(ms(done.stdout, 'P50'), ms(few.stdout, 'P50') * 1.25)
+
+    def test_the_connections_go_to_all_addresses(self):
+        def came(port, address):
+            """The connections of the run there: this side ended them, so the system keeps them."""
+            there = '%02X00007F:%04X' % (address, port)
+            count = 0
+            for name in ('tcp', 'tcp6'):
+                with open('/proc/net/' + name, encoding='ascii') as lines:
+                    count += sum(line.split()[2].endswith(there) for line in lines)
+            return count
+        with server(1000, -1, 0, 0, 'two') as (port, _):
+            done = load(port, '--connections=20', '--addresses=2')
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertGreaterEqual(came(port, 2), 10)
+            self.assertLess(came(port, 2), 13)
+            more = load(port, '--addresses=3')
+        self.assertEqual(more.returncode, 1)
+        self.assertIn('nobody answers at 127.0.0.3:%d: with --addresses 3 ' % port, more.stderr)
 
 
 if __name__ == '__main__':

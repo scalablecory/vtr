@@ -55,18 +55,27 @@ template <io::byte_stream Stream, io::timer_service Timers, class Handler, class
 class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
   vtr::task<io::result<std::span<const std::byte>>> read() {
-    if (error_)
+    if constexpr (watches_peer)
+      if (watch_ != nullptr && watch_->task.valid())
+        co_await c_->pause_watch(*watch_);
+    if (error_) {
+      resume_watch_after_read();
       co_return std::unexpected(*error_);
+    }
     compact();
-    if (finished_)
+    if (finished_) {
+      resume_watch_after_read();
       co_return std::span<const std::byte>{};
+    }
     if (!continued_) {
       continued_ = true;
       // 100-continue only once the handler wants the body, and only if the client is
       // still waiting for it (nothing beyond the head has arrived).
       if (head_->expect_continue && in_->size() == h_) {
-        if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n"))
+        if (!co_await c_->send_raw("HTTP/1.1 100 Continue\r\n\r\n")) {
+          note_peer_loss(peer_loss::failed);
           co_return fail(io::error::connection_reset, 0, "");
+        }
       }
     }
     auto* base = in_->bytes().data();
@@ -75,6 +84,7 @@ public:
       if (head_->body == framing::length) {
         if (remaining_ == 0) {
           finish();
+          resume_watch_after_read();
           co_return std::span<const std::byte>{};
         }
         if (in_->size() > s) {
@@ -83,22 +93,29 @@ public:
           remaining_ -= n;
           received_ += n;
           raw_ = s + n;
+          resume_watch_after_read();
           co_return std::span<const std::byte>(base + s, n);
         }
       } else if (ended_) {
         // The last chunk and the trailer section are in (compacted behind the head): the
         // trailers go into the request's arena, as the head did.
         parse_error e;
-        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_, e))
+        if (!c_->parse_trailers_into({reinterpret_cast<const char*>(base) + h_, kept_}, *head_,
+                                     e)) {
+          resume_watch_after_read();
           co_return fail(e.status == 503 ? io::error::no_buffer_space : io::error::invalid_argument,
                          e.status, e.reason);
+        }
         finish();
+        resume_watch_after_read();
         co_return std::span<const std::byte>{};
       } else if (in_->size() > s) {
         auto res =
             dec_.feed({reinterpret_cast<char*>(base) + s, in_->size() - s}, c_->cfg_->limits);
-        if (res.failed)
+        if (res.failed) {
+          resume_watch_after_read();
           co_return fail(io::error::invalid_argument, dec_.error().status, dec_.error().reason);
+        }
         raw_ = s + res.consumed;
         if (res.trailer_size) {
           pend_from_ = s + res.trailer_from;
@@ -107,26 +124,42 @@ public:
         ended_ = res.done;
         if (res.produced) {
           received_ += res.produced;
+          resume_watch_after_read();
           co_return std::span<const std::byte>(base + s, res.produced);
         }
         compact();
         continue; // ended, or the input was a partial line: decide again
       }
-      if (in_->tailroom() == 0)
+      if (in_->tailroom() == 0) {
+        resume_watch_after_read();
         co_return fail(io::error::invalid_argument, 431, "chunk line or trailers too large");
+      }
+      if constexpr (watches_peer) {
+        if (watch_ != nullptr && watch_->lost != peer_loss::none) {
+          if (watch_->lost == peer_loss::eof)
+            co_return fail(io::error::connection_reset, 400, "request body incomplete");
+          co_return fail(io::error::connection_reset, 0, "");
+        }
+      }
       const auto r = co_await c_->read_more(*in_, phase_, stop_);
       base = in_->bytes().data();
       if (r == read_result::timeout) {
         ++c_->stats_->timeouts;
+        resume_watch_after_read();
         co_return fail(io::error::timed_out, 408, "request body timeout");
       }
       // The client closed its side before the body's end (RFC 9112 section 8: an
       // incomplete message): answered 400 if no response has started. A read that failed
       // (a reset, the server's stop) has no one to answer.
-      if (r == read_result::eof)
+      if (r == read_result::eof) {
+        note_peer_loss(peer_loss::eof);
         co_return fail(io::error::connection_reset, 400, "request body incomplete");
-      if (r != read_result::data)
+      }
+      if (r != read_result::data) {
+        if (!stop_.requested())
+          note_peer_loss(peer_loss::failed);
         co_return fail(io::error::connection_reset, 0, "");
+      }
     }
   }
   // Reads the rest of the body and discards it, so the next request can be found. False
@@ -149,6 +182,21 @@ public:
     }
   }
   [[nodiscard]] bool done() const noexcept { return finished_; }
+  // What `in` holds of the body without consuming it, for the peer watch: incomplete, all
+  // of it with nothing after it, or all of it with bytes after it (a pipelined request).
+  [[nodiscard]] body_buffered buffered_state() const noexcept {
+    if (finished_)
+      return raw_ < in_->size() ? body_buffered::more : body_buffered::complete;
+    if (head_->body == framing::length) {
+      const std::size_t avail = in_->size() - raw_;
+      if (remaining_ > avail)
+        return body_buffered::incomplete;
+      return remaining_ < avail ? body_buffered::more : body_buffered::complete;
+    }
+    if (!ended_)
+      return body_buffered::incomplete;
+    return raw_ < in_->size() ? body_buffered::more : body_buffered::complete;
+  }
   [[nodiscard]] std::uint64_t received() const noexcept { return received_; }
   [[nodiscard]] std::span<const field> trailers() const noexcept { return head_->trailers(); }
   // The request's arena (as http::request::arena()), for what the handler allocates for
@@ -175,6 +223,21 @@ public:
 
 private:
   friend class connection;
+  // Restarts the peer watch after handing a piece or the body's end back to the handler.
+  void resume_watch_after_read() {
+    if constexpr (watches_peer)
+      if (watch_ != nullptr)
+        c_->resume_watch(watch_);
+  }
+  // Records that the peer went and requests the handler's stop.
+  void note_peer_loss(peer_loss loss) {
+    if constexpr (watches_peer)
+      if (watch_ != nullptr) {
+        watch_->lost = loss;
+        if (watch_->dropped != nullptr)
+          watch_->dropped->request_cancel();
+      }
+  }
   body_reader(connection* c, vtr::lease* in, std::size_t head_size, request_head* head,
               time::instant deadline, io::cancel_token stop) noexcept
       : c_(c), in_(in), head_(head), h_(head_size), raw_(head_size), phase_(*c->t_, deadline, stop),
@@ -239,6 +302,9 @@ private:
   std::size_t pend_from_ = 0, pend_len_ = 0; // trailer bytes from the last feed
   read_phase phase_;                         // the body timeout, for every read of the body
   io::cancel_token stop_;
+  // The request's peer watch, while the handler runs; empty for a streaming-only handler.
+  [[no_unique_address]]
+  std::conditional_t<watches_peer, peer_watch*, not_pulled> watch_{};
   std::uint64_t remaining_; // Content-Length bytes still to come
   std::uint64_t received_ = 0;
   chunked_decoder dec_;

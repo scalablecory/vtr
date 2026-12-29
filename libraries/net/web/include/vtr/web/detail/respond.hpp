@@ -10,12 +10,19 @@
 
 namespace vtr::web::detail {
 
-// The reason phrase (RFC 9110 15) of a 4xx or 5xx status, with a newline: a rejection's
-// body. A status without a phrase here gets "Client Error" or "Server Error".
+// The reason phrase (RFC 9110 15; 429, 507 and the other registered names) of a 4xx or
+// 5xx status, with a newline: a rejection's body. A status without a phrase here gets
+// "Client Error" or "Server Error".
 [[nodiscard]] std::string_view reason_of(std::uint16_t code) noexcept;
 
 // Sets `code`; a 4xx or 5xx gets its reason phrase as a text body.
 void write_status(http::response& rs, std::uint16_t code) noexcept;
+
+// 401 Unauthorized (RFC 9110 15.5.2) with its reason phrase as the body and the
+// WWW-Authenticate field (RFC 9110 11.6.1) holding `challenge` (results.hpp's
+// unauthorized_t). A response with no room for the field is a 500 with its reason instead:
+// a 401 without its challenge is not a valid response.
+void write_unauthorized(http::response& rs, std::string_view challenge) noexcept;
 
 // 503 with its reason phrase and Retry-After: `retry_after_s` rounded up to a power of two
 // (at least 1, at most 2^17), from a constant table (results.hpp's unavailable_t).

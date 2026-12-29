@@ -3,7 +3,7 @@
 // that is empty while its clock is not set (no Date then); http_test's served case shows
 // the field. A request head's version as an access log names it (version_text). And the
 // comparison of a Host field with an :authority that http2 and http3 share
-// (detail::same_authority).
+// (detail::same_authority), and the standard statuses' reason phrases.
 #include <cstdint>
 #include <optional>
 #include <string_view>
@@ -86,4 +86,78 @@ TEST_CASE("http: Host and :authority name one entity after RFC 3986 6.2's normal
     CHECK_EQ(http::detail::same_authority(w.a, w.b, w.scheme), w.same);
     CHECK_EQ(http::detail::same_authority(w.b, w.a, w.scheme), w.same); // either order
   }
+}
+
+TEST_CASE("http: the standard statuses have their reason phrase") {
+  struct status_phrase {
+    std::uint16_t status;
+    std::string_view phrase;
+  };
+  static constexpr status_phrase cases[] = {
+      {100, "Continue"},
+      {101, "Switching Protocols"},
+      {102, "Processing"},
+      {103, "Early Hints"},
+      {200, "OK"},
+      {201, "Created"},
+      {202, "Accepted"},
+      {203, "Non-Authoritative Information"},
+      {204, "No Content"},
+      {205, "Reset Content"},
+      {206, "Partial Content"},
+      {207, "Multi-Status"},
+      {208, "Already Reported"},
+      {226, "IM Used"},
+      {300, "Multiple Choices"},
+      {301, "Moved Permanently"},
+      {302, "Found"},
+      {303, "See Other"},
+      {304, "Not Modified"},
+      {305, "Use Proxy"},
+      {307, "Temporary Redirect"},
+      {308, "Permanent Redirect"},
+      {400, "Bad Request"},
+      {401, "Unauthorized"},
+      {402, "Payment Required"},
+      {403, "Forbidden"},
+      {404, "Not Found"},
+      {405, "Method Not Allowed"},
+      {406, "Not Acceptable"},
+      {407, "Proxy Authentication Required"},
+      {408, "Request Timeout"},
+      {409, "Conflict"},
+      {410, "Gone"},
+      {411, "Length Required"},
+      {412, "Precondition Failed"},
+      {413, "Content Too Large"},
+      {414, "URI Too Long"},
+      {415, "Unsupported Media Type"},
+      {416, "Range Not Satisfiable"},
+      {417, "Expectation Failed"},
+      {421, "Misdirected Request"},
+      {422, "Unprocessable Content"},
+      {423, "Locked"},
+      {424, "Failed Dependency"},
+      {425, "Too Early"},
+      {426, "Upgrade Required"},
+      {428, "Precondition Required"},
+      {429, "Too Many Requests"},
+      {431, "Request Header Fields Too Large"},
+      {451, "Unavailable For Legal Reasons"},
+      {500, "Internal Server Error"},
+      {501, "Not Implemented"},
+      {502, "Bad Gateway"},
+      {503, "Service Unavailable"},
+      {504, "Gateway Timeout"},
+      {505, "HTTP Version Not Supported"},
+      {506, "Variant Also Negotiates"},
+      {507, "Insufficient Storage"},
+      {508, "Loop Detected"},
+      {510, "Not Extended"},
+      {511, "Network Authentication Required"},
+  };
+  for (const status_phrase& item : cases)
+    CHECK_EQ(http::reason_phrase(item.status), item.phrase);
+  CHECK_EQ(http::reason_phrase(418), "Status");
+  CHECK_EQ(http::reason_phrase(599), "Status");
 }

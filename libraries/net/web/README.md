@@ -28,24 +28,36 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   answers; its frame lives in the request's arena (500 when it does not fit), and the
   response is buffered until it finishes. The router is then `http`'s awaited handler
   kind.
-- Results: text, `web::status`, the named statuses, `web::unavailable(seconds)` (503 with
-  Retry-After), `web::created(value, location)` (201 with a body and a run-time Location
-  after the prepared head; 500 for a location with a byte no URI holds), and
-  `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold.
+- Results: text, `web::status`, the named statuses, `web::unauthorized<"Bearer">()` (401
+  with `WWW-Authenticate`), `web::unavailable(seconds)` (503 with Retry-After),
+  `web::created(value, location)` (201 with a body and a run-time Location after the
+  prepared head; 500 for a location with a byte no URI holds), and
+  `web::result<T, Errors...>` whose declared outcomes are the only ones it can hold; a 401
+  names its challenge at compile time (`web::unauthorized_t<"Bearer">`). A runtime 401
+  with no declared challenge (`web::status{401}` or a wildcard result holding it) is
+  answered 500 Internal Server Error (RFC 9110 15.5.2).
+- Body parameters (`bind.hpp`, `request_body.hpp`): a handler gets the request body only
+  through a parameter that asks for one: a described type (`body_parameter`, below),
+  `web::body_bytes` (the whole body in the request's arena; 413 when it does not fit), or
+  `web::body_reader&` (a coroutine handler reads pieces as they arrive with
+  `co_await body.read()`; a body larger than memory stays streamed). The request a handler
+  binds has an empty body whichever routes stand beside it. A table with a body route
+  makes the router a pulling handler (`http::pulling_handler`): the server calls it after
+  the head, and only the chosen whole-body route's body is pulled into the request's arena
+  before its parameters bind; no other route reads the body.
 - Adapter points for body types (`body_parameter`, `body_writer`): `web-json`'s
   `<vtr/web/json.hpp>` makes JSON-described types parameters read from the body and
-  results; a program without an adapter has none of it. A table with a body route makes
-  the router a pulling handler (`http::pulling_handler`): the server calls it after the
-  head, and the chosen body route's body is pulled into the request's arena (413 when it
-  does not fit) before its parameters bind; no other route reads the body.
+  results; a program without an adapter has none of it.
 - A body limit per route (`web::json_limit<N>`, decision 0108 item 5): past it 413 (RFC
   9110 15.5.14), a declared length refused before a byte is read, a body without one as
-  soon as the bytes read pass N. The server's `max_body` still applies first, with its own
-  413, so the route's limit is in effect the smaller one; a limit above `max_body` changes
-  nothing and is not refused, since `max_body` is a run-time setting the table cannot
-  see. What the router leaves unread is the server's: HTTP/1.1 reads and discards it (at
-  most `max_body`) and keeps the connection, HTTP/2 resets the stream with NO_ERROR after
-  the 413 (RFC 9113 8.1). A table without a `json_limit` has none of its code.
+  soon as the bytes read pass N. It applies to a whole-body route (`web::body_bytes` or a
+  described type), not a `web::body_reader&` one. The server's `max_body` still applies
+  first, with its own 413, so the route's limit is in effect the smaller one; a limit
+  above `max_body` changes nothing and is not refused, since `max_body` is a run-time
+  setting the table cannot see. What the router leaves unread is the server's: HTTP/1.1
+  reads and discards it (at most `max_body`) and keeps the connection, HTTP/2 resets the
+  stream with NO_ERROR after the 413 (RFC 9113 8.1). A table without a `json_limit` has
+  none of its code.
 - Prepared heads (decisions 0028 and 0048): each status the table answers with a text
   body or none (its result types' statuses, its predicates' failures, its own refusals)
   has its status line and `Content-Type` prepared at compile time
@@ -200,7 +212,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/cause.hpp`: `cause`, the event log's operation a handler's work is
   done for, and `cause_source`, the state a host binds to give it (decision 0244).
 - `include/vtr/web/bind.hpp`: `arena`, the `from_text` concept, `query`,
-  `required_query`.
+  `required_query`, `body_parameter`.
+- `include/vtr/web/request_body.hpp`: `body_bytes` (the whole body as a handler
+  parameter) and
+  `body_reader` (a coroutine handler's reader for the body as it arrives).
 - `include/vtr/web/predicates.hpp`: `header`, `content_type`, `accepts`, `host`,
   `query_is`; the route option `json_limit`.
 - `include/vtr/web/results.hpp`: `status`, `status_of`, the named statuses,
@@ -286,7 +301,7 @@ holds the frame (even when the handler also binds `web::arena&`) and gives its p
 when the frame ends, so what the handler takes never holds its own frame and taking it
 never frees the frame. Cancellation: the `io::cancel_token` parameter
 (`http::request::stop()`) is the server's stop joined with the peer's drop: while a
-coroutine handler's request without a body waits, `http` reads the connection for the
+coroutine handler's request waits, body or not, `http` reads the connection for the
 peer's end of stream or reset (decision 0102 item 8), so what the handler awaits ends then
 rather than at its own deadline.
 
@@ -374,11 +389,12 @@ in this component.
   `any_bytes` (`web::takes_any_bytes`) opts out and sees them all. So a join onto a
   directory that splits on '/' or '\', or takes a leading separator for the root, stays
   inside it; a join that resolves other syntax (a drive letter "C:", a "~") does not.
-- A coroutine handler's peer watch (`http`, decision 0102 item 8): a request with a body
-  is not watched, so a peer that drops after sending one is seen only when the response
-  is written; a client that half-closes after its request is taken for gone (its
-  handler's stop requested; the answer still goes out); a pipelined request ends the
-  watch. While the connection buffer is watched, `request::detach()` is refused.
+- A coroutine handler's peer watch (`http`, decision 0102 item 8): the connection reads
+  its buffer's spare room while the handler waits, body or not, so a request whose body
+  fills the buffer with no room left is not watched while the handler leaves it unread.
+  A client that half-closes after its request is taken for gone (its handler's stop
+  requested; the answer still goes out); a pipelined request ends the watch. While the
+  connection reads its buffer for the watch, `request::detach()` is refused.
 - A coroutine handler that keeps the taken arena past its frame holds its pages until it
   releases it.
 - `web::arena&` is the request's `alloc::arena` itself: a handler that calls its
@@ -407,9 +423,6 @@ in this component.
 - Routes that overlap by design (a fallback beside a specific route): a compile error.
 - A field predicate's comparisons other than exact (`header`) and media type
   (`content_type`).
-- The reason phrase of a status that `http` does not name: 406, 409, 415, 422 and 507 (the
-  router's own 406 and 415 among them) go out as `HTTP/1.1 507 Status` and the like
-  (`http::reason_phrase`).
 
 ## Verification
 
@@ -419,11 +432,11 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
   case of `web_match_tables_test`), its paths in an image, 32-bit ones too
   (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
-  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (24
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (29
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
-  connection (13 cases of `web_serve_test`); events routes (12 cases of
+  connection (23 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
   `web_h2_test`); error pages (39 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.

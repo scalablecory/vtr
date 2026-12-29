@@ -6,6 +6,7 @@
 No tier builds these servers (decision 0285 item 2): they need the network once, for the packages
 that their lock files name. The build has two processors.
 """
+import contextlib
 import os
 import subprocess
 import sys
@@ -21,6 +22,10 @@ QUIET = {'DOTNET_CLI_TELEMETRY_OPTOUT': '1', 'DOTNET_NOLOGO': '1',
 
 
 def aspnet():
+    program = os.path.join(OUT, 'aspnet/publish/shop/release_linux-x64/shop')
+    # "start" ends well when the build failed: then no program is there, and not the last one.
+    with contextlib.suppress(FileNotFoundError):
+        os.remove(program)
     project = subprocess.run(['wslpath', '-w', os.path.join(HERE, 'aspnet/shop.csproj')],
                              capture_output=True, text=True, check=True).stdout.strip()
     subprocess.run(
@@ -28,7 +33,6 @@ def aspnet():
          project, '-c', 'Release', '-r', 'linux-x64', '--self-contained', '-m:2',
          '--disable-build-servers', '-p:RestoreLockedMode=true', '-v:quiet'],
         cwd='/mnt/c', check=True, env={**os.environ, **QUIET, 'WSLENV': ':'.join(QUIET)})
-    program = os.path.join(OUT, 'aspnet/publish/shop/release_linux-x64/shop')
     os.chmod(program, 0o755)  # Windows writes it, without the right to run
     return program
 

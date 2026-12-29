@@ -34,16 +34,16 @@ std::expected<target, std::string> read_target(std::string_view typed) {
   std::string scheme(parts->scheme);
   std::transform(scheme.begin(), scheme.end(), scheme.begin(),
                  [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
-  if (scheme == "https")
-    return refusal("https is not there yet: this tool speaks http://");
-  if (scheme != "http")
-    return refusal(quoted(typed) + " does not begin with http://");
+  if (scheme != "http" && scheme != "https")
+    return refusal(quoted(typed) + " does not begin with http:// or https://");
   const auto at = vtr::uri::parse_authority(parts->authority);
   if (!at || at->host.empty())
     return refusal(quoted(typed) + " names no server");
   if (at->has_userinfo)
     return refusal("a name or password in the address is not sent: leave it out");
   target to;
+  to.secure = scheme == "https";
+  to.port = to.secure ? 443 : 80;
   to.host = at->host;
   if (to.host.front() == '[')
     to.host = to.host.substr(1, to.host.size() - 2);
@@ -118,6 +118,8 @@ std::expected<std::vector<int>, std::string> read_processes(std::string_view tex
 
 } // namespace
 
+std::string target::address() const { return (secure ? "https://" : "http://") + authority + path; }
+
 std::string target::request() const {
   return "GET " + path + " HTTP/1.1\r\nHost: " + authority + "\r\n\r\n";
 }
@@ -151,8 +153,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       continue;
     }
     constexpr std::string_view known[] = {
-        "--connections", "--at-once", "--rate", "--server-cpu", "--server-processors",
-        "--server-pid",  "--seconds", "--runs", "--warm-up",    "--threads"};
+        "--connections",       "--at-once",    "--rate",    "--server-cpu",
+        "--server-processors", "--server-pid", "--seconds", "--runs",
+        "--warm-up",           "--threads",    "--trust",   "--addresses"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -163,11 +166,17 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       return refusal("there is no " + std::string(name) + ". --help says what there is");
     if (equals == std::string_view::npos) {
       if (i + 1 == words.size())
-        return refusal(std::string(name) + " needs a number after it");
+        return refusal(std::string(name) + (name == "--trust"
+                                                ? " needs a file or a fingerprint after it"
+                                                : " needs a number after it"));
       value = words[++i];
     }
-    if (name == "--connections")
+    if (name == "--trust")
+      out.trust = value;
+    else if (name == "--connections")
       keep(out.connections, count<std::size_t>(name, value, 1, 1'000'000));
+    else if (name == "--addresses")
+      keep(out.addresses, count<std::size_t>(name, value, 1, 250));
     else if (name == "--at-once")
       keep(out.at_once, count<std::size_t>(name, value, 1, 10'000));
     else if (name == "--rate")
@@ -191,6 +200,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal(refused);
   if (!has_target)
     return refusal("which server? Give its address, as in: load http://localhost:8080/");
+  if (!out.trust.empty() && !out.to.secure)
+    return refusal("--trust is for an https:// address: there is no certificate with http://");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
   return out;
@@ -207,6 +218,8 @@ std::string_view help_text() noexcept {
          "they take\n"
          "\n"
          "  --connections N  connections to the server (64)\n"
+         "  --addresses N    for tens of thousands of them: N addresses, from 127.0.0.1 on, on\n"
+         "                   each of which the server listens (1)\n"
          "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
          "                   one after another\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"
@@ -222,9 +235,13 @@ std::string_view help_text() noexcept {
          "  --warm-up N      seconds before that, not measured (2)\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
          "  --threads N      threads that make the load (a quarter of the processors)\n"
+         "  --trust FILE     for https: the server's own certificate, or that of the authority\n"
+         "                   that signed it, as a .pem file; or the certificate's SHA-256\n"
+         "                   fingerprint. Without it, the authorities that this system trusts\n"
          "  --elsewhere      the server is on another computer, and you may load it\n"
          "\n"
          "  load http://localhost:8080/\n"
+         "  load https://localhost:8443/ --trust server.pem\n"
          "  load http://localhost:8080/ --rate 10000\n"
          "  load http://localhost:8080/ --server-cpu 25,50,75\n";
 }

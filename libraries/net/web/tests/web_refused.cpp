@@ -2,6 +2,7 @@
 // CMake test expects (CMakeLists.txt): case 0 is a valid table and must compile.
 #include <cstdint>
 #include <string_view>
+#include <vtr/web/results.hpp>
 #include <vtr/web/routes.hpp>
 
 namespace web = vtr::web;
@@ -63,6 +64,15 @@ using table = web::routes<web::get<"/a/{rest...}", by_name>, web::get<"/{x}/b/c"
 using table = web::routes<web::post<"/a", any, web::json_limit<10>, web::json_limit<20>>>;
 #elif VTR_CASE == 17 // a body limit on a route whose handler binds no body
 using table = web::routes<web::post<"/a", any, web::json_limit<10>>>;
+#elif VTR_CASE == 18 // the removed bare 401 form
+using table = web::routes<web::get<"/a", any>>;
+inline auto bare_401 = web::unauthorized();
+#elif VTR_CASE == 19 // a 401 with no challenge
+using table = web::routes<web::get<"/a", any>>;
+inline auto empty_401 = web::unauthorized<"">();
+#elif VTR_CASE == 20 // a status_of 401 without a challenge
+using table = web::routes<web::get<"/a", any>>;
+inline web::status_of<401> bare_401_status{};
 #endif
 
 static_assert(web::route_count<table> > 0);

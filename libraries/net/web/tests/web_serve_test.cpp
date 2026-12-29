@@ -144,11 +144,52 @@ fetch(app& a, web::arena& arena, std::string_view path) {
 
 std::string_view plain() { return "plain\n"; }
 
+// Sleeps a minute unless the server or peer stops first, with or without reading the body.
+web::handler_task<std::string_view> waits_body(app& a, web::arena& arena, web::body_bytes body,
+                                               vtr::io::cancel_token stop) {
+  (void)arena;
+  (void)body;
+  witness w(a);
+  ++a.runs;
+  const auto slept = co_await a.ex->sleep_for(seconds(60), stop);
+  a.canceled = !slept.has_value();
+  co_return slept ? "slept\n" : "stopped\n";
+}
+
+web::handler_task<std::string_view>
+reads_then_waits(app& a, web::arena& arena, web::body_reader& body, vtr::io::cancel_token stop) {
+  (void)arena;
+  witness w(a);
+  ++a.runs;
+  for (;;) {
+    const auto piece = co_await body.read();
+    if (!piece || piece->empty())
+      break;
+  }
+  const auto slept = co_await a.ex->sleep_for(seconds(60), stop);
+  a.canceled = !slept.has_value();
+  co_return slept ? "slept\n" : "stopped\n";
+}
+
+web::handler_task<std::string_view>
+unread_then_waits(app& a, web::arena& arena, web::body_reader& body, vtr::io::cancel_token stop) {
+  (void)arena;
+  (void)body;
+  witness w(a);
+  ++a.runs;
+  const auto slept = co_await a.ex->sleep_for(seconds(60), stop);
+  a.canceled = !slept.has_value();
+  co_return slept ? "slept\n" : "stopped\n";
+}
+
 struct small_api : web::routes<web::get<"/r", small>> {};
 struct big_api : web::routes<web::get<"/r", big>> {};
 struct api
     : web::routes<web::get<"/small", small>, web::get<"/fails", fails>, web::get<"/waits", waits>,
                   web::get<"/fetch/{what}", fetch>, web::get<"/plain", plain>> {};
+struct body_api
+    : web::routes<web::post<"/body/waits", waits_body>, web::post<"/body/read", reads_then_waits>,
+                  web::post<"/body/unread", unread_then_waits>, web::get<"/plain", plain>> {};
 
 // The upstream: /time answers the time, anything else 500.
 struct upstream_handler {
@@ -293,6 +334,44 @@ vtr::task<void> send_later(fixture& f, Router& r, std::string_view first, std::s
   co_await read_all(f, client, reply);
 }
 
+// Sends `first`, then `rest` `after` later, half-closes, and reads to EOF.
+template <class Router>
+vtr::task<void> send_tail(fixture& f, Router& r, std::string_view first, std::string_view rest,
+                          duration after, std::string* reply) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  bool first_part = true;
+  for (const std::string_view text : {first, rest}) {
+    vtr::lease buffer = f.client_pool.try_acquire();
+    std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+                text.size());
+    (void)co_await vtr::io::write_all(client, std::move(buffer));
+    if (first_part)
+      (void)co_await f.ex.sleep_for(after);
+    first_part = false;
+  }
+  (void)client.shutdown_write();
+  co_await read_all(f, client, reply);
+}
+
+// Sends `head`, then `more` `after` later, then aborts the client `after` again.
+template <class Router>
+vtr::task<void> send_then_drop(fixture& f, Router& r, std::string_view head, std::string_view more,
+                               duration after) {
+  auto [client, server] = vtr::sim::legacy::make_stream_pair(f.backend);
+  f.ex.spawn(http::serve_connection(std::move(server), f.ex, f.conn_pool, f.resp_pool, r, f.cfg,
+                                    f.stats, f.stop.token(), vtr::default_frames, *f.arenas));
+  for (const std::string_view text : {head, more}) {
+    vtr::lease buffer = f.client_pool.try_acquire();
+    std::memcpy(buffer.append(static_cast<std::uint32_t>(text.size())).data(), text.data(),
+                text.size());
+    (void)co_await vtr::io::write_all(client, std::move(buffer));
+    (void)co_await f.ex.sleep_for(after);
+  }
+  client.abort();
+}
+
 constexpr std::string_view get_r = "GET /r HTTP/1.1\r\nHost: a\r\n\r\n";
 
 } // namespace
@@ -420,6 +499,169 @@ TEST_CASE("web: a request pipelined while a coroutine handler waits is answered 
   CHECK(plain_at != std::string::npos);
   CHECK(small_at < plain_at);
   CHECK_EQ(f.stats.pipelined, 1u);
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that half-closes after a body stops the handler, and is answered") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  const instant start = f.world.now();
+  REQUIRE(
+      f.run(exchange(f, r, "POST /body/waits HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello",
+                     &reply),
+            seconds(5)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - start < seconds(1));
+  CHECK(reply.ends_with("\r\n\r\nstopped\n"));
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that half-closes after a streamed body stops the handler, and is answered") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  const instant start = f.world.now();
+  REQUIRE(
+      f.run(exchange(f, r, "POST /body/read HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello",
+                     &reply),
+            seconds(5)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - start < seconds(1));
+  CHECK(reply.ends_with("\r\n\r\nstopped\n"));
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that drops during an upload stops a handler that does not read the body") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  f.ex.spawn(drop_after(f, r,
+                        "POST /body/unread HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\nabc",
+                        milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  const instant dropped_by = f.world.now() + milliseconds(2);
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - dropped_by < seconds(1));
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a request pipelined behind a handler waiting with a body does not stop it") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  REQUIRE(f.run(send_later(f, r,
+                           "POST /body/waits HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello",
+                           "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2), &reply),
+                seconds(120)));
+  CHECK(!f.state.canceled);
+  const auto slept_at = reply.find("\r\n\r\nslept\n"), plain_at = reply.find("\r\n\r\nplain\n");
+  CHECK(slept_at != std::string::npos);
+  CHECK(plain_at != std::string::npos);
+  CHECK(slept_at < plain_at);
+  CHECK_EQ(f.stats.pipelined, 1u);
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a request pipelined behind a handler waiting after a streamed body does not stop "
+          "it") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  REQUIRE(f.run(send_later(f, r,
+                           "POST /body/read HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nhello",
+                           "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2), &reply),
+                seconds(120)));
+  CHECK(!f.state.canceled);
+  const auto slept_at = reply.find("\r\n\r\nslept\n"), plain_at = reply.find("\r\n\r\nplain\n");
+  CHECK(slept_at != std::string::npos);
+  CHECK(plain_at != std::string::npos);
+  CHECK(slept_at < plain_at);
+  CHECK_EQ(f.stats.pipelined, 1u);
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a request pipelined with a chunked body is served without stopping the handler") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  REQUIRE(
+      f.run(exchange(f, r,
+                     "POST /body/waits HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                     "5\r\nhello\r\n0\r\n\r\n"
+                     "GET /plain HTTP/1.1\r\nHost: a\r\n\r\n",
+                     &reply),
+            seconds(120)));
+  CHECK(!f.state.canceled);
+  const auto slept_at = reply.find("\r\n\r\nslept\n"), plain_at = reply.find("\r\n\r\nplain\n");
+  CHECK(slept_at != std::string::npos);
+  CHECK(plain_at != std::string::npos);
+  CHECK(slept_at < plain_at);
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a body completed with a pipelined request and a half-close does not stop the "
+          "handler") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  REQUIRE(
+      f.run(send_tail(f, r, "POST /body/unread HTTP/1.1\r\nHost: a\r\nContent-Length: 7\r\n\r\nabc",
+                      "defgGET /plain HTTP/1.1\r\nHost: a\r\n\r\n", milliseconds(2), &reply),
+            seconds(120)));
+  CHECK(!f.state.canceled);
+  const auto slept_at = reply.find("\r\n\r\nslept\n"), plain_at = reply.find("\r\n\r\nplain\n");
+  CHECK(slept_at != std::string::npos);
+  CHECK(plain_at != std::string::npos);
+  CHECK(slept_at < plain_at);
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that half-closes after a chunked streamed body stops the handler, and is "
+          "answered") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  std::string reply;
+  const instant start = f.world.now();
+  REQUIRE(f.run(exchange(f, r,
+                         "POST /body/read HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n\r\n"
+                         "5\r\nhello\r\n0\r\n\r\n",
+                         &reply),
+                seconds(5)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - start < seconds(1));
+  CHECK(reply.ends_with("\r\n\r\nstopped\n"));
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that drops during a chunked upload stops a handler that does not read the "
+          "body") {
+  fixture f;
+  web::router<body_api, app> r(f.state);
+  f.ex.spawn(drop_after(f, r,
+                        "POST /body/unread HTTP/1.1\r\nHost: a\r\nTransfer-Encoding: chunked\r\n"
+                        "\r\n5\r\nhe",
+                        milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  const instant dropped_by = f.world.now() + milliseconds(2);
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - dropped_by < seconds(1));
+  CHECK_EQ(f.arenas->live, 0u);
+}
+
+TEST_CASE("web: a peer that drops after part of the body arrives stops a handler that does not "
+          "read it") {
+  fixture f;
+  const instant start = f.world.now();
+  web::router<body_api, app> r(f.state);
+  f.ex.spawn(send_then_drop(f, r,
+                            "POST /body/unread HTTP/1.1\r\nHost: a\r\nContent-Length: 10\r\n\r\n",
+                            "abc", milliseconds(2)));
+  REQUIRE(f.run_until([&] { return f.state.runs == 1; }, seconds(1)));
+  REQUIRE(f.run_until([&] { return f.ex.stats().live_tasks == 0; }, seconds(120)));
+  CHECK(f.state.canceled);
+  CHECK(f.world.now() - start < seconds(1));
   CHECK_EQ(f.arenas->live, 0u);
 }
 

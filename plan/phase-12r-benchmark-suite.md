@@ -250,13 +250,15 @@ contract. Tokio's is a second look at the same. Their page tries the tool, the c
 and the search for a share of the CPU before vtr's clients rest on them.
 
 **The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The numbers stay as they are, since other
-texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
-before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
-have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3
-(batch 8) come before the profiles (batch 6), and with them batch 7, which changes the
-same files. The alternative was profiles first: they would help to make HTTP/1.1 faster
-while the suite could not yet compare what most people's browsers speak.
+HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
+lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
+name, so each page has its row, as "not measured", until it is. The numbers stay as they
+are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
+this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
+Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
+and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
+changes the same files. The alternative was profiles first: they would help to make
+HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
 
 ### 1. The load tool
 
@@ -280,21 +282,32 @@ for each core. For the owner: point it at any server and read the table.
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor
         another behind it (RFC 9112 9.3.2); the page says so when `--at-once` is over 1.
-  - [ ] HTTPS for HTTP/1.1. The report names the protocol that was spoken, here and for
-        the two below, and never takes another one in silence.
+  - [x] HTTPS for HTTP/1.1, by TLS 1.3 (`load_secure_test`, and `load_https_test` against
+        OpenSSL). The server's certificate is checked: by the system's authorities, or by
+        what `--trust` names, and a refusal says what to type. The report names the
+        protocol, and how many handshakes fell into the measured time.
+  - [ ] Each protocol against ASP.NET Core's server too, before a number counts: a tool on
+        vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
+        The report names the protocol that was spoken, for the two below too, and never
+        takes another one in silence.
+    - [x] HTTP/1.1 by TLS 1.3, by hand (2026-12-28): `load` with 64 and 10,000 connections
+          against Kestrel, whose TLS is OpenSSL; no request lost or wrong. Kestrel speaks
+          TLS with `--listen-tls` (`benchmarks/suite/contract.md`, `conformance.py`).
+    - [ ] HTTP/2 and HTTP/3; and a script that repeats it, with a page that needs a
+          session: by hand the answer was the 401 that a request without one gets.
   - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
         batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
         the number of streams, as for HTTP/3.
   - [ ] HTTP/3 over `quic::connection` with `http3`'s frames and `qpack`; the tree has a
         client for tests alone (`vtr/http3/testing/client.hpp`).
-  - [ ] 10,000 connections and more, with no work for a request or a moment that grows
-        with their number, and with a known memory for each; for servers that hold tens of
-        thousands (`plan/rules.md`, "Between embedded and general purpose"). Read, not
-        measured: a request takes and gives back its connection in a constant time; all
-        connections are gone through at the start, at the two edges of the measured time,
-        and every tick after its end; each has 16 KiB to read into, its coroutines and its
-        requests beside that. One address of the server gives about 28,000 ports: more
-        connections need several addresses, as 127.0.0.2.
+  - [x] 10,000 connections and more over HTTP/1.1, for servers that hold tens of thousands
+        (`plan/rules.md`, "Between embedded and general purpose"). Measured with 10,000,
+        and with 40,000 on two addresses (`--addresses`): the times of 64, and about 3 KB
+        each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
+        through before the first request is due and after the last, at no time between.
+    - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
+          225 MB, so about 20 KB each (measured by hand, 2026-12-28).
+    - [ ] The same with HTTP/2 and HTTP/3.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is
@@ -303,13 +316,16 @@ for each core. For the owner: point it at any server and read the table.
         socket, and its share is what it and its children computed over the processors
         that it was given: those that it may run on, or `--server-processors`
         (`load_share_test`, `load_server_cpu_test`).
-  - [x] A share that a server does not reach by its own design is a result ("full at 25 %
-        of 4 processors"). A full thread in a server that is not full is told, and a share
-        too small for so many requests is refused (`--server-pid` names the right
-        process).
-  - [x] The rate is the one of the share, not the first that is near: within 1 % for
+  - [x] A share that a server does not reach by its own design is a result ("full at 24.9
+        % of 4 processors"). The busiest thread's share is in every table, and a share too
+        small for so many requests is refused (`--server-pid` names the right process).
+  - [x] The rate is the one of the share, not the first that is near: within 1.5 % for
         shares from 25 % on, for made-up servers whose share grows with the rate's 0.4th
         to 3rd power, and with a part that never ends (`load_share_test`).
+  - [x] A server that computes a fifth of its time without requests: at 25 %, with looks
+        up to a point off, 19 of 20 searches end within a tenth of the true rate. It is
+        looked at for longer, and the report says how much of the rate a point is
+        (`load_share_test`).
   - [ ] Work in another process that is only a part of all goes unnoticed: a share is
         refused only under a microsecond for each request.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
