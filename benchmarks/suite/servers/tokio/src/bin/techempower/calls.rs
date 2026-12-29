@@ -130,7 +130,9 @@ pub async fn fortunes(State(app): State<AppState>) -> Result<Html<String>, Failu
     let page = FortunesPage {
         fortunes: &fortunes,
     };
-    Ok(Html(page.call().expect("a String takes all that is written")))
+    Ok(Html(
+        page.call().expect("a String takes all that is written"),
+    ))
 }
 
 /// Of a row, or a number to keep.
