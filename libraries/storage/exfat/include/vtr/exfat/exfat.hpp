@@ -329,12 +329,12 @@ public:
   // table); more mappings than room fails with unsupported.
   task<result<void>> mount(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
                            mount_options o = {}) {
-    return mount_with(dev, cache, upcase, o, copy_use::never);
+    return mount_with(dev, cache, upcase, o, false);
   }
   // Mounts to save files from a disk whose main boot region is lost: by the backup, when it is
   // needed (layout::from_backup). That can be of a volume that is no more, **so a file's bytes may
-  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked;
-  // repair_from_copies() (check.hpp) mends the disk.
+  // be another's.** Never writes: a volume that is mounted so stays read-only. For who was asked.
+  // No repair writes the main region again: copy the files off, then format the disk.
   //
   // A sector of a directory that cannot be read, the root's among them, is passed over, and its
   // files are out of reach: next() counts it in dir_cursor::damaged, so the list says that names
@@ -346,7 +346,7 @@ public:
                                        std::span<std::uint32_t> upcase) {
     if (dev_ == nullptr)
       pass_over_ = &volume::pass_over;
-    return mount_with(dev, cache, upcase, {.read_only = true}, copy_use::read);
+    return mount_with(dev, cache, upcase, {.read_only = true}, true);
   }
 
   // Writes everything back (sync), clears VolumeDirty if its mount set it (a volume found
@@ -581,12 +581,10 @@ private:
   }
 
   // --- the boot region ---------------------------------------------------------------------
-  // What a mount does when only the backup boot region can be used: mount() refuses,
-  // mount_from_copies() reads by it, and repair_from_copies() (check.hpp) looks further, then
-  // writes the main one before anything else.
-  enum class copy_use : std::uint8_t { never, read, restored };
+  // What the mounts share. When only the backup boot region can be used, mount() refuses, and
+  // mount_from_copies() (`by_copies`) reads by it.
   task<result<void>> mount_with(D& dev, std::span<std::byte> cache, std::span<std::uint32_t> upcase,
-                                mount_options o, copy_use copies);
+                                mount_options o, bool by_copies);
   // The boot sector at `base` (0: main, 12: backup), parsed, its region's checksum checked.
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
   // Whether the backup may be asked when the main region failed with `why`: it cannot be read, or

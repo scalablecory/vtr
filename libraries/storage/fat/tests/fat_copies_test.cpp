@@ -313,22 +313,6 @@ TEST_CASE("fat copies: the copy of the boot sector does not know which table is 
   expect_no_other_bytes(d);
   use(d);
   CHECK(std::ranges::equal(table(d.media, 1), table(card, 1)));
-
-  // Asked for by name, the boot sector is written over two equal tables only. Here one has a
-  // cluster more, as after a cut; which of them is the volume's, nobody knows.
-  std::ranges::copy(table(card, 1), table(card, 0).begin());
-  for (const unsigned number : {0u, 1u}) {
-    std::byte* const mark = table(card, number).data() + 4;
-    store_le32(mark, load_le32(mark) & ~0x08000000u);
-  }
-  store_le32(table(card, 0).data() + std::size_t{700} * 4, 0x0fffffff);
-  std::ranges::copy(card, d.media.begin());
-  fs<> f(d);
-  const auto mended = f.repair_from_copies();
-  REQUIRE(!mended);
-  CHECK(mended.error() == fat::error::reads_copy);
-  CHECK(!f.vol.mounted());
-  CHECK(d.media == card);
 }
 
 // The sector takes no write either. Nothing else that the repair would have done is done then.
@@ -539,8 +523,8 @@ TEST_CASE("fat copies: without sector 0 no file is given, a small one neither, u
     CHECK(f.vol.reads_copy());
     CHECK_EQ(same(f.get("/small.txt"), pattern(1, 400)), !others);
     REQUIRE(f.unmount());
-    CHECK_EQ(f.repair_from_copies().has_value(), !others);
-    CHECK(!others || d.media == before);
+    CHECK(f.repair_from_copies().error() == fat::error::reads_copy);
+    CHECK(d.media == before);
   }
 }
 

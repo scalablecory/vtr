@@ -1,7 +1,7 @@
 // The bodies of fat::checker's work with the second copies of what the device cannot read:
 // find_lost (which sectors those are), proven and holds (whether the second FAT may stand for
-// the first), restore_first, restore_second and restore_boot (the writes), and
-// repair_from_copies()'s mount. Their declarations are in `../check.hpp`, which includes this
+// the first), restore_first and restore_second (the writes), and repair_from_copies()'s mount.
+// Their declarations are in `../check.hpp`, which includes this
 // file at its end; included first, it includes check.hpp, which then finishes this file's
 // definitions.
 //
@@ -27,9 +27,9 @@ task<result<void>> checker<V, Job>::find_lost()
     return block::transfer(*v.dev_, block::direction::read, lba, static_cast<std::uint32_t>(count),
                            {v.memory(0), static_cast<std::size_t>(count) * geo.sector_size});
   };
-  const bool all = geo.mirrored || geo.from_backup;
-  std::uint64_t at = std::uint64_t{geo.reserved} + (all ? 0 : geo.active_fat * geo.fat_sectors);
-  const std::uint64_t end = all ? geo.root_start : at + geo.fat_sectors;
+  std::uint64_t at =
+      std::uint64_t{geo.reserved} + (geo.mirrored ? 0 : geo.active_fat * geo.fat_sectors);
+  const std::uint64_t end = geo.mirrored ? geo.root_start : at + geo.fat_sectors;
   for (std::uint64_t alone = 0; at < end;) { // before `alone` one by one, to know which it is
     const std::uint64_t count = at < alone ? 1 : std::min(most, end - at);
     if (co_await reads(at, count)) {
@@ -45,7 +45,7 @@ task<result<void>> checker<V, Job>::find_lost()
   if (geo.fsinfo_sector != 0 && lost_count_ < lost_.size())
     if (!co_await reads(geo.fsinfo_sector, 1))
       lost_[lost_count_++] = geo.fsinfo_sector;
-  if (!co_await reads(geo.from_backup ? detail::backup_boot_sector : 0, 1))
+  if (!co_await reads(0, 1))
     co_return std::unexpected(error::io);
   const auto now = parse_boot_sector({v.memory(0), geo.sector_size}, geo.sector_size,
                                      v.dev_->geometry().block_count);
@@ -116,8 +116,6 @@ task<result<bool>> checker<V, Job>::proven()
         co_return false;
     }
   }
-  if (geo.from_backup && others != 0)
-    co_return false;          // and which copy is in use, only sector 0 said
   bool clean = !v.was_dirty_; // and then what the tables say now is the mark of this mount
   for (std::uint8_t k = is_lost(geo.reserved) ? 1 : 0; k < std::min<std::uint8_t>(geo.num_fats, 2);
        ++k) {
@@ -245,66 +243,37 @@ task<result<void>> checker<V, Job>::put_back(std::byte* sector, std::uint64_t lb
 }
 
 template <class V, check_job Job>
-task<result<void>> checker<V, Job>::restore_boot()
-  requires restores
-{
-  auto s = co_await v.sector(detail::backup_boot_sector, kind::boot, access::read);
-  if (!s)
-    co_return std::unexpected(s.error());
-  if (auto x = co_await put_back(*s, 0); !x)
-    co_return x;
-  if (auto x = co_await v.sync(); !x) // its flush
-    co_return x;
-  v.empty_cache();
-  if (auto x = co_await v.load(0, kind::boot); !x)
-    co_return x;
-  v.l_.from_backup = false;
-  co_return result<void>{};
-}
-
-template <class V, check_job Job>
 task<result<void>> checker<V, Job>::take_copies()
   requires fix
 {
   const layout& geo = v.l_;
   if (auto x = co_await find_lost(); !x)
     co_return x;
-  bool first = false, second = false;
+  bool second = false;
   for (std::size_t i = 0; i < lost_count_; ++i) {
-    first = first || of_first_copy(lost_[i]);
+    r.unreadable = r.unreadable || of_first_copy(lost_[i]);
     second = second || of_second_copy(lost_[i]);
   }
-  r.unreadable = first || geo.from_backup;
   if (!r.unreadable && !second)
     co_return result<void>{};
   if (!r.unreadable)
     co_return co_await restore_second();
-  if (first && (geo.num_fats < 2 || !geo.mirrored))
+  if (geo.num_fats < 2 || !geo.mirrored)
     co_return std::unexpected(error::io);
-  if (first && (geo.from_backup || geo.cluster_count > most_proven))
+  if (geo.cluster_count > most_proven)
     co_return std::unexpected(error::reads_copy);
   auto good = co_await proven();
   if (!good)
     co_return std::unexpected(good.error());
   if (!*good)
     co_return std::unexpected(error::reads_copy);
-  if constexpr (restores)
-    if (geo.from_backup) {
-      // It is not to be written over when it can be read now: a new mount takes it.
-      if (co_await v.load(0, kind::boot))
-        co_return std::unexpected(error::reads_copy);
-      if (auto x = co_await restore_boot(); !x)
-        co_return x;
-    }
-  if (first)
-    co_return co_await restore_first();
-  co_return result<void>{};
+  co_return co_await restore_first();
 }
 
 template <class V, check_job Job>
 template <class D>
 task<result<check_report>> checker<V, Job>::mount_and_run(D& dev, std::span<std::byte> cache)
-  requires restores
+  requires fix
 {
   if (v.mounted())
     co_return std::unexpected(error::invalid_argument);
@@ -315,7 +284,7 @@ task<result<check_report>> checker<V, Job>::mount_and_run(D& dev, std::span<std:
         of->abandon();
     }
   } forgets{&v};
-  if (auto x = co_await v.mount_with(dev, cache, {}, nullptr, true); !x)
+  if (auto x = co_await v.mount(dev, cache); !x)
     co_return std::unexpected(x.error());
   auto done = co_await run();
   if (done)

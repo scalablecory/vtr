@@ -35,8 +35,7 @@ enum class error : std::uint8_t {
                     // until a new mount (volume::abandon(); decision 0241)
   reads_copy, // the main boot region is lost, and only the backup speaks of a volume here. The
               // disk may hold something else by now, so only volume::mount_from_copies()
-              // reads by it, and only repair_from_copies() (check.hpp) writes; from that one:
-              // the disk is not the backup's, or the main region can be read again
+              // reads by it, and nothing is written
 };
 
 // What happened, for the person who runs the program.

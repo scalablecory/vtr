@@ -32,7 +32,7 @@ enum class error : std::uint8_t {
   reads_copy,       // sector 0 or one of the FAT cannot be read, and nothing shows that its
                     // second copy is as new: a file whose place only that copy says is not given,
                     // and nothing is written. volume::mount_from_copies() reads by the copy;
-                    // repair() and repair_from_copies() (check.hpp) mend what they can prove
+                    // repair() (check.hpp) mends the FAT where it can prove it, and never sector 0
 };
 
 // What happened, for the person who runs the program.

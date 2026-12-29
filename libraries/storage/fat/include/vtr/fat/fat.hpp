@@ -226,9 +226,9 @@ struct volume_stats {
       syncs = 0, flushes = 0;
 };
 
-// What a checker (check.hpp) does: check(), the look of a repair at the second FAT, repair(),
-// repair_from_copies(), or repair() with options.
-enum class check_job : std::uint8_t { check, prove, repair, restore, settle };
+// What a checker (check.hpp) does: check(), the look of a repair at the second FAT, repair(), or
+// repair() with options.
+enum class check_job : std::uint8_t { check, prove, repair, settle };
 template <class V, check_job Job>
 struct checker;
 
@@ -334,7 +334,7 @@ public:
   // Mounts to save files from a disk that has lost sector 0 or sectors of the FAT: what cannot be
   // read is taken from its copy, which can be older, or of a volume that is no more. **So a file's
   // bytes may be another's.** Never writes: a volume that is mounted so stays read-only. For who
-  // was asked; repair_from_copies() (check.hpp) mends the disk.
+  // was asked. No repair writes sector 0 again: copy the files off, then format the disk.
   //
   // A sector of a directory has no copy. One that cannot be read is passed over, and its files are
   // out of reach: next() counts it in dir_cursor::damaged, so the list says that names may be
@@ -555,11 +555,9 @@ private:
   task<result<void>> pass_over(std::uint64_t lba, dir_cursor& place);
   // Named by mount_from_copies() alone, so that only a program that calls it links the two.
   using copy_reader = task<result<void>> (volume::*)(std::uint64_t, std::byte*, dir_cursor*);
-  // What the mounts share. `by_copies`: null, or the volume must be read-only. `restores`: sector 0
-  // may be lost, and then the volume takes no write until a checker has written it again.
+  // What the mounts share. `by_copies`: null, or the volume must be read-only.
   [[gnu::noinline]] task<result<void>> mount_with(D& dev, std::span<std::byte> cache,
-                                                  mount_options o, copy_reader by_copies,
-                                                  bool restores = false);
+                                                  mount_options o, copy_reader by_copies);
 
   // A run: whole sectors that go between the device and the caller's buffer in one request, not
   // through the cache. Returns how many one request may move to or from the start of `buffer`,

@@ -359,7 +359,7 @@ TEST_CASE("a card with the program's file is repaired without a question, and th
 
 // The copy says which of the two the card has: FAT32's block 6, or exFAT's block 12, which a FAT32
 // that was made later can have left as it was.
-TEST_CASE("a card without its first block is read, and mended by the name of that call") {
+TEST_CASE("a card without its first block is read by the name of that call, and never written") {
   constexpr std::uint64_t size = std::uint64_t{1} << 22; // 2 GB, so FAT32
   const auto card_with = [](auto make) {
     disk one{.blocks = size};
@@ -387,11 +387,8 @@ TEST_CASE("a card without its first block is read, and mended by the name of tha
     CHECK(r.run(r.on.holds("/film")).value == true);
     CHECK(!r.append("x").ok());
     REQUIRE(r.run(r.on.close()).ok());
+    CHECK(r.run(r.on.repair_from_copies()).is(drive_error::first_block_lost));
     CHECK(one == made);
-    REQUIRE(r.run(r.on.repair_from_copies()).ok());
-    CHECK(r.append("x").ok());
-    CHECK(!r.on.reads_copy());
-    CHECK(r.run(r.on.holds("/film")).value == true);
   }
 }
 

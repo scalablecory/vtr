@@ -215,18 +215,18 @@ struct station {
     }
   }
 
-  // What a person does whose card is damaged, as the refusals tell them. Nobody else has used it.
+  // What a person does whose card is damaged, as the refusals tell them. One without its first
+  // block is not mended: afterwards the drive is open by the copies, to save the files.
   std::string mend(station_drive& on) {
     const auto got = run(in, on.repair());
     if (got.ok())
       return {};
-    trial.must(got.text.find("repair_from_copies()") == std::string::npos ||
-                   got.is(drive_error::first_block_lost),
-               "day {}: repair() says what helps", day);
-    if (!got.is(drive_error::first_block_lost))
-      return got.text;
-    ++all.by_copies;
-    return run(in, on.repair_from_copies()).text;
+    if (got.is(drive_error::first_block_lost)) {
+      ++all.by_copies;
+      const auto opened = run(in, on.open_from_copies());
+      trial.must(opened.ok(), "day {}: the card opens by its copies: {}", day, opened.text);
+    }
+    return got.text;
   }
 
   // Calls that write no file, between one that failed and the next: whatever they are, the drive
@@ -726,7 +726,7 @@ TEST_CASE("on a hundred bad days nothing that was safe is lost in silence") {
   std::printf(
       "%u days, %u calls broken off, %u times gone on after one, %u cuts then, %u second cuts, %u "
       "full cards, %u files that could not be read, %u of them half written on a sound card, %u "
-      "repairs from copies, %u cards given up\n",
+      "opened by copies, %u cards given up\n",
       all.days, all.broken_calls, all.went_on, all.cuts_after, all.second_cuts, all.full,
       all.unreadable_files, all.half_written, all.by_copies, all.lost_cards);
   CHECK(all.cuts_after != 0);

@@ -89,7 +89,7 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::byte> cache,
                                                        std::span<std::uint32_t> upcase,
-                                                       mount_options o, copy_use copies) {
+                                                       mount_options o, bool by_copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -98,7 +98,7 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
     co_return std::unexpected(error::invalid_argument);
   dev_ = &dev;
   ++mount_number_; // what root() gave before is no handle of this mount
-  if (copies != copy_use::read)
+  if (!by_copies)
     pass_over_ = nullptr;
   // Every way out but the last, an exception's too: not mounted, and mount() may be called again.
   struct forget {
@@ -193,7 +193,7 @@ task<result<void>> volume<D, CacheSectors>::mount_with(D& dev, std::span<std::by
       co_return std::unexpected(why);
     needs_repair_ = !ro_ && (was_dirty_ || !ok || !*ok);
   }
-  if (l_.from_backup && copies == copy_use::never) // here, so that mount_from_copies() succeeds
+  if (l_.from_backup && !by_copies) // here, so that mount_from_copies() succeeds
     co_return std::unexpected(error::reads_copy);
   if (!ro_ && !needs_repair_) {
     // The last step: a mount that fails before it leaves the volume clean. One that asks for a

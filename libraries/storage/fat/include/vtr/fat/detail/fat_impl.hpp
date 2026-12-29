@@ -89,9 +89,9 @@ constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
-task<result<void>>
-volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache, mount_options o,
-                                             copy_reader by_copies, bool restores) {
+task<result<void>> volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
+                                                                mount_options o,
+                                                                copy_reader by_copies) {
   if (dev_ != nullptr)
     co_return std::unexpected(error::invalid_argument);
   const io::block_geometry disk = dev.geometry();
@@ -140,7 +140,7 @@ volume<D, CacheSectors, Letters>::mount_with(D& dev, std::span<std::byte> cache,
         parsed->reserved <= detail::backup_boot_sector ||
         load_le16(*boot + 50) != detail::backup_boot_sector)
       co_return std::unexpected(error::io); // what is wrong is that sector 0 cannot be read
-    if (by_copies == nullptr && !restores)
+    if (by_copies == nullptr)               // whose disk is it by now?
       co_return std::unexpected(error::reads_copy);
     parsed->from_backup = met_copy_ = true;
   }

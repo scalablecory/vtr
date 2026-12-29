@@ -248,14 +248,13 @@ public:
   // leaves: by this call, and by those that repair by themselves (on a volume of up to 1,048,576
   // clusters, a card of 32 GB; else they throw file_table_lost). last_repair() names the files that
   // only the second table could place. When the second table is not so, they throw copy_unproven,
-  // no file was changed, and repair() has closed the drive. The first block of a volume none of
-  // them writes: first_block_lost.
+  // no file was changed, and repair() has closed the drive. **The first block of a volume no call
+  // writes from its copy** (first_block_lost, and nothing was written): the disk may be somebody
+  // else's by now, and nothing on it proves that it is not. Copy the files off with
+  // open_from_copies(), then format: erase_whole_disk() needs no block that can be read.
   task<void> repair();
-  // The same for a person who has also said that **nobody else has used this card since**: also the
-  // lost first block of a FAT32 or an exFAT volume is written from its copy. It looks first at the
-  // whole volume, and for the marks of another owner; copy_unproven, and nothing was written, when
-  // something does not fit. An open drive is closed first, and stays open for writing afterwards;
-  // when it throws, the drive is closed.
+  // The same for a drive that is open by open_from_copies(), which it closes first and leaves open
+  // for writing afterwards. When it throws, the drive is closed.
   task<void> repair_from_copies();
   // Whether the last call that opened the volume, or could not, has met a block that is lost and
   // has such a copy: for a program that wants to tell a person that the card is failing.
@@ -582,8 +581,6 @@ private:
   template <class Other>
   [[gnu::noinline]] task<bool> count_copies(volumes_there& out_there, std::uint64_t first,
                                             std::uint64_t count);
-  [[gnu::noinline]] task<bool> another_begins(window_type& on);
-  [[gnu::noinline]] task<bool> find_other_owner();
 
   // erase_impl.hpp
   enum class takes : std::uint8_t { volume, partition, disk };

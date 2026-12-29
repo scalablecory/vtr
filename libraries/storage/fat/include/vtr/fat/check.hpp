@@ -30,9 +30,9 @@
 // sectors before it writes anything, and takes the second FAT's bytes only when they are what a
 // power cut during a sync leaves (checker::proven). Else it fails with reads_copy, and with io
 // when the sector stays bad; the volume can then be read and not written. What was found by such a
-// sector is counted and named (repair_report::files_by_copy). FAT32's sector 0 is written by
-// repair_from_copies() alone. check() of a volume with a lost sector fails with reads_copy, unless
-// mount_from_copies() mounted it.
+// sector is counted and named (repair_report::files_by_copy). FAT32's sector 0 no repair writes
+// from its backup: nothing on a disk without it proves whose it is by now. check() of a volume with
+// a lost sector fails with reads_copy, unless mount_from_copies() mounted it.
 //
 // Clusters two entries claim. An entry proves its clusters when its chain ends and has as
 // many as its size needs; a directory, which has no size, when its first cluster begins with
@@ -165,8 +165,8 @@ struct checker {
 
   V& v;
   std::span<std::uint64_t> bits;
-  static constexpr bool looks = Job == check_job::prove, restores = Job == check_job::restore,
-                        settles = Job == check_job::settle, fix = Job != check_job::check && !looks;
+  static constexpr bool looks = Job == check_job::prove, settles = Job == check_job::settle,
+                        fix = Job != check_job::check && !looks;
   check_report r{};
   repair_report fixed{};
 
@@ -413,24 +413,21 @@ struct checker {
     ++fixed.files_by_copy;
   }
   // Repairing, before anything else is written: lost sectors of the second FAT are written from
-  // the first, or those of the first from the second when that is proven; and for
-  // repair_from_copies() sector 0 from its backup. What the volume reads is read back. Else
-  // reads_copy.
+  // the first, or those of the first from the second when that is proven. What the volume reads is
+  // read back. Else reads_copy.
   [[gnu::noinline]] task<result<void>> take_copies()
     requires fix;
   [[gnu::noinline]] task<result<void>> restore_first()
     requires fix;
   [[gnu::noinline]] task<result<void>> restore_second()
     requires fix;
-  [[gnu::noinline]] task<result<void>> restore_boot()
-    requires restores;
   task<result<void>> put_back(std::byte* sector, std::uint64_t lba)
     requires fix;
   std::uint32_t most_proven = 0xffff'ffff; // repair()'s
   // repair_from_copies(), whose volume is mounted here.
   template <class D>
   task<result<check_report>> mount_and_run(D& dev, std::span<std::byte> cache)
-    requires restores;
+    requires fix;
 
   // The volume once: the survey and, unless it found files that give way, the tree, the FAT,
   // its copies and FSInfo.
@@ -482,18 +479,17 @@ task<result<check_report>> repair(V& vol, std::span<std::uint64_t> bitmap, repai
   co_return r;
 }
 
-// Repairs a volume that mount() refuses with reads_copy, because the device cannot read FAT32's
-// sector 0: that is written from its backup when both FATs are the same and every entry has its
-// clusters, and then the rest is done as repair() does it. **Only for a person who says that nobody
-// else has used this disk since**: the backup can be of a volume that was here before, and then
-// what stands in its place now is gone. `vol` is not mounted, and takes writes when this succeeds;
-// after a failure it is not mounted, and nothing was written unless the repair had begun. `bitmap`:
-// as repair()'s, whose geometry() mount_from_copies() gives.
+// Mounts and repairs a volume in one call. **One whose sector 0 is lost it refuses** with
+// reads_copy, nothing written: the backup can be of a volume that was here before the disk became
+// somebody else's, and nothing on it proves which. mount_from_copies() reads the files, to save
+// them elsewhere; then format(). `vol` is not mounted, and takes writes when this succeeds; after a
+// failure it is not mounted, and nothing was written unless the repair had begun. `bitmap`: as
+// repair()'s, whose geometry() mount_from_copies() gives.
 template <class V, class D>
 task<result<check_report>> repair_from_copies(V& vol, D& dev, std::span<std::byte> cache,
                                               std::span<std::uint64_t> bitmap,
                                               repair_report* out = nullptr) {
-  checker<V, check_job::restore> c{vol, bitmap};
+  checker<V, check_job::repair> c{vol, bitmap};
   auto r = co_await c.mount_and_run(dev, cache);
   if (out != nullptr)
     *out = c.fixed;

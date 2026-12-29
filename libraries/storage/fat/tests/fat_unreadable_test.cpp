@@ -196,8 +196,7 @@ TEST_CASE("fat unreadable: a camera that is switched off again while it repairs 
   CHECK(sim::search(40, switched_off_during_the_repair, card_with_photos(fat32_blocks)));
 }
 
-TEST_CASE(
-    "fat unreadable: FAT32 opens from its second boot sector, which only a word writes back") {
+TEST_CASE("fat unreadable: FAT32 is read by its second boot sector, which nothing writes back") {
   const auto card = card_with_photos(fat32_blocks);
   disk d(card);
   std::vector<block_health> health(fat32_blocks, block_health::sound);
@@ -220,38 +219,28 @@ TEST_CASE(
   CHECK(f.put("/too early", photo_number(9).bytes).error() == fat::error::read_only);
   CHECK(repair(f).error() == fat::error::read_only);
   REQUIRE(f.unmount());
+  // Not by the call for a volume that is not mounted either: whose disk it is, nothing proves.
+  CHECK(f.repair_from_copies().error() == fat::error::reads_copy);
+  CHECK(!f.vol.mounted());
   CHECK(d.media == before); // nothing was written, there or anywhere
   CHECK(health[0] == block_health::unreadable);
+}
+
+TEST_CASE("fat unreadable: a card that has its first sector is mounted and repaired in one call") {
+  disk d(card_with_photos(fat32_blocks));
+  std::vector<block_health> health(fat32_blocks, block_health::sound);
+  d.dev.torn_blocks_fail(health);
+  const auto on = fat::parse_boot_sector(std::span(d.media).first(512), 512, fat32_blocks).value();
+  health[on.reserved + 1] = block_health::unreadable;
+  fs f(d);
   const auto mended = f.repair_from_copies();
   REQUIRE(mended);
   CHECK(mended->unreadable);
-  CHECK(!f.vol.geometry().from_backup);
-  CHECK(std::equal(d.media.begin(), d.media.begin() + 512, card.begin()));
+  CHECK(health[on.reserved + 1] == block_health::sound);
   REQUIRE(f.put("/next", photo_number(9).bytes));
-  REQUIRE(f.unmount());
-  expect_linux_finds_nothing(d);
-  fs again(d);
-  REQUIRE(again.mount());
-  CHECK(!again.vol.was_dirty());
-  CHECK(!again.vol.geometry().from_backup);
-  CHECK(again.check().clean());
-  expect_photos(again);
-}
-
-TEST_CASE("fat unreadable: a first sector that stays bad leaves the card to be read only") {
-  const auto card = card_with_photos(fat32_blocks);
-  disk d(card);
-  d.dev.fail_reads(0, 1);
-  fs f(d);
-  const auto mended = f.repair_from_copies();
-  REQUIRE(!mended);
-  CHECK(mended.error() == fat::error::io);
-  CHECK(!f.vol.mounted());
-  CHECK(f.mount().error() == fat::error::reads_copy);
-  REQUIRE(f.mount_from_copies());
   expect_photos(f);
   REQUIRE(f.unmount());
-  CHECK(d.media == card); // what was written has the bytes that were there
+  expect_linux_finds_nothing(d);
 }
 
 TEST_CASE("fat unreadable: the second boot sector counts only when the first cannot be read") {

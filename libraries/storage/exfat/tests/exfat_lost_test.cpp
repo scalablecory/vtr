@@ -1,7 +1,6 @@
 // A card that has lost a sector of its one FAT, or sector 0 and a sector of the map of free space
 // together. mount_from_copies() reads the files that need nothing of the lost sector, and says of
-// every other name that it cannot know; repair_from_copies() gives a whole card back when the rest
-// of the disk is as the backup says, and else writes nothing.
+// every other name that it cannot know; a repair of a card without sector 0 writes nothing.
 #include "harness.hpp"
 
 #include <string>
@@ -137,17 +136,6 @@ void lose_the_chain(const card& of, const std::string& path, bool sector_0_too) 
     CHECK(f.repair_from_copies().error() == exfat::error::io);
   CHECK(d.media == of.bytes);
 }
-
-// Sector 0 and one of the map of free space.
-struct lost_both {
-  explicit lost_both(const std::vector<std::byte>& bytes, std::uint64_t map_sector)
-      : bad(bytes, false), health(healthy(bytes.size() / 512)) {
-    bad.dev.torn_blocks_fail(health);
-    health[0] = health[static_cast<std::size_t>(map_sector)] = block_health::unreadable;
-  }
-  disk bad;
-  std::vector<block_health> health;
-};
 
 } // namespace
 
@@ -326,82 +314,22 @@ TEST_CASE("exfat lost: another card is no directory that ends") {
   }
 }
 
-TEST_CASE("exfat lost: sector 0 and one of the map of free space are both made again") {
+TEST_CASE("exfat lost: sector 0 and one of the map of free space take no file, and stay lost") {
   const card of = make(mid_blocks, tiny_clusters(), "");
   const std::uint64_t map = of.on.cluster_sector(2);
   for (std::uint64_t sector = map; sector < map + 4; ++sector) {
-    lost_both on(of.bytes, sector);
-    fs<> f(on.bad);
-    REQUIRE(f.repair_from_copies());
+    disk d(of.bytes, false);
+    auto health = healthy(mid_blocks);
+    d.dev.torn_blocks_fail(health);
+    health[0] = health[static_cast<std::size_t>(sector)] = block_health::unreadable;
+    fs<> f(d);
+    CHECK(f.repair_from_copies().error() == exfat::error::reads_copy);
+    REQUIRE(f.mount_from_copies());
     for (std::size_t i = 0; i < many; ++i)
       CHECK(same(f.get("/" + name_of(i)), bytes_of(i)));
     CHECK(same(f.get("/film.bin"), film()));
-    expect_clean(f.check());
     REQUIRE(f.unmount());
-    CHECK(on.bad.media == of.bytes); // the map too is what it was
-    REQUIRE(f.mount());
-    CHECK(!f.vol.needs_repair());
+    CHECK(d.media == of.bytes);
+    CHECK(health[0] == block_health::unreadable);
   }
-}
-
-// With the map gone nothing says any more which clusters the backup's volume had in use, so the
-// rest of the disk may not differ from it at all.
-TEST_CASE("exfat lost: without the map nothing is written to a disk with another fault") {
-  const card of = make(mid_blocks, {.sectors_per_cluster = 2}, "/pictures");
-  const std::uint64_t map = of.on.cluster_sector(2);
-  enum class fault : std::uint8_t { torn_entry, short_chain, map_of_another };
-  for (const fault one : {fault::torn_entry, fault::short_chain, fault::map_of_another}) {
-    auto bytes = of.bytes;
-    if (one == fault::torn_entry) // a set whose checksum is wrong
-      bytes[static_cast<std::size_t>(of.in[5][0]) * 512 + 2] ^= std::byte{1};
-    if (one == fault::short_chain) {
-      disk d(bytes, false);
-      fs<> f(d);
-      REQUIRE(f.mount({.read_only = true}));
-      const auto pieces = f.stat("/pieces.bin");
-      REQUIRE(pieces);
-      const std::size_t entry = std::size_t{of.on.fat_offset} * 512 + pieces->first_cluster * 4u;
-      store_le32(&bytes[entry], exfat::fat_eoc);
-    }
-    if (one == fault::map_of_another) // it can be read in part, and has only the volume's own
-      std::fill_n(bytes.begin() + static_cast<std::ptrdiff_t>(map) * 512 + 1, 511, std::byte{0});
-    lost_both on(bytes, one == fault::map_of_another ? map + 1 : map);
-    fs<> f(on.bad);
-    const auto mended = f.repair_from_copies();
-    REQUIRE(!mended);
-    CHECK(mended.error() == exfat::error::reads_copy);
-    CHECK(on.bad.media == bytes);
-    CHECK(!f.vol.mounted());
-    REQUIRE(f.mount_from_copies()); // which still gives the files
-    CHECK(same(f.get("/film.bin"), film()));
-  }
-}
-
-TEST_CASE("exfat lost: with the map there, a set that a cut tore does not stop the repair") {
-  const card of = make(mid_blocks, {.sectors_per_cluster = 2}, "/pictures");
-  auto bytes = of.bytes;
-  bytes[static_cast<std::size_t>(of.in[5][0]) * 512 + 2] ^= std::byte{1};
-  disk d(bytes, false);
-  auto health = healthy(mid_blocks);
-  d.dev.torn_blocks_fail(health);
-  health[0] = block_health::unreadable;
-  fs<> f(d);
-  REQUIRE(f.repair_from_copies());
-  CHECK(same(f.get("/film.bin"), film()));
-  expect_clean(f.check());
-}
-
-TEST_CASE("exfat lost: a map that stays bad is an error, and the files are still there") {
-  const card of = make(mid_blocks, tiny_clusters(), "");
-  disk d(of.bytes, false);
-  d.dev.fail_reads(of.on.cluster_sector(2), 1);
-  auto health = healthy(mid_blocks);
-  d.dev.torn_blocks_fail(health);
-  health[0] = block_health::unreadable;
-  fs<> f(d);
-  CHECK(f.repair_from_copies().error() == exfat::error::io);
-  REQUIRE(f.mount_from_copies());
-  CHECK(!f.vol.reads_copy()); // sector 0 is written again
-  for (std::size_t i = 0; i < many; ++i)
-    CHECK(same(f.get("/" + name_of(i)), bytes_of(i)));
 }

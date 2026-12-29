@@ -93,8 +93,8 @@ enum class error : std::uint8_t {
     return "this is not the partition that was shown before: look again at what would be erased";
   case error::first_block_lost:
     return "the disk has lost the block that says what is on it, and only an old copy of that is "
-           "left: open_from_copies() reads its files by the copy, to save them elsewhere, and "
-           "repair_from_copies() mends a disk that nobody else has used";
+           "left: open_from_copies() reads its files by the copy, to save them elsewhere, and then "
+           "erase_whole_disk() makes the disk usable again, empty";
   case error::file_table_lost:
     return "the disk has lost a part of the list that says where its files are: repair() mends it "
            "when the second list is as new, and open_from_copies() reads by that one, to save the "

@@ -101,9 +101,9 @@ public:
 
   // Only when a person has said that the card is theirs.
   task<void> repair();
-  // And only when they have also said that nobody else has used it: also the first block of a card
-  // that cannot read it any more, from its copy. Until then every call but open_from_copies()
-  // throws drive::error::first_block_lost (drive.hpp).
+  // The same for a card that is open by open_from_copies(). A card that cannot read its first block
+  // any more neither of them writes: every call but open_from_copies() throws
+  // drive::error::first_block_lost, for the card may be somebody else's by now (drive.hpp).
   task<void> repair_from_copies();
   // Whether the last call has met a block that is lost and has such a copy.
   [[nodiscard]] bool reads_copy() const noexcept {
