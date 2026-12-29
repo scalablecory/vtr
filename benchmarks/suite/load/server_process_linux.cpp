@@ -128,13 +128,14 @@ std::string text_of(const std::string& path) {
   return in.bad() ? std::string() : out;
 }
 
-std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::string_view tcp,
-                                        std::string_view tcp6) {
-  constexpr std::string_view listens = "0A";
+std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::string_view list4,
+                                        std::string_view list6, port_kind kind) {
+  // TCP_LISTEN; and of UDP, which has no such state, a socket without a peer (TCP_CLOSE).
+  const std::string_view listens = kind == port_kind::tcp ? "0A" : "07";
   // As the kernel chooses: the very address, then all of its family, then all of both.
   std::array<std::vector<std::uint64_t>, 3> found;
   const vtr::io::ipv6_address all_v4 = vtr::io::ipv6_address::mapped(vtr::io::ipv4_address::any());
-  for (const std::string_view list : {tcp, tcp6}) {
+  for (const std::string_view list : {list4, list6}) {
     std::istringstream lines{std::string(list)};
     for (std::string line; std::getline(lines, line);) {
       std::istringstream words(line);
@@ -158,9 +159,10 @@ std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at, std::s
   return {};
 }
 
-std::expected<server_process, std::string>
-server_process::behind(const vtr::io::ipv6_endpoint& at) {
-  const auto sockets = listening_at(at, text_of("/proc/net/tcp"), text_of("/proc/net/tcp6"));
+std::expected<server_process, std::string> server_process::behind(const vtr::io::ipv6_endpoint& at,
+                                                                  port_kind kind) {
+  const std::string lists = kind == port_kind::tcp ? "/proc/net/tcp" : "/proc/net/udp";
+  const auto sockets = listening_at(at, text_of(lists), text_of(lists + "6"), kind);
   const std::string port = std::to_string(at.port());
   if (sockets.empty())
     return std::unexpected("no program of this system listens on port " + port +

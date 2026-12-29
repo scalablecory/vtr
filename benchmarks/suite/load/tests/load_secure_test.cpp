@@ -4,6 +4,7 @@
 #include "../report.hpp"
 #include "../secure.hpp"
 #include "../worker.hpp"
+#include "stub_http3.hpp"
 #include "stub_server.hpp"
 
 #include <array>
@@ -96,9 +97,12 @@ struct a_look {
   served seen;
   load::belief whom;
 };
-a_look look(const papers& server, const std::string& trust = "", const std::string& file = "") {
+a_look look(const papers& server, const std::string& trust = "", const std::string& file = "",
+            bool http2 = false) {
   network net;
   std::vector<const char*> words{"https://localhost:8443/"};
+  if (http2)
+    words.push_back("--http2");
   if (!trust.empty())
     words.insert(words.end(), {"--trust", trust.c_str()});
   const auto what = load::read_options(words);
@@ -146,6 +150,14 @@ TEST_CASE("load: a server is believed by its own certificate, its authority's or
   }
 }
 
+#if defined(__x86_64__)
+TEST_CASE("load: the cipher runs on the processor's own instructions, where it has them") {
+  const crypto::cpu_features told = load::secure_options({}, load::protocol::http1).cpu;
+  CHECK_EQ(told.aes, __builtin_cpu_supports("aes") != 0);
+  CHECK_EQ(told.clmul, __builtin_cpu_supports("pclmul") != 0);
+}
+#endif
+
 TEST_CASE("load: a server's own certificate is right under whatever name, an authority's is not") {
   const papers server("elsewhere.example");
   CHECK(look(server, "own.pem", pem(server.own)).told.has_value());
@@ -164,6 +176,12 @@ TEST_CASE("load: a server that nobody vouches for is refused, with what to type"
   CHECK(has(at.told.error(), "\n  load https://localhost:8443/ --trust 3F:A0:..."));
   CHECK_EQ(at.seen.requests, 0u);
 
+  papers of_http2("localhost");
+  of_http2.speaks = {"h2"};
+  const a_look other_way = look(of_http2, "", "", true);
+  REQUIRE(!other_way.told);
+  CHECK(has(other_way.told.error(), "\n  load https://localhost:8443/ --http2 --trust FILE.pem\n"));
+
   // Somebody else's certificate, as a file and as a fingerprint.
   net::testing::test_authority other(2, "another");
   for (const auto& [trust, file] : {std::pair{std::string("other.pem"), pem(other.root())},
@@ -173,6 +191,73 @@ TEST_CASE("load: a server that nobody vouches for is refused, with what to type"
     CHECK(has(no.told.error(), "--trust " + trust + " does not vouch for it"));
     CHECK_EQ(no.seen.requests, 0u);
   }
+}
+
+namespace {
+
+using quic_server = load::testing::http3_server<>;
+
+task<looked> look_by_quic(network& net, const load::options& what, load::belief& whom,
+                          quic_server& server, exec::open_scope& scope) {
+  scope.start(server.serve(scope));
+  auto told = co_await load::look(net, what, whom);
+  scope.cancel();
+  co_return told;
+}
+task<looked> look_with_quic_server(network& net, const load::options& what, load::belief& whom,
+                                   const load::testing::http3_behaviour& how,
+                                   load::testing::http3_served& seen) {
+  quic_server server(net, 8443, how, seen);
+  co_return co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return look_by_quic(net, what, whom, server, scope); });
+}
+// "hello", or what the look says; how many requests came.
+std::pair<std::string, std::uint64_t> look_by_http3(papers& server, const std::string& trust = "",
+                                                    const std::string& file = "") {
+  network net;
+  std::vector<const char*> words{"https://localhost:8443/", "--http3"};
+  if (!trust.empty())
+    words.insert(words.end(), {"--trust", trust.c_str()});
+  const auto what = load::read_options(words);
+  REQUIRE(what);
+  auto whom = file.empty() ? load::read_trust(trust) : load::read_belief(trust, file);
+  REQUIRE(whom);
+  server.speaks = {"h3"};
+  load::testing::http3_behaviour how;
+  how.who = &server.who;
+  load::testing::http3_served seen;
+  const looked told = net::run(
+      net, [&](network& on) { return look_with_quic_server(on, *what, *whom, how, seen); });
+  return {told ? told->right.content : told.error(), seen.requests};
+}
+
+} // namespace
+
+TEST_CASE("load: by HTTP/3 a server is believed and refused as by every other protocol") {
+  papers server("localhost");
+  net::testing::test_authority other(2, "another");
+  for (const auto& [trust, file] : {std::pair{std::string("own.pem"), pem(server.own)},
+                                    {std::string("root.pem"), pem(server.authority.root())},
+                                    {fingerprint(server.own), std::string()}})
+    CHECK_EQ(look_by_http3(server, trust, file).first, "hello");
+
+  const auto [nobody, asked] = look_by_http3(server);
+  CHECK(has(nobody, "localhost:8443: its certificate is from nobody that is trusted here"));
+  CHECK(has(nobody, "\n  load https://localhost:8443/ --http3 --trust FILE.pem\n"));
+  CHECK_EQ(asked, 0u);
+  for (const auto& [trust, file] : {std::pair{std::string("other.pem"), pem(other.root())},
+                                    {fingerprint(other.root()), std::string()}}) {
+    const auto [told, requests] = look_by_http3(server, trust, file);
+    CHECK(has(told, "--trust " + trust + " does not vouch for it"));
+    CHECK_EQ(requests, 0u);
+  }
+  papers elsewhere("elsewhere.example");
+  const auto [named, none] = look_by_http3(elsewhere, "root.pem", pem(elsewhere.authority.root()));
+  CHECK(has(named, "its certificate is for another name"));
+  CHECK_EQ(none, 0u);
+  papers early("localhost", 3'900'000'000);
+  CHECK(has(look_by_http3(early, "root.pem", pem(early.authority.root())).first,
+            "its certificate is not valid yet"));
 }
 
 TEST_CASE("load: without --trust the system's authorities count, and an expired one has no cure") {
@@ -276,6 +361,7 @@ TEST_CASE("load: during a run too, only the server that was looked at is taken")
   const load::tally told = one_second(server, *whom, {}, seen);
   CHECK_EQ(told.right, 0u);
   CHECK(told.failed_connects > 0);
+  CHECK_EQ(told.not_taken_since, "its certificate is not the one that is expected of it");
   CHECK_EQ(seen.requests, 0u);
 }
 

@@ -16,11 +16,13 @@ UNITS = {'us': 1e-3, 'ms': 1.0, 's': 1e3}
 
 @contextlib.contextmanager
 def server(*args):
-    """The port of a plain server and the process that answers; it ends with its input."""
+    """What the server prints: its port, and the process that answers, or the fingerprint of its
+    certificate. It ends with its input."""
     with subprocess.Popen([PROGRAMS['server'], *map(str, args)], stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE, text=True) as running:
         try:
-            yield tuple(map(int, running.stdout.readline().split()))
+            yield tuple(int(word) if len(word) < 12 else word
+                        for word in running.stdout.readline().split())
         finally:
             running.stdin.close()
             try:
@@ -67,6 +69,27 @@ class Work:
         if self.counter >= 0:
             self.instructions = struct.unpack('=Q', os.read(self.counter, 8))[0] or None
             os.close(self.counter)
+
+
+def bound_work(case, most_instructions, most_us, begin, run):
+    """The tool's own work for a request, the least of three runs: on a busy computer fewer
+    answers come with one read, and each costs up to twice as much. What the system does for it is
+    in the processor time alone. `begin()` starts a server, and `run(what it prints)` the tool."""
+    with open(PROGRAMS['load'], 'rb') as program:
+        bounded = b'__asan_init' not in program.read()  # which does several times the work
+    tries = []
+    for _ in range(3):
+        with begin() as told:
+            with Work() as work:
+                done = run(told)
+        case.assertEqual(done.returncode, 0, done.stderr)
+        count = number(done.stdout, 'requests a second')
+        case.assertGreater(count, 1000)
+        tries.append(((work.instructions or 0) / count, work.seconds * 1e6 / count))
+        print('for a request: %d instructions, %.2f us' % tries[-1])
+        if not bounded or tries[-1] < (most_instructions, 0) and tries[-1][1] < most_us:
+            return
+    case.fail('over %d instructions or %.1f us: %s' % (most_instructions, most_us, tries))
 
 
 def number(text, name):

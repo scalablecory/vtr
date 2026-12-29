@@ -22,6 +22,7 @@
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/cpu_features.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/within.hpp>
@@ -87,6 +88,9 @@ struct connect_options {
   // What the client can speak, the favorite first (ALPN, RFC 7301), as {"h2", "http/1.1"}; the
   // stream's `alpn()` says what the server chose. The texts outlive the stream.
   std::span<const std::string_view> alpn = {};
+  // What this computer's processor has for ciphers, as hal/x86_64's crypto_features() reads it.
+  // Without it AES runs in portable code, which is much slower.
+  crypto::cpu_features cpu = {};
 };
 
 // A network whose system has a list of authorities.

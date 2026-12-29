@@ -24,7 +24,7 @@ constexpr std::size_t requests = 4;
 // What a worker keeps for a connection, and what was said of its requests.
 struct asked {
   std::vector<load::http2::mark> sent;
-  std::vector<std::pair<std::uint32_t, int>> ends; // the stream, and its status or -1
+  std::vector<std::pair<std::uint32_t, int>> ends; // the stream, and its status or under 0
   bool over = false;
 
   std::size_t count() const noexcept { return sent.size(); }
@@ -32,7 +32,9 @@ struct asked {
   void ended(std::size_t i, load::verdict what, std::uint16_t status) {
     end(i, status * 10 + static_cast<int>(what));
   }
-  void cut_off(std::size_t i) { end(i, -1); }
+  void cut_off(std::size_t i, std::string_view) { end(i, -1); }
+  void malformed(std::size_t i) { end(i, -2); }
+  void refused(std::size_t i) { end(i, -3); }
   void end(std::size_t i, int how) {
     if (i >= sent.size())
       __builtin_trap();

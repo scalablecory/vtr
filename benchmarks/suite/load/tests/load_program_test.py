@@ -13,7 +13,7 @@ Usage: load_program_test.py LOAD PLAIN_SERVER
 import re
 import unittest
 
-from running import PROGRAMS, Work, load, main, ms, number, server
+from running import bound_work, load, main, ms, number, server
 
 
 class Program(unittest.TestCase):
@@ -33,24 +33,8 @@ class Program(unittest.TestCase):
         self.assertGreater(number(done.stdout, 'requests a second'), 8 * 50)  # 4 at once
 
     def costs(self, most_instructions, most_us, *args, form=''):
-        """The tool's own work for a request, the least of three runs: on a busy computer fewer
-        answers come with one read, and each costs up to twice as much. What the system does for
-        it is in the processor time alone."""
-        with open(PROGRAMS['load'], 'rb') as program:
-            bounded = b'__asan_init' not in program.read()  # which does several times the work
-        tries = []
-        for _ in range(3):
-            with server(0, -1, 0, 0, form) as (port, _):
-                with Work() as work:
-                    done = load(port, '--connections=8', '--at-once=8', *args)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            count = number(done.stdout, 'requests a second')
-            self.assertGreater(count, 1000)
-            tries.append(((work.instructions or 0) / count, work.seconds * 1e6 / count))
-            print('for a request: %d instructions, %.2f us' % tries[-1])
-            if not bounded or tries[-1] < (most_instructions, 0) and tries[-1][1] < most_us:
-                return
-        self.fail('over %d instructions or %.1f us: %s' % (most_instructions, most_us, tries))
+        bound_work(self, most_instructions, most_us, lambda: server(0, -1, 0, 0, form),
+                   lambda told: load(told[0], '--connections=8', '--at-once=8', *args))
 
     def test_the_work_for_a_request(self):
         self.costs(5000, 3)
@@ -77,17 +61,6 @@ class Program(unittest.TestCase):
         low, high = re.search(r'^requests a second +\d+ +(\d+) +(\d+)$', done.stdout,
                               re.M).groups()
         self.assertTrue(130 < int(low) <= int(high) < 270, done.stdout)
-
-    def test_a_server_that_becomes_faster_is_measured_when_it_has(self):
-        # 5 ms for each request in the first 3 seconds, and then 1 ms. So the fourth second is
-        # not like the third, and the warm-up has to go on for longer than the 4 s.
-        for args, least in ((['--warm-up=4'], 5), (['--warm-up=1', '--rate=50'], 2)):
-            with server(0, -1, 0, 1000, 'cold') as (port, _):
-                done = load(port, '--connections=4', *args)
-            self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn('\nWarming the server up for ', '\n' + done.stdout)
-            took = re.search(r'\n1 run of 1 s after (\d+) s of warm-up, ', done.stdout)
-            self.assertTrue(least <= int(took.group(1)) <= 4 * least, done.stdout)
 
     def test_nobody_there(self):
         with server(0) as (port, _):

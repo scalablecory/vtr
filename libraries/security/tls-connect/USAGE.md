@@ -120,6 +120,9 @@ Each has a default:
   system does not.
 - `.alpn`: the protocols that you can speak, the favorite first. `alpn()` of the stream
   says which one the server chose, and is empty when it chose none.
+- `.cpu`: what your processor has for ciphers, for a program that moves much data. On
+  x86-64 it is `x86_64::crypto_features()`. Left out, AES runs in portable code, which is
+  much slower.
 
 `names` is a resolver of your own; without it the system's is asked. A connection that is
 open already, after STARTTLS or through a proxy, becomes secure with

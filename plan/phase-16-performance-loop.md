@@ -27,6 +27,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).
+  - [x] vtr's HTTP/3 server serves 10,000 connections over a real socket: 2,000 requests a
+        second by the load tool, all answered, P50 115 us and P99 1.52 ms, against 119 and
+        276 us with 100 connections, and no datagram dropped (2026-12-29, one run of 5 s
+        on 4 threads of a computer in use; `http3_first.cpp` changed to hold so many, with
+        the processor's AES and a receive buffer of 4 MiB). Its peak was 3.7 GB.
   - [x] No turn of `http3::server` looks through its connections
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
@@ -285,7 +290,14 @@ and the last round's hardware are not in what was read. The first item settles t
           `crypto_features()`: 21 MB/s of HTTPS on KVM, 157 with it. `web-host-crypto.patch`;
           +256 of `.text` in `hello_web` on kvm-x86_64.
     - [ ] The silent default behind that: `cpu` is `{}` in the configs of TLS's server and
-          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`.
+          client and of QUIC, and in `ticket_keys`, `aes_gcm` and QUIC's `packet_key`. It
+          gets no default, so that forgetting it does not compile, as with the entropy,
+          and whoever wants portable code writes so (the lead, 2026-12-29); after the QUIC
+          worker's hand-overs, which change the same headers. It caught the load tool too:
+          of its 130,000 instructions for a request by HTTP/3 it was 121,000.
+      - [ ] The networks of a system tell it (`net.crypto_features()`), and `tls-connect`
+            takes it from the one that it is given, which mends `web-client` and
+            `dns-over-tls`. `web::serve` and the guide's `http3_first.cpp` do not pass it.
     - [ ] A server on a CPU without AES still prefers AES-GCM: it takes the first suite of
           its provider's list that the client offers, and does not look at `cpu`. Portable
           AES-128-GCM seals 16 KiB at 22.8 MB/s, ChaCha20-Poly1305 at 456.
