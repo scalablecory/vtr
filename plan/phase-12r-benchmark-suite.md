@@ -278,6 +278,11 @@ for each core. For the owner: point it at any server and read the table.
       histogram of its own whose error is under 1 %; the largest and least of the runs.
   - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
         `benchmarks/suite/load`, a program of its own that needs no suite.
+  - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree
+        within 5 % (or as well as they do by chance), by the same rule for all servers;
+        the report says how long it took and whether the server became steady
+        (`load_histogram_test`, `load_program_test`). It is one for all runs and shares,
+        and no server is started again between them.
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
   - [ ] The shop's mix of calls. An order is never sent behind another request, nor

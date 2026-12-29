@@ -264,6 +264,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back(with_commas(in.all.idle_dropped) + perhaps_dropped);
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
+  if (!server.before.steady)
+    out.push_back("not warmed up");
   if (in.all.broken_off != 0)
     out.push_back("connections ended with an error");
   if (in.all.least_at_once < what.at_once)
@@ -355,9 +357,12 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   if (!what.server_cpu.empty())
     out += " for " + std::to_string(what.server_cpu.front()) + " % of the server's processors";
   out += "\n" + std::to_string(what.runs) + (what.runs == 1 ? " run of " : " runs of ") +
-         std::to_string(what.seconds) + " s after " + std::to_string(what.warm_up) +
-         " s of warm-up, " + std::to_string(threads) +
-         (threads == 1 ? " thread makes" : " threads make") + " the load\n\n";
+         std::to_string(what.seconds) + " s " +
+         (server.before.seconds != 0
+              ? "after " + std::to_string(server.before.seconds) + " s of warm-up, "
+              : "without a warm-up, ") +
+         std::to_string(threads) + (threads == 1 ? " thread makes" : " threads make") +
+         " the load\n\n";
   if (all.right == 0) {
     out += "No right answer came.\n";
     add_failures(out, all);
@@ -411,6 +416,9 @@ std::string report(const options& what, std::size_t threads, bool same_content,
            ": the others waited for that, and it is in the times above. Fewer would not wait: "
            "give more --connections, and --at-once " +
            std::to_string(std::max<std::size_t>(all.least_at_once, 1)) + ".\n";
+  if (!server.before.steady)
+    out += "At the end of the warm-up the server's times or answers still changed from second to "
+           "second, so these numbers may be others a minute later: a longer --warm-up shows it.\n";
   add_failures(out, all);
   add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);

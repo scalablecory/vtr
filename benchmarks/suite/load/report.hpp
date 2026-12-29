@@ -12,6 +12,7 @@
 #include "histogram.hpp"
 #include "options.hpp"
 #include "tally.hpp"
+#include "warm_up.hpp"
 
 namespace load {
 
@@ -25,9 +26,9 @@ namespace load {
 
 // What the server computed in the measured time of the runs, when the tool can see it.
 struct server_use {
-  std::string name;           // the program's
-  std::size_t processors = 0; // that it was given
-  std::vector<double> shares; // of their time, from 0 to 1, one for each run; none: not seen
+  std::string name = {};           // the program's
+  std::size_t processors = 0;      // that it was given
+  std::vector<double> shares = {}; // of their time, from 0 to 1, one for each run; none: not seen
   // Of the time in which its threads wanted a processor, the part in which another thread had it.
   double in_line = 0;
   // The part of the time for which the busiest of its threads computed: 1 is a full thread. One
@@ -37,6 +38,7 @@ struct server_use {
   // Why there are no shares, though the program is seen: too_little_text() or
   // odd_processors_text(). Else empty.
   std::string unknown = {};
+  warmth before = {}; // how its warm-up went, which came before the first run
 };
 
 // Over this part of standing in line the server's times are not its own.

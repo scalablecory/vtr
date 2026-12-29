@@ -351,7 +351,7 @@ load::part a_part() {
   what.to = io::ipv6_endpoint(io::ipv6_address::loopback(), port);
   what.page.authority = "a:8080";
   what.right = &hello;
-  what.warm_up = 1_s;
+  what.settles = 1_s;
   what.measured = 10_s;
   return what;
 }
@@ -472,7 +472,7 @@ TEST_CASE("load: a server that ends its connections as HTTP/2 has it costs no re
   what.at_once = 4;
   http2_behaviour how;
   how.goes_after = 50;
-  what.warm_up = {};
+  what.settles = {};
   http2_served seen;
   const load::tally told = run(what, how, seen);
   CHECK(seen.connections > 100);
@@ -612,7 +612,7 @@ TEST_CASE("load: a server of HTTP/2 that asks much and has long pages is answere
   load::part what = a_part();
   what.right = &page;
   what.at_once = 3;
-  what.warm_up = {};
+  what.settles = {};
   http2_behaviour how;
   how.pings = 10;
   how.answer = [&](std::uint64_t) { return stream_answer{.content = page.content}; };

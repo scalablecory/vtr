@@ -237,7 +237,7 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     else if (name == "--seconds")
       keep(out.seconds, count<std::uint32_t>(name, value, 1, 86'400));
     else if (name == "--warm-up")
-      keep(out.warm_up, count<std::uint32_t>(name, value, 0, 86'400));
+      keep(out.warm_up, count<std::uint32_t>(name, value, 0, 3'600));
     else if (name == "--runs")
       keep(out.runs, count<std::uint32_t>(name, value, 1, 1'000));
     else
@@ -288,7 +288,9 @@ std::string_view help_text() noexcept {
          "  --server-pid N   the process of the server, or several as in 4711,4712, when others\n"
          "                   do the work than those that listen and their children\n"
          "  --seconds N      how long each run is measured (10)\n"
-         "  --warm-up N      seconds before that, not measured (2)\n"
+         "  --warm-up N      seconds of the same load before the first run, not measured (15), "
+         "and\n"
+         "                   up to four times as many until the server's times no longer change\n"
          "  --runs N         runs, whose median is told, and the lowest and highest (3)\n"
          "  --threads N      threads that make the load (a quarter of the processors)\n"
          "  --header \"NAME: VALUE\"\n"

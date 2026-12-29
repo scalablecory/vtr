@@ -11,7 +11,8 @@
 // process that is no child of it, "two" for one that listens on 127.0.0.2 as well, "h2" for one
 // that speaks HTTP/2 without TLS (RFC 9113) and nothing else, and "strays" for one that binds
 // itself to one processor and has a thread that may run on all; "late" for the same whose thread
-// comes with the eighth connection. It ends when its input is closed.
+// comes with the eighth connection; and "cold" for one that computes five times as long in the
+// first 3 seconds after its first request. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -188,6 +189,15 @@ int split(int door, bool apart) {
   return ends[1];
 }
 
+void bind_to_first(const ::cpu_set_t& processors) {
+  ::cpu_set_t one;
+  CPU_ZERO(&one);
+  for (int i = 0; i < CPU_SETSIZE && CPU_COUNT(&one) == 0; ++i)
+    if (CPU_ISSET(i, &processors))
+      CPU_SET(i, &one);
+  ::sched_setaffinity(0, sizeof one, &one);
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -226,14 +236,8 @@ int main(int argc, char** argv) {
     fail("sched_getaffinity");
   if (form == "strays")
     std::thread([] { ::pause(); }).detach();
-  if (form == "strays" || form == "late") {
-    ::cpu_set_t one;
-    CPU_ZERO(&one);
-    for (int i = 0; i < CPU_SETSIZE && CPU_COUNT(&one) == 0; ++i)
-      if (CPU_ISSET(i, &everywhere))
-        CPU_SET(i, &one);
-    ::sched_setaffinity(0, sizeof one, &one);
-  }
+  if (form == "strays" || form == "late")
+    bind_to_first(everywhere);
   std::printf("%u %d\n", static_cast<unsigned>(ntohs(at.sin_port)), static_cast<int>(::getpid()));
   std::fflush(stdout);
 
@@ -271,7 +275,7 @@ int main(int argc, char** argv) {
       while (!due.empty() && due.front().due <= now && due.front().to == next.to &&
              due.front().guest == next.guest) {
         if (work > 0)
-          compute(work);
+          compute(form == "cold" && now < first + 3'000'000'000 ? 5 * work : work);
         if (due.front().stream != 0)
           all += http2_answer(due.front().stream);
         else

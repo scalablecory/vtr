@@ -4,6 +4,7 @@
 #include "stub_server.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <string>
@@ -38,7 +39,7 @@ load::part a_part() {
   what.to = io::ipv6_endpoint(io::ipv6_address::loopback(), port);
   what.page.authority = "a";
   what.right = &hello;
-  what.warm_up = 1_s;
+  what.settles = 1_s;
   what.measured = 10_s;
   return what;
 }
@@ -531,7 +532,7 @@ TEST_CASE("load: answers and heads that fill the room to read into are read as w
   for (const std::size_t extra : {900, 985, 990, 995, 1000, 1024, 3000, 16'000}) {
     load::part what = a_part();
     what.at_once = 3;
-    what.warm_up = {}; // the room grows with the first answers, and these count
+    what.settles = {}; // the room grows with the first answers, and these count
     behaviour how;
     how.answer = [extra](std::uint64_t) {
       return "HTTP/1.1 200 OK\r\nX: " + std::string(extra, 'x') +
@@ -564,6 +565,29 @@ TEST_CASE("load: the addresses behind one are counted on from it, at the same po
   CHECK(load::address_behind(at(0, 255), 1) == at(1, 0));
   const io::ipv6_endpoint six(io::ipv6_address::loopback(), port);
   CHECK(load::address_behind(six, 0) == six);
+}
+
+TEST_CASE("load: a run that warms a server up tells each answer and its time, and no tally") {
+  load::part what = a_part();
+  load::pulse beats;
+  std::atomic<bool> enough{false};
+  what.settles = {};
+  what.beats = &beats;
+  what.enough = &enough;
+  what.connections = 4;
+  behaviour how;
+  how.takes = 20_ms;
+  const load::tally told = run(what, how);
+  CHECK_EQ(told.asked, 0u);
+  const auto answers = static_cast<std::int64_t>(beats.answers.load());
+  CHECK(answers > 1900); // 4 at once for 10 s
+  CHECK(answers <= 2000);
+  CHECK(beats.waited_ns.load() / answers >= (20_ms).ns);
+  CHECK(beats.waited_ns.load() / answers < (21_ms).ns);
+  enough.store(true);
+  const std::uint64_t before = beats.answers.load();
+  run(what, how);
+  CHECK(beats.answers.load() - before <= 4);
 }
 
 TEST_CASE("load: a content that ends with the connection is whole at its end") {

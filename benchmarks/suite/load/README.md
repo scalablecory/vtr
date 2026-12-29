@@ -42,7 +42,8 @@ been told to take others alone refuses the connection.
 | `--server-cpu N` | the rate at which the server uses N percent of its processors; `25,50,75` for each | not looked for |
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
 | `--server-pid N` | the process that does the server's work; `N,M` for several. Their children count too | the one that listens there |
-| `--seconds N`, `--warm-up N` | the measured time of a run, and what is before it | 10 and 2 |
+| `--seconds N` | the measured time of a run | 10 |
+| `--warm-up N` | the same load for so many seconds before the first run, and up to four times as long until the server's times no longer change; `0` for none | 15 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
@@ -111,8 +112,13 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
 - **Due a second** is what was really asked for with `--rate`. The moments are drawn at
   random, as people come, so a short run has some more or fewer than the rate. They are
   the same for each start, so two servers get the same.
-- **A rate was held** when as many requests ended as were due. Give a slow server a
-  warm-up that is longer than its answers take.
+- **A rate was held** when as many requests ended as were due.
+- **The warm-up** is for servers that become faster while they run, as .NET and Java do,
+  and is the same for all. It ends when the last seconds, a third of `--warm-up`, agree
+  with as many before them: in the requests a second and in their mean time, within 5 % or
+  as well as they do by chance. The report says how long it took, and when it ended
+  without that. It is one for all runs. Each run makes new connections and is not measured
+  in its first 2 seconds, or for longer when answers take longer.
 - **The server's CPU** is what the program that listens on the port computed, with the
   processes that it started, of the time of the processors that it was given: those that
   it may run on, or `--server-processors`. A library can bind its threads to others, as
@@ -182,10 +188,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Verification
 
-- `load_histogram_test` (8 cases): the percentiles against a sorted list of the same
-  times; the schedule's rate and spread; which thread gets a due request; the reader of
-  answers at every cut.
-- `load_worker_test` (23 cases): whole runs on virtual time with exact answers: the server
+- `load_histogram_test` (12 cases): the percentiles against a sorted list of the same
+  times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
+  request; the reader of answers at every cut.
+- `load_worker_test` (24 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
@@ -194,7 +200,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
-- `load_words_test` (34 cases): what is typed, the first look, and every line of the
+- `load_words_test` (35 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,
   and runs by TLS on virtual time with their handshakes counted on both sides.

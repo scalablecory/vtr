@@ -11,11 +11,11 @@
 // due: a server that stands still for a second has made everybody wait who came in that second,
 // not only those whose requests it had.
 //
-// A run is a warm-up and then the measured time. A request counts when it had not ended before
-// the measured time and was due (in the closed loop: was sent) before that was over, so a
-// connection on which nothing comes since the warm-up is seen. Each of those ends as exactly one
-// of: right, wrong, changed, lost, unanswered (tally.hpp). What the server gets done in a second is
-// counted by the moment of the answer.
+// A run is a time in which it settles, and then the measured time. A request counts when it had not
+// ended before the measured time and was due (in the closed loop: was sent) before that was over,
+// so a connection on which nothing comes since the run's start is seen. Each of those ends as
+// exactly one of: right, wrong, changed, lost, unanswered (tally.hpp). What the server gets done in
+// a second is counted by the moment of the answer.
 //
 // What the requests speak is the `Wire`: http1 (http1.hpp) or http2 (http2.hpp). Several at once on
 // a connection are a pipeline there and streams here. What is sent has to be safe to send twice:
@@ -30,6 +30,7 @@
 #pragma once
 
 #include <algorithm>
+#include <atomic>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -54,6 +55,7 @@
 #include "link.hpp"
 #include "tally.hpp"
 #include "target.hpp"
+#include "warm_up.hpp"
 
 namespace load {
 
@@ -69,10 +71,14 @@ struct part {
   // it outlives the worker. None: the closed loop.
   arrivals* due = nullptr;
   std::size_t thread = 0;
-  vtr::time::duration warm_up{};                        // may be none
+  vtr::time::duration settles{};                        // before the measured time; may be none
   vtr::time::duration measured = vtr::time::seconds(1); // more than none
   vtr::time::duration patience = vtr::time::seconds(2); // for late answers after the measured time
   thread_use (*thread_until_now)() = nullptr;           // what this thread has used so far
+  // For a run that warms the server up (warm_up.hpp): where each request's end is told, and what
+  // ends the run before its time, without a tally. Both outlive the worker, and both or none are.
+  pulse* beats = nullptr;
+  const std::atomic<bool>* enough = nullptr;
 };
 
 // What a worker needs of a network, plain or secure (secure.hpp): its loop, and connections.
@@ -114,12 +120,14 @@ public:
   }
 
   // Opens the connections, then awaits `line()`, a task that gives the moment at which the
-  // warm-up begins (the same one for all threads), and makes the run. Failures of the server and
+  // run begins (the same one for all threads), and makes the run. Failures of the server and
   // of its connections are in the tally. Throws: std::bad_alloc.
   template <class Line>
   vtr::task<tally> run(Line line) {
     co_await vtr::exec::with_scope(
         [&](vtr::exec::open_scope& scope) { return drive(scope, line); });
+    if (what_.enough != nullptr)
+      co_return tally{};
     for (const link& each : links_)
       each.count_unanswered();
     // Those that never got a place, for all threads: the first one here counts them.
@@ -148,7 +156,7 @@ private:
       for (link& each : links_)
         each.listed = with_[0].insert(with_[0].end(), &each);
     const instant start = co_await line();
-    from_ = start + what_.warm_up;
+    from_ = start + what_.settles;
     end_ = from_ + what_.measured;
     if (what_.due != nullptr)
       what_.due->begin(start, end_);
@@ -164,6 +172,12 @@ private:
     counting_ = true; // from now on every request that ends counts
     seen_.asked += under_way_;
     const thread_use before = until_now();
+    if (what_.enough != nullptr) {
+      while (!what_.enough->load(std::memory_order_relaxed) && loop_->now() < end_)
+        (void)co_await loop_->sleep_for(vtr::time::milliseconds(10));
+      scope.cancel();
+      co_return;
+    }
     (void)co_await loop_->sleep_until(end_);
     const thread_use after = until_now();
     seen_.used = {after.computed - before.computed, after.in_line - before.in_line};
@@ -236,6 +250,8 @@ private:
         ++seen_.changed_in_time;
     }
     --under_way_;
+    if (what_.beats != nullptr)
+      what_.beats->beat(now - one.due);
     if (counting_) {
       switch (how) {
       case end::right:

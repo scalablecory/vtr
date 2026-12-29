@@ -33,6 +33,13 @@ using namespace vtr::literals;
 
 namespace {
 
+void say(std::string_view text) {
+  std::fwrite(text.data(), 1, text.size(), stdout);
+  std::fflush(stdout);
+}
+
+void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
+
 // Where the threads wait until the connections of all are open.
 struct start_line {
   std::atomic<std::size_t> missing;
@@ -74,6 +81,7 @@ struct bench {
   std::optional<load::server_process> process; // when this computer shows it
   std::size_t processors = 0;                  // that the server was given, from the start on
   std::size_t threads = 1;                     // that make the load
+  load::warmth before = {};                    // how the warm-up went, before all runs and looks
 };
 
 struct outcome {
@@ -97,34 +105,35 @@ void watch(const bench& on, std::int64_t start, std::chrono::seconds measured, o
   out.share = out.work.processors / static_cast<double>(on.processors);
 }
 
-// One run of all threads. Throws: what a thread threw; std::system_error for a thread that the
-// system does not give.
-outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) {
-  const load::found& server = on.server;
-  const std::size_t threads = on.threads;
-  std::vector<load::part> parts(threads);
+// What each thread does of this load.
+std::vector<load::part> parts_of(const load::options& what, const bench& on, load::arrivals* due) {
+  std::vector<load::part> parts(on.threads);
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    load::part& mine = parts[i];
+    mine.to = on.server.at;
+    mine.addresses = what.addresses;
+    mine.page = what.to;
+    mine.right = &on.server.right;
+    mine.connections = what.connections / on.threads + (i < what.connections % on.threads ? 1 : 0);
+    mine.at_once = what.at_once;
+    mine.due = due;
+    mine.thread = i;
+    mine.thread_until_now = &load::thread_until_now;
+  }
+  return parts;
+}
+
+// Makes the load with a thread for each part, and calls `meanwhile` with the moment at which all
+// begin. Throws: what a thread threw; std::system_error for a thread that the system does not
+// give.
+template <class Meanwhile>
+load::tally together(const load::options& what, const bench& on,
+                     const std::vector<load::part>& parts, Meanwhile meanwhile) {
+  const std::size_t threads = parts.size();
   std::vector<load::tally> seen(threads);
   std::vector<std::exception_ptr> failed(threads);
   start_line line{threads};
-  std::optional<load::arrivals> due;
-  if (what.rate > 0)
-    due.emplace(what.rate, seed, threads);
   constexpr std::int64_t failed_start = 1; // long ago, so nobody waits
-  outcome all;
-  for (std::size_t i = 0; i < threads; ++i) {
-    load::part& mine = parts[i];
-    mine.to = server.at;
-    mine.addresses = what.addresses;
-    mine.page = what.to;
-    mine.right = &server.right;
-    mine.connections = what.connections / threads + (i < what.connections % threads ? 1 : 0);
-    mine.at_once = what.at_once;
-    mine.due = due ? &*due : nullptr;
-    mine.thread = i;
-    mine.warm_up = time::seconds(what.warm_up);
-    mine.measured = time::seconds(what.seconds);
-    mine.thread_until_now = &load::thread_until_now;
-  }
   {
     std::vector<std::jthread> running;
     for (std::size_t i = 0; i < threads; ++i)
@@ -143,29 +152,79 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed) 
             line.start.store(failed_start);
         }
       });
-    if (on.process) {
-      while (line.start.load() == 0)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-      if (line.start.load() != failed_start)
-        watch(on, line.start.load() + time::seconds(what.warm_up).ns,
-              std::chrono::seconds(what.seconds), all);
-    }
+    while (line.start.load() == 0)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    if (line.start.load() != failed_start)
+      meanwhile(line.start.load());
   }
+  load::tally all;
   for (std::size_t i = 0; i < threads; ++i) {
     if (failed[i])
       std::rethrow_exception(failed[i]);
-    all.seen.add(seen[i]);
+    all.add(seen[i]);
   }
+  return all;
+}
+
+// One run of all threads, measured after so many seconds of the same load: its connections are
+// new, and the server that warmed up has to get used to them. Throws: as together().
+outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
+                std::uint32_t settles) {
+  std::optional<load::arrivals> due;
+  if (what.rate > 0)
+    due.emplace(what.rate, seed, on.threads);
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  for (load::part& each : parts) {
+    each.settles = time::seconds(settles);
+    each.measured = time::seconds(what.seconds);
+  }
+  outcome all;
+  all.seen = together(what, on, parts, [&](std::int64_t start) {
+    if (on.process)
+      watch(on, start + time::seconds(settles).ns, std::chrono::seconds(what.seconds), all);
+  });
   all.seen.settle();
   return all;
 }
 
-void say(std::string_view text) {
-  std::fwrite(text.data(), 1, text.size(), stdout);
-  std::fflush(stdout);
+// Puts the load on the server until it is steady (warm_up.hpp). Throws: as together().
+load::warmth warm(const load::options& what, const bench& on) {
+  if (what.warm_up == 0)
+    return {};
+  say("Warming the server up for " + std::to_string(what.warm_up) +
+      " s, and for longer until its times no longer change.\n");
+  load::warm_up judge(what.warm_up);
+  std::optional<load::arrivals> due;
+  if (what.rate > 0)
+    due.emplace(what.rate, 999, on.threads);
+  std::vector<load::pulse> pulses(on.threads);
+  std::atomic<bool> enough{false};
+  std::vector<load::part> parts = parts_of(what, on, due ? &*due : nullptr);
+  for (std::size_t i = 0; i < parts.size(); ++i) {
+    parts[i].measured = time::seconds(86'400); // it ends when it is enough
+    parts[i].beats = &pulses[i];
+    parts[i].enough = &enough;
+  }
+  (void)together(what, on, parts, [&](std::int64_t start) {
+    std::uint64_t answers = 0;
+    std::int64_t waited = 0;
+    for (std::chrono::steady_clock::time_point until{std::chrono::nanoseconds(start)};
+         !judge.over();) {
+      until += std::chrono::seconds(1);
+      std::this_thread::sleep_until(until);
+      std::uint64_t all_answers = 0;
+      std::int64_t all_waited = 0;
+      for (const load::pulse& each : pulses) {
+        all_answers += each.answers.load(std::memory_order_relaxed);
+        all_waited += each.waited_ns.load(std::memory_order_relaxed);
+      }
+      judge.second(all_answers - std::exchange(answers, all_answers),
+                   all_waited - std::exchange(waited, all_waited));
+    }
+    enough.store(true);
+  });
+  return judge.so_far();
 }
-
-void complain(const std::string& text) { std::fprintf(stderr, "load: %s\n", text.c_str()); }
 
 // Whether the server's processes can have done the work of this run.
 bool believable(const load::options& what, const outcome& one) {
@@ -189,7 +248,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   load::server_use use;
   bool any = false;
   for (std::uint32_t number = 1; number <= what.runs; ++number) {
-    outcome one = one_run(what, on, number);
+    outcome one = one_run(what, on, number, load::settles(on.before, what.warm_up));
     any = any || one.seen.right != 0;
     if (one.share) {
       use.shares.push_back(*one.share);
@@ -211,6 +270,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     use.hidden = on.process->hidden();
   }
   use.processors = on.processors;
+  use.before = on.before;
   say(load::report(what, on.threads, on.server.right.same_content, runs, use));
   if (!any)
     return std::nullopt;
@@ -299,7 +359,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   using state = load::share_search::state;
   if (search.now() == state::full_again) {
     if (!std::exchange(full.twice, true)) {
-      outcome again = one_run(full.look, on, 1000);
+      outcome again = one_run(full.look, on, 1000, load::settles(on.before, what.warm_up));
       if (again.share && again.seen.done_in_time != 0 && *again.share > *full.best.share)
         full.best = std::move(again);
       say_full(full, on);
@@ -307,13 +367,12 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
     search.looked_full(full.rate(), *full.best.share);
   }
   load::options look = full.look;
-  look.warm_up = std::min(1U, what.warm_up);
   outcome last = full.best;
   outcome most = full.best;
   for (std::uint64_t seed = 1001; search.now() == state::looking; ++seed) {
     look.rate = search.rate();
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
-    last = one_run(look, on, seed);
+    last = one_run(look, on, seed, std::min(1U, what.warm_up));
     if (!last.share) {
       complain("the server has ended");
       return {std::nullopt, "", "the server has ended", false};
@@ -348,12 +407,11 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
 // The load at each share that was asked for.
 int measure_shares(const load::options& what, const bench& on) {
   full_looks full{.look = what, .best = {}};
-  // The warm-up is the whole one: a server may compile its code in it.
   full.look.seconds = std::min(look_seconds, what.seconds);
   say("Looking for the rates. The server is " + on.process->name() + ", and a share is of the " +
       load::processors_text(on.processors) +
       (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
-  full.best = one_run(full.look, on, 1000);
+  full.best = one_run(full.look, on, 1000, load::settles(on.before, what.warm_up));
   if (full.best.seen.done_in_time == 0 || !full.best.share) {
     complain("no right answer came, so there is no rate to find");
     return 1;
@@ -498,8 +556,10 @@ int measure(const load::options& what) {
       complain(odd);
       return 2;
     }
+    on.before = warm(what, on);
     return measure_shares(what, on);
   }
+  on.before = warm(what, on);
   return measure_runs(what, on) ? 0 : 1;
 }
 
