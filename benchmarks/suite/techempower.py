@@ -274,7 +274,7 @@ class Once(Asking):
     def test_pipelined_requests_are_answered_in_their_order(self):
         asked = ['/plaintext'] * 40 + ['/json', '/db', '/plaintext', '/queries?queries=3'] * 6
         with socket.create_connection(('127.0.0.1', self.shop.port), asking.SECONDS) as line:
-            line.sendall(b''.join(b'GET %s HTTP/1.1\r\nHost: shop\r\n\r\n' % path.encode()
+            line.sendall(b''.join(b'GET %s HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n' % path.encode()
                                   for path in asked))
             answers = list(answers_on(line, len(asked)))
         for path, (status, head, body) in zip(asked, answers):

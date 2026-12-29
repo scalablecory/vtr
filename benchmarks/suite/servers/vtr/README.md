@@ -1,0 +1,70 @@
+# The shop on vtr
+
+The server that [the contract](../../contract.md) describes, on one core, over HTTP/1.1,
+plain and by TLS. It passes `conformance.py` in both ways, without its cases for HTTP/2
+and HTTP/3. Not done yet: a measurement, and a reading by somebody who has not written it.
+
+```sh
+shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
+     --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem
+```
+
+Read `calls.hpp` first: what each call takes and gives stands in its signature, and the
+table of all calls is at the end of the file.
+
+| File | What it has |
+|---|---|
+| `calls.hpp` | the eight calls, the counters, the table |
+| `models.hpp` | what the shop is asked and what it answers, as JSON |
+| `answers.hpp` | the one form in which the shop says no |
+| `sessions.hpp` | tokens, and the filter that finds out who asks |
+| `store.hpp` | the statements for PostgreSQL |
+| `services.hpp` | the database, the cache and the passwords that a call works with |
+| `shop.hpp`, `main.cpp` | the server at its one or two addresses, and the command line |
+
+`shop_test` is its twin: the whole server on a made-up network, with a made-up database
+and cache.
+
+## Beside the other two
+
+Lines of source, without empty ones and those that hold a comment alone:
+
+| What | vtr | ASP.NET Core | Tokio |
+|---|---|---|---|
+| Calls, and the form of a refusal | 119 | 81 | 196 |
+| Models | 125 | 31 | 138 |
+| Sessions | 119 | 117 | 104 |
+| PostgreSQL | 170 | 210 | 434 |
+| Start, server, cache, passwords | 121 | 162 | 432 |
+| All | 654 | 601 | 1,304 |
+
+ASP.NET Core's and Tokio's calls of TechEmpower, and Tokio's file for HTTP/3, are not
+counted. The sums still do not compare like with like: both others serve HTTP/2 too, and
+their counters for the clients are their own code. The rows for the calls and the models
+have the same work in all three.
+
+## Where vtr made this shop write more
+
+Each is a gap of a library, to be closed there.
+
+| What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
+|---|---|---|---|
+| The command line is read by hand: options, their texts, a number | 32 | its configuration | 23, `clap`, with a help text |
+| A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
+| A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
+| Each model says that it is JSON | 14 | 12, in one list | 16 |
+| Random bytes and the time: a call cannot ask for them, so `services` keeps both. The clock's type is the TLS library's, `tls::clock_ref` | 2, and an `if` and a `raise` at each draw | a static call | a static call |
+| A call that waits must take a `web::arena&`, though it needs no memory: `logout`, `my_orders` | 2 arguments | none | none |
+| `arena.copy` gives nothing when memory is out, so each use has an `if` and a `raise` | 3 places | no such thing | no such thing |
+| A token out of `Authorization: Bearer ...`, whose first word may have any case | 4 | 4 | 10 |
+| `co_return {.token = ...}` does not compile in a task: the type's name must stand there | a word at each | `new(...)` | the name too |
+| A text of several fields for the cache is put together and taken apart by hand (`kept`) | 25 | 7 | 12 |
+
+## Where vtr needs less
+
+| What | Lines here | ASP.NET Core | Tokio |
+|---|---|---|---|
+| Placing an order, with its statements | 57 | 75 | 105 |
+| Finding out who asks, for the calls that need it (`who_asks`) | 21 | 37, a scheme and claims | a type that is taken out of the request |
+| Rows into structs | none, by the members' order | by hand, column by column | by hand, column by column |
+| Statements prepared, connections made again, a cache that is away | none | settings, and a `try` for the cache | the shop's own code |

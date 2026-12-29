@@ -15,6 +15,7 @@
 #include <vtr/crypto/base64.hpp>
 #include <vtr/crypto/hex.hpp>
 #include <vtr/crypto/sha2.hpp>
+#include <vtr/http/parser.hpp>
 #include <vtr/web/filters.hpp>
 #include <vtr/web/handler_task.hpp>
 
@@ -124,7 +125,7 @@ using not_signed_in = web::unauthorized_t<"Bearer", "not_signed_in">;
 inline web::handler_task<web::result<signed_in, not_signed_in>>
 who_asks(services& with, web::field<"authorization"> given, web::arena& arena) {
   constexpr std::string_view scheme = "Bearer ";
-  if (!given.value.starts_with(scheme))
+  if (!http::iequal(given.value.substr(0, scheme.size()), scheme)) // RFC 9110 11.1: in any case
     co_return not_signed_in{};
   const token_hash token = sessions::hash_of(given.value.substr(scheme.size()));
   const std::string key = sessions::key_of(token);

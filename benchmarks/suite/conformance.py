@@ -627,7 +627,8 @@ class Database(Case):
         try:
             for line, customer in zip(lines, customers):
                 sent = body(customer)
-                line.sendall(b'%s %s HTTP/1.1\r\nHost: shop\r\nAuthorization: Bearer %s\r\n'
+                line.sendall(b'%s %s HTTP/1.1\r\nHost: 127.0.0.1\r\n'
+                             b'Authorization: Bearer %s\r\n'
                              b'Content-Type: application/json\r\nContent-Length: %d\r\n\r\n%s'
                              % (method, path, token_of(customer).encode(), len(sent), sent))
             yield lines
@@ -793,7 +794,7 @@ class Ports(Case):
     def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
         self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
-            line.sendall(b'GET /counters HTTP/1.1\r\nHost: shop\r\nConnection: close\r\n\r\n')
+            line.sendall(b'GET /counters HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
             said = b''
             with contextlib.suppress(ConnectionResetError):
                 while piece := line.recv(4096):

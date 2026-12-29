@@ -461,8 +461,9 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] One command measures the three servers and makes the page above.
 - [ ] vtr's server read by somebody who has not written it, with the same questions as the
       other two: what was left slow, and what was made special for this test?
-- [ ] What `web` lacks for it goes to the Linux lead as questions; what `web-server` lacks
-      is built.
+- [ ] What `web` and `web-server` lack for it is built.
+  - [ ] Where vtr needs more lines than the other two: the list is in
+        `benchmarks/suite/servers/vtr/README.md`.
   - [x] An API's refusals in one form of its own (`answer_refusal`,
         `web_server_refusals_test`), also what the server refuses before a handler.
   - [x] A certificate that an authority signed, from its two files

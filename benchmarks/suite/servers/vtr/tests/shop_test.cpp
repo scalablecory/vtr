@@ -169,13 +169,13 @@ struct data {
                }
                return out;
              });
-    knows.on("with placed as ("
+    knows.on("with placed as ( "
              "insert into orders (customer_id, total_cents) values ($1, $2) "
-             "returning id, placed_at"
-             "), kept as ("
+             "returning id, placed_at "
+             "), kept as ( "
              "insert into order_lines (order_id, product_id, quantity, price_cents) "
              "select placed.id, l.* "
-             "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l"
+             "from placed, unnest($3::bigint[], $4::int[], $5::int[]) as l "
              ") select id, placed_at from placed",
              {{"id", int8}, {"placed_at", moment}}, [this](const auto& given) {
                const auto id = static_cast<std::int64_t>(orders.size()) + 1;
@@ -230,11 +230,11 @@ struct scene {
   memcached::testing::cache_server<network> cache;
   web::client<network, network::resolver_type> web;
   data& kept;
-  std::string token;
+  std::string scheme = "Bearer", token;
 
   // The status and the body: "200 {...}".
   task<std::string> ask(std::string method, std::string path, std::string body = {}) {
-    const std::string bearer = "Bearer " + token;
+    const std::string bearer = scheme + " " + token;
     const http::field with[] = {{"Authorization", bearer}, {"Content-Type", "application/json"}};
     const std::string address = "http://127.0.0.1:8080" + path;
     auto got = co_await web.request(method, address, std::string_view(body),
@@ -305,6 +305,8 @@ task<void> buys(scene& at) {
 
   CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
   CHECK_EQ(at.statements(), 0u); // from the cache
+  at.scheme = "bearer";
+  CHECK_EQ(co_await at.get("/me"), R"(200 {"id":1,"name":"Mia","email":"mia@shop.test"})");
 
   const std::string first = co_await at.get("/products?category=1");
   CHECK(first.starts_with(

@@ -17,7 +17,8 @@
 // GET or HEAD there is served with one more route, which leads to its first page (302): the first
 // GET without a parameter, a predicate, a stream and a web::filter before it, "/porch" here. The
 // line above has the address of that page. With a "/" of its own, a "/{name...}", or no such page,
-// a table is served as it is.
+// a table is served as it is. So is every table beside an object with `answer_refusal`
+// (vtr/web/refusals.hpp), which answers "/" as every path that is not there.
 //
 // Who reaches it. Only programs on this machine, unless `web::from_everywhere` is given, or
 // `web::at` with an address that others reach, which then counts as the same in what follows (a
@@ -346,7 +347,7 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   const auto all =
       std::tuple_cat(state, std::apply([](auto&... one) { return std::tie(one...); }, today));
   auto app = std::apply(
-      []<class... S>(S&... each) { return router<served_table<Api>, S...>(each...); }, all);
+      []<class... S>(S&... each) { return router<served_table<Api, S...>, S...>(each...); }, all);
 
   const auto& security = secured_with(options);
   using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
@@ -359,8 +360,8 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type,
          name_type, guard_type, decltype(place_in(options))>
       it(net, app, told_by<Option...>::make(options), security, name, guarded_with(options),
-         place_in(options), opened_at<Api>(), option_of<limits>(options), option_of<times>(options),
-         arenas);
+         place_in(options), opened_at<Api, State...>(), option_of<limits>(options),
+         option_of<times>(options), arenas);
   if constexpr (names.size() != 0) {
     it.all().names = names;
     it.all().is_among = is_among;
