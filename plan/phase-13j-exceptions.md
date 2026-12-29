@@ -421,26 +421,8 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
                       An example shows the catch the README's Errors asks for; the
                       examples of the guides of `cadence`, `dwc2`, `e1000` and
                       `lan95xx` do.
-                      - `platforms/aarch64-kernel/demo/gem_demo.cpp`,
-                        `usb_demo.cpp`, `xhci_demo.cpp`: catch `vtr::failure` around
-                        each `receive` and `try_transmit`, print the kind and code, and
-                        end the demo as failed (the QEMU test's expected line missing),
-                        as a returned code does today.
-                      - `examples/web-app/sim/host.hpp` (`try_transmit` of the simulated
-                        host's port) and `examples/web-app/sim/peers.cpp` (a peer's
-                        `try_transmit` and its receive loop): a send's failure is a
-                        dropped frame, counted; the receive loop ends on
-                        `state_conflict` (`closed`) and counts and suspends before it
-                        retries any other failure.
-                      - `examples/multiqueue-http/sim.cpp` (`distribute`: the NIC's
-                        receive and each guest feed's `try_transmit`): a failed feed
-                        drops the frame; a failed receive ends the distributor, as a
-                        code does today.
-                      - `tests/interoperability/tcp_differential.cpp` (`capture`'s
-                        receive, `native_target::send`'s `try_transmit`): end the
-                        capture on a thrown failure and record it, so the comparison
-                        fails with the kind instead of a panic; a refused send is a
-                        dropped frame.
+
+                  Its whole text: [plan/adhoc/phase-13j-details.md](adhoc/phase-13j-details.md).
             - [x] The bodies of hal/nvme's nvme.hpp, hal/virtio's blk.hpp and libraries/storage/sd's card.hpp move... (done: plan/done/phase-13j-exceptions.md)
             - [x] Block devices: (done: plan/done/phase-13j-exceptions.md)
                 - [ ] Opening stays a value until E9: `virtio::blk_device::init`,

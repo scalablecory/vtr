@@ -474,7 +474,7 @@ option works with `last-line`, `status last-line`, and
 M5 substitutes the four scoped HTTPS registrations documented in
 `examples/https/README.md`, preserving the original partition order and all other
 preset filters. It reports `test-tls13-minerva` and `https_testssl_2: -U` as
-NOT RUN, deferred to M6. Full scope selects the original registrations and excludes
+NOT RUN, deferred to phase 18. Full scope selects the original registrations and excludes
 the M5 variants. Neither selection establishes evidence for the other scope.
 
 M5 ledgers, selection JSON, test lists and JUnit files live under
@@ -482,8 +482,7 @@ M5 ledgers, selection JSON, test lists and JUnit files live under
 the scope, actual selected test names and deferred invocations, without assigning
 passing outcomes to exclusions. Logs use the corresponding `scope-m5` subdirectory.
 Status reports currentness only for the named scope. The full diagnostic work remains open
-in `plan/phase-18-hello-web-edges.md` (the M6 above is the old number; it is in M9 now);
-selecting M5 does not complete it.
+in `plan/phase-18-hello-web-edges.md`; selecting M5 does not complete it.
 
 ## Build targets of script tests
 
