@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Measures the suite's servers beside each other, and makes a page of it: the baseline.
 
-  suite.py FOLDER                   # all servers, ten starts of each in turns; about an hour
+  suite.py FOLDER                   # all servers, ten starts of each in turns
   suite.py FOLDER --starts 1        # tries it, without a verdict
   suite.py FOLDER --division 1/2/4 --ways http1,https
-                                    # processors of the server, the load tool and the databases
+                                    # processors of the server, the load tool and the databases;
+                                    # these two ways take about 75 minutes
 
 The same command goes on in a folder that was begun: what is there is not measured again, and when
 all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
@@ -290,6 +291,8 @@ def about(noted, known):
         yield noted['collector']
     yield 'started with ' + ' '.join([*('%s=%s' % each for each in noted['environment'].items()),
                                       *noted['arguments']])
+    if noted.get('note'):
+        yield noted['note']
     same = known.get('sources') == noted['sources']
     settings = known.get('settings', 'nobody has noted its other settings')
     yield settings if same or not known else (
@@ -311,7 +314,10 @@ class Suite:
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None):
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
-        self.given = {name: (given or {}).get(name, PLAIN) for name in servers}
+        self.tuned = given is not None
+        self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
+        self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
+                      for name in servers}
         self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.judged = os.path.join(HERE, 'judged.json')
@@ -349,10 +355,13 @@ class Suite:
             if os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            keep_json(self.path('programs.json'), {'tree': built.checked_out(), 'servers': {name: {
+            about_each = {name: {
                 'sources': '' if name in self.elsewhere else built.sources(name),
                 'collector': collector_of(self.programs[name], len(self.division.server)),
-                **self.given[name], 'ours': SERVERS[name].ours} for name in self.servers}})
+                **self.given[name], 'note': self.notes.get(name, ''),
+                'ours': SERVERS[name].ours} for name in self.servers}
+            keep_json(self.path('programs.json'), {
+                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -373,9 +382,6 @@ class Suite:
     def look(self):
         """All that can be known to go wrong before an hour of work."""
         problems = [not_built(LOAD)]
-        if any(its != PLAIN for its in self.given.values()) and not hasattr(
-                conformance.Shop, 'settings'):
-            problems.append('conformance.py cannot start a server with settings of a file yet')
         for name in self.servers:
             if name in self.elsewhere:
                 continue
@@ -395,7 +401,8 @@ class Suite:
     def minutes(self, starts):
         """What so many starts take, about."""
         rows = len(self.ways) + 1 + len(suite_page.SHARES)
-        each = (12 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
+        # 40 s are the fresh database and server, and what the warm-ups add.
+        each = (40 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
                 + RATE_SECONDS * (rows - len(self.ways)))
         return starts * each / 60
 
@@ -574,7 +581,7 @@ class Suite:
         """What the folder holds, for the page."""
         out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
-        out.tree = programs['tree']
+        out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
         for name in self.servers:
             for way in self.ways:
                 if way not in SERVERS[name].speaks:
@@ -640,22 +647,38 @@ class Suite:
         return not any(kept.why_not(name, row) for name in self.servers for row in rows)
 
 
-def settings_in(name):
-    """The file of --settings: {server: {'arguments': [text], 'environment': {name: text}}}."""
+def settings_in(name, division, servers):
+    """What the file of --settings, as connections.py writes it, has for these servers: {server:
+    {'arguments': [text], 'environment': {name: text}, 'note': a sentence for the page or ''}}. The
+    best settings depend on the division, so the file has its own."""
     given = read_json(name)
     if given is None:
         raise Cannot('--settings: there is no file %s' % name)
 
     def texts(them):
         return all(isinstance(each, str) for each in them)
-    for server, its in given.items() if isinstance(given, dict) else [('', None)]:
-        if (server not in SERVERS or not isinstance(its, dict) or set(its) != set(PLAIN)
-                or not isinstance(its['arguments'], list) or not texts(its['arguments'])
-                or not isinstance(its['environment'], dict)
-                or not texts(its['environment'].values())):
-            raise Cannot('%s: each of %s has "arguments", a list of texts, and "environment", '
-                         'names with their texts' % (name, ', '.join(SERVERS)))
-    return given
+
+    def right(its):
+        return (isinstance(its, dict) and set(its) == {*PLAIN, 'note'}
+                and isinstance(its['note'], str)
+                and isinstance(its['arguments'], list) and texts(its['arguments'])
+                and isinstance(its['environment'], dict) and texts(its['environment'].values()))
+    if (not isinstance(given, dict) or set(given) != {'division', 'servers'}
+            or not isinstance(given['servers'], dict)
+            or not all(server in SERVERS and right(its)
+                       for server, its in given['servers'].items())):
+        raise Cannot('%s is not a file of connections.py: it has "division", three lists of '
+                     'processors, and "servers", where each of %s has "arguments", "environment" '
+                     'and "note"' % (name, ', '.join(SERVERS)))
+    ours = [division.server, division.tool, division.databases]
+    if given['division'] != ours:
+        raise Cannot('%s was found with the server, the load tool and the databases on processors '
+                     '%s, and here they are on %s: look again with this --division' % (
+                         name, given['division'], ours))
+    if missing := [server for server in servers if server not in given['servers']]:
+        raise Cannot('%s has no settings for %s: look for them too, or leave it out with '
+                     '--servers' % (name, ', '.join(missing)))
+    return given['servers']
 
 
 def names_of(text, known, option):
@@ -691,10 +714,11 @@ def made_of(said):
             raise Cannot('--program takes a server and its program, as vtr=/a/folder/shop')
         programs[name] = os.path.abspath(path)
         elsewhere.append(name)
-    return {'folder': os.path.abspath(said.folder),
-            'division': Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
-            'servers': names_of(said.servers, SERVERS, 'servers'), 'programs': programs,
-            'elsewhere': elsewhere, 'given': settings_in(said.settings) if said.settings else None}
+    division = Division(said.division, one_of_each_core(os.sched_getaffinity(0)))
+    servers = names_of(said.servers, SERVERS, 'servers')
+    return {'folder': os.path.abspath(said.folder), 'division': division, 'servers': servers,
+            'programs': programs, 'elsewhere': elsewhere,
+            'given': settings_in(said.settings, division, servers) if said.settings else None}
 
 
 def asked_for(words):

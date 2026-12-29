@@ -56,6 +56,7 @@ class LongTest(suite_test.InAFolder):
         self.assertTrue(good)
         self.assertTrue(page.startswith(
             'vtr: nothing was found against it.\nTokio: nothing was found against it.\n'), page)
+        self.assertIn('\nNOT with their best settings: ', page)
         self.assertRegex(page, r'\n  Tokio, run 1 +3[78],\d+ +.*50\.0 MB to 64\.0 MB +70 to 71\n')
         self.assertIn('(`browse` by HTTPS at full load, 64 connections, 20 minutes of each run, ',
                       page)

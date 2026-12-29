@@ -20,7 +20,8 @@ of that step has a clearly lower P99 there, settings.json has a note of it for t
 
 The same command goes on in a folder that was begun. Keep the computer quiet, as for suite.py.
 --try is for this program itself: two settings of each server and one start at the end.
-It ends with 0 when each server has its settings, and with 1 when one has none.
+It ends with 0 when each server has its settings, and with 1 when one has none or other programs
+had the load tool's processors in a start. The same command then makes such starts again.
 """
 import contextlib
 import os
@@ -101,6 +102,7 @@ class Sweep:
         self.settings = {name: [(each, ()) for each in SETTINGS[name][:2 if short else None]]
                          for name in self.names}
         self.starts = 1 if short else STARTS
+        self.done, self.busy = 0, []  # starts, and the results of those on a busy computer
 
     def tried_last(self, name):
         return tried_last(name, len(self.base.division.server))
@@ -131,7 +133,12 @@ class Sweep:
                         self.base.ask(name, shop, 'http1', said, *options, '--seconds',
                                       str(SECONDS), '--result', file + '.json')
                     self.check(name, setting, file)
-        return [self.check(name, setting, file) for file in files]
+        found = [self.check(name, setting, file) for file in files]
+        self.done += 1
+        # The tool has its processors for itself, so other programs were on them.
+        if any('the tool stood in line' in load['doubts'] for load in found):
+            self.busy.append([file + '.json' for file in files])
+        return found
 
     @staticmethod
     def check(name, setting, file):
@@ -225,7 +232,11 @@ class Sweep:
             if its['note']:
                 print('       ', its['note'])
         print('%.0f minutes' % ((time.monotonic() - began) / 60))
-        return not failed
+        if self.busy:
+            suite.remove(*(file for files in self.busy for file in files))
+            print('THE COMPUTER WAS BUSY in %d of %d starts, so the settings may be wrong ones. '
+                  'The same command makes these starts again.' % (len(self.busy), self.done))
+        return not failed and not self.busy
 
 
 def rates_of(load):

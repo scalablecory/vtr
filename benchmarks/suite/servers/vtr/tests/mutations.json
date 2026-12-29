@@ -1,0 +1,9 @@
+[
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "number = text.starts_with('-') ? 1 : most;", "to": "number = most;", "test": "shop_test", "filter": "read and write as many", "why": "a very low count of rows is taken for a very high one"},
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "    if (last != end || wrong == std::errc::invalid_argument)", "to": "    if (wrong == std::errc::invalid_argument)", "test": "shop_test", "filter": "read and write as many", "why": "a number with other text behind it is taken for a count"},
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "count{std::clamp(number, 1, most)}", "to": "count{std::max(number, 1)}", "test": "shop_test", "filter": "read and write as many", "why": "more than 500 rows can be asked for"},
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "!taken.test(static_cast<std::size_t>(id))", "to": "id > 0", "test": "shop_test", "filter": "read and write as many", "why": "an update has a row twice, and answers a number that is not kept"},
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "  co_await renew(with.database, arena, found);", "to": "  if (false)\n    co_await renew(with.database, arena, found);", "test": "shop_test", "filter": "read and write as many", "why": "an update answers and writes nothing"},
+ {"file": "benchmarks/suite/servers/vtr/techempower.hpp", "from": "with.luck.between(1, rows)", "to": "with.luck.between(1, rows / 2)", "test": "shop_test", "filter": "drawn from the whole table", "why": "rows are drawn from a half of the table"},
+ {"file": "benchmarks/suite/servers/vtr/shop.hpp", "from": "  if (most >= cores)", "to": "  if (most > cores)", "test": "shop_test", "filter": "fewer connections than processors", "why": "as many connections as processors are refused"}
+]
