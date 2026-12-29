@@ -440,7 +440,8 @@ private:
       const fate its = wire_.fate_of(place, at(i).mark, left_, any);
       if (its == fate::lost)
         finish(i, end::lost, now);
-      else if (may_have_acted(at(i)))
+      else if (its != fate::announced && may_have_acted(at(i)))
+        // After an announced end the server does no further request (RFC 9112 9.6).
         finish(i, its == fate::dropped && may_have_crossed() ? end::crossed : end::lost, now);
       else
         ++i;

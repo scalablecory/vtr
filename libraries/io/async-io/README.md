@@ -57,6 +57,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `accept_policy` (the server's admission: a task takes the stream, or it is closed, with
   a reply first for a `replying_policy`), `no_delay`, and `descriptor_wake` (a listener's
   `descriptor_freed()`, waited on for a free descriptor instead of a connection's end).
+- `waiting.hpp`: `waiting_datagram_socket`, a datagram socket that also hands out what has
+  already come, many datagrams for one call and without a wait (`receive_waiting`).
 - `gather.hpp`: the `io::gather` table of a gather write.
 - `packet.hpp`: the frame length a packet device sends (`frame_fits`, an 802.1Q or
   802.1ad tag 4 bytes more), a receive's values (`is_packet_outcome`), and

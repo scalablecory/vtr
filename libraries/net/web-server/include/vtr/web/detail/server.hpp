@@ -76,8 +76,10 @@ inline constexpr io::ipv6_address loopback =
 // request is answered, and tells of failures: `Tell` takes the head and what was thrown.
 template <class Router, class Tell>
 class watched_handler {
+  using request_type = typename request_of<Tell>::type;
+
 public:
-  watched_handler(Router& router, visit& of, Tell& tell) noexcept
+  watched_handler(Router& router, request_type& of, Tell& tell) noexcept
       : router_(&router), of_(&of), tell_(&tell) {}
 
   static constexpr bool pulls_body = http::pulling_handler<Router>;
@@ -142,7 +144,7 @@ public:
 
 private:
   Router* router_;
-  visit* of_;
+  request_type* of_;
   Tell* tell_;
 };
 
@@ -244,7 +246,8 @@ class server {
   static constexpr bool has_address = std::same_as<Place, web::at>;
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
-  static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
+  static constexpr bool in_secret = !std::derived_from<Secured, in_the_clear>;
+  static constexpr bool speaks_http2 = requires { Secured::speaks_http2; }; // web::h2
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
   static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
@@ -261,7 +264,7 @@ public:
          Guarding guarding, const Place& place, std::string_view page, const web::limits& most,
          const web::times& waits, alloc::arena_memory* arenas)
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
-        all_(most, waits, arenas), listener_(listen(net, place)),
+        all_(with_room(most), waits, arenas), listener_(listen(net, place)),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
         many_(*listener_, {this, &hears}, most.requests), name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = lets_in_others(place);
@@ -330,6 +333,12 @@ public:
   }
 
 private:
+  decltype(auto) with_room(const web::limits& most) noexcept {
+    if constexpr (speaks_http2)
+      return secured_.with_room(most);
+    else
+      return (most);
+  }
   static bool lets_in_others(const Place& place) noexcept {
     if constexpr (!has_loopback<Network>())
       return true;
@@ -638,6 +647,8 @@ private:
         if (started([&] {
               if constexpr (in_secret)
                 return to->serve_one_in_secret(std::move(accepted));
+              else if constexpr (speaks_http2)
+                return to->serve_one_of_two(std::move(accepted));
               else
                 return to->serve_one(std::move(accepted));
             }))
@@ -706,6 +717,36 @@ private:
     }
   }
 
+  // The same for a client that may speak HTTP/2, which its first bytes tell.
+  vtr::task<void> serve_one_of_two(stream_type&& accepted) {
+    {
+      visit of(all_);
+      const auto from = visitor_of(accepted);
+      stream_type stream(std::move(accepted));
+      try {
+        auto first = co_await Secured::look_at_first(stream, net_->loop(), all_);
+        using begun = typename Secured::template begun<stream_type>;
+        if (first.is_http2()) {
+          io::no_delay(stream);
+          co_await answer_many(begun(std::move(stream), std::move(first.bytes)), from);
+        } else if (first.is_http1()) {
+          watched_stream<begun> watched(begun(std::move(stream), std::move(first.bytes)), of);
+          if constexpr (on_many)
+            co_await answer_on_many(watched, of, from);
+          else
+            co_await answer(watched, of, from);
+          watched.close();
+        } else {
+          stream.close();
+        }
+      } catch (const vtr::out_of_space&) {
+        ++all_.stats.frame_refusals;
+      } catch (const std::bad_alloc&) {
+        ++all_.stats.frame_refusals;
+      }
+    }
+  }
+
   // The same over TLS. A client that shakes no hands has the time of a request's head for it.
   vtr::task<void> serve_one_in_secret(stream_type&& accepted) {
     {
@@ -720,7 +761,11 @@ private:
         vtr::task<void> quiet = state.quiesce();
         try {
           const bool secure = co_await shake_hands(state);
-          if (secure) {
+          if constexpr (speaks_http2) {
+            if (secure && state.connection().alpn() == "h2")
+              co_await answer_many(io::legacy_stream(state.handle()), from);
+          }
+          if (secure && !(speaks_http2 && state.connection().alpn() == "h2")) {
             using handle = io::legacy_stream<decltype(state.handle())>;
             watched_stream<handle> stream(handle(state.handle()), of);
             if constexpr (on_many)
@@ -835,6 +880,33 @@ private:
         stream, net_->loop(), all_.requests, all_.answers, front, all_.config, all_.stats,
         vtr::default_frames, *all_.arenas);
     co_await connection.run(of.hard.token());
+  }
+
+  // One connection of HTTP/2 (web::h2), with many requests at once: each has its own handlers,
+  // which `Secured::front` makes. Its frame is a block of its own: inlined, all that HTTP/2 holds
+  // for a connection would lie in that of one of HTTP/1.1 too.
+  template <class Below, class Visitor>
+  [[gnu::noinline]] vtr::task<void> answer_many(Below below, Visitor from) {
+    const for_each_request failed{
+        [this](const http::request_head& head, const std::exception* thrown) noexcept {
+          tell_failure(head, thrown);
+        }};
+    const for_each_request wrong{[this, from]() noexcept {
+      const auto say = [this](std::string_view text) noexcept { tell(text); };
+      if constexpr (has_password && on_many)
+        many_.all->guard.wrong.with([&](auto& it) { it.one(from, net_->loop().now(), say); });
+      else if constexpr (has_password)
+        guard_.wrong_password(from, net_->loop().now(), say);
+      else
+        (void)this, (void)from, (void)say;
+    }};
+    typename Secured::template front<Router, decltype(failed), decltype(wrong), Guard, on_many>
+        front{.router = router_, .all = &all_, .tell = failed, .wrong = wrong, .guard = &guard_};
+    if constexpr (on_many) {
+      front.of_all = &*many_.all;
+      front.most = many_.most_requests;
+    }
+    co_await secured_.serve_many(std::move(below), net_->loop(), front);
   }
 
   // Says that there is no room, and reads on for a moment: a close with a request unread is a

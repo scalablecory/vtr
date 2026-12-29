@@ -23,13 +23,17 @@ std::vector<piece> pieces_of_run(const tally& seen, const course& its) {
               .server_files = std::nullopt,
               .server_threads = std::nullopt,
               .databases_processors = std::nullopt,
-              .databases_memory = std::nullopt};
+              .databases_memory = std::nullopt,
+              .server_in_line = std::nullopt,
+              .tool_in_line = std::nullopt};
     if (its.server && its.looks.size() == seen.pieces.size()) {
       const course_look& look = its.looks[i];
       one.server_processors = look.processors;
       one.server_memory = look.holds.memory;
       one.server_files = look.holds.files;
       one.server_threads = look.threads;
+      one.server_in_line = look.in_line;
+      one.tool_in_line = look.tool_in_line;
       if (its.databases) {
         one.databases_processors = look.databases;
         one.databases_memory = look.databases_memory;
@@ -120,6 +124,7 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
             .server_memory = std::nullopt,
             .server_files = std::nullopt,
             .databases_share = std::nullopt,
+            .databases_busiest_thread = std::nullopt,
             .latency = of(its.latency),
             .tool_late = of(its.lateness),
             .calls = {},
@@ -130,6 +135,8 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
     }
     if (server.databases_shares.size() == runs.size())
       one.databases_share = server.databases_shares[i];
+    if (server.databases_busiest.size() == runs.size())
+      one.databases_busiest_thread = server.databases_busiest[i];
     one.course =
         pieces_of_run(its, server.courses.size() == runs.size() ? server.courses[i] : course{});
     if (server.shares.size() == runs.size())

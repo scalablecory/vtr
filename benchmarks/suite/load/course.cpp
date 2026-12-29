@@ -52,8 +52,21 @@ struct found {
   trend gap, middle, tail, cost, databases_cost;
   trend memory, files, threads;
   slowest least;
+  // The computer had other work, by the threads that stood in line for a processor: how much of
+  // their time they did in the second quarter of the run and in the last. Nothing: it had none.
+  std::optional<change> tool_waited, server_waited;
   [[nodiscard]] bool slower() const noexcept { return gap.up || middle.up || tail.up || cost.up; }
+  [[nodiscard]] bool busy() const noexcept { return tool_waited || server_waited; }
 };
+
+struct quarters {
+  double second = 0, last = 0; // the medians
+};
+quarters quarters_of(const std::vector<double>& each) {
+  const auto size = static_cast<std::ptrdiff_t>(each.size() / 4);
+  const auto second = each.end() - 3 * size;
+  return {median({second, second + size}), median({each.end() - size, each.end()})};
+}
 
 template <class Value>
 std::vector<double> of_each(std::size_t pieces, Value value) {
@@ -76,6 +89,23 @@ slowest slowest_of(const tally& seen) {
   out.few = answers.size() >= least_pieces &&
             2 * answers[out.piece] + 10 * std::sqrt(out.usual) < out.usual;
   return out;
+}
+
+// Whether other programs had the processors. This program's threads wait for nobody else, so that
+// they waited much is enough. The server's also wait for each other: there it has to become more,
+// and not with the work for a request, since a server that gets slower fills its own line.
+void look_for_others(found& out, std::size_t pieces, const course& its) {
+  if (pieces < least_pieces)
+    return;
+  const auto line = [&](double course_look::* waited) {
+    return quarters_of(of_each(pieces, [&](std::size_t i) { return its.looks[i].*waited; }));
+  };
+  const quarters tool = line(&course_look::tool_in_line);
+  if (std::max(tool.second, tool.last) > much_in_line)
+    out.tool_waited = change{tool.second, tool.last, false};
+  const quarters server = line(&course_look::in_line);
+  if (server.last - server.second > much_in_line && !out.cost.up)
+    out.server_waited = change{server.second, server.last, false};
 }
 
 found look_for_changes(double seconds, const tally& seen, const course& its) {
@@ -103,6 +133,7 @@ found look_for_changes(double seconds, const tally& seen, const course& its) {
         may_rise);
   };
   out.cost = cost(&course_look::processors);
+  look_for_others(out, pieces, its);
   if (its.databases)
     out.databases_cost = cost(&course_look::databases);
   out.memory = grows(of_each(pieces, [&](std::size_t i) { return its.looks[i].holds.memory; }),
@@ -205,6 +236,14 @@ std::string with_time(std::string_view name, const change& its) {
   return from_to(name, time_of(its.before), time_of(its.after));
 }
 
+// "A, B and C".
+std::string listed(const std::vector<std::string>& each) {
+  std::string out;
+  for (std::size_t i = 0; i < each.size(); ++i)
+    out += (i == 0 ? "" : i + 1 == each.size() ? " and " : ", ") + each[i];
+  return out;
+}
+
 // "The answers ... to its end went A, B and C.", of those that rose in this way; else nothing.
 void add_slower(std::string& out, const found& in, bool by_line) {
   std::vector<std::string> what_did;
@@ -225,9 +264,52 @@ void add_slower(std::string& out, const found& in, bool by_line) {
                "by a line through its last three quarters, went "
              : "The answers became slower toward the end of the run. From its second quarter to "
                "its last went ";
-  for (std::size_t i = 0; i < what_did.size(); ++i)
-    out += (i == 0 ? "" : i + 1 == what_did.size() ? " and " : ", ") + what_did[i];
-  out += ".\n";
+  out += listed(what_did) + ".\n";
+}
+
+// Whose slowness it was, as far as one run can tell.
+void add_whose(std::string& out, const found& in) {
+  if (!in.busy()) {
+    out += "Whether the server does that, a second run of the same load tells: of 100 steady runs "
+           "up to 11 show it by chance.\n";
+    return;
+  }
+  const bool tool = in.tool_waited.has_value();
+  const change& waited = tool ? *in.tool_waited : *in.server_waited;
+  out += "That says nothing of the server: the computer was busy with other programs. " +
+         from_to(tool ? "This program's threads stood in line for a processor, as a part of the "
+                        "time that they wanted one,"
+                      : "The server's threads stood in line for a processor, as a part of the time "
+                        "that they wanted one,",
+                 percent(waited.before), percent(waited.after)) +
+         ".\n";
+}
+
+// The run that tells whether something goes on.
+std::string a_longer_run(double seconds) {
+  return "--seconds " +
+         std::to_string(std::lround(std::max(2 * long_enough_for_growth, 3 * seconds))) + " tells";
+}
+
+// What rose near the end alone. That is no doubt of what was measured until then.
+void add_late(std::string& out, double seconds, const found& in) {
+  std::vector<std::string> what_did;
+  const auto add = [&](std::string_view name, const trend& its, auto text) {
+    if (its.late)
+      what_did.push_back(from_to(name, text(its.late->before), text(its.late->after)));
+  };
+  if (!in.busy()) {
+    add("requests a second", in.gap, [](double ns) { return whole(1e9 / ns); });
+    add("P50", in.middle, time_of);
+    add("P99", in.tail, time_of);
+    add("the server's CPU for a request", in.cost, time_of);
+  }
+  add("the server's memory where it was lowest", in.memory, size_text);
+  add("its open files", in.files, whole);
+  add("its threads", in.threads, whole);
+  if (!what_did.empty())
+    out += "Only late in the run went " + listed(what_did) +
+           ". The run is too short to say whether that goes on: " + a_longer_run(seconds) + ".\n";
 }
 
 void add_growth(std::string& out, double seconds, const tally& seen, const found& in) {
@@ -254,24 +336,38 @@ void add_growth(std::string& out, double seconds, const tally& seen, const found
   count("threads", in.threads);
   if (!in.memory.up && !in.files.up && !in.threads.up)
     return;
-  const double longer = std::max(2 * long_enough_for_growth, 3 * seconds);
-  out += "That can also be a server that fills its pools, or has not collected its garbage yet: "
-         "--seconds " +
-         std::to_string(std::lround(longer)) + " tells.\n";
+  out += "That can also be a server that fills its pools, or has not collected its garbage yet: " +
+         a_longer_run(seconds) + ".\n";
 }
 
 // What the run says nothing of, though nothing was named.
 void add_unseen(std::string& out, double seconds, const found& in) {
+  constexpr double says_nothing = 0.5;
   std::string what;
+  std::vector<std::string> unknown;
   const auto add = [&](const std::string& each) { what += (what.empty() ? "" : ", ") + each; };
-  if (!in.slower() && in.middle.unseen > 0)
-    add("P50 " + percent(in.middle.unseen) + ", P99 " + percent(in.tail.unseen));
+  const auto slowdown = [&](const char* name, double unseen) {
+    if (unseen > says_nothing)
+      unknown.emplace_back(name);
+    else if (unseen > 0)
+      add(std::string(name) + " " + percent(unseen));
+  };
+  if (!in.slower()) {
+    // Fewer requests, by the time between two answers.
+    slowdown("requests a second", in.gap.unseen / (1 + in.gap.unseen));
+    slowdown("P50", in.middle.unseen);
+    slowdown("P99", in.tail.unseen);
+    slowdown("the server's CPU for a request", in.cost.unseen);
+  }
   if (!in.memory.up && in.memory.unseen > 0 && seconds >= long_enough_for_growth)
     add("the server's memory " + size_text(in.memory.unseen) + ", which is " +
         size_text(in.memory.unseen * 86'400 / seconds) + " a day");
   if (!what.empty())
-    out +=
-        "A steady rise of less than this over the whole run may have gone unseen: " + what + ".\n";
+    out += "A steady change of less than this over the whole run may have gone unseen: " + what +
+           ".\n";
+  if (!unknown.empty())
+    out += "The run is too short, or varies too much, to tell a steady change of " +
+           listed(unknown) + ".\n";
 }
 
 } // namespace
@@ -343,10 +439,13 @@ std::string course_text(double seconds, const tally& seen, const course& its) {
   add_slowest(out, seconds / static_cast<double>(seen.pieces.size()), seen, in.least);
   add_slower(out, in, true);
   add_slower(out, in, false);
-  if (in.slower() && in.databases_cost.up)
+  if (in.slower() && in.databases_cost.up && !in.busy())
     out += with_time("The databases' CPU for a request went", *in.databases_cost.up) +
            " in that time: they have more rows to look through, and the times may be theirs.\n";
+  if (in.slower())
+    add_whose(out, in);
   add_growth(out, seconds, seen, in);
+  add_late(out, seconds, in);
   add_unseen(out, seconds, in);
   return out;
 }
@@ -360,7 +459,7 @@ std::vector<std::string> course_flaws(double seconds, const tally& seen, const c
     out.push_back("hardly an answer " +
                   when(seconds / static_cast<double>(seen.pieces.size()), in.least.piece));
   if (in.slower())
-    out.emplace_back("the answers became slower");
+    out.emplace_back(in.busy() ? "the computer was busy" : "the answers became slower");
   if (seconds < long_enough_for_growth)
     return out;
   const auto still = [](const trend& one) { return one.up && !one.fades; };

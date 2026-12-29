@@ -16,6 +16,9 @@ connection::connection(const config& cfg, storage_view st, stats& s) noexcept
       enc_(st.encoder_table.empty() ? nullptr : &enc_table_),
       next_local_stream_(cfg.side == role::client ? 1 : 2), reset_left_(cfg.reset_budget),
       control_left_(cfg.control_frame_budget) {
+  // The places past the limit are never used: all that counts streams looks at `streams`.
+  st_.streams =
+      st.streams.first(std::min<std::size_t>(st.streams.size(), cfg.max_concurrent_streams));
   for (auto& x : st_.streams)
     x = {};
   for (auto& x : st_.resets)

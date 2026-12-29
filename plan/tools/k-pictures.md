@@ -7,7 +7,8 @@
 - [ ] **K20.** `tools/readme_image.py measure` without `--build` read a stale kvm-x86_64
   tree and rewrote the showcase with an older image's sizes (function names 80 KB, not 62):
   build first by default, or refuse when the image is older than its sources. (The lead,
-  2026-12-27.)
+  2026-12-27.) And `readme_image.py resolve`: each merge of two branches that change the
+  image conflicts in the showcase's numbers. (Phase 16, one socket, 2026-12-29.)
 - [ ] **K19.** `tools/display_layout.py WxH --lanes N [--code]`: the zones' rows, the
   waterfall's height and the code's corner from `detail::place_zones`'s numbers, so a brief
   that moves something on the display is checked against each screen size in seconds. The

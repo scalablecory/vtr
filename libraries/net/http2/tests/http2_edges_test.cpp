@@ -529,6 +529,31 @@ TEST_CASE("h2 requests: Host and :authority are compared after RFC 3986 6.2's no
   }
 }
 
+TEST_CASE("h2 input: hold_new_streams stops before a HEADERS that opens a stream, and before "
+          "nothing else") {
+  ready r;
+  r.from.headers(1, {{":method", "POST"}, {":scheme", "http"}, {":path", "/"}}, false);
+  r.srv.feed(r.from);
+  r.srv.c.hold_new_streams(true);
+  r.from.ping();
+  r.from.data(1, "abc");
+  r.from.headers(1, {{"x-sum", "1"}}); // trailers
+  r.from.get(3);
+  r.from.ping();
+  const auto& before = r.srv.feed(r.from);
+  REQUIRE(before.size() == 2u); // DATA and the trailers
+  CHECK(before[1].trailers);
+  CHECK_EQ(r.srv.counts.streams_opened, 1u);
+  const receive_result held = r.srv.c.receive(r.srv.in);
+  CHECK(held.stream_held);
+  CHECK_EQ(held.consumed, 0u);
+  r.srv.c.hold_new_streams(false);
+  const auto& after = r.srv.feed(r.from);
+  REQUIRE(after.size() == 1u);
+  CHECK_EQ(after[0].stream, 3u);
+  CHECK(r.srv.in.empty());
+}
+
 TEST_CASE("h2 storage: a view with fewer resets than its streams and resets_owed_bound starts "
           "failed, one with as many runs") {
   for (const std::size_t cut : {std::size_t{1}, std::size_t{0}}) {

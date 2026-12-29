@@ -498,6 +498,12 @@ A benchmark of a state machine asserts the state that its name says ("locked", "
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
 
+A tool that compares two things first compares one with itself, over real starts. What its
+page promises ("a change of X would show") has a simulated test of how often that is true.
+
+A test that asks again until it works counts how often it had to, and checks the count where
+nothing is lost.
+
 A page test reads what a timer draws only after waiting for that drawing (the row it
 checks), not for an earlier event of the same update: on a loaded machine the earlier
 event comes first.

@@ -64,10 +64,12 @@ struct established {
       if (is_long_header(b[0]))
         continue;
       auto& cid = d == dir::to_server ? server_cid : client_cid;
-      cid.assign(b.begin() + 1, b.begin() + 9);
+      const auto& reader = d == dir::to_server ? h.server : h.client;
+      cid.assign(b.begin() + 1,
+                 b.begin() + 1 + static_cast<std::ptrdiff_t>(reader.local_cid_length()));
     }
     REQUIRE(server_cid.size() == 8);
-    REQUIRE(client_cid.size() == 8);
+    REQUIRE(client_cid.size() == h.opts.client_cid_length);
     h.record = false;
   }
 
@@ -173,6 +175,8 @@ sniffer sniff(const E& e, dir way) {
   const auto secret = way == dir::to_server ? e.h.ctls.secret(level::application, true)
                                             : e.h.stls.secret(level::application, true);
   REQUIRE(s.ev.keys[2].install(e.suite, secret));
+  if (way == dir::to_client)
+    s.ev.short_dcid_len = e.h.client.local_cid_length();
   return s;
 }
 

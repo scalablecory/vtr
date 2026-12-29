@@ -104,6 +104,11 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         the server's idle part, and get no verdict. Of 8 processors, 2 for the server, 2
         for the tool and 4 for the databases leave the server as the limit; with 4, 2 and
         2 the databases were (Tokio, `browse`, 2026-12-29).
+- Under "A result as a file (load --result, load_result_test), and benchmarks/suite/compare.py for":
+  - [x] A long run has its course, says what rose all through it and how small a rise would
+        not show (load_trend_test, load_course_test, load_long_run_test).
+    - [x] `suite_long.py` runs each server so, and one with a doubt a second time
+          (`suite_long_test`): one run in ten of a steady server looks slower.
 
 ## 2. The contract, the database and the first two servers
 
@@ -234,3 +239,10 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
       back, in every order of a few steps (`memcached_orders_test`), under faults by
       chance (`memcached_random_test`) and with a real memcached that is stopped, killed
       and started again (`memcached_peer_test`); decision 0288 says how.
+
+## 4. The shop on vtr, on one core
+
+- [x] vtr's server was read by somebody who has not written it: nothing on the wire is
+      left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
+      server that remembers a right password nor one that keeps products; now it does.
+- [x] One command measures the three servers and makes the page above.

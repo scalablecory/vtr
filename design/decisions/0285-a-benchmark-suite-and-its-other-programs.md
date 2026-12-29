@@ -63,7 +63,11 @@ turned away from it in version 11, so the suite measures which is better here (i
   `NSec.Cryptography` for Argon2id (the platform has none). Tokio: `axum` on `hyper`,
   `tokio-postgres`, shared for single statements and lent by `deadpool-postgres` for
   transactions, `serde_json`, `memcache-async`, `rustls`,
-  `argon2`, `mimalloc`; `quinn` with `h3` for HTTP/3. vtr: `web::serve` and the two
+  `argon2`, `mimalloc`; `quinn` with `h3` for HTTP/3; `askama` 0.16.1 for the page of
+  TechEmpower's fortunes and `moka` 0.12.16 for its cached rows (the owner, 2026-12-29,
+  asked about these two: "You can use those rust packages. The Tokio and ASP servers
+  should be written with high perf idiomatic design that those projects would consider a
+  fair implementation."). vtr: `web::serve` and the two
   clients of items 7 and 8. The alternatives were the hand-tuned entries of public
   benchmarks, which nobody would maintain, and an ORM on each side, which measures the
   ORM.

@@ -14,10 +14,19 @@ vtr::task<void> serve_counted(Stream stream, Timers& timers, buffer_pool& conn_p
                               buffer_pool& resp_pool, Handler& handler, const server_config& cfg,
                               server_stats& stats, io::cancel_token stop,
                               alloc::arena_memory& memory) {
+  bool refused = false;
   {
     server_connection<Stream, Timers, Handler, Storage> c(stream, timers, conn_pool, resp_pool,
                                                           handler, cfg, stats, memory);
-    co_await c.run(stop);
+    try {
+      co_await c.run(stop);
+    } catch (const vtr::out_of_space&) { // a frame the connection needed was refused
+      refused = true;
+    }
+  }
+  if (refused) [[unlikely]] {
+    ++stats.frame_refusals;
+    stream.close();
   }
   --stats.active;
   stats.accept_gate.connection_ended();

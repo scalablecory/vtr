@@ -335,6 +335,9 @@ TEST_CASE("uring: UDP datagram contract: a port unreachable is a value on the ne
           "once") {
   CHECK(udp_case("icmp_error_is_value"));
 }
+TEST_CASE("uring: UDP datagram contract: what waits is handed out at once, in its order") {
+  CHECK(udp_case("waiting_at_once"));
+}
 
 namespace {
 bool source_case(const char* name) {

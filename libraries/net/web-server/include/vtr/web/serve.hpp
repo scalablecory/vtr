@@ -235,6 +235,20 @@ const auto& secured_with(const std::tuple<Option...>& options) noexcept {
     return std::get<at>(options);
 }
 
+// What secures the connections (`Secured`), with the version of HTTP that an option adds (web::h2).
+template <class Option>
+concept adds_version = requires { typename Option::template speaks_too<not_secured>; };
+template <class Secured, class... Option>
+struct with_versions {
+  using type = Secured;
+};
+template <class Secured, class First, class... Option>
+struct with_versions<Secured, First, Option...> : with_versions<Secured, Option...> {};
+template <class Secured, adds_version First, class... Option>
+struct with_versions<Secured, First, Option...> {
+  using type = typename First::template speaks_too<Secured>;
+};
+
 // The same of the name under .local (web::found_as).
 template <class Option>
 concept names_server = std::same_as<Option, not_named> || requires {
@@ -349,9 +363,12 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
       []<class... S>(S&... each) { return router<served_table<Api>, S...>(each...); }, all);
 
   const auto& security = secured_with(options);
-  using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
+  using security_type =
+      typename with_versions<typename std::remove_cvref_t<decltype(security)>::secured_by,
+                             Option...>::type;
   const auto names = names_in(options);
-  if constexpr (names.size() != 0 && std::same_as<security_type, in_the_clear>)
+  constexpr bool is_secured = !std::derived_from<security_type, in_the_clear>;
+  if constexpr (names.size() != 0 && !is_secured)
     check_names(names); // a certificate's names have more rules
   const auto& name = named_with(options);
   using name_type = typename std::remove_cvref_t<decltype(name)>::template name_on<Network>;
@@ -366,8 +383,7 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
     it.all().is_among = is_among;
   }
   // The certificate is for the names under .local too, as the last of them (detail/server.hpp).
-  if constexpr (!std::same_as<name_type, without_name> &&
-                !std::same_as<security_type, in_the_clear>) {
+  if constexpr (!std::same_as<name_type, without_name> && is_secured) {
     using local_type = typename name_type::certified;
     const local_type local(name.whole());
     std::array<std::string_view, names.size() + local_type::count> with_local;

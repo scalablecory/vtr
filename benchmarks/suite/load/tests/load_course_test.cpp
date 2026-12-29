@@ -5,16 +5,20 @@
 #include "../report.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <vtr/testing/testing.hpp>
 #include <vtr/time/time.hpp>
 
 #include <fcntl.h>
+#include <sched.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -96,12 +100,13 @@ TEST_CASE("load: a server that stays as it is has a table and what may have gone
                   "8\n"));
   CHECK(has(text, "\n  to 1,200 s "));
   CHECK(has(text, "\nThe fewest answers came from 0 to 20 s: 50 a second, P99 2.00 ms.\n"
-                  "A steady rise of less than this over the whole run may have gone unseen: P50 "
-                  "3.0 %, P99 10.0 %, the server's memory 1.00 MB, which is 72.0 MB a day.\n"));
+                  "A steady change of less than this over the whole run may have gone unseen: "
+                  "requests a second 4.3 %, P50 4.5 %, P99 15.0 %, the server's CPU for a request "
+                  "4.5 %, the server's memory 1.50 MB, which is 108 MB a day.\n"));
   CHECK_EQ(static_cast<int>(std::count(text.begin(), text.end(), '\n')), 14);
   CHECK(one.flaws().empty());
   one.what.seconds = 599; // too short to say it of the memory
-  CHECK(has(one.text(), "unseen: P50 3.0 %, P99 10.0 %.\n"));
+  CHECK(has(one.text(), "P99 15.0 %, the server's CPU for a request 4.5 %.\n"));
   one.what.seconds = 1200;
   one.its.databases = true;
   CHECK(has(one.text(), "threads   databases' CPUs, memory\n"));
@@ -155,6 +160,70 @@ TEST_CASE("load: a server that is slower at the end is told by what became slowe
   CHECK(!has(text, "unseen: P50"));
   CHECK(has(text, "unseen: the server's memory "));
   CHECK_EQ(even.flaws().size(), 1u);
+}
+
+TEST_CASE("load: answers that became slower on a busy computer are no word against the server") {
+  long_run one(1200);
+  for (std::size_t i = 45; i < pieces; ++i)
+    one.answers(i, 800, 3_ms);
+  const char* const only_once = "\nWhether the server does that, a second run of the same load "
+                                "tells: of 100 steady runs up to 11 show it by chance.\n";
+  CHECK(has(one.text(), only_once));
+
+  // This program's threads wait for nobody but other programs.
+  const long_run quiet = one;
+  for (load::course_look& each : one.its.looks)
+    each.tool_in_line = 0.06;
+  CHECK(has(one.text(), "\nThat says nothing of the server: the computer was busy with other "
+                        "programs. This program's threads stood in line for a processor, as a part "
+                        "of the time that they wanted one, from 6.0 % to 6.0 %.\n"));
+  CHECK(!has(one.text(), only_once));
+  REQUIRE(one.flaws().size() == 1);
+  CHECK_EQ(one.flaws()[0], "the computer was busy");
+  one = quiet;
+  for (load::course_look& each : one.its.looks)
+    each.tool_in_line = 0.04;
+  CHECK_EQ(one.flaws()[0], "the answers became slower");
+  // Also when that was over before the end.
+  one = quiet;
+  for (std::size_t i = 15; i < 30; ++i)
+    one.its.looks[i].tool_in_line = 0.2;
+  CHECK_EQ(one.flaws()[0], "the computer was busy");
+
+  // The server's own threads wait for each other all the time: more than before is a sign, and only
+  // when a request costs it no more than before.
+  one = quiet;
+  for (std::size_t i = 0; i < pieces; ++i) {
+    one.its.looks[i].in_line = 0.5;
+    one.its.looks[i].processors = i < 45 ? 1 : 0.8;
+  }
+  CHECK_EQ(one.flaws()[0], "the answers became slower");
+  for (std::size_t i = 45; i < pieces; ++i)
+    one.its.looks[i].in_line = 0.6;
+  CHECK_EQ(one.flaws()[0], "the computer was busy");
+  CHECK(has(one.text(), "The server's threads stood in line for a processor, as a part of the time "
+                        "that they wanted one, from 50.0 % to 60.0 %.\n"));
+  for (load::course_look& each : one.its.looks)
+    each.processors = 1;
+  CHECK_EQ(one.flaws()[0], "the answers became slower");
+
+  // What came only near its end is told of a server, and not of a busy computer.
+  long_run late(1200);
+  for (load::course_look& each : late.its.looks)
+    each.tool_in_line = 0.3;
+  CHECK(!has(late.text(), "busy"));
+  CHECK(late.flaws().empty());
+}
+
+TEST_CASE("load: a run that varies too much to show a change says so") {
+  long_run one(1200);
+  for (std::size_t i = 0; i < pieces; ++i)
+    one.answers(i, 1000, vtr::time::milliseconds(static_cast<std::int64_t>(10 + i * i * 7 % 61)));
+  CHECK(one.flaws().empty());
+  CHECK(has(one.text(),
+            "\nThe run is too short, or varies too much, to tell a steady change of P50 "
+            "and P99.\n"));
+  CHECK(has(one.text(), "unseen: requests a second 4.3 %, the server's CPU"));
 }
 
 TEST_CASE("load: the piece in which a server stood still is named, and a doubt") {
@@ -238,7 +307,8 @@ TEST_CASE("load: a server that keeps something of each request is told with how 
                   "79.8 MB to 85.8 MB over the run, which is 300 KB a minute, or 100.0 bytes for "
                   "each request.\nThat can also be a server that fills its pools, or has not "
                   "collected its garbage yet: --seconds 3600 tells.\n"));
-  CHECK(has(text, "unseen: P50 3.0 %, P99 10.0 %.\n")); // no word on memory beside it
+  // No word on memory beside it.
+  CHECK(has(text, "P99 15.0 %, the server's CPU for a request 4.5 %.\n"));
   REQUIRE(one.flaws().size() == 1);
   CHECK_EQ(one.flaws()[0], "the server's memory still grew");
   // In a shorter run it is told, and is no doubt.
@@ -263,6 +333,19 @@ TEST_CASE("load: a server that keeps something of each request is told with how 
         static_cast<std::uint64_t>(1e8 * (1 - std::exp(-static_cast<double>(i) / 20)));
   CHECK(has(filling.text(), "\nThe server's memory grew, and less and less: where it was lowest "));
   CHECK(filling.flaws().empty());
+}
+
+TEST_CASE("load: what rose only late in the run is told with the run that would show more") {
+  long_run one(1200);
+  for (std::size_t i = 54; i < pieces; ++i) {
+    one.answers(i, 1000, 3_ms);
+    one.its.looks[i].holds.memory = 95'000'000;
+  }
+  CHECK(has(one.text(),
+            "\nOnly late in the run went P50 from 2.00 ms to 3.00 ms, P99 from 2.00 ms to 3.00 ms "
+            "and the server's memory where it was lowest from 80.0 MB to 95.0 MB. The run is too "
+            "short to say whether that goes on: --seconds 3600 tells.\nA steady change"));
+  CHECK(one.flaws().empty());
 }
 
 TEST_CASE("load: open files and threads that become more and more are told, and a few are not") {
@@ -406,7 +489,8 @@ TEST_CASE("load: a look has the memory and the open files that a process took si
   const auto databases = load::server_process::named({other.number()});
   REQUIRE(server);
   REQUIRE(databases);
-  load::course_watch watch(&*server, &*databases);
+  const auto tool = load::server_process::this_one();
+  load::course_watch watch(&*server, &*databases, tool);
   REQUIRE(watch.begin());
   one.step('m');
   one.step('f');
@@ -448,19 +532,62 @@ TEST_CASE("load: a look has the memory and the open files that a process took si
 
   // Without its databases the server is still seen; without the server nothing is.
   other.end();
-  load::course_watch rest(&*databases, nullptr);
+  load::course_watch rest(&*databases, nullptr, tool);
   CHECK(!rest.begin());
   const auto again = load::server_process::named({one.number()});
   REQUIRE(again);
-  load::course_watch left(&*again, &*databases);
+  load::course_watch left(&*again, &*databases, tool);
   CHECK(left.begin());
   CHECK(!left.so_far().databases);
   CHECK(left.look());
   one.end();
   CHECK(!left.look());
   CHECK_EQ(left.so_far().looks.size(), 1u);
-  load::course_watch nobody(nullptr, nullptr);
+  load::course_watch nobody(nullptr, nullptr, tool);
   CHECK(nobody.begin());
   CHECK(nobody.look());
   CHECK(!nobody.so_far().server);
+}
+
+TEST_CASE("load: a look has how long the threads of the server and of this tool stood in line") {
+  // Two that compute on one processor, and one that waits for its next step.
+  ::cpu_set_t one_processor;
+  CPU_ZERO(&one_processor);
+  CPU_SET(::sched_getcpu(), &one_processor);
+  std::vector<::pid_t> greedy;
+  for (int i = 0; i < 2; ++i) {
+    const ::pid_t child = ::fork();
+    if (child == 0) {
+      ::alarm(20); // it ends also when this test does not end it
+      ::sched_setaffinity(0, sizeof one_processor, &one_processor);
+      volatile unsigned turns = 0;
+      while (true) {
+        const unsigned before = turns;
+        turns = before + 1;
+      }
+    }
+    greedy.push_back(child);
+  }
+  stepping idle;
+  const auto busy = load::server_process::named({static_cast<int>(greedy[0])});
+  const auto other = load::server_process::named({idle.number()});
+  REQUIRE(busy);
+  REQUIRE(other);
+  load::course_watch as_server(&*busy, nullptr, *other);
+  load::course_watch as_tool(&*other, nullptr, *busy);
+  CHECK(as_server.begin());
+  CHECK(as_tool.begin());
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK(as_server.look());
+  CHECK(as_tool.look());
+  for (const ::pid_t each : greedy) {
+    ::kill(each, SIGKILL);
+    ::waitpid(each, nullptr, 0);
+  }
+  const load::course_look server = as_server.so_far().looks.at(0);
+  const load::course_look tool = as_tool.so_far().looks.at(0);
+  CHECK(server.in_line > 0.2);
+  CHECK(server.tool_in_line < 0.1);
+  CHECK(tool.tool_in_line > 0.2);
+  CHECK(tool.in_line < 0.1);
 }

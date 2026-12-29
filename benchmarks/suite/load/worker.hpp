@@ -143,6 +143,8 @@ public:
     if (is_enough()) {
       tally ended;
       ended.pieces = std::move(seen_.pieces);
+      ended.calls = std::move(seen_.calls); // for left_open()
+      ended.answered_in_all = seen_.answered_in_all;
       co_return ended;
     }
     for (const link& each : links_)

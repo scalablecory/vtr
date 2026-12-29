@@ -303,12 +303,19 @@ connection* endpoint::slot_for(bool address_validated, instant now) noexcept {
   // ending a live handshake.
   if (connection* const c = retire_closing(now))
     return c;
-  // A validated client takes the slot of a handshake whose address never was: the only
-  // kind a spoofed Initial can make.
-  if (!address_validated || list(place::unvalidated).empty())
+  return address_validated ? unproven_since(now - unproven_for) : nullptr;
+}
+
+connection* endpoint::unproven_since(instant latest) noexcept {
+  if (list(place::unvalidated).empty())
+    return nullptr;
+  connection& oldest = *list(place::unvalidated).front().of;
+  // Without a limit nothing says when it began, and nothing else would end it.
+  const instant end = oldest.handshake_deadline_;
+  if (end != instant::max() && end - cfg_.connection.handshake_timeout > latest)
     return nullptr;
   ++stats_.evicted;
-  return list(place::unvalidated).front().of;
+  return &oldest;
 }
 
 std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,
@@ -517,17 +524,19 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
       out.reply = retry(h, from, now, reply);
       return out;
     }
-    if (!list(place::unvalidated).empty()) {
-      ++stats_.evicted;
-      c = list(place::unvalidated).front().of;
+    c = unproven_since(now - unproven_for);
+    if (c != nullptr)
       did = begin(*c, info, from, now);
-    }
   }
   if (did == begun::yes) {
     c->receive(d, from, 0, now);
     ++stats_.accepted;
     out.conn = c;
     out.accepted = true;
+    return out;
+  }
+  if (c == nullptr && info.address_validated && !list(place::unvalidated).empty()) {
+    ++stats_.put_off; // no answer: the client sends its Initial again (unproven_for)
     return out;
   }
   ++stats_.refused;
