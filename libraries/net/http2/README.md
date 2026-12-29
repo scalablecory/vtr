@@ -81,15 +81,17 @@ footprint gates below). [USAGE.md](USAGE.md) shows it in use.
   `response_written(std::uint32_t)` is told each stream once its last frame has been
   written to the transport (and with `stream_started(std::uint32_t)`, each call's stream
   before it), so an event log can end a request when its answer is queued; a handler
-  without them compiles to the same code. The handler's
-  response is an `http2::response`, which also takes an HPACK prepared set. Each request's
-  head (method, path, authority, fields) and trailers are copied into its stream's
-  `alloc::arena` over the composition's `alloc::arena_memory` (as `http`'s server: one of
-  the connection's own, pages from the heap, when none is given), which the handler
-  allocates from and may take. Requests are answered 413 (body over `limits.max_body`),
-  431 (fields over `max_header_list_size`), 500 (an invalid status, or response fields
-  over 4096 octets) or 503 (no response buffer, or the arena's memory refused the head or
-  the trailers) without ending the connection.
+  without them compiles to the same code. A handler with a member type `for_one`
+  (`http2::handler_for_each`) has one of them made from it for each request, in the
+  stream's slot: it serves that request alone, so it can keep what belongs to it, and goes
+  when the slot is free. The handler's response is an `http2::response`, which also takes
+  an HPACK prepared set. Each request's head (method, path, authority, fields) and
+  trailers are copied into its stream's `alloc::arena` over the composition's
+  `alloc::arena_memory` (as `http`'s server: one of the connection's own, pages from the
+  heap, when none is given), which the handler allocates from and may take. Requests are
+  answered 413 (body over `limits.max_body`), 431 (fields over `max_header_list_size`),
+  500 (an invalid status, or response fields over 4096 octets) or 503 (no response buffer,
+  or the arena's memory refused the head or the trailers) without ending the connection.
 - `vtr/http2/client.hpp`: `http2::client`, one connection, `exchange()` sending a batch of
   requests multiplexed (as many at once as the server's SETTINGS_MAX_CONCURRENT_STREAMS
   allows) and collecting the responses into caller storage: each body into its storage,
@@ -357,11 +359,11 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the end
-  with two signals (7 cases of `http2_ending_test`); the
-  window deadline, its wait told, and control frames before DATA (11 cases of
-  `http2_window_test`); dry
-  pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
-  `http2_altsvc_test`) and the written-stream hook (3 cases of `http2_told_test`).
+  with two signals (7 cases of `http2_ending_test`); an object for each request (8 cases
+  of `http2_for_one_test`); the window deadline, its wait told, and control frames before
+  DATA (11 cases of `http2_window_test`); dry pools (`http2_pool_test`); bodies past the
+  buffers, ALTSVC (7 cases of `http2_altsvc_test`) and the written-stream hook (3 cases of
+  `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples

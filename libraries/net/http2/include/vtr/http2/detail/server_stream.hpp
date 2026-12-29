@@ -550,11 +550,11 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_pull
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   try {
     const http::request rq(*c.head, {}, &lent, c.arena, handler_stop.token(), &c.taken);
-    co_await http::detail::call_handler(*self.h_, rq, rs, *self.s_);
+    co_await http::detail::call_handler(self.handler_of(c), rq, rs, *self.s_);
   } catch (const std::exception& e) {
-    self.handler_failed(failed_head(c), &e, rs, rb);
+    self.handler_failed(c, &e, rs, rb);
   } catch (...) {
-    self.handler_failed(failed_head(c), nullptr, rs, rb);
+    self.handler_failed(c, nullptr, rs, rb);
   }
   co_await end_of_run{&self, &c};
 }
@@ -576,20 +576,20 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   // the handler returned unfinished.
   bool threw = false;
   try {
-    co_await http::detail::call_stream(*self.h_, *c.head, reader, out, *self.s_);
+    co_await http::detail::call_stream(self.handler_of(c), *c.head, reader, out, *self.s_);
   } catch (const std::exception& e) {
     if constexpr (answers_failures)
-      threw = !self.stream_failed(failed_head(c), &e, out);
+      threw = !self.stream_failed(c, &e, out);
     else {
       threw = true;
-      self.handler_failed(failed_head(c), &e);
+      self.handler_failed(c, &e);
     }
   } catch (...) {
     if constexpr (answers_failures)
-      threw = !self.stream_failed(failed_head(c), nullptr, out);
+      threw = !self.stream_failed(c, nullptr, out);
     else {
       threw = true;
-      self.handler_failed(failed_head(c), nullptr);
+      self.handler_failed(c, nullptr);
     }
   }
   reader.take_into_ = nullptr;
@@ -610,11 +610,11 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
-    const http::request_head& head, const std::exception* what, response_stream& out) noexcept {
+    stream_ctx& c, const std::exception* what, response_stream& out) noexcept {
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's stream_failed:
   // change both.
-  handler_failed(head, what);
-  pulled_state& q = out.c_->body;
+  handler_failed(c, what);
+  pulled_state& q = c.body;
   if (q.head_sent || q.reset)
     return false; // reset: after the head, or abort()ed
   // What the handler wrote and did not hand on goes back first, so its buffer can take
@@ -625,11 +625,11 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
     ++stats_->no_response_buffer;
     return false;
   }
-  response rs(rb, resp_pool_, out.c_->arena.memory());
+  response rs(rb, resp_pool_, c.arena.memory());
   rs.discard(rb);
-  static_assert(noexcept(h_->failure_response(head, what, rs)),
+  static_assert(noexcept(handler_of(c).failure_response(failed_head(c), what, rs)),
                 "a handler's failure_response is noexcept (decision 0105)");
-  h_->failure_response(head, what, rs);
+  handler_of(c).failure_response(failed_head(c), what, rs);
   if (rs.take_forwarded()) // not a stream's to send: the bare 500 stands
     return false;
   out.answer_with(rs, std::move(rb));

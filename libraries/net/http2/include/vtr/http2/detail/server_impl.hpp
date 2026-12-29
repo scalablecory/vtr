@@ -43,6 +43,17 @@ auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t 
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::make_one(stream_ctx& c) noexcept {
+  try {
+    c.object.emplace(*h_);
+    return true;
+  } catch (...) {
+    ++stats_->handler_failures;
+    return false;
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::release(std::uint32_t id) noexcept {
   if (stream_ctx* c = ctx(id)) {
     c->clear();

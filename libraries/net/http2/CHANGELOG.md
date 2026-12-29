@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A handler with a member type `for_one` has an object of that type for each request, made
+  in the stream's slot and gone with it (`http2::handler_for_each`). A handler without one
+  is served as before.
+- Usage guide unchanged: its handlers keep nothing for a single request.
 - `server_connection::run(ending, cut)`: at `ending` GOAWAY, no new stream, and the
   streaming handlers stopped; the awaited ones go on until `cut`. `run(stop)` does what it
   did.

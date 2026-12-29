@@ -99,6 +99,12 @@ What each test checks; the README's Verification is the summary.
   that writes without a pause; a body still arriving at `ending` served, one complete
   after `cut` begun with its stop requested; a parked pulled body arriving whole; a
   buffered handler.
+- `http2_for_one_test` (8 cases): a handler with `for_one`: requests open at once
+  (awaited, with a body, streamed; buffered) each served by their own object; a failure
+  told to it and answered by it; when it goes: after an answer, a reset (not before a
+  handler that hears no stop has returned) and the connection's end; its place used again
+  over 150 requests; none for a head that is refused; a constructor that throws, 110
+  times beside a request that goes on.
 - `http2_window_test` (12 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline

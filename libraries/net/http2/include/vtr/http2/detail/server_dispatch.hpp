@@ -83,8 +83,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     refuse(*entry, status);
     return;
   }
+  if constexpr (one_each)
+    if (!make_one(*entry)) {
+      refuse(*entry, 500);
+      return;
+    }
   if constexpr (mixed) // decision 0117 item 1: the kind chosen per request
-    entry->streams = h_->streams(*entry->head);
+    entry->streams = handler_of(*entry).streams(*entry->head);
   if constexpr (pulled && !(mixed && !pulling)) { // the handler starts now, and pulls the body
     start_pulled(*entry);                         // as it arrives
   } else {
@@ -443,11 +448,11 @@ void server_connection<Stream, Timers, Handler, Storage>::call_handler(
     try {
       const http::request rq(*c->head, body, nullptr, c->arena, {}, &c->taken);
       // An http::response& parameter binds to rs; a generic one sees response.
-      http::detail::call_handler(*h_, rq, rs, *s_);
+      http::detail::call_handler(handler_of(*c), rq, rs, *s_);
     } catch (const std::exception& e) {
-      handler_failed(failed_head(*c), &e, rs, rb);
+      handler_failed(*c, &e, rs, rb);
     } catch (...) {
-      handler_failed(failed_head(*c), nullptr, rs, rb);
+      handler_failed(*c, nullptr, rs, rb);
     }
     respond(id, *c, rs, rb);
   }
@@ -471,28 +476,30 @@ void server_connection<Stream, Timers, Handler, Storage>::respond(std::uint32_t 
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
-void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
-    const http::request_head& head, const std::exception* what, response& rs,
-    vtr::lease& rb) noexcept {
+void server_connection<Stream, Timers, Handler, Storage>::handler_failed(stream_ctx& c,
+                                                                         const std::exception* what,
+                                                                         response& rs,
+                                                                         vtr::lease& rb) noexcept {
   // Mirrored in libraries/net/http/include/vtr/http/detail/server_head.hpp's
   // handler_failed: change both.
-  handler_failed(head, what);
+  handler_failed(c, what);
   rs.discard(rb); // a bare 500, unless failure_response answers
-  if constexpr (requires { h_->failure_response(head, what, rs); }) {
-    static_assert(noexcept(h_->failure_response(head, what, rs)),
+  if constexpr (answers_failures) {
+    one& h = handler_of(c);
+    static_assert(noexcept(h.failure_response(failed_head(c), what, rs)),
                   "a handler's failure_response is noexcept (decision 0105)");
-    h_->failure_response(head, what, rs);
+    h.failure_response(failed_head(c), what, rs);
   }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::handler_failed(
-    const http::request_head& head, const std::exception* what) noexcept {
+    stream_ctx& c, const std::exception* what) noexcept {
   ++stats_->handler_failures;
-  if constexpr (requires { h_->on_failure(head, what); }) {
-    static_assert(noexcept(h_->on_failure(head, what)),
+  if constexpr (requires { handler_of(c).on_failure(failed_head(c), what); }) {
+    static_assert(noexcept(handler_of(c).on_failure(failed_head(c), what)),
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
-    h_->on_failure(head, what);
+    handler_of(c).on_failure(failed_head(c), what);
   }
 }
 
