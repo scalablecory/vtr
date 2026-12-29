@@ -12,7 +12,7 @@ namespace vtr::dns {
 // Which of a lookup's servers are known as silent now. One that asks them as they were given
 // knows no more than it saw itself: for a "no" one missed question is enough there, or a dead
 // first server would cost each misspelt name three waits.
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::look_who_is_silent(
     asked_servers& mine) const noexcept {
@@ -29,7 +29,7 @@ void resolver<Sockets, Timers, Slots, Frames, Streams, Order>::look_who_is_silen
 // Each server is asked `attempts` times at most, the one that was asked least before the others.
 // So a server that is set while the lookup runs comes next, with tries of its own, and one that
 // stays is not asked more often for it (RFC 9520 3.1).
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots, class Frames,
           class Streams, class Order>
 template <class W>
 vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::lookup(

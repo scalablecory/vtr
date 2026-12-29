@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   writes (RFC 7766), padded and with "tell nobody my network" where it is encrypted (RFC
   7858, RFC 8467, RFC 7871), and `edns.hpp`, the OPT record of a question and its answer
   (RFC 6891).
+- Added: `resolver` and `machine_resolver` take a `kept_connections_source` in the place
+  of sockets: name servers over connections that are kept, which `dns-over-tls` has.
 - `machine_resolver`, so the three finished forms, asks with EDNS: an answer of up to
   1,232 bytes comes in one packet, where one over 512 took a TCP connection. A server that
   says it does not know EDNS is asked again at once without it. One that drops such a

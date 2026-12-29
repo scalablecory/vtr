@@ -180,6 +180,31 @@ concept socket_source = requires(S& s) {
   { s.open() } -> std::same_as<io::result<typename S::socket_type>>;
 } && io::datagram_socket<typename S::socket_type>;
 
+// In the place of sockets: connections that are kept, over which many questions go. Its
+// `socket_type` is one question, made with the source, the server, the name and the type, and
+// asked from then on (vtr/dns/kept_connections.hpp of dns-over-tls has one):
+// - `again()`: it is asked again, for whatever that is worth on a connection;
+// - `is_over()`: it has its `answer()`, or nobody will give one, and no wait can change that. Then
+//   `ran_short()` says that this machine had no memory for it;
+// - while a `waiting(question, source)` lives, `source` is canceled when it is over.
+template <class S>
+concept kept_connections_source =
+    requires {
+      typename S::socket_type;
+      requires io::endpoint<typename S::socket_type::endpoint_type>;
+    } && requires(typename S::socket_type& asked, const typename S::socket_type& made,
+                  io::cancel_source& wake) {
+      { asked.again() } noexcept;
+      { made.is_over() } noexcept -> std::same_as<bool>;
+      { made.answer() } noexcept -> std::same_as<const response*>;
+      { made.ran_short() } noexcept -> std::same_as<bool>;
+      typename S::socket_type::waiting;
+    };
+
+// How a resolver reaches its servers: either of the two.
+template <class S>
+concept question_source = socket_source<S> || kept_connections_source<S>;
+
 // A source of TCP connections (RFC 7766), for an answer that came back truncated over UDP:
 // `connect(server, token)` is awaitable and gives io::result<stream_type>, a byte stream to
 // `server`, failures as values: a converted source goes through io::legacy_stream_source until
@@ -288,8 +313,9 @@ inline const config& checked(const config& c);
 // stream_source for the TCP retry of a truncated answer (RFC 7766 5), or no_streams. `Order`:
 // as_given, or silent_last, which asks a dead server after the others, or silent_last_renewed,
 // which has look_before_each too (server_order.hpp). The member functions' bodies are in
-// detail/resolver_impl.hpp and detail/in_turn_impl.hpp, included at the end.
-template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
+// detail/resolver_impl.hpp, detail/in_turn_impl.hpp and, over connections that are kept,
+// detail/over_connections_impl.hpp, included at the end.
+template <question_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
           class Frames = vtr::alloc::default_pool, class Streams = no_streams,
           class Order = as_given>
 class resolver {
@@ -513,6 +539,11 @@ private:
   template <class W>
   vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
                          time::duration wait, io::cancel_token stop, W watch);
+  // The same over kept connections (detail/over_connections_impl.hpp).
+  template <class W>
+  vtr::task<attempt> ask(question& last, endpoint server, const name& q, std::uint16_t type,
+                         time::duration wait, io::cancel_token stop, W watch)
+    requires kept_connections_source<Sockets>;
 
   // A question that is about to be asked again listens while it stands in line for that: until its
   // answer is here, `until`, or `wake`.
@@ -697,5 +728,6 @@ private:
 
 } // namespace vtr::dns
 
-#include <vtr/dns/detail/in_turn_impl.hpp>  // IWYU pragma: export
-#include <vtr/dns/detail/resolver_impl.hpp> // IWYU pragma: export
+#include <vtr/dns/detail/in_turn_impl.hpp>          // IWYU pragma: export
+#include <vtr/dns/detail/over_connections_impl.hpp> // IWYU pragma: export
+#include <vtr/dns/detail/resolver_impl.hpp>         // IWYU pragma: export

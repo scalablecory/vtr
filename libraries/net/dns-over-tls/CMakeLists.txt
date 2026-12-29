@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-dns-over-tls VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME dns-over-tls KIND portable HEADER_ONLY
+  DEPS core coro time random allocators async-io buffer executor dns network x509 tls-connect)
+foreach(t dns_kept_connections_test dns_kept_memory_test dns_kept_secure_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS dns-over-tls network-testing)
+endforeach()
+if(TARGET dns_kept_memory_test) # its pages come from the test (refusing_pages.hpp)
+  set_target_properties(dns_kept_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(dns_kept_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()

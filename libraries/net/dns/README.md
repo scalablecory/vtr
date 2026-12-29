@@ -70,6 +70,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc6891.m
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
   `resolver`'s, `named_endpoint`'s and `named_pool`'s member functions.
 - `include/vtr/dns/detail/in_turn_impl.hpp`: a lookup, which asks the servers in turn.
+- `include/vtr/dns/detail/over_connections_impl.hpp`: a question to one server over
+  connections that are kept (`dns-over-tls` has them).
 - `include/vtr/dns/detail/next_question.hpp`: `step_after`, the rule that says whom a
   lookup asks next, and what a "no such name" is worth.
 - `include/vtr/dns/server_order.hpp`: `silent_last`, which of its servers were silent.

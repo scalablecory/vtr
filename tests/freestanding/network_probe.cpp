@@ -7,9 +7,13 @@
 #include <cstddef>
 #include <string_view>
 
+#include <utility>
+
+#include <vtr/dns/kept_connections.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/ntp/ask.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/web/client.hpp>
 
@@ -31,7 +35,37 @@ task<std::size_t> visit(board& net, tls::connect_options secure, io::cancel_toke
       (later ? 1 : 0);
 }
 
+// Name servers over connections that are kept, each secured with TLS.
+struct secure_opener {
+  using endpoint_type = io::ipv6_endpoint;
+  using stream_type = tls::secure_stream<board::stream_type>;
+  task<stream_type> operator()(const io::ipv6_endpoint& to) {
+    auto below = co_await net->connect(to, {});
+    co_return co_await tls::over(*net, std::move(*below), "dns.example", secure);
+  }
+  random::generator& random() noexcept { return *numbers; }
+  board* net;
+  random::generator* numbers;
+  tls::connect_options secure;
+};
+using secure_lines = dns::kept_connections<secure_opener>;
+
+task<dns::status> look_up(secure_lines& lines, exec::executor& loop, paged_buffer_pool<>& buffers) {
+  dns::resolver<secure_lines, exec::executor> names(lines, loop, buffers, {.seed = {1, 2}});
+  const auto found = co_await names.resolve("lab.example", dns::family::ipv4);
+  co_return found.code;
+}
+
 } // namespace network_freestanding
+
+vtr::task<vtr::dns::status> kept_probe(network_freestanding::secure_lines& lines,
+                                       vtr::exec::executor& loop,
+                                       vtr::paged_buffer_pool<>& buffers);
+vtr::task<vtr::dns::status> kept_probe(network_freestanding::secure_lines& lines,
+                                       vtr::exec::executor& loop,
+                                       vtr::paged_buffer_pool<>& buffers) {
+  return network_freestanding::look_up(lines, loop, buffers);
+}
 
 std::size_t network_probe(network_freestanding::board& net, vtr::tls::connect_options secure);
 std::size_t network_probe(network_freestanding::board& net, vtr::tls::connect_options secure) {
