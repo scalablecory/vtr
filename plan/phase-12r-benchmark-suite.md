@@ -313,6 +313,9 @@ for each core. For the owner: point it at any server and read the table.
           its streams; one with an error is told by its name and counts as the server's
           failure; the lowest stream limit of the run is told (`load_http2_test`).
           HTTP/3 takes the same shape (`benchmarks/suite/load/link.hpp`).
+    - [x] A test that sees a slow tool on a busy computer: its instructions and processor
+          time for a request, for HTTP/1.1 and HTTP/2 (`load_program_test`).
+    - [ ] The same for HTTP/3.
     - [ ] The tool's work for a request grows with the streams on a connection (11,000
           instructions at 100): the tool looks through the requests, and
           `http2::connection` through its slots. Harmless with the limit of 100.

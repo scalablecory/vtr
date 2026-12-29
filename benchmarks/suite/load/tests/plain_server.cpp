@@ -8,8 +8,8 @@
 // (never when STOP_AFTER_MS is negative). With WORK_US it computes for that long for each request.
 // FORM is "threads" for seven more threads that do nothing, "child" for a process that takes the
 // connections and hands each to a child, which answers, "apart" for one that hands them to a
-// process that is no child of it, and "two" for one that listens on 127.0.0.2 as well. It ends when
-// its input is closed.
+// process that is no child of it, "two" for one that listens on 127.0.0.2 as well, and "h2" for one
+// that speaks HTTP/2 without TLS (RFC 9113) and nothing else. It ends when its input is closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -55,12 +55,63 @@ void compute(std::int64_t ns) {
 struct answer {
   std::int64_t due;
   int to;
-  std::uint64_t guest; // which connection of that number
+  std::uint64_t guest;      // which connection of that number
+  std::uint32_t stream = 0; // of HTTP/2
 };
 struct connection {
   std::uint64_t guest;
   std::string heard;
+  bool greeted = false; // its preface of HTTP/2 has come
 };
+
+// A frame of HTTP/2 (RFC 9113 4.1).
+std::string frame(std::uint8_t type, std::uint8_t flags, std::uint32_t stream,
+                  std::string_view payload) {
+  std::string out;
+  const auto size = static_cast<std::uint32_t>(payload.size());
+  for (const std::uint32_t byte :
+       {size >> 16, size >> 8, size, std::uint32_t{type}, std::uint32_t{flags}, stream >> 24,
+        stream >> 16, stream >> 8, stream})
+    out += static_cast<char>(byte);
+  return out.append(payload);
+}
+constexpr std::uint8_t data_frame = 0, headers_frame = 1, settings_frame = 4;
+constexpr std::uint8_t end_stream = 1, end_headers = 4, ack = 1;
+std::string http2_answer(std::uint32_t stream) {
+  return frame(headers_frame, end_headers, stream, "\x88") + // :status 200 (RFC 7541, appendix A)
+         frame(data_frame, end_stream, stream, "plain answer");
+}
+// Takes the whole frames that have come. Calls `asked` with the stream of each request, and returns
+// what is to be said at once. A request is one HEADERS frame, as the load tool sends it.
+template <class Asked>
+std::string hear_http2(connection& from, Asked asked) {
+  constexpr std::string_view preface = "PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n";
+  std::string out;
+  std::size_t at = 0;
+  if (!from.greeted) {
+    if (from.heard.size() < preface.size())
+      return out;
+    from.greeted = true;
+    at = preface.size();
+    out = frame(settings_frame, 0, 0, "");
+  }
+  const auto number = [&](std::size_t place, int bytes) {
+    std::uint32_t value = 0;
+    for (; bytes != 0; --bytes)
+      value = value << 8 | static_cast<unsigned char>(from.heard[place++]);
+    return value;
+  };
+  while (from.heard.size() - at >= 9 && from.heard.size() - at - 9 >= number(at, 3)) {
+    const std::uint32_t type = number(at + 3, 1);
+    if (type == headers_frame)
+      asked(number(at + 5, 4));
+    if (type == settings_frame && number(at + 4, 1) != ack)
+      out += frame(settings_frame, ack, 0, "");
+    at += 9 + number(at, 3);
+  }
+  from.heard.erase(0, at);
+  return out;
+}
 
 [[noreturn]] void fail(const char* what) {
   std::perror(what);
@@ -205,7 +256,10 @@ int main(int argc, char** argv) {
              due.front().guest == next.guest) {
         if (work > 0)
           compute(work);
-        all += text;
+        if (due.front().stream != 0)
+          all += http2_answer(due.front().stream);
+        else
+          all += text;
         due.pop_front();
       }
       const auto to = guests.find(next.to);
@@ -231,7 +285,7 @@ int main(int argc, char** argv) {
           continue;
         const int on = 1;
         ::setsockopt(guest, IPPROTO_TCP, TCP_NODELAY, &on, sizeof on);
-        guests[guest] = {++counted, {}};
+        guests[guest] = {.guest = ++counted, .heard = {}};
         watch(guest);
         continue;
       }
@@ -252,10 +306,17 @@ int main(int argc, char** argv) {
         first = now;
       connection& from = guests[fd];
       from.heard.append(room, static_cast<std::size_t>(got));
+      if (form == "h2") {
+        const std::string said = hear_http2(from, [&](std::uint32_t stream) {
+          due.push_back({now + delay, fd, from.guest, stream});
+        });
+        (void)::send(fd, said.data(), said.size(), MSG_NOSIGNAL);
+        continue;
+      }
       std::size_t used = 0;
       for (std::size_t end = 0; (end = from.heard.find("\r\n\r\n", used)) != std::string::npos;
            used = end + 4)
-        due.push_back({now + delay, fd, from.guest});
+        due.push_back({.due = now + delay, .to = fd, .guest = from.guest});
       from.heard.erase(0, used);
     }
   }

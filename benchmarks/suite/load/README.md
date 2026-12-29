@@ -203,7 +203,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   rate beside it; what a server's processes and threads used, also when one ends while it
   is read; and the listening socket.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
-  connections too, and with a server on two addresses.
+  connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
+  the program's own instructions and processor time for a request (about 3,200 and 7,800
+  of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
+  each.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, a process apart, and other programs on the processors.
 - Mutations: `tests/mutations.json`.

@@ -13,7 +13,7 @@ Usage: load_program_test.py LOAD PLAIN_SERVER
 import re
 import unittest
 
-from running import load, main, ms, number, server
+from running import PROGRAMS, Work, load, main, ms, number, server
 
 
 class Program(unittest.TestCase):
@@ -31,6 +31,30 @@ class Program(unittest.TestCase):
             done = load(port, '--connections=2', '--at-once=16')
         self.assertLess(ms(done.stdout, 'P50'), 40)
         self.assertGreater(number(done.stdout, 'requests a second'), 8 * 50)  # 4 at once
+
+    def costs(self, most_instructions, most_us, *args, form=''):
+        """The tool's own work for a request, whatever else the computer does. Its instructions
+        hardly vary; what the system does for it is in the processor time alone."""
+        with server(0, -1, 0, 0, form) as (port, _):
+            with Work() as work:
+                done = load(port, '--connections=8', '--at-once=8', *args)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        count = number(done.stdout, 'requests a second')
+        print('for a request: %s instructions, %.2f us' % (
+            work.instructions and work.instructions // count, work.seconds * 1e6 / count))
+        self.assertGreater(count, 1000)
+        with open(PROGRAMS['load'], 'rb') as program:
+            if b'__asan_init' in program.read():  # which does several times the work
+                return
+        if work.instructions is not None:
+            self.assertLess(work.instructions / count, most_instructions)
+        self.assertLess(work.seconds * 1e6 / count, most_us)
+
+    def test_the_work_for_a_request(self):
+        self.costs(5000, 3)
+
+    def test_the_work_for_a_request_by_http2(self):
+        self.costs(12000, 3.5, '--http2', form='h2')
 
     def test_a_server_that_stands_still_shows_with_a_rate_and_hides_without(self):
         # Half a second of nothing in the middle of two: a quarter of all requests wait.

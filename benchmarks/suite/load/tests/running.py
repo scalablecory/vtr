@@ -1,6 +1,11 @@
 """The load tool and its plain server as the tests here start them, and how they read its words."""
 import contextlib
+import ctypes
+import os
+import platform
 import re
+import resource
+import struct
 import subprocess
 import sys
 import unittest
@@ -29,6 +34,39 @@ def load(port, *args, scheme='http'):
     words = [PROGRAMS['load'], '%s://127.0.0.1:%d/' % (scheme, port), '--threads=1', '--runs=1',
              '--seconds=1', '--warm-up=0', *args]
     return subprocess.run(words, capture_output=True, text=True, timeout=30, check=False)
+
+
+class Work:
+    """What the programs that are started inside `with Work() as work:` did: instructions of their
+    own, without the system's (None where the computer has no counter for them), and seconds of
+    processor time, with the system's."""
+    SYSCALL = {'x86_64': 298, 'aarch64': 241}
+
+    def __enter__(self):
+        # struct perf_event_attr (perf_event_open(2)), as it was in its first version: a counter of
+        # the hardware, 1: instructions, for children too, which begins with a program's start.
+        disabled, inherit, exclude_kernel, exclude_hv, enable_on_exec = 0, 1, 5, 6, 12
+        flags = sum(1 << bit for bit in (disabled, inherit, exclude_kernel, exclude_hv,
+                                         enable_on_exec))
+        what = struct.pack('=IIQQQQQIIQ', 0, 64, 1, 0, 0, 0, flags, 0, 0, 0)
+        self.counter = -1
+        if platform.machine() in self.SYSCALL:
+            self.counter = ctypes.CDLL(None).syscall(self.SYSCALL[platform.machine()], what,
+                                                     0, -1, -1, 0)
+        self.before = self.used()
+        return self
+
+    @staticmethod
+    def used():
+        use = resource.getrusage(resource.RUSAGE_CHILDREN)
+        return use.ru_utime + use.ru_stime
+
+    def __exit__(self, *_):
+        self.seconds = self.used() - self.before
+        self.instructions = None
+        if self.counter >= 0:
+            self.instructions = struct.unpack('=Q', os.read(self.counter, 8))[0] or None
+            os.close(self.counter)
 
 
 def number(text, name):
