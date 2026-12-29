@@ -50,7 +50,10 @@ const bool ready = [] {
 }();
 bool enough() { return ready && net::usable_cores() == cores; }
 
-// A client's socket, blocking, which waits two seconds at most.
+// A client's socket, blocking, which waits two seconds at most. It ends with a reset. Closed in
+// the usual way, before the server's end, each would keep one of the computer's 16,384 ports for
+// outgoing connections for two minutes more: this program has thousands of clients, and when no
+// port is left, no program of the computer reaches anybody (error 10048).
 class client {
 public:
   explicit client(std::uint16_t port) : socket_(::socket(AF_INET, SOCK_STREAM, 0)) {
@@ -61,10 +64,25 @@ public:
     const DWORD most = 2000;
     ::setsockopt(socket_, SOL_SOCKET, SO_RCVTIMEO, reinterpret_cast<const char*>(&most),
                  sizeof most);
+    const ::linger reset{.l_onoff = 1, .l_linger = 0};
+    ::setsockopt(socket_, SOL_SOCKET, SO_LINGER, reinterpret_cast<const char*>(&reset),
+                 sizeof reset);
     connected_ = ::connect(socket_, reinterpret_cast<const ::sockaddr*>(&to), sizeof to) == 0;
+    if (!connected_)
+      why_ = "connect: error " + std::to_string(::WSAGetLastError()); // 10048: no port is free
+    // Once the server has gone, its port can be given to this very socket, which TCP then
+    // connects to itself: a connection on which nobody ever says a word.
+    ::sockaddr_in mine{};
+    int size = sizeof mine;
+    if (connected_ && ::getsockname(socket_, reinterpret_cast<::sockaddr*>(&mine), &size) == 0 &&
+        mine.sin_port == to.sin_port) {
+      connected_ = false;
+      why_ = "connected to itself";
+    }
   }
   client(client&& other) noexcept
-      : socket_(std::exchange(other.socket_, INVALID_SOCKET)), connected_(other.connected_) {}
+      : socket_(std::exchange(other.socket_, INVALID_SOCKET)), connected_(other.connected_),
+        why_(std::move(other.why_)) {}
   client& operator=(client&&) = delete;
   ~client() {
     if (socket_ != INVALID_SOCKET)
@@ -73,13 +91,27 @@ public:
   // The byte that the server sends first: its core. -1 when none came.
   int core() {
     char first = 0;
-    return connected_ && ::recv(socket_, &first, 1, 0) == 1 ? first : -1;
+    if (!connected_)
+      return -1;
+    const int got = ::recv(socket_, &first, 1, 0);
+    if (got == 1)
+      return first;
+    why_ = got == 0 ? "closed" : "recv: error " + std::to_string(::WSAGetLastError());
+    return -1;
   }
-  void ask_for_work() { CHECK_EQ(::send(socket_, "w", 1, 0), 1); }
+  // Why there is no core.
+  [[nodiscard]] const std::string& why() const { return why_; }
+  [[nodiscard]] bool ask_for_work() {
+    if (::send(socket_, "w", 1, 0) == 1)
+      return true;
+    why_ = "send: error " + std::to_string(::WSAGetLastError());
+    return false;
+  }
 
 private:
   SOCKET socket_;
   bool connected_ = false;
+  std::string why_;
 };
 
 // The work that a client asks for: its core does nothing else until `done`, for 5 s at most.
@@ -164,8 +196,9 @@ TEST_CASE("net windows cores: 64 connections are 16 for each of four, in one of 
         all.emplace_back(port);
       for (client& one : all) {
         const int core = one.core();
-        REQUIRE(core >= 0);
-        ++had[static_cast<std::size_t>(core)];
+        CHECK_EQ(one.why(), "");
+        if (core >= 0)
+          ++had[static_cast<std::size_t>(core)];
       }
       exact = had == std::array<int, cores>{16, 16, 16, 16};
     });
@@ -177,8 +210,15 @@ TEST_CASE("net windows cores: a thousand that come and go are all served") {
     SKIP("fewer than four processors here");
   with_a_server([](std::uint16_t port) {
     int served = 0;
-    for (int i = 0; i < 1000; ++i)
-      served += client(port).core() >= 0 ? 1 : 0;
+    std::string why; // of the last that was not
+    for (int i = 0; i < 1000; ++i) {
+      client one(port);
+      if (one.core() >= 0)
+        ++served;
+      else
+        why = one.why();
+    }
+    CHECK_EQ(why, "");
     CHECK_EQ(served, 1000);
   });
 }
@@ -190,7 +230,15 @@ TEST_CASE("net windows cores: more at once than Windows' plain queue holds are a
     std::vector<client> all;
     for (int i = 0; i < 1000; ++i)
       all.emplace_back(port);
-    CHECK_EQ(std::ranges::count_if(all, [](client& one) { return one.core() >= 0; }), 1000);
+    int served = 0;
+    std::string why; // of the last that was not
+    for (client& one : all)
+      if (one.core() >= 0)
+        ++served;
+      else
+        why = one.why();
+    CHECK_EQ(why, "");
+    CHECK_EQ(served, 1000);
   });
 }
 
@@ -201,14 +249,18 @@ TEST_CASE("net windows cores: while one core computes the others serve all who c
   with_a_server([](std::uint16_t port) {
     client busy(port);
     const int computes = busy.core();
-    busy.ask_for_work();
+    const bool asked = computes >= 0 && busy.ask_for_work();
+    CHECK_EQ(busy.why(), "");
+    if (!asked)
+      return;
     while (!at_work)
       std::this_thread::yield();
     std::vector<client> all;
     for (int i = 0; i < 9; ++i) { // three times as many as the others have before it is its turn
       all.emplace_back(port);
       const int core = all.back().core();
-      CHECK(core >= 0 && core != computes);
+      CHECK_EQ(all.back().why(), "");
+      CHECK(core != computes);
     }
     CHECK(at_work.load());
     done = true;
@@ -220,7 +272,7 @@ TEST_CASE("net windows cores: a stop while clients come ends, and none is left o
     SKIP("fewer than four processors here");
   std::thread late;
   std::atomic<bool> gone = false;
-  std::atomic<int> silent = 0;
+  std::string silent; // why, of one that was connected, and neither served nor closed
   std::atomic<int> served = 0;
   with_a_server([&](std::uint16_t port) {
     late = std::thread([&, port] {
@@ -230,7 +282,7 @@ TEST_CASE("net windows cores: a stop while clients come ends, and none is left o
         if (one.core() >= 0)
           ++served;
         else if (std::chrono::steady_clock::now() - began > std::chrono::seconds(1))
-          ++silent; // connected, and neither served nor closed
+          silent = one.why();
       }
     });
     while (served < 20)
@@ -238,7 +290,7 @@ TEST_CASE("net windows cores: a stop while clients come ends, and none is left o
   });
   gone = true;
   late.join();
-  CHECK_EQ(silent.load(), 0);
+  CHECK_EQ(silent, "");
 }
 
 TEST_CASE("net windows cores: what one core throws ends the others and is thrown by the call") {
