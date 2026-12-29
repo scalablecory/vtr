@@ -90,6 +90,12 @@ void add_failures(std::string& out, const tally& all) {
                     "above.");
   line(all.sent_again, "were sent again, as the server had said that it ends the connection. That "
                        "is ordinary.");
+  if (all.broken_off != 0)
+    out += with_commas(all.broken_off) +
+           (all.broken_off == 1 ? " connection was" : " connections were") +
+           " ended by the server with an error: " + std::string(all.broken_off_with) + ".\n";
+  line(all.thrown_back, "were thrown back by that. They were sent again, and the time of both "
+                        "tries is in the times above.");
   line(all.idle_dropped,
        "were sent again: their connection ended just after it had been idle for 100 ms or longer. "
        "The server ends such connections by itself, or it dropped the request: this program "
@@ -250,6 +256,10 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back(with_commas(in.all.idle_dropped) + perhaps_dropped);
   if (in.all.unanswered != 0)
     out.push_back(with_commas(in.all.unanswered) + " unanswered");
+  if (in.all.broken_off != 0)
+    out.push_back("connections ended with an error");
+  if (in.all.least_at_once < what.at_once)
+    out.push_back("at most " + with_commas(in.all.least_at_once) + " at once on a connection");
   if (in.rate_not_held)
     out.push_back("rate not held");
   if (in.share_moved)
@@ -387,6 +397,12 @@ std::string report(const options& what, std::size_t threads, bool same_content,
   }
   out += "\n";
 
+  if (all.least_at_once < what.at_once)
+    out += "The server took at least for a while no more than " + with_commas(all.least_at_once) +
+           " requests at once on a connection, not " + with_commas(what.at_once) +
+           ": the others waited for that, and it is in the times above. Fewer would not wait: "
+           "give more --connections, and --at-once " +
+           std::to_string(std::max<std::size_t>(all.least_at_once, 1)) + ".\n";
   add_failures(out, all);
   add_new_connections(out, all, what.to.secure);
   add_silent(out, what.connections, runs);

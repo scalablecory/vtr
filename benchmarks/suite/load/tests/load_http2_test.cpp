@@ -201,6 +201,26 @@ TEST_CASE("load: a stream of HTTP/2 that the server ends is cut off, and the oth
   CHECK_EQ(one.told.back(), "5 right 200");
 }
 
+TEST_CASE("load: an answer of HTTP/2 that is not what its head says is no answer") {
+  talk one;
+  one.greeted();
+  (void)one.says(4);
+  // Content-Length by its name's place 28 (RFC 7541, appendix A), one too few and one too many.
+  const auto length = [](char digit) { return std::string("\x0f\x0d\x01") + digit; };
+  (void)one.hears(frame(headers, end_headers, 1, status_200 + length('4')) +
+                  frame(data, end_stream, 1, "hello"));
+  (void)one.hears(frame(headers, end_headers, 3, status_200 + length('6')) +
+                  frame(data, end_stream, 3, "hello"));
+  // Ended in the middle, though without an error; and after its end, as a server may (8.1).
+  const std::string no_error = std::string(4, '\0');
+  (void)one.hears(frame(headers, end_headers, 5, status_200) + frame(data, 0, 5, "hel") +
+                  frame(reset, 0, 5, no_error));
+  (void)one.hears(frame(headers, end_headers, 7, status_200 + length('5')) +
+                  frame(data, end_stream, 7, "hello") + frame(reset, 0, 7, no_error));
+  CHECK(one.told == words{"1 cut off", "3 cut off", "5 cut off", "7 right 200"});
+  CHECK(!one.wire.over());
+}
+
 TEST_CASE("load: what the server says that it will not do goes out again, the rest is answered") {
   talk one;
   one.greeted();
@@ -452,12 +472,104 @@ TEST_CASE("load: a server that ends its connections as HTTP/2 has it costs no re
   what.at_once = 4;
   http2_behaviour how;
   how.goes_after = 50;
+  what.warm_up = {};
   http2_served seen;
   const load::tally told = run(what, how, seen);
   CHECK(seen.connections > 100);
   CHECK_EQ(told.right, told.asked);
   CHECK_EQ(told.went_wrong(), 0u);
-  CHECK(told.sent_again > 100);
+  // All four go together until the 50th comes with two behind it. From then on the pairs take
+  // turns, so that nobody is behind the last one of a connection.
+  CHECK_EQ(told.sent_again, 2u);
+}
+
+TEST_CASE("load: a connection of HTTP/2 that ends keeps its slow answer, and nobody waits for it") {
+  load::part what = a_part();
+  what.at_once = 4;
+  http2_behaviour how;
+  how.goes_after = 50;
+  how.answer = [](std::uint64_t number) {
+    return stream_answer{.takes = number % 50 == 0 ? 600_ms : 1_ms};
+  };
+  for (const double rate : {0.0, 100.0}) { // twice a second a slow one: they take a place or two
+    http2_served seen;
+    const load::tally told = run(what, how, seen, rate);
+    CHECK_EQ(told.right, told.asked);
+    CHECK_EQ(told.went_wrong() + told.unanswered + told.broken_off, 0u);
+    CHECK(ms(told.latency.most()) >= 600);
+    CHECK(near(ms(told.latency.within(900)), 1, 0.02));
+  }
+}
+
+TEST_CASE("load: a second GOAWAY of HTTP/2 names what the first one left open") {
+  talk one;
+  one.greeted();
+  (void)one.says(3);
+  CHECK(one.wire.takes_more());
+  // The gentle way (RFC 9113 6.8): first a last stream that is as large as can be.
+  (void)one.hears(frame(goaway, 0, 0, std::string("\x7f\xff\xff\xff\0\0\0\0", 8)));
+  CHECK(!one.wire.takes_more());
+  CHECK(!one.wire.gave_back(one.sent[2]));
+  (void)one.hears(frame(goaway, 0, 0, std::string("\0\0\0\3\0\0\0\0", 8)));
+  CHECK(!one.wire.gave_back(one.sent[1]));
+  CHECK(one.wire.gave_back(one.sent[2]));
+  CHECK_EQ(one.wire.ended_with(), "");
+}
+
+TEST_CASE("load: a server that ends a connection of HTTP/2 with an error is told by its name") {
+  load::part what = a_part();
+  what.at_once = 4;
+  http2_behaviour how;
+  how.goes_after = 50;
+  how.goes_with = http2::error_code::enhance_your_calm;
+  http2_served seen;
+  const load::tally told = run(what, how, seen);
+  CHECK(seen.connections > 100);
+  CHECK_EQ(told.right, told.asked);
+  CHECK_EQ(told.sent_again + told.dropped + told.lost, 0u);
+  CHECK(told.thrown_back > 100);
+  CHECK_EQ(told.went_wrong(), told.thrown_back);
+  // Those of the first second do not count.
+  CHECK(near(static_cast<double>(told.broken_off), static_cast<double>(seen.connections) * 10 / 11,
+             10));
+
+  const std::vector<const char*> typed{"http://localhost/", "--http2"};
+  const auto options = load::read_options(typed);
+  REQUIRE(options);
+  const std::vector<load::tally> runs{told};
+  const std::string text = load::report(*options, 1, true, runs, {});
+  CHECK(has(text, " connections were ended by the server with an error: ENHANCE_YOUR_CALM.\n"));
+  CHECK(has(text, "were thrown back by that."));
+  CHECK(!has(text, "That is ordinary."));
+  CHECK(std::ranges::contains(load::flaws(*options, 1, runs, {}),
+                              std::string("connections ended with an error")));
+}
+
+TEST_CASE(
+    "load: a server of HTTP/2 that takes fewer streams during a run is told, with its number") {
+  load::part what = a_part();
+  what.at_once = 8;
+  http2_behaviour how;
+  how.answer = [](std::uint64_t) { return stream_answer{.takes = 10_ms}; };
+  how.fewer_after = 2000;
+  how.fewer = 2;
+  http2_served seen;
+  const load::tally told = run(what, how, seen, 400);
+  CHECK_EQ(told.least_at_once, 2u);
+  // 200 a second is what two at once do: the rest waits for the server, and not for the tool.
+  CHECK(told.unanswered > 0);
+  CHECK_EQ(told.lateness.most().time.ns, 0);
+
+  const std::vector<const char*> typed{"http://localhost/", "--http2", "--at-once=8"};
+  const auto options = load::read_options(typed);
+  REQUIRE(options);
+  std::vector<load::tally> runs{told};
+  constexpr std::string_view line = "no more than 2 requests at once on a connection, not 8";
+  CHECK(has(load::report(*options, 1, true, runs, {}), std::string(line)));
+  CHECK(std::ranges::contains(load::flaws(*options, 1, runs, {}),
+                              std::string("at most 2 at once on a connection")));
+  runs[0].least_at_once = 8;
+  CHECK(!has(load::report(*options, 1, true, runs, {}), "at once on a connection, not"));
 }
 
 TEST_CASE("load: a connection of HTTP/2 that has had all its requests makes room for a new one") {
@@ -470,8 +582,8 @@ TEST_CASE("load: a connection of HTTP/2 that has had all its requests makes room
     CHECK_EQ(told.right, told.asked);
     CHECK_EQ(told.went_wrong() + told.sent_again + told.unanswered, 0u);
     CHECK(told.right > 5000);
-    // Each connection but the last one had its 50.
-    CHECK_EQ(seen.connections, (seen.requests + 49) / 50);
+    // Each connection but the last one had its 50, and the next one is made at once.
+    CHECK_EQ(seen.connections, seen.requests / 50 + 1);
   }
 }
 

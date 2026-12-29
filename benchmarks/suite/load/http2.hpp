@@ -119,6 +119,7 @@ public:
     // Room for the first write: the preface, the settings and a request.
     out_.resize(std::max<std::size_t>(1024, connection_->headers_bound(of_->asks()) + 256));
     held_ = false;
+    error_ = {};
     begun_ = 0;
   }
 
@@ -159,6 +160,12 @@ public:
     return connection_->failed() || ((connection_->peer_going_away() || begun_ == MostRequests) &&
                                      connection_->active_streams() == 0);
   }
+  // As http1's. The streams that are open are answered though it takes no more (RFC 9113 6.8).
+  [[nodiscard]] bool takes_more() const noexcept {
+    return !connection_->peer_going_away() && begun_ != MostRequests;
+  }
+  [[nodiscard]] static bool gave_back(const mark& one) noexcept { return one.refused; }
+  [[nodiscard]] std::string_view ended_with() const noexcept { return error_; }
   // The server ended the connection: no answer ends so.
   template <class Asked>
   void closed(Asked&) noexcept {}
@@ -172,18 +179,43 @@ public:
 
   // As http1::fate_of.
   [[nodiscard]] fate fate_of(std::size_t, const mark& one, bool, bool any) const noexcept {
+    const bool by_error = !error_.empty();
     if (one.refused)
-      return fate::announced;
-    return one.begun || !any ? fate::lost : fate::dropped;
+      return by_error ? fate::thrown_back : fate::announced;
+    if (one.begun || !any)
+      return fate::lost;
+    return by_error ? fate::thrown_back : fate::dropped;
   }
 
 private:
+  // RFC 9113 7.
+  static std::string_view name_of(vtr::http2::error_code code) noexcept {
+    constexpr std::array<std::string_view, 14> names = {"",
+                                                        "PROTOCOL_ERROR",
+                                                        "INTERNAL_ERROR",
+                                                        "FLOW_CONTROL_ERROR",
+                                                        "SETTINGS_TIMEOUT",
+                                                        "STREAM_CLOSED",
+                                                        "FRAME_SIZE_ERROR",
+                                                        "REFUSED_STREAM",
+                                                        "CANCEL",
+                                                        "COMPRESSION_ERROR",
+                                                        "CONNECT_ERROR",
+                                                        "ENHANCE_YOUR_CALM",
+                                                        "INADEQUATE_SECURITY",
+                                                        "HTTP_1_1_REQUIRED"};
+    const auto number = static_cast<std::uint32_t>(code);
+    return number < names.size() ? names[number] : "an error without a name";
+  }
+
   template <class Asked>
   void take(const vtr::http2::event& what, Asked& asked) {
     using kind = vtr::http2::event_kind;
     if (what.kind == kind::data)
       connection_->consume(what.stream, what.data.size());
     if (what.kind == kind::goaway) {
+      if (what.code != vtr::http2::error_code::no_error)
+        error_ = name_of(what.code);
       for (std::size_t i = 0; i < asked.count(); ++i)
         if (mark& one = asked.mark_of(i); one.stream > what.last_stream)
           one.refused = true;
@@ -233,7 +265,8 @@ private:
   std::vector<std::byte> out_;
   std::optional<vtr::http2::connection> connection_; // from begin() on
   bool held_ = false;                                // owed answers have to be written first
-  std::uint32_t begun_ = 0;                          // requests on this connection
+  std::string_view error_;  // the name of the one with which the server ends the connection
+  std::uint32_t begun_ = 0; // requests on this connection
 };
 using http2 = basic_http2<1U << 30>;
 

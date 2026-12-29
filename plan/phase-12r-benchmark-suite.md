@@ -309,6 +309,13 @@ for each core. For the owner: point it at any server and read the table.
           them the tool makes a new one (`load_http2_test`, with a limit of 50).
     - [x] At most 100 requests at once on a connection, Kestrel's own limit, for every
           server; `--at-once` over it is refused with that reason (`load_words_test`).
+    - [x] After a GOAWAY new requests go to a new connection at once, and the old one ends
+          its streams; one with an error is told by its name and counts as the server's
+          failure; the lowest stream limit of the run is told (`load_http2_test`).
+          HTTP/3 takes the same shape (`benchmarks/suite/load/link.hpp`).
+    - [ ] The tool's work for a request grows with the streams on a connection (11,000
+          instructions at 100): the tool looks through the requests, and
+          `http2::connection` through its slots. Harmless with the limit of 100.
   - [x] By TLS it offers `TLS_AES_128_GCM_SHA256` and X25519 alone, since .NET cannot pin
         them on the server's side everywhere; the report names them, and
         `benchmarks/suite/contract.md` has the line (`load_https_test`, `tls::over`).

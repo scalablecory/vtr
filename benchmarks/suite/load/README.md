@@ -72,7 +72,11 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   HTTP/2 that the server ended without a whole answer while the connection went on, and
   requests dropped, for which the server ended the connection without a word. A dropped
   one is sent again. When the server said before that it ends the connection, a line says
-  that this is ordinary.
+  that this is ordinary. When it ended a connection of HTTP/2 with an error, a line has
+  the error's name (`INTERNAL_ERROR`, `ENHANCE_YOUR_CALM`), and the requests that went out
+  again count as wrong.
+- **A server of HTTP/2 that ends a connection** first says so (GOAWAY). New requests then
+  go to a new connection at once, and the old one stays until its answers are there.
 - **After an idle time of 100 ms or longer** nobody can tell of one request whether the
   server dropped it or ended the idle connection at that very moment. The second is rare.
   So when more than one in a hundred such requests went that way they count as dropped,
@@ -85,10 +89,14 @@ vtr's hello-web makes a new certificate at each start and prints this fingerprin
   no more at a time, and `--connections` with the number in the line would do.
 - An answer that gives no length and is cut short looks like a shorter page. It counts as
   one with another content, but not where the page changes by itself.
-- **A server of HTTP/2 says how many requests it takes at once** on a connection, often
-  100. The program refuses a larger `--at-once` and names the server's number: the others
-  would wait in the program, and count as the server's time. It asks for more than 100 of
-  no server, since ASP.NET Core takes no more.
+- **A server of HTTP/2 says how many requests it takes at once** on a connection,
+  often 100. The program refuses a larger `--at-once` and names the server's number: the
+  others would wait in the program, and count as the server's time. It asks for more than
+  100 of no server, since ASP.NET Core takes no more. When the server lowers its number
+  during the run, a line and the summary have the lowest one. With `--rate` that wait
+  counts as the server's.
+- **The program's work for a request** of HTTP/2 grows with the requests at once on a
+  connection, since it looks through them: 11,000 instructions at 100.
 - A connection of HTTP/2 ends after 2^30 requests, and the program makes a new one. At
   10,000 requests a second on one connection that is after 30 hours.
 - **P50, P90 and P99** are the times within which 50, 90 and 99 of 100 requests had their
@@ -150,8 +158,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
 - `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
-- `worker.hpp`: one thread's connections and requests, over a plain or a secure network
-  and by either protocol.
+- `worker.hpp`: one thread's run, over a plain or a secure network and by either protocol.
+- `link.hpp`: one of its connections, made anew when it ends, and the requests on it.
 - `target.hpp`: the page that is asked for, and by which protocol.
 - `http1.hpp`, `http2.hpp`: what one connection says and hears; the first one describes
   the interface of both.
@@ -180,10 +188,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
-- `load_http2_test` (25 cases): what a connection of HTTP/2 makes of frames written by
+- `load_http2_test` (30 cases): what a connection of HTTP/2 makes of frames written by
   hand, among them answers out of order, ended streams, a server that goes away, and more
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
-  resets and ends; by TLS and without, and servers that do not speak it.
+  also one that falls, with resets, and with ends, gentle and by an error; by TLS and
+  without, and servers that do not speak it.
 - `load_words_test` (34 cases): what is typed, the first look, and every line of the
   report.
 - `load_secure_test` (9 cases): who is believed by which `--trust`, what the refusals say,

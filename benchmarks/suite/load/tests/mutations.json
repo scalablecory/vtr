@@ -104,9 +104,9 @@
   "why": "a request behind the last answer of a connection counts as lost"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "        pause = std::min(pause * 2, longest_pause);",
-  "to": "        pause = std::min(pause * 1, longest_pause);",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "      pause = std::min(pause * 2, longest_pause);",
+  "to": "      pause = std::min(pause * 1, longest_pause);",
   "test": "load_worker_test",
   "filter": "ever more slowly",
   "why": "a server that is down is asked a thousand times a second by each connection"
@@ -200,8 +200,8 @@
  },
  {
   "file": "benchmarks/suite/load/tally.hpp",
-  "from": "    return wrong_status + wrong_content + changed + lost + cut_off + dropped;",
-  "to": "    return wrong_status + wrong_content + changed + lost + cut_off;",
+  "from": "    return wrong_status + wrong_content + changed + lost + cut_off + dropped + thrown_back;",
+  "to": "    return wrong_status + wrong_content + changed + lost + cut_off + thrown_back;",
   "test": "load_words_test",
   "filter": "how many requests went wrong",
   "why": "a run in which requests were dropped looks like a good one"
@@ -255,17 +255,17 @@
   "why": "the requests of the warm-up count into those that were due"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;",
-  "to": "      const bool wakes = sent_ == 0;",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;",
+  "to": "    const bool wakes = sent_ == 0;",
   "test": "load_worker_test",
   "filter": "drops without a word",
   "why": "requests that the server drops are said to have crossed with an end"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "now - woke_ < long_idle;",
-  "to": "now - woke_ < long_idle * 100;",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "now() - woke_ < long_idle;",
+  "to": "now() - woke_ < long_idle * 100;",
   "test": "load_worker_test",
   "filter": "dropped after a long idle time",
   "why": "a server that thinks and then drops the request is said to have ended an idle connection"
@@ -287,25 +287,25 @@
   "why": "one request that crossed with the end of an idle connection is told as dropped"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
-  "to": "      if (!heard_)",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    if ((asked_ || any_sent) && !heard_)",
+  "to": "    if ((asked_ || any_sent || true) && !heard_)",
   "test": "load_worker_test",
   "filter": "never get an answer while others do",
   "why": "a connection without a request is told as one that the server does not take"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      heard_ = true;",
-  "to": "      heard_ = false;",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    on_->heard_ = true;",
+  "to": "    on_->heard_ = false;",
   "test": "load_worker_test",
   "filter": "never get an answer while others do",
   "why": "every connection counts as one that the server does not take"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "        waits_for_connection(at(i));",
-  "to": "        at(i).could_go = instant::max();",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "      waits_for_connection(at(i));",
+  "to": "      at(i).could_go = instant::max();",
   "test": "load_worker_test",
   "filter": "the time for a new connection",
   "expect": "survives",
@@ -510,9 +510,9 @@
   "why": "the person is told to type what does not help"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (way && of_->in_measured(of_->loop_->now()))",
-  "to": "      if (way)",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    if (way && of_->in_measured(of_->loop_->now()))",
+  "to": "    if (way)",
   "test": "load_secure_test",
   "filter": "and its handshakes too",
   "why": "the first connections are told as new ones"
@@ -636,33 +636,33 @@
   "why": "shares are told of processors that the server does not have"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if ((asked_ || sent_ != 0) && !heard_)",
-  "to": "      if (asked_ && !heard_)",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    if ((asked_ || any_sent) && !heard_)",
+  "to": "    if ((asked_ || (any_sent && false)) && !heard_)",
   "test": "load_worker_test",
   "filter": "never answers",
   "why": "connections that hang since the warm-up are not told"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "      if (full && room_.size() < answer_reader::head_room) {",
-  "to": "      if (full && room_.size() < 4096) {",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    if (full && room_.size() < answer_reader::head_room) {",
+  "to": "    if (full && room_.size() < 4096) {",
   "test": "load_worker_test",
   "filter": "fill the room to read into",
   "why": "a head larger than the room of a new connection never ends"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "        std::memcpy(larger.data(), in.bytes().data(), left);",
-  "to": "        std::memcpy(larger.data(), in.bytes().data(), left * 0);",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "      std::memcpy(larger.data(), in.bytes().data(), left);",
+  "to": "      std::memcpy(larger.data(), in.bytes().data(), left * 0);",
   "test": "load_worker_test",
   "filter": "fill the room to read into",
   "why": "the start of a head is gone when its room grows"
  },
  {
-  "file": "benchmarks/suite/load/worker.hpp",
-  "from": "        if (of_->counting_)\n          ++kind;",
-  "to": "        ++kind;",
+  "file": "benchmarks/suite/load/link.hpp",
+  "from": "    if (of_->counting_)\n      ++kind;",
+  "to": "    ++kind;",
   "test": "load_worker_test",
   "filter": "ends after some answers",
   "why": "requests that went out again in the warm-up are told"
@@ -763,8 +763,8 @@
  },
  {
   "file": "benchmarks/suite/load/http2.hpp",
-  "from": "    return one.begun || !any ? fate::lost : fate::dropped;",
-  "to": "    return !any ? fate::lost : fate::dropped;",
+  "from": "    if (one.begun || !any)",
+  "to": "    if (!any)",
   "test": "load_http2_test",
   "filter": "will not do goes out again",
   "why": "half an answer is no loss"
@@ -869,5 +869,11 @@
   "test": "load_http2_test",
   "filter": "has had all its requests",
   "why": "the new connection is taken for one that has had all its requests too"
- }
+ },
+ {"file": "benchmarks/suite/load/link.hpp", "from": "    if (!wire_.takes_more()) {\n      retire();", "to": "    if (!wire_.takes_more()) {\n      if (sent_ == 0)\n        retire();", "test": "load_http2_test", "filter": "keeps its slow answer", "why": "after a GOAWAY new requests wait until the last answer of the old connection"},
+ {"file": "benchmarks/suite/load/http2.hpp", "from": "        error_ = name_of(what.code);", "to": "        error_ = {};", "test": "load_http2_test", "filter": "told by its name", "why": "a server that ends connections with an error is told as an ordinary one"},
+ {"file": "benchmarks/suite/load/tally.hpp", "from": "lost + cut_off + dropped + thrown_back;", "to": "lost + cut_off + dropped;", "test": "load_http2_test", "filter": "told by its name", "why": "requests that an error of the server threw back do not count as wrong"},
+ {"file": "benchmarks/suite/load/link.hpp", "from": "      of_->seen_.least_at_once = std::min(of_->seen_.least_at_once, wire_.most_at_once());", "to": "      of_->seen_.least_at_once = std::max(of_->seen_.least_at_once, wire_.most_at_once());", "test": "load_http2_test", "filter": "takes fewer streams during a run", "why": "a limit that falls during the run is not told"},
+ {"file": "benchmarks/suite/load/link.hpp", "from": "            on_->held_back(next.requests);", "to": "            on_->held_back(next.requests + (std::size_t{1} << 20));", "test": "load_http2_test", "filter": "takes fewer streams during a run", "why": "the wait for the server's limit is told as lateness of the tool"},
+ {"file": "benchmarks/suite/load/report.cpp", "from": "  if (in.all.least_at_once < what.at_once)", "to": "  if (in.all.least_at_once < what.at_once && false)", "test": "load_http2_test", "filter": "takes fewer streams during a run", "why": "the summary does not mark a run with fewer requests at once than asked for"}
 ]
