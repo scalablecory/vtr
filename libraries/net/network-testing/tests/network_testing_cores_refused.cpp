@@ -23,6 +23,31 @@ struct shop {
   explicit shop(int start) : coins(start) {}
   int coins;
 };
+// Of a request on one core, as a type says it, and kept in a struct for all.
+struct page {
+  using for_one_core = void;
+};
+struct last_seen {
+  std::string text;
+  std::optional<page> of;
+};
+struct nested {
+  int count = 0;
+  last_seen last;
+};
+// What a guard does protect.
+struct found {
+  std::string name;
+  std::unique_ptr<found> next;
+  shop* where = nullptr;
+};
+struct view {
+  shop& of;
+};
+struct says_so { // with a stop token that only its own core uses
+  io::cancel_token stop;
+  using shared_by_threads = void;
+};
 constexpr auto program = [](auto& /*net*/, auto&... /*given*/) -> task<void> { return {}; };
 
 } // namespace
@@ -40,6 +65,10 @@ int main() {
   std::atomic_flag once;
   cores.run(program, once, std::atomic<int>{0}, sync::guarded<shop>(1), &std::strlen,
             std::map<std::string, std::vector<int>>{});
+  shop one(1);
+  sync::guarded<view> looks(one);
+  cores.run(program, looks, sync::guarded<found>(), sync::guarded<says_so>(),
+            sync::guarded<std::map<std::string, found>>());
 #elif VTR_CASE == 1
   shop everybodys(1);
   cores.run(program, everybodys);
@@ -75,6 +104,17 @@ int main() {
   cores.run(program, std::array<std::optional<std::string_view>, 1>{"whose?"});
 #elif VTR_CASE == 14
   cores.run(program, net::one_each<shop>(std::atomic<int>{1}));
+#elif VTR_CASE == 15
+  cores.run(program, sync::guarded<nested>());
+#elif VTR_CASE == 16
+  sync::guarded<std::vector<vtr::lease>> bodies;
+  cores.run(program, bodies);
+#elif VTR_CASE == 17
+  sync::guarded<std::map<int, net::testing::made_up_core_network*>> networks;
+  cores.run(program, networks);
+#elif VTR_CASE == 18
+  const last_seen last;
+  cores.run(program, last);
 #endif
   return count;
 }

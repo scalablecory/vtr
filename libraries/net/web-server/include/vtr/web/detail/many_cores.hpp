@@ -92,6 +92,7 @@ private:
     bool led = false;  // one of them has the name
     unsigned ready = 0;
     bool told_ready = false; // that all are
+    bool settled = false;    // they are, or a second has passed: the start has not failed
     step ending, waiting;
     bool by_key = false;
     // As in `serving`, of all cores.
@@ -141,7 +142,9 @@ public:
   void cannot_wait() noexcept;
 
   // Whether a line is due that comes once an hour: no more connections get in, for want of
-  // descriptors or of memory. And one that comes once in `between`: of a foreign name.
+  // descriptors or of memory. Not while cores still start: one that then finds none ends the
+  // program, and the accept is tried again. And one that comes once in `between`: of a foreign
+  // name.
   bool tells_full(bool of_descriptors, time::instant now) noexcept;
   bool tells_name(time::instant now, time::duration between) noexcept;
 
@@ -316,7 +319,7 @@ inline constexpr auto text_of_type = [] {
     out[i] = text[i];
   return out;
 }();
-// "the program makes this house on each core, so ..."
+// "net::run_on_every_core was not given this object: house. ..."
 line made_on_each_line(std::string_view type) noexcept;
 
 } // namespace vtr::web::detail

@@ -110,7 +110,13 @@ struct core_door {
   // Takes the next one for who waits here. One in each turn of the loop: what is taken stays with
   // this core, and what waits in the seat can still go to another.
   bool poll() noexcept {
-    if (waiting.empty() || woken)
+    if (woken || closed)
+      return false;
+    if (at->hears_end(index)) {
+      leave();
+      return true;
+    }
+    if (waiting.empty())
       return false;
     if (!given && !failure) { // else one that was woken for it ended before it ran
       typename shared::arrival thing;
@@ -312,6 +318,15 @@ public:
     if (door_ != nullptr)
       door_->leave();
   }
+  // close(), of the listeners of all cores there: each of the others learns it at its accept, which
+  // gives `closed`. A core whose listener comes only afterwards learns it at its first accept. So
+  // a program that listens there again on every core, round by round, has each end once on each.
+  // Nothing when this one is closed.
+  void end_all() noexcept {
+    if (door_ != nullptr && !door_->closed)
+      door_->all->end(door_->index, *door_->at);
+    close();
+  }
 
 private:
   void let_go() noexcept {
@@ -395,6 +410,14 @@ public:
   // when it starts, and that is told to the person at the console once.
   [[nodiscard]] bool tells_mistake() const noexcept {
     return own_->all_ == nullptr || own_->all_->tells_mistake();
+  }
+  // Calls `use()`, which is short and does not throw, while no other core is in such a call: for
+  // the one person at the console, whom servers at several ports tell something.
+  void in_turn(auto&& use) const noexcept {
+    if (own_->all_ == nullptr)
+      use();
+    else
+      own_->all_->in_turn(use);
   }
 
 private:

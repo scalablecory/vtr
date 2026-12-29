@@ -3,7 +3,7 @@ project(vtr-network VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME network KIND portable HEADER_ONLY
-  DEPS core random coro time async-io buffer executor dns sync)
+  DEPS core random coro time async-io buffer executor dns sync members)
 vtr_test(NAME network_dealing_test SOURCES tests/network_dealing_test.cpp DEPS network)
 vtr_test(NAME network_doors_test SOURCES tests/network_doors_test.cpp DEPS network)
 # It replaces operator new, as ThreadSanitizer's runtime does, with memory from aligned_alloc, which

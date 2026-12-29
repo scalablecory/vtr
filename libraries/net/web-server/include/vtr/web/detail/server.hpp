@@ -139,13 +139,16 @@ private:
 // Nobody was named to be told, so the network is, if it has a console.
 struct tells_network {};
 
-// A line on one of several cores: to web::tells's function, or to the network's console.
+// A line on one of several cores: to web::tells's function, or to the network's console. One at a
+// time, of all servers of the program.
 template <class Network, class Told>
 void tell_from_core(Network& net, Told& told, std::string_view text) noexcept {
-  if constexpr (!std::same_as<Told, tells_network>)
-    told.hears(text);
-  else if constexpr (requires { net.tell(text); })
-    net.tell(text);
+  net.core().in_turn([&] {
+    if constexpr (!std::same_as<Told, tells_network>)
+      told.hears(text);
+    else if constexpr (requires { net.tell(text); })
+      net.tell(text);
+  });
 }
 
 // What the servers of all cores at one port share: also a key and a password, where `Part` has a
@@ -277,8 +280,10 @@ public:
       const bool there =
           co_await secured_.begin_on_many(*net_, many_.all->secured, all_.names, stop,
                                           [this](std::string_view text) noexcept { tell(text); });
-      if (!there)
+      if (!there) {
+        listener_->end_all();
         co_return;
+      }
     } else if constexpr (in_secret) {
       co_await secured_.begin(*net_, all_.names,
                               [this](std::string_view text) noexcept { tell(text); });
@@ -291,8 +296,10 @@ public:
       const bool there = co_await guard_.begin_on_many(
           *net_, many_.all->guard, at_.port, in_secret, all_.for_everybody, stop,
           [this](std::string_view text) noexcept { tell(text); });
-      if (!there)
+      if (!there) {
+        listener_->end_all();
         co_return;
+      }
     } else if constexpr (has_password) {
       co_await guard_.begin(*net_, at_.port, in_secret, all_.for_everybody,
                             [this](std::string_view text) noexcept { tell(text); });
@@ -383,7 +390,10 @@ private:
     } else {
       co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
     }
-    // In this order: nobody new, then who waits for nothing, then who has a request open.
+    // In this order: nobody new, then who waits for nothing, then who has a request open. On all
+    // cores: it is one server, whichever of them was told to stop.
+    if constexpr (on_many)
+      listener_->end_all();
     listener_.reset();
     all_.ending.request_cancel();
     const unsigned awaited = all_.running - all_.streaming, arriving = all_.begun - all_.running;

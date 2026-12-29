@@ -1,8 +1,10 @@
 // Calls of web::serve that must not compile, one for each VTR_CASE from 1 on; case 0 compiles
 // (web_server_refused_N in CMakeLists.txt, which has the texts).
+#include <optional>
 #include <string_view>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/sync/guarded.hpp>
 #include <vtr/web/events.hpp>
 #include <vtr/web/found_as.hpp>
 #include <vtr/web/https.hpp>
@@ -24,6 +26,23 @@ web::result<guest, web::forbidden_t> lets_in(house&);
 struct filtered_api : web::routes<web::group<"", web::filter<lets_in>, web::get<"/porch", porch>>> {
 };
 
+// The last request's bytes, kept with its arena.
+struct last {
+  std::optional<alloc::arena> of;
+  std::string_view text;
+};
+using all_last = sync::guarded<last>;
+std::string_view keep(all_last&) { return "kept"; }
+struct keeping_api : web::routes<web::get<"/keep", keep>> {};
+house of_the_program;
+struct last_body {
+  int count = 0;
+  http::retained of;
+};
+using all_bodies = sync::guarded<last_body>;
+std::string_view keep_body(all_bodies&) { return "kept"; }
+struct body_api : web::routes<web::get<"/keep", keep_body>> {};
+
 // On every core, with an object that all have, and with one that each core makes.
 void on_all(net::testing::made_up_cores& cores, const house& home);
 void on_all(net::testing::made_up_cores& cores, const house& home) {
@@ -40,6 +59,14 @@ void on_all(net::testing::made_up_cores& cores, const house& home) {
   cores.run([](auto& net, auto& given) { return web::serve<changing_api>(net, given); }, home);
 #elif VTR_CASE == 13
   cores.run([](auto& net, auto& given) { return web::serve<filtered_api>(net, given); }, home);
+#elif VTR_CASE == 14
+  all_last all;
+  cores.run([](auto& net, auto& given) { return web::serve<keeping_api>(net, given); }, all);
+#elif VTR_CASE == 15
+  cores.run([](auto& net, auto&) { return web::serve<api>(net, of_the_program); }, home);
+#elif VTR_CASE == 16
+  all_bodies all;
+  cores.run([](auto& net, auto& given) { return web::serve<body_api>(net, given); }, all);
 #else
   (void)cores, (void)home;
 #endif

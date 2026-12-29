@@ -28,6 +28,7 @@
 // memory: it could tell nobody that there is none.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <concepts>
@@ -82,7 +83,7 @@ public:
   public:
     port(std::size_t cores, const io::ipv6_endpoint& at, std::size_t nth)
         : door_(at), asked_(at), local_(door_.local_endpoint()), nth_(nth), seats_(cores),
-          listens_(cores) {}
+          heard_(cores), listens_(cores) {}
     // Where it listens, and listened once it is closed. Any core.
     [[nodiscard]] const io::ipv6_endpoint& local_endpoint() const noexcept { return local_; }
     [[nodiscard]] seat_type& seat_of(std::size_t core) noexcept { return seats_[core]; }
@@ -107,6 +108,14 @@ public:
       return dropped_.load(std::memory_order_relaxed);
     }
     void count_dropped() noexcept { dropped_.fetch_add(1, std::memory_order_relaxed); }
+    // Whether another core has ended the listeners of all there (doors::end) and this one has not
+    // heard of it: true once for each such end. The core's own thread, while it listens there.
+    [[nodiscard]] bool hears_end(std::size_t core) noexcept {
+      if (heard_[core] == ends_.load(std::memory_order_acquire))
+        return false;
+      ++heard_[core];
+      return true;
+    }
 
   private:
     typename System::door door_;
@@ -119,6 +128,11 @@ public:
     std::atomic<io::error> why_{};
     std::atomic<std::uint64_t> open_then_{0};
     std::atomic<std::uint64_t> dropped_{0};
+    // How often the listeners of all were ended there, and how many of these each core has heard
+    // or done, so that one that comes late, or listens anew, has each end once. A core writes its
+    // own while it listens. The next port at the same address takes both on.
+    std::atomic<std::uint32_t> ends_{0}; // written under the guard
+    std::vector<std::uint32_t> heard_;
     // Under the guard of `ports_`.
     held_together* held_ = nullptr; // what its cores have together; the last of them ends it
     std::vector<bool> listens_;
@@ -215,6 +229,18 @@ public:
       return true;
     });
   }
+  // The core, which listens there, ends the listeners of all. Two that do so at the same time are
+  // one end.
+  void end(std::size_t core, port& there) noexcept {
+    const bool first = ports_.with([&](port_list&) {
+      if (there.hears_end(core))
+        return false;
+      there.ends_.store(++there.heard_[core], std::memory_order_release);
+      return true;
+    });
+    if (first)
+      ring_all();
+  }
   // The core has left its seat there.
   void leave(std::size_t core, port& there) noexcept {
     ports_.with([&](port_list&) {
@@ -231,6 +257,10 @@ public:
   [[nodiscard]] bool by_key() const noexcept { return by_key_.load(std::memory_order_relaxed); }
   // True once, for who asks first.
   bool tells_mistake() noexcept { return !mistake_told_.exchange(true, std::memory_order_relaxed); }
+  // Calls `use()` while no other core is in one. It is short, and calls nothing of this class.
+  void in_turn(auto&& use) noexcept {
+    turns_.with([&](char&) { use(); });
+  }
   // Any thread: everybody's stop, once for all.
   void end_all() noexcept {
     if (ending_.exchange(true, std::memory_order_acq_rel))
@@ -379,7 +409,15 @@ private:
     keepers_room larger;
     larger.asked.reserve(count);
     larger.watched.resize(count + 1);
+    const port* before = nullptr; // the last one there, which is closed
+    for (const port& one : all.ports)
+      if (one.asked_ == at && one.nth_ == nth)
+        before = &one;
     port& made = all.ports.emplace_back(cores(), at, nth);
+    if (before != nullptr) {
+      made.ends_.store(before->ends_.load(std::memory_order_relaxed), std::memory_order_relaxed);
+      std::ranges::copy(before->heard_, made.heard_.begin());
+    }
     all.next = std::move(larger);
     made.listens_[core] = true;
     ++made.listeners_;
@@ -472,6 +510,7 @@ private:
   std::vector<std::atomic<bool>> finished_;
   sync::guarded<port_list> ports_;
   sync::guarded<std::exception_ptr> first_;
+  sync::guarded<char> turns_; // of in_turn, with nothing in it
   std::atomic<bool> by_key_{false};
   std::atomic<bool> mistake_told_{false};
   std::atomic<bool> ending_{false};

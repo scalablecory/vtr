@@ -283,8 +283,8 @@ consteval bool password_in_the_open() noexcept {
   return everybody && !(secures<Arg> || ...) && (unsaid.template operator()<Arg>() || ...);
 }
 
-// Whether the program, which runs on every core, has made this object on each of them, as its type
-// and the call of net::run_on_every_core show.
+// Whether the program, which runs on every core, has made this object on each of them, or it is a
+// global one without a guard, as its type and the call of net::run_on_every_core show.
 template <class Network, class State>
 inline constexpr bool made_on_each_core = false;
 template <class Network, class State>
@@ -392,10 +392,11 @@ task<void> serve(Network& net, Args&&... args) {
   static_assert(((serve_option<Args> || detail::is_stop_token<Args> ||
                   !detail::made_on_each_core<Network, std::remove_reference_t<Args>>) &&
                  ...),
-                "web::serve: each core has made this object for itself (its type is among the "
-                "template arguments above), so what one client changes another one may not see. "
-                "Give it to net::run_on_every_core, behind the program: a sync::guarded<...> for "
-                "all cores, or net::one_each<...>() if each is to have its own. Or make it const");
+                "web::serve: net::run_on_every_core was not given this object (its type is among "
+                "the template arguments above), and handlers change it: each core has another one, "
+                "or all change a global one at the same time. Give it there, behind the program: a "
+                "sync::guarded<...> for all cores, or net::one_each<...>() if each is to have its "
+                "own. Or make it const");
   static_assert((!(serve_option<Args> && detail::names_server<std::remove_cvref_t<Args>>) && ...) ||
                     (std::same_as<std::remove_cvref_t<Args>, from_everywhere> || ...) ||
                     !detail::has_loopback<Network>(),

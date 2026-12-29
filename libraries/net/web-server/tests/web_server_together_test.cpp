@@ -1,10 +1,13 @@
 // What the servers of several cores say and count as one (vtr/web/detail/many_cores.hpp), step by
 // step on one thread. Whole servers on several cores: web_server_cores_test.cpp.
+#include <array>
+#include <atomic>
 #include <list>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
@@ -146,6 +149,10 @@ TEST_CASE("servers together: failed handlers get one line a second, wherever the
 
 TEST_CASE("servers together: the lines of a full machine and of foreign names come once for all") {
   three it;
+  CHECK(!it.first.tells_full(true, start)); // the cores still start, and one may fail for that
+  (void)it.first.ready(text("here"));
+  CHECK(!it.first.tells_full(true, start));
+  it.first.late(text("here"));
   CHECK(it.first.tells_full(true, start));
   CHECK(!it.second.tells_full(true, start + 59_min));
   CHECK(it.second.tells_full(false, start)); // for another reason
@@ -163,6 +170,30 @@ TEST_CASE("servers together: one limit on the requests of all") {
   all.gives_place();
   CHECK(all.takes_place(2));
   CHECK(!all.takes_place(2)); // the refused ones left nothing behind
+}
+
+TEST_CASE("servers together: the limit holds for threads that ask at the same time") {
+  constexpr unsigned most = 2;
+  server_of_all all(4);
+  std::atomic<unsigned> inside = 0;
+  std::atomic<unsigned> too_many = 0;
+  {
+    std::vector<std::jthread> cores;
+    for (int i = 0; i < 4; ++i)
+      cores.emplace_back([&] {
+        for (int k = 0; k < 50'000; ++k) {
+          if (!all.takes_place(most))
+            continue;
+          too_many += inside.fetch_add(1) >= most;
+          inside.fetch_sub(1);
+          all.gives_place();
+        }
+      });
+  }
+  CHECK_EQ(too_many.load(), 0U);
+  CHECK(all.takes_place(most));
+  CHECK(all.takes_place(most)); // every place is free again
+  CHECK(!all.takes_place(most));
 }
 
 TEST_CASE("servers together: an object's type is named as in the program") {
@@ -194,6 +225,14 @@ task<void> get(made_up_network& net, made_once<secret>& from, io::cancel_token s
     got += '!';
   }
 }
+template <class... Task>
+task<void> at_once(Task... each) {
+  co_await when_all(std::move(each)...);
+}
+task<void> press(made_up_network& net, io::cancel_source& stop) {
+  (void)co_await net.loop().sleep_for(2_ms);
+  stop.request_cancel();
+}
 
 } // namespace
 
@@ -202,9 +241,9 @@ TEST_CASE("servers together: one makes a secret, and all have it") {
   made_once<secret> one;
   int times = 0;
   std::string got;
-  net::run(net, [&](auto&) -> task<void> {
-    co_await when_all(get(net, one, {}, times, got), get(net, one, {}, times, got),
-                      get(net, one, {}, times, got));
+  net::run(net, [&](auto&) {
+    return at_once(get(net, one, {}, times, got), get(net, one, {}, times, got),
+                   get(net, one, {}, times, got));
   });
   CHECK(got == "kkk");
   CHECK_EQ(times, 1);
@@ -215,10 +254,24 @@ TEST_CASE("servers together: a secret that cannot be made fails on every core") 
   made_once<secret> one;
   int times = 0;
   std::string got;
-  net::run(net, [&](auto&) -> task<void> {
-    co_await when_all(get(net, one, {}, times, got, true), get(net, one, {}, times, got));
+  net::run(net, [&](auto&) {
+    return at_once(get(net, one, {}, times, got, true), get(net, one, {}, times, got));
   });
   CHECK(got == "!!");
+}
+
+TEST_CASE("servers together: when the core that makes a secret has gone, another one makes it") {
+  made_up_network net;
+  made_once<secret> one;
+  int times = 0;
+  std::string got;
+  net::run(net, [&](auto&) {
+    task<void> first = get(net, one, {}, times, got);
+    first.handle().resume(); // and it ends in the middle
+    return get(net, one, {}, times, got);
+  });
+  CHECK(got == "k");
+  CHECK_EQ(times, 2);
 }
 
 TEST_CASE("servers together: who waits for a secret hears the stop") {
@@ -227,13 +280,9 @@ TEST_CASE("servers together: who waits for a secret hears the stop") {
   int times = 0;
   std::string got;
   io::cancel_source stop;
-  net::run(net, [&](auto&) -> task<void> {
-    const auto press = [](made_up_network& on, io::cancel_source& source) -> task<void> {
-      (void)co_await on.loop().sleep_for(2_ms);
-      source.request_cancel();
-    };
-    co_await when_all(get(net, one, {}, times, got), get(net, one, stop.token(), times, got),
-                      press(net, stop));
+  net::run(net, [&](auto&) {
+    return at_once(get(net, one, {}, times, got), get(net, one, stop.token(), times, got),
+                   press(net, stop));
   });
   CHECK(got == "-k");
 }

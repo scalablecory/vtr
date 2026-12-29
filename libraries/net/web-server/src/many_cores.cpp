@@ -63,7 +63,7 @@ bool core_of_server::ready(const line& where) noexcept {
     if (it.told_ready)
       return false;
     if (it.ready == all_->cores_) {
-      it.told_ready = true;
+      it.told_ready = it.settled = true;
       tell_ready(it, where);
       return false;
     }
@@ -72,6 +72,7 @@ bool core_of_server::ready(const line& where) noexcept {
 }
 void core_of_server::late(const line& where) noexcept {
   all_->state_.with([&](state& it) {
+    it.settled = true;
     if (!it.told_ready)
       tell_ready(it, where);
   });
@@ -108,7 +109,7 @@ void core_of_server::cannot_wait() noexcept {
 bool core_of_server::tells_full(bool of_descriptors, time::instant now) noexcept {
   return all_->state_.with([&](state& it) {
     time::instant& quiet = it.quiet_of_full[of_descriptors ? 0 : 1];
-    if (now < quiet)
+    if (!it.settled || now < quiet)
       return false;
     quiet = now + time::hours(1);
     return true;
@@ -159,9 +160,9 @@ void core_of_server::tell_steps(state& it) const noexcept {
 
 line made_on_each_line(std::string_view type) noexcept {
   line out;
-  out << "each core has made this object for itself: " << type.substr(0, most_of_a_type)
-      << ". Give net::run_on_every_core one for all, a sync::guarded, or net::one_each if each "
-         "is to have its own; or make it const";
+  out << "net::run_on_every_core was not given this object: " << type.substr(0, most_of_a_type)
+      << ". Give it there, a global one too: a sync::guarded for all cores, or net::one_each if "
+         "each is to have its own; or make it const";
   return out;
 }
 

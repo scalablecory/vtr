@@ -33,10 +33,13 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "an option is there twice" "an option is there twice" "an option is there twice"
     "an option is there twice" "a name for a server that refuses them"
     "an option is there twice" "over http others on the network can read the password"
-    "an option is there twice" "each core has made this object for itself"
+    "an option is there twice" "net::run_on_every_core was not given this object"
     "this handler can change an object that was given as const"
-    "this handler can change an object that was given as const")
-  foreach(n RANGE 13)
+    "this handler can change an object that was given as const"
+    "what this sync::guarded holds has a part of one core"
+    "or all change a global one at the same time"
+    "what this sync::guarded holds has a part of one core")
+  foreach(n RANGE 16)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60

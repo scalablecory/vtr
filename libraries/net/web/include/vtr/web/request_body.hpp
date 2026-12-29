@@ -34,6 +34,7 @@ struct body_bytes {
 // and must outlive the handler's reads.
 class body_reader {
 public:
+  using for_one_core = void; // it reads from the connection
   using piece = vtr::io::result<std::span<const std::byte>>;
 
   // For the router only: reads from the server's body stream (`nullptr` when the request

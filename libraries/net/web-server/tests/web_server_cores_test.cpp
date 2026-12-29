@@ -487,7 +487,7 @@ TEST_CASE("web server cores: an object that each core has made is refused at the
     const std::string why = why_not(
         at, cores, [](auto& net, auto& port) { return makes_its_own<counted_api>(net, port); },
         web::port{});
-    CHECK(has(why, "each core has made an object for itself"));
+    CHECK(has(why, "an object that net::run_on_every_core was not given"));
     REQUIRE(at.net.told().size() == 1);
     CHECK(has(at.net.told()[0], "counted"));
     CHECK(has(at.net.told()[0], "sync::guarded"));
@@ -495,12 +495,30 @@ TEST_CASE("web server cores: an object that each core has made is refused at the
   }
 }
 
+namespace {
+
+counted visitors_of_all;
+
+} // namespace
+
+TEST_CASE("web server cores: a global object is refused too, with words that are true of it") {
+  world at;
+  const std::string why = why_not(
+      at, 2,
+      [](auto& net, auto& port) { return web::serve<counted_api>(net, visitors_of_all, port); },
+      web::port{});
+  CHECK(has(why, "a sync::guarded for all cores, a global one too"));
+  REQUIRE(at.net.told().size() == 1);
+  CHECK(has(at.net.told()[0], "was not given this object: "));
+  CHECK(has(at.net.told()[0], "Give it there, a global one too"));
+}
+
 TEST_CASE("web server cores: so is one that only a filter takes") {
   world at;
   const std::string why = why_not(
       at, 2, [](auto& net, auto& port) { return makes_its_own<filtered_api>(net, port); },
       web::port{});
-  CHECK(has(why, "each core has made an object for itself"));
+  CHECK(has(why, "an object that net::run_on_every_core was not given"));
   REQUIRE(at.net.told().size() == 1);
   CHECK(has(at.net.told()[0], "counted"));
 }
@@ -517,7 +535,7 @@ TEST_CASE("web server cores: so is an arena memory that each core has made") {
         }(net, given);
       },
       all);
-  CHECK(has(why, "each core has made an object for itself"));
+  CHECK(has(why, "an object that net::run_on_every_core was not given"));
 }
 
 TEST_CASE("web server cores: cores that serve one port in different ways are refused") {
@@ -532,6 +550,82 @@ TEST_CASE("web server cores: cores that serve one port in different ways are ref
       },
       all);
   CHECK(has(why, "in different ways"));
+}
+
+namespace {
+
+// Core 1 has work beside its server, whose end ends that: at 8080, for 100 ms.
+template <class Network>
+task<void> work_a_while(Network& net, io::cancel_source& stop) {
+  (void)co_await net.loop().sleep_for(100_ms);
+  if (net.core().index() == 1)
+    stop.request_cancel();
+}
+template <class Network, class... Option>
+task<void> serve_beside_work(Network& net, counted& all, std::atomic<int>& ended,
+                             const Option&... option) {
+  io::cancel_source stop;
+  co_await when_all(web::serve<counted_api>(net, all, stop.token(), option...),
+                    work_a_while(net, stop));
+  CHECK(net.loop().now() < time::instant{} + 120_ms);
+  ++ended;
+}
+// Where the key is, which takes 300 ms.
+struct slow_shelf {
+  exec::executor* loop;
+  task<std::optional<web::kept_identity>> load() {
+    (void)co_await loop->sleep_for(300_ms);
+    co_return std::nullopt;
+  }
+  static task<void> save(const web::kept_identity&) { co_return; }
+};
+template <class Network>
+task<void> serve_with_slow_key(Network& net, counted& all) {
+  slow_shelf place{&net.loop()};
+  io::cancel_source stop;
+  co_await when_all(web::serve<counted_api>(net, all, stop.token(),
+                                            web::https{.credentials = web::kept_in(place)}),
+                    work_a_while(net, stop));
+}
+task<void> look_at_both(world& on) {
+  for (const std::uint16_t port : {std::uint16_t{8080}, std::uint16_t{8081}}) {
+    try {
+      on.got.push_back(co_await answer_to(on.net, get("/"), port));
+    } catch (const connection_failure&) {
+      on.got.emplace_back("(refused)");
+    }
+  }
+  on.stop();
+}
+
+} // namespace
+
+TEST_CASE("web server cores: the program of one core ends the server on all, and nothing else") {
+  world at;
+  counted all;
+  std::atomic<int> ended = 0;
+  at.net.after(150_ms, [&] { REQUIRE(at.net.loop().spawn(look_at_both(at))); });
+  made_up_cores on(at.net, 3);
+  on.run(
+      [](auto& net, auto& given, auto& done) {
+        return when_both(serve_beside_work(net, given, done),
+                         web::serve<counted_api>(net, given, web::port{8081}));
+      },
+      all, ended);
+  CHECK_EQ(ended.load(), 3);
+  REQUIRE(at.got.size() == 2);
+  CHECK(at.got[0] == "(refused)");
+  CHECK(has(at.got[1], "welcome"));
+  CHECK_EQ(at.lines("serving on ").size(), 2U);
+}
+
+TEST_CASE("web server cores: so also when it is told to stop while they wait for the key") {
+  world at;
+  counted all;
+  at.net.after(1_s, [&] { at.stop(); }); // if nobody has ended by then
+  made_up_cores on(at.net, 3);
+  on.run([](auto& net, auto& given) { return serve_with_slow_key(net, given); }, all);
+  CHECK(at.net.loop().now() < time::instant{} + 400_ms);
 }
 
 TEST_CASE("web server cores: a core that throws ends the server on all") {

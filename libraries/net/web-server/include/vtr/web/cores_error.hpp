@@ -17,9 +17,9 @@ constexpr error_list<cores_error, 2> errors_of(cores_error) noexcept {
   using enum cores_error;
   return {"web server on every core",
           {{made_on_each,
-            "each core has made an object for itself that the handlers change, so what one client "
-            "changes another one may not see. Give it to net::run_on_every_core, behind the "
-            "program: a sync::guarded for all cores, or net::one_each if each is to have its own"},
+            "the handlers change an object that net::run_on_every_core was not given, so each core "
+            "may have another one. Give it there, behind the program: a sync::guarded for all "
+            "cores, a global one too, or net::one_each if each is to have its own"},
            {not_alike, "the cores serve this port in different ways: web::https, its names and "
                        "web::password are the same on all"}}};
 }
