@@ -103,20 +103,23 @@ TEST_CASE("h2 room: who takes back all requests and asks as many at once is answ
   for (const std::uint32_t limit : {1u, 2u, 5u}) {
     for (const char* path : {"/listens", "/tidies"}) {
       room_fixture f(limit);
-      const auto first = f.open_all(limit, path);
-      REQUIRE(f.until([&] { return f.h.running == static_cast<int>(limit); }));
-      const instant asked = f.w.now();
-      f.take_back(first);
-      const auto next = f.open_all(limit, "/now");
-      REQUIRE(f.until([&] { return f.ended(next); }));
-      CHECK_EQ(f.refused(next), 0u);
-      for (const peer_stream* one : next)
-        CHECK_EQ(one->status, 200);
-      CHECK_EQ(f.sstats.refused_no_slot, 0u);
-      CHECK_EQ(f.h.most, static_cast<int>(limit));
-      // As long as the handlers need, and no longer.
-      const bool tidies = std::string_view(path) == "/tidies";
-      CHECK(f.w.now() - asked < milliseconds(tidies ? 90 : 30));
+      // Again and again in the same slots: a slot's wait is over with its handler.
+      for (int round = 0; round < 6; ++round) {
+        const auto first = f.open_all(limit, path);
+        REQUIRE(f.until([&] { return f.h.running == static_cast<int>(limit); }));
+        const instant asked = f.w.now();
+        f.take_back(first);
+        const auto next = f.open_all(limit, "/now");
+        REQUIRE(f.until([&] { return f.ended(next); }));
+        CHECK_EQ(f.refused(next), 0u);
+        for (const peer_stream* one : next)
+          CHECK_EQ(one->status, 200);
+        CHECK_EQ(f.sstats.refused_no_slot, 0u);
+        CHECK_EQ(f.h.most, static_cast<int>(limit));
+        // As long as the handlers need, and no longer.
+        const bool tidies = std::string_view(path) == "/tidies";
+        CHECK(f.w.now() - asked < milliseconds(tidies ? 90 : 30));
+      }
     }
   }
 }
