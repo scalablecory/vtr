@@ -47,6 +47,10 @@ whether a client comes or not. The 50,000 column is that slope times 50,000.
 | HTTP/2 | 80.7 KB (178 KB) | 0.81 GB | 4.0 GB | 107,936 bytes of connection with 100 stream slots, partly touched |
 | HTTP/3 | 360 KB (372,632 bytes taken) | 3.6 GB | 18 GB | 262,144 bytes of stream rings |
 
+With rings and the handshake's memory on demand, HTTP/3: 56.5 KB each at 200 requests/s
+over 10,000 real connections (565 MB), 56.3 KB over 40,000 at 2,000/s (2.25 GB): 46 KB of
+slot, there from the start, and 11 KB of the heap.
+
 `web::serve` over plain HTTP: 12.0 KB (10,000 connections without a request).
 
 An HTTP/3 slot by `sizeof`: storage 325,504 (rings 262,144; sent records 26,880; CRYPTO

@@ -118,6 +118,9 @@ Not built, and proposed with it:
   the connections say, and the tests ask it after each datagram.
 - An image that serves HTTP/3 has 8.4 KB more code on x86-64 and 8.2 KB on aarch64; one
   that does not has none.
+- Items 11 to 14 add 12.9 KB to such an image on x86-64 (hello_web). A small request over
+  the in-memory link takes 328,257 instructions instead of 327,733 with fixed storage,
+  both ends counted, and 329,651 with memory on demand.
 - Which closing connection gives its slot to a new client is now the one that began to
   close first, not the one that ends first. Its record keeps its own end.
 - With 524,288 entries (58,000 connections with nine IDs each) the next doubling is 1.8 ms
@@ -164,5 +167,17 @@ Not built, and proposed with it:
   At 16 rings such a client cannot take them all, and all 20 are done within 2 s. Those
   that failed had waited until their own idle timeout of 30 s: a client's repeats come
   ever later, and nothing that the server lacks a ring for is acknowledged.
+- Resident memory of an HTTP/3 server over loopback, `lean_connection_storage<16, 64>`,
+  each request a 23-byte answer, Clang 20 on the same machine, other builds beside it (so
+  its times are left out). With `connection_storage` 10,000 connections took 3.6 GB.
+
+  | Connections | Slots alone | At 2,000 requests/s | As busy as it gets |
+  |---|---|---|---|
+  | 10,000 | 458.5 MB | 571.5 MB | 616.1 MB |
+  | 40,000, on two addresses | 1,820.3 MB | 2,250.9 MB | not run |
+
+  A connection is 46 KB of slot and 11 KB that HTTP/3 takes for it. No client was refused.
+  In the busy run the kernel threw away 217,295 datagrams, and one connection of the
+  10,000 had no answer in its 14 s; why that one, is not known.
 - `quic_endpoint_churn_test`: random lives of clients, each datagram compared with a model
   that walks over all connections as the code did before.
