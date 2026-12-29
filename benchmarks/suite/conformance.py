@@ -21,6 +21,9 @@ not depend on the version, as what the server does when a database is away, is a
 alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
 exit status is then 3 and not 0. It is 3 too when a case was skipped.
 
+Put no load on the server that it starts: its relays before the databases make answers slow
+(asking.py). `database.py` starts both databases without them.
+
 A SERVER that ends in .exe is one for Windows and runs there (beside.py). What Windows does not show
 is skipped.
 """

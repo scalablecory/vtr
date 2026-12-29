@@ -367,6 +367,10 @@ for each core. For the owner: point it at any server and read the table.
 - [x] A server that was not built from the sources that are there is refused (`built.py`):
       a mutation run leaves one with a planted fault behind.
   - [ ] The load tool and the baseline command ask it too, before they start a server.
+- [ ] A server that is started on Windows for load runs in a job object with a limit on
+      its processors, never under a mask alone: 40 threads of MsQuic left the mask.
+- [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
+      so, or the owner is asked for one version before the two systems are compared.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
   - [x] On Linux: passes the conformance test over HTTP/1.1, HTTPS, HTTP/2 without TLS and with it, and... (done: plan/done/phase-12r-benchmark-suite.md)
   - [x] On Windows: passes both parts of the conformance test over all five ways, HTTP/3

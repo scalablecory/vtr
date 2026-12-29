@@ -55,7 +55,12 @@ to 4). This file is how tests are written here.
 - When a test takes another's place, the old one's mutation entries run on the new one
   before the old one goes.
 - A test that fails once with no mutant in it is explained before the next commit, "under
-  load" being no explanation; a hang is explained by a dump of its threads.
+  load" being no explanation; a hang is explained by a dump of its threads. A cause is
+  named once the failure comes at will and goes with the repair; until then the message
+  says "not explained".
+- A test that drives a program through events (a kill, a stop, a restart) counts what it
+  asserts from the events, never from two clocks that run side by side: a busy machine
+  makes it slower, not wrong.
 - A case with a hostile input breaks one rule only; run the mutant of the check it aims
   at when the case is written.
 - A case in which a peer's fault costs a resource (a reset or refused stream included)
