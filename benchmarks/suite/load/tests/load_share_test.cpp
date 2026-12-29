@@ -302,6 +302,11 @@ TEST_CASE("load: the listening socket is the one that the kernel would choose") 
   CHECK(v6(8080) == sockets{22});
   CHECK(v6(80).empty()); // that one is for IPv4 alone
   CHECK(v4(1, 9).empty());
+  // Of UDP's sockets those that have no peer; and no list is read as the other's.
+  const std::string udp = head + line("0100007F:1F90", "01", 31) + line("0100007F:1F90", "07", 32);
+  const io::ipv6_endpoint at(io::ipv4_endpoint(io::ipv4_address::from_octets(127, 0, 0, 1), 8080));
+  CHECK(load::listening_at(at, udp, "", load::port_kind::udp) == sockets{32});
+  CHECK(load::listening_at(at, udp, "", load::port_kind::tcp).empty());
   CHECK(load::listening_at(io::ipv6_endpoint(io::ipv6_address::loopback(), 8080), "",
                            head + "   0: 12:3 x\n   1: " + std::string(32, 'G') + ":1F90 a 0A\n")
             .empty());

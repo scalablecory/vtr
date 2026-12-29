@@ -16,6 +16,7 @@
 #include <cstring>
 #include <list>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
@@ -48,11 +49,19 @@ namespace load {
 
 // A request that has a place on a connection.
 struct request {
-  vtr::time::instant due;      // its time counts from here; max(): from when it is sent
+  vtr::time::instant due;      // its time counts from here; in the closed loop: it got its place
   vtr::time::instant could_go; // it was due and had a place; max(): nobody can say, no lateness
 };
 // How it ended.
-enum class end : std::uint8_t { right, wrong_status, wrong_content, changed, lost, cut_off };
+enum class end : std::uint8_t {
+  right,
+  wrong_status,
+  wrong_content,
+  changed,
+  malformed,
+  lost,
+  cut_off
+};
 
 // One connection and the requests that are sent on it, which come from a `Link`. The worker counts
 // what becomes of them.
@@ -72,9 +81,12 @@ public:
   // There may be something to write.
   void wake() noexcept { news_.set(); }
 
-  // Before serve(), for a connection that is there.
-  void begin() {
-    wire_.begin();
+  // Before serve(), for the connection that serve() is given.
+  void begin(stream& way) {
+    if constexpr (has_clock)
+      wire_.begin(way.end());
+    else
+      wire_.begin();
     busy_ = true;
     answered_ = 0;
     left_ = told_ = false;
@@ -84,9 +96,13 @@ public:
   // Until the connection has ended, or `stop`.
   vtr::task<void> serve(stream way, vtr::io::cancel_token stop) {
     co_await vtr::exec::with_scope(stop, [&](vtr::exec::open_scope& scope) {
-      scope.start(write_side(way, scope.token()));
+      scope.start(write_side(way, scope));
       return read_side(way, scope);
     });
+    if constexpr (has_clock) // nothing else tells the server
+      co_await way.goodbye();
+    if constexpr (requires { way.datagrams_lost(); })
+      of_->seen_.datagrams_lost += way.datagrams_lost();
     way.close();
     if (stop.requested())
       co_return; // what is under way is counted by the worker
@@ -113,10 +129,33 @@ public:
     constexpr end ends[] = {end::right, end::wrong_status, end::wrong_content, end::changed};
     heard(i, ends[static_cast<std::size_t>(what)]);
   }
-  void cut_off(std::size_t i) { heard(i, end::cut_off); }
+  void cut_off(std::size_t i, std::string_view code) {
+    if (of_->counting_ && !code.empty())
+      of_->seen_.reset_with = code;
+    heard(i, end::cut_off);
+  }
+  // No answer by which the connection is of use: one that brings nothing else is not made anew at
+  // once.
+  void malformed(std::size_t i) {
+    on_->heard_ = true;
+    finish(i, end::malformed, of_->loop_->now());
+  }
+  void refused(std::size_t i) {
+    if (of_->counting_)
+      ++of_->seen_.refused;
+    on_->put_back(remove(i));
+  }
 
 private:
-  static constexpr std::size_t first_room = 1024;                                // most answers fit
+  // The wire is a protocol's clock too (http3.hpp), and moves datagrams.
+  static constexpr bool has_clock = requires(const Wire& wire) { wire.wakes_at(); };
+  static constexpr vtr::time::duration least_wait = vtr::time::microseconds(100);
+  static constexpr std::size_t first_room = [] {
+    if constexpr (has_clock)
+      return Wire::room;
+    else
+      return std::size_t{1024}; // most answers fit
+  }();
   static constexpr vtr::time::duration long_idle = vtr::time::milliseconds(100); // no server waits
                                                                                  // less
   struct sent {
@@ -134,11 +173,20 @@ private:
       while (true) {
         auto got = co_await way.read(std::move(in), scope.token());
         in = std::move(got.buffer);
-        if (!got.status)
-          break; // stopped, or no memory for it
-        if (*got.status == 0) {
-          wire_.closed(*this);
-          break;
+        if constexpr (has_clock) {
+          if (scope.token().requested())
+            break;
+          if (!got.status) { // no memory, or word from the network that anybody can forge
+            (void)co_await of_->loop_->sleep_for(vtr::time::milliseconds(1), scope.token());
+            continue;
+          }
+        } else {
+          if (!got.status)
+            break; // stopped, or no memory for it
+          if (*got.status == 0) {
+            wire_.closed(*this);
+            break;
+          }
         }
         bool goes_on = take_all(in);
         while (goes_on && wire_.holds()) { // the other side writes first
@@ -161,7 +209,10 @@ private:
     in.trim_front(wire_.feed(in.bytes(), full, *this));
     if (of_->counting_) {
       of_->seen_.least_at_once = std::min(of_->seen_.least_at_once, wire_.most_at_once());
-      if (!wire_.ended_with().empty() && !std::exchange(told_, true)) {
+      if (!wire_.broke().empty() && !std::exchange(told_, true)) {
+        ++of_->seen_.broke_rules;
+        of_->seen_.broke_rule = wire_.broke();
+      } else if (!wire_.ended_with().empty() && !std::exchange(told_, true)) {
         ++of_->seen_.broken_off;
         of_->seen_.broken_off_with = wire_.ended_with();
       }
@@ -202,31 +253,47 @@ private:
   request remove(std::size_t i) noexcept {
     const request one = at(i).its;
     for (; i != 0; --i)
-      at(i) = at(i - 1);
+      at(i) = std::move(at(i - 1));
     first_ = (first_ + 1) % ring_.size();
     --sent_;
     return one;
   }
 
-  vtr::task<void> write_side(stream& way, vtr::io::cancel_token stop) {
+  vtr::task<void> write_side(stream& way, vtr::exec::open_scope& scope) {
+    const vtr::io::cancel_token stop = scope.token();
     vtr::lease out;
     try {
       while (true) {
         if (out.size() == 0) {
-          const outgoing next = wire_.fill(on_->waits_for(*this),
-                                           [this](std::size_t i) ->
-                                           typename Wire::mark& { return at(sent_ + i).mark; });
+          const outgoing next = fill();
           written_.set(); // all that was to be written before is
-          if (sent_ + next.requests >= wire_.most_at_once())
-            on_->held_back(next.requests);
+          if (on_->waits_for(*this) != 0)
+            on_->held_back(next.requests,
+                           sent_ + next.requests >= wire_.most_at_once() || waits_for_server());
+          send_next(next.requests);
+          if constexpr (has_clock) {
+            if (wire_.over()) { // its time was over, and nothing comes that would tell
+              scope.cancel();
+              co_return;
+            }
+          }
           if (next.bytes.empty()) {
             news_.reset();
-            const auto more = co_await news_.wait(stop);
-            if (!more)
-              co_return;
+            if constexpr (has_clock) {
+              vtr::io::linked_cancel_source late(stop);
+              // Not at once, for a moment that is over already: the others run too.
+              const instant wakes = std::max(wire_.wakes_at(), of_->loop_->now() + least_wait);
+              const vtr::exec::executor::deadline limit(*of_->loop_, late.source(), wakes);
+              (void)co_await news_.wait(late.token());
+              if (stop.requested())
+                co_return;
+            } else {
+              const auto more = co_await news_.wait(stop);
+              if (!more)
+                co_return;
+            }
             continue;
           }
-          send_next(next.requests);
           if (!wire_.takes_more())
             retire();
           out = vtr::lease::borrow(next.bytes);
@@ -234,26 +301,45 @@ private:
         }
         auto put = co_await way.write(std::move(out), stop);
         out = std::move(put.buffer);
-        if (!put.status)
-          co_return; // stopped, or no memory for it: the run's end tells of the unanswered
-        out.trim_front(*put.status);
+        if constexpr (has_clock) {
+          if (stop.requested())
+            co_return;
+          out = {}; // a datagram that the system did not take is a lost one
+        } else {
+          if (!put.status)
+            co_return; // stopped, or no memory for it: the run's end tells of the unanswered
+          out.trim_front(*put.status);
+        }
         write_done_ = of_->loop_->now();
       }
-    } catch (const vtr::failure&) { // the side that reads hears of it too
+    } catch (const vtr::failure&) { // the side that reads a stream hears of it too
+      if constexpr (has_clock)
+        scope.cancel();
       co_return;
     }
   }
+  outgoing fill() {
+    const auto mark = [this](std::size_t i) -> typename Wire::mark& { return at(sent_ + i).mark; };
+    if constexpr (has_clock)
+      return wire_.fill(on_->waits_for(*this), mark, sent_);
+    else
+      return wire_.fill(on_->waits_for(*this), mark);
+  }
+  [[nodiscard]] bool waits_for_server() const noexcept {
+    if constexpr (has_clock)
+      return wire_.waits_for_server();
+    else
+      return false;
+  }
   void send_next(std::size_t count) noexcept {
+    if (count == 0)
+      return;
     const instant now = of_->loop_->now();
     const bool wakes = sent_ == 0 && now - quiet_until_ >= long_idle;
     if (wakes)
       woke_ = now;
     for (; count != 0; --count, ++sent_) {
       request one = on_->next();
-      if (one.due == instant::max()) {
-        one.due = now;
-        of_->count_asked();
-      }
       if (of_->counting_) {
         on_->asked_ = true;
         if (wakes)
@@ -364,7 +450,7 @@ public:
       bool was_of_use = false;
       if (way) {
         carrier_type& one = unused();
-        one.begin();
+        one.begin(*way);
         now_ = &one;
         changed_.reset();
         all.start(one.serve(std::move(*way), stop));
@@ -392,8 +478,9 @@ public:
       each.for_each([this](const request& one) { of_->count_unanswered(one.due); });
     }
     for (std::size_t i = 0; i < waiting_; ++i)
-      if (const request& one = at(i); one.due != instant::max())
-        of_->count_unanswered(one.due);
+      of_->count_unanswered(at(i).due);
+    if (now_ != nullptr && full_)
+      of_->seen_.never_sent += waiting_;
     if ((asked_ || any_sent) && !heard_)
       ++of_->seen_.silent;
   }
@@ -419,6 +506,8 @@ private:
     if (!turn)
       co_return std::nullopt;
     std::optional<stream> way;
+    std::string_view why = "no answer in 5 seconds";
+    static_assert(connect_within == vtr::time::seconds(5));
     {
       vtr::io::linked_cancel_source late(stop);
       const vtr::exec::executor::deadline limit(*of_->loop_, late.source(),
@@ -428,15 +517,18 @@ private:
             co_await of_->net_->connect(address_behind(of_->what_.to, address_), late.token());
         if (made)
           way.emplace(std::move(*made));
-      } catch (const vtr::failure&) { // counted below, and tried again after a pause
+      } catch (const vtr::failure& e) { // counted below, and tried again after a pause
+        why = e.what();
         way.reset();
       }
     }
     of_->door_.release();
     if (way && of_->in_measured(of_->loop_->now()))
       ++of_->seen_.connected_in_time;
-    if (!way && !stop.requested())
+    if (!way && !stop.requested()) {
       ++of_->seen_.failed_connects;
+      of_->seen_.not_taken_since = why;
+    }
     co_return way;
   }
   // Nobody took the connection.
@@ -464,11 +556,14 @@ private:
     first_ = (first_ + ring_.size() - 1) % ring_.size();
     ++waiting_;
     at(0) = one;
+    if (now_ != nullptr)
+      now_->wake();
   }
-  // The server takes no more at once on the connection than it has, so those that wait behind the
-  // first `count` wait for it and not for this program.
-  void held_back(std::size_t count) noexcept {
-    for (std::size_t i = count; i < waiting_; ++i)
+  // Of those that wait the first `count` go out now. With `full` the server takes no more at once
+  // on the connection than it has, so the others wait for it and not for this program.
+  void held_back(std::size_t count, bool full) noexcept {
+    full_ = full && count < waiting_;
+    for (std::size_t i = count; full && i < waiting_; ++i)
       at(i).could_go = instant::max();
   }
   // This connection takes no more. False when it had said so before.
@@ -487,15 +582,8 @@ private:
     of_->ended(*this, one, how, now);
   }
 
-  // A request that has no connection to go out on. In the closed loop its time counts from now, so
-  // the time for the new connection is in it; and no delay of it is the tool's.
-  void waits_for_connection(request& one) noexcept {
-    one.could_go = instant::max();
-    if (one.due != instant::max())
-      return;
-    one.due = of_->loop_->now();
-    of_->count_asked();
-  }
+  // A request that has no connection to go out on: no delay of it is the tool's.
+  static void waits_for_connection(request& one) noexcept { one.could_go = instant::max(); }
 
   Worker* of_;
   std::size_t address_;       // which of the server's, as address_behind() counts them
@@ -506,6 +594,7 @@ private:
   std::list<carrier_type> carriers_; // one for most servers; the first one is made when needed
   carrier_type* now_ = nullptr;      // the one on which requests go out
   vtr::sync::event changed_;         // there is no such one any more
+  bool full_ = false;                // the last write left some, for the server takes no more
   // In the whole run, on whichever connection: a request that counts was sent, an answer came.
   bool asked_ = false, heard_ = false;
 };

@@ -178,8 +178,11 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.elsewhere = true;
       continue;
     }
-    if (name == "--http2") {
-      out.speaks = protocol::http2;
+    if (name == "--http2" || name == "--http3") {
+      const protocol asked = name == "--http2" ? protocol::http2 : protocol::http3;
+      if (out.speaks != protocol::http1 && out.speaks != asked)
+        return refusal("one protocol at a time: --http2 or --http3");
+      out.speaks = asked;
       continue;
     }
     if (name == "--h2c")
@@ -187,8 +190,6 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     if (name == "--h3c")
       return refusal("there is no HTTP/3 without TLS: QUIC, on which it runs, has TLS built in, "
                      "and no standard leaves it out");
-    if (name == "--http3")
-      return refusal("this program does not speak HTTP/3 yet: it has HTTP/1.1, and --http2");
     if (!name.starts_with("--")) {
       if (has_target)
         return refusal("one address at a time: " + quoted(name) + " is a second");
@@ -250,6 +251,9 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
   out.to.headers = std::move(headers);
   if (!out.trust.empty() && !out.to.secure)
     return refusal("--trust is for an https:// address: there is no certificate with http://");
+  if (out.speaks == protocol::http3 && !out.to.secure)
+    return refusal(
+        "--http3 is for an https:// address: QUIC, on which HTTP/3 runs, has TLS always");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
   if (out.speaks != protocol::http1 && out.at_once > most_streams)
@@ -276,8 +280,9 @@ std::string_view help_text() noexcept {
          "  --http2          the requests go by HTTP/2; with http:// that is h2c, which the "
          "server\n"
          "                   has to expect there. Without it they go by HTTP/1.1\n"
+         "  --http3          the requests go by HTTP/3, for an https:// address\n"
          "  --at-once N      requests under way on each connection (1); HTTP/1.1 answers them\n"
-         "                   one after another, HTTP/2 each as soon as it can\n"
+         "                   one after another, HTTP/2 and HTTP/3 each as soon as it can\n"
          "  --rate N         requests a second. Without it the server gets the next request as\n"
          "                   soon as it has answered one: as much as it can do\n"
          "  --server-cpu N   finds the rate at which the server uses N percent of its processors,\n"
