@@ -215,6 +215,10 @@ for each core. For the owner: point it at any server and read the table.
   - [x] HTTP/1.1 with pipelining, on Linux, for a page that is asked for with GET:
         `benchmarks/suite/load`, a program of its own that needs no suite.
   - [x] The warm-up lasts 15 s at least and goes on, to 60, until successive seconds agree within 5 %... (done: plan/done/phase-12r-benchmark-suite.md)
+  - [x] The suite's own warm-up (`warming.py`): ASP.NET Core on one processor became four
+        times as fast in 100 s, and the rule above let it go after 16.
+    - [ ] TechEmpower's tests get it too, each before its first row, once the suite
+          measures them.
   - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
         Linux alone.
     - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was

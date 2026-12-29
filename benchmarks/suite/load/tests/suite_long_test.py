@@ -34,6 +34,7 @@ class MadeUpLong(suite_test.MadeUp, suite_long.Long):
         self.does, self.rates = self.has, suite_test.RATES
         self.made, self.asked, self.now = [], [], 0
         self.dice = suite_test.random.Random(5)
+        self.begin_warming()
 
     rates_of = suite_long.Long.rates_of
 
@@ -135,8 +136,26 @@ class LongTest(suite_test.InAFolder):
             self.assertIn('"' + doubt, source)
 
     def test_there_are_sessions_enough_for_the_whole_run(self):
-        # 60,000 requests a second, of which 1 in 20 takes a new one, and a minute to spare.
-        self.assertEqual(MadeUpLong(self.folder, seconds=1200).cold, 3_780_000)
+        # 60,000 requests a second, of which 1 in 20 takes a new one, and a minute and a half for
+        # the warm-up.
+        made = MadeUpLong(self.folder, seconds=1200)
+        self.assertEqual(made.cold, 3_870_000)
+        self.run_it(made)
+        self.assertEqual(made.cold, 3_870_000)
+
+    def test_the_page_says_when_a_server_still_became_faster_as_its_run_began(self):
+        made = MadeUpLong(self.folder)
+        made.course = lambda name, start, way, number: 5000 if name != 'aspnet' else round(
+            2000 * 1.05 ** number)
+        page, _ = self.run_it(made)
+        self.assertEqual(page.count('STILL GETTING FASTER'), 1)
+        self.assertIn('ASP.NET Core WAS STILL GETTING FASTER when its warm-up ended, after 240 s '
+                      'of load, in 1 of 1 starts', page)
+        self.assertIn('vtr 32 s, Tokio 32 s, ASP.NET Core 240 s.', page)
+
+    def test_the_time_that_is_announced_has_the_warm_up_and_the_sessions(self):
+        # 20 minutes, 2 of start and warm-up, and 2 for 3,870,000 sessions; two starts of each.
+        self.assertAlmostEqual(MadeUpLong(self.folder).minutes(['vtr']), 47.9, delta=0.2)
 
     def test_a_run_without_a_course_is_refused(self):
         with self.assertRaisesRegex(suite.Cannot, '--seconds takes 20 or more'):

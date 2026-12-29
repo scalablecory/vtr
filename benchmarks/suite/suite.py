@@ -5,7 +5,7 @@
   suite.py FOLDER --starts 1        # tries it, without a verdict
   suite.py FOLDER --division 1/2/4 --ways http1,https
                                     # processors of the server, the load tool and the databases;
-                                    # these two ways take about 75 minutes
+                                    # these two ways take about two hours
 
 The same command goes on in a folder that was begun: what is there is not measured again, and when
 all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
@@ -17,6 +17,9 @@ at which it uses 25, 50 and 75 % of its processors are looked for once. Each sta
 database and a fresh server, its scenario is `browse`, and the servers take turns: A B C, C B A. A
 turn in which a server failed is repeated once at the end.
 
+A start begins with full load by all ways at once, until the server no longer gets faster by it
+(warming.py). That takes 40 s, for .NET some two minutes, and the page says how long it was.
+
 Keep the computer quiet meanwhile. Programs that compute beside it are waited for, for two minutes
 at most, and named on the page; one start alone waits for nobody. Windows' own programs are not seen
 from WSL.
@@ -25,9 +28,11 @@ It ends with 0 when all rows have a number, with 1 when one has none, and with 2
 begin.
 """
 import argparse
+import concurrent.futures
 import contextlib
 import hashlib
 import json
+import math
 import os
 import shutil
 import signal
@@ -46,13 +51,16 @@ import lock  # noqa: E402
 import processors  # noqa: E402
 import readable  # noqa: E402
 import suite_page  # noqa: E402
+import warming  # noqa: E402
 
 TREE = 'build/linux-clang'  # vtr's optimized build
 LOAD = TREE + '/vtr/load/load'
 FORMAT = 'vtr suite 1'
-WARM_UP = 15  # seconds, before the first row of a start
-SHORT_WARM_UP = 3  # before each other one, for its connections; the load tool adds what it takes
+SHORT_WARM_UP = 3  # seconds before each row, for its connections; the load tool adds what it takes
 FULL_SECONDS, RATE_SECONDS = 12, 7
+FASTEST = 60_000  # requests a second that a server may answer on a processor
+NEW_SESSIONS = 0.05  # of them take a session that no cache has, each used once (contract.md)
+SESSION = 30e-6  # seconds to write one into the fresh database
 CONNECTIONS = 64
 PLAIN = {'arguments': ['--connections', '20'], 'environment': {}}  # as conformance.Shop starts one
 QUIET = 0.25  # processors' worth of other programs that may compute
@@ -260,13 +268,18 @@ def load_failed(file):
     """Why the numbers of a load are no measurement of the server; empty: they are, or the load
     says itself why it has none."""
     load = file['loads'][0]
-    if load.get('ended'):
-        return 'it ended: ' + load['ended']
-    if wrong := sum(run['went_wrong'] for run in load['runs']):
-        return '%d requests went wrong' % wrong
+    if why := ended_or_wrong(load):
+        return why
     if load['failed']:
         return 'the load tool found: ' + ('; '.join(load['doubts']) or 'a failure')
     return ''
+
+
+def ended_or_wrong(load):
+    if load.get('ended'):
+        return 'it ended: ' + load['ended']
+    wrong = sum(run['went_wrong'] for run in load['runs'])
+    return '%d requests went wrong' % wrong if wrong else ''
 
 
 def collector_of(program, processors):
@@ -309,6 +322,11 @@ def about(noted, known):
         yield 'Judged by %s on %s: %s' % (judged['by'], judged['on'], judged['says'])
 
 
+def sessions_for(requests):
+    """How many sessions that no cache has a start needs for so many requests, with some over."""
+    return max(database.COLD, math.ceil(1.2 * NEW_SESSIONS * requests / 10_000) * 10_000)
+
+
 class Suite:
     """One folder and what is measured into it."""
 
@@ -321,9 +339,28 @@ class Suite:
         self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.judged = os.path.join(HERE, 'judged.json')
-        # 5 % of the requests take a session that no other one has (contract.md): 200,000 are
-        # enough for a server that answers 20,000 a second on each processor.
-        self.cold = 200_000 * len(division.server)
+        # The sessions that no cache has. The longest warm-up and the search for the rates may need
+        # these; the starts get as many as they will use (cold_of).
+        self.cold = self.cold_for(warming.PIECE * warming.MOST + 60)
+
+    def cold_for(self, seconds):
+        """For so many of full load on a server that nobody knows yet."""
+        return sessions_for(seconds * FASTEST * len(self.division.server))
+
+    def cold_of(self, names):
+        """For a start, by what each server did when its rates were looked for. All servers get the
+        same number, that of the one who needs the most: it is a part of the measure."""
+        most = 0
+        for its in filter(None, map(self.warmth_of, names)):
+            # Twice the warm-up that it took, and the rows at a rate as half full ones.
+            seconds = (2 * its['seconds'] + len(self.ways) * (FULL_SECONDS + 5)
+                       + (1 + len(suite_page.SHARES)) * (RATE_SECONDS + 5) / 2)
+            most = max(most, seconds * max(its['rates']))
+        return sessions_for(most)
+
+    def warmth_of(self, name):
+        """How the server warmed up before its rates were looked for; None: that was not yet."""
+        return read_json(self.path('warm-up-%s.json' % name))
 
     def path(self, name):
         return os.path.join(self.folder, name)
@@ -337,12 +374,12 @@ class Suite:
     def settings(self):
         """The measure, without the programs."""
         return {'format': FORMAT, 'starts': self.starts, 'servers': self.servers,
-                'ways': self.ways, 'connections': CONNECTIONS, 'cold sessions': self.cold,
+                'ways': self.ways, 'connections': CONNECTIONS, 'warm-up': warming.RULE,
                 'settings of the servers': [self.given[name] for name in self.servers],
                 'processors of the server': self.division.server,
                 'processors of the load tool': self.division.tool,
                 'processors of the databases': self.division.databases,
-                'seconds': [WARM_UP, SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS]}
+                'seconds': [SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS]}
 
     def begin(self):
         """Refuses a folder of another measurement: a page never mixes two."""
@@ -398,13 +435,15 @@ class Suite:
         if any(problems):
             raise Cannot('\n  '.join(['this has to be mended first:', *filter(None, problems)]))
 
-    def minutes(self, starts):
-        """What so many starts take, about."""
+    def minutes(self, names):
+        """What all starts of these servers take, about."""
         rows = len(self.ways) + 1 + len(suite_page.SHARES)
-        # 40 s are the fresh database and server, and what the warm-ups add.
-        each = (40 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
-                + RATE_SECONDS * (rows - len(self.ways)))
-        return starts * each / 60
+        # 34 s are the fresh database and server, and what the short warm-ups add.
+        each = (34 + self.cold * SESSION + (SHORT_WARM_UP + 1) * rows
+                + FULL_SECONDS * len(self.ways) + RATE_SECONDS * (rows - len(self.ways)))
+        return self.starts * sum(each + warming.took(
+            (self.warmth_of(name) or {'seconds': warming.SHORTEST})['seconds'])
+                                 for name in names) / 60
 
     def conforms(self, name):
         """Why the server does not do what the contract says; empty: it does. Kept in the folder,
@@ -463,6 +502,34 @@ class Suite:
              *(['--built-elsewhere'] if self.is_elsewhere(name) else []), *options],
             stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False).returncode
 
+    def warm(self, name, shop, ways, base):
+        """Puts full load on the server, by all these ways at once, until it no longer gets faster
+        by it, and says how that went (warming.py). HTTPS runs code that HTTP/1.1 never ran, so
+        each way needs it. BASE-warm-up-WAY.txt gets what the load tool says."""
+        def one(way):
+            file, text = self.path('warming-%s.json' % way), '%s-warm-up-%s.txt' % (base, way)
+            remove(file)
+            with open(text, 'a', encoding='utf-8') as said:
+                self.ask(name, shop, way, said, '--warm-up', '0',
+                         '--seconds', str(warming.PIECE), '--result', file)
+            why = 'there was no result: ' + last_line(text)
+            if os.path.exists(file):
+                load = readable.read(file)['loads'][0]
+                remove(file)
+                # Not whether the work was kept: beside another load that cannot be told.
+                why = ended_or_wrong(load) or ('' if load['runs'] else 'no run ended')
+            if why:
+                raise Cannot('while it warmed up by %s, %s' % (suite_page.WAYS[way], why))
+            return (load['runs'][0]['done_in_time'] / warming.PIECE,
+                    'the tool stood in line' in load['doubts'])
+
+        def piece():
+            done = list(together.map(one, ways))
+            return round(sum(rate for rate, _ in done)), any(waited for _, waited in done)
+        remove(*('%s-warm-up-%s.txt' % (base, way) for way in ways))
+        with concurrent.futures.ThreadPoolExecutor(len(ways)) as together:
+            return warming.until_steady(piece)
+
     def rates_of(self, name):
         """At which rates the server uses each share of its processors: {share: rate or why
         there is none}."""
@@ -473,9 +540,13 @@ class Suite:
             way = suite_page.rates_by(self.spoken(name))
             result, text = (self.path('found-%s.%s' % (name, end)) for end in ('json', 'txt'))
             remove(result, text)
-            with self.running(name) as shop, open(text, 'w', encoding='utf-8') as said:
-                self.ask(name, shop, way, said, '--warm-up', str(WARM_UP), '--seconds', '5',
-                         '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
+            with self.running(name) as shop:
+                keep_json(self.path('warm-up-%s.json' % name),
+                          self.warm(name, shop, self.spoken(name), self.path('found-' + name)))
+                with open(text, 'w', encoding='utf-8') as said:
+                    self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
+                             '5', '--server-cpu', ','.join(map(str, suite_page.SHARES)),
+                             '--result', result)
             if not os.path.exists(result):
                 raise Cannot('the rates of %s were not found: %s' % (name, last_line(text)))
             kept = {str(load['asked']['server_cpu']):
@@ -507,9 +578,7 @@ class Suite:
         first = turn % len(rows)
         try:
             with self.running(name) as shop:
-                with open(base + '-warm-up.txt', 'w', encoding='utf-8') as said:
-                    self.ask(name, shop, rows[0][1], said, '--warm-up', str(WARM_UP),
-                             '--seconds', '1')
+                note['warm-up'] = self.warm(name, shop, self.spoken(name), base)
                 for row, way, rate in rows[first:] + rows[:first]:
                     if why := self.one_row(name, shop, '%s-%s' % (base, row), way, rate):
                         note['failed'] = why
@@ -519,6 +588,8 @@ class Suite:
                     note['failed'] = 'a thread of it left its processors'
         except database.Missing as why:
             note['failed'] = 'it did not start: %s' % str(why).splitlines()[0]
+        except Cannot as why:
+            note['failed'] = str(why)
         keep_json(base + '.json', note)
         return note
 
@@ -552,8 +623,11 @@ class Suite:
         """The requests a second of a start, for who watches."""
         way = self.spoken(name)[0]
         load = readable.read('%s-%s.json' % (self.base(name, turn), way))['loads'][0]
-        return '%s requests a second by %s' % (suite_page.compare.rate_text(
-            suite_page.compare.Side([load]).rates()[0]), suite_page.WAYS[way])
+        warm = read_json(self.base(name, turn) + '.json')['warm-up']
+        return '%s requests a second by %s after %d s of warm-up%s' % (
+            suite_page.compare.rate_text(suite_page.compare.Side([load]).rates()[0]),
+            suite_page.WAYS[way], warm['seconds'],
+            '' if warm['steady'] else ', STILL GETTING FASTER')
 
     def set_aside(self, turn, names):
         """Moves a turn away that is repeated, of all servers, so that they still take turns."""
@@ -632,8 +706,9 @@ class Suite:
                 rates = {name: self.rates_of(name) for name in names}
                 common = min((its['75'] for its in rates.values()
                               if isinstance(its.get('75'), int)), default=None)
+                self.cold = self.cold_of(names)
                 print('%d starts, about %.0f minutes when none is there yet' % (
-                    self.starts * len(names), self.minutes(self.starts * len(names))), flush=True)
+                    self.starts * len(names), self.minutes(names)), flush=True)
                 self.measure({name: self.rows_of(name, rates[name], common) for name in names})
         return self.write_page()
 

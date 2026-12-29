@@ -46,7 +46,7 @@ been told to take others alone refuses the connection.
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
 | `--server-pid N` | the process that does the server's work; `N,M` for several. Their children count too | the one that listens there |
 | `--seconds N` | the measured time of a run | 10 |
-| `--warm-up N` | the same load for so many seconds before the first run, and up to four times as long until the server's times no longer change; `0` for none | 15 |
+| `--warm-up N` | the same load for so many seconds before the first run, and up to four times as long while its last seconds still differ from those before; `0` for none | 15 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
 | `--header "NAME: VALUE"` | goes with each request, as `"Authorization: Bearer abc"` for a page behind a sign-in; may be given several times | only `Host` |
@@ -229,13 +229,22 @@ program and of the databases. The same command goes on in a folder that was begu
 each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
 could not be measured stands there with its reason.
 
+A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
+a row bring less than 3 % more than the best one before them (`../warming.py`). That is
+the same for all servers and takes 40 seconds, for ASP.NET Core some two minutes. After 30
+pieces it ends all the same, and the page says that the server was still getting faster.
+
+Each start gets as many sessions that no cache has as the fastest of the servers will use,
+the same number for all. When they run out in a run, the start has failed, with that
+reason. A faster server also writes more orders; the page says how many.
+
 `--settings FILE` starts the servers with other arguments than `--connections 20`, and the
 page names them. Such a file, with what is fastest for each server, comes from
-`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in less than half an
-hour: it tries each server with the numbers of connections to PostgreSQL in its list, and
-the best of them again in turns. A file that was made with another division, or lacks a
-server, is refused. Without `--settings` the page says that these are not the servers'
-best settings.
+`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 40 minutes: it
+tries each server with several numbers of connections to PostgreSQL, still fewer when the
+fewest were the best, and the best two again in turns. A file that was made with another
+division, or lacks a server, is refused. Without `--settings` the page says that these are
+not the servers' best settings.
 
 What a row has to have: at full load, that the server was full in half of its starts or
 more, else the page says NOT FULL beside the number and gives no verdict on it; at 25, 50
@@ -245,7 +254,7 @@ else it is not measured.
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
 `--seconds` of them, and names those that became slower, kept more and more memory, stood
 still or ended. A server with a doubt runs once more at the end, on a fresh database, and
-the page says whether it came in both runs. Three servers take 66 minutes, and as much
+the page says whether it came in both runs. Three servers take 72 minutes, and as much
 again when each has a doubt.
 
 **Who says that it is fair.** The page names each server's versions and settings, and who
@@ -373,7 +382,10 @@ it says "at least so much longer", or nothing.
   and is the same for all. It ends when the last seconds, a third of `--warm-up`, agree
   with as many before them: in the requests a second and in their mean time, within 5 % or
   as well as they do by chance. The report says how long it took, and when it ended
-  without that. It is one for all runs. Each run makes new connections and is not measured
+  without that. A slow climb with quiet stretches in it ends the warm-up too soon: ASP.NET
+  Core on one full processor became four times as fast in 100 seconds, and this rule let
+  it go after 16. Such a server needs `--warm-up 120`; `suite.py` has a rule of its own.
+  It is one for all runs. Each run makes new connections and is not measured
   in its first 2 seconds, or for longer when answers take longer.
 - **The server's CPU** is what the program that listens on the port computed, with the
   processes that it started, of the time of the processors that it was given: those that
@@ -554,6 +566,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   again after a stop or a failure, and the page with its reasons. No real server runs.
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
+- `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
+  on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it
   tries the settings, which one it takes, what is only for some servers, and when it notes
   another one's lower P99.

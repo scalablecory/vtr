@@ -376,7 +376,10 @@ class Cache(Case):
         self.expect(shop.ask('GET', '/me', token), 200, me)
         shop.memcached(b'delete %s\r\n' % key_of(token))
         self.refused(401, 'not_signed_in', 'GET', '/me', token)
-        self.assertIsNone(shop.cached(token))
+        # A look-up can keep an empty place for who fills it (decision 0288), and it is given back
+        # by a command for which nobody waits. By itself it goes after 10 seconds.
+        self.assertIn(shop.cached(token), (None, b''))
+        self.until(2, lambda: shop.cached(token) is None)
 
     def test_a_value_is_kept_150_to_300_seconds_or_until_the_token_expires(self):
         def kept(token):
