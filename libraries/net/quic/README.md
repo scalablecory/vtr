@@ -255,8 +255,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost
-  control frames, a stream's sending end and every stream's acknowledged),
+- One behaviour a case: `quic_streams_test` (27, stream and flow-control frames, when
+  MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
+  acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,
   resets, the anti-deadlock probe, no 1-RTT PTO before confirmation), `quic_paths_test`
   (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT

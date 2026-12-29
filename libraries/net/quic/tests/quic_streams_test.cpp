@@ -301,7 +301,10 @@ TEST_CASE("quic streams: MAX_STREAMS below the current limit is ignored") {
 }
 
 TEST_CASE("quic streams: a lost MAX_STREAMS is sent again") {
-  established<> e;
+  established<> e({}, [](harness& h) {
+    h.scfg->max_streams_bidi = 1; // so that it goes at once
+    h.reconfigure_server();
+  });
   auto s = sniff(e, dir::to_client);
   s.drop = [&](const std::vector<opened_packet>& ps) {
     return has_frame(ps, frame_type::max_streams_bidi) &&
@@ -320,9 +323,132 @@ TEST_CASE("quic streams: a lost MAX_STREAMS is sent again") {
       time::seconds(5)));
   CHECK_EQ(s.dropped, 1u);
   const auto ms = s.of(frame_type::max_streams_bidi);
-  CHECK_EQ(ms[0].second.value, 9u); // one stream closed: 1 + 8
-  CHECK_EQ(ms[1].second.value, 9u);
+  CHECK_EQ(ms[0].second.value, 2u); // one stream closed: 1 + 1
+  CHECK_EQ(ms[1].second.value, 2u);
   CHECK(ms[1].first > ms[0].first);
+}
+
+namespace {
+
+// A client whose server lets it have four streams of each kind at once.
+struct four_streams : established<> {
+  stream_kind kind;
+  frame_type credit;
+  sniffer down, up;
+  explicit four_streams(stream_kind k)
+      : established<>({},
+                      [](harness& of) {
+                        of.scfg->max_streams_bidi = of.scfg->max_streams_uni = 4;
+                        of.reconfigure_server();
+                        of.ccfg->max_streams_bidi = of.ccfg->max_streams_uni =
+                            1; // slots of its own
+                      }),
+        kind(k),
+        credit(k == stream_kind::uni ? frame_type::max_streams_uni : frame_type::max_streams_bidi),
+        down(sniff(*this, dir::to_client)), up(sniff(*this, dir::to_server)) {
+    h.tap = [this](dir d, std::vector<std::byte>& bytes) {
+      return d == dir::to_client ? down(d, bytes) : up(d, bytes);
+    };
+  }
+  four_streams(const four_streams&) = delete;
+  four_streams& operator=(const four_streams&) = delete;
+  // The client opens a stream and its first octet arrives.
+  stream_id open() {
+    const auto id = h.client.open_stream(kind);
+    REQUIRE(id.has_value());
+    REQUIRE(h.client.write(*id, hex("05"), io::write_option::flush).has_value());
+    rest();
+    return *id;
+  }
+  // `id` ends both ways, and everything about it is acknowledged.
+  void end(stream_id id) {
+    REQUIRE(h.client.write(id, {}, io::write_option::flush_and_shutdown_write).has_value());
+    rest();
+    if (kind == stream_kind::bidi)
+      REQUIRE(
+          h.server.write(id, hex("06"), io::write_option::flush_and_shutdown_write).has_value());
+    for (int i = 0; i < 4; ++i) {
+      rest();
+      (void)drain(h.server, id);
+      if (kind == stream_kind::bidi)
+        (void)drain(h.client, id);
+    }
+  }
+  void rest() { REQUIRE(h.settle(time::milliseconds(200))); }
+  [[nodiscard]] std::size_t told() const { return down.of(credit).size(); }
+};
+
+} // namespace
+
+TEST_CASE("quic streams: an ended stream costs no packet while the peer has half of its streams "
+          "left; MAX_STREAMS goes with the next one") {
+  four_streams e(stream_kind::bidi); // stream 0 is open
+  e.end(0);
+  CHECK_EQ(e.told(), 0u);
+  const std::size_t before = e.down.packets.size();
+  e.rest();
+  CHECK_EQ(e.down.packets.size(), before);
+  const stream_id next = e.open();
+  CHECK_EQ(e.told(), 0u); // an ACK alone does not carry it
+  REQUIRE(e.h.server.write(next, hex("07"), io::write_option::flush).has_value());
+  e.rest();
+  REQUIRE(e.told() == 1);
+  const auto frame = e.down.of(e.credit)[0];
+  CHECK_EQ(frame.second.value, 5u);
+  CHECK_EQ(e.down.of(frame_type::stream).size() + e.down.of(frame_type(0x0a)).size() +
+               e.down.of(frame_type(0x0b)).size(),
+           2u); // the two answers
+  CHECK(e.down.packets.back().pn >= frame.first);
+}
+
+TEST_CASE("quic streams: a peer with less than half of its streams left is told at once, also "
+          "when it opens them after another ended") {
+  for (const auto kind : {stream_kind::bidi, stream_kind::uni}) {
+    four_streams e(kind);
+    const stream_id first = kind == stream_kind::bidi ? 0 : e.open();
+    (void)e.open();
+    e.end(first);
+    CHECK_EQ(e.told(), 0u); // two of four left: half
+    (void)e.open();
+    REQUIRE(e.told() == 1); // one left
+    CHECK_EQ(e.down.of(e.credit)[0].second.value, 5u);
+    (void)e.open();
+    CHECK_EQ(e.told(), 1u); // nothing new to tell
+    (void)e.open();
+    CHECK(!e.h.client.open_stream(kind).has_value());
+  }
+}
+
+TEST_CASE("quic streams: a peer that is blocked by streams it has sent nothing on is told at "
+          "once") {
+  for (const auto kind : {stream_kind::bidi, stream_kind::uni}) {
+    four_streams e(kind);
+    const stream_id first = kind == stream_kind::bidi ? 0 : e.open();
+    for (int i = 0; i < 3; ++i)
+      REQUIRE(e.h.client.open_stream(kind).has_value());
+    CHECK(!e.h.client.open_stream(kind).has_value());
+    e.rest();
+    CHECK_EQ(e.told(), 0u);
+    e.end(first);
+    CHECK_EQ(e.told(), 1u);
+    CHECK(e.h.client.open_stream(kind).has_value());
+    // It is not blocked any more, and a STREAMS_BLOCKED at the old limit, late on its way,
+    // does not count: the next credit waits.
+    e.up.add = frames([&](writer& w) { write_streams_blocked(w, kind, 4); });
+    e.end(first + 4);
+    CHECK(e.up.add.empty());
+    CHECK_EQ(e.told(), 1u);
+    CHECK_EQ(e.h.server.state(), conn_state::established);
+  }
+}
+
+TEST_CASE("quic streams: a stream past the limit that the peer was told is refused, also when "
+          "another has ended") {
+  four_streams e(stream_kind::bidi);
+  e.end(0);
+  CHECK_EQ(e.told(), 0u);
+  e.to_server(stream_frame(16, 0, 1, false)); // the fifth
+  CHECK(e.server_failed(transport_error::stream_limit_error));
 }
 
 TEST_CASE("quic streams: a reset stream stops sending its data; RESET_STREAM goes again "
