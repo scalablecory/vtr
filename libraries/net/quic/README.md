@@ -250,7 +250,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   error. `quic_endpoint_test` (20): routing, slots, stateless reset, Retry tokens,
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
-  `quic_endpoint_names_test` (9) and `quic_id_table_test` (6): the index, also without
+  `quic_endpoint_names_test` (10) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
 - One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost

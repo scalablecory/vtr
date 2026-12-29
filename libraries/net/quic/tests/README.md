@@ -86,13 +86,13 @@ connections say.
 
 The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
 hashes, each step compared with a plain list; more equal hashes at the end than the tail
-holds; no memory to grow or to shrink. Behind an endpoint (9): a client refused without
+holds; no memory to grow or to shrink. Behind an endpoint (10): a client refused without
 memory for our ID or only for its own first one, and accepted afterwards; fewer IDs for a
 connection when there is none for more, and all of them once there is; an ID drawn that
-another connection has; one reset token for a hundred connections; the token of the ID in
-use after the client retired the one before; a first ID that comes again after its
-connection's record has ended; a second endpoint over the same slots; and an endpoint and
-its connections ending in either order.
+another connection has; one reset token for a hundred connections, and one refused for
+that; the token of the ID in use after the client retired the one before; a first ID that
+comes again after its connection's record has ended; a second endpoint over the same
+slots; and an endpoint and its connections ending in either order.
 
 ## quic_turns_test
 

@@ -205,21 +205,7 @@ TEST_CASE("quic endpoint: the reset token of the ID in use is known, also after 
     CHECK(e.h.ep->consistent());
   };
   next(5, 0x55); // retires all that came before
-  {
-    // A token that as many have as may is refused, which leaves the endpoint as it was.
-    namespace detail = vtr::quic::detail;
-    detail::seat_owner& owner = (detail::seat_owner&)*e.h.ep; // reaches the private base
-    detail::seat many(e.h.server);
-    std::array<std::byte, reset_token_size> token{};
-    token.fill(std::byte{0x77});
-    for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
-      REQUIRE(owner.add_name(many, detail::name_kind::reset_token, token) ==
-              detail::seat_owner::answer::added);
-    next(6, 0x77);
-    for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
-      owner.remove_name(many, detail::name_kind::reset_token, token);
-  }
-  next(7, 0x66);
+  next(6, 0x66);
   const auto reset_with = [&](std::uint8_t mark) {
     std::vector<std::byte> d(60, std::byte{0x40});
     std::fill(d.end() - reset_token_size, d.end(), std::byte{mark});
@@ -229,6 +215,25 @@ TEST_CASE("quic endpoint: the reset token of the ID in use is known, also after 
   CHECK(e.h.server.state() == conn_state::established);
   reset_with(0x66);
   CHECK(e.h.server.state() == conn_state::draining);
+}
+
+TEST_CASE("quic endpoint: a reset token refused because too many have it leaves the connection as "
+          "it was") {
+  namespace detail = vtr::quic::detail;
+  established<> peer;
+  detail::seat_owner& owner = (detail::seat_owner&)*peer.h.ep; // reaches the private base
+  detail::seat many(peer.h.server);
+  std::array<std::byte, reset_token_size> token{};
+  token.fill(std::byte{0x77});
+  for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
+    REQUIRE(owner.add_name(many, detail::name_kind::reset_token, token) ==
+            detail::seat_owner::answer::added);
+  const std::array<std::byte, 8> id{std::byte{0x77}, std::byte{0xEE}};
+  peer.to_server(frames([&](writer& w) { write_new_connection_id(w, 5, 5, id, token); }));
+  CHECK(peer.h.server.state() == conn_state::established);
+  for (unsigned i = 0; i < detail::seat_owner::max_same_token; ++i)
+    owner.remove_name(many, detail::name_kind::reset_token, token);
+  CHECK(peer.h.ep->consistent()); // which counts the names, and knows of the refusal
 }
 
 TEST_CASE("quic endpoint: without memory for more IDs a connection has fewer, and works; it has "
