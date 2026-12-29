@@ -1,8 +1,10 @@
 // load ADDRESS [options]: how many requests a second a web server answers, and how long they take.
 #include "http1.hpp"
 #include "http2.hpp"
+#include "http3.hpp"
 #include "options.hpp"
 #include "probe.hpp"
+#include "quic_way.hpp"
 #include "report.hpp"
 #include "secure.hpp"
 #include "server_process.hpp"
@@ -66,6 +68,13 @@ task<load::tally> one_secure_part(Net& net, const load::part& mine, const load::
                                   start_line& line) {
   load::secure_network<Net> safe(net, mine.page.host, whom, Wire::speaks);
   co_return co_await one_part<Wire>(safe, mine, line);
+}
+template <class Net>
+task<load::tally> one_quic_part(Net& net, const load::part& mine, const load::belief& whom,
+                                start_line& line) {
+  load::quic_network<Net> safe(net, mine.page.host, whom, mine.at_once,
+                               load::http3::common::request(mine.page).size());
+  co_return co_await one_part<load::http3>(safe, mine, line);
 }
 template <class Wire, class Net>
 task<load::tally> part_by(Net& net, const load::part& mine, const load::belief& whom,
@@ -141,9 +150,14 @@ load::tally together(const load::options& what, const bench& on,
         load::wake_on_time();
         try {
           seen[i] = net::run([&](auto& net) {
-            return what.speaks == load::protocol::http2
-                       ? part_by<load::http2>(net, parts[i], on.whom, line)
-                       : part_by<load::http1>(net, parts[i], on.whom, line);
+            switch (what.speaks) {
+            case load::protocol::http3:
+              return one_quic_part(net, parts[i], on.whom, line);
+            case load::protocol::http2:
+              return part_by<load::http2>(net, parts[i], on.whom, line);
+            default:
+              return part_by<load::http1>(net, parts[i], on.whom, line);
+            }
           });
         } catch (...) {
           failed[i] = std::current_exception();
@@ -455,7 +469,7 @@ int measure_shares(const load::options& what, const bench& on) {
 }
 
 // The first address of the server's on which nobody takes a connection; none: all do.
-template <class Net>
+template <load::connects Net>
 task<std::optional<std::string>> silent_address(Net& net, io::ipv6_endpoint at,
                                                 std::size_t addresses) {
   for (std::size_t i = 1; i < addresses; ++i) {
@@ -466,6 +480,10 @@ task<std::optional<std::string>> silent_address(Net& net, io::ipv6_endpoint at,
     try {
       auto way = co_await net.connect(to, late.token());
       taken = way.has_value();
+      if constexpr (requires { way->goodbye(); }) {
+        if (taken)
+          co_await way->goodbye();
+      }
     } catch (const vtr::failure&) {
       taken = false;
     }
@@ -479,8 +497,15 @@ task<std::optional<std::string>> silent_address(Net& net, io::ipv6_endpoint at,
   }
   co_return std::nullopt;
 }
+template <class Net>
+task<std::optional<std::string>> silent_by_quic(Net& net, const load::options& what,
+                                                const load::belief& whom, io::ipv6_endpoint at) {
+  load::quic_network<Net> safe(net, what.to.host, whom, 1, 1);
+  co_return co_await silent_address(safe, at, what.addresses);
+}
 // Whether the server is there on all addresses that were asked for; says it when not.
-bool has_addresses(const load::options& what, const io::ipv6_endpoint& at) {
+bool has_addresses(const load::options& what, const load::belief& whom,
+                   const io::ipv6_endpoint& at) {
   if (what.addresses == 1)
     return true;
   if (!at.is_v4() || !at.v4().address().is_loopback()) {
@@ -489,7 +514,10 @@ bool has_addresses(const load::options& what, const io::ipv6_endpoint& at) {
              std::to_string(at.port()) + "/ --addresses " + std::to_string(what.addresses));
     return false;
   }
-  const auto silent = net::run([&](auto& net) { return silent_address(net, at, what.addresses); });
+  const auto silent = net::run([&](auto& net) {
+    return what.speaks == load::protocol::http3 ? silent_by_quic(net, what, whom, at)
+                                                : silent_address(net, at, what.addresses);
+  });
   if (silent)
     complain("nobody answers at " + *silent + ": with --addresses " +
              std::to_string(what.addresses) +
@@ -525,13 +553,16 @@ int measure(const load::options& what) {
     std::fprintf(stderr, "load: %s\n", server.error().c_str());
     return 1;
   }
-  if (!has_addresses(what, server->at))
+  if (!has_addresses(what, *whom, server->at))
     return 1;
   say(load::odd_status(server->right.status));
   bench on{
       .server = *server, .whom = *std::move(whom), .process = std::nullopt, .threads = threads};
-  auto process = what.server_pid.empty() ? load::server_process::behind(server->at)
-                                         : load::server_process::named(what.server_pid);
+  auto process = what.server_pid.empty()
+                     ? load::server_process::behind(server->at, what.speaks == load::protocol::http3
+                                                                    ? load::port_kind::udp
+                                                                    : load::port_kind::tcp)
+                     : load::server_process::named(what.server_pid);
   if (process) {
     const load::allowance its = process->processors();
     if (its.all != 0 && what.server_processors > its.all) {

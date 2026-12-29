@@ -779,5 +779,5 @@ TEST_CASE("load: the report says by what the requests went, and HTTP/3 has no fo
   };
   CHECK(has(refusal("--h2c"), "--http2 with an http:// address"));
   CHECK(has(refusal("--h3c"), "there is no HTTP/3 without TLS"));
-  CHECK(has(refusal("--http3"), "does not speak HTTP/3 yet"));
+  CHECK(has(refusal("--http3"), "--http3 is for an https:// address"));
 }

@@ -17,9 +17,10 @@
 // exactly one of: right, wrong, changed, lost, unanswered (tally.hpp). What the server gets done in
 // a second is counted by the moment of the answer.
 //
-// What the requests speak is the `Wire`: http1 (http1.hpp) or http2 (http2.hpp). Several at once on
-// a connection are a pipeline there and streams here. What is sent has to be safe to send twice:
-// when a connection ends before the answers to some, they go out again on the next (link.hpp).
+// What the requests speak is the `Wire`: http1, http2 or http3 (the files of these names). Several
+// at once on a connection are a pipeline with the first and streams with the others. What is sent
+// has to be safe to send twice: when a connection ends before the answers to some, they go out
+// again on the next (link.hpp).
 //
 // Tens of thousands of connections are held at no more work for a request, and at no moment between
 // the first one that is due and the end are all of them gone through. An idle one has its
@@ -45,7 +46,6 @@
 #include <vtr/exec/with_scope.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
-#include <vtr/io/concepts.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 
@@ -81,13 +81,14 @@ struct part {
   const std::atomic<bool>* enough = nullptr;
 };
 
-// What a worker needs of a network, plain or secure (secure.hpp): its loop, and connections.
+// What a worker needs of a network, plain, secure (secure.hpp) or of QUIC (quic_way.hpp): its
+// loop, and connections.
 template <class N>
-concept connects = vtr::io::converted_stream<typename N::stream_type> &&
-                   requires(N& net, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
-                     { net.loop() } noexcept -> std::same_as<vtr::exec::executor&>;
-                     net.connect(to, stop); // a task of a stream, or of none when it was stopped
-                   };
+concept connects = requires(N& net, vtr::io::ipv6_endpoint to, vtr::io::cancel_token stop) {
+  typename N::stream_type;
+  { net.loop() } noexcept -> std::same_as<vtr::exec::executor&>;
+  net.connect(to, stop); // a task of a stream_type, or of none when it was stopped
+};
 
 // One thread's connections and what they do. It is run once. `net` outlives it.
 template <connects Net, class Wire = http1>

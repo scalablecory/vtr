@@ -1,7 +1,7 @@
 // HTTP/1.1 as a worker speaks it: requests one after another on a connection, as many at once as
 // the pipeline is long, and the answers in the same order.
 //
-// This class and http2 (http2.hpp) are a worker's two ways to speak, its `Wire`. A wire is one
+// This class, http2 and http3 are a worker's ways to speak, its `Wire`. A wire is one
 // connection's: begin() makes it ready for a new one. It writes requests and reads answers, and
 // keeps nothing of when they were due. What it notes of a request on its way (`mark`) lies with
 // the worker, which gives it `asked`:

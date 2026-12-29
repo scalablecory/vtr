@@ -9,12 +9,19 @@
 namespace load {
 
 // What the requests speak, by TLS or without. HTTP/2 without it (h2c) begins at once, as the server
-// is known to speak it (RFC 9113 3.3).
-enum class protocol : std::uint8_t { http1, http2 };
+// is known to speak it (RFC 9113 3.3). HTTP/3 has TLS always, in QUIC.
+enum class protocol : std::uint8_t { http1, http2, http3 };
 
-// "HTTP/1.1", "HTTP/2".
+// "HTTP/1.1", "HTTP/2", "HTTP/3".
 [[nodiscard]] constexpr std::string_view name_of(protocol one) noexcept {
-  return one == protocol::http2 ? "HTTP/2" : "HTTP/1.1";
+  switch (one) {
+  case protocol::http2:
+    return "HTTP/2";
+  case protocol::http3:
+    return "HTTP/3";
+  default:
+    return "HTTP/1.1";
+  }
 }
 
 // A header field of a request.

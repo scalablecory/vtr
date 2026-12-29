@@ -48,6 +48,7 @@ struct belief {
 // What the protocols are called when the two sides choose one (ALPN).
 inline constexpr std::string_view http1_id[] = {"http/1.1"};
 inline constexpr std::string_view http2_id[] = {"h2"};
+inline constexpr std::string_view http3_id[] = {"h3"};
 
 // The one cipher and the one key exchange that servers are offered, so that all of them are
 // measured with the same work. report() names what stands here.
