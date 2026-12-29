@@ -280,7 +280,10 @@ with it.
    names another core by chance.
 3. The ID is 8 bytes long and names another core, whatever kind of packet it is: the
    datagram is copied to that core with the sender's address, and its bell rung. That core
-   treats it by steps 1, 2 and 4: one hop at most.
+   treats it by steps 1, 2 and 4: one hop at most. If that core's ring is closed (it has
+   not begun, or has left), an Initial goes on to step 4: a client that sends its first
+   packet again and again under one ID would else never connect. Anything else for a
+   closed ring is dropped. A ring that is full drops an Initial too.
 4. Otherwise as today: an Initial begins a connection here, and so on.
 
 **No exception for Initials,** although a client draws its own first ID, which may name
@@ -289,13 +292,23 @@ there and a hop for each packet. With an exception, a stranger who has seen a cl
 could begin a connection with it on another core. If the client later moved to that core's
 socket, step 1 would give its packets to the stranger's connection.
 
-**The name in the ID.** Bytes 0 and 1 are the core's number XOR two bytes of SipHash over
-the six others, under a secret of the run. 5.1 forbids IDs that tell an observer that they
-belong together, so the number is never bare. Six random bytes are left, and an ID that a
-core has already is drawn again, as today. Two bytes and not one: any number of cores, and
-hardly an ID names a core by chance. A Retry's ID names its core too, since only that one
-can read the token. With one core the IDs stay random, and none of this is in the program.
-MsQuic has the number in two bytes too, not masked (its `cid.h`).
+**The name in the ID.** Two bytes of the core's number and six random ones go through a
+permutation of all eight, under a secret of the run: four Feistel rounds over two halves
+of 32 bits, each with SipHash of the round and the other half. Who has a core's number
+gets it back the same way; an ID whose number is no core's names nobody. So:
+
+- 5.1 forbids IDs that tell an observer that they belong together: these look random.
+- A client that changes a bit of its own ID gets one that names a core by chance alone, 16
+  of 65,536 with 16 cores. (A number that is only masked could be flipped to its
+  neighbor's: the reader of this text found it.)
+- Two bytes and not one: any number of cores, and hardly an ID names one by chance. An ID
+  that a core has already is drawn again, as today.
+- It costs four SipHash for each ID that is made and for each datagram that is in nobody's
+  table here, and nothing for an ordinary one.
+
+A Retry's ID names its core too, since only that one can read the token. With one core the
+IDs stay random, and none of this is in the program. MsQuic has the number in two bytes
+too, in the clear (its `cid.h`).
 
 **The danger is the stateless reset** (10.3.2, 21.11). A core that does not know an ID
 must not answer with that ID's token while another core has the connection: a stranger who
@@ -303,9 +316,15 @@ repeats a client's packet from another port would end it. So:
 
 - A core sends a reset only for an ID that names itself or no core at all.
 - A datagram that found no room on its way is dropped and counted, never answered.
-- Each core has a static key of its own, so that a reset sent by the wrong core through a
-  fault has a token that the client does not know. The key is drawn at each start today;
-  one that outlives the program would have to be one for each core's number.
+- Each core has a static key of its own, for its Retry tokens and for resets of IDs that
+  name it. So a reset sent by the wrong core through a fault has a token that the client
+  does not know. The key is drawn at each start today; one that outlives the program would
+  have to be one for each core's number.
+- An ID that names nobody is answered with the token of one key for the whole run. With
+  the key of the core where it lands, one ID sent from many ports would show which ports
+  share a core.
+- The number of resets in 100 ms is one budget for all cores too, for the same reason: two
+  atomics, touched by nobody but who sends a reset.
 
 **Who can come, and what is lost**
 
@@ -314,17 +333,25 @@ repeats a client's packet from another port would end it. So:
 | a new client's first flight in two datagrams (a post-quantum key alone is 1,184 bytes) | both to one core, as both systems send one address and port to one socket | nothing |
 | the same while a core joins or leaves: the system then divides anew | the halves may part | time: the client sends both again, now to one core. The lone half ends by `handshake_timeout` |
 | one for a core that has left | its ring is closed | nothing: its connections had ended. Dropped, counted |
+| a new client whose own ID names, by chance, a core that has not begun or has left | step 3: its connection begins where it is | nothing |
+| the stateless reset of a client that lost its state after it had moved | a core where nobody knows the token | the owner keeps the connection until its idle timeout. It is not copied to all cores: a stranger's short datagram would then cost each of them |
 | one for a core that computes | waits in the ring, as it would in the socket | nothing until the ring is full; then the newest, counted |
-| invented IDs, as many as the line carries | with 16 cores 15 of 65,536 name another core | a copy and a ring of the bell for those. Without the secret nobody can aim |
+| invented IDs, as many as the line carries | with 16 cores 15 of 65,536 name another core | a copy and a ring of the bell for those. Nobody can aim at a core, but for the one that his own connection is on |
 | a real client that repeats its own ID from many ports | to its connection's core | the ring of that core fills, and clients who moved to other sockets lose packets; the others do not |
 | a packet copied and sent on by a stranger | to its connection, by the ID | nothing new: 9.3.3 is the connection's affair |
 | another version, or no QUIC at all | steps 1 to 3 are not for it | nothing |
 
 **The way between.** Each core has one ring that all others write to: 256 datagrams of up
 to 1,500 bytes, copied, 384 KiB, made with `web::h3` on more than one core and never
-otherwise. A longer datagram is dropped: `limit_receive` has told clients the size. Nobody
-waits for room. The bell is the one that new connections ring. The answer leaves by the
-owner's own socket, which has the same port, so answers take no hop.
+otherwise. Clients are told the smaller of 1,500 and the pool's buffer size
+(`limit_receive`; the pools have 2,048 today): one that sends more would hang once it has
+moved. A longer datagram is dropped. Nobody waits for room. The bell is the one that new
+connections ring, and it is rung after the datagram is published. A writer that has a
+place and is stopped by the system before it publishes holds up what came behind it, as
+long as that lasts; nothing is lost by it but by a ring that fills. Each core counts what
+its ring had no room for. The answer leaves by the owner's own socket, which has the same
+port, so answers take no hop. Only the owner answers, and it counts the whole datagram for
+the limit of three times (8.1).
 
 **The ring empties into the driver's backlog** (`detail/backlog.hpp` on `quic-rings`,
 74619c03b), which `serve` fills from its socket already. So there is one place where
@@ -348,8 +375,10 @@ datagrams wait long, and one order. Nothing goes by turns between two sources.
 - *It needs* a socket that hands out what waits (`io::waiting_datagram_socket`), which
   Linux has and Windows does not yet: step 7 builds it there, with the sockets.
 
-**Sockets.** A core opens its socket when its server begins, and closes it when its last
-connection has ended. So no client waits at a socket of a core that never serves.
+**Sockets.** A core opens its socket when its server begins, so that no client waits at a
+socket of a core that never serves. At the stop it goes on, without connections of its
+own, until the last core has none: else what waits at its socket is lost, and its share
+goes to others (on Windows to the first socket). `serve` ends on all cores together.
 
 - **Linux:** `SO_REUSEPORT` on each, after one bind without it, so that a second program
   at the port is refused (measured). `uring::udp_options` gets the field; `uring` is the
@@ -388,13 +417,16 @@ A program on all processors has one socket for each core.
 | an owner that sleeps | its bell | as for a new connection | the same order as in `dealing.hpp`: say that it sleeps, look once more, sleep |
 | a core that starts | the first one's key and certificate | as with https today: hears the stop | - |
 | a core that starts, no memory for its ring | nobody | - | the server throws `out_of_space`, as for its first buffers |
-| the last connection of a core at the stop | `drain_timeout` (`times::last_answers`) | 5 s | closed; the socket and then the ring close, what lies in it is counted |
+| the last connection of a core at the stop | `drain_timeout` (`times::last_answers`) | 5 s | closed |
+| a core that has no connections any more, at the stop | the last core with one: its bell rings when the count of all reaches 0 | as the line above, and until a handler that listens to nothing has ended | it closes its socket, then its ring; what lies there is counted |
 
 ### At the end: who is still there
 
 | Goes first | Still there | So |
 |---|---|---|
 | a core's endpoint | others copy into its ring | the ring is the server's (`net::together`), not the core's; it is marked closed before the endpoint goes |
+| a core whose `serve` throws | its clients, and others that copy into its ring | the ring closes on that way out too, by a destructor, and the core leaves the count, so that nobody waits for it. Its clients hear nothing more: their packets reach other cores, which drop them, and they give up after their own idle timeout. The throw stops the other cores as well |
+| the names' secret, the run's reset key and the budget | whoever has a ring | they lie beside the rings and live as long |
 | a core's network and bell | the same | the bells are the run's, as for connections |
 | the last core of the port | nobody | it frees the rings on its own thread |
 | the driver's receive | the socket | as today: the operation ends before `serve` returns |
@@ -406,7 +438,7 @@ What `net::run` alone gives stays the same to the byte: each piece is chosen by 
 
 | Component | What | Whose |
 |---|---|---|
-| `quic` | `core_names`: puts a core's number into an ID and reads it out; plain functions and a key. The config of an endpoint may have one: then IDs and Retry IDs are made with it, `outcome` has `other_core`, and no reset goes out for such an ID. A second `receive` for a datagram that was passed on, which passes nothing on | mine, all of `quic`, once `quic-rings` is merged (the lead) |
+| `quic` | `core_names`: puts a core's number into an ID and reads it out; plain functions and a key. The config of an endpoint may have one: then IDs and Retry IDs are made with it, `outcome` has `other_core`, and no reset goes out for such an ID. It has the run's reset key and budget, and is asked whether a core's ring is open. A second `receive` for a datagram that was passed on, which passes nothing on | mine, all of `quic`, once `quic-rings` is merged (the lead) |
 | `quic` | places that grow: when no slot is free, the endpoint asks for one more (`endpoint_config::more`, null today) and takes the connection in with a new number. One that has been free for a while goes back | the same |
 | `quic` | `driver::serve` with a side entrance: it empties the ring into its backlog; who rings ends its wait. The backlog's head gets the time and "passed on". A template parameter whose default is nothing | the same, `adapter.hpp` |
 | `network` | `detail/passing.hpp`: the ring, many writers and one reader, its closed mark; the bell and the look before sleep in `on_core`; `bind_for_all(at)` on a core's network | mine |
@@ -467,6 +499,26 @@ packet on each core; a stranger's Initial with a client's ID on the core to whic
 client moves next; a full ring; a core that leaves while datagrams are on their way; first
 flights in two datagrams while cores join; real sockets under ThreadSanitizer, with a
 client that closes its socket and goes on from another port.
+
+What the reader's findings add, by step:
+
+- *1:* an ID with each of its 64 bits changed names a core as seldom as a random one (over
+  many IDs, on 2 and 256 cores), and each number from 0 to 65,535 comes back. One ID that
+  names nobody, sent to each core: the same token from all, and the budget is over for all
+  at once. An ID that names a core gets that core's token wherever it lands. An Initial
+  that names a core with a closed ring connects where it is, also when it is sent twice
+  and when that core begins in between; with a full ring it is dropped, and connects when
+  it comes again. A client that moved and lost its state: the owner ends at the idle
+  timeout, and no datagram is copied twice.
+- *2:* in the model a writer stops between its place and its publishing, while others
+  write and the reader sleeps and wakes: nothing is lost, nothing read twice, and the
+  reader is awake after the last publishing.
+- *3:* a datagram of exactly the announced size arrives after a move, with pools of 2,048
+  and of 1,400 bytes; one that is a byte longer is dropped and counted. A thousand clients
+  that have moved say goodbye at once, and no connection stays until its timeout; the
+  drops of each core are counted.
+- *7:* a core whose `serve` throws; a core without connections while another drains for
+  five seconds, whose clients' packets come to the first one's socket.
 
 **Open, for the quiet run and after it**
 
