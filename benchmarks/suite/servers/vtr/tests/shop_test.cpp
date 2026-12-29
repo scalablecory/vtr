@@ -556,6 +556,31 @@ task<void> hears_nothing_of_a_core(scene& at) {
   }
 }
 
+// Of the second core, which answers the first question together with the second one, and with
+// numbers that nobody should see.
+task<void> answers_too_late(auto& net, shop::post_office& others) {
+  shop::letter_box box(net);
+  others.with([&](auto& boxes) { boxes.emplace(1, box.make_sender()); });
+  auto first = co_await box.receive();
+  auto second = co_await box.receive();
+  REQUIRE(first.has_value());
+  REQUIRE(second.has_value());
+  first->answer = {{100, 100, 100, 100}, {100, 100, 100, 100}, {}};
+  second->answer = {{7, 11, 13, 17}, {5, 19, 23, 29}, {}};
+  others.with([&](auto& boxes) {
+    for (const shop::letter& each : {*first, *second})
+      (void)boxes.at(0).try_send(each);
+  });
+  (void)co_await net.ctrl_c();
+}
+task<void> hears_two_answers(scene& at) {
+  CHECK_EQ(co_await at.get("/counters"), R"(503 {"error":"busy"})");
+  // The first core has not used either server yet.
+  CHECK_EQ(co_await at.get("/counters"),
+           R"(200 {"postgres":{"open":7,"behind":11,"waited":13,"waited_ns":17},)"
+           R"("memcached":{"open":5,"behind":19,"waited":23,"waited_ns":29},"busy_ns":[]})");
+}
+
 } // namespace
 
 TEST_CASE("shop: a customer signs in, looks around and buys") {
@@ -592,6 +617,14 @@ TEST_CASE("shop: so is one that does not answer, for a second") {
               shop::letter_box unread(net);
               others.with([&](auto& boxes) { boxes.emplace(1, unread.make_sender()); });
               (void)co_await net.ctrl_c();
+            });
+}
+TEST_CASE("shop: an answer that comes too late is not taken for one to the next question") {
+  data has;
+  with_shop(has, hears_two_answers, {.cores = 2},
+            [](auto& net, auto& with, auto& others, const auto& asked) -> task<void> {
+              return net.core().first() ? shop::serve(net, with, others, asked)
+                                        : answers_too_late(net, others);
             });
 }
 TEST_CASE("shop: a token is worth nothing after the logout") {

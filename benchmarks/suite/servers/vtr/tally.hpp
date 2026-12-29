@@ -29,8 +29,9 @@ struct letter {
   std::uint64_t number;           // of the question, by the core that asks
   std::optional<counters> answer; // none in a question
 };
-using letter_box = sync::mailbox<letter>;
-// The box of each core that is open for letters. One for all cores.
+// Room for a question and an answer of each of 128 others at once.
+using letter_box = sync::mailbox<letter, 256>;
+// The box of each core that has begun. One for all cores.
 using post_office = sync::guarded<std::map<std::size_t, letter_box::sender>>;
 
 // A core's part in this.
@@ -43,19 +44,11 @@ public:
 
   // Answers the other cores, with what `counted` says of this one, until `stop`.
   task<void> answer(post_office& others, auto counted, io::cancel_token stop) {
-    struct open_box {
-      post_office& at;
-      std::size_t core;
-      ~open_box() {
-        at.with([&](auto& boxes) { boxes.erase(core); });
-      }
-    };
     others.with([&](auto& boxes) { boxes.emplace(core_, box_.make_sender()); });
-    const open_box open{others, core_};
     while (const std::optional<letter> got = co_await box_.receive(stop)) {
       if (!got->answer)
-        (void)send(others, got->from, {core_, got->number, counted()});
-      else if (got->number == question_)
+        send(others, got->from, {core_, got->number, counted()});
+      else if (got->number == question_) // else it comes too late, for an earlier one
         add(*got->answer);
     }
   }
@@ -69,8 +62,8 @@ public:
     missing_ = cores_ - 1;
     complete_.reset();
     for (std::size_t core = 0; core < cores_; ++core)
-      if (core != core_ && !send(others, core, {core_, question_, {}}))
-        raise<io_failure>(errc::timed_out);
+      if (core != core_)
+        send(others, core, {core_, question_, {}});
     if (missing_ != 0) {
       const auto came = co_await io::within(
           *loop_, 1_s, [&](io::cancel_token stop) { return complete_.wait(stop); });
@@ -81,11 +74,12 @@ public:
   }
 
 private:
-  // False when that core has not begun or has ended, or its box is full.
-  static bool send(post_office& others, std::size_t to, const letter& text) {
-    return others.with([&](auto& boxes) {
-      const auto box = boxes.find(to);
-      return box != boxes.end() && box->second.try_send(text) == sync::send_outcome::sent;
+  // Nothing comes of it when that core has not begun or has ended, or its box is full: then the
+  // one that asks waits for its answer in vain.
+  static void send(post_office& others, std::size_t to, const letter& text) {
+    others.with([&](auto& boxes) {
+      if (const auto box = boxes.find(to); box != boxes.end())
+        (void)box->second.try_send(text);
     });
   }
   void add(const counters& more) {
