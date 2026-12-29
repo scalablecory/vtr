@@ -229,6 +229,7 @@ private:
 
   void take(char kind, const std::string& body) {
     body_reader reader(std::as_bytes(std::span(body.data(), body.size())));
+    asked_ = asked_ || kind == 'E';
     switch (kind) {
     case 'P': {
       const std::string name(reader.text());
@@ -283,6 +284,8 @@ private:
     case 'E':
       return run();
     case 'S':
+      if (std::exchange(asked_, false) == false)
+        ++knows_->looks;
       skips_ = false;
       return say('Z', std::string_view(&status_, 1));
     case 'X':
@@ -295,15 +298,10 @@ private:
 
   static bool begins(const std::string& text) { return text.starts_with("begin"); }
   [[nodiscard]] bool is_known(const std::string& text) const {
-    return begins(text) || text == "commit" || text == "rollback" || text == sign_of_life ||
-           knows_->find(text) != nullptr;
+    return begins(text) || text == "commit" || text == "rollback" || knows_->find(text) != nullptr;
   }
 
   void run() {
-    if (portal_.text == sign_of_life && knows_->find(portal_.text) == nullptr) {
-      ++knows_->looks;
-      return answer({});
-    }
     knows_->log.push_back(portal_.text);
     const auto* const known = knows_->find(portal_.text);
     if (status_ == 'E' && portal_.text != "commit" && portal_.text != "rollback")
@@ -350,8 +348,6 @@ private:
   }
 
   static constexpr std::uint32_t secret = 5678;
-  static constexpr std::string_view sign_of_life = "select 1"; // as line::look_alive() asks
-
   made_up_database* knows_;
   std::uint32_t number_;
   std::optional<std::uint32_t> cancels_;
@@ -359,6 +355,7 @@ private:
   std::string came_, said_;
   bool greeted_ = false, signed_in_ = false, ended_ = false;
   bool skips_ = false; // behind an error, to the next Sync
+  bool asked_ = false; // something ran since the last Sync
   char status_ = 'I';
   detail::scram_server scram_;
   std::map<std::string, std::string> prepared_;

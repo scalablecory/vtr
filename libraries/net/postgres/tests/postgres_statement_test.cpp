@@ -98,6 +98,7 @@ TEST_CASE("postgres: what would change a shared connection is refused where it w
         "with d as (select 1) select * into temporary a from d", "create table pg_temp.a()",
         "create table \"pg_temp\" . a()", "select set_config('role', 'b', false)",
         "select set_config('role', 'b', $1)", "select pg_catalog.set_config('a', f(true), c)",
+        "select set_config('role', 'b', not true)", "select set_config('role', 'b', c = true)",
         "declare a cursor with hold for select 1"}) {
     CHECK(refused(text));
     CHECK(refused(text, runs_in::transaction));
@@ -109,6 +110,7 @@ TEST_CASE("postgres: what would change a shared connection is refused where it w
         "delete",
         "select temp from weather", "select b into kept from c", "create index on temp (a)",
         "select 'pg_temp.a'", "select a from holds with_hold",
+        "with hold as (select 1) select * from hold",
         "select set_config('role', f('b', (1)), true)"})
     CHECK(!refused(text));
 
@@ -125,6 +127,31 @@ TEST_CASE("postgres: what would change a shared connection is refused where it w
                                  "SET TRANSACTION isolation level serializable",
                                  "set constraints all deferred", "lock table a"})
     CHECK(!refused(text, here));
+}
+
+TEST_CASE("postgres: a statement only reads when nothing in it could write") {
+  using postgres::statement_effect;
+  const auto effect_of = [](std::string_view text) {
+    return postgres::detail::check_statement(text, runs_in::shared_connection).effect;
+  };
+  for (const char* const text :
+       {"select a from b where c = $1", "SELECT count(*), Max(a) FROM b", "values (1), (2)",
+        "table b", "show work_mem", "(select 1) union (select 2)",
+        "select a from b where c in (1, 2) and (d or not (e))",
+        "select coalesce(a, 'f(x)') from b where exists (select 1 from c)",
+        "select a::numeric(10, 2) from b -- f(x)", "select a, (b + 1) from c for update"})
+    CHECK(effect_of(text) == statement_effect::reads);
+  for (const char* const text :
+       {"select f(1)", "select a.count(1)", "select \"count\"(1)", "select nextval('a')",
+        "select a from b where g ($1)", "select a into b from c", "insert into a values (1)",
+        "update a set b = 1", "with a as (select 1) select * from a",
+        "explain analyze delete from a", "create index a on b (c)"})
+    CHECK(effect_of(text) == statement_effect::changes);
+  for (const char* const text : {"call a()", "DO $$ begin commit; end $$", "vacuum a",
+                                 "create index concurrently a on b (c)"})
+    CHECK(effect_of(text) == statement_effect::may_commit);
+  CHECK(said("select a from b").effect == statement_effect::reads);
+  CHECK(said(postgres::made_at_run_time("call a()")).effect == statement_effect::may_commit);
 }
 
 TEST_CASE("postgres: a literal becomes a statement for the values behind it, a token aside") {

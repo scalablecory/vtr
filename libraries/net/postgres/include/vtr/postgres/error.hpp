@@ -42,11 +42,13 @@ enum class error : std::uint8_t {
   no_random_numbers,
   // The connection.
   broken_protocol,
-  connection_lost, // and nothing of what was asked has been kept
-  maybe_done,      // it was lost, or given up, when the server may have done what was asked
-  // Nothing is kept: the statement had not been sent, or its transaction is undone. One that was
-  // sent alone is `maybe_done`, a `select`, too: it can call a function that writes.
-  timed_out,
+  // Nothing is kept: the statement had not been sent, or only reads (statement.hpp says what the
+  // compiler sees of that), or its transaction is undone.
+  connection_lost,
+  // It was lost, or given up, when the server may have done what was asked. Also of a `call` or
+  // `do` outside of a transaction that failed: it can have committed a part before.
+  maybe_done,
+  timed_out, // and nothing is kept, as with connection_lost
   no_memory,
   // What the server says of a statement.
   already_exists,

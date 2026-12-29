@@ -103,8 +103,11 @@ task<bool> sign_in_on(Stream& stream, exec::executor& loop, startup& begin, line
       on.not_ready({.code = begin.why()}, begin.words());
       co_return false;
     case startup::next::work:
-      while (!begin.derive(rounds_at_once))
+      while (!begin.derive(rounds_at_once)) {
         co_await loop.yield();
+        if (stop.requested())
+          co_return false;
+      }
       break;
     case startup::next::send:
       break;
@@ -204,14 +207,16 @@ task<void> drive(Network& net, line& on) {
 }
 
 // Asks the server, on a connection of its own, to give up what runs on this one, and waits until
-// it has heard that: it hangs up then.
+// it has done that: it hangs up then. `in_doubt` is true from the first byte until then: the
+// request may be acted on at any later time.
 template <net::network Network>
-task<bool> send_cancel(Network& net, line& on, io::cancel_token stop) {
+task<void> send_cancel(Network& net, line& on, bool& in_doubt, io::cancel_token stop) {
   auto names = net.resolver();
   auto stream = co_await net::connect(net, names, on.who().host, on.who().port, stop);
   if (!stream)
-    co_return false;
+    co_return;
   const auto message = cancel_message(*on.key());
+  in_doubt = true;
   const bool sent = co_await send_all(*stream, message, stop);
   if (sent) {
     std::array<std::byte, 64> nothing;
@@ -220,18 +225,20 @@ task<bool> send_cancel(Network& net, line& on, io::cancel_token stop) {
       if (came == 0)
         break;
     }
+    in_doubt = stop.requested();
   }
   stream->close();
-  co_return sent;
 }
 template <net::network Network>
 task<void> drive_cancel(Network& net, line& on) {
+  bool in_doubt = false;
   try {
-    (void)co_await io::within(net.loop(), cancel_within, on.over(),
-                              [&](io::cancel_token stop) { return send_cancel(net, on, stop); });
-  } catch (const failure&) { // then the statement runs on, and the line ends it later
+    (void)co_await io::within(net.loop(), cancel_within, on.over(), [&](io::cancel_token stop) {
+      return send_cancel(net, on, in_doubt, stop);
+    });
+  } catch (const failure&) { // without a connection the statement runs on, and the line ends later
   }
-  on.cancel_ended();
+  on.cancel_ended(in_doubt);
 }
 
 // What the pool asks of a network of this type.

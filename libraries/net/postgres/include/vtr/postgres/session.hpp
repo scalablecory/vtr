@@ -86,6 +86,7 @@ public:
   bool one_row = false;                          // more is `too_many_rows`
   const char* begins = nullptr; // the transaction that starts with it: "begin", or with more
   bool commits = false;         // it is COMMIT
+  bool only_sync = false;       // no statement: the server says that it is there
 
   // Once it is finished, or its connection has ended. send() clears them, so an exchange can be
   // sent once more.
@@ -204,6 +205,7 @@ private:
   taken bind(exchange& one) noexcept;
   taken finish(std::span<const std::byte> body) noexcept;
   void go_on(exchange& one) noexcept;
+  void append(exchange& one) noexcept;
 
   detail::plan* find(const exchange& one) noexcept;
   bool grow() noexcept;

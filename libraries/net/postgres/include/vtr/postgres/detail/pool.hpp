@@ -10,8 +10,9 @@
 //
 // The first connection is opened alone, and so is the first one after a failure: when a server is
 // away, whoever asks meanwhile shares the try, and its failure. A connection on which nothing has
-// come for a while has to answer a small question before it gets a statement: the machine behind
-// it may be gone, and what is sent there is a statement of which nobody knows more.
+// come for half a minute has to show that its server is there before it gets a statement: what is
+// sent to a machine that is gone is a statement of which nobody knows more. After five minutes
+// without use it is closed.
 //
 // Who waits, for what, and what ends it, all within the database's limit:
 //
@@ -31,6 +32,7 @@
 #include <vtr/core/intrusive.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/exec/quiet_timer.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/postgres/detail/line.hpp>
 #include <vtr/postgres/sign_in.hpp>
@@ -176,6 +178,9 @@ public:
   task<void> commit(line& in, std::uint32_t loan);
   // Undoes it, and waits until the server has let go of its locks, or `within`.
   task<void> undo(line& in, std::uint32_t loan);
+  // Throws what is to be said of a statement that ran and whose rows the program cannot take:
+  // `why` when nothing of it is kept or it only reads, else kept_unread.
+  [[noreturn]] static void rows_of_no_use(const question& what, error why);
 
   [[nodiscard]] database_stats stats() const noexcept;
 
@@ -219,7 +224,9 @@ private:
 
   // What the lines are up to.
   struct survey {
-    line* best = nullptr;     // of those that take a statement, the one that owes least
+    // Of those that take a statement the one that owes least, and of several the one whose first
+    // statement is youngest: an old one is a slow one.
+    line* best = nullptr;
     line* stale = nullptr;    // one that has to show first that it is alive
     std::uint32_t idle = 0;   // take a statement and owe nothing
     std::uint32_t there = 0;  // not lent, and good for a statement, now or when they were asked
@@ -238,6 +245,8 @@ private:
   [[nodiscard]] bool may_open() const noexcept;
   // Only when may_open().
   void open_one() noexcept;
+  // Closes the lines that nobody has used for minutes, and comes back for the next one.
+  void close_idle() noexcept;
   // `again`: it was woken, and there was none for it all the same.
   task<line*> wait(waiters& among, time::instant end, io::cancel_token stop, bool again);
   static void fail_all(waiters& among, const opening_failure& why) noexcept;
@@ -260,6 +269,9 @@ private:
   time::instant refused_until_{}; // no more are opened beside those that there are
   waiters singles_;
   waiters transactions_;
+  std::size_t calls_ = 0;   // whose frames are there, waiting or not
+  exec::quiet_timer retry_; // at refused_until_, while somebody waits
+  exec::quiet_timer tidy_;  // close_idle(), from the first line on
   database_stats stats_;
 
   // The last words of the server, for who asks why something failed.

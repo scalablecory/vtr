@@ -137,6 +137,8 @@ plan* session::find(const exchange& one) noexcept {
 }
 
 std::uint64_t session::size_of(exchange& one) noexcept {
+  if (one.only_sync)
+    return head;
   one.plan_ = one.said.hash != 0 ? find(one) : nullptr;
   one.prepares_ = one.plan_ == nullptr || one.plan_->number == 0;
   one.closes_ = one.plan_ != nullptr && one.prepares_ ? one.plan_->stale : 0;
@@ -162,6 +164,15 @@ void session::send(exchange& one, message_writer& out) noexcept {
   one.rows = 0;
   one.touched = 0;
   one.nothing_done = one.undone = one.again = false;
+  if (one.only_sync) {
+    out.begin('S');
+    out.end();
+    one.plan_ = nullptr;
+    one.prepares_ = false;
+    one.closes_ = 0;
+    one.at_ = step::ready;
+    return append(one);
+  }
   if (one.begins != nullptr) {
     out.begin('P');
     out.text("");
@@ -220,6 +231,9 @@ void session::send(exchange& one, message_writer& out) noexcept {
   one.at_ = one.begins != nullptr ? step::begin_parsed : step::begun;
   if (one.begins == nullptr)
     go_on(one);
+  append(one);
+}
+void session::append(exchange& one) noexcept {
   one.next_ = nullptr;
   (last_ == nullptr ? first_ : last_->next_) = &one;
   last_ = &one;
@@ -345,6 +359,9 @@ session::taken session::take_error(std::span<const std::byte> body) noexcept {
   if (first_ == nullptr)
     return {event::ended};
   exchange& one = *first_;
+  // One that commits as it goes had begun, outside of a transaction: a part of it may be kept.
+  const bool in_part = one.said.effect == statement_effect::may_commit && one.at_ == step::rows &&
+                       one.begins == nullptr && status_ == 'I';
   // The severity says whether the connection ends: a function may raise any code as an ERROR.
   if (said->severity == "FATAL" || said->severity == "PANIC") {
     if (one.nothing_done)
@@ -352,7 +369,7 @@ session::taken session::take_error(std::span<const std::byte> body) noexcept {
     // Whether it is kept nobody knows, but where the server's administrator ended a statement that
     // had not come to its end: COMMIT may have done its work by then, and so may the end of a
     // statement of its own, behind its tag.
-    if (said->code == "57P01" && one.at_ != step::ready && !one.commits) {
+    if (said->code == "57P01" && one.at_ != step::ready && !one.commits && !in_part) {
       one.failure = meaning_of(said->code);
       one.nothing_done = true;
     } else {
@@ -377,8 +394,8 @@ session::taken session::take_error(std::span<const std::byte> body) noexcept {
     }
     one.again = one.begins == nullptr;
   }
-  one.failure = meaning_of(said->code);
-  one.nothing_done = true;
+  one.failure = in_part ? error::maybe_done : meaning_of(said->code);
+  one.nothing_done = !in_part;
   one.at_ = step::ready;
   return {event::failed, &one};
 }

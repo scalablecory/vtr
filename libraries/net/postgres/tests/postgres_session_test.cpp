@@ -511,6 +511,49 @@ TEST_CASE("postgres: the end of a connection says of whom it is known that nothi
   }
 }
 
+TEST_CASE("postgres: what may commit as it goes is told as nobody knows, outside a transaction") {
+  using m = server_side;
+  const auto ended_with = [](const std::string& last, bool in_transaction, bool begun) {
+    shop now;
+    asked<void> it(add, number(3));
+    it.said.effect = vtr::postgres::statement_effect::may_commit;
+    if (in_transaction)
+      it.begins = "begin";
+    sent(now.line, it);
+    std::string bytes = in_transaction
+                            ? message('1', "") + message('2', "") + message('C', "BEGIN\0"sv)
+                            : std::string();
+    bytes += begun ? prepared_and_bound
+                   : message('1', "") + message('t', whole_number(0, 2)) + message('n', "");
+    (void)hear_all<void>(now.line, bytes + last);
+    (void)now.line.give_up();
+    return std::pair(it.failure, it.nothing_done);
+  };
+  const std::string refused = m::error_message("P0001", "no") + message('Z', "I");
+  const std::string shut = m::error_message("57P01", "shutting down", {}, "FATAL");
+  const std::pair nobody_knows(std::optional(error::maybe_done), false);
+  CHECK(ended_with(refused, false, true) == nobody_knows);
+  CHECK(ended_with(shut, false, true) == std::pair(std::optional<error>(), false));
+  // It had not begun, or it cannot commit there.
+  CHECK(ended_with(refused, false, false) == std::pair(std::optional(error::refused), true));
+  CHECK(ended_with(refused, true, true) == std::pair(std::optional(error::refused), true));
+}
+
+TEST_CASE("postgres: a sign of life is asked for without a statement, between others") {
+  shop here;
+  asked<void> first(add, number(2)), last(add, number(3)), alive(""sv, std::tuple());
+  alive.only_sync = true;
+  const std::string before = sent(here.line, first);
+  CHECK_EQ(sent(here.line, alive), std::string("S\0\0\0\4", 5));
+  const std::string behind = sent(here.line, last);
+  CHECK(!hear_all<void>(here.line, prepared_and_bound + message('C', "INSERT 0 1\0"sv) +
+                                       message('Z', "I") + message('Z', "I")));
+  CHECK_EQ(first.touched, 1u);
+  CHECK(alive.over && !alive.failure);
+  CHECK(here.line.give_up() == &last);
+  CHECK(here.line.give_up() == nullptr);
+}
+
 TEST_CASE("postgres: a code of the server's end, raised as an error, ends a statement alone") {
   shop here;
   asked<void> one(add, number(2)), behind(add, number(3));

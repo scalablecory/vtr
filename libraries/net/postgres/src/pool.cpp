@@ -59,25 +59,42 @@ std::optional<address_parts> parts_of(std::string_view address) noexcept {
   return out;
 }
 
-// Whether a statement only reads, as far as its first word says. A function that a `select` calls
-// can write all the same, so this decides only how rows that do not fit are told.
-bool only_reads(std::string_view text) noexcept {
-  sql_scanner sql(text);
-  auto part = sql.next();
-  while (part == sql_scanner::part::other && sql.found == "(")
-    part = sql.next();
-  if (part != sql_scanner::part::word || !one_of(sql.found, {"select", "show", "values", "table"}))
-    return false;
-  // `select ... into` makes a table.
-  while (part != sql_scanner::part::end && part != sql_scanner::part::unfinished) {
-    if (part == sql_scanner::part::word && same_word(sql.found, "into"))
-      return false;
-    part = sql.next();
-  }
-  return true;
+bool only_reads(const question& what) noexcept {
+  return what.said.effect == statement_effect::reads;
 }
 
+// Counts a call for as long as its frame is there.
+class inside {
+public:
+  explicit inside(std::size_t& calls) noexcept : calls_(&calls) { ++calls; }
+  inside(const inside&) = delete;
+  inside& operator=(const inside&) = delete;
+  ~inside() { --*calls_; }
+
+private:
+  std::size_t* calls_;
+};
+
+// Behind a COMMIT that nobody has heard good news of, a rollback() is no mistake.
+class unless_kept {
+public:
+  unless_kept(line& on, std::uint32_t loan) noexcept : on_(&on), loan_(loan) {}
+  unless_kept(const unless_kept&) = delete;
+  unless_kept& operator=(const unless_kept&) = delete;
+  ~unless_kept() {
+    if (on_ != nullptr)
+      on_->commit_failed(loan_);
+  }
+  void kept() noexcept { on_ = nullptr; }
+
+private:
+  line* on_;
+  std::uint32_t loan_;
+};
+
 constexpr std::string_view commit_text = "commit";
+// How long a connection stays that nobody uses.
+constexpr time::duration idle_most = time::minutes(5);
 
 [[noreturn]] void used_too_late() {
   panic("postgres: a transaction was used after its commit() or rollback()");
@@ -153,14 +170,17 @@ pool::waiter::~waiter() {
 
 pool::pool(exec::executor& loop, const network_calls& net, const database_config& how,
            std::uint32_t connections)
-    : loop_(&loop), net_(net), who_(nullptr), most_(connections), within_(how.within) {
+    : loop_(&loop), net_(net), who_(nullptr), most_(connections), within_(how.within),
+      retry_(loop, this, [](void* own) noexcept { static_cast<pool*>(own)->settle(); }),
+      tidy_(loop, this, [](void* own) noexcept { static_cast<pool*>(own)->close_idle(); }) {
   if (connections == 0 || within_ <= time::duration::zero())
     raise_error(error::bad_config);
   who_ = credentials::make(how);
 }
 pool::~pool() {
-  if (!singles_.empty() || !transactions_.empty())
-    panic("postgres: a call still waits for a connection while its database is destroyed: the "
+  // One that has been answered, or was given a connection, and has not run since, counts.
+  if (calls_ != 0)
+    panic("postgres: a call still waits for an answer while its database is destroyed: the "
           "database has to outlive the tasks that use it");
   while (line* const one = lines_.pop_front())
     one->orphan();
@@ -209,7 +229,8 @@ pool::survey pool::look_around() noexcept {
     if (one.takes()) {
       ++out.there;
       out.idle += one.under_way() == 0 ? 1 : 0;
-      if (out.best == nullptr || one.under_way() < out.best->under_way())
+      if (out.best == nullptr || one.under_way() < out.best->under_way() ||
+          (one.under_way() == out.best->under_way() && one.front_since() > out.best->front_since()))
         out.best = &one;
     } else if (one.stale()) {
       ++out.there;
@@ -274,9 +295,30 @@ void pool::settle() noexcept {
   if (now.best != nullptr && !more_can_come(now))
     while (waiter* const each = singles_.pop_front())
       each->woken.set();
+  if (waiting() != 0 && count_ < most_ && loop_->now() < refused_until_)
+    retry_.arm(refused_until_); // else those that wait would do so until something else happens
+}
+
+void pool::close_idle() noexcept {
+  while (true) {
+    const auto next =
+        std::ranges::find_if(lines_, [](const line& one) { return one.idle_for(idle_most); });
+    if (next == lines_.end())
+      break;
+    (*next).close(); // it is not idle then
+  }
+  const time::instant now = loop_->now();
+  time::instant due = now + idle_most;
+  for (const line& one : lines_)
+    if (one.idle_for(time::duration::zero()))
+      due = std::min(due, one.heard() + idle_most);
+  if (!lines_.empty())
+    tidy_.arm(due);
 }
 
 void pool::opened(line& /*which*/) noexcept {
+  if (!tidy_.armed())
+    tidy_.arm(loop_->now() + idle_most);
   --opening_;
   careful_ = false;
   refused_until_ = {}; // what stood in the way is over
@@ -310,8 +352,7 @@ void pool::gone(line& which, bool was_opening) noexcept {
 void pool::silent(line& which) noexcept {
   which.close();
   while (true) {
-    const auto next =
-        std::ranges::find_if(lines_, [](const line& one) { return !one.lent() && one.stale(); });
+    const auto next = std::ranges::find_if(lines_, [](const line& one) { return one.stale(); });
     if (next == lines_.end())
       return;
     (*next).close(); // it is not stale then
@@ -342,6 +383,7 @@ task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop,
 }
 
 task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
+  const inside here(calls_);
   line* one = transactions_.empty() ? lendable() : nullptr;
   if (one != nullptr) {
     one->lend(begin);
@@ -394,8 +436,12 @@ asked pool::put(line& on, const question& what) {
   if (lent)
     on.loan().begin = nullptr;
   if (what.commits)
-    on.give_back(); // whoever comes next stands behind it
+    on.commit_sent(); // whoever comes next stands behind it
   return {on, *made};
+}
+
+void pool::rows_of_no_use(const question& what, error why) {
+  raise_error(undone(what) || only_reads(what) ? why : error::kept_unread);
 }
 
 // Looks why a statement gave nothing. Returns when it is to be sent once more, and throws for
@@ -403,8 +449,10 @@ asked pool::put(line& on, const question& what) {
 void pool::judge(const request& one, const question& what, bool may_repeat) {
   switch (one.how) {
   case request::end::answered:
-    if (!one.nothing_done) // it ran, and only its rows are of no use
-      raise_error(undone(what) || only_reads(what.said.text) ? *one.failure : error::kept_unread);
+    if (*one.failure == error::maybe_done) // it failed, and may have kept a part before
+      raise_error(error::maybe_done);
+    if (!one.nothing_done) // it ran
+      rows_of_no_use(what, *one.failure);
     if (one.again && may_repeat)
       return;
     raise_error(*one.failure);
@@ -413,7 +461,7 @@ void pool::judge(const request& one, const question& what, bool may_repeat) {
       return; // nobody has seen it: it goes to another
     raise_error(error::connection_lost);
   case request::end::lost:
-    raise_error(undone(what) ? one.reason : error::maybe_done);
+    raise_error(undone(what) || only_reads(what) ? one.reason : error::maybe_done);
   }
 }
 
@@ -435,6 +483,7 @@ task<asked> pool::ask(question what, io::cancel_token stop) {
 // Nothing in it throws for want of memory once the statement is on the line: its caller would
 // take it for one that was not sent.
 task<asked> pool::ask_now(question what, io::cancel_token stop) {
+  const inside here(calls_);
   // Of a transaction: what is not sent is missing in it, so it must not be kept.
   line* const in = what.in;
   if (in != nullptr) {
@@ -473,7 +522,7 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
       const bool kept_nothing = undone(what);
       if (stop.requested() && !what.commits)
         co_return asked();
-      raise_error(kept_nothing ? error::timed_out : error::maybe_done);
+      raise_error(kept_nothing || only_reads(what) ? error::timed_out : error::maybe_done);
     }
     if (one->how == request::end::answered && !one->failure)
       co_return one;
@@ -493,13 +542,14 @@ task<void> pool::commit(line& in, std::uint32_t loan) {
     raise_error(error::transaction_failed);
   }
   if (in.loan().begin != nullptr) { // nothing was asked in it
-    in.give_back();
+    in.commit_sent();
     co_return;
   }
   if (!in.is_ready()) {
     in.give_back();
     raise_error(error::connection_lost);
   }
+  unless_kept guard(in, loan);
   const asked one = co_await ask({.said = {commit_text, hash_of(commit_text), 0, nullptr},
                                   .in = &in,
                                   .loan = loan,
@@ -507,11 +557,16 @@ task<void> pool::commit(line& in, std::uint32_t loan) {
                                  {});
   if (one->undone)
     raise_error(error::transaction_failed);
+  guard.kept();
 }
 
 task<void> pool::undo(line& in, std::uint32_t loan) {
-  if (in.loan().number != loan)
+  const inside here(calls_);
+  if (in.was_kept(loan))
     used_too_late();
+  if (in.loan().number != loan)
+    co_return;            // its commit() has failed: there is nothing left to undo
+  in.give_up_abandoned(); // else it would wait for what nobody wants any more
   request* const last = in.send_rollback();
   if (last == nullptr) {
     in.give_back();

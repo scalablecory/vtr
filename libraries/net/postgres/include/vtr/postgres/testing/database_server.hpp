@@ -73,6 +73,11 @@ public:
   std::size_t places = 100;
   // Takes connections and says nothing on them, from now on.
   bool silent = false;
+  // How long a request to give a statement up is on its way inside of the server, which hangs up
+  // on it when it has acted.
+  time::duration cancels_take = {};
+  // It hangs up on such a request and lets the statement run on.
+  bool ignores_cancels = false;
 
   // Ends every connection now, as a server that is restarted without a word.
   void hang_up() {
@@ -120,8 +125,12 @@ private:
     const auto done = co_await io::write_all(to, std::move(out), {}, io::write_option::flush);
     co_return done.status.has_value();
   }
-  void give_up(std::uint32_t number) {
+  task<void> give_up(std::uint32_t number) {
     ++cancels;
+    if (cancels_take > time::duration::zero())
+      (void)co_await net_->loop().sleep_for(cancels_take);
+    if (ignores_cancels)
+      co_return;
     for (visitor& one : visitors_)
       if (one.number == number && one.gives_up != nullptr)
         one.gives_up->request_cancel();
@@ -148,7 +157,7 @@ private:
         continue;
       std::string says = me.side.take({reinterpret_cast<const char*>(room.data()), *got.status});
       if (const auto number = me.side.cancels()) {
-        give_up(*number);
+        co_await give_up(*number);
         co_return;
       }
       if (!counted) {

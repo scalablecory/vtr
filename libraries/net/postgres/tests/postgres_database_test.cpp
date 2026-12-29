@@ -13,10 +13,6 @@ namespace {
 
 using namespace world;
 
-std::size_t times(const place& here, std::string_view text) {
-  return static_cast<std::size_t>(std::ranges::count(here.knows.log, text));
-}
-
 task<void> ask_for(place& here, std::int64_t id, std::vector<std::string>& names) {
   const auto found = co_await here.shop.one<product>(find_product, id);
   names[static_cast<std::size_t>(id)] = found ? std::string(found->name) : "none";

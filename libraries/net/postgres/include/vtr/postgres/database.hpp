@@ -22,10 +22,14 @@
 // Rows become a struct by the names of its members, or a single value (`one<std::int64_t>`).
 // value.hpp has the types.
 //
-// Connections. Many statements are on their way on one connection, each answered by itself; a
-// connection is opened when all that there are have work. Whatever a statement would leave on its
-// connection falls on others, so `set`, `listen` or a temporary table do not compile; statement.hpp
-// says what the compiler cannot see.
+// An answer holds the memory in which its rows came, 16 KiB or more, until it goes: one row that
+// a program keeps for long is better copied (`keep`, or `all` into an arena).
+//
+// Connections. A statement goes to a connection that has no work, and one is opened when all have
+// some, up to the most; from then on many statements are on their way on one connection, each
+// answered by itself. One that nobody uses for five minutes is closed. Whatever a statement would
+// leave on its connection falls on others, so `set`, `listen` or a temporary table do not compile;
+// statement.hpp says what the compiler cannot see.
 //
 // Time. A call takes 30 s at most (database_config::within), its wait for a connection
 // included. With a token as its last argument it can be stopped before, and gives a
@@ -79,7 +83,8 @@ enum class isolation : std::uint8_t { read_committed, repeatable_read, serializa
 // with is kept: rows that do not fit the struct are `kept_unread` then.
 //
 // A statement that failed, was stopped or came too late ends the transaction: what follows throws
-// `transaction_failed`. After its end, or when it was moved from, a use ends the program.
+// `transaction_failed`. After its end, or when it was moved from, a use ends the program; but
+// rollback() behind a commit() that failed does nothing.
 class [[nodiscard("a transaction that nobody holds is undone at once")]] transaction {
 public:
   using lives_on_network = void; // net::needs_network
@@ -132,8 +137,8 @@ public:
   [[nodiscard("nothing is kept until commit() has been awaited")]] task<void> commit() {
     return detail::commit(*pool_, in(), {});
   }
-  // Undoes all of it, and waits until others can have what it had locked. Does not throw but for
-  // memory.
+  // Undoes all of it, and waits until others can have what it had locked; a statement of it that
+  // was stopped and still runs is given up. Does not throw but for memory.
   [[nodiscard("co_await it, or let the transaction go")]] task<void> rollback() {
     return detail::undo(*pool_, in());
   }

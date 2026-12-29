@@ -165,8 +165,9 @@ public:
   [[nodiscard]] bool closing() const noexcept { return state_ == state::closing; }
   // The driver has ended, and the stream is gone.
   void ended() noexcept;
-  // The cancel request that the pool sent has ended.
-  void cancel_ended() noexcept;
+  // The cancel request that the pool sent has ended. `in_doubt`: it was sent, and nobody knows
+  // whether the server has acted on it yet.
+  void cancel_ended(bool in_doubt) noexcept;
   [[nodiscard]] std::optional<startup::cancel_key> key() const noexcept { return key_; }
 
   // --- for the pool ---------------------------------------------------------------------------
@@ -175,8 +176,11 @@ public:
   [[nodiscard]] bool takes() const noexcept {
     return state_ == state::ready && !stuck_ && !canceling_ && !looking_ && !stale();
   }
-  // It owes nothing, and nothing has come on it for so long that its server may be gone.
+  // It owes nothing, is nobody's, and nothing has come on it for that long.
+  [[nodiscard]] bool idle_for(time::duration time) const noexcept;
+  // The same for so long that its server may be gone.
   [[nodiscard]] bool stale() const noexcept;
+  [[nodiscard]] time::instant heard() const noexcept { return heard_; }
   // Asks the server for a sign of life. The line takes nothing until that has come, and ends when
   // it does not.
   void look_alive() noexcept;
@@ -185,6 +189,11 @@ public:
   [[nodiscard]] bool opening() const noexcept { return state_ == state::opening; }
   [[nodiscard]] bool lent() const noexcept { return lent_; }
   [[nodiscard]] std::size_t under_way() const noexcept { return session_.under_way(); }
+  // Since when the first of them is the first: one that runs for long already may do so for longer.
+  [[nodiscard]] time::instant front_since() const noexcept { return front_since_; }
+  // When nobody waits for anything on it, asks the server to give up what runs. What is sent
+  // meanwhile stays here until the request has ended.
+  void give_up_abandoned() noexcept;
   // Sends it, now or behind what is being sent. The line takes it, or says why not, and then it
   // is still the caller's.
   std::optional<error> send(request& one) noexcept;
@@ -207,6 +216,15 @@ public:
   [[nodiscard]] loan_state& loan() noexcept { return loan_; }
   // The transaction has sent its end, or has never begun.
   void give_back() noexcept;
+  // The same behind its COMMIT.
+  void commit_sent() noexcept;
+  // That COMMIT did not do what it should, or nobody heard of it.
+  void commit_failed(std::uint32_t number) noexcept {
+    if (kept_ == number)
+      kept_ = 0;
+  }
+  // Whether that loan ended with a COMMIT that went well, or is on its way. Known of the last one.
+  [[nodiscard]] bool was_kept(std::uint32_t number) const noexcept { return kept_ == number; }
   // Ends a transaction that has begun, and gives the line back. Nobody waits for the answer.
   void roll_back() noexcept;
   // Sends the end of a transaction that has begun; null when there is nothing to wait for: it
@@ -247,8 +265,10 @@ private:
   bool canceling_ = false; // a cancel request is on its way: it must not hit the next statement
   bool looking_ = false;   // look_alive() waits for its answer
   time::instant heard_{};  // when something came last
+  time::instant front_since_{};
   loan_state loan_;
   std::uint32_t loans_ = 0;
+  std::uint32_t kept_ = 0; // see was_kept()
 
   session session_;
   std::uint64_t finished_ = 0; // statements

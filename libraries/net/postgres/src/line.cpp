@@ -9,8 +9,10 @@ namespace vtr::postgres::detail {
 namespace {
 // How long an abandoned statement may go on before the server is asked to give it up.
 constexpr time::duration patience = time::seconds(1);
-// How long a connection on which nothing comes is taken for one whose server is there.
-constexpr time::duration trusted_for = time::seconds(10);
+// How long a connection on which nothing comes is taken for one whose server is there, and how
+// long the server has to say that it is.
+constexpr time::duration trusted_for = time::seconds(30);
+constexpr time::duration alive_within = time::seconds(2);
 // The words of a failure that are kept.
 constexpr std::size_t most_words = 500;
 } // namespace
@@ -112,24 +114,24 @@ void line::not_ready(opening_failure why, const server_words& told) noexcept {
   pool_->not_opened(why);
 }
 
-bool line::stale() const noexcept {
-  return state_ == state::ready && !looking_ && under_way() == 0 &&
-         loop_->now() - heard_ >= trusted_for;
+bool line::idle_for(time::duration time) const noexcept {
+  return state_ == state::ready && !lent_ && !looking_ && !canceling_ && under_way() == 0 &&
+         loop_->now() - heard_ >= time;
 }
+bool line::stale() const noexcept { return idle_for(trusted_for); }
 void line::look_alive() noexcept {
   heard_ = loop_->now(); // without memory it is trusted once more
   request* const question = request::make(*loop_);
   if (question == nullptr)
     return;
-  constexpr std::string_view text = "select 1"; // testing/made_up_database.hpp knows it, too
-  question->said = {text, hash_of(text), 0, nullptr};
+  question->only_sync = true;
   if (send(*question))
     return question->free();
   looking_ = true;
   leave(*question);
   // A call with little time has to have some left for another connection.
   loop_->disarm(watch_);
-  loop_->arm(watch_, loop_->now() + std::min(patience, pool_->within() / 2));
+  loop_->arm(watch_, loop_->now() + std::min(alive_within, pool_->within() / 2));
 }
 
 bool line::take_messages() noexcept {
@@ -162,19 +164,18 @@ bool line::take(char kind, std::span<const std::byte> body, std::size_t at) noex
     words_of(*whose);
     return true;
   case session::event::finished: {
-    // A single statement that leaves a transaction open would put the next ones into it. One in a
-    // transaction after which there is none has run on its own, or those behind it do: BEGIN was
-    // refused, or a function has ended it. The connection ends in both cases, and what became of
-    // those that are on their way nobody knows.
+    // A single statement that leaves a transaction open would put the next ones into it, and is
+    // undone with it. One in a transaction after which there is none has run on its own, or those
+    // behind it do: BEGIN was refused, or a function has ended it. The connection ends in both
+    // cases, and what became of those that are on their way nobody knows.
     const bool open = session_.in_transaction();
     const bool lent = whose->loan != 0;
     const bool left = lent != open;
     if (lent && whose->loan == loan_.number)
       loan_.failed = loan_.failed || !open || session_.transaction_failed();
-    if (lent && left)
+    if (left)
       whose->reason = reason_ = error::maybe_done;
-    finish(*whose,
-           lent && left && !whose->nothing_done ? request::end::lost : request::end::answered);
+    finish(*whose, left && !whose->nothing_done ? request::end::lost : request::end::answered);
     if (pool_ == nullptr)
       return !left;
     if (left)
@@ -230,6 +231,7 @@ std::uint32_t line::tell(const server_words& words) noexcept {
 
 void line::finish(request& one, request::end how) noexcept {
   ++finished_;
+  front_since_ = heard_;
   if (!one.abandoned) {
     one.how = how;
     one.over.set();
@@ -256,6 +258,8 @@ std::optional<error> line::send(request& one) noexcept {
   const auto room = gathers_.more(static_cast<std::size_t>(size));
   if (room.empty())
     return error::no_memory;
+  if (under_way() == 0)
+    front_since_ = loop_->now();
   one.at = added_;
   message_writer out(room);
   session_.send(one, out);
@@ -265,7 +269,7 @@ std::optional<error> line::send(request& one) noexcept {
   return std::nullopt;
 }
 std::span<std::byte> line::to_send() noexcept {
-  if (closing())
+  if (closing() || canceling_) // the cancel request must not hit what would go out now
     return {};
   going_.swap(gathers_);
   given_ = added_;
@@ -304,15 +308,24 @@ void line::look() noexcept {
   }
   stuck_ = true;
   loop_->arm(watch_, loop_->now() + pool_->within());
-  if (under_way() != abandoned_ || !key_)
-    return; // the request could hit one that somebody waits for
+  give_up_abandoned();
+}
+void line::give_up_abandoned() noexcept {
+  if (abandoned_ == 0 || under_way() != abandoned_) // it could hit one that somebody waits for
+    return;
+  if (!key_ || canceling_ || looking_ || closing())
+    return;
   canceling_ = true;
   hold();
   if (!pool_->cancel(*this))
-    cancel_ended();
+    cancel_ended(false);
 }
-void line::cancel_ended() noexcept {
+void line::cancel_ended(bool in_doubt) noexcept {
   canceling_ = false;
+  if (in_doubt && !closing())
+    close(); // it may still come, and hit whatever runs here by then
+  if (!gathers_.empty())
+    bell.ring();
   if (pool_ != nullptr)
     pool_->settle();
   let_go();
@@ -343,9 +356,6 @@ void line::ended() noexcept {
 void line::orphan() noexcept {
   if (lent_)
     panic("postgres: a transaction outlives its database: end it first");
-  if (abandoned_ != under_way())
-    panic("postgres: a call still waits for an answer while its database is destroyed: the "
-          "database has to outlive the tasks that use it");
   pool_ = nullptr;
   close();
 }
@@ -365,6 +375,10 @@ void line::give_back() noexcept {
   loan_ = {};
   if (pool_ != nullptr)
     pool_->settle();
+}
+void line::commit_sent() noexcept {
+  kept_ = loan_.number;
+  give_back();
 }
 request* line::send_rollback() noexcept {
   if (loan_.begin != nullptr || closing())

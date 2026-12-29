@@ -2,6 +2,8 @@
 // finished layer.
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -161,6 +163,33 @@ inline task<std::optional<error>> error_of(task<void> call) {
     throw;
   }
   co_return std::nullopt;
+}
+
+// How often the server ran a statement.
+inline std::size_t times(const place& here, std::string_view text) {
+  return static_cast<std::size_t>(std::ranges::count(here.knows.log, text));
+}
+
+// What became of a call, for one that runs beside others.
+struct outcome {
+  bool over = false;
+  std::optional<error> failure;
+};
+template <class T>
+task<void> note(outcome& out, task<T> call) {
+  out.failure = co_await error_of(std::move(call));
+  out.over = true;
+}
+
+// A call with a token; `gave` is whether it gave something.
+template <class T>
+task<void> note_stopped(bool& gave, task<std::optional<T>> call) {
+  const auto got = co_await std::move(call);
+  gave = got.has_value();
+}
+inline task<void> stop_after(place& here, time::duration time, io::cancel_source& stop) {
+  (void)co_await here.wait(time);
+  stop.request_cancel();
 }
 
 } // namespace world

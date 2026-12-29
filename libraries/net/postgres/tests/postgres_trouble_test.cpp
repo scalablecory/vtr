@@ -14,28 +14,6 @@ namespace {
 
 using namespace world;
 
-std::size_t times(const place& here, std::string_view text) {
-  return static_cast<std::size_t>(std::ranges::count(here.knows.log, text));
-}
-
-// What became of a call, for one that runs beside others.
-struct outcome {
-  bool over = false;
-  std::optional<error> failure;
-};
-template <class T>
-task<void> note(outcome& out, task<T> call) {
-  out.failure = co_await error_of(std::move(call));
-  out.over = true;
-}
-
-// A call with a token; `gave` is whether it gave something.
-template <class T>
-task<void> note_stopped(bool& gave, task<std::optional<T>> call) {
-  const auto got = co_await std::move(call);
-  gave = got.has_value();
-}
-
 } // namespace
 
 // --- the way to the server --------------------------------------------------------------------
@@ -154,7 +132,7 @@ TEST_CASE("postgres: with two connections one is never lent, so a single stateme
 TEST_CASE("postgres: slow statements that come at once each get a connection") {
   run(
       [](place& here) -> task<void> {
-        // First without any connection, then after an hour's rest, then with all of them there.
+        // First without any connection, then after a rest, then with all of them there.
         for (int round = 0; round < 3; ++round) {
           std::vector<outcome> all(20);
           const auto begin = here.net.loop().now();
@@ -167,7 +145,7 @@ TEST_CASE("postgres: slow statements that come at once each get a connection") {
           CHECK_EQ(here.server.connections, 16u);
           CHECK(here.net.loop().now() - begin < 3_s); // two rounds, and not 20
           if (round == 0)
-            (void)co_await here.wait(60_min);
+            (void)co_await here.wait(4_min);
         }
       },
       {.connections = 16});
@@ -204,7 +182,7 @@ TEST_CASE("postgres: who waits is served in turn while another connection is on 
           scope.start(note(second, here.shop.one<product>(find_product, std::int64_t{1})));
           scope.start(note(third, here.shop.one<product>(find_product, std::int64_t{2})));
         });
-        CHECK(first.failure == error::maybe_done); // it was sent
+        CHECK(first.failure == error::connection_lost);
         CHECK(second.over && third.over);
         CHECK_EQ(here.shop.stats().lent, 0u);
         const auto count = co_await here.shop.one<std::int64_t>(count_products);
@@ -236,8 +214,13 @@ TEST_CASE("postgres: the only connection is lent when there can be no second") {
 
 TEST_CASE("postgres: a connection that ends under a statement says what is known of it") {
   run([](place& here) -> task<void> {
-    // Nobody knows, of a `select` neither: it can call a function that writes.
     CHECK(co_await error_of(here.shop.one<product>(cut_read, std::int64_t{1})) ==
+          error::connection_lost);
+    // Nobody knows of one that writes, and a function that a `select` calls can write.
+    static constexpr char calls[] = "select place_order($1)";
+    here.knows.on(calls, {{"place_order", 20}},
+                  [](const given_values&) { return reply{.ends = true}; });
+    CHECK(co_await error_of(here.shop.one<std::int64_t>(calls, std::int64_t{1})) ==
           error::maybe_done);
     CHECK(co_await error_of(here.shop.execute(cut_write, std::int64_t{1})) == error::maybe_done);
     CHECK_EQ(times(here, cut_write), 1u); // and it was not sent again
@@ -326,7 +309,7 @@ TEST_CASE("postgres: a refused begin does not let its statements run alone unsee
       {}, knows);
 }
 
-TEST_CASE("postgres: a server that vanished without a word costs an idle database a second") {
+TEST_CASE("postgres: a server that vanished without a word costs an idle database two seconds") {
   run([](place& here) -> task<void> {
     (void)co_await here.shop.one<std::int64_t>(count_products);
     here.server.vanish();
@@ -334,7 +317,7 @@ TEST_CASE("postgres: a server that vanished without a word costs an idle databas
     const auto begin = here.net.loop().now();
     const auto changed = co_await here.shop.execute(take_one, std::int64_t{1});
     CHECK_EQ(changed, 1u);
-    CHECK(here.net.loop().now() - begin < 2_s);
+    CHECK(here.net.loop().now() - begin < 3_s);
     CHECK_EQ(times(here, take_one), 1u);
     CHECK_EQ(here.server.connections, 2u);
     // One that is there is kept, and is not asked while it is at work.
@@ -429,7 +412,7 @@ TEST_CASE("postgres: a statement that takes too long is told by what it may have
   run(
       [](place& here) -> task<void> {
         CHECK(co_await error_of(here.shop.one<product>(slow_read, std::int64_t{1000})) ==
-              error::maybe_done);
+              error::timed_out);
         CHECK(co_await error_of(here.shop.execute(slow_write, std::int64_t{1000})) ==
               error::maybe_done);
         // In a transaction it is not kept, and neither is the rest.
