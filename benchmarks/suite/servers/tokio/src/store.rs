@@ -21,7 +21,7 @@ use futures::{future::try_join_all, poll};
 use tokio::{task::JoinHandle, time::sleep, try_join};
 use tokio_postgres::{Client, Config, NoTls, Row, Statement, types::ToSql};
 
-use crate::{error::Failure, models::*, sessions::Session};
+use crate::{error::Failure, models::*, sessions::Session, techempower};
 
 const PAGE_SIZE: usize = 20;
 const CONNECT_PATIENCE: Duration = Duration::from_secs(15);
@@ -50,8 +50,9 @@ pub struct Account {
 }
 
 /// A connection for single statements, all of which are prepared on it.
-struct Shared {
-    client: Client,
+pub struct Shared {
+    pub client: Client,
+    pub techempower: techempower::Statements,
     customer: Statement,
     sign_in: Statement,
     session: Statement,
@@ -282,7 +283,7 @@ impl Store {
     }
 
     /// A connection for one statement, each in turn.
-    fn shared(&self) -> Result<InUse, Failure> {
+    pub fn shared(&self) -> Result<InUse, Failure> {
         let first = self.next.fetch_add(1, Relaxed);
         let connected = (0..self.shared.len())
             .find_map(|n| self.shared[(first.wrapping_add(n)) % self.shared.len()].load_full())
@@ -370,10 +371,10 @@ async fn transact(
 }
 
 /// A shared connection while it owes an answer.
-struct InUse(Option<Arc<Shared>>);
+pub struct InUse(Option<Arc<Shared>>);
 
 impl InUse {
-    fn answered(mut self) {
+    pub fn answered(mut self) {
         if let Some(shared) = self.0.take() {
             shared.owed.fetch_sub(1, Relaxed);
         }
@@ -483,6 +484,7 @@ async fn prepare(client: Client) -> Result<Shared, tokio_postgres::Error> {
         ),
     )?;
     Ok(Shared {
+        techempower: techempower::Statements::prepare(&client).await?,
         client,
         customer,
         sign_in,

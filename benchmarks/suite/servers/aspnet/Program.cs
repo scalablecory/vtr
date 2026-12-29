@@ -4,6 +4,7 @@ using System.Net;
 using System.Security.Authentication;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Encodings.Web;
+using System.Text.Unicode;
 using Enyim.Caching.Memcached;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
@@ -91,8 +92,10 @@ builder.Services.AddAuthenticationCore(options =>
     options.DefaultScheme = SessionHandler.Name;
     options.AddScheme<SessionHandler>(SessionHandler.Name, null);
 });
-builder.Services.AddWebEncoders();
+// Pages are UTF-8, so only what HTML itself uses is escaped.
+builder.Services.AddWebEncoders(encoders => encoders.TextEncoderSettings = new(UnicodeRanges.All));
 builder.Services.AddAuthorization();
+builder.Services.AddSingleton<CachedWorlds>();
 
 var app = builder.Build();
 
@@ -109,6 +112,7 @@ app.UseAuthorization();
 
 app.MapPost("/login", Calls.Login);
 app.MapGet("/counters", (Store store) => store.Counters());
+TechEmpower.Map(app);
 
 var signedIn = app.MapGroup("").RequireAuthorization();
 signedIn.MapPost("/logout", Calls.Logout);
