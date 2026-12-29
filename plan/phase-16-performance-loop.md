@@ -27,9 +27,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
         grow with its connections (decision 0287; `quic_many_bench`), and an HTTP/3 answer
         gives a turn to its own connection alone (`http3_server_bounds_test`).
-  - [ ] vtr's HTTP/3 server does not serve 10,000 connections over a real socket: at 200
-        requests a second about 20 answers came in 72 s (2026-12-29, the load tool, with
-        portable AES on both sides; not repeated since).
+  - [x] vtr's HTTP/3 server serves 10,000 connections over a real socket: 2,000 requests a
+        second by the load tool, all answered, P50 115 us and P99 1.52 ms, against 119 and
+        276 us with 100 connections, and no datagram dropped (2026-12-29, one run of 5 s
+        on 4 threads of a computer in use; `http3_first.cpp` changed to hold so many, with
+        the processor's AES and a receive buffer of 4 MiB). Its peak was 3.7 GB.
   - [x] No turn of `http3::server` looks through its connections
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
