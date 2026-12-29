@@ -69,6 +69,20 @@ std::optional<change> higher_at_the_end(std::span<const double> each, double by)
   return change{before, after, false};
 }
 
+// In the last pieces alone, too few to move the median of the last quarter.
+std::optional<change> higher_since_a_moment(std::span<const double> looked_at, std::size_t pieces,
+                                            double by) {
+  const std::size_t few = std::max<std::size_t>(3, pieces / 10);
+  const auto earlier = looked_at.first(looked_at.size() - few);
+  const auto last = looked_at.last(few);
+  const double before = median({earlier.begin(), earlier.end()});
+  const double after = median({last.begin(), last.end()});
+  if (*std::ranges::min_element(last) <= *std::ranges::max_element(earlier) ||
+      after <= before * (1 + by))
+    return std::nullopt;
+  return change{before, after, false};
+}
+
 } // namespace
 
 trend rose(std::span<const double> each, const allowed_rise& may) {
@@ -90,6 +104,8 @@ trend rose(std::span<const double> each, const allowed_rise& may) {
     out.up = change{begin, begin + risen};
   } else {
     out.up = higher_at_the_end(each, may.late);
+    if (!out.up)
+      out.late = higher_since_a_moment(looked_at, each.size(), may.late);
   }
   return out;
 }
@@ -114,19 +130,22 @@ trend grows(std::span<const double> each, double least, double part) {
   const double small = std::max(least, part * median({all.begin(), all.end()}));
   const double enough = std::max(small, sure * error);
   out.unseen = enough + mostly * error;
-  if (grown <= enough)
-    return out;
-  const double early = line_through(all.first(5)).slope;
-  const double late = line_through(all.last(5)).slope;
-  const double before = its.begin - its.slope * 3;
-  const change so_much{before, before + grown};
-  if (early > 0.3 * its.slope && late > 0.3 * its.slope && 2 * late > early &&
-      lowest.back() > *std::ranges::max_element(all.first(5)))
-    out.up = so_much;
-  else if (early > late && late * in_a_run > small) {
-    out.up = so_much;
-    out.fades = true;
+  const double highest = *std::ranges::max_element(all.first(5));
+  if (grown > enough) {
+    const double early = line_through(all.first(5)).slope;
+    const double late = line_through(all.last(5)).slope;
+    const double before = its.begin - its.slope * 3;
+    const change so_much{before, before + grown};
+    if (early > 0.3 * its.slope && late > 0.3 * its.slope && 2 * late > early &&
+        lowest.back() > highest)
+      out.up = so_much;
+    else if (early > late && late * in_a_run > small) {
+      out.up = so_much;
+      out.fades = true;
+    }
   }
+  if (!out.up && lowest.back() > highest + small)
+    out.late = change{highest, lowest.back(), false};
   return out;
 }
 

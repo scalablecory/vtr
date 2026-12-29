@@ -265,6 +265,19 @@ TEST_CASE("load: a server that keeps something of each request is told with how 
   CHECK(filling.flaws().empty());
 }
 
+TEST_CASE("load: what rose only late in the run is told with the run that would show more") {
+  long_run one(1200);
+  for (std::size_t i = 54; i < pieces; ++i) {
+    one.answers(i, 1000, 3_ms);
+    one.its.looks[i].holds.memory = 95'000'000;
+  }
+  CHECK(has(one.text(),
+            "\nOnly late in the run went P50 from 2.00 ms to 3.00 ms, P99 from 2.00 ms to 3.00 ms "
+            "and the server's memory where it was lowest from 80.0 MB to 95.0 MB. The run is too "
+            "short to say whether that goes on: --seconds 3600 tells.\nA steady rise"));
+  CHECK(one.flaws().empty());
+}
+
 TEST_CASE("load: open files and threads that become more and more are told, and a few are not") {
   long_run one(1200);
   for (std::size_t i = 0; i < pieces; ++i)

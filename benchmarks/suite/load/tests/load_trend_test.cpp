@@ -161,6 +161,50 @@ TEST_CASE("load: what is held grows when its lowest points rise to the end") {
   CHECK(!load::grows(each_of([](double i) { return 100 + i; }, 11), 1, 0).up);
 }
 
+TEST_CASE("load: a rise near the end alone is told as late, and one before it is not") {
+  // Of times: in the last six pieces of sixty, each beyond all before.
+  const auto rises = [](int at, double to) {
+    return load::rose(each_of([&](double i) { return i < at ? 100 + saw(i, 1) : to + saw(i, 1); }),
+                      may);
+  };
+  const load::trend slow = rises(54, 120);
+  CHECK(!slow.up);
+  REQUIRE(slow.late);
+  CHECK_EQ(slow.late->before, 102.0);
+  CHECK(!rises(55, 120).late);   // too short a while
+  CHECK(!rises(54, 103).late);   // one before was as slow
+  CHECK(!rises(54, 104.5).late); // under a twentieth in the middle
+  CHECK(!rises(45, 120).late);   // named by its quarter
+  CHECK(rises(45, 120).up.has_value());
+  const auto twice = [](double i) { return i < 45 ? 100.0 : i < 54 ? 120.0 : 130.0; };
+  CHECK(load::rose(each_of(twice), may).up.has_value());
+  CHECK(!load::rose(each_of(twice), may).late);
+  CHECK(!rises(60, 120).late);
+
+  // Of what is held: one step in the later half, and growth that began there.
+  const auto step = [](int at) {
+    return load::grows(each_of([&](double i) { return i < at ? 100.0 : 130.0; }), 10, 0);
+  };
+  REQUIRE(step(55).late);
+  CHECK_EQ(step(55).late->before, 100.0);
+  CHECK_EQ(step(55).late->after, 130.0);
+  CHECK(step(40).late.has_value());
+  CHECK(!step(56).late);
+  CHECK(!step(35).late); // in the earlier half, and no more since
+  const auto began =
+      load::grows(each_of([](double i) { return i < 40 ? 100.0 : 100 + 3 * (i - 39); }), 10, 0);
+  CHECK(!began.up);
+  CHECK(began.late.has_value());
+  CHECK(!load::grows(each_of([](double i) { return 100 + i; }), 10, 0).late); // it is named
+  CHECK(!load::grows(each_of([](double i) { return 100 + saw(i, 30); }), 10, 0).late);
+  // By chance hardly ever.
+  const auto late = [](const std::vector<double>& each) {
+    return load::rose(each, may).late.has_value();
+  };
+  CHECK_EQ(named(times{}, late), 0);
+  CHECK(named(times{.vary = 0.1, .alike = 0.7}, late) <= 3);
+}
+
 TEST_CASE("load: growth that slows down is told as that, and not as growth to the end") {
   const auto filling =
       load::grows(each_of([](double i) { return 100 + 100 * (1 - std::exp(-i / 20)); }), 5, 0.01);

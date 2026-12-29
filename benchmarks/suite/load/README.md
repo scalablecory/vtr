@@ -161,6 +161,10 @@ the first one:
   in most of the run can look the same, and a longer run tells.
 - **Its open files or threads still became more,** by more than four, in the same way.
 
+What rose only near the end is told and is no doubt, since the run ended too early for it:
+"Only late in the run went the server's memory where it was lowest from 80.0 MB to 95.0
+MB. The run is too short to say whether that goes on: --seconds 3600 tells."
+
 What was not named may still be there, and how much of it depends on how the times vary:
 "A steady rise of less than this over the whole run may have gone unseen: P50 3.0 %, P99
 13.2 %, the server's memory 1.00 MB, which is 72.0 MB a day." A rise of so much is named
@@ -451,10 +455,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   server's window holds back, wrong answers counted for their call, and the first look.
 - `load_words_test` (46 cases): what is typed, the first look, and every line of the
   report.
-- `load_trend_test` (8 cases): 300 made-up runs of each kind, healthy and ill, and how
+- `load_trend_test` (9 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
-- `load_course_test` (14 cases): made-up courses and every line on them, also of a run
+- `load_course_test` (15 cases): made-up courses and every line on them, also of a run
   that was ended; the last piece's end for every length up to a day; and what a process
   holds.
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
