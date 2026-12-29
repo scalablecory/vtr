@@ -739,16 +739,19 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   makes, the unicast queries sent over IPv6.
 - `hello_web_services_linux` (`tests/services_linux_test.py` on `tests/services_app.cpp`,
   `hello_web_services`, Linux alone: `web::test_services` and `web::mdns` without
-  `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS
-  notices with no default route and with `--interface nosuch0`, with `--interface eth0`
-  a unicast query over IPv4, multicast leaving by eth0 though the multicast route leads
-  to eth1, the name probed again after a link flap, and the refusal (exit 1, the line
-  naming CAP_NET_BIND_SERVICE) when setpriv drops the capability.
+  `web::ipv6`; about 5 s): discard and chargen (RFC 864's lines checked), the mDNS notices
+  with no default route and with `--interface nosuch0`, with `--interface eth0` a unicast
+  query over IPv4, multicast leaving by eth0 though the multicast route leads to eth1, the
+  name probed again after a link flap, the refusal (exit 1, the line naming
+  CAP_NET_BIND_SERVICE) when setpriv drops the capability, and the one (exit 2) when
+  RLIMIT_NOFILE is a descriptor too small for `web::connection_limit`.
 - `hello_web_many_linux` (`tests/many_linux_test.py` on `tests/many_app.cpp`,
-  `hello_web_many`, Linux alone: `web::connection_limit{1200}`; under a second): 1200
-  connections held at once over loopback, each served, the 1201st answered 503, a
-  request served again after they close, and SIGTERM's exit 0 (decision 0124: the ring's
-  table, completion queue and buffers grow with the connections).
+  `hello_web_many`, Linux alone, without a connection limit; under a second): 3,000
+  connections held at once over loopback, their requests all waiting for the process at
+  the same moment, more than its completion queue has entries, each served, a request
+  served again after they close, and SIGTERM's exit 0 (decision 0124: the ring's table and
+  buffers grow with the connections); with 300 descriptors, 170 held and each of a burst of
+  400 more told 503; with none for a connection, exit 2.
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
   rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 6
   cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
