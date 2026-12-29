@@ -150,8 +150,8 @@ if(VTR_COMPILE_TESTS)
   # query by reference, does not compile (decision 0102); case 0 compiles (and is built
   # into web_coro_test too, so -Werror and clang-tidy see it).
   set(web_coro_refused_expect "compiles" "takes web::arena& or const http::request&"
-    "takes its captures, queries and body by value"
-    "takes its captures, queries and body by value")
+    "takes its captures, queries and body bytes by value"
+    "takes its captures, queries and body bytes by value")
   foreach(n 0 1 2 3)
     add_test(NAME web_coro_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_version_includes} ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_coro_refused.cpp)
