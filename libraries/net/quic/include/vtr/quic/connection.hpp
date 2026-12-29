@@ -386,7 +386,9 @@ private:
     bool verified = false;              // path validation succeeded (8.2), or the handshake's path
     bool challenge_pending = false;     // a PATH_CHALLENGE is owed (sent by the next packet)
     bool challenge_outstanding = false; // one was sent and no matching response yet
-    std::uint32_t challenged = 0;       // PATH_CHALLENGEs of this validation, all with other data
+    bool doubtful = false;              // no answer in time to a later one: gone once it is left
+    bool probed = false; // inactive, and the peer sent a PATH_CHALLENGE there: it may come back
+    std::uint32_t challenged = 0; // PATH_CHALLENGEs of this validation, all with other data
     // The data of the last of them, from the entropy source (8.2.1): of number n at n modulo
     // the size. An answer to any of these counts.
     std::array<std::array<std::byte, 8>, 4> challenges{};
@@ -673,15 +675,19 @@ private:
   // (8.1). While a challenge is unanswered there, somebody is, so the next one is due a PTO
   // after the last, or a quarter of the validation's time so far: the last ones always go back
   // over half of it, so that an answer which takes longer than the PTO finds its challenge.
+  // From an address without an ID (`p` is paths_.size()): asks for one by spare_an_id.
   void heard_from(std::size_t p, std::size_t bytes) noexcept;
-  // The active path is proven. When fewer of the peer's IDs are unused than inactive paths have
-  // one of their own, and none is on its way, gives up the one of these that was left first, with
-  // its ID. So of four IDs one or more is always there for the next move; a peer that gives two
-  // has to answer a RETIRE_CONNECTION_ID before.
-  void spare_an_id() noexcept;
+  // The active path is proven, or the peer came to a new one and there was no ID. When fewer of the
+  // peer's IDs are unused than inactive paths have one of their own, and none is on its way, gives
+  // up the one of these that was left first, with its ID. So of four IDs one or more is always
+  // there for the next move; a peer that gives two has to answer a RETIRE_CONNECTION_ID before.
+  // A path that the peer probes is spared, unless it is `needed` for a further one: the peer
+  // would hear of the retirement only on the path that it is leaving.
+  void spare_an_id(bool needed) noexcept;
   // Server: a non-probing packet `pn` arrived on path `p`. When it is the highest so far
   // and `p` is not the active path, `p` becomes active (9.3) and, unverified, is validated;
-  // the path left is challenged (9.3.3), and measures_follow.
+  // the path left is challenged (9.3.3), or given up when it is doubtful, and measures_follow.
+  // paths_.size(): it came from an address for which there is no ID, and moves nothing.
   void maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noexcept;
   // Path `p` is active in the place of `old`. On another host congestion control and the RTT
   // estimate begin again (9.4), or are those that kept_ has from an address of that host.
@@ -694,7 +700,8 @@ private:
   // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
   // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,
-  // leaving `verified` as it is; on an entropy failure counts a path failure.
+  // leaving `verified` as it is; on an entropy failure counts a path failure. Nothing while
+  // one is unanswered: that validation goes on to its own end.
   void challenge(std::size_t p, instant now) noexcept;
   // Draws the data of the next PATH_CHALLENGE on `pa` and owes it. False, and a path failure
   // counted, when the entropy source fails.
