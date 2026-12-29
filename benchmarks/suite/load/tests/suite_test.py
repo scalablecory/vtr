@@ -301,8 +301,28 @@ class SuiteTest(unittest.TestCase):
             self.assertIn('four of something', page)
             self.assertEqual('noted for sources that have changed' in page, its == 'others')
             self.assertEqual(page.count('NOT JUDGED: nobody has said yet'), 1)  # ASP.NET Core
-            self.assertEqual(page.count('at most 20 connections to PostgreSQL'), 3)
+            self.assertEqual(page.count('started with --connections 20\n'), 3)
             self.assertEqual(page.count("written by vtr's own authors"), 1)
+
+    def test_the_settings_of_a_file_are_on_the_page_and_are_another_measure(self):
+        file = os.path.join(self.temporary.name, 'settings.json')
+        ours = {'arguments': ['--connections', '16', '--lent', '4'], 'environment': {'A': 'b'}}
+        suite.keep_json(file, {'tokio': ours})
+        words = [self.folder, '--division', '1/1/1', '--settings', file]
+        given = suite.asked_for(words).given
+        self.assertEqual((given['tokio'], given['vtr']), (ours, suite.PLAIN))
+        made = MadeUp(self.folder, starts=1)
+        made.given = given
+        page, _ = self.run_it(made)
+        self.assertIn('  started with A=b --connections 16 --lent 4\n', page)
+        with self.assertRaisesRegex(suite.Cannot, 'settings of the servers'):
+            self.run_it(MadeUp(self.folder, starts=1))
+        for wrong in ({'other': ours}, {'tokio': {'arguments': []}}, [],
+                      {'tokio': {**ours, 'arguments': '--connections 16'}},
+                      {'tokio': {**ours, 'environment': {'A': 1}}}):
+            suite.keep_json(file, wrong)
+            with self.assertRaises(suite.Cannot):
+                suite.asked_for(words)
 
     def test_the_garbage_collector_is_the_one_that_runs(self):
         os.makedirs(self.folder)

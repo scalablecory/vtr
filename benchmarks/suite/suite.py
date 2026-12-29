@@ -53,7 +53,7 @@ WARM_UP = 15  # seconds, before the first row of a start
 SHORT_WARM_UP = 3  # before each other one, for its connections; the load tool adds what it takes
 FULL_SECONDS, RATE_SECONDS = 12, 7
 CONNECTIONS = 64
-DATABASE_CONNECTIONS = 20  # conformance.Shop gives each server so many
+PLAIN = {'arguments': ['--connections', '20'], 'environment': {}}  # as conformance.Shop starts one
 QUIET = 0.25  # processors' worth of other programs that may compute
 PATIENCE = 120  # seconds to wait for that
 ROOM = 5_000_000_000  # bytes on the disk
@@ -291,7 +291,8 @@ def about(noted, known):
     `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
     if noted['runtime']:
         yield noted['runtime']
-    yield 'at most %s connections to PostgreSQL' % noted['connections']
+    yield 'started with ' + ' '.join([*('%s=%s' % each for each in noted['environment'].items()),
+                                      *noted['arguments']])
     same = known.get('sources') == noted['sources']
     settings = known.get('settings', 'nobody has noted its other settings')
     yield settings if same or not known else (
@@ -311,8 +312,9 @@ def about(noted, known):
 class Suite:
     """One folder and what is measured into it."""
 
-    def __init__(self, folder, division, servers, ways, starts, programs, elsewhere):
+    def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None):
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
+        self.given = {name: (given or {}).get(name, PLAIN) for name in servers}
         self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.judged = os.path.join(HERE, 'judged.json')
@@ -333,6 +335,7 @@ class Suite:
         """The measure, without the programs."""
         return {'format': FORMAT, 'starts': self.starts, 'servers': self.servers,
                 'ways': self.ways, 'connections': CONNECTIONS, 'cold sessions': self.cold,
+                'settings of the servers': [self.given[name] for name in self.servers],
                 'processors of the server': self.division.server,
                 'processors of the load tool': self.division.tool,
                 'processors of the databases': self.division.databases,
@@ -352,7 +355,7 @@ class Suite:
             keep_json(self.path('programs.json'), {name: {
                 'sources': '' if name in self.elsewhere else built.sources(name),
                 'runtime': runtime_of(self.programs[name], len(self.division.server)),
-                'connections': DATABASE_CONNECTIONS, 'ours': SERVERS[name].ours}
+                **self.given[name], 'ours': SERVERS[name].ours}
                                                    for name in self.servers})
             keep_json(self.path('suite.json'), now)
             return
@@ -382,6 +385,9 @@ class Suite:
     def look(self):
         """All that can be known to go wrong before an hour of work."""
         problems = [not_built(LOAD)]
+        if any(its != PLAIN for its in self.given.values()) and not hasattr(
+                conformance.Shop, 'settings'):
+            problems.append('conformance.py cannot start a server with settings of a file yet')
         for name in self.servers:
             if name in self.cannot() or name in self.elsewhere:
                 continue
@@ -419,7 +425,9 @@ class Suite:
                      '--over', ','.join(self.spoken(name)),
                      *(['--without', ','.join(left_out)] if left_out else []),
                      *(['--built-elsewhere'] if self.is_elsewhere(name) else []),
-                     self.programs[name]],
+                     self.programs[name],
+                     *(self.given[name]['arguments'] if self.given[name] != PLAIN else [])],
+                    env={**os.environ, **self.given[name]['environment']},
                     stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False,
                     preexec_fn=lambda: os.sched_setaffinity(0, self.division.server)).returncode
                 said.seek(0)
@@ -441,6 +449,8 @@ class Suite:
         try:
             shop = Measured([self.programs[name]], 'h3' if 'h3' in speaks else 'http1',
                             self.division, self.cold)
+            shop.settings = self.given[name]['arguments']
+            shop.environment = self.given[name]['environment']
             try:
                 shop.start()
                 os.sched_setaffinity(0, self.division.tool)
@@ -639,6 +649,24 @@ class Suite:
         return not any(kept.why_not(name, row) for name in self.servers for row in rows)
 
 
+def settings_in(name):
+    """The file of --settings: {server: {'arguments': [text], 'environment': {name: text}}}."""
+    given = read_json(name)
+    if given is None:
+        raise Cannot('--settings: there is no file %s' % name)
+
+    def texts(them):
+        return all(isinstance(each, str) for each in them)
+    for server, its in given.items() if isinstance(given, dict) else [('', None)]:
+        if (server not in SERVERS or not isinstance(its, dict) or set(its) != set(PLAIN)
+                or not isinstance(its['arguments'], list) or not texts(its['arguments'])
+                or not isinstance(its['environment'], dict)
+                or not texts(its['environment'].values())):
+            raise Cannot('%s: each of %s has "arguments", a list of texts, and "environment", '
+                         'names with their texts' % (name, ', '.join(SERVERS)))
+    return given
+
+
 def names_of(text, known, option):
     names = text.split(',')
     if not set(names) <= set(known) or len(set(names)) != len(names):
@@ -657,6 +685,8 @@ def asked_for(words):
     parser.add_argument('--starts', type=int, default=10)
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH',
                         help='a server that was built elsewhere')
+    parser.add_argument('--settings', metavar='FILE',
+                        help='the arguments and environment of each server, as JSON')
     said = parser.parse_args(words)
     if said.starts < 1:
         raise Cannot('--starts takes 1 or more')
@@ -671,7 +701,8 @@ def asked_for(words):
     return Suite(os.path.abspath(said.folder),
                  Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
                  names_of(said.servers, SERVERS, 'servers'),
-                 names_of(said.ways, suite_page.WAYS, 'ways'), said.starts, programs, elsewhere)
+                 names_of(said.ways, suite_page.WAYS, 'ways'), said.starts, programs, elsewhere,
+                 settings_in(said.settings) if said.settings else None)
 
 
 def main():

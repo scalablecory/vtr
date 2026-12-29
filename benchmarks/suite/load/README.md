@@ -220,6 +220,10 @@ program and of the databases. The same command goes on in a folder that was begu
 each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
 could not be measured stands there with its reason.
 
+`--settings FILE` starts servers with other arguments than `--connections 20`, as
+`{"tokio": {"arguments": ["--connections", "16"], "environment": {}}}`, and the page names
+them.
+
 **Who says that it is fair.** The page names each server's versions and settings, and who
 judged that its own project would call it a fair implementation. `../judged.json` has what
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
