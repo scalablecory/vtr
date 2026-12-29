@@ -185,6 +185,44 @@ TEST_CASE("quic shared rings: bytes sent wait for the peer from the write on, an
   }
 }
 
+TEST_CASE("quic shared rings: bytes in a connection's own small ring do not make it give way") {
+  few_rings few(1);
+  pair holder, asks;
+  holder.at(start);
+  const auto one_way = holder.h.server.open_stream(stream_kind::uni);
+  REQUIRE(one_way.has_value());
+  REQUIRE(holder.h.server.write(*one_way, pattern(10, 1), io::write_option::flush) == 10u);
+  (void)holder.h.flush(); // its turn; no acknowledgement ever comes
+  REQUIRE(holder.gets(4, 0, 100));
+  holder.at(after(9));
+  REQUIRE(holder.gets(4, 100, 1));
+  asks.at(after(18.9));
+  CHECK(!asks.gets(4, 0, 50));
+  CHECK(holder.open());
+  asks.at(after(19));
+  CHECK(asks.gets(4, 0, 50));
+  CHECK(!holder.open());
+
+  // The same stream, with a ring of the pool after its small one: that one counts.
+  (void)read_all(asks.h.server, 4);
+  pair other;
+  other.at(after(20));
+  const auto again = other.h.server.open_stream(stream_kind::uni);
+  REQUIRE(again.has_value());
+  other.h.tap = nullptr;
+  REQUIRE(other.h.server.write(*again, pattern(10, 1), io::write_option::flush) == 10u);
+  REQUIRE(other.h.settle(time::milliseconds(300)));
+  REQUIRE(few.in_use() == 0);
+  other.h.tap = [](dir d, std::vector<std::byte>&) { return d == dir::to_server; };
+  other.at(after(21));
+  REQUIRE(other.h.server.write(*again, pattern(1000, 1), io::write_option::flush) == 1000u);
+  (void)other.h.flush();
+  REQUIRE(few.in_use() == 1);
+  asks.at(after(31));
+  CHECK(asks.gets(4, 50, 50));
+  CHECK(!other.open());
+}
+
 TEST_CASE("quic shared rings: what a program writes long after the last packet is not old") {
   few_rings few(1);
   pair holder, asks;

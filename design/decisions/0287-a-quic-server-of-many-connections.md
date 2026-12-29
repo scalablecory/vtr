@@ -97,6 +97,10 @@ chosen; the evidence has both.
   none. A connection that only waits is never closed for it, and one that asks does not
   give way to itself. The rings are shared through `connection_pools`, which keeps the
   holders in order of that time; an ask looks at eight of them at most.
+- **14. A connection has three small rings of its own** (256 bytes each) for the one-way
+  streams that it opens: for a few bytes always, and for more, in pieces, when the pool is
+  dry. HTTP/3's control stream and QPACK's two are such streams, and it must close the
+  connection when it cannot write to them, with every answer under way.
 
 Not built, and proposed with it:
 

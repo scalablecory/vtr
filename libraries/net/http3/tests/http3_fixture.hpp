@@ -204,7 +204,7 @@ struct basic_fixture {
   // streams.
   stream_id control = 0, encoder_stream = 0, decoder_stream = 0;
   bool start(bool client_streams = true) {
-    if (!net.handshake())
+    if (net.server.state() != vtr::quic::conn_state::established && !net.handshake())
       return false;
     pump();
     if (!client_streams)

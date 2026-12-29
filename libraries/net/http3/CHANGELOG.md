@@ -5,9 +5,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - Over QUIC connections with memory on demand (`quic/connection_memory.hpp`): a response
-  for which there is no ring is reset with H3_INTERNAL_ERROR, and a connection whose own
-  streams (control, QPACK) get none is closed with it. A response that waits for room has
-  its ring and keeps it.
+  for which there is no ring is reset with H3_INTERNAL_ERROR. Its own streams (control,
+  QPACK) send from the QUIC connection's small rings; a connection in a storage without
+  these (`SmallRings` below 3) is closed when they get no ring. A response that waits for
+  room has its ring and keeps it.
 - Fixed: `serve` did not return after a stop when the last connection's slot went, in its
   closing period, to a new client that was then refused (no TLS session, no entropy).
 - An answer, a refusal, a read of a request's body and a handler's end give a turn to

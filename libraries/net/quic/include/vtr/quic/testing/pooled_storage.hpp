@@ -19,7 +19,7 @@ namespace vtr::quic::testing {
 // its own, which share a limit of `Limit` bytes.
 template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
           std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128,
-          std::size_t Limit = std::size_t{1} << 24>
+          std::size_t Limit = std::size_t{1} << 24, std::size_t SmallRings = 3>
 struct pooled_connection_storage {
   using limit = alloc::limited<alloc::pages>;
   using pool = paged_buffer_pool<alloc::allocator_ref<limit>>;
@@ -27,7 +27,7 @@ struct pooled_connection_storage {
   pool rings{StreamBuffer, left};
   pool handshakes{static_cast<std::uint32_t>(handshake_memory(CryptoBuffer)), left};
   connection_pools pools{rings, handshakes};
-  lean_connection_storage<Streams, SentPackets> records;
+  lean_connection_storage<Streams, SentPackets, SmallRings> records;
 
   connection_memory memory() noexcept { return records.memory(pools); }
 

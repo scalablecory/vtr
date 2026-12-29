@@ -31,6 +31,16 @@ struct roomy_client : lean {
   connection_pools wide_pools{wide, handshakes};
 };
 
+std::array<stream_id, 4> one_way_streams(connection& from) {
+  std::array<stream_id, 4> ids{};
+  for (stream_id& id : ids) {
+    const auto opened_one = from.open_stream(stream_kind::uni);
+    REQUIRE(opened_one.has_value());
+    id = *opened_one;
+  }
+  return ids;
+}
+
 } // namespace
 
 TEST_CASE("quic on demand: an idle connection holds no ring, no handshake memory, no session") {
@@ -218,6 +228,59 @@ TEST_CASE("quic on demand: a write without a ring takes nothing and says no_memo
   // An end without bytes needs none.
   held = e.client().take_all(e.client().rings);
   CHECK(e.h.client.write(0, {}, io::write_option::flush_and_shutdown_write).has_value());
+}
+
+TEST_CASE("quic on demand: one-way streams that we open take a ring of the pool for more than a "
+          "few bytes") {
+  lean_pair e;
+  e.quiet();
+  const std::array<stream_id, 4> ids = one_way_streams(e.h.server);
+  REQUIRE(e.h.server.write(ids[0], pattern(256, 1), io::write_option::flush) == 256u);
+  CHECK_EQ(e.server_rings(), 0u);
+  REQUIRE(e.h.server.write(ids[1], pattern(257, 1), io::write_option::flush) == 257u);
+  CHECK_EQ(e.server_rings(), 1u);
+  e.quiet();
+  CHECK_EQ(read_all(e.h.client, ids[0]), 256u);
+  CHECK_EQ(read_all(e.h.client, ids[1]), 257u);
+}
+
+TEST_CASE("quic on demand: one-way streams that we open send in pieces when the pool is dry, "
+          "three at a time") {
+  lean_pair ends;
+  ends.quiet();
+  connection& server = ends.h.server;
+  const std::array<stream_id, 4> ids = one_way_streams(server);
+  const auto held = ends.server().take_all(ends.server().rings);
+  (void)ends.h.events(server);
+  const auto all = pattern(1000, 3);
+  std::size_t sent = 0;
+  std::vector<std::byte> got;
+  for (int round = 0; round < 8 && sent < all.size(); ++round) {
+    const auto taken = server.write(ids[0], std::span(all).subspan(sent), io::write_option::flush);
+    REQUIRE(taken.has_value());
+    CHECK_EQ(*taken, std::min<std::size_t>(256, all.size() - sent));
+    sent += *taken;
+    if (round == 0) {
+      CHECK(server.write(ids[1], hex("01"), io::write_option::flush) == 1u);
+      CHECK(server.write(ids[2], hex("02"), io::write_option::flush) == 1u);
+      const auto fourth = server.write(ids[3], hex("03"), io::write_option::flush);
+      REQUIRE(!fourth);
+      CHECK(fourth.error() == stream_error::no_memory);
+    }
+    ends.quiet();
+    std::array<std::byte, 512> into{};
+    bool fin = false;
+    const auto n = ends.h.client.read(ids[0], into, fin);
+    REQUIRE(n.has_value());
+    got.insert(got.end(), into.begin(), into.begin() + static_cast<std::ptrdiff_t>(*n));
+    (void)ends.h.events(server); // writable, after which the next piece begins anew
+  }
+  CHECK(got == all);
+  // All of them came back, and a stream in both directions gets none.
+  CHECK(server.write(ids[3], hex("03"), io::write_option::flush) == 1u);
+  const auto both = server.write(0, hex("04"), io::write_option::flush);
+  REQUIRE(!both);
+  CHECK(both.error() == stream_error::no_memory);
 }
 
 TEST_CASE("quic on demand: a client is refused when there is no memory for its handshake") {

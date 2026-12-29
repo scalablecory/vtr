@@ -80,6 +80,19 @@ vtr::lease connection::take_ring(bool leave_one) noexcept {
   return got;
 }
 
+bool connection::take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept {
+  const bool one_way = s.rx_state == detail::recv_state::none;
+  const auto small = [&]() noexcept {
+    for (detail::small_ring& ring : mem_.small_rings)
+      if (!ring.taken)
+        return s.small = s.take_send_ring(ring.take());
+    return false;
+  };
+  if (one_way && bytes <= detail::small_ring::size && small())
+    return true;
+  return s.take_send_ring(take_ring(false)) || (one_way && small());
+}
+
 void connection::ring_moved(const detail::stream_slot* s, instant when) noexcept {
   if (mem_.holder == nullptr)
     return;
@@ -104,7 +117,7 @@ instant connection::ring_deadline(instant now) noexcept {
       crypto_tx_.empty() && crypto_rx_.empty() ? instant::max() : mem_.holder->crypto_moved;
   for (std::size_t i = 0; i < mem_.streams.size(); ++i) {
     const detail::stream_slot& s = mem_.streams[i];
-    if (!s.rx_ring.empty() || (!s.lent.empty() && !s.large))
+    if (!s.rx_ring.empty() || (!s.lent.empty() && !s.large && !s.small))
       oldest = std::min(oldest, mem_.holder->moved[i]);
   }
   return oldest == instant::max() ? oldest : oldest + cfg_.ring_timeout;

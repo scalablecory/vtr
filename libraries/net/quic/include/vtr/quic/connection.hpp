@@ -513,6 +513,9 @@ private:
   void ticket_acked() noexcept;
   // A ring for bytes to send or received (connection_pools::ring), or an empty lease.
   vtr::lease take_ring(bool leave_one) noexcept;
+  // A ring for `bytes` to send on `s`, which has none; false without. A stream that only we
+  // send on gets one of the small ones for a few bytes, and for more when the pool is dry.
+  bool take_write_ring(detail::stream_slot& s, std::size_t bytes) noexcept;
   // A ring of `s`, or (null) of the 1-RTT CRYPTO bytes, was taken or made progress at `when`.
   // Max, when the program did it, whose calls bring no time (now_ may be long past): it counts
   // from time_rings, at this connection's next send() or when somebody looks before that.

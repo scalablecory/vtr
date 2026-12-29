@@ -102,7 +102,7 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
     return std::unexpected(stream_error::finished);
   if (cfg_.send_rings != nullptr && data.size() > s->tx.room())
     s->grow(*cfg_.send_rings, cfg_.max_datagram_size);
-  if (s->tx.mem == nullptr && !data.empty() && !s->take_send_ring(take_ring(false))) {
+  if (s->tx.mem == nullptr && !data.empty() && !take_write_ring(*s, data.size())) {
     ++stats_.no_memory;
     return std::unexpected(stream_error::no_memory);
   }

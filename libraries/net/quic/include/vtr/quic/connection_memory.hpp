@@ -14,6 +14,8 @@
 //       polled, so what has begun to send does not lack one half-way.
 //     - `handshakes`: one buffer of handshake_memory() bytes from connect() or accept()
 //       until the handshake is confirmed.
+//   A few bytes on a one-way stream that this side opened lie in a small ring of the
+//   connection's own, and so do more of them, in pieces, when the pool is dry.
 //   A connection whose state is `closed` holds nothing: bytes that were not read by then are
 //   gone, and read() gives none. (They can still be read while it is closing or draining.)
 //   A dry pool is answered at once: accept() and connect() are false; a write is
@@ -181,7 +183,8 @@ struct connection_memory {
   // Both or neither. With them the connection takes from the pools what is not above: the
   // streams have no rings, and only `streams` and the last level's records are set.
   connection_pools* pools = nullptr;
-  detail::ring_holder* holder = nullptr; // whose `moved` is as long as `streams`
+  detail::ring_holder* holder = nullptr;     // whose `moved` is as long as `streams`
+  std::span<detail::small_ring> small_rings; // only with pools (lean_connection_storage)
 };
 
 // Streams: slots for streams of both sides at once (the peer's limits come out of the
@@ -231,8 +234,11 @@ struct connection_storage {
 };
 
 // What a connection holds always when the rest is taken on demand (this header's comment).
-// Streams and SentPackets as in connection_storage.
-template <std::size_t Streams = 16, std::size_t SentPackets = 128>
+// Streams and SentPackets as in connection_storage. SmallRings: this many of the one-way
+// streams that this side opens can send at the same time without a ring of the pool, in
+// pieces of detail::small_ring::size. HTTP/3's three are streams without which it closes
+// the connection.
+template <std::size_t Streams = 16, std::size_t SentPackets = 128, std::size_t SmallRings = 3>
 struct lean_connection_storage {
   static_assert(Streams > 0 && SentPackets >= 8);
 
@@ -241,6 +247,7 @@ struct lean_connection_storage {
   std::array<detail::ack_only_packet, SentPackets> ack_only{};
   std::array<instant, Streams> moved{};
   detail::ring_holder holder{};
+  std::array<detail::small_ring, SmallRings> small_rings{};
 
   connection_memory memory(connection_pools& pools) noexcept {
     connection_memory m;
@@ -250,6 +257,7 @@ struct lean_connection_storage {
     holder.moved = moved;
     m.pools = &pools;
     m.holder = &holder;
+    m.small_rings = small_rings;
     return m;
   }
 };

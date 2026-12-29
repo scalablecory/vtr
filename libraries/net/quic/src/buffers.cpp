@@ -59,6 +59,7 @@ void stream_slot::grow(buffer_pool& rings, std::size_t packet) noexcept {
   tx.move_to(ring.storage(), ring.capacity());
   lent = std::move(ring);
   large = true;
+  small = false;
 }
 
 void stream_slot::shrink() noexcept {
@@ -83,9 +84,12 @@ void stream_slot::clear() noexcept {
 }
 
 bool stream_slot::take_send_ring(vtr::lease ring) noexcept {
+  if (ring.empty())
+    return false;
   lent = std::move(ring);
   tx.mem = lent.storage();
-  return !lent.empty();
+  tx.cap = lent.capacity();
+  return true;
 }
 
 void stream_slot::drop_send_ring() noexcept {
@@ -93,7 +97,7 @@ void stream_slot::drop_send_ring() noexcept {
     return;
   tx.mem = nullptr;
   tx.cap = rx.cap; // rings on demand: both directions' are of one size
-  large = false;
+  large = small = false;
   lent.reset();
 }
 

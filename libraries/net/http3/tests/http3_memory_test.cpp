@@ -10,12 +10,17 @@ using namespace http3_fixture;
 
 namespace {
 
-using pooled = qt::pooled_connection_storage<32, 8192, 4096, 64>;
+template <std::size_t SmallRings>
+using pooled_with =
+    qt::pooled_connection_storage<32, 8192, 4096, 64, std::size_t{1} << 24, SmallRings>;
 
-struct fixture_of_pools : basic_fixture<pooled> {
+template <class pooled>
+struct fixture_over : basic_fixture<pooled> {
   using basic_fixture<pooled>::basic_fixture;
 
-  pooled::pool& rings() { return net.ss.front().rings; }
+  using basic_fixture<pooled>::net, basic_fixture<pooled>::run, basic_fixture<pooled>::reset_code;
+
+  typename pooled::pool& rings() { return net.ss.front().rings; }
   // No ring for the server from here on, until free_rings().
   void take_rings() {
     for (vtr::lease& one : pooled::take_all(rings()))
@@ -36,6 +41,8 @@ struct fixture_of_pools : basic_fixture<pooled> {
 private:
   std::vector<vtr::lease> held_;
 };
+
+using fixture_of_pools = fixture_over<pooled_with<3>>;
 
 } // namespace
 
@@ -128,7 +135,48 @@ TEST_CASE("http3 memory: a response that waits for room keeps its ring until all
   CHECK_EQ(fx.in_use(), 0u);
 }
 
+TEST_CASE("http3 memory: our own streams need no ring of the pool, so the answers go on") {
+  fixture_of_pools fx;
+  REQUIRE(fx.net.handshake());
+  fx.take_rings();
+  fx.pump(); // SETTINGS go
+  fx.free_rings();
+  REQUIRE(fx.start());
+  stream_id running = 0;
+  fx.handler = [&](stream_id id) {
+    running = id;
+    CHECK(fx.server->respond_head(id, 200, {}));
+    CHECK(fx.server->respond_data(id, text("ab"), false));
+  };
+  const stream_id first = fx.get("/");
+  REQUIRE(fx.run([&] { return running == first && !fx.offered.empty(); }));
+  fx.settle();
+  // Another answer finds no ring for itself; what it adds to the encoder's table goes.
+  const std::string value(700, 'v'); // more than one small ring
+  const vtr::http::field fields[] = {{"x-new", value}};
+  fx.handler = [&](stream_id id) {
+    fx.take_rings();
+    CHECK(!fx.server->respond(id, 204, fields, {}));
+    fx.server->release(id);
+  };
+  const stream_id second = fx.get("/");
+  CHECK(fx.reset_by_memory(second));
+  fx.settle();
+  fx.free_rings();
+  CHECK(fx.server->respond_data(first, text("cd"), true));
+  fx.server->release(first);
+  CHECK(fx.run([&] { return fx.fin[first]; }));
+  CHECK_EQ(fx.read_response(first).body, "abcd");
+  // The client's table has the entry: an answer that names it is understood.
+  fx.handler = [&](stream_id id) { CHECK(fx.server->respond(id, 204, fields, {})); };
+  const stream_id third = fx.get("/");
+  CHECK(fx.run([&] { return fx.fin[third]; }));
+  CHECK(fx.read_response(third).fields["x-new"] == value);
+  CHECK(fx.net.server.state() == vtr::quic::conn_state::established);
+}
+
 TEST_CASE("http3 memory: our own streams without a ring end the connection, and say why") {
+  using fixture_of_pools = fixture_over<pooled_with<0>>;
   // At the start: SETTINGS cannot go.
   {
     fixture_of_pools fx;

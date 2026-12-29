@@ -4,6 +4,7 @@
 // connection.hpp; the bodies are in src/buffers.cpp.
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -95,6 +96,20 @@ enum class recv_state : std::uint8_t {
   reset_read
 };
 
+// A ring of a connection's own for a few bytes to send (connection_memory::small_rings).
+struct small_ring {
+  static constexpr std::size_t size = 256;
+  std::array<std::byte, size> bytes{};
+  bool taken = false; // a stream's `lent` is this one
+
+  // This ring, which comes back when the lease ends.
+  [[nodiscard]] vtr::lease take() noexcept {
+    taken = true;
+    return vtr::lease::lend(bytes, *this);
+  }
+  void give_back() noexcept { taken = false; }
+};
+
 // One stream that is open, or room for one.
 struct stream_slot {
   bool used = false;
@@ -122,6 +137,7 @@ struct stream_slot {
        ev_stop = false;
   bool was_blocked = false; // a write found no room or credit: report writable later
   bool large = false;       // `lent` is one of config::send_rings
+  bool small = false;       // `lent` is one of connection_memory::small_rings; never both
   // The ring from a pool that `tx` works in, and the storage's, which waits meanwhile. Both
   // empty while tx has the storage's. A slot without rings of its own (rings on demand,
   // connection_memory.hpp) never has an own_ring: with nothing lent, tx.mem is null and

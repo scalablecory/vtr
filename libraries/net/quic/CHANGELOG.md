@@ -10,9 +10,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   wire. New for it: `connection_pools`, which the connections share,
   `config::ring_timeout`, `stats::no_memory`, `stream_error::no_memory` and
   `handshake_memory()`; hazards "Dry pools end connections" and "A client that sends a
-  byte in order every few seconds keeps its rings". Such a connection keeps nothing once
-  it is `closed`: bytes that were not read by then are gone. The fuzz target
-  `quic_on_demand_fuzz` compares it with fixed storage.
+  byte in order every few seconds keeps its rings". The one-way streams that a connection
+  opens have three small rings of its own (`SmallRings`), so they send when the pool is
+  dry too. Such a connection keeps nothing once it is `closed`: bytes that were not read
+  by then are gone. The fuzz target `quic_on_demand_fuzz` compares it with fixed storage.
 - Added: `tls_factory::done`, called once for each session that `make` made, when the
   server needs it no longer: its memory can serve the next client's handshake.
 - Fixed: a STOP_SENDING that the peer repeated was told to the program again
