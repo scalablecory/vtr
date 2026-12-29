@@ -123,7 +123,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   a search domain are asked of the servers alone, where RFC 6762 3 wants multicast.
 - `/etc/nsswitch.conf` and what it names: LDAP, mDNS, a container's own names.
 - A server with a link-local IPv6 address (`fe80::1%eth0`), which is skipped.
-- What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
+- What `dns` does not support: DNSSEC, and records other than addresses.
 
 ## Verification
 
@@ -143,6 +143,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   Kubernetes, and with a dead first server.
 - `knock_runs`: a connect to a name of the hosts file, and to one of the server's. Both
   are skipped where io_uring is refused, as under qemu-user.
+- `dns_linux_dnsmasq`: `host` against dnsmasq in a network namespace. 50 addresses of a
+  name come in one packet, 120 over TCP.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: a real Kubernetes cluster, a kernel built without IPv6 (the filter stands
   for one), and a read that a signal interrupts.

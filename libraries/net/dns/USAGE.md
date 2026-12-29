@@ -39,11 +39,10 @@ yours to choose. What each of them knows, beside Linux' C library with its usual
 | Addresses of one name | all | 4 at most | 4 at most | 4 at most |
 | An answer too long for a packet | asks again over TCP | the same | the same | the same, if you give it `streams` |
 
-None of the three on the right checks DNSSEC signatures, uses EDNS, with which larger
-answers come in one packet, asks for anything but addresses, or asks a server with a
-link-local IPv6 address. So for a program on Linux desktops that must find every name that
-the user can, take `getaddrinfo` in a thread, or systemd-resolved, and for other kinds of
-records c-ares.
+None of the three on the right checks DNSSEC signatures, asks for anything but addresses,
+or asks a server with a link-local IPv6 address. So for a program on Linux desktops that
+must find every name that the user can, take `getaddrinfo` in a thread, or
+systemd-resolved, and for other kinds of records c-ares.
 
 The two on the right never complete a name, because that sends it to more servers than the
 program thinks. `system_resolver` completes one with a dot only if whoever set the machine

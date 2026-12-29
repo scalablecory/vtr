@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/dns/message.hpp>
 #include <vtr/dns/resolver.hpp>
 
@@ -117,5 +118,40 @@ inline std::optional<response> parse_edns_response(std::span<const std::byte> me
   }
   return out;
 }
+
+// The questions of a resolver that asks with EDNS over UDP, by the name `questions` in its
+// source of sockets.
+struct edns_over_udp {
+  // `out` is as long as the buffer for the answer will be.
+  static std::size_t build(std::span<std::byte> out, std::uint16_t id, const name& host,
+                           std::uint16_t type) noexcept {
+    return build_question(out, id, host, type,
+                          {.answer_size = static_cast<std::uint16_t>(
+                               std::min<std::size_t>(out.size(), largest_whole_datagram))});
+  }
+  static std::optional<response> parse(std::span<const std::byte> message, std::uint16_t id,
+                                       const name& host, std::uint16_t type) noexcept {
+    return parse_edns_response(message, id, host, type);
+  }
+  // Whether `message`, which says `told`, comes from a server without EDNS that could not read
+  // the question: a format error without an OPT record (RFC 6891 7; one with it finds fault with
+  // the question itself), or "not implemented", which some say.
+  static bool not_understood(std::span<const std::byte> message, const response& told) noexcept {
+    if (told.code != rcode::format_error)
+      return told.code == rcode::not_implemented;
+    const auto edns = read_edns(message);
+    return edns && !*edns;
+  }
+};
+
+// `Sockets`, for a dns::resolver that is to ask with EDNS: an answer of up to 1,232 bytes then
+// comes in one packet, and not cut short at 512. A lookup's first question to a server has the
+// OPT record, and none that repeats it has. The buffers of the resolver's pool hold 1,232 bytes,
+// or answers are asked for that fit them.
+template <socket_source Sockets>
+struct with_edns : Sockets {
+  using questions = edns_over_udp;
+  explicit with_edns(Sockets from) noexcept : Sockets(std::move(from)) {}
+};
 
 } // namespace vtr::dns

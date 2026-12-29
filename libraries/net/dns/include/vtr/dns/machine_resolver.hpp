@@ -95,9 +95,10 @@ protected:
     unsigned& count_;
   };
 
-  // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it
-  // is 512 at most. Its lookups never have more than `most_ports` UDP sockets open; with fewer
-  // than two for each server a port may take questions without end (detail/shared_ports.hpp).
+  // `timers` outlives this. An answer over TCP has to fit into `buffer_size` bytes; over UDP it is
+  // 1,232 at most, asked for by EDNS (edns.hpp). Its lookups never have more than `most_ports` UDP
+  // sockets open; with fewer than two for each server a port may take questions without end
+  // (detail/shared_ports.hpp).
   machine_resolver(Timers& timers, Sockets sockets, Streams streams, const random::key& seed,
                    std::uint32_t buffer_size, std::size_t most_ports = detail::usual_ports)
       : timers_(&timers), sockets_(std::move(sockets), timers, most_ports),

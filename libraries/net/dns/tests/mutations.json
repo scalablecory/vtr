@@ -1,8 +1,20 @@
 [
+ {"file": "libraries/net/dns/include/vtr/dns/edns.hpp", "from": "      return told.code == rcode::not_implemented;", "to": "      return false;", "test": "dns_edns_test", "filter": "does not know the record is asked at once without", "why": "a server that says NOTIMP to an OPT record is given up"},
+ {"file": "libraries/net/dns/include/vtr/dns/edns.hpp", "from": "    return edns && !*edns;", "to": "    return edns.has_value();", "test": "dns_edns_test", "filter": "a format error from a server that knows the record", "why": "a server that knows EDNS and finds fault with the question is asked again"},
+ {"file": "libraries/net/dns/include/vtr/dns/edns.hpp", "from": "std::min<std::size_t>(out.size(), largest_whole_datagram))});", "to": "std::max<std::size_t>(0 * out.size(), largest_whole_datagram))});", "test": "dns_edns_test", "filter": "no larger answer is asked for than the buffer holds", "why": "an answer is asked for that the buffer cuts off"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "      last.opt.in_last = std::exchange(last.opt.is_new, false);", "to": "      last.opt.in_last = last.opt.in_first;", "test": "dns_edns_test", "filter": "says nothing to the record is asked again without", "why": "a server that drops questions with an OPT record is only ever sent such ones"},
+ {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "      if (told && last.opt.in_first && !last.opt.in_last &&", "to": "      if (false && told && last.opt.in_first && !last.opt.in_last &&", "test": "dns_edns_test", "filter": "a late word that the first packet was not understood", "why": "a late FORMERR to the question with an OPT record ends the one without"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "      last.opt.wanted = mine.of[at].times == 1;", "to": "      last.opt.wanted = true;", "test": "dns_edns_test", "filter": "in later rounds too", "why": "with two servers every round asks with an OPT record, which one of them drops"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "      if (mine.of[at].times == 1 && !last.opt.wanted) // ask() asked twice", "to": "      if (false && !last.opt.wanted)", "test": "dns_edns_test", "filter": "then says nothing is sent three packets", "why": "RFC 9520 3.1: a server gets a fourth packet when it did not know the OPT record"},
+ {"file": "libraries/net/dns/include/vtr/dns/question_stream.hpp", "from": "        !equal(same.qname, asked->name_) || same.type != asked->type_ || same.qclass != class_in)", "to": "        same.type != asked->type_ || same.qclass != class_in)", "test": "dns_question_stream_test", "filter": "ends the stream too when its ID", "why": "RFC 7766 7: a long answer to another name is taken by its ID alone"},
+ {"file": "libraries/net/dns/include/vtr/dns/question_stream.hpp", "from": "        !equal(same.qname, asked->name_) || same.type != asked->type_ || same.qclass != class_in)", "to": "        !equal(same.qname, asked->name_) || same.qclass != class_in)", "test": "dns_question_stream_test", "filter": "ends the stream too when its ID", "why": "RFC 7766 7: a long answer to another type is taken by its ID alone"},
+ {"file": "libraries/net/dns/include/vtr/dns/question_stream.hpp", "from": "      if (here.size() < 2 + to_question_end)", "to": "      if (here.size() < 2 + header_size)", "test": "dns_question_stream_test", "filter": "ends the stream too when its ID", "why": "the question of a long answer is read before it is here"},
+ {"file": "libraries/net/dns/include/vtr/dns/question_stream.hpp", "from": "code != rcode::no_error && code != rcode::name_error;", "to": "code != rcode::no_error;", "test": "dns_question_stream_test", "filter": "matched by its ID, for its code alone", "why": "a name is said not to exist by an answer that does not name it"},
+ {"file": "libraries/net/dns/include/vtr/dns/question_stream.hpp", "from": "    if (address_size() == 0 || host.size == 0) // a name that nobody has filled", "to": "    if (address_size() == 0)", "test": "dns_question_stream_test", "filter": "a text that is no name", "why": "a name that nobody has filled leaves as a malformed question"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (!last.socket || !(last.to == server)) {", "to": "  if (!last.socket || !(last.to == server) || true) {", "test": "dns_late_test", "filter": "after the server was asked again counts", "why": "a lone server asked again gets another socket and ID, and its answer to the first packet is refused"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  if (!last.socket || !(last.to == server)) {", "to": "  if (!last.socket) {", "test": "dns_test", "filter": "silent servers are tried in order", "why": "the question to a second server leaves from the first one's port with its ID (RFC 5452 9.2)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    last.socket.reset(); // it has replied: asked again, it gets a new question", "to": "    (void)0;", "test": "dns_late_test", "filter": "asked again only when another was silent", "expect": "survives", "why": "a server that has replied is asked again only after another was, whose socket has taken this one's place; the line gives the socket back before a retry over TCP and does not rely on that order"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    co_return judge(*r, type, last.first_sent);", "to": "    co_return judge(*r, type, sent);", "test": "dns_late_test", "filter": "lives from the first question on", "why": "a late answer lives longer than its server said: its time runs from the second packet"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    co_return judge(*said, type, last.first_sent);", "to": "    co_return judge(*said, type, sent);", "test": "dns_late_test", "filter": "lives from the first question on", "why": "a late answer lives longer than its server said: its time runs from the second packet"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        last.socket.reset();\n        co_await wait_out(until, stop);", "to": "        co_await wait_out(until, stop);", "test": "dns_exhaustion_test", "filter": "from another socket when the first one broke", "why": "a lone server is asked three times through the socket that broke"},
  {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "  unsigned attempts = 3;", "to": "  unsigned attempts = 2;", "test": "dns_late_test", "filter": "a lone silent server", "why": "two lost round trips end a lookup"},
  {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "return cfg_.timeout * 2; } // saturates", "to": "return time::duration{static_cast<std::int64_t>(static_cast<std::uint64_t>(cfg_.timeout.ns) * 2)}; } // saturates", "test": "dns_sweep_test", "filter": "with the longest wait", "why": "a wait doubled past its type is no wait, and an answer on its way is not read"},
@@ -53,10 +65,18 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    if (hop == max_cname_chain)\n      return std::nullopt;",
-  "to": "    if (hop == max_cname_chain + 5)\n      return std::nullopt;",
+  "from": "    if (hop == max_cname_chain) {",
+  "to": "    if (hop == max_cname_chain + 5) {",
   "test": "dns_test",
-  "why": "a CNAME chain longer than the limit is refused"
+  "why": "a CNAME chain longer than the limit is not followed"
+ },
+ {
+  "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
+  "from": "      out.code = rcode::server_failure;\n      return out;",
+  "to": "      return std::nullopt;",
+  "test": "dns_question_stream_test",
+  "filter": "dns stream model: random questions, answers and pieces come out as in the model",
+  "why": "too many CNAMEs are one name's failure, not a broken protocol: the model sees it without knowing parse_response"
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
@@ -158,7 +178,7 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp",
-  "from": "    if (r->truncated) {\n      ++stats_.truncated;",
+  "from": "    if (said->truncated) {\n      ++stats_.truncated;",
   "to": "    if (false) {\n      ++stats_.truncated;",
   "test": "dns_test",
   "why": "a truncated answer is not taken as an answer"
@@ -717,7 +737,7 @@
  {"file": "libraries/net/dns/include/vtr/dns/message.hpp", "from": "++pointers > max_labels + 1)", "to": "++pointers > max_labels * 8)", "test": "dns_test", "why": "a longer chain of pointers is refused, so that a name costs a bounded time"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "      if (last.flushes == flushes_ && ", "to": "      if ((last.flushes == flushes_ || true) && ", "test": "dns_test", "why": "an answer asked for before set_servers or flush is not kept"},
  {"file": "libraries/net/dns/include/vtr/dns/resolver.hpp", "from": "    ++flushes_;", "to": "    (void)flushes_;", "test": "dns_test", "why": "flush() tells the lookups under way"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        got.buffer.reset();", "to": "        (void)got;", "test": "dns_test", "why": "the truncated answer's buffer is back before the TCP retry takes one"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "        got.buffer.reset();    // before the retry takes one", "to": "        (void)got;", "test": "dns_test", "why": "the truncated answer's buffer is back before the TCP retry takes one"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/in_turn_impl.hpp", "from": "  if (detail::given_address(host, out)) {", "to": "  if (detail::given_address(host, out) && false) {", "test": "dns_test", "why": "an address as the host is its own answer (RFC 1123 2.1)"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    type = type_aaaa;\n    std::memcpy(out", "to": "    type = type_a;\n    std::memcpy(out", "test": "dns_test", "why": "an IPv6 address answers type_aaaa, not type_a"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    out.code = status::no_data;\n    out.addresses[0] = {};", "to": "    out.code = status::no_data;", "test": "dns_test", "why": "an address of the other type is not left in the answer"},
@@ -864,7 +884,7 @@
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "    vtr::lease rl = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();\n    if (!answer_is_here(last) && rl.empty()) {", "to": "    vtr::lease rl = pool_->try_acquire();\n    if (rl.empty()) {", "test": "dns_crowd_test", "filter": "needs no buffer to take it", "why": "an answer that another lookup read lies in a buffer already"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/resolver_impl.hpp", "from": "  vtr::lease l = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();\n  if (!answer_is_here(last) && l.empty()) {", "to": "  vtr::lease l = pool_->try_acquire();\n  if (l.empty()) {", "test": "dns_crowd_test", "filter": "needs no buffer to be asked again", "why": "a question that need not leave takes no buffer"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": " || !each.answer_.empty() ||", "to": " ||", "test": "dns_crowd_test", "filter": "second answer does not replace the first", "why": "the first answer counts, not a later one"},
- {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": "          !parse_response(message, id, *each.asked_, each.type_))", "to": "          false)", "test": "dns_crowd_test", "filter": "second answer does not replace the first", "why": "RFC 5452 9.1: an answer with the ID and another name is not handed to the question"},
+ {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": "          !questions::parse(message, id, *each.asked_, each.type_))", "to": "          false)", "test": "dns_crowd_test", "filter": "second answer does not replace the first", "why": "RFC 5452 9.1: an answer with the ID and another name is not handed to the question"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": "  void rest() noexcept {\n    if (on_->reader == this)", "to": "  void rest() noexcept {\n    if (false && on_->reader == this)", "test": "dns_crowd_test", "filter": "lets the others on its port read", "why": "a lookup that does not read gives the turn away"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": " && reports_ < most_reports", "to": "", "test": "dns_crowd_test", "filter": "reports refused datagrams without end", "why": "a socket that says the same for ever does not keep a lookup"},
  {"file": "libraries/net/dns/include/vtr/dns/detail/shared_ports.hpp", "from": "    while (has_question(server, id));", "to": "    while (has_question(server, id) && false);", "test": "dns_crowd_test", "filter": "never have one ID", "why": "an answer fits one question on the port"},

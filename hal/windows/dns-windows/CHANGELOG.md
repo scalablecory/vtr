@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Questions have an EDNS record (`dns`), so an answer of up to 1,232 bytes comes in one
+  packet. A server that drops such questions costs 2 s for each new name.
+Usage guide unchanged: a lookup is written as before.
 - Many lookups at once share 12 sockets, lookups of one name share one question, and of a
   burst 64 questions leave at once and then one each 0.5 ms (`dns`, "Many lookups at
   once").

@@ -113,7 +113,12 @@ vtr::task<result> resolver<Sockets, Timers, Slots, Frames, Streams, Order>::look
     }
     ++mine.of[at].times;
     const time::duration wait = round == 0 ? cfg_.timeout : later_wait();
+    if constexpr (has_edns)
+      last.opt.wanted = mine.of[at].times == 1;
     auto r = co_await ask(last, mine.each[at], wanted, type, wait, stop, watch);
+    if constexpr (has_edns)
+      if (mine.of[at].times == 1 && !last.opt.wanted) // ask() asked twice
+        ++mine.of[at].times;
     if constexpr (shares_ports)
       if (last.socket) // the server may still reply, and others read it meanwhile
         last.socket->rest();

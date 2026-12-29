@@ -3,9 +3,10 @@
 // stream in pieces of any size. The fuzzer writes such scripts, and so does
 // tests/dns_question_stream_model_test.cpp from random numbers.
 //
-// The model keeps the whole stream and reads it again from its beginning after each piece. It
-// takes parse_edns_response as given: what it says is which bytes are a message, whose
-// answer it is, and when. It knows no ID that comes back: a script asks fewer than 65,536 times.
+// The model keeps the whole stream and reads it again from its beginning after each piece: which
+// bytes are a message, whose answer it is, when, and whether the server broke the protocol. What a
+// good answer says it takes from parse_edns_response. It knows no ID that comes back: a script
+// asks fewer than 65,536 times.
 #pragma once
 
 #include <algorithm>
@@ -30,10 +31,27 @@ using bytes = std::vector<std::byte>;
 
 inline constexpr std::array names{"a.example", "B.example", "b.example", "long.name.example"};
 
+// Writes `links` CNAMEs from `host` on, the last one back to it when `in_a_loop`. Gives the name at
+// their end.
+inline dns::name write_links(dns::writer& out, const dns::name& host, unsigned links,
+                             bool in_a_loop) {
+  dns::name at = host;
+  for (unsigned i = 0; i < links; ++i) {
+    dns::name next = host;
+    if (i + 1 < links || !in_a_loop)
+      (void)next.assign(("link" + std::to_string(i)).c_str());
+    out.write_record(at, dns::type_cname, dns::class_in, 60,
+                     std::as_bytes(std::span(next.bytes).first(next.size)));
+    at = next;
+  }
+  return at;
+}
+
 // What a script brought about, so that a test can see that it did.
 struct tally {
   unsigned asked = 0, given_up = 0, answered = 0, late = 0, cut = 0, broken = 0;
-  bool differs = false; // the two disagree
+  unsigned not_followed = 0; // answers with too many CNAMEs
+  bool differs = false;      // the two disagree
 };
 
 class pair {
@@ -76,17 +94,19 @@ public:
     const unsigned code = how % 16 == 1 ? more % 16 : 0;
     const unsigned opts = how % 16 == 2 ? more % 3 : 1;
     const bool bare = how % 16 == 3, wrong_type = how % 16 == 4;
+    // CNAMEs before the address, the last of them back to the name itself in half of these.
+    const unsigned links = how % 16 == 0 ? more % 24 : 0;
     w.write_header({static_cast<std::uint16_t>(to.id + (how % 16 == 5 ? more : 0)),
                     static_cast<std::uint16_t>(0x8180 | code | (how % 16 == 6 ? dns::flag_tc : 0)),
-                    static_cast<std::uint16_t>(bare ? 0 : 1), 1, 0,
-                    static_cast<std::uint16_t>(opts)});
+                    static_cast<std::uint16_t>(bare ? 0 : 1), static_cast<std::uint16_t>(links + 1),
+                    0, static_cast<std::uint16_t>(opts)});
     if (!bare)
       w.write_question(to.host, wrong_type ? dns::type_txt : to.type, dns::class_in);
     std::array<std::byte, 1024> data{};
     data[3] = data[15] = static_cast<std::byte>(more);
     const std::span<const std::byte> zeros(data);
-    w.write_record(to.host, to.type, dns::class_in, 60,
-                   zeros.first(to.type == dns::type_a ? 4 : 16));
+    const dns::name at = write_links(w, to.host, links, more >= 128);
+    w.write_record(at, to.type, dns::class_in, 60, zeros.first(to.type == dns::type_a ? 4 : 16));
     dns::name root;
     root.size = 1;
     for (unsigned i = 0; i < opts; ++i)
@@ -147,11 +167,12 @@ private:
         broken_ = true;
         return;
       }
-      if (rest.size() < (fits ? length : 12))
+      const std::size_t looked_at = fits ? length : 12 + 255 + 4; // else to its question's end
+      if (rest.size() < looked_at)
         return;
       if (count++ == messages_) {
         ++messages_;
-        look_at(rest.first(fits ? length : 12), fits);
+        look_at(rest.first(looked_at), fits);
       }
       if (rest.size() < length)
         return;
@@ -169,18 +190,56 @@ private:
       ++seen.late;
       return;
     }
-    if (!fits) {
+    const unsigned code = std::to_integer<unsigned>(message[3]) & 0xf;
+    if (load_be16(message.data() + 4) == 0) { // without the question: 0 and 3 speak of a name
+      asked.told =
+          dns::response{.code = static_cast<dns::rcode>(code == 0 || code == 3 ? 2 : code)};
+    } else if (!is_for(message, asked)) {
+      broken_ = true;
+    } else if (!fits) {
       ++seen.cut;
       asked.told = dns::response{.truncated = true};
-    } else if (load_be16(message.data() + 4) == 0) {
-      const auto code = static_cast<dns::rcode>(std::to_integer<unsigned>(message[3]) & 0xf);
-      asked.told =
-          dns::response{.code = code == dns::rcode::no_error ? dns::rcode::server_failure : code};
     } else {
       asked.told = dns::parse_edns_response(message, asked.id, asked.host, asked.type);
       broken_ = !asked.told;
+      seen.differs |= broken_ && is_whole(message);
+      seen.not_followed +=
+          asked.told && asked.told->code == dns::rcode::server_failure && code == 0;
     }
     seen.answered += asked.told.has_value();
+  }
+  // Whether it answers a query (opcode 0), and repeats the question that was asked.
+  static bool is_for(std::span<const std::byte> message, const record& asked) {
+    dns::reader r(message);
+    r.seek(12);
+    dns::reader::question what;
+    return (std::to_integer<unsigned>(message[2]) & 0x78) == 0 &&
+           load_be16(message.data() + 4) == 1 && r.read_question(what) &&
+           equal(what.qname, asked.host) && what.type == asked.type && what.qclass == 1;
+  }
+  // Whether every record can be read, a CNAME's name too, and there is one OPT record at most, of
+  // the root. The server then kept to the protocol, whatever it says.
+  static bool is_whole(std::span<const std::byte> message) {
+    dns::reader r(message);
+    const dns::header head = *r.read_header();
+    dns::reader::question what;
+    if (!r.read_question(what))
+      return false;
+    unsigned opts = 0;
+    for (unsigned i = 0; i < 0u + head.ancount + head.nscount + head.arcount; ++i) {
+      dns::reader::record one;
+      if (!r.read_record(one))
+        return false;
+      if (one.type == dns::type_opt && (++opts > 1 || one.rname.size != 1))
+        return false;
+      if (dns::name to; one.type == dns::type_cname) {
+        dns::reader inside(message);
+        inside.seek(r.offset() - one.rdata.size());
+        if (!inside.read_name(to) || inside.offset() > r.offset())
+          return false;
+      }
+    }
+    return true;
   }
   void compare() {
     for (std::size_t slot = 0; slot < questions_.size(); ++slot) {

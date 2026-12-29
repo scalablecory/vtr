@@ -13,6 +13,8 @@
 #include <vtr/dns/question_stream.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include "../fuzz/stream_model.hpp"
+
 namespace stream_messages {
 using namespace vtr;
 
@@ -49,13 +51,22 @@ struct saying {
   std::uint32_t address = 0x0a000001; // of 4 bytes, the last ones of an IPv6 address
   std::uint16_t code = 0;             // 12 bits: the upper 8 go into the OPT record
   unsigned opt_records = 1;
-  std::size_t padding = 0;
+  std::size_t padding = 0; // so many bytes in a padding option
+  std::byte padded_with{};
+  unsigned links = 0;     // CNAMEs before the address
+  bool in_a_loop = false; // the last of them goes back to the name
   bool with_question = true, truncated = false;
 };
 
 // One message behind its length.
 inline bytes answer(std::uint16_t id, const dns::name& host, std::uint16_t type,
                     const saying& what = {}) {
+  bytes option;
+  if (what.padding != 0) {
+    option.assign(4 + what.padding, what.padded_with);
+    store_be16(option.data(), dns::option_padding);
+    store_be16(option.data() + 2, static_cast<std::uint16_t>(what.padding));
+  }
   std::array<std::byte, 6000> room{};
   dns::writer w{std::span(room).subspan(2)};
   const bool good = what.code == 0 && what.with_question && !what.truncated;
@@ -63,7 +74,7 @@ inline bytes answer(std::uint16_t id, const dns::name& host, std::uint16_t type,
       static_cast<std::uint16_t>(dns::flag_qr | dns::flag_rd | dns::flag_ra |
                                  (what.truncated ? dns::flag_tc : 0) | (what.code & 0xf));
   w.write_header({id, flags, static_cast<std::uint16_t>(what.with_question ? 1 : 0),
-                  static_cast<std::uint16_t>(good ? 1 : 0), 0,
+                  static_cast<std::uint16_t>(good ? what.links + 1 : 0), 0,
                   static_cast<std::uint16_t>(what.opt_records)});
   if (what.with_question)
     w.write_question(host, type, dns::class_in);
@@ -71,9 +82,9 @@ inline bytes answer(std::uint16_t id, const dns::name& host, std::uint16_t type,
     std::array<std::byte, 16> data{};
     const std::size_t size = type == dns::type_aaaa ? 16 : 4;
     store_be32(data.data() + size - 4, what.address);
-    w.write_record(host, type, dns::class_in, 60, std::span(data).first(size));
+    const dns::name at = stream_model::write_links(w, host, what.links, what.in_a_loop);
+    w.write_record(at, type, dns::class_in, 60, std::span(data).first(size));
   }
-  const bytes option(what.padding);
   dns::name root;
   root.size = 1;
   for (unsigned i = 0; i < what.opt_records; ++i)

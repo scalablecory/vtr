@@ -6,8 +6,12 @@
 //   dns::question_stream line(incoming, dns::carrier::encrypted, random);
 //   dns::stream_question www("www.example.com", dns::type_aaaa);
 //   line.ask(www);
-//   ... write line.to_send(outgoing) until it is empty; read into line.space();
-//   ... line.received(n), until www.answer()
+//   ... write line.to_send(outgoing) until it is empty
+//   while (!www.answer()) {
+//     ... read n bytes into line.space()
+//     if (n == 0 || !line.received(n))
+//       break; // the stream has ended, or this is no DNS
+//   }
 //
 // What the server sends is not trusted: a stream on which it breaks the protocol is of no more
 // use (`received` is false).
@@ -42,14 +46,16 @@ enum class carrier : std::uint8_t { in_the_clear, encrypted };
 class stream_question : public auto_unlink_hook {
 public:
   // `type` is type_a or type_aaaa.
-  // Throws: invalid_argument for another type, and for a text that is no host name.
+  // Throws: invalid_argument for another type, and for what no name can be: empty, longer than 253
+  // letters, or with an empty label or one over 63. The letters are not looked at, and an
+  // address is asked for like a name: resolver answers that one itself.
   stream_question(std::string_view host, std::uint16_t type) : type_(type) {
     const host_text text(host);
     if (address_size() == 0 || text.c_str() == nullptr || !name_.assign(text.c_str()))
       raise<invalid_argument>();
   }
   stream_question(const name& host, std::uint16_t type) : name_(host), type_(type) {
-    if (address_size() == 0)
+    if (address_size() == 0 || host.size == 0) // a name that nobody has filled
       raise<invalid_argument>();
   }
   stream_question(const stream_question&) = delete;
@@ -110,9 +116,10 @@ public:
 
   // Where the next bytes of the stream go; never empty until received() is false.
   [[nodiscard]] std::span<std::byte> space() noexcept { return room_.subspan(have_); }
-  // `size` bytes have come into space(). Gives their answers to the questions. False when the
-  // server broke the protocol: it answered what nobody asked, or sent no DNS. Then this and
-  // the stream are done, and what is still open is asked on another one.
+  // `size` bytes have come into space(), more than 0: a read of none is the stream's end. Gives
+  // their answers to the questions. False when the server broke the protocol: it answered what
+  // nobody asked, or sent no DNS. Then this and the stream are done. What is still open can be
+  // asked on another one once this object is destroyed.
   [[nodiscard]] bool received(std::size_t size) noexcept;
 
   // Whether a question has no answer yet.
@@ -120,6 +127,9 @@ public:
 
 private:
   static constexpr std::size_t header_size = 12, every_id = 65'536;
+  // Of a message that does not fit: the header and the longest question.
+  static constexpr std::size_t to_question_end = header_size + max_name + 4;
+  static_assert(2 + to_question_end <= least_room);
 
   [[nodiscard]] stream_question* with_id(std::uint16_t id) noexcept {
     for (stream_question& each : sent_)
@@ -131,8 +141,8 @@ private:
     intrusive_list<stream_question>::erase(done);
     done.answer_ = said;
   }
-  // `message` has a header at least, and is not whole when `cut`. False when it breaks the
-  // protocol.
+  // `message` has a header at least; when `cut`, it is the first to_question_end bytes. False
+  // when it breaks the protocol.
   bool take(std::span<const std::byte> message, bool cut) noexcept;
 
   std::span<std::byte> room_;
@@ -193,9 +203,9 @@ inline bool question_stream::received(std::size_t size) noexcept {
     if (length < header_size) {
       broken_ = true;
     } else if (2 + length > room_.size()) {
-      if (here.size() < 2 + header_size)
+      if (here.size() < 2 + to_question_end)
         break;
-      broken_ = !take(here.subspan(2, header_size), true);
+      broken_ = !take(here.subspan(2, to_question_end), true);
       skip_ = 2 + length;
     } else {
       if (here.size() < 2 + length)
@@ -211,21 +221,28 @@ inline bool question_stream::received(std::size_t size) noexcept {
 }
 
 inline bool question_stream::take(std::span<const std::byte> message, bool cut) noexcept {
-  const header head = *reader(message).read_header();
+  reader from(message);
+  const header head = *from.read_header();
   if (!head.is_response() || static_cast<std::uint16_t>(head.id - first_id_) >= used_)
     return false;
   stream_question* const asked = with_id(head.id);
   if (asked == nullptr)
     return true; // a late answer, to one that was given up
-  if (cut) {
-    finish(*asked, {.truncated = true});
-    return true;
-  }
   if (head.qdcount == 0) {
     // An answer without the question in it is matched by its ID alone (RFC 7766 7). That is how a
-    // server says that it could not read one: only its code is taken.
+    // server says that it could not read one: only its error is taken, not a word on the name.
     const auto code = static_cast<rcode>(head.flags & 0xf);
-    finish(*asked, {.code = code == rcode::no_error ? rcode::server_failure : code});
+    const bool is_error = code != rcode::no_error && code != rcode::name_error;
+    finish(*asked, {.code = is_error ? code : rcode::server_failure});
+    return true;
+  }
+  if (cut) {
+    // The question is checked here too, as parse_response does it for a whole one.
+    reader::question same;
+    if (head.opcode() != 0 || head.qdcount != 1 || !from.read_question(same) ||
+        !equal(same.qname, asked->name_) || same.type != asked->type_ || same.qclass != class_in)
+      return false;
+    finish(*asked, {.truncated = true});
     return true;
   }
   const auto said = parse_edns_response(message, head.id, asked->name_, asked->type_);

@@ -28,6 +28,7 @@ if(TARGET dns_crowd_memory_test) # its pages come from the test (refusing_pages.
   set_target_properties(dns_crowd_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(dns_crowd_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
+vtr_test(NAME dns_edns_test SOURCES tests/dns_edns_test.cpp DEPS dns executor simulation)
 vtr_test(NAME dns_question_stream_test
   SOURCES tests/dns_question_stream_test.cpp tests/dns_question_stream_model_test.cpp DEPS dns)
 vtr_test(NAME dns_pace_test SOURCES tests/dns_pace_test.cpp

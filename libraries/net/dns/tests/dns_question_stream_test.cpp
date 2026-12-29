@@ -4,6 +4,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <vector>
 #include <vtr/random/siphash.hpp>
 
@@ -237,7 +238,7 @@ TEST_CASE("dns stream: a late answer to a question that was given up is dropped,
 TEST_CASE("dns stream: an answer that is longer than the room is skipped, its question gets a "
           "truncated one, and the next is read") {
   for (const std::size_t piece : {1u, 7u, 512u, 5000u}) {
-    for (const std::size_t padding : {443u, 444u, 445u, 446u, 3000u}) {
+    for (const std::size_t padding : {439u, 440u, 441u, 442u, 3000u}) {
       bench b(carrier::encrypted, question_stream::least_room);
       stream_question large("large.example", dns::type_a), next("next.example", dns::type_a);
       b.line.ask(large);
@@ -251,12 +252,71 @@ TEST_CASE("dns stream: an answer that is longer than the room is skipped, its qu
       CHECK_EQ(address_in(next), 6u);
     }
   }
-  bench b(carrier::encrypted, question_stream::least_room);
-  stream_question q("a.example", dns::type_a);
-  b.line.ask(q);
-  const auto sent = b.sent();
-  CHECK(!feed(b.line, answer(static_cast<std::uint16_t>(sent.at(0).head.id + 1), sent[0].what.qname,
-                             dns::type_a, {.padding = 3000})));
+}
+
+TEST_CASE("dns stream: an answer that is longer than the room ends the stream too when its ID or "
+          "its question is another one") {
+  const std::string label(63, 'x');
+  const std::string longest = label + "." + label + "." + label + "." + std::string(61, 'y');
+  for (const std::string& host : {std::string("a.example"), longest}) {
+    for (const std::size_t piece : {1u, 5000u}) {
+      const auto goes_on = [&](unsigned later, bool other_host, std::uint16_t type) {
+        bench b(carrier::encrypted, question_stream::least_room);
+        stream_question q(host, dns::type_a);
+        b.line.ask(q);
+        const auto sent = b.sent();
+        dns::name of = sent.at(0).what.qname;
+        if (other_host)
+          of.bytes[of.size - 2] ^= 1; // its last letter
+        const bool good = feed(b.line,
+                               answer(static_cast<std::uint16_t>(sent[0].head.id + later), of, type,
+                                      {.padding = 3000}),
+                               piece);
+        CHECK_EQ(q.answer().has_value(), good);
+        return good;
+      };
+      CHECK(goes_on(0, false, dns::type_a));
+      CHECK(!goes_on(1, false, dns::type_a));
+      CHECK(!goes_on(0, true, dns::type_a));
+      CHECK(!goes_on(0, false, dns::type_aaaa));
+    }
+  }
+}
+
+TEST_CASE("dns stream: an answer with too many CNAMEs, or a loop of them, fails its own question, "
+          "and the stream goes on") {
+  for (const auto& [links, in_a_loop, followed] : {std::tuple{11u, false, true},
+                                                   {16u, false, true},
+                                                   {17u, false, false},
+                                                   {40u, false, false},
+                                                   {1u, true, false},
+                                                   {2u, true, false},
+                                                   {17u, true, false}}) {
+    bench b;
+    stream_question q("a.example", dns::type_a), next("next.example", dns::type_a);
+    b.line.ask(q);
+    b.line.ask(next);
+    const auto sent = b.sent();
+    CHECK(feed(b.line,
+               together({answer(sent.at(0), {.address = 5, .links = links, .in_a_loop = in_a_loop}),
+                         answer(sent.at(1), {.address = 6})})));
+    REQUIRE(q.answer().has_value());
+    CHECK(q.answer()->code == (followed ? dns::rcode::no_error : dns::rcode::server_failure));
+    CHECK_EQ(q.answer()->count, followed ? 1 : 0);
+    CHECK_EQ(address_in(next), 6u);
+  }
+}
+
+TEST_CASE("dns stream: an answer's padding may be of any bytes") {
+  for (const unsigned value : {0u, 1u, 0x0cu, 0xffu}) {
+    bench b;
+    stream_question q("a.example", dns::type_a);
+    b.line.ask(q);
+    CHECK(feed(b.line, answer(b.sent().at(0), {.address = 5,
+                                               .padding = 400,
+                                               .padded_with = static_cast<std::byte>(value)})));
+    CHECK_EQ(address_in(q), 5u);
+  }
 }
 
 TEST_CASE("dns stream: the server's own word that it was cut short is told") {
@@ -281,6 +341,10 @@ TEST_CASE("dns stream: an answer without the question in it is matched by its ID
   CHECK(feed(b.line, answer(sent.at(1), {.with_question = false})));
   REQUIRE(c.answer().has_value());
   CHECK(c.answer()->code == dns::rcode::server_failure); // "no error" of what?
+  b.line.ask(c);
+  CHECK(feed(b.line, answer(b.sent().at(0), {.code = 3, .with_question = false})));
+  REQUIRE(c.answer().has_value());
+  CHECK(c.answer()->code == dns::rcode::server_failure); // nor "no such name": which one?
 }
 
 TEST_CASE("dns stream: the upper half of the code in the OPT record counts") {
@@ -352,7 +416,9 @@ TEST_CASE("dns stream: a text that is no name, and a type without addresses, are
                 dns::type_a));
   CHECK(refused(text("a.example"), dns::type_txt));
   dns::name host;
+  CHECK(refused(host, dns::type_a)); // nobody has filled it
   CHECK(host.assign("a.example"));
+  CHECK(!refused(host, dns::type_a));
   CHECK(refused(host, dns::type_txt));
 }
 

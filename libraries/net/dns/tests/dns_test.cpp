@@ -1277,28 +1277,57 @@ TEST_CASE("dns: an answer asked for before set_servers or flush is given to its 
   }
 }
 
-TEST_CASE("dns: a CNAME loop or a chain past eight links is refused; more than four addresses "
-          "are dropped") {
-  const auto q = qname("a.example");
-  CHECK(!dns::parse_response(
-      response_with(1, "a.example", dns::type_a,
-                    {{"a.example", dns::type_cname, 60, wire_name("b.example")},
-                     {"b.example", dns::type_cname, 60, wire_name("a.example")}}),
-      1, q, dns::type_a));
+TEST_CASE("dns: an answer with a CNAME loop, or a chain past sixteen links, says server failure") {
+  const auto parsed = [](const std::vector<record_spec>& records, const char* host) {
+    const auto told = dns::parse_response(response_with(1, host, dns::type_a, records), 1,
+                                          qname(host), dns::type_a);
+    REQUIRE(told.has_value()); // it is an answer to this question, if of no use
+    return *told;
+  };
+  const auto loop = parsed({{"a.example", dns::type_cname, 60, wire_name("b.example")},
+                            {"b.example", dns::type_cname, 60, wire_name("a.example")}},
+                           "a.example");
+  CHECK(loop.code == dns::rcode::server_failure);
+  CHECK_EQ(loop.count, 0u);
+  std::vector<std::string> names;
+  for (char first = 'a'; first <= 'r'; ++first)
+    names.push_back(first + std::string(".example"));
   std::vector<record_spec> chain;
-  const char* names[] = {"a.example", "b.example", "c.example", "d.example", "e.example",
-                         "f.example", "g.example", "h.example", "i.example", "j.example"};
-  for (int i = 0; i + 1 < 10; ++i)
-    chain.push_back({names[i], dns::type_cname, 60, wire_name(names[i + 1])});
-  chain.push_back({"j.example", dns::type_a, 60, v4(web)});
-  CHECK(!dns::parse_response(response_with(1, "a.example", dns::type_a, chain), 1, q,
-                             dns::type_a)); // nine links
-  chain.erase(chain.begin());               // eight links from b
-  auto eight = dns::parse_response(response_with(1, "b.example", dns::type_a, chain), 1,
-                                   qname("b.example"), dns::type_a);
-  REQUIRE(eight.has_value());
-  CHECK_EQ(eight->count, 1u);
+  for (std::size_t i = 0; i + 1 < names.size(); ++i)
+    chain.push_back({names[i].c_str(), dns::type_cname, 60, wire_name(names[i + 1].c_str())});
+  chain.push_back({names.back().c_str(), dns::type_a, 60, v4(web)});
+  const auto seventeen = parsed(chain, "a.example");
+  CHECK(seventeen.code == dns::rcode::server_failure);
+  CHECK_EQ(seventeen.count, 0u);
+  const auto sixteen = parsed(chain, "b.example");
+  CHECK(sixteen.code == dns::rcode::no_error);
+  CHECK_EQ(sixteen.count, 1u);
+}
 
+TEST_CASE("dns: a name that is its own CNAME fails at once, over UDP and over TCP, and is asked of "
+          "the next server") {
+  const std::vector<record_spec> loop{
+      {"www.example", dns::type_cname, 60, wire_name("www.example")}};
+  const auto asked = [&](auto t, std::size_t servers) {
+    t->scripts[0].answers = loop;
+    if (servers == 2)
+      t->scripts[1].answers = {{"www.example", dns::type_a, 60, v4(web)}};
+    auto r = t->make();
+    const instant before = t->n.w.now();
+    const auto found = t->resolve(r, "www.example");
+    CHECK(t->n.w.now() - before < seconds(1)); // and not when the wait of 2 s is over
+    CHECK_EQ(t->scripts[0].queries, 1u);
+    return found.code;
+  };
+  CHECK(asked(std::make_unique<lab<>>(1), 1) == dns::status::server_failure);
+  CHECK(asked(std::make_unique<lab<>>(2), 2) == dns::status::ok);
+  auto over_tcp = std::make_unique<tcp_lab>();
+  over_tcp->scripts[0].truncated = true;
+  CHECK(asked(std::move(over_tcp), 1) == dns::status::server_failure);
+}
+
+TEST_CASE("dns: more than four addresses are dropped, and those of a wrong length skipped") {
+  const auto q = qname("a.example");
   std::vector<record_spec> many;
   for (std::uint8_t i = 1; i <= 6; ++i)
     many.push_back({"a.example", dns::type_a, 60, v4(addr(i))});

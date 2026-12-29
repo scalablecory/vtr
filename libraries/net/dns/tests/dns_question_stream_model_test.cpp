@@ -31,6 +31,7 @@ TEST_CASE("dns stream model: random questions, answers and pieces come out as in
     all.late += seen.late;
     all.cut += seen.cut;
     all.broken += seen.broken;
+    all.not_followed += seen.not_followed;
   }
   CHECK(all.asked > 50'000);
   CHECK(all.given_up > 5'000);
@@ -38,6 +39,8 @@ TEST_CASE("dns stream model: random questions, answers and pieces come out as in
   CHECK(all.late > 5'000);
   CHECK(all.cut > 1'000);
   CHECK(all.broken > 1'000);
-  std::printf("asked %u, given up %u, answered %u, late %u, cut %u, broken %u\n", all.asked,
-              all.given_up, all.answered, all.late, all.cut, all.broken);
+  CHECK(all.not_followed > 500);
+  std::printf("asked %u, given up %u, answered %u, late %u, cut %u, broken %u, not followed %u\n",
+              all.asked, all.given_up, all.answered, all.late, all.cut, all.broken,
+              all.not_followed);
 }

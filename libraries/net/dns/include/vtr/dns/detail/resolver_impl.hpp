@@ -51,8 +51,10 @@ inline std::optional<response> parse_response(std::span<const std::byte> msg, st
     }
     if (!moved)
       break;
-    if (hop == max_cname_chain)
-      return std::nullopt; // a longer chain, or a loop
+    if (hop == max_cname_chain) { // a longer chain, or a loop: this name's failure
+      out.code = rcode::server_failure;
+      return out;
+    }
   }
   reader a(msg);
   a.seek(answers_at);
@@ -223,6 +225,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       last.id = last.socket->ask_as(rng_, server, q, type);
     else
       last.id = static_cast<std::uint16_t>(rng_.next32());
+    if constexpr (has_edns)
+      last.opt.in_first = last.opt.is_new = last.opt.wanted;
   }
   // With its answer here no packet leaves, and no buffer is needed for one.
   vtr::lease l = answer_is_here(last) ? vtr::lease() : pool_->try_acquire();
@@ -231,7 +235,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     a.kind = outcome::no_resources;
     co_return a;
   }
-  const std::size_t n = answer_is_here(last) ? 0 : build_query(l.spare(), last.id, q, type);
+  const std::size_t n = answer_is_here(last) ? 0 : write_question(l.spare(), last, q, type);
   if (!answer_is_here(last) && n == 0) {
     a.kind = outcome::failure;
     co_return a;
@@ -290,8 +294,8 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       ++stats_.ignored;
       continue;
     }
-    auto r = parse_response(got.buffer.bytes(), last.id, q, type);
-    if (!r) {
+    const auto said = read_answer(got.buffer.bytes(), last, q, type);
+    if (!said) {
       ++stats_.ignored;
       continue;
     }
@@ -299,7 +303,13 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
     if constexpr (has_order)
       if (const auto known = place_of(server); known < server_count_)
         order_.heard(known);
-    if (r->truncated) {
+    if constexpr (has_edns)
+      if (without_record_now(last, got.buffer, *said)) {
+        if constexpr (watches<W>)
+          watch->waited();
+        co_return co_await ask(last, server, q, type, wait, stop, watch);
+      }
+    if (said->truncated) {
       ++stats_.truncated;
       if constexpr (has_tcp) { // the same question over TCP (RFC 7766 5, RFC 1123 6.1.3.2)
         got.buffer.reset();    // before the retry takes one
@@ -310,7 +320,7 @@ auto resolver<Sockets, Timers, Slots, Frames, Streams, Order>::ask(question& las
       a.kind = outcome::failure; // without TCP: another server may answer in full
       co_return a;
     }
-    co_return judge(*r, type, last.first_sent);
+    co_return judge(*said, type, last.first_sent);
   }
   // A lookup that ends early tells of a silent server too, once half the time is over: with a
   // limit under `timeout` no server would ever be found to be silent.

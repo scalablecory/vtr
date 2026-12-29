@@ -234,9 +234,10 @@ resolver.
   most.
 - No socket or no buffer, at any step, ends the lookup at once with `no_resources`, and no
   further server is asked (decision 0124 item 3); counted as `no_socket` and `no_buffer`.
-- CNAME chains in the answer are followed (up to eight links; an answer with a loop or a
-  longer chain is ignored, so the attempt runs out), and the TTL is the least of the chain
-  and the addresses. TTLs with the top bit set count as 0 (RFC 2181 8).
+- CNAME chains in the answer are followed (up to 16 links), and the TTL is the least of
+  the chain and the addresses. An answer with a loop or a longer chain is a failure of
+  that server, at once: the next one is asked. TTLs with the top bit set count as 0 (RFC
+  2181 8).
 - Answers are cached for at most `max_ttl` (1 day); a TTL of 0 is used once and not kept.
   NXDOMAIN and no-data answers are cached for the least of the SOA's TTL and its MINIMUM
   (RFC 2308 5), at most `max_negative_ttl` (1 hour), and not at all without an SOA. A full
@@ -293,6 +294,15 @@ went out. A refused, reset or early-ended connection, a length under a DNS heade
 past the pool's lease, an answer with TC set again or not matching the query fails the
 attempt at once and the next server is asked; a deadline that runs out is a timeout
 (`resolver_tcp_stats`: `queries`, `failures`, `timeouts`, `too_long`).
+
+The finished forms, and a `resolver` whose sockets are in `with_edns`, ask with EDNS (RFC
+6891): an answer of up to 1,232 bytes, or as many as the pool's buffers hold, comes in one
+packet instead of over TCP. A lookup's first question to a server has the OPT record. A
+server that says it does not know it (FORMERR without such a record, or NOTIMP) is asked
+again at once without. One that says nothing gets the question without it when the wait is
+over, by the same ID and port, and an answer to either counts. So a server that drops
+questions with an OPT record costs 2 s for each name that is not in the cache: nothing is
+remembered of it.
 
 `named_endpoint` gives a service's endpoint by name: A for IPv4 endpoints; AAAA for IPv6
 ones, then the A record at its mapped address when the name has no AAAA (no data).
@@ -359,7 +369,7 @@ child's own body records no chain at the child and gets the connect's chain at i
 ## Limits and frames
 - Fixed limits: 3 servers (more are dropped), `Slots` cached answers and failures (8 by
   default; 0 keeps no answer and one failure), 3 rounds over the servers, 4 addresses per
-  answer, 8 CNAME links.
+  answer, 16 CNAME links.
 - Buffers: one lease at a time for each lookup: the query's, then each datagram's, then
   the TCP retry's. A dual-stack connect's two lookups hold one each.
 - Frames: from the resolver's `Frames` allocator (a template parameter, the default pool
@@ -397,9 +407,10 @@ child's own body records no chain at the child and gets the connect's chain at i
   and not at the call: a task kept for later must not outlive the text. The forms with a
   `family` copy it at the call.
 - **No TCP without a stream source.** A resolver built with the default `no_streams`
-  cannot resolve a name whose answer does not fit in 512 bytes; the servers' truncated
-  answers count as failures. With one, an answer over TCP is bounded by the pool's lease
-  (2048 bytes in a typical pool; a longer one fails, `too_long`).
+  cannot resolve a name whose answer does not fit in 512 bytes, or 1,232 with `with_edns`;
+  the servers' truncated answers count as failures. With one, an answer over TCP is
+  bounded by the pool's lease (2048 bytes in a typical pool; a longer one fails,
+  `too_long`).
 - **`no_resources` comes at once**, so a caller that repeats the lookup pauses first: a
   loop that does not would spin until a buffer or a socket is free.
 - **A failure is remembered**, for up to `max_failure_ttl` (30 s) once it has lasted. A
@@ -413,11 +424,11 @@ child's own body records no chain at the child and gets the connect's chain at i
 ## Not supported
 
 TCP for anything but a truncated answer's retry (no TCP-first queries, no pipelining or
-connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
-DNSSEC validation, record types other than A and AAAA, the options of resolv.conf but
-`ndots`, short names, a hosts file or `localhost` in `resolver` itself (`system_resolver`
-has them), merging concurrent identical lookups in `resolver` itself (each asks on its
-own; the finished forms merge them), and more than
+connection reuse, RFC 7766 6.2.1: each retry opens its own connection; `question_stream`
+has both, for who brings the stream), DNSSEC validation, record types other than A and
+AAAA, the options of resolv.conf but `ndots`, short names, a hosts file or `localhost` in
+`resolver` itself (`system_resolver` has them), merging concurrent identical lookups in
+`resolver` itself (each asks on its own; the finished forms merge them), and more than
 `max_addresses` (4) addresses per answer (the rest are counted in `response::dropped`,
 which `result` does not carry). Of Happy Eyeballs (RFC 8305,
 `research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that need each
@@ -457,7 +468,8 @@ outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 lookups and simulated connections, and in each a connect's context given to its lookups;
 `dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`
 (2 cases) what a child's exception records, `dns_resolv_conf_test` the resolv.conf texts.
-`dns_question_stream_test` (17 cases) checks a stream's questions byte for byte and what a
+`dns_edns_test` (14 cases) has servers that know EDNS, refuse it, or say nothing to it.
+`dns_question_stream_test` (20 cases) checks a stream's questions byte for byte and what a
 server may do to it, and runs 20,000 random scripts against a slow model
 (`fuzz/stream_model.hpp`), which `dns_question_stream_fuzz` uses too.
 `dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the

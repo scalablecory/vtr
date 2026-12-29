@@ -48,6 +48,7 @@
 #include <vtr/core/intrusive.hpp>
 #include <vtr/core/panic.hpp>
 #include <vtr/dns/detail/pace.hpp>
+#include <vtr/dns/edns.hpp>
 #include <vtr/dns/either_family.hpp>
 #include <vtr/dns/message.hpp>
 #include <vtr/dns/resolver.hpp>
@@ -72,6 +73,7 @@ class shared_ports {
 
 public:
   class place;
+  using questions = edns_over_udp;
   using turn_to_ask = typename pace<Pace>::turn;
   using socket_type = place;
   using endpoint = typename plain_socket::endpoint_type;
@@ -302,7 +304,7 @@ public:
       if (!each.is(got.status->source, id))
         continue;
       if (&each == this || !each.answer_.empty() ||
-          !parse_response(message, id, *each.asked_, each.type_))
+          !questions::parse(message, id, *each.asked_, each.type_))
         return false; // its own, or nobody's
       each.answer_ = std::move(got.buffer);
       each.info_size_ = got.status->size;
@@ -328,7 +330,7 @@ public:
       return true;
     if (!got.status)
       return got.status.error() == io::error::canceled;
-    if (is(got.status->source, id_) && parse_response(got.buffer.bytes(), id_, *asked_, type_)) {
+    if (is(got.status->source, id_) && questions::parse(got.buffer.bytes(), id_, *asked_, type_)) {
       info_size_ = got.status->size;
       answer_ = std::move(got.buffer);
     }

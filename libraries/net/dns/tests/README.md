@@ -56,8 +56,16 @@ lookup runs; limits against tokens; every outcome has a text of its own.
 `tests/dns_hosts_test.cpp`: hosts files with comments, odd spaces, line ends and lines that are
 none, each read from a heap copy of exactly its size; `known_here`'s order.
 
+`tests/dns_edns_test.cpp`: the OPT record over UDP, with a socket for each question and with
+shared ones, against a server that knows it, refuses it, says nothing to it, or says so late.
+
+`tests/dns_question_stream_test.cpp`: the bytes of a stream's questions, and what a server
+may do to it. `tests/dns_question_stream_model_test.cpp` runs 20,000 random scripts against
+the slow model in `fuzz/stream_model.hpp`, and counts that each kind of answer came up.
+
 ## The fuzz targets
 
+`fuzz/question_stream_fuzz.cpp` runs a script of questions and answers against the same model.
 `fuzz/message_fuzz.cpp` fuzzes the reader, a name round trip and `parse_response`,
 seeded from `fuzz/corpus/`. `fuzz/hosts_fuzz.cpp` fuzzes `find_in_hosts` and `known_here`,
 seeded from `fuzz/hosts_corpus/`.

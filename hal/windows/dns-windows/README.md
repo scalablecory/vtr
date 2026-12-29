@@ -113,7 +113,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
 - A hosts file that was moved with the registry's `DataBasePath`.
 - What `iphelper` leaves out: servers with a link-local IPv6 address, and the parents of
   the machine's domain as suffixes.
-- What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
+- What `dns` does not support: DNSSEC, and records other than addresses.
 
 ## Verification
 
