@@ -75,6 +75,12 @@ costs that no trace asks for stay in 12k, 12j and 17.
           the idle timeout. Whether a full server should send a PING to who has been
           silent longest, before it turns a newcomer away, is not decided: it costs a
           round trip in which the newcomer waits, and the packets.
+    - [ ] A timeout judges by what was read, not by what had arrived. While datagrams wait
+          in the 8 MiB, which anybody can fill, the timers go on: a PTO can send probes
+          and an idle timeout can close although the ACK lies there already (found by
+          reading; no case shown). They are some 6,000 full datagrams or 100,000 small
+          ones; how long one core takes for them is to be measured first. The design, its
+          rules and its test: `plan/adhoc/quic-timers-and-backlog.md`.
   - [x] An ended stream costs no packet: the client's credit for new streams goes with the
         next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
         name is found by its length. A request of the same trial takes 28,200 instructions
@@ -139,7 +145,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
           and not 2.21 at 20 ms, 12.12 s and not 7.82 at 100 ms. The new host's validation
           stayed open between the copies, so a copy drew no PATH_CHALLENGE and its
           allowance went to data that was lost there. Now each draws one, within the
-          deadline of the first: 2.21 s and 8.69 s (`quic_paths_test`).
+          deadline of the first: 2.21 s and 8.69 s (`quic_paths_test`). With half of the
+          packets copied and 30 % loss, 4 of 200 connections of its reader's worlds ended
+          with NO_VIABLE_PATH, and 3 of the same 200 before; nothing is planned for that.
+    - [x] A client with an empty connection ID that moves with a new ID of the server's is
+          followed: the server looked for an unused ID of the client's, which it can never
+          have (RFC 9000 5.1.1; `quic_paths_test`).
+    - [ ] `connection::migrate` has no `now`: it counts from the client's last call. After
+          five quiet seconds the move's validation has run out before it begins, and the
+          client stays on its old path until it is asked again (seen in a test at 10 ms
+          one way). The driver does not call `migrate`; give it the time before one does.
     - [ ] The random worlds of moves (`fourteen`, `tenworlds`) as a test in the tree, and
           a path's state as one enum in place of flags.
     - [ ] `quic_on_demand_fuzz` bounds one input's work: 4,749 inputs in 60 s prove little.

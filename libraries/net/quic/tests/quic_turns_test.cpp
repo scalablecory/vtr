@@ -2,6 +2,7 @@
 // whose clients are driven by hand here, on the simulator's datagram sockets and virtual time.
 #include <algorithm>
 #include <coroutine>
+#include <exception>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -14,6 +15,7 @@
 
 #include <vtr/quic/testing/fake_tls.hpp>
 #include <vtr/sim/devices.hpp>
+#include <vtr/sim/search.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -540,6 +542,77 @@ TEST_CASE("quic turns: a crowd that finds no buffer is kept, and served when the
   for (std::size_t i = 0; i < crowd::many; ++i)
     heard += c.in.log.of(c.in.guests[i]->server) != 0;
   CHECK_EQ(heard, crowd::many - crowd::late);
+}
+
+namespace {
+// A coroutine whose frame the test destroys when it likes.
+struct by_hand {
+  struct promise_type : vtr::async_frame {
+    std::exception_ptr failed;
+    by_hand get_return_object() {
+      return {std::coroutine_handle<promise_type>::from_promise(*this)};
+    }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() noexcept {}
+    void unhandled_exception() noexcept { failed = std::current_exception(); }
+  };
+  std::coroutine_handle<promise_type> frame;
+};
+by_hand serve_by_hand(hall& in) { co_await in.serving->serve(*in.ep, in.log, in.stop.token()); }
+
+// A server ends four times while it waits: for a datagram, for time or for a buffer, now and
+// then woken a moment before. After each, wake() finds nobody; the last one serves.
+void ends_while_it_waits(sim::trial& t) {
+  auto& dice = t.dice();
+  const auto some = [&dice](std::uint64_t below) {
+    return time::microseconds(static_cast<std::int64_t>(dice.below(below)));
+  };
+  hall in(6);
+  std::vector<vtr::lease> hoard;
+  in.log.on_turn = [&](connection&) { in.work(some(90)); };
+  in.server_socket->receiving = io::error::no_buffer_space;
+  const auto ask = [&](guest& who) {
+    (void)who.client.ping();
+    in.post(who.client);
+  };
+  for (int life = 0; life < 4; ++life) {
+    in.server_socket->failures = dice.chance(0.3) ? static_cast<int>(dice.below(5)) : 0;
+    if (dice.chance(0.25))
+      for (vtr::lease next; !(next = in.pool.try_acquire()).empty();)
+        hoard.push_back(std::move(next));
+    const by_hand one = serve_by_hand(in);
+    for (std::uint64_t i = dice.below(6); i > 0; --i) {
+      ask(*in.guests[dice.below(in.guests.size())]);
+      if (dice.chance(0.5))
+        in.serving->wake(in.guests[dice.below(in.guests.size())]->server);
+      in.run(some(300));
+    }
+    t.must(!one.frame.done(), "it waits");
+    if (dice.chance(0.5))
+      in.serving->wake(); // it has not run on yet
+    one.frame.destroy();
+    in.serving->wake();
+    in.serving->wake(in.guests[0]->server);
+    in.run(some(300));
+    hoard.clear();
+  }
+  in.server_socket->failures = 0;
+  const by_hand last = serve_by_hand(in);
+  in.run(time::milliseconds(50));
+  in.log.turns.clear();
+  ask(*in.guests[3]);
+  in.run(time::milliseconds(40));
+  t.must(in.log.of(in.guests[3]->server) >= 1, "the next one serves");
+  t.must(in.ep->consistent(true), "the endpoint's lists say what the connections do");
+  last.frame.destroy();
+  in.run(time::milliseconds(1)); // the simulator gives the buffers back
+}
+} // namespace
+
+TEST_CASE("quic turns: a server that is destroyed while it waits leaves nothing behind, and "
+          "another one goes on with its endpoint") {
+  CHECK(sim::search(100, ends_while_it_waits));
 }
 
 TEST_CASE("quic turns: a server that waits, or has little to do, never looks for a crowd") {

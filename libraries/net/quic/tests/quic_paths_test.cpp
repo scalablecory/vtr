@@ -991,10 +991,13 @@ TEST_CASE("quic paths: a client that moves on purpose again and again is followe
     double loss;
     std::uint64_t ids; // of the client's that the server holds
     std::uint64_t seed;
+    std::size_t id_length; // of the client's
   };
-  for (const world& a : {world{0, 4, 1}, world{0, 2, 1}, world{0.05, 4, 1}, world{0.05, 4, 2},
-                         world{0.05, 4, 3}, world{0.2, 4, 1}, world{0.2, 4, 2}, world{0.2, 4, 3}}) {
-    harness h({.seed = a.seed, .link = {.loss = a.loss}});
+  for (const world& a :
+       {world{0, 4, 1, 8}, world{0, 2, 1, 8}, world{0.05, 4, 1, 8}, world{0.05, 4, 2, 8},
+        world{0.05, 4, 3, 8}, world{0.2, 4, 1, 8}, world{0.2, 4, 2, 8}, world{0.2, 4, 3, 8},
+        world{0, 4, 1, 0}, world{0.05, 4, 1, 0}, world{0.2, 4, 1, 0}, world{0.2, 4, 2, 0}}) {
+    harness h({.seed = a.seed, .link = {.loss = a.loss}, .client_cid_length = a.id_length});
     h.scfg->active_connection_id_limit = a.ids;
     h.reconfigure_server();
     REQUIRE(h.handshake());
@@ -1023,6 +1026,55 @@ TEST_CASE("quic paths: a client that moves on purpose again and again is followe
     CHECK(h.server.statistics().migrations >= 10u);
     CHECK(h.client.state() == conn_state::established);
   }
+}
+
+TEST_CASE("quic paths: a client with an empty connection ID is followed when it takes a new ID of "
+          "the server's and when it keeps the old one, and both its addresses are challenged "
+          "(5.1.1, 9.3.3, 9.5)") {
+  established<> pair({.client_cid_length = 0});
+  auto& net = pair.h;
+  path_log log(pair);
+  struct step {
+    bool on_purpose; // else a NAT gives the client another address, and it does not know
+    path_address place;
+  };
+  std::uint8_t local = 0;
+  std::uint64_t kept = 0;
+  for (const step& a : {step{true, addr(3, 50001)}, step{true, addr(5, 50003)},
+                        step{false, addr(7, 50005)}, step{true, addr(9, 50007)}}) {
+    const auto left = net.server.peer_address();
+    const auto proven = net.server.statistics().paths_validated;
+    log.all.clear();
+    if (a.on_purpose)
+      local ^= 1;
+    net.client_addr[local] = a.place;
+    net.client.on_timeout(net.now); // migrate() counts from the client's last call
+    if (a.on_purpose)
+      REQUIRE(net.client.migrate(local));
+    else
+      REQUIRE(net.client.write(0, hex("05"), io::write_option::flush).has_value());
+    kept += !a.on_purpose;
+    REQUIRE(net.run_until([&] { return moved_to(net, a.place); }, time::seconds(1)));
+    REQUIRE(net.run_until([&] { return net.server.statistics().paths_validated > proven; },
+                          time::seconds(1)));
+    bool new_one = false, old_one = false;
+    for (const auto& x : log.all) {
+      new_one |= x.way == dir::to_client && x.challenge && x.to == a.place;
+      old_one |= x.way == dir::to_client && x.challenge && x.to == left;
+    }
+    CHECK(new_one);
+    CHECK(old_one);
+    CHECK_EQ(net.server.statistics().cid_reused, kept);
+    transfer down{net.server, net.client, *net.server.open_stream(stream_kind::uni),
+                  pattern(3000, 6)};
+    CHECK(net.run_until([&] { return down.pump(); }, time::seconds(1)));
+    // The address that it left may fail its validation meanwhile: the client stays.
+    pause(net, time::seconds(5));
+    CHECK(moved_to(net, a.place));
+  }
+  CHECK_EQ(net.server.statistics().migration_refused, 0u);
+  CHECK(net.server.state() == conn_state::established);
+  CHECK(net.client.state() == conn_state::established);
 }
 
 TEST_CASE("quic paths: a client with two IDs that turns back at once, and then moves on, is "

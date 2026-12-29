@@ -94,7 +94,7 @@ struct fixture {
 
 TEST_CASE("quic backlog: datagrams of every size come out whole, in their order, with their "
           "senders") {
-  fixture f;
+  fixture rig;
   std::deque<sent> expected;
   std::uint32_t dice = 1;
   const auto below = [&dice](std::uint32_t bound) {
@@ -106,27 +106,27 @@ TEST_CASE("quic backlog: datagrams of every size come out whole, in their order,
     const bool filling = round / 100 % 2 == 0; // so that it grows to many blocks and is emptied
     for (std::uint32_t i = below(filling ? 40 : 4); i != 0; --i) {
       const std::uint32_t kind = below(8);
-      const sent one = f.next(kind == 0 ? 0 : kind == 1 ? largest : below(largest));
+      const sent one = rig.next(kind == 0 ? 0 : kind == 1 ? largest : below(largest));
       if (below(8) == 0) { // what a receive brought, behind the others
-        REQUIRE(f.kept.put(one.from, one.octets));
+        REQUIRE(rig.kept.put(one.from, one.octets));
         expected.push_back(one);
       } else {
-        f.socket.waiting.push_back(one);
+        rig.socket.waiting.push_back(one);
         expected.push_back(one);
-        f.kept.take(f.socket, largest, f.stats);
+        rig.kept.take(rig.socket, largest, rig.stats);
       }
     }
     emptied += !filling && expected.empty();
     for (std::uint32_t i = below(filling ? 4 : 100); i != 0 && !expected.empty(); --i) {
-      REQUIRE(f.gives(expected.front()));
+      REQUIRE(rig.gives(expected.front()));
       expected.pop_front();
     }
-    REQUIRE(f.kept.empty() == expected.empty());
+    REQUIRE(rig.kept.empty() == expected.empty());
     most = std::max(most, expected.size());
   }
   CHECK(most > 200); // over ten blocks
   CHECK(emptied > 100);
-  CHECK_EQ(f.stats.truncated + f.stats.no_buffer, 0u);
+  CHECK_EQ(rig.stats.truncated + rig.stats.no_buffer, 0u);
 }
 
 TEST_CASE("quic backlog: one look takes at most 256 datagrams, and no more calls than it needs") {

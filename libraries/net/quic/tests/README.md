@@ -96,20 +96,21 @@ slots; and an endpoint and its connections ending in either order.
 
 ## quic_turns_test
 
-24 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
-by hand: 200 clients that speak during one turn of 1 ms, taken from the socket at once and
-served in their order, other tasks between them, and kept while there is no buffer; that a
-server with little to do never looks for more; whose turn a datagram, a delayed ACK and a
-wake is; woken and due connections by turns, a datagram's before them, also with 400
-woken; a due timer beside a connection that is woken at each turn; up to 100 clients that
-nothing can be sent to beside one that asks each 10 ms; a socket without room to send or
-to receive; other tasks that run while no receive may begin; receives that fail for ever,
-and ICMP's reports before each datagram; two turns for each datagram while they keep
-coming; more than 64 datagrams from one connection; bytes written outside a turn; a wake
-for a connection that has ended, and for its slot's next client; a reset or destroyed
-connection whose turn waits, and one that ends in its turn; 400 delayed ACKs due at once,
-in whose midst a datagram is received and a stop is heard; a handler that wakes its
-connection at every turn; no buffer for two connections, which send once there is one.
+25 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+by hand: a `serve` that is destroyed at any moment of its waits, and the next one; 200
+clients that speak during one turn of 1 ms, taken from the socket at once and served in
+their order, other tasks between them, and kept while there is no buffer; that a server
+with little to do never looks for more; whose turn a datagram, a delayed ACK and a wake
+is; woken and due connections by turns, a datagram's before them, also with 400 woken; a
+due timer beside a connection that is woken at each turn; up to 100 clients that nothing
+can be sent to beside one that asks each 10 ms; a socket without room to send or to
+receive; other tasks that run while no receive may begin; receives that fail for ever, and
+ICMP's reports before each datagram; two turns for each datagram while they keep coming;
+more than 64 datagrams from one connection; bytes written outside a turn; a wake for a
+connection that has ended, and for its slot's next client; a reset or destroyed connection
+whose turn waits, and one that ends in its turn; 400 delayed ACKs due at once, in whose
+midst a datagram is received and a stop is heard; a handler that wakes its connection at
+every turn; no buffer for two connections, which send once there is one.
 
 ## quic_backlog_test
 
@@ -159,14 +160,14 @@ its backoff (RFC 9002 6.2.2.1, 6.2.1).
 
 ## quic_paths_test
 
-35 cases, among them: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within
+36 cases, among them: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within
 3x on an unvalidated address; the 9.4 reset on a new host and not on a new port; no
 migration before confirmation; probing-only and reordered packets that do not move the
 server; 9.3.3's validation of the previous path after a forwarded copy, and its twin;
 copies that keep coming, once a round trip and far more often; an address in doubt, given
-up or heard from again; a client short of connection IDs; the silent NO_VIABLE_PATH when
-neither address answers. The harness's `tap_to` says where the server sent a datagram, so
-a case loses what goes to one address.
+up or heard from again; a client short of connection IDs, or with an empty one; the silent
+NO_VIABLE_PATH when neither address answers. The harness's `tap_to` says where the server
+sent a datagram, so a case loses what goes to one address.
 
 ## quic_timing_test
 

@@ -244,16 +244,17 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **A client that sends a byte in order every few seconds keeps its rings.** It makes
   progress. Many such clients can hold every ring of a limited pool, and others wait until
   their own idle timeout.
-- **Slots under spoofed Initials.** A handshake holds its slot until
-  `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), or the
-  memory for one more handshake or TLS session, first Initials get a Retry and a validated
-  client takes the slot of an unvalidated handshake that is half a second old
-  (`endpoint::unproven_for`). A younger one may be an honest client's, whose second datagram
-  is on its way: then the validated client gets no answer (`endpoint_stats::put_off`) and
-  sends its Initial again about a second later.
-  A flood of spoofed Initials therefore costs Retry packets (each smaller than its
-  trigger), not slots; a flood of validated clients still fills them, also from one
-  address: there is no limit for each.
+- **Slots under spoofed Initials.** A handshake holds its slot until `handshake_timeout`
+  (10 s by default); when slots run out (`retry_reserve`), or the memory for one more
+  handshake or TLS session, first Initials get a Retry and a validated client takes the
+  slot of an unvalidated handshake that is half a second old (`endpoint::unproven_for`). A
+  younger one may be an honest client's, whose second datagram is on its way: then the
+  validated client gets no answer (`endpoint_stats::put_off`) and sends its Initial again
+  about a second later. So an honest client whose proof takes longer than half a second (a
+  slow way, a lost datagram) can lose its place at a full server; it learns that by a
+  stateless reset when it sends on, and has to connect anew. A flood of spoofed Initials
+  therefore costs Retry packets (each smaller than its trigger), not slots; a flood of
+  validated clients still fills them, also from one address: there is no limit for each.
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
   argument), a new client takes the slot of a closing or draining connection (RFC 9000
   10.2.1 lets it keep only the IDs and the close packet): the record answers the old
@@ -287,7 +288,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   buffer, which drops the newest (Linux counts them as `drops` in `/proc/net/udp6`).
   Nothing wakes an idle server for it. One handler that runs long is not interrupted, so
   what comes during it must fit into the system's buffer. A goodbye that is lost leaves a
-  connection in its slot until the idle timeout.
+  connection in its slot until the idle timeout. Timers go on while datagrams wait there:
+  a probe can go out, or an idle connection end, though the client's packet has come
+  already.
+- **A stranger between a dead address and the client can keep it.** An address that missed
+  a challenge's deadline is given up once the client leaves it, unless the client
+  acknowledges what was sent there since. Who receives at that address and passes it on to
+  the client brings about that acknowledgment, as they could an answer to the challenge
+  (the forwarding of RFC 9000 9.3.3): the server then keeps the address as its way back.
 
 ## Not supported
 0-RTT, NEW_TOKEN issuance (a client ignores the frame), use of preferred_address (it is
@@ -314,7 +322,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   CONNECTION_REFUSED. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
-  memory. `quic_turns_test` (24): who has a turn at a server of up to 400 connections,
+  memory. `quic_turns_test` (25): who has a turn at a server of up to 400 connections,
   also when sends or receives fail. `quic_backlog_test` (8): what the driver keeps of a
   burst.
 - `quic_on_demand_test` (24): what a connection with memory on demand holds and until
@@ -327,7 +335,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
   acknowledged), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
-  `quic_paths_test` (35, validation, migration, an address that comes back,
+  `quic_paths_test` (36, validation, migration, an address that comes back,
   NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT samples (an ACK-only largest's
   too), losses, the PTO, idle and keep-alive, closing, a close's period from the driver's
   next turn) on the virtual clock.

@@ -59,7 +59,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   return draws a challenge now, within the deadline of the first.
 - Fixed: an address of the client's that had missed one deadline was given up at the next
   packet from elsewhere, though the client had answered from it since. An acknowledgment
-  of what was sent there ends the doubt.
+  of what was sent there ends the doubt. Hazard "A stranger between a dead address and the
+  client can keep it".
 - Fixed: a repeated PATH_CHALLENGE had the data of the first. Each has its own now (RFC 9000
   8.2.1, 13.3), and an answer to any of the last four proves the address.
 - Fixed: packets sent to a client's old host and acknowledged after its move to another
@@ -70,6 +71,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   time, three times and no more (`stats::migration_refused`). It retires the client's ID of
   a path that it gave up now (RFC 9000 5.1.2), so the client gives another; `cid_budget`
   bounds how many. A client does the same for a move that failed.
+- Fixed: a phone that went from Wi-Fi to the mobile network got no more answers on its
+  connection when its client uses an empty connection ID, and had to connect again. Such a
+  client takes a new ID of the server's for the new address, and the server followed only
+  one that could give an unused ID of its own, which an empty one rules out (RFC 9000
+  5.1.1).
 - Fixed: when the client retired every ID and gave a single one, an inactive path could get
   it, and the server went on sending with a retired one (5.1.2).
 - Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did

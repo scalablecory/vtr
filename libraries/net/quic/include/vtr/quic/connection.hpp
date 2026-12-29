@@ -58,7 +58,7 @@ struct config {
   // endpoint uses the same key, so it can reset connections it no longer holds. No default.
   std::span<const std::byte, 32> static_key;
   crypto::cpu_features cpu{};
-  // Our connection IDs' length: 0 (a client only; it then cannot migrate) or 4 to 20.
+  // Our connection IDs' length: 0 (a client with a socket for itself alone) or 4 to 20.
   std::size_t local_cid_length = 8;
   // The largest datagram we send (also lowered to the peer's max_udp_payload_size).
   std::size_t max_datagram_size = 1200;
@@ -637,8 +637,8 @@ private:
   void on_retire_lost(std::uint64_t seq) noexcept;
   // Server: picks the peer ID new path `p` sends with, the peer having sent to our `dcid`
   // from a new address (9.5). Returns the unused ID it took, peer_cids_.size() when the
-  // path keeps the active one (the peer kept its DCID: a NAT rebinding), or
-  // peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
+  // path keeps the active one (the peer kept its DCID, a NAT rebinding, or its ID is empty),
+  // or peer_cids_.size() + 1 when only a reuse is possible (the path is refused).
   std::size_t choose_path_cid(std::size_t p, std::span<const std::byte> dcid) noexcept;
   // A PATH_RESPONSE: validates the path whose outstanding challenge it echoes; for a
   // migrating client, moves to that path, retires the old peer ID and resets congestion
