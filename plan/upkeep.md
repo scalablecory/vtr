@@ -70,6 +70,10 @@ Placed by Claude under the delegation, 2026-12-11.
 
 *1 done: [in full](done/upkeep.md).*
 
+- [ ] `libraries/net/network/include/vtr/net/detail/one_core.hpp` knows a type of one core
+  by a mark, by a list and by a look into plain structs: one of the three goes when the
+  next type is added (self-review of `web::serve` on every core, 2026-12-29).
+
 From the selected exchange-source self-review (2026-12-21):
 
 - [ ] Guard newly allocated objects through ownership-vector admission in ordinary
