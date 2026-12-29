@@ -380,9 +380,18 @@ and the last round's hardware are not in what was read. The first item settles t
       `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
       there: packages and versions, data access, page, cache, build flags and settings.
       The page names the entry and its revision, and what differs from the shop's mode.
-      The number of connections to PostgreSQL is theirs scaled to the processors, or the
-      best of `benchmarks/suite/connections.py`, whichever is faster. What they do, and a
-      proposal for each difference: [the two entries](adhoc/techempower-entries.md).
+      PostgreSQL has TechEmpower's settings for these rows, and each server its entry's
+      own number of connections. What they do, and a proposal for each difference: [the
+      two entries](adhoc/techempower-entries.md).
+  - [ ] The two programs are written and were never compiled: `aspnet-techempower` and
+        `tokio-techempower` of `benchmarks/suite/servers/build.py`. Left: their lock
+        files, `conformance.py --part techempower` over each way on both systems, a look
+        at the wire for a Sync behind each statement of `/queries`, and mutation entries.
+  - [ ] vtr's build with `-march=native` for these rows, a measured run before
+        `database.TECHEMPOWER` (written, never started), and the rows on the page.
+  - [ ] vtr's number of connections in these rows, by the search of
+        `benchmarks/suite/connections.py` over the database calls of these tests and not
+        over `browse`. Until then the shop's, and the page says where it is from.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

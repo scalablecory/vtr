@@ -3,11 +3,8 @@
 
 mod cache;
 mod calls;
-mod error;
-mod http3;
 mod models;
 mod passwords;
-mod serve;
 mod sessions;
 mod store;
 mod techempower;
@@ -20,6 +17,10 @@ use axum::{
     routing::{get, post},
 };
 use clap::Parser;
+use shop::{
+    error,
+    serve::{self, Settings},
+};
 use tokio::runtime;
 
 use crate::{cache::Cache, error::Failure, passwords::Passwords, store::Store};
@@ -123,7 +124,11 @@ async fn serve(options: Options) -> Result<(), Box<dyn Error>> {
         passwords: Passwords::new()?,
         worlds: techempower::CachedWorlds::new(),
     }));
-    let server = serve::Server::new(router(shop), options.pipeline_flush);
+    let settings = Settings {
+        pipeline_flush: options.pipeline_flush,
+        ..Settings::default()
+    };
+    let server = serve::Server::new(router(shop), settings);
 
     server.http1(options.listen).await?;
     if let Some(address) = options.listen_h2c {
@@ -132,7 +137,7 @@ async fn serve(options: Options) -> Result<(), Box<dyn Error>> {
     if let (Some(address), Some(certificate), Some(key)) =
         (options.listen_tls, options.certificate, options.key)
     {
-        server.tls(address, &certificate, &key).await?;
+        server.tls(address, serve::tls(&certificate, &key)?).await?;
     }
 
     serve::told_to_stop().await?;

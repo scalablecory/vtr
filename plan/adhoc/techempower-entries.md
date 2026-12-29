@@ -98,3 +98,26 @@ answers:
 4. **`target-cpu=native`** for these rows, for vtr as well.
 
 The rest is built as the table says.
+
+## Seen while the programs were written
+
+Nothing of this was compiled or measured. The lead decided the first three on 2026-12-29:
+
+- **`/updates` with one connection for each thread** would wait for the disk at each
+  commit here, where theirs has `synchronous_commit = off`. So these rows get PostgreSQL
+  with TechEmpower's settings, for all servers, and each server its entry's own number of
+  connections, without a search (`benchmarks/suite/techempower.md`, "Its PostgreSQL").
+  This takes the place of the last two rows of the table above, but for the version. vtr
+  has no entry: its number is looked for over these database calls, and until then it is
+  the shop's.
+- **quick_cache with their limit of 10,000** drops rows here: it divides the limit over
+  its shards, which fill unevenly (read in its source). Their entry answers `null` for
+  such a row, and ours would read it again. So the limit is 20,000, and the page says why.
+- **The other ways (HTTPS, HTTP/2, HTTP/3) on Linux** have a listener for each thread too.
+  A client of HTTP/3 whose address changes can reach another thread, which does not know
+  its connection, and loses it. Accepted for these rows, and the page says it. The shop
+  keeps one shared listener on several processors.
+- `Auto Prepare Min Usages=1` is ours: a statement is prepared at its first use, not at
+  its fifth.
+- The idle limit of 120 s and the orderly end are the shop's, for every row.
+- The shop's own seven calls in Tokio and ASP.NET Core go once the new programs pass.

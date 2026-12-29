@@ -8,6 +8,8 @@ read at the source on 2026-12-28. The project ended in March 2026, so nobody che
 numbers but we: **they are our own runs of its tests, and are never called TechEmpower
 results.**
 
+PostgreSQL has other settings for these tests than for the shop ("Its PostgreSQL").
+
 A server says what the shop's does unless this page says otherwise: the same limits, the
 same failures (503 `busy` when PostgreSQL is away), at every port and over each version of
 HTTP. No call has a token.
@@ -41,15 +43,47 @@ HTTP. No call has a token.
 - Read several rows of `world` with one statement: each is a `select` of its own. They may
   go out together, as the rules allow since they allow pipelining, with a Sync between
   each two (PostgreSQL's protocol), so that one that fails does not end the others.
-- Write the same new number into all rows, or answer before the rows are written.
+- Write the same new number into all rows, or answer before PostgreSQL says that they are
+  written.
 - Use a plain map as the cache of `/cached-queries`. It is a cache library that people of
   the platform use, with a limit of its size and a way to choose what goes; what it lacks
   is read from `cachedworld`, with a statement for each row.
 - Ask PostgreSQL to sort the fortunes, or make the list as long as it knows the table is.
 - Build the page of `/fortunes` without a template, or trust a message.
 
-No server has an ORM (decision 0285 item 2), so all of this is what TechEmpower called
-"raw". A plan for its other class would need one on every side.
+ASP.NET Core's program has Dapper, a small ORM, as its entry at TechEmpower does
+(decision 0285 item 2). vtr and Tokio have none, which TechEmpower called "raw", and the
+page says which is which.
+
+On reads that go out together the project's rules say (general requirement 7): "If using
+PostgreSQL's extended query protocol, each query must be separated by a Sync message."
+
+## The programs
+
+vtr's shop answers these calls too. The other two servers have a program of their own for
+them, after the project's own entries at revision
+57d92fbec6f8fd7431bc77326dd0484e60c96e20 (2026-03-23), so that each is what its people
+chose for these tests. The shop has none of their settings.
+
+| | ASP.NET Core | Tokio |
+|---|---|---|
+| Entry | `frameworks/CSharp/aspnetcore/src/Minimal`. Its other one, Platform, answers without routes and is faster | `frameworks/Rust/axum`, its programs `axum`, `axum-pg` and, for the cache, `axum-sqlx` |
+| Taken from it | Npgsql 10.0.0 with multiplexing, Dapper 2.1.66, RazorSlices 0.9.5 with its encoder, no logging, its connection string and the three settings of .NET (`environment.json`) | a runtime of one thread for each processor, one connection to PostgreSQL for each, `pipeline_flush` for every call, yarte 0.15.7, quick_cache, `target-cpu=native` |
+| Different here | `/queries` sends its reads together, with a Sync behind each, where the entry waits for each; `/cached-queries` is Platform's; a statement is prepared at its first use | newer versions of the same crates; tokio-postgres for the cache too; twice the rows as the limit of the cache, since quick_cache divides it unevenly and would drop some |
+
+Both have this page's `renew`, its failures, the shop's limits, and the shop's ways other
+than HTTP/1.1, which no entry has. vtr's build for these rows is for the same processor
+(`-march=native`), as .NET's compiler does by itself.
+
+- **Tokio's threads share the port and nothing else on Linux**: the system gives each
+  connection to one of them for good (`SO_REUSEPORT`), and a thread with little to do
+  takes no work from another. Over HTTP/3 a client whose address changes on its way loses
+  its connection, since the system may then choose another thread. Windows cannot share a
+  port so, and there the program has one runtime with Tokio's usual threads.
+- **RazorSlices with the entry's encoder** sends Latin letters without accents, Hiragana
+  and Katakana as they are, and others as numbers, which a browser shows alike.
+- **A cache may be filled when the server starts**, with one statement for all of
+  `cachedworld`. What it lacks later is still read by `cached`.
 
 ## The page of `/fortunes`
 
@@ -62,8 +96,7 @@ bytes of the message:
 ```
 
 No white space is between the elements. Which of its ways to escape a character a
-platform takes is its own affair, but letters of other languages are sent as they are,
-since all pages of our time are.
+platform takes is its own affair, but Japanese kana are sent as they are.
 
 ## Schema
 
@@ -77,7 +110,7 @@ create table fortune (id int primary key, message varchar(2048) not null);
 
 ## Statements
 
-As in the shop: these texts, prepared, and no others.
+As in the shop: these texts, prepared, and no others once the server answers.
 
 ```sql
 -- world (/db, /queries, /updates)
@@ -128,16 +161,37 @@ before the first measurement: a small answer that needs the database, as most re
 real sites do, and all three servers have it. Where a page has it at several numbers of
 connections, these lines are judged together and apart from all others (`contract.md`).
 
+## Its PostgreSQL
+
+For these tests PostgreSQL has TechEmpower's settings, for all servers alike
+(`database.py --techempower`): those of `toolset/databases/postgres/postgresql.conf` at
+the revision above. The page says so, and that an update is answered **before the disk has
+it** (`synchronous_commit = off`), so a power cut could lose the last ones. The shop's
+rows keep PostgreSQL's own way, since an order that was answered has to be kept.
+
+Of that file these are left out:
+
+| Setting there | Here | Why |
+|---|---|---|
+| `listen_addresses = '*'` | `127.0.0.1` | all runs on one computer, and nobody else is to reach it |
+| `io_workers`, a quarter of its processors | none | PostgreSQL 18 brought it, and here it is 16 |
+
+What its Docker image adds is not taken either: `kernel.shmmax` and `kernel.shmall` are
+settings of the whole computer, and PostgreSQL starts without them. `jit` is off here and
+on there, by PostgreSQL's own default; these statements cost far less than what it begins
+at.
+
+**Tokio and ASP.NET Core have their entry's own number of connections**: one for each
+processor, and 18. vtr has no entry, so a search over these database calls is to find its
+number. Until there is one it has the number that was found for the shop, and the page
+says so.
+
 ## What differs from the project's own runs
 
 The page says these, since each moves the numbers:
 
-- Its PostgreSQL answered an update before the disk had it (`synchronous_commit = off`,
-  `wal_level = minimal`); the suite's waits, as a shop's has to. So `/updates` is slower
-  here than in its rounds, for every server alike.
-- It let a server open up to 2,000 connections to PostgreSQL; here all have at most 100.
+- It had PostgreSQL 18; here it is 16, with the settings of the section above.
 - Its server, database and load came from three machines.
 
-For `/plaintext` alone the shop on Tokio is started with `--pipeline-flush`, so that the
-answers to 16 requests at once leave together. hyper calls that option experimental, so no
-other row has it, and the row of `/plaintext` names it.
+hyper calls `pipeline_flush` experimental: the answers to requests that came together
+leave together. Tokio's program for these tests always has it, as the entry does.

@@ -71,12 +71,15 @@ turned away from it in version 11, so the suite measures which is better here (i
   clients of items 7 and 8. For the rows of TechEmpower's tests the owner said the same
   day, asked about the package RazorSlices: "You may use whatever idiomatic packages you
   want. ASP has implemented techempower so you should probably do exactly what they're
-  doing for the best perf comparison". Claude's reading: the two servers get a mode of
-  its own for these rows, after the projects' entries there; which packages that brings
-  is proposed in `plan/adhoc/techempower-entries.md`, and comes into this list with its
-  versions when it is built. The alternatives were the hand-tuned entries of public
-  benchmarks, which nobody would maintain, and an ORM on each side, which measures the
-  ORM.
+  doing for the best perf comparison". Claude's reading: for these rows the two servers
+  are programs of their own after the projects' entries there, and the shop stays as it
+  is. ASP.NET Core's has `Npgsql` 10.0.0 with multiplexing, `Dapper` 2.1.66 and
+  `RazorSlices` 0.9.5; Tokio's has `yarte` 0.15.7, `quick_cache` 0.6 and `tower-http` 0.6.
+  That Tokio's threads there share a port and little else is the owner's yes of the same
+  day: "Tokio sharing a port among 4 mini servers is fine if that is their design." The
+  alternatives for the shop were the hand-tuned entries of public benchmarks, which nobody
+  would maintain, and an ORM on each side, which measures the ORM. ASP.NET Core's entry
+  has one, a small one, so its rows have it too, and the page says so.
 - **3. Closed loop, and open loop.** Without a rate, each place (a connection times its
   requests at once) sends its next request when it has its answer: the most the server
   can do. With a rate, requests come at random moments that are drawn beforehand

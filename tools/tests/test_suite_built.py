@@ -76,6 +76,13 @@ class Built(unittest.TestCase):
         Path(self.program).write_text('a program')
         self.assertIn('nothing says', self.why_not())
 
+    def test_what_a_server_needs_in_its_environment_lies_beside_its_sources(self):
+        self.assertEqual(built.environment(self.program, self.servers), {})
+        (self.servers / 'one/environment.json').write_text('{"A": "0"}')
+        self.assertEqual(built.environment(self.program, self.servers), {'A': '0'})
+        built.forget(self.program)  # as a server that another tool builds
+        self.assertEqual(built.environment(self.program, self.servers), {})
+
     def test_asked_as_a_program_it_says_why_not(self):
         asked = [sys.executable, ROOT / 'benchmarks/suite/built.py']
         said = subprocess.run([*asked, self.program], capture_output=True, text=True, check=False)

@@ -56,20 +56,53 @@ enum Ways {
     Tls(TlsAcceptor),
 }
 
+/// What a program chooses for itself.
+#[derive(Clone, Copy, Default)]
+pub struct Settings {
+    /// The answers to pipelined requests of HTTP/1.1 leave together. hyper calls it experimental.
+    pub pipeline_flush: bool,
+    /// Other servers of this program listen at the same ports, and the system chooses one for each
+    /// connection, by the addresses and ports of both ends. A connection of HTTP/3 whose client
+    /// gets another address on its way is lost then. Not on Windows.
+    pub reuse_port: bool,
+}
+
 #[derive(Clone)]
 pub struct Server {
     pub app: Router,
     /// The tasks of connections.
     pub running: TaskTracker,
     pub stopping: CancellationToken,
-    pipeline_flush: bool,
+    pub settings: Settings,
+}
+
+/// The contract's TLS. Servers that share their ports share this too, or one could not read the
+/// session that a client has from another.
+pub fn tls(certificate: &Path, key: &Path) -> Result<ServerConfig, Box<dyn Error>> {
+    let chain = CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
+    // One cipher and one key exchange, so that each server does the same work for a connection
+    // and a record.
+    let mut crypto = default_provider();
+    crypto
+        .cipher_suites
+        .retain(|suite| suite.suite() == CipherSuite::TLS13_AES_128_GCM_SHA256);
+    crypto
+        .kx_groups
+        .retain(|group| group.name() == NamedGroup::X25519);
+    let mut config = ServerConfig::builder_with_provider(Arc::new(crypto))
+        .with_protocol_versions(&[&TLS13])?
+        .with_no_client_auth()
+        .with_single_cert(chain, PrivateKeyDer::from_pem_file(key)?)?;
+    // The client keeps its session. rustls by itself remembers the last 256 here.
+    config.ticketer = Ticketer::new()?;
+    Ok(config)
 }
 
 impl Server {
-    pub fn new(app: Router, pipeline_flush: bool) -> Self {
+    pub fn new(app: Router, settings: Settings) -> Self {
         Self {
             app,
-            pipeline_flush,
+            settings,
             running: TaskTracker::new(),
             stopping: CancellationToken::new(),
         }
@@ -91,25 +124,8 @@ impl Server {
     pub async fn tls(
         &self,
         address: SocketAddr,
-        certificate: &Path,
-        key: &Path,
+        mut config: ServerConfig,
     ) -> Result<(), Box<dyn Error>> {
-        let chain = CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
-        // The contract's, so that each server does the same work for a connection and a record.
-        let mut crypto = default_provider();
-        crypto
-            .cipher_suites
-            .retain(|suite| suite.suite() == CipherSuite::TLS13_AES_128_GCM_SHA256);
-        crypto
-            .kx_groups
-            .retain(|group| group.name() == NamedGroup::X25519);
-        let mut config = ServerConfig::builder_with_provider(Arc::new(crypto))
-            .with_protocol_versions(&[&TLS13])?
-            .with_no_client_auth()
-            .with_single_cert(chain, PrivateKeyDer::from_pem_file(key)?)?;
-        // The client keeps its session. rustls by itself remembers the last 256 here.
-        config.ticketer = Ticketer::new()?;
-
         config.alpn_protocols = vec![b"h3".to_vec()];
         http3::listen(address, config.clone(), self.clone())?;
 
@@ -140,7 +156,10 @@ impl Server {
         let socket = Socket::new(Domain::for_address(address), Type::STREAM, None)?;
         // As TcpListener::bind does: on Windows it would let another program take the port.
         #[cfg(unix)]
-        socket.set_reuse_address(true)?;
+        {
+            socket.set_reuse_address(true)?;
+            socket.set_reuse_port(self.settings.reuse_port)?;
+        }
         socket.set_nonblocking(true)?;
         socket.bind(&address.into())?;
         socket.listen(BACKLOG)?;
@@ -184,7 +203,7 @@ impl Server {
         let mut http = Builder::new(TokioExecutor::new());
         http.http1()
             .timer(TokioTimer::new())
-            .pipeline_flush(self.pipeline_flush)
+            .pipeline_flush(self.settings.pipeline_flush)
             .header_read_timeout(IDLE_PATIENCE);
         http.http2()
             .timer(TokioTimer::new())

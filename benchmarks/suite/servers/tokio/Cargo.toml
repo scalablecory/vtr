@@ -4,6 +4,16 @@ version = "0.1.0"
 edition = "2024"
 publish = false
 
+# TechEmpower's tests, as the project's entry of axum has them, with crates that the shop does not
+# get. The shop is src/main.rs.
+[[bin]]
+name = "techempower"
+path = "src/bin/techempower/main.rs"
+required-features = ["techempower"]
+
+[features]
+techempower = ["dep:quick_cache", "dep:tower-http", "dep:yarte"]
+
 [dependencies]
 arc-swap = "1"
 argon2 = { version = "0.6", features = ["getrandom"] }
@@ -27,20 +37,23 @@ hyper-util = { version = "0.1", features = ["http1", "http2", "server-auto", "se
 memcache-async = { version = "0.10.1", default-features = false, features = ["with-tokio"] }
 mimalloc = "0.1"
 moka = { version = "0.12", features = ["future"] }
+quick_cache = { version = "0.6", optional = true }
 quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }
 rand = "0.10"
 rustls = "0.23"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.11"
-socket2 = "0.6"
+socket2 = { version = "0.6", features = ["all"] }
 tokio = { version = "1", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-postgres = { version = "0.7", features = ["with-chrono-0_4"] }
 tokio-rustls = "0.26"
 tokio-util = { version = "0.7", features = ["rt"] }
 tower = { version = "0.5", default-features = false, features = ["util"] }
+tower-http = { version = "0.6", features = ["set-header"], optional = true }
 tracing = "0.1"
 tracing-subscriber = "0.3"
+yarte = { version = "0.15.7", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 rlimit = "0.11"
