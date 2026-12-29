@@ -42,7 +42,8 @@ struct table {
   // Takes all that waits at a core.
   std::vector<int> drain(std::size_t i) {
     std::vector<int> all;
-    for (int thing = 0; seats[i].take(thing);)
+    bool counts = false;
+    for (int thing = 0; seats[i].take(thing, counts);)
       all.push_back(thing);
     return all;
   }
@@ -92,9 +93,71 @@ TEST_CASE("dealing: a core's number is that of all its ports") {
   CHECK(on.other.deal(2, true, no_ring) == dealt::given);  // the second one
   CHECK_EQ(on.drain(0).size(), 1U);
   int thing = 0;
-  CHECK(!on.others[0].take(thing));
-  CHECK(on.others[1].take(thing));
+  bool counts = false;
+  CHECK(!on.others[0].take(thing, counts));
+  CHECK(on.others[1].take(thing, counts));
   CHECK_EQ(on.dealer.held(), 1U); // each port's own
+}
+
+TEST_CASE("dealing: what is still open at a port that was closed is in its core's number") {
+  using dealer_type = net::detail::dealer<int, 8>;
+  std::vector<dealer_type::core_type> cores(2);
+  std::vector<dealer_type::seat_type> closed(2);
+  std::vector<dealer_type::seat_type> open(2);
+  closed[0].join();
+  {
+    dealer_type first(closed, cores);
+    CHECK(first.deal(1, true, no_ring) == dealt::given);
+    CHECK(first.deal(2, true, no_ring) == dealt::given);
+  }
+  dealer_type second(open, cores);
+  open[0].join();
+  open[1].join();
+  CHECK(second.deal(3, true, no_ring) == dealt::given);
+  CHECK(second.deal(4, true, no_ring) == dealt::given);
+  int thing = 0;
+  bool counts = false;
+  CHECK(!open[0].take(thing, counts));
+  CHECK(open[1].take(thing, counts));
+}
+
+TEST_CASE("dealing: a core learns with each thing whether it counts") {
+  table<8> on(1);
+  CHECK(on.dealer.deal(1, false, no_ring) == dealt::given);
+  CHECK(on.dealer.deal(2, true, no_ring) == dealt::given);
+  int thing = 0;
+  bool counts = true;
+  CHECK(on.seats[0].take(thing, counts));
+  CHECK(!counts);
+  CHECK(on.seats[0].take(thing, counts));
+  CHECK(counts);
+}
+
+TEST_CASE("dealing: the counters may wrap") {
+  using dealer_type = net::detail::dealer<int, 4>;
+  constexpr std::size_t start = SIZE_MAX - 5; // the 32 bits of the load wrap too
+  std::array<dealer_type::core_type, 2> cores;
+  std::array<dealer_type::seat_type, 2> seats{dealer_type::seat_type(start),
+                                              dealer_type::seat_type(start)};
+  dealer_type dealer(seats, cores);
+  seats[0].join();
+  seats[1].join();
+  for (int next = 0; next < 12; ++next) {
+    CHECK_EQ(dealer.held(), 0U);
+    CHECK(dealer.deal(next, true, no_ring) == dealt::given); // to the first core
+    CHECK_EQ(dealer.held(), 1U);
+    cores[1].idle(true);
+    CHECK(dealer.look(no_ring, no_drop));
+    CHECK(dealer.look(no_ring, no_drop)); // on to the second
+    int thing = -1;
+    bool counts = false;
+    CHECK(!seats[0].take(thing, counts));
+    CHECK(seats[1].take(thing, counts));
+    CHECK_EQ(thing, next);
+    seats[1].ended();
+    CHECK(!dealer.look(no_ring, no_drop));
+  }
+  CHECK_EQ(dealer.moved(), 12U);
 }
 
 TEST_CASE("dealing: what does not count is given and is in no number") {
@@ -154,28 +217,69 @@ TEST_CASE("dealing: a core that stands still gets nothing more until it has look
   CHECK(on.drain(0) == std::vector<int>({6}));
 }
 
-TEST_CASE("dealing: a thing does not go round for ever between cores that wake slowly") {
+TEST_CASE("dealing: a core that stands still at one port gets nothing at another") {
+  table<8> on(2);
+  on.cores[1].idle(true);
+  CHECK(on.dealer.deal(0, true, no_ring) == dealt::given);
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK(on.dealer.look(no_ring, no_drop)); // taken away from the first core
+  int thing = 0;
+  bool counts = false;
+  for (int i = 1; i < 4; ++i) {
+    CHECK(on.other.deal(i, true, no_ring) == dealt::given);
+    CHECK(!on.others[0].take(thing, counts));
+    CHECK(on.others[1].take(thing, counts));
+  }
+  CHECK(on.drain(0).empty()); // has looked
+  CHECK(on.other.deal(4, true, no_ring) == dealt::given);
+  CHECK(on.others[0].take(thing, counts));
+}
+
+TEST_CASE("dealing: one look moves all that waits too long, evenly to those that sleep") {
+  table<1024> on(4);
+  for (int i = 0; i < 400; ++i)
+    CHECK(on.dealer.deal(i, true, no_ring) == dealt::given);
+  for (const std::size_t i : {1U, 2U}) { // the first and the last compute
+    CHECK_EQ(on.drain(i).size(), 100U);
+    on.cores[i].idle(true);
+  }
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK_EQ(on.dealer.moved(), 200U);
+  CHECK_EQ(on.drain(1).size(), 100U);
+  CHECK_EQ(on.drain(2).size(), 100U);
+}
+
+TEST_CASE("dealing: a thing between cores that wake slowly waits twice as long each time") {
   table<8> on(2);
   CHECK(on.dealer.deal(0, true, no_ring) == dealt::given);
-  std::vector<std::size_t> rung;
-  const auto ring = [&](std::size_t i) noexcept { rung.push_back(i); };
-  // Wakes when the thing has gone on, and sleeps again.
-  const auto too_late = [&](std::size_t i) {
-    CHECK(on.drain(i).empty());
-    on.cores[i].idle(true);
-    CHECK(on.seats[i].prepare_sleep());
-  };
-  too_late(1);
-  CHECK(on.dealer.look(ring, no_drop));
-  for (int look = 0; look < 6; ++look) {
+  std::size_t where = 0;
+  const auto ring = [&](std::size_t i) noexcept { where = i; };
+  std::vector<int> moved_at;
+  for (int look = 0; look < 600; ++look) {
+    // The other one wakes when the thing has gone on, and sleeps again.
+    const std::size_t late = 1 - where;
+    CHECK(on.drain(late).empty());
+    on.cores[late].idle(true);
+    CHECK(on.seats[late].prepare_sleep());
     CHECK(on.dealer.look(ring, no_drop));
-    if (rung.size() == 1 && look < 2)
-      too_late(0);
-    else if (rung.size() == 2)
-      too_late(1);
+    if (where == late)
+      moved_at.push_back(look);
   }
-  CHECK(rung == std::vector<std::size_t>({1, 0}));
-  CHECK(on.drain(0) == std::vector<int>({0}));
+  CHECK(moved_at == std::vector<int>({1, 3, 6, 11, 20, 37, 70, 135, 264, 393, 522}));
+  CHECK(on.drain(where) == std::vector<int>({0}));
+}
+
+TEST_CASE("dealing: after a refusal a look is due until the thing has a place") {
+  table<2> on(1);
+  CHECK(on.dealer.deal(0, true, no_ring) == dealt::given);
+  CHECK(on.dealer.deal(1, true, no_ring) == dealt::given);
+  CHECK(on.dealer.deal(2, true, no_ring) == dealt::full);
+  CHECK(on.drain(0) == std::vector<int>({0, 1})); // and it rings nobody
+  CHECK(on.dealer.look(no_ring, no_drop));
+  CHECK(on.dealer.deal(2, true, no_ring) == dealt::given);
+  CHECK(on.drain(0) == std::vector<int>({2}));
+  CHECK(!on.dealer.look(no_ring, no_drop));
 }
 
 TEST_CASE("dealing: full cores refuse, and the room of a withdrawn thing comes back once seen") {
@@ -240,14 +344,16 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
     struct waiting {
       int thing = 0;
       bool withdrawn = false;
-      bool old = false;
       int moves = 0;
+      int patience = 1; // looks
     };
     std::deque<waiting> cells;
     std::size_t has = 0; // that it took and that have not ended
     bool idle = false;
+    bool helps = false;  // was idle until something of this look came
     bool missed = false; // something was withdrawn since it last looked
   };
+  std::array<int, 5> happened{};
   for (unsigned seed = 1; seed <= 20; ++seed) {
     std::mt19937 random(seed);
     table<room> on(cores);
@@ -262,7 +368,9 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       for (std::size_t k = 1; k <= cores; ++k) {
         const std::size_t core = (last + k) % cores;
         const plain& one = all[core];
-        if (one.cells.size() == room || (but && (core == *but || one.missed || !one.idle)))
+        if (one.cells.size() == room)
+          continue;
+        if (but && (core == *but || one.missed || !(one.idle || one.helps)))
           continue;
         if (!best || std::pair(one.missed, load(core)) < std::pair(all[*best].missed, load(*best)))
           best = core;
@@ -270,14 +378,16 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
       return best;
     };
     int next = 0;
-    std::array<int, 4> happened{};
+    bool refused = false; // the last one that was dealt
     for (int step = 0; step < 5000; ++step) {
       const std::size_t who = random() % cores;
-      const auto what = random() % 10;
+      // Many things for quick cores, or few for those that hardly look: 9 is the dealer's look.
+      const auto what = std::array{"0000556789", "0578889999"}[seed % 2][random() % 10] - '0';
       if (what < 5) {
         const auto to = chosen(std::nullopt);
         CHECK(on.dealer.deal(next, true, no_ring) == (to ? dealt::given : dealt::full));
         ++happened[to ? 0 : 1];
+        refused = !to;
         if (to) {
           all[*to].cells.push_back({.thing = next});
           all[*to].idle = false;
@@ -300,27 +410,39 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         all[who].idle = !all[who].idle;
         on.cores[who].idle(all[who].idle);
       } else {
-        bool waits = false;
-        for (std::size_t from = 0; from < cores; ++from) {
-          for (auto& one : all[from].cells) {
-            if (one.withdrawn || !one.old || one.moves == 2)
+        std::array<std::size_t, cores> before{};
+        for (std::size_t i = 0; i < cores; ++i) {
+          before[i] = all[i].cells.size();
+          all[i].helps = false;
+        }
+        for (std::size_t from = 0; from < cores; ++from)
+          for (std::size_t at = 0; at < before[from]; ++at) {
+            auto& one = all[from].cells[at];
+            if (one.withdrawn)
               continue;
+            if (one.patience != 0) {
+              --one.patience;
+              continue;
+            }
             const auto to = chosen(from);
             if (!to)
-              break;
+              continue;
             one.withdrawn = true;
             all[from].missed = true;
-            all[*to].cells.push_back({.thing = one.thing, .moves = one.moves + 1});
+            const int moves = std::min(one.moves + 1, 8);
+            all[*to].cells.push_back(
+                {.thing = one.thing, .moves = moves, .patience = 1 << (moves - 1)});
+            all[*to].helps |= all[*to].idle;
             all[*to].idle = false;
             last = *to;
-            waits = true;
             ++happened[2];
+            if (moves > 2)
+              ++happened[4];
           }
-          for (auto& one : all[from].cells) {
-            one.old = true;
+        bool waits = refused;
+        for (const auto& core : all)
+          for (const auto& one : core.cells)
             waits |= !one.withdrawn;
-          }
-        }
         CHECK_EQ(on.dealer.look(no_ring, no_drop), waits);
         ++happened[3];
       }
@@ -329,42 +451,83 @@ TEST_CASE("dealing: a long run gives what a plain model gives") {
         held += load(i);
       CHECK_EQ(on.dealer.held(), held);
     }
-    CHECK(std::ranges::all_of(happened, [](int times) { return times > 20; }));
   }
+  // Given, refused, moved, looks, and moved for the third time or more.
+  for (const int times : happened)
+    CHECK(times > 200);
 }
 
-TEST_CASE("dealing: threads that take, sleep, stand still and leave lose nothing") {
+// Nothing else that the two threads do puts their steps in an order, so ThreadSanitizer sees when
+// a cell's own state does not.
+TEST_CASE("dealing: a thread that only takes gets each thing whole") {
+  constexpr int things = 1000; // each may cost a turn of the system's scheduler
+  table<2> on(1);
+  std::vector<int> taken;
+  std::thread core([&] {
+    int thing = 0;
+    bool counts = false;
+    while (taken.size() < things)
+      if (on.seats[0].take(thing, counts))
+        taken.push_back(thing);
+      else
+        std::this_thread::yield();
+  });
+  for (int i = 0; i < things; ++i)
+    while (on.dealer.deal(i, false, no_ring) != dealt::given)
+      std::this_thread::yield();
+  core.join();
+  bool in_order = true;
+  for (int i = 0; i < things; ++i)
+    in_order &= taken[static_cast<std::size_t>(i)] == i;
+  CHECK(in_order);
+}
+
+TEST_CASE("dealing: threads that take, sleep, stand still and leave lose nothing at two ports") {
   constexpr std::size_t cores = 4;
   constexpr int things = 20'000;
   table<16> on(cores);
   std::array<std::atomic<std::uint32_t>, cores> bells{};
   std::vector<std::atomic<int>> taken(things);
+  std::atomic<bool> wrong = false;
+  std::atomic<bool> moved = false; // something went from one core to another
   std::atomic<bool> done = false;
   std::vector<std::thread> threads;
   for (std::size_t who = 0; who < cores; ++who)
     threads.emplace_back([&, who] {
-      auto& seat = on.seats[who];
+      const std::array both{&on.seats[who], &on.others[who]};
       for (int count = 0;;) {
         int thing = 0;
-        while (seat.take(thing)) {
-          taken[static_cast<std::size_t>(thing)].fetch_add(1, std::memory_order_relaxed);
-          seat.ended();
-          if (++count == 500 && who == 3) {
-            seat.leave();
-            return;
+        bool counts = false;
+        for (auto* seat : both)
+          while (seat->take(thing, counts)) {
+            taken[static_cast<std::size_t>(thing)].fetch_add(1, std::memory_order_relaxed);
+            if (counts != (thing % 3 != 0))
+              wrong = true;
+            if (counts)
+              seat->ended();
+            if (++count == 500 && who == 3) {
+              both[0]->leave();
+              both[1]->leave();
+              return;
+            }
+            // Behind its first one things wait until they are taken away from it.
+            while (who == 1 && !moved.load())
+              std::this_thread::yield();
           }
-          if (who == 1 && count % 256 == 0)
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
         const std::uint32_t before = bells[who].load();
         if (done.load())
           return;
-        if (!seat.prepare_sleep())
+        if (!both[0]->prepare_sleep())
           continue;
+        if (!both[1]->prepare_sleep()) {
+          both[0]->awake();
+          continue;
+        }
         on.cores[who].idle(true);
         bells[who].wait(before);
         on.cores[who].idle(false);
-        seat.awake();
+        both[0]->awake();
+        both[1]->awake();
       }
     });
   const auto ring = [&](std::size_t i) noexcept {
@@ -373,15 +536,22 @@ TEST_CASE("dealing: threads that take, sleep, stand still and leave lose nothing
   };
   int back = 0;
   const auto drop = [&](int) noexcept { ++back; };
+  const auto look = [&] {
+    const bool one = on.dealer.look(ring, drop);
+    const bool other = on.other.look(ring, drop);
+    moved = on.dealer.moved() + on.other.moved() != 0;
+    return one || other;
+  };
   for (int i = 0; i < things; ++i) {
-    while (on.dealer.deal(i, true, ring) != dealt::given) {
-      on.dealer.look(ring, drop);
+    auto& port = i % 2 == 0 ? on.dealer : on.other;
+    while (port.deal(i, i % 3 != 0, ring) != dealt::given) {
+      look();
       std::this_thread::yield();
     }
     if (i % 64 == 0)
-      on.dealer.look(ring, drop);
+      look();
   }
-  while (on.dealer.look(ring, drop))
+  while (look())
     std::this_thread::yield();
   done = true;
   for (std::size_t i = 0; i < cores; ++i)
@@ -389,6 +559,9 @@ TEST_CASE("dealing: threads that take, sleep, stand still and leave lose nothing
   for (auto& one : threads)
     one.join();
   CHECK_EQ(back, 0);
+  CHECK(!wrong);
+  CHECK(moved);
   CHECK(std::ranges::all_of(taken, [](const auto& times) { return times.load() == 1; }));
   CHECK_EQ(on.dealer.held(), 0U);
+  CHECK_EQ(on.other.held(), 0U);
 }

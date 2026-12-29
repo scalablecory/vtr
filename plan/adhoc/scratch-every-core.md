@@ -250,7 +250,7 @@ What it found in the approved text, and what is built instead. "Done" is in `dea
 | Finding | Now |
 |---|---|
 | 1. The flag for the bell does not say that a loop sleeps | done: a word of its own, which `on_core` writes around its wait |
-| 2. Offers to a listener that does not accept yet; connections passed round for ever | a core joins at its first `accept`; done: a thing moves twice at most |
+| 2. Offers to a listener that does not accept yet; connections passed round for ever | a core joins at its first `accept`; done: a thing waits twice as long before each further move |
 | 3. No second look for what stays, and none when all rings are full | done: the dealing thread looks each millisecond while something waits |
 | 4. A core that stands still stays the favourite | done: nothing more for it until it has looked |
 | 5. A word that is used again lets a connection be taken twice | done: only the core frees its cells, in their order |
@@ -267,6 +267,24 @@ What it found in the approved text, and what is built instead. "Done" is in `dea
 | 16. `one_each`'s own arguments | the same rules, and each core gets them as `const&` |
 | 17. `one_each<house>()` is the easy way past the message, and the wrong one for a lamp | the message names `guarded` first, and says of `one_each` that the other cores do not see a change |
 | 18. A `const` type with a `mutable` cache is a race | in the guide with the two others that nothing sees. For a raw pointer the message says `std::string` |
+
+## What a fresh reader found in `dealing.hpp`
+
+It found no lost or doubled connection and no missing memory order. Each finding is
+repaired in the header with a case in `network_dealing_test`, or is a duty of who calls
+it, which the header's top now states and `on_core` has to keep:
+
+| Finding | Now |
+|---|---|
+| 1. A closed port's seats dangle in the cores' lists | duty: cores, seats and bells live until all threads have ended; what is open there still counts |
+| 2. After `full`, `look` could say that nothing is due | it says so until a thing has a place |
+| 3. One look moved one thing to each core that sleeps | it moves all that waited, evenly |
+| 4. After two moves a thing stayed for good | it waits 1, 2, 4 ... 128 looks before the next move |
+| 5. A core that stands still at one port got another port's | it is asked at all its ports |
+| 6. `take` did not say whether a thing counts | it does |
+| 7. Bells: how long they live, more rings than sleeps | duty: a bell takes any number; the run owns them |
+| 8. Who rings the dealing thread, and the order at several ports | duty: `join`, `leave`, and `ended` under a limit ring it; the test with threads does it with two ports |
+| 9. Taking all before the first handler runs | duty: take one, let it begin, take the next |
 
 ## What the first reader found, and what became of it
 

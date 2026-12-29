@@ -5,20 +5,37 @@
 // thing goes to the core that has the fewest over all ports, by the dealing thread's count of what
 // it gave and the core's of what has ended. What a core has not taken by the second look goes to
 // one whose loop sleeps, if there is one: a core that computes keeps nobody waiting whom another
-// could serve, and gets nothing more until it has looked. A thing moves so twice at most. What
-// waits at a core that has left goes to the others, and with nobody left back to the caller. So
-// each thing is taken once, or handed back once.
+// could serve, and gets nothing more, at any port, until it has looked. A thing that keeps coming
+// to cores that do not look waits twice as long before each further move, so that it does not go
+// round between cores that wake slowly. What waits at a core that has left goes to the others, and
+// with nobody left back to the caller. So each thing is taken once, or handed back once.
 //
 //   the dealing thread                             a core
-//     dealer.deal(thing, counts, ring)               while (seat.take(thing)) ...
-//     while it is true, each millisecond:            seat.ended()   // for each that counts, once
+//     dealer.deal(thing, counts, ring)               seat.join()
+//     each millisecond, for every dealer             while (seat.take(thing, counts)) ...
+//     until look() is false for all:                 seat.ended()   // once for each that counts
 //       dealer.look(ring, drop)                      seat.leave()   // then ring the dealing thread
 //
-// `ring(i)` wakes core i, which has said with prepare_sleep() that it does not look by itself.
+// `ring(i)` wakes core i. A core with several seats sleeps when prepare_sleep() was true at each
+// of them; when one says false it calls awake() at those before, and looks at all again. Only
+// then it says idle(true), and idle(false) before it does anything else. A bell takes any number
+// of rings: one may come for a thing that is taken already, and only wakes.
+//
+// A core that joins rings the dealing thread, which may hold a thing that nobody was there for;
+// so does one that ends a thing when the caller compares held() with a limit.
+//
+// What a core has taken stays there. So it takes one, lets that begin, and takes the next: else
+// all of them wait behind the first that computes.
+//
+// The cores, all seats at all ports and the bells live until the dealing thread and all cores have
+// ended, a port that is closed included: the number of a core counts what is still open there. A
+// dealer is made on the dealing thread, before the cores join.
+//
 // Nothing here waits, allocates or fails. The atomics are a policy, `A`, as in vtr/sync/rings.hpp;
 // a test runs this code under a model.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <bit>
@@ -35,7 +52,7 @@ class dealer;
 template <class T, std::size_t N, class A>
 class seat;
 
-// What the dealing thread knows of a core beside its seats. It outlives them.
+// What the dealing thread knows of a core beside its seats.
 template <class T, std::size_t N, class A = sync::std_atomics>
 class dealt_core {
 public:
@@ -45,8 +62,9 @@ public:
 private:
   friend dealer<T, N, A>;
   alignas(sync::cache_line) typename A::template atomic<std::uint32_t> idle_{0};
-  // The dealing thread's alone: this core's seats, one for each port.
-  alignas(sync::cache_line) seat<T, N, A>* first_ = nullptr;
+  // The dealing thread's alone.
+  alignas(sync::cache_line) seat<T, N, A>* first_ = nullptr; // its seats, one for each port
+  bool helps_ = false; // it slept, and this look has given it something: it may have more
 };
 
 // One core's place at one port. N things may wait in it.
@@ -60,14 +78,18 @@ class seat {
 
 public:
   seat() noexcept = default;
+  // Its counters begin at `start`: for a test of their wrap.
+  explicit seat(std::size_t start) noexcept
+      : ended_(static_cast<std::uint32_t>(start)), taken_(start), put_(start), looked_(start),
+        given_(static_cast<std::uint32_t>(start)) {}
   seat(const seat&) = delete;
   seat& operator=(const seat&) = delete;
 
   // --- the core
   // Takes part from now on: when it first looks for something.
   void join() noexcept { here_.store(1, std::memory_order_release); }
-  // The next thing; false when there is none.
-  bool take(T& into) noexcept {
+  // The next thing, and whether it counts; false when there is none.
+  bool take(T& into, bool& out_counts) noexcept {
     for (;;) {
       cell& at = cells_[taken_ & (N - 1)];
       cell_state now = at.state.load(std::memory_order_acquire);
@@ -77,8 +99,10 @@ public:
           !at.state.compare_exchange_weak(now, cell_state::taking, std::memory_order_acquire))
         continue; // withdrawn meanwhile, or the exchange failed for nothing
       const bool mine = now == cell_state::given;
-      if (mine)
-        into = at.thing.thing;
+      if (mine) {
+        into = at.thing;
+        out_counts = at.counts;
+      }
       at.state.store(cell_state::free, std::memory_order_release);
       ++taken_;
       if (mine)
@@ -94,27 +118,26 @@ public:
     return false;
   }
   void awake() noexcept { flag_.awake(); }
-  // One of those that it took and that count is over.
+  // One of those that it took here and that count is over.
   void ended() noexcept {
     ended_.store(ended_.load(std::memory_order_relaxed) + 1, std::memory_order_release);
   }
   // Takes nothing more. The caller then wakes the dealing thread, whose next look finds what
-  // is left here.
+  // is left here. What it took still ends with ended().
   void leave() noexcept { here_.store(2, std::memory_order_release); }
 
 private:
   friend dealer<T, N, A>;
   template <class V>
   using word = typename A::template atomic<V>;
-  // Written by the dealer before the cell is given.
-  struct what {
-    T thing{};
-    bool counts = false;
-    std::uint8_t moves = 0; // from cores that did not look
-  };
   struct cell {
     word<cell_state> state{cell_state::free};
-    what thing{};
+    // Written before the cell is given, and then only read.
+    T thing{};
+    bool counts = false;
+    // The dealer's alone.
+    std::uint8_t moves = 0;    // from cores that did not look
+    std::uint8_t patience = 0; // looks that it waits here before it may move
   };
 
   // What the core writes and the dealer reads.
@@ -125,21 +148,21 @@ private:
   // The dealer's alone.
   alignas(sync::cache_line) std::size_t put_ = 0; // cells that it has filled
   std::size_t looked_ = 0;                        // those before it are taken or withdrawn
-  std::size_t old_ = 0;                           // those before it were there at the last look
-  std::size_t missed_ = 0;                        // the one after the last withdrawn; 0: none
-  std::uint32_t given_ = 0;                       // of those that count, less the withdrawn
-  seat* beside_ = nullptr;                        // the same core's at another port
+  std::size_t before_ = 0;                        // those before it were there as this look began
+  std::size_t missed_ = 0;                        // the last withdrawn, if has_missed_
+  bool has_missed_ = false;
+  std::uint32_t given_ = 0; // of those that count, less the withdrawn
+  seat* beside_ = nullptr;  // the same core's at another port
   alignas(sync::cache_line) std::array<cell, N> cells_{};
 };
 
 enum class dealt : std::uint8_t {
   given,
-  full,   // every core that takes part has N waiting
-  nobody, // no core takes part
+  full,   // every core that takes part has N waiting: again after the next look
+  nobody, // no core takes part: again when one has joined
 };
 
-// One port's seats, for the dealing thread. The seats and the cores outlive it, and there are as
-// many of the one as of the other.
+// One port's seats, for the dealing thread: as many as there are cores (see the top).
 template <class T, std::size_t N, class A = sync::std_atomics>
 class dealer {
 public:
@@ -161,44 +184,58 @@ public:
   dealt deal(const T& thing, bool counts, Ring ring) noexcept {
     bool any = false;
     const std::size_t to = fewest(none(), false, any);
+    refused_ = to == none() && any;
     if (to == none())
       return any ? dealt::full : dealt::nobody;
-    give(to, {.thing = thing, .counts = counts}, ring);
+    give(to, thing, counts, 0, ring);
     return dealt::given;
   }
 
-  // Moves what waited at the last look already, and all that waits at a core that has left.
-  // `drop(thing)` gets what no core is there for. True while something waits: look again soon.
+  // Moves what has waited too long, and all that waits at a core that has left. `drop(thing)` gets
+  // what no core is there for. True while something waits, or the last deal() found all full:
+  // look again in a millisecond, and deal again.
   template <class Ring, class Drop>
   bool look(Ring ring, Drop drop) noexcept {
-    bool waits = false;
+    for (core_type& one : cores_)
+      one.helps_ = false;
+    for (seat_type& one : seats_)
+      one.before_ = one.put_; // what this look gives has not waited yet
+    bool waits = refused_;
     for (std::size_t from = 0; from < seats_.size(); ++from) {
       seat_type& one = seats_[from];
       const bool left = one.here_.load(std::memory_order_acquire) == 2;
-      const std::size_t old = left ? one.put_ : one.old_;
+      bool all_busy = false;
       next_waiting(one);
-      for (std::size_t place = one.looked_; static_cast<std::ptrdiff_t>(old - place) > 0; ++place) {
-        if (state_at(one, place) != state::given)
+      // By the difference: what this look gave may have carried looked_ past before_.
+      for (std::size_t at = one.looked_; static_cast<std::ptrdiff_t>(one.before_ - at) > 0; ++at) {
+        cell_type& waiting = one.cells_[at & (N - 1)];
+        if (waiting.state.load(std::memory_order_acquire) != state::given)
           continue;
-        what moved = one.cells_[place & (N - 1)].thing;
-        if (!left && moved.moves == most_moves)
-          continue; // it stays, so that it does not go round between cores that wake slowly
+        if (!left && waiting.patience != 0) {
+          --waiting.patience;
+          continue;
+        }
+        if (all_busy)
+          continue;
         bool any = false;
         const std::size_t to = fewest(from, !left, any);
-        if (to == none() && (!left || any))
-          break; // nobody has time for it, or room
-        if (!withdraw(one, place))
+        if (to == none() && (!left || any)) {
+          all_busy = true; // nobody has time for it, or room
+          continue;
+        }
+        const T thing = waiting.thing;
+        const unsigned moves = std::min(waiting.moves + (left ? 0U : 1U), most_moves);
+        const bool counts = waiting.counts;
+        if (!withdraw(one, at))
           continue; // taken meanwhile
         if (to == none()) {
-          drop(moved.thing);
-        } else {
-          if (!left)
-            ++moved.moves;
-          give(to, moved, ring);
-          waits = true; // there, maybe at a seat that this look has passed
+          drop(thing);
+          continue;
         }
+        give(to, thing, counts, moves, ring);
+        ++moved_;
+        waits = true; // there, maybe at a seat that this look has passed
       }
-      one.old_ = one.put_;
       waits |= next_waiting(one);
     }
     return waits;
@@ -211,11 +248,13 @@ public:
       all += load_of(one);
     return all;
   }
+  // How often a thing has gone from one core to another.
+  [[nodiscard]] std::uint64_t moved() const noexcept { return moved_; }
 
 private:
   using state = typename seat_type::cell_state;
-  using what = typename seat_type::what;
-  static constexpr std::uint8_t most_moves = 2;
+  using cell_type = typename seat_type::cell;
+  static constexpr unsigned most_moves = 8; // counted; the wait grows no more after them
 
   [[nodiscard]] std::size_t none() const noexcept { return seats_.size(); }
   static std::uint32_t load_of(const seat_type& one) noexcept {
@@ -230,13 +269,17 @@ private:
   static state state_at(const seat_type& one, std::size_t place) noexcept {
     return one.cells_[place & (N - 1)].state.load(std::memory_order_acquire);
   }
-  // It has not looked since something was taken away from it again.
-  static bool stands_still(const seat_type& one) noexcept {
-    return one.missed_ != 0 && state_at(one, one.missed_ - 1) == state::withdrawn;
+  // Something was taken away from it again, at any port, and it has not looked there since.
+  [[nodiscard]] bool stands_still(std::size_t i) const noexcept {
+    for (const seat_type* one = cores_[i].first_; one != nullptr; one = one->beside_)
+      if (one->has_missed_ && state_at(*one, one->missed_) == state::withdrawn)
+        return true;
+    return false;
   }
   // The core with the fewest that has room, and is not `but`; none() when there is no such one.
   // One that stands still is chosen when all do, and never for what another has kept waiting
-  // (`quick`), which takes a core whose loop sleeps. `any`: whether another takes part at all.
+  // (`quick`), which takes a core whose loop slept as this look began. `any`: whether another
+  // takes part at all.
   std::size_t fewest(std::size_t but, bool quick, bool& any) const noexcept {
     std::size_t best = none();
     std::uint32_t least = 0;
@@ -248,8 +291,9 @@ private:
       if (i == but || one.here_.load(std::memory_order_acquire) != 1)
         continue;
       any = true;
-      const bool still = stands_still(one);
-      if (quick && (still || cores_[i].idle_.load(std::memory_order_relaxed) == 0))
+      const bool still = stands_still(i);
+      const bool sleeps = cores_[i].helps_ || cores_[i].idle_.load(std::memory_order_relaxed) != 0;
+      if (quick && (still || !sleeps))
         continue;
       if (state_at(one, one.put_) != state::free)
         continue;
@@ -263,14 +307,21 @@ private:
     return best;
   }
   template <class Ring>
-  void give(std::size_t to, const what& thing, Ring& ring) noexcept {
+  void give(std::size_t to, const T& thing, bool counts, unsigned moves, Ring& ring) noexcept {
     seat_type& one = seats_[to];
-    auto& at = one.cells_[one.put_ & (N - 1)];
+    cell_type& at = one.cells_[one.put_ & (N - 1)];
     at.thing = thing;
+    at.counts = counts;
+    at.moves = static_cast<std::uint8_t>(moves);
+    at.patience = static_cast<std::uint8_t>(moves == 0 ? 1 : 1U << (moves - 1));
     ++one.put_;
-    one.given_ += thing.counts ? 1 : 0;
+    one.given_ += counts ? 1 : 0;
     last_ = to;
-    cores_[to].idle_.store(0, std::memory_order_relaxed); // until it sleeps the next time
+    // Until it sleeps the next time; what else this look has may still go there.
+    if (cores_[to].idle_.load(std::memory_order_relaxed) != 0) {
+      cores_[to].helps_ = true;
+      cores_[to].idle_.store(0, std::memory_order_relaxed);
+    }
     at.state.store(state::given, std::memory_order_release);
     if (one.flag_.should_ring())
       ring(to);
@@ -286,19 +337,22 @@ private:
     return false;
   }
   static bool withdraw(seat_type& one, std::size_t place) noexcept {
-    auto& at = one.cells_[place & (N - 1)];
+    cell_type& at = one.cells_[place & (N - 1)];
     state now = state::given;
     while (!at.state.compare_exchange_weak(now, state::withdrawn, std::memory_order_acq_rel))
       if (now != state::given)
         return false;
-    one.given_ -= at.thing.counts ? 1 : 0;
-    one.missed_ = place + 1;
+    one.given_ -= at.counts ? 1 : 0;
+    one.missed_ = place;
+    one.has_missed_ = true;
     return true;
   }
 
   std::span<seat_type> seats_;
   std::span<core_type> cores_;
   std::size_t last_ = seats_.size() - 1; // who got the last one: the first core is the next
+  std::uint64_t moved_ = 0;
+  bool refused_ = false; // the last deal() found every core full
 };
 
 } // namespace vtr::net::detail

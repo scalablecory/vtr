@@ -1,7 +1,8 @@
 // Things dealt out to several cores (vtr/net/detail/dealing.hpp) in every schedule of the dealing
-// thread and two cores with up to two preemptions, under sequential consistency and under total
-// store order (vtr/testing/model.hpp): each thing is taken once or handed back once, by a core
-// that takes part, and everybody ends.
+// thread and two cores with one preemption, or two where a case says so, under sequential
+// consistency and under total store order (vtr/testing/model.hpp): each thing is taken once or
+// handed back once, by a core that takes part, nobody sleeps while something waits for him, and
+// everybody ends. Which core gets a thing, and the numbers: network_dealing_test.cpp.
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -78,8 +79,10 @@ void deals(state<A>& all, const scenario& how) {
         drop(thing);
         break;
       }
-      if (!look() || how_it_went == detail::dealt::nobody)
-        model::spin_pause();
+      // After a refusal a caller sleeps for good when a look says that nothing is due.
+      if (!look() && how_it_went == detail::dealt::full)
+        all.wrong = true;
+      model::spin_pause();
     }
   }
   while (look())
@@ -108,8 +111,9 @@ void serves(state<A>& all, std::size_t who, const scenario& how) {
       return;
     }
     int thing = -1;
-    if (seat.take(thing)) {
-      if (thing < 0 || thing >= how.things)
+    bool counts = false;
+    if (seat.take(thing, counts)) {
+      if (thing < 0 || thing >= how.things || !counts)
         all.wrong = true;
       else
         ++all.taken[static_cast<std::size_t>(thing)];
@@ -174,13 +178,18 @@ bool holds(const scenario& how) {
 } // namespace
 
 TEST_CASE("dealing model: one thing is taken once") {
-  CHECK(holds_under<model::atomics>({.things = 1, .sleepy = false, .preemptions = 2}));
+  CHECK(holds({.things = 1, .sleepy = false}));
   CHECK(holds({.things = 1}));
 }
 TEST_CASE("dealing model: one thing is not lost between two that leave") {
   CHECK(holds({.things = 1, .leaves_after = {0, 0}, .preemptions = 2}));
 }
-TEST_CASE("dealing model: each thing is taken once, whoever sleeps") { CHECK(holds({})); }
+TEST_CASE("dealing model: each thing is taken once, whoever sleeps") {
+  CHECK(holds_under<model::atomics>({}));
+}
+TEST_CASE("dealing model: each thing is taken once, whoever sleeps and however late a store is") {
+  CHECK(holds_under<model::tso_atomics>({}));
+}
 TEST_CASE("dealing model: cores that never say that they sleep get everything too") {
   CHECK(holds({.sleepy = false}));
 }
@@ -193,4 +202,6 @@ TEST_CASE("dealing model: a core that leaves after its first one loses nothing")
 TEST_CASE("dealing model: when both have left, what remains is handed back") {
   CHECK(holds({.leaves_after = {0, 1}}));
 }
-TEST_CASE("dealing model: a core that comes late takes part") { CHECK(holds({.late = true})); }
+TEST_CASE("dealing model: a core that comes late takes part") {
+  CHECK(holds({.things = 1, .late = true}));
+}

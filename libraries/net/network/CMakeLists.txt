@@ -6,7 +6,7 @@ vtr_library(NAME network KIND portable HEADER_ONLY
   DEPS core random coro time async-io buffer executor dns sync)
 vtr_test(NAME network_dealing_test SOURCES tests/network_dealing_test.cpp DEPS network)
 vtr_test(NAME network_dealing_model_test SOURCES tests/network_dealing_model_test.cpp DEPS network
-  TIMEOUT 60 SHARDS 3)
+  TIMEOUT 60 SHARDS 4)
 if(TARGET network_dealing_model_test)
   target_compile_options(network_dealing_model_test PRIVATE -O2) # as sync_rings_test
   if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
