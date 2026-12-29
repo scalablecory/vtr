@@ -43,6 +43,11 @@ void connection::add_path(std::size_t p, const path_address& a, std::uint8_t loc
 }
 
 void connection::heard_from(std::size_t p, std::size_t bytes) noexcept {
+  if (p == paths_.size()) { // refused, since every ID is in use: a later packet finds one
+    if (paths_[active_].verified)
+      spare_an_id(true);
+    return;
+  }
   auto& pa = paths_[p];
   pa.received += bytes;
   if (pa.challenge_outstanding) {
@@ -71,10 +76,10 @@ bool connection::owe_challenge(path& pa) noexcept {
 
 void connection::challenge(std::size_t p, instant now) noexcept {
   auto& pa = paths_[p];
-  if (!pa.challenge_outstanding) {
-    pa.challenged = 0;
-    pa.challenge_began = now;
-  }
+  if (pa.challenge_outstanding)
+    return; // it ends when it would have
+  pa.challenged = 0;
+  pa.challenge_began = now;
   if (!owe_challenge(pa))
     return;
   pa.challenge_outstanding = true;
@@ -90,9 +95,10 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
     auto& pa = paths_[i];
     if (!pa.live || !pa.challenge_outstanding)
       continue;
-    const auto made =
-        std::span(pa.challenges).first(std::min<std::size_t>(pa.challenged, pa.challenges.size()));
-    if (std::find(made.begin(), made.end(), f.path_data) == made.end())
+    bool ours = false; // a loop, since std::find takes far more of an image
+    for (std::size_t k = 0; k < std::min<std::size_t>(pa.challenged, pa.challenges.size()); ++k)
+      ours |= __builtin_memcmp(pa.challenges[k].data(), f.path_data.data(), 8) == 0;
+    if (!ours)
       continue;
     pa.challenge_outstanding = false;
     pa.challenge_pending = false;
@@ -114,20 +120,21 @@ void connection::on_path_response(const frame& f, instant now) noexcept {
     if (i == active_) {
       kept_.live = false; // the peer owns this address (9.4)
       if (role_ == role::server)
-        spare_an_id();
+        spare_an_id(false);
     }
     (void)now;
   }
 }
 
-void connection::spare_an_id() noexcept {
+void connection::spare_an_id(bool needed) noexcept {
   if (retire_count_ != 0)
     return;
   std::size_t unused = 0, others = 0, first = paths_.size();
   for (const auto& c : peer_cids_)
     unused += c.live && !c.used;
   for (std::size_t i = 0; i < paths_.size(); ++i) {
-    if (i == active_ || !paths_[i].live || paths_[i].peer_cid == paths_[active_].peer_cid)
+    if (i == active_ || !paths_[i].live || paths_[i].peer_cid == paths_[active_].peer_cid ||
+        (paths_[i].probed && !needed))
       continue;
     ++others;
     if (first == paths_.size() || paths_[i].inactive_since < paths_[first].inactive_since)
@@ -178,7 +185,7 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
     return; // only the highest-numbered non-probing packet moves us (9.3)
   has_nonprobing_ = true;
   largest_nonprobing_ = pn;
-  if (p == active_ || role_ == role::client)
+  if (p == active_ || p == paths_.size() || role_ == role::client)
     return;
   if (paths_[p].peer_cid == peer_cids_.size() && !take_peer_cid(p)) {
     ++stats_.migration_refused; // no ID to send there with (9.5)
@@ -186,6 +193,7 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   }
   const std::size_t old = active_;
   active_ = p;
+  paths_[p].probed = false;
   paths_[old].inactive_since = now;
   ++stats_.migrations;
   migrated_event_ = true;
@@ -193,19 +201,18 @@ void connection::maybe_migrate(std::size_t p, std::uint64_t pn, instant now) noe
   // that an off-path attacker forwards looks like a rebinding, also from an address that
   // was validated; the peer's answer on the previous path (a non-probing packet) moves the
   // connection back. One that was not validated yet is still being challenged.
-  if (paths_[old].verified)
+  if (paths_[old].doubtful)
+    paths_[old].live = false;
+  else if (paths_[old].verified)
     challenge(old, now); // by the RTT there, so before the reset
   measures_follow(old, p);
-  // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5).
-  if (!paths_[p].verified) {
+  // The path's connection ID was chosen when it appeared (choose_path_cid, 9.5). Back on a
+  // path that was validated there is no second validation (9.3 permits it), but one that goes
+  // on since the path was left is not over: else copies from there would renew it for ever.
+  if (!paths_[p].verified)
     start_validation(p, now);
-  } else {
-    // Back on a path that was validated: no second validation (9.3 permits it), whose
-    // failure would end a connection that works.
-    paths_[p].challenge_outstanding = false;
-    paths_[p].challenge_pending = false;
-    paths_[p].challenge_deadline = instant::max();
-  }
+  if (paths_[old].doubtful)
+    retire_unused_ids();
 }
 
 bool connection::migrate(std::uint8_t local) noexcept {

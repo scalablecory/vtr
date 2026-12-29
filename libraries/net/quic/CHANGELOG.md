@@ -54,8 +54,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   it, and the server went on sending with a retired one (5.1.2).
 - Fixed: a client's probe that repeated nothing but NEW_CONNECTION_ID, a probing frame, did
   not bring the server to the client's new address. A PING goes beside it.
-- Usage guide unchanged: a server follows its clients by itself; no call or setting changes
-  with these repairs.
+- Fixed: copies of a client's packets that keep coming from an address where it is no more
+  began that address's validation anew each time. One every 20 ms held up a 1 MB download
+  for more than 100 s and drew 9.3 MB there. A validation runs to its end now.
+- Fixed: a client that gives two connection IDs and turned back to its earlier address
+  within about 5 ms was lost, and one that came back to a proven address was refused at its
+  next move. The ID of an address that the client probes is kept, and a packet from an
+  address for which there is no ID is read, though the server does not go there: it may
+  bring a new ID, and the server retires one that is not in use.
+- Usage guide unchanged: a server follows its clients by itself, and reads and answers their
+  packets as before; no call or setting changes with these repairs.
 - Fixed: a server that the anti-amplification limit had held back ran no loss timer after a
   datagram lifted the limit, until it sent again (RFC 9002 A.6): with the rest of its
   flight lost, the handshake stood until the client's next probe.

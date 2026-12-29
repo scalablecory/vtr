@@ -6,9 +6,11 @@
 #include <algorithm>
 #include <array>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/sync/guarded.hpp>
+#include <vtr/sync/mailbox.hpp>
 
 namespace {
 
@@ -392,6 +394,33 @@ TEST_CASE("cores: who listens again at once gets who comes then") {
       of);
   CHECK_EQ(all.served, 6);
   CHECK_EQ(sum(of.with([](const notes& it) { return it; }).had), 6);
+}
+
+TEST_CASE("cores: a core hears what the others send to its mailbox") {
+  using box = sync::mailbox<std::size_t>;
+  made_up_network machine;
+  made_up_cores on(machine, 4);
+  sync::guarded<std::optional<box::sender>> door;
+  std::size_t heard = 0;
+  sync::guarded<std::size_t*> result(&heard);
+  on.run(
+      [](auto& net, auto& to_first, auto& sum) -> task<void> {
+        return [](auto& here, auto& slot, auto& out) -> task<void> {
+          if (here.core().first()) {
+            box letters(here);
+            slot.with([&](auto& it) { it.emplace(letters.make_sender()); });
+            for (int i = 0; i < 3; ++i) {
+              const auto one = co_await letters.receive();
+              out.with([&](std::size_t* it) { *it += one.value_or(100); });
+            }
+          } else {
+            (void)co_await here.loop().sleep_for(10_ms);
+            slot.with([&](auto& it) { (void)it->try_send(here.core().index()); });
+          }
+        }(net, to_first, sum);
+      },
+      door, result);
+  CHECK_EQ(heard, 1u + 2u + 3u);
 }
 
 TEST_CASE("cores: each has an object of its own, made from its network, and shares the rest") {

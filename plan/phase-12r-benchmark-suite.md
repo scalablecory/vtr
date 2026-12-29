@@ -454,6 +454,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] benchmarks/suite/servers/vtr, one source for Linux and Windows over HTTP/1.1,
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
+  - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
 - [ ] One command measures the three servers and makes the page above.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
