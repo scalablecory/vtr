@@ -104,7 +104,8 @@ its network says it, `net.crypto_features()`, and what sets up TLS asks there. T
 networks of Linux and Windows are of the kind `hosted`, which may not depend on
 `hal/x86_64`, so they ask as a process does (`<cpuid.h>`, `getauxval`); `net::machine`
 passes on what its card says, from `hal/x86_64`. The question makes a virtual machine
-leave its processor, so it is asked once for an object. `cpu_features` has only the AES
+leave its processor, so the first call asks and the network keeps the answer: who asks for
+each connection pays a load. `cpu_features` has only the AES
 and carry-less multiply flags until a SHA path exists. A provider is constructed with it
 and picks an implementation once per key setup (AES-NI with PCLMULQDQ, ARMv8 AES with
 PMULL, or the bitsliced fallback); the per-record path carries one predictable branch.

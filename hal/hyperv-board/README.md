@@ -143,7 +143,7 @@ The objects on x86-64 with Clang 20: `board` 3,392 bytes, `network_adapter` 32, 
 
 ## Verification
 
-`hyperv_board_test` (12 cases): `net::network`'s contract on `net::machine` with this
+`hyperv_board_test` (13 cases): `net::network`'s contract on `net::machine` with this
 board; the processor's instructions for AES-GCM; an adapter that is taken away and
 replaced, with another hardware address and with the same; none at first; a shutdown; two
 networks one after the other with a disk controller beside them; a host that is silent

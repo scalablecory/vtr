@@ -119,7 +119,7 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 ## Verification
 
-- `net_windows_test` (8 cases): the contract suite of `network`, over `::1` and over
+- `net_windows_test` (9 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; the processor's instructions for AES-GCM; no IPv6,
   no sockets and another program's layer (**by injection only**). Mutations:

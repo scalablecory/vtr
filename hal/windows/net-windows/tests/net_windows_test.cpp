@@ -6,7 +6,10 @@
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
+#include <vtr/testing/much_faster.hpp>
 #include <vtr/testing/testing.hpp>
+
+#include <cpuid.h>
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -94,6 +97,16 @@ TEST_CASE("net windows: a processor with AVX2 has the instructions for AES-GCM t
   const crypto::cpu_features has = system_network::crypto_features();
   CHECK(has.aes);
   CHECK(has.clmul);
+}
+
+TEST_CASE("net windows: the processor is asked for its instructions once") {
+  volatile unsigned leaf = 1;
+  volatile bool seen = false;
+  CHECK(testing::much_faster([&] { seen = system_network::crypto_features().aes; },
+                             [&] {
+                               unsigned a = 0, b = 0, c = 0, d = 0;
+                               seen = __get_cpuid(leaf, &a, &b, &c, &d) != 0 && c != 0;
+                             }));
 }
 
 TEST_CASE("net windows: the time is the system's") {

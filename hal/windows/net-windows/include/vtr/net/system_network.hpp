@@ -115,8 +115,9 @@ public:
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
   // The processor's instructions for AES-GCM, which TLS and QUIC have to be told of: without them
-  // they run portable code, some thirty times slower. It asks the processor each time, which a
-  // virtual machine pays for dearly, so a server or a client asks once and keeps the answer.
+  // they run portable code, some thirty times slower. The first call asks the processor, which a
+  // virtual machine pays for dearly; the others read what is kept, so it may be called for each
+  // connection.
   [[nodiscard]] static crypto::cpu_features crypto_features() noexcept;
 
   // Waits for the person at the console to end the program, with Ctrl-C or Ctrl-Break: true

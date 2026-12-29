@@ -11,7 +11,9 @@
 
 namespace vtr::net {
 
-crypto::cpu_features system_network::crypto_features() noexcept {
+namespace {
+
+crypto::cpu_features ask_processor() noexcept {
 #if defined(__x86_64__)
   unsigned a = 0, b = 0, c = 0, d = 0;
   if (__get_cpuid(1, &a, &b, &c, &d) == 0)
@@ -24,6 +26,13 @@ crypto::cpu_features system_network::crypto_features() noexcept {
 #else
   return {};
 #endif
+}
+
+} // namespace
+
+crypto::cpu_features system_network::crypto_features() noexcept {
+  static const crypto::cpu_features kept = ask_processor();
+  return kept;
 }
 
 } // namespace vtr::net

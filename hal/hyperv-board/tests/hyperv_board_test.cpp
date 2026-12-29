@@ -2,6 +2,7 @@
 // net::network, an adapter that is taken away and another that comes, the host's wish, and how a
 // board begins and ends.
 #include <array>
+#include <cpuid.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -20,6 +21,7 @@
 #include <vtr/net/run.hpp>
 #include <vtr/net/testing/network_contract.hpp>
 #include <vtr/net_config/machine.hpp>
+#include <vtr/testing/much_faster.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -128,6 +130,16 @@ TEST_CASE("board: its machine tells the processor's instructions for AES-GCM") {
   const crypto::cpu_features has = net::machine<hv::network_adapter>::crypto_features();
   CHECK_EQ(has.aes, __builtin_cpu_supports("aes") != 0);
   CHECK_EQ(has.clmul, __builtin_cpu_supports("pclmul") && __builtin_cpu_supports("ssse3"));
+}
+
+TEST_CASE("board: its processor is asked for its instructions once") {
+  volatile unsigned leaf = 1;
+  volatile bool seen = false;
+  CHECK(testing::much_faster([&] { seen = hv::network_adapter::crypto_features().aes; },
+                             [&] {
+                               unsigned a = 0, b = 0, c = 0, d = 0;
+                               seen = __get_cpuid(leaf, &a, &b, &c, &d) != 0 && c != 0;
+                             }));
 }
 
 TEST_CASE(
