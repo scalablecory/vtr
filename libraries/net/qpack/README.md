@@ -121,7 +121,8 @@ the caller must do:
 
 ## Verification
 
-- `qpack_test` (20 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for byte;
+- `qpack_test` (21 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for byte;
+  a static lookup against a walk over the table, for every name, near name and value;
   every prefix, index and literal error, evicted entries, a lowered capacity's evictions,
   a post-base name reference, each literal form's never-indexed bit reported; the table's
   lowercasing; encoder- and decoder-stream errors; partial instructions; blocked sections;

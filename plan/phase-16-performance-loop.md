@@ -36,15 +36,39 @@ costs that no trace asks for stay in 12k, 12j and 17.
         (`http3_server_many_test`): a request takes 43,700 instructions with 100 of them,
         46,400 with 1,000 and 48,400 with 10,000, over a real socket at 2,000 requests a
         second. With 3,000 it took some 660,000 before.
-  - [ ] Those were runs of five seconds on loopback with a trial server, whose UDP receive
-        buffer of 4 MiB was set by hand: no host of ours asks for one, and what comes in
-        while a server is busy may then be dropped. 40,000 connections are untested.
-  - [ ] One of ten such runs with 3,000 connections answered 1,259 requests a second and
-        not 1,943, its median 734 ms: the kernel dropped 5,283 datagrams at the server.
-        Not explained. A server stopped on purpose for two seconds drops as many thousands
-        and answers 1,743; stopped for up to one second it drops none.
-  - [ ] A request with 100 connections takes 3.5 turns and 43,700 instructions, against
-        two and 29,200 with 10: the acknowledgement goes in a packet of its own.
+  - [ ] Those were runs of five seconds on loopback with a trial server. 40,000
+        connections are untested.
+  - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host
+        says so where the system allows less (`uring::hold_datagrams`,
+        `net_linux_descriptors_test`); both networks have the call for `web::serve`'s
+        HTTP/3. Seen by reading the socket of a running host.
+  - [ ] What a longer stall costs. A server of 3,000 connections at 2,000 requests a
+        second that was stopped for 0.5 s lost no datagram: 1.4 MiB waited, and were gone
+        50 ms later. Stopped for 2 s, 4 MiB were full with some 3,800 datagrams. Each
+        connection had one request under way, so 3,000 datagrams at most were new and the
+        others were repeats, which clients send at each probe timeout. The kernel dropped
+        1,379 datagrams during the stall and 1,012 in the 70 ms after it, while the server
+        worked through what it had; 170 ms after the stall nothing waited. The server was
+        then idle, and the clients whose requests were lost waited for their next probe, 2
+        s and more. That fits one earlier run of ten, which answered 1,259 requests a
+        second (5,283 datagrams dropped) without a stall made on purpose; it did not come
+        again, so its cause is not shown.
+  - [ ] A QUIC server takes one datagram from its socket, does its work, and takes the
+        next. Emptying the socket first would have saved at most those 1,012 of 2,391, for
+        2 KiB of the program's memory each, and under steady overload it only moves the
+        queue. Not done for that reason; not measured.
+  - [x] An ended stream costs no packet: the client's credit for new streams goes with the
+        next packet that is acknowledged anyway (`quic_streams_test`), and a static QPACK
+        name is found by its length. A request of the same trial takes 28,200 instructions
+        with 10 connections, 34,000 with 100, 33,900 with 1,000 and 36,400 to 38,500 with
+        10,000, in 3.0 to 3.4 turns, two with 10 connections.
+  - [ ] What is left of a request is flat. Its largest parts in user code, of some 37,900
+        instructions under callgrind before those two changes: QPACK's encoder 3,900
+        (1,300 of them gone), a field's text 1,600, QUIC's stream frames 1,200, GHASH
+        1,100, the GCM tag 1,000, HTTP/3's response head 900, AES 800, `connection::send`
+        800, the driver 750, Huffman decoding 700.
+  - [ ] A client that is asked rarely acknowledges each answer in a packet of its own, the
+        third turn: the client's choice (RFC 9000 13.2.1).
   - [ ] A QUIC server's slots are all there from the start, 360 KB each in the web host, and
         their number is a limit that nobody configured (decision 0287 item 9).
   - [ ] An index of 524,288 entries (58,000 connections with nine IDs) doubles in one piece
@@ -131,6 +155,12 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
     awaited body that fits takes a connection buffer of its own for the request
     (`stream_ctx::req`), and one gathered keeps that buffer, emptied, until the
     stream ends ("the lease stays, as the stream's body buffer").
+  - [ ] `http`: a refusal waits for the body that it refuses. `POST /me/ping` with
+    `Content-Length: 100`, 50 bytes of its body and no credential, to a route behind a
+    `web::filter`: nothing comes for 30 s, then 408 where the handler had answered 401.
+    The answer should go out at once, with the drain after it and bounded, or with a close
+    (RFC 9112, 9.3 and 9.6). Until then each stranger can hold a connection and its buffer
+    for `body_timeout` without a credential.
   - [ ] Per-connection state (the stream table, HPACK's dynamic tables, the field
     block and decoded-list scratch: about 45 KB with `h2_storage`) is still in the
     connection's coroutine frame from the default pool, not an `object_pool` sized

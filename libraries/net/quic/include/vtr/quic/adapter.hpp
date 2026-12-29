@@ -167,7 +167,10 @@ public:
   // accepted advertise the pool's buffer size as their receive limit
   // (endpoint::limit_receive). A handler with `sent(connection&) noexcept` is told after each
   // turn's send loop, once what that turn packed has been handed to the socket (what
-  // connection::send_ended then says of a stream was sent); one without it pays nothing.
+  // connection::send_ended then says of a stream was sent). One with `no_turn() noexcept` is
+  // told of a datagram that gave no connection a turn, once its answer has gone: a client that
+  // the endpoint refuses may have cost an ended connection its slot (endpoint::in_use). A
+  // handler without them pays nothing.
   template <class Handler>
   vtr::task<void> serve(endpoint& ep, Handler& handler, io::cancel_token stop) {
     ep.limit_receive(pool_->buffer_size());
@@ -239,6 +242,9 @@ public:
           co_await send_one(std::move(out), from, stop);
         }
       }
+      if constexpr (requires { handler.no_turn(); })
+        if (o.conn == nullptr)
+          handler.no_turn();
     }
   }
 

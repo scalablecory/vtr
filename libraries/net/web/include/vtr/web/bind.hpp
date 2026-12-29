@@ -14,6 +14,8 @@
 //     `std::string_view`, or a type with `from_text` (below). A catch-all `{name...}` binds
 //     a `std::string_view`;
 //   - `web::query<"name", T, default>` and `web::required_query<"name", T>`;
+//   - `web::field<"name">`: a header field of the request;
+//   - `const T&`, where a web::filter of the route's group passes a T (filters.hpp);
 //   - a body parameter: a type an adapter reads from the request body (`body_parameter`,
 //     below: with `<vtr/web/json.hpp>`, a JSON-described type), `web::body_bytes` (the whole
 //     body, in the request's arena), or `web::body_reader&` (a coroutine handler's reader
@@ -77,6 +79,14 @@ concept from_text = requires(std::string_view text) {
   { T::from_text(text) } noexcept -> std::same_as<std::optional<T>>;
 };
 
+namespace detail {
+// A type that a request's text gives a value of, in a path or a query: an integer, bool,
+// text, or a from_text type. What a web::filter passes is none (filters.hpp).
+template <class U>
+constexpr bool capture_type =
+    std::is_integral_v<U> || std::same_as<U, std::string_view> || from_text<U>;
+} // namespace detail
+
 // A handler parameter type read from the request body. An adapter component specializes
 // it for its types (`vtr::web-json`'s `<vtr/web/json.hpp>`) with `enabled` true and
 //   static std::uint16_t read(const http::request& rq, http::response& rs, T& out);
@@ -128,6 +138,9 @@ struct query_default {
 template <fixed_string Name, class T, query_default Default = query_default{}>
 struct query {
   static_assert(!Name.view().empty(), "web::query: a parameter has a name");
+  static_assert(detail::capture_type<T>,
+                "web::query: it reads an integer, a bool, a std::string_view, or a type with a "
+                "noexcept from_text that returns a std::optional of it");
   static_assert(Default.length == 0 || std::same_as<T, std::string_view>,
                 "web::query: a text default is for a std::string_view");
   static_assert(
@@ -163,11 +176,31 @@ struct query {
 template <fixed_string Name, class T>
 struct required_query {
   static_assert(!Name.view().empty(), "web::required_query: a parameter has a name");
+  static_assert(detail::capture_type<T>,
+                "web::required_query: it reads an integer, a bool, a std::string_view, or a type "
+                "with a noexcept from_text that returns a std::optional of it");
   static constexpr bool is_web_query = true;
   static constexpr bool required = true;
   static constexpr std::string_view name = Name.view();
   using value_type = T;
   T value{};
+};
+
+// The request's header field `Name` ("authorization": in lower case, compared without
+// case): `value` as it was sent, a view that lives as long as the request, and `present`,
+// whether it was there at all. One sent twice answers 400 and the handler is not called: of
+// two credentials, nobody should have to guess which one counts.
+template <fixed_string Name>
+struct field {
+  static_assert(detail::is_lower_token(Name.view()),
+                "web::field: a field's name is a token in lower case");
+  static_assert(Name.view() != "host",
+                "web::field: the host is http::request_head's own member, take const "
+                "http::request&");
+  static constexpr bool is_web_field = true;
+  static constexpr std::string_view name = Name.view();
+  std::string_view value{};
+  bool present = false;
 };
 
 } // namespace vtr::web

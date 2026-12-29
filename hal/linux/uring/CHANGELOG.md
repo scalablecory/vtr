@@ -7,6 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `doorbell_for(ring)`, by which a `sync::mailbox` or `sync::workers` finds the ring's
   doorbell (decision 0283).
   Usage guide unchanged: a program gives the ring to the box and never calls it.
+- New: `hold_datagrams` (`hold_datagrams.hpp`), for a server with one UDP socket for all
+  its clients: how much the kernel holds while the program is busy. A kernel that allows
+  less cuts the request without a word; this returns a line that names the setting. A
+  socket that holds more than the kernel allows to ask for keeps it.
+  Usage guide unchanged: its UDP program has one peer at a time, and the default suffices.
 - `block_file::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
   without `find_medium()` (decision 0262).
   Usage guide unchanged: a program sees no difference.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `serve` did not return after a stop when the last connection's slot went, in its
+  closing period, to a new client that was then refused (no TLS session, no entropy).
 - The guide's server tells TLS and QUIC what the processor has for AES
   (`net::system_network::crypto_features()`).
 - An answer, a refusal, a read of a request's body and a handler's end give a turn to

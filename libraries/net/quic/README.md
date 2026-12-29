@@ -64,8 +64,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `include/vtr/quic/tls_adapter.hpp`: `tls_client_session` and `tls_server_session`, the
   `tls` library's handshake in QUIC mode behind `tls_session`.
 - `include/vtr/quic/connection.hpp`: `connection` (sans-I/O, either role, over
-  `connection_storage`), its `config`, `stats`, events and close information, and the
-  stream send and receive buffers.
+  `connection_storage`), its `config`, `stats`, events and close information.
 - `include/vtr/quic/connection_user.hpp`: `connection_user`, what a protocol over QUIC
   keeps for a connection.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
@@ -74,11 +73,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   whose turn it is.
 - `include/vtr/quic/detail/seat.hpp`: what an endpoint keeps of a connection, inside the
   connection, and what the connection tells it.
+- `include/vtr/quic/detail/stream_slot.hpp`: a stream's send and receive buffers and the
+  states of its two directions.
 - `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
   endpoint over an `io::datagram_socket` and an `io::timer_service`; `wake(connection)`
   has one of a server's run outside its turn; a server handler with `sent(connection&)` is
-  told after each turn's packets went to the socket.
+  told after each turn's packets went to the socket, one with `no_turn()` of a datagram that
+  gave no connection a turn.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.
@@ -91,7 +93,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   protected packet built by hand with any frames, for a misbehaving peer holding the keys.
 - `fuzz/connection_fuzz.cpp`: `quic_connection_fuzz`, 1-RTT packets sealed with the
   double's keys into an established client or server (key updates included).
-- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS) and streams.
+- `src/connection.cpp`: connection setup, receiving (packets, frames, TLS), opening streams
+  and the events.
+- `src/streams.cpp`: writing, reading and ending a stream.
 - `src/connection_ids.cpp`: the IDs issued by both sides, and their retirement.
 - `src/closing.cpp`: the closing and draining states, the idle timeout, the AEAD limits
   and the timers.
@@ -181,6 +185,15 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   Handshake level); a larger one fails the handshake with internal_error.
 - Our stream limits (`max_streams_bidi + max_streams_uni`) must fit the storage's stream
   slots; `connect` and `accept` refuse a config that does not.
+- When a peer's stream has ended, it may open another once a MAX_STREAMS tells it so. That
+  goes at once when the peer has less than half of its streams left to open, by the
+  streams that we have seen, or says that it is blocked (STREAMS_BLOCKED). Otherwise it
+  goes with the next packet that the peer acknowledges anyway; after a second also with an
+  ACK alone, the answer to a PING for example; and after ten seconds in a packet of its
+  own, though the peer is silent. RFC 9000 4.6 forbids to wait for STREAMS_BLOCKED: a peer
+  can have opened streams that it has sent nothing on. A full congestion window holds it
+  back like data, and a lost one is sent again. A connection that falls idle with less
+  than all of its streams told sends one such packet, which starts its idle timeout anew.
 - `max_udp_payload_size` (advertised, RFC 9000 18.2) is `max_datagram_size` up to 65527,
   or 0 for `max_datagram_size`; `connect` and `accept` refuse another. It is the largest
   datagram the caller's receive buffers hold whole: a peer may send up to it. A server
@@ -255,8 +268,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (20): who has a turn at a server of up to 400 connections,
   also when sends or receives fail.
-- One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost
-  control frames, a stream's sending end and every stream's acknowledged),
+- One behaviour a case: `quic_streams_test` (29, stream and flow-control frames, when
+  MAX_STREAMS goes, lost control frames, a stream's sending end and every stream's
+  acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,
   resets, the anti-deadlock probe, no 1-RTT PTO before confirmation), `quic_paths_test`
   (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (17, ACK timing, RTT

@@ -23,6 +23,7 @@
 #include <vtr/arena/arena.hpp>
 #include <vtr/field_coding/huffman.hpp>
 #include <vtr/field_coding/integer.hpp>
+#include <vtr/field_coding/name_index.hpp>
 #include <vtr/http/parser.hpp>
 
 namespace vtr::http2::hpack {
@@ -113,6 +114,10 @@ inline constexpr static_entry static_table[static_count] = {
 
 // --- the static table -------------------------------------------------------------------------
 
+inline constexpr auto static_names =
+    field_coding::index_names<field_coding::longest_name(static_table)>(static_table);
+
+// What a table holds of one field.
 struct table_match {
   std::uint32_t full = 0; // index of an entry with this name and value (0: none)
   std::uint32_t name = 0; // index of an entry with this name (0: none)
@@ -121,12 +126,12 @@ struct table_match {
 // `name` is compared lowercased.
 constexpr table_match find_static(std::string_view name, std::string_view value) noexcept {
   table_match m;
-  for (std::uint32_t i = 0; i < static_count; ++i)
+  for (const std::uint8_t i : static_names.of(name.size()))
     if (field_coding::equal_lower(static_table[i].name, name)) {
       if (m.name == 0)
-        m.name = i + 1;
+        m.name = i + 1u;
       if (static_table[i].value == value)
-        return {i + 1, m.name};
+        return {i + 1u, m.name};
     }
   return m;
 }

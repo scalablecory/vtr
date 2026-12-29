@@ -36,6 +36,9 @@ Usage guide unchanged: a program calls `listen` as before.
 - `system_network::crypto_features`: the processor's instructions for AES-GCM, as
   `net-linux` has it.
 Usage guide unchanged: a library that has TLS asks, and a program does not.
+- `system_network::hold_datagrams`, as `net-linux` has it: a new socket of Windows holds
+  64 KiB.
+Usage guide unchanged: a server of QUIC asks, and its programs have few datagrams.
 - Known hazard (README): A VPN can count as a link.
 - Known hazard (README): A neighbor's direct answer can miss the program.
 - Known hazard (README): Two networks in one program are two loops.

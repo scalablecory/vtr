@@ -5,6 +5,8 @@
 
 #include <concepts>
 #include <cstddef>
+#include <type_traits>
+#include <utility>
 
 namespace vtr::json::detail {
 
@@ -52,5 +54,21 @@ concept hashed_map = requires {
   typename M::hasher;
   typename M::mapped_type;
 };
+
+// What going through an `M` gives, without its reference and const: a `rows` that makes each
+// of its elements as it is reached gives a value.
+template <class M>
+using element_of = std::remove_cvref_t<decltype(*std::declval<const M&>().begin())>;
+
+// Any other class with a size that can be gone through, for writing alone: a `std::deque`, a
+// `std::set`, a list that a library or the program made. Not a text, nor one whose elements
+// are lists of the same type, as a path's are, nor one from names to values.
+template <class M>
+concept gone_through =
+    !growing_text<M> && !requires { typename M::mapped_type; } && requires(const M& c) {
+      { c.size() } -> std::convertible_to<std::size_t>;
+      { c.begin() != c.end() } -> std::convertible_to<bool>;
+      *c.begin();
+    } && !std::same_as<element_of<M>, char> && !std::same_as<element_of<M>, M>;
 
 } // namespace vtr::json::detail

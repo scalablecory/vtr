@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- HPACK's `find_static` compares the names of the right length, not all 61. What it finds
+  is the same.
+- Usage guide unchanged: no call and no octet differs.
 - Fix: the HPACK decoder copied the name of a growing table's entry from a null pointer
   when the table held no octets, only entries without name and value. No octet was read,
   but the call is undefined, and UBSan ends the program there. `http2_hpack_fuzz` has

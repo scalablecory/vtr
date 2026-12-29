@@ -50,4 +50,9 @@ bool write_allow(http::response& rs, std::uint32_t bits, std::span<const std::st
 // any other method no route names.
 [[nodiscard]] bool standard_method(std::string_view method) noexcept;
 
+// Looks for the header field `name` (in lower case) in `head`: 0, with its value and whether
+// it is there, or 400 when it is there twice.
+[[nodiscard]] std::uint16_t find_field(const http::request_head& head, std::string_view name,
+                                       std::string_view& out_value, bool& out_present) noexcept;
+
 } // namespace vtr::web::detail
