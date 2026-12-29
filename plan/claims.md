@@ -541,6 +541,12 @@ Claude's reading, the protocol both leads follow:
   `tls` and `tls-stream` are used as they are; what they lack comes to you as a finding.
   Not HTTPS or QUIC as transports, not hello-web, `web-host` or its dashboard: these stay
   free to take.
+- **PC lead, the benchmark suite** (the owner's request of 2026-12-28: a load tool, and one
+  REST application on vtr, Tokio and ASP.NET Core with memcached and Postgres): a new plan
+  file, new directories under `benchmarks/`, and new libraries for a PostgreSQL and a
+  memcached client, which 12h's "TechEmpower's benchmarks" can use too. The application
+  uses `web`, `http`, `http2`, `http3` and the hosts as they are: what they lack for every
+  core of a machine, or in speed, comes to you as a finding or a question here.
 - **PC lead, tools batch 28** (2026-12-28, what a gate runs of a component's users, two
   presets side by side, frame budgets that no build checks, a test on a small stack):
   `tools/check.py` and what it calls, `tools/mutate/`, `tools/frames/`,
