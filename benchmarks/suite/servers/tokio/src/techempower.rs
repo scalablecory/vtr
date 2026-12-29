@@ -37,8 +37,11 @@ impl Statements {
                 .await?,
             renew: client
                 .prepare(
-                    "update world w set randomnumber = n.number
-                       from unnest($1::int[], $2::int[]) as n(id, number)
+                    "with locked as (
+                       select id from world where id = any($1::int[]) order by id for no key update
+                     )
+                     update world w set randomnumber = n.number
+                       from unnest($1::int[], $2::int[]) as n(id, number) join locked using (id)
                       where w.id = n.id",
                 )
                 .await?,
@@ -122,11 +125,10 @@ async fn updates(
     State(shop): State<AppState>,
     Query(Queries { queries }): Query<Queries>,
 ) -> Answer<Vec<World>> {
-    let mut ids: Vec<_> = rand::seq::index::sample(&mut rand::rng(), ROWS, queries.0)
+    let ids: Vec<_> = rand::seq::index::sample(&mut rand::rng(), ROWS, queries.0)
         .iter()
         .map(|index| index as i32 + 1)
         .collect();
-    ids.sort_unstable(); // two requests that wait for each other's rows would never end
     let mut worlds = shop.store.worlds(&ids).await?;
     for world in &mut worlds {
         world.random_number = random();

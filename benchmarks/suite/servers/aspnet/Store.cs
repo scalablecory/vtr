@@ -251,8 +251,11 @@ public sealed class Store(NpgsqlDataSource database)
         foreach (ref var world in worlds.AsSpan())
             world = world with { RandomNumber = draw() };
         await using var command = new NpgsqlCommand("""
+            with locked as (
+              select id from world where id = any($1::int[]) order by id for no key update
+            )
             update world w set randomnumber = n.number
-              from unnest($1::int[], $2::int[]) as n(id, number)
+              from unnest($1::int[], $2::int[]) as n(id, number) join locked using (id)
              where w.id = n.id
             """, connection)
         { Parameters = { Value(ids), Value(worlds.Select(world => world.RandomNumber).ToArray()) } };

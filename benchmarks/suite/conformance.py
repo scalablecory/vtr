@@ -806,12 +806,21 @@ class Neighbors(Case):
                     'password': 'password-%d' % (customer % 10)}).status
             return shop.ask('GET' if call == '/me' else 'POST', call, token_of(customer)).status
         customers = range(830, 838)
+        log = os.path.join(shop.data.sockets, 'postgres.log')
+
+        def warm():
+            """Memcached answers for all of them, eight at once."""
+            begun = os.path.getsize(log)
+            list(pool.map(lambda customer: ask('/me', customer), customers))
+            with open(log, encoding='utf-8') as f:
+                f.seek(begun)
+                return not list(asking.statements(f.read()))
         for call, commands, wanted in (('/me', 2, 200), ('/login', 1, 200), ('/logout', 1, 204)):
             # A logout has found its token when memcached stops, and waits for PostgreSQL.
             held = 1 if call == '/logout' else 0
             with concurrent.futures.ThreadPoolExecutor(8) as pool:
                 if held:
-                    list(pool.map(lambda customer: ask('/me', customer), customers))
+                    self.until(30, warm)
                 with self.subTest(call=call), shop.relay.holding(held):
                     start = time.monotonic()
                     if not held:

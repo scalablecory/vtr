@@ -83,9 +83,12 @@ As in the shop: these texts, prepared, and no others.
 -- world (/db, /queries, /updates)
 select id, randomnumber from world where id = $1;
 
--- renew (/updates; the ids are sorted)
+-- renew (/updates)
+with locked as (
+  select id from world where id = any($1::int[]) order by id for no key update
+)
 update world w set randomnumber = n.number
-  from unnest($1::int[], $2::int[]) as n(id, number)
+  from unnest($1::int[], $2::int[]) as n(id, number) join locked using (id)
  where w.id = n.id;
 
 -- cached (/cached-queries)
@@ -95,12 +98,11 @@ select id, randomnumber from cachedworld where id = $1;
 select id, message from fortune;
 ```
 
-The sorted ids keep two updates from waiting for each other's rows for ever. That holds
-for the counts that are measured: up to 20 rows PostgreSQL goes through the index, in the
-order that it is given. For some hundred it may read the whole table instead, in another
-order; a deadlock is then possible, which it ends after a second and the server answers
-with 503. None came in 960 updates of 500 rows by 16 sessions. Locking the rows first, as
-the shop's orders do, would exclude it and cost every measured update about a tenth.
+`renew` locks its rows in the order of their ids before it writes them, as the shop's
+`take` does. Ids that the server has sorted are not enough: PostgreSQL may join in another
+order, and of 800 updates of 100 rows by 32 clients seven then waited for each other until
+it ended one of them, after a second. The lock costs an update of 20 rows about a tenth of
+its time, the same for every server.
 
 | Calls | Waits for PostgreSQL at most |
 |---|---|

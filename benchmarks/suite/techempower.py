@@ -114,6 +114,8 @@ class Calls(Asking):
     def test_rows_are_drawn_from_the_whole_table(self):
         for path, table in (('/queries?queries=500', 'world'),
                             ('/cached-queries?count=500', 'cachedworld')):
+            if path.split('?')[0] in self.without:
+                continue
             with self.subTest(path=path):
                 rows = self.get(path)
                 self.are_rows(rows, self.table(table))
@@ -124,8 +126,9 @@ class Calls(Asking):
 
     def test_what_is_no_number_counts_as_1_and_more_than_500_as_500(self):
         for path in ('/queries?queries=', '/cached-queries?count=', '/updates?queries='):
+            if path.split('?')[0] in self.without:
+                continue
             with self.subTest(path=path):
-                self.needs(path)
                 for text, count in (('1', 1), ('2', 2), ('20', 20), ('500', 500), ('501', 500),
                                     ('99999999999', 500), ('9' * 30, 500), ('0', 1), ('-7', 1),
                                     ('', 1), ('x', 1), ('1.5', 1), ('-' + '9' * 30, 1)):
@@ -208,8 +211,9 @@ class Once(Asking):
         for path, wanted in (('/db', ['world']), ('/queries?queries=7', ['world'] * 7),
                              ('/updates?queries=7', ['world'] * 7 + ['renew']),
                              ('/fortunes', ['fortunes']), ('/plaintext', []), ('/json', [])):
+            if path in self.without:
+                continue
             with self.subTest(path=path):
-                self.needs(path)
                 self.assertEqual(self.statements_of(lambda: self.shop.ask('GET', path)), wanted)
 
     def test_each_statement_ends_by_itself(self):
@@ -233,7 +237,8 @@ class Once(Asking):
         rows = []
         read = self.statements_of(lambda: ask(300))
         self.assertEqual(set(read), {'cached'})
-        self.assertLess(len(read), LAST * 1.01)
+        # A request may draw a row twice before it has it: some 125 times until all are there.
+        self.assertLess(len(read), LAST * 1.05)
         self.assertLess(len(self.statements_of(lambda: ask(20))), 10)
         self.are_rows(rows, self.table('cachedworld'))
 
@@ -279,13 +284,13 @@ class Once(Asking):
             with contextlib.closing(http.client.HTTPConnection(
                     '127.0.0.1', self.shop.port, timeout=asking.SECONDS)) as line:
                 for _ in range(25):
-                    line.request('GET', '/updates?queries=20')
+                    line.request('GET', '/updates?queries=100')
                     with line.getresponse() as answer:
                         answers.append((answer.status, len(json.loads(answer.read()))))
             return answers
         with concurrent.futures.ThreadPoolExecutor(32) as pool:
             answers = [one for some in pool.map(ask, range(32)) for one in some]
-        self.assertEqual(set(answers), {(200, 20)})
+        self.assertEqual(set(answers), {(200, 100)})
 
 
 class Away(Asking):

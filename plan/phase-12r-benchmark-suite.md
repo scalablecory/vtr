@@ -380,7 +380,7 @@ for each core. For the owner: point it at any server and read the table.
       copy for each run (0.15 s; the data are made once, in 5 s), both programs started and
       stopped by the suite, on loopback alone. They end when the suite is killed.
 - [x] The conformance test (`conformance.py`, one to two minutes over all five ways, and
-      twelve planted faults in `servers/mutations.json`, each found by one case): every
+      planted faults in `servers/mutations.json`, each found by one case): every
       call and every failure of the contract against a running server, bodies compared
       byte for byte but for tokens, ids and times; what another server put into memcached
       is good; memcached, then PostgreSQL, stopped in the middle; the statements' texts

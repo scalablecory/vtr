@@ -34,8 +34,7 @@ public static class TechEmpower
         var drawn = new HashSet<int>();
         for (var count = Count(queries); drawn.Count < count;)
             drawn.Add(Draw());
-        // Sorted, so that two requests do not wait for each other's rows.
-        return TypedResults.Ok(await store.RenewWorlds([.. drawn.Order()], Draw));
+        return TypedResults.Ok(await store.RenewWorlds([.. drawn], Draw));
     }
 
     static async Task<ContentHttpResult> Fortunes(
