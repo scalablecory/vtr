@@ -203,7 +203,22 @@ suite's servers have (`--connections`, `--threads`, `--listen`, ...). For all el
 "(not kept)", so `compare.py` cannot tell whether that was the same.
 
 A file that is there already is never written over, and whether one can be made is tried
-before the runs. When a run ends with an error there is none.
+before the runs. One in which the server ended has the runs before that and is marked as
+failed; without any answer to measure there is no file.
+
+### All servers in one command
+
+```sh
+python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https
+```
+
+This makes the baseline: ten starts of each server of the suite in turns, by each version
+of HTTP, and a page that begins with who answers more. It first asks each server whether
+it does what the contract says. The three numbers are the cores of the server, of this
+program and of the databases. The same command goes on in a folder that was begun, and
+`--starts 1` tries everything in a few minutes. Two servers are judged by `compare.py`,
+each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
+could not be measured stands there with its reason.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
@@ -499,6 +514,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
   keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
+- `suite_test`: `suite.py` with servers that are made up: whose turn it is, what is done
+  again after a stop or a failure, and the page with its reasons. No real server runs.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.

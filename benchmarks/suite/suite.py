@@ -1,0 +1,642 @@
+#!/usr/bin/env python3
+"""Measures the suite's servers beside each other, and makes a page of it: the baseline.
+
+  suite.py FOLDER                   # all servers, ten starts of each in turns; about an hour
+  suite.py FOLDER --starts 1        # tries it, without a verdict
+  suite.py FOLDER --division 1/2/4 --ways http1,https
+                                    # processors of the server, the load tool and the databases
+
+The same command goes on in a folder that was begun: what is there is not measured again, and when
+all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
+that it started. The folder keeps a result of the load tool for each start and row, so that
+compare.py can look at any two servers.
+
+Before the first start each server has to do what contract.md says (conformance.py), and the rates
+at which it uses 25, 50 and 75 % of its processors are looked for once. Each start has a fresh
+database and a fresh server, its scenario is `browse`, and the servers take turns: A B C, C B A. A
+turn in which a server failed is repeated once at the end.
+
+Keep the computer quiet meanwhile. Programs that compute beside it are waited for, for two minutes
+at most, and named on the page; one start alone waits for nobody. Windows' own programs are not seen
+from WSL.
+
+It ends with 0 when all rows have a number, with 1 when one has none, and with 2 when it could not
+begin.
+"""
+import argparse
+import contextlib
+import hashlib
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import types
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
+sys.path.insert(0, os.path.join(ROOT, 'tools/perf'))
+import built  # noqa: E402
+import conformance  # noqa: E402
+import database  # noqa: E402
+import lock  # noqa: E402
+import processors  # noqa: E402
+import readable  # noqa: E402
+import suite_page  # noqa: E402
+
+TREE = 'build/linux-clang'  # vtr's optimized build
+LOAD = TREE + '/vtr/load/load'
+FORMAT = 'vtr suite 1'
+WARM_UP = 15  # seconds, before the first row of a start
+SHORT_WARM_UP = 3  # before each other one, for its connections; the load tool adds what it takes
+FULL_SECONDS, RATE_SECONDS = 12, 7
+CONNECTIONS = 64
+QUIET = 0.25  # processors' worth of other programs that may compute
+PATIENCE = 120  # seconds to wait for that
+ROOM = 5_000_000_000  # bytes on the disk
+MEMORY = 3_000_000_000
+
+
+class Cannot(Exception):
+    """The text is for a person."""
+
+
+class Server:
+    """`speaks` has the ways of asking.WAYS; `most` is on how many processors it can be measured,
+    and `ours` that vtr's own build makes it."""
+
+    def __init__(self, program, speaks, most=None, ours=False):
+        self.program, self.speaks, self.most, self.ours = program, speaks, most, ours
+
+
+SERVERS = {
+    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), most=1, ours=True),
+    'tokio': Server('build/suite/tokio/release/shop', tuple(suite_page.WAYS)),
+    'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
+                     tuple(suite_page.WAYS)),
+}
+
+
+def core_of(processor):
+    name = '/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list' % processor
+    try:
+        with open(name, encoding='ascii') as f:
+            return f.read().strip()
+    except OSError:
+        return str(processor)
+
+
+def one_of_each_core(allowed, core=core_of):
+    first = {}
+    for processor in sorted(allowed):
+        first.setdefault(core(processor), processor)
+    return list(first.values())
+
+
+class Division:
+    """Which processors the server, the load tool and the databases have, on cores of their own."""
+
+    def __init__(self, text, there):
+        """`text` is as 2/2/4, or None for a quarter, a quarter and half of what is there."""
+        if text is None:
+            if len(there) < 4:
+                raise Cannot('this shell may use %d cores, and it takes 4: one for the server, one '
+                             'for the load tool and two for the databases' % len(there))
+            quarter = len(there) // 4
+            text = '%d/%d/%d' % (quarter, quarter, len(there) - 2 * quarter)
+        parts = text.split('/')
+        if len(parts) != 3 or not all(part.isdecimal() and int(part) > 0 for part in parts):
+            raise Cannot('--division takes three numbers of processors, as 2/2/4: of the server, '
+                         'the load tool and the databases')
+        server, tool, stores = map(int, parts)
+        if server + tool + stores > len(there):
+            raise Cannot('--division %s takes %d cores, and this shell may use %d' % (
+                text, server + tool + stores, len(there)))
+        self.server = there[:server]
+        self.tool = there[server:server + tool]
+        self.databases = there[len(there) - stores:]
+
+    def text(self):
+        many = len(self.server)
+        return ('Processors: the server on %s, the load tool on %s, the databases on %s. A server '
+                'on %d says nothing of one on many.' % (*(
+                    ','.join(map(str, each)) for each in (self.server, self.tool, self.databases)),
+                                                       many))
+
+
+class Apart(database.Databases):
+    """The databases, on processors of their own."""
+
+    def __init__(self, given, cold):
+        super().__init__(cold=cold)
+        self.given = given
+
+    def start(self):
+        before = os.sched_getaffinity(0)
+        os.sched_setaffinity(0, self.given)
+        try:
+            super().start()
+        finally:
+            os.sched_setaffinity(0, before)
+
+
+class Measured(conformance.Shop):
+    """A server as it is measured: right before its databases, which log nothing. The base has
+    relays between them, for its cases, so its constructor is not for this."""
+
+    def __init__(self, command, way, division, cold):  # noqa: super().__init__ is left out
+        self.data = Apart(division.databases, cold)
+        self.command, self.way, self.on_windows, self.server = command, way, False, None
+        self.relay, self.cache_relay = (types.SimpleNamespace(port=port, close=lambda: None)
+                                        for port in (self.data.postgres, self.data.memcached))
+        self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
+        self.certificate = os.path.join(self.data.sockets, 'server.pem')
+        self.home = os.path.join(self.data.sockets, 'home')
+
+    def address(self, way):
+        """What the load tool is told to ask it this way."""
+        safe = ['https://127.0.0.1:%d' % self.safe_port, '--trust', self.certificate]
+        return {'http1': ['http://127.0.0.1:%d' % self.port], 'https': safe,
+                'h2c': ['http://127.0.0.1:%d' % self.clear_port, '--http2'],
+                'h2': [*safe, '--http2'], 'h3': [*safe, '--http3']}[way]
+
+
+def digest(name):
+    with open(name, 'rb') as f:
+        return hashlib.file_digest(f, 'sha256').hexdigest()
+
+
+def keep_json(name, value):
+    """In one step, so that a file that is there is whole."""
+    with open(name + '.new', 'w', encoding='utf-8') as f:
+        json.dump(value, f, indent=1)
+    os.replace(name + '.new', name)
+
+
+def read_json(name):
+    """None: it is not there."""
+    try:
+        with open(name, encoding='utf-8') as f:
+            return json.load(f)
+    except FileNotFoundError:
+        return None
+    except ValueError as why:
+        raise Cannot('%s is damaged: %s' % (name, why)) from None
+
+
+def remove(*names):
+    for name in names:
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(name)
+
+
+def last_line(name):
+    with open(name, encoding='utf-8', errors='replace') as f:
+        return (f.read().strip().splitlines() or ['it said nothing'])[-1]
+
+
+def not_built(program):
+    """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
+    how = 'tools/check.py build -p linux-clang ' + os.path.basename(program)
+    if not os.path.exists(os.path.join(ROOT, program)):
+        return '%s is not there: %s' % (program, how)
+    said = subprocess.run(['ninja', '-C', os.path.join(ROOT, TREE), '-n',
+                           os.path.relpath(program, TREE)],
+                          capture_output=True, text=True, check=False)
+    return '' if 'no work to do' in said.stdout else (
+        '%s is not of the sources that are there now: %s' % (program, how))
+
+
+def ticks():
+    """What all processors computed so far, in ticks: all but idle and waiting for a disk."""
+    with open('/proc/stat', encoding='ascii') as f:
+        words = f.readline().split()
+    return sum(map(int, words[1:4])) + sum(map(int, words[6:9]))
+
+
+def of_programs():
+    """Of each program its name and what it computed so far."""
+    out = {}
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        with contextlib.suppress(OSError, ValueError, IndexError):
+            with open('/proc/%s/stat' % pid, encoding='utf-8', errors='replace') as f:
+                name, _, rest = f.read().partition('(')[2].rpartition(')')
+            words = rest.split()
+            out[int(pid)] = name, int(words[11]) + int(words[12])
+    return out
+
+
+def others(seconds=1.0):
+    """How many processors' worth other programs compute now, and the names of the busiest."""
+    before, theirs = ticks(), of_programs()
+    time.sleep(seconds)
+    after, now = ticks(), of_programs()
+    whole = os.sysconf('SC_CLK_TCK') * seconds
+    used = sorted(((ran - theirs[pid][1], name) for pid, (name, ran) in now.items()
+                   if pid in theirs and pid != os.getpid()), reverse=True)
+    return (after - before) / whole, list(dict.fromkeys(
+        name for ran, name in used[:3] if ran > 0.05 * whole))
+
+
+def wait_for_quiet(patience=PATIENCE, look=others):
+    """What other programs still compute after that time; empty: hardly anything."""
+    end = time.monotonic() + patience
+    while True:
+        busy, names = look()
+        if busy <= QUIET:
+            return ''
+        told = '%.1f processors of other programs (%s)' % (
+            busy, ', '.join(names) or 'not seen which')
+        if time.monotonic() >= end:
+            return told
+        print('waiting for a quiet computer:', told, flush=True)
+        time.sleep(5)
+
+
+def load_failed(file):
+    """Why the numbers of a load are no measurement of the server; empty: they are, or the load
+    says itself why it has none."""
+    load = file['loads'][0]
+    if load.get('ended'):
+        return 'it ended: ' + load['ended']
+    if wrong := sum(run['went_wrong'] for run in load['runs']):
+        return '%d requests went wrong' % wrong
+    if load['failed']:
+        return 'the load tool found: ' + ('; '.join(load['doubts']) or 'a failure')
+    return ''
+
+
+class Suite:
+    """One folder and what is measured into it."""
+
+    def __init__(self, folder, division, servers, ways, starts, programs, elsewhere):
+        self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
+        self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
+        self.load = os.path.join(ROOT, LOAD)
+        # 5 % of the requests take a session that no other one has (contract.md): 200,000 are
+        # enough for a server that answers 20,000 a second on each processor.
+        self.cold = 200_000 * len(division.server)
+
+    def path(self, name):
+        return os.path.join(self.folder, name)
+
+    def base(self, name, turn):
+        """The beginning of the names of a start's files."""
+        return self.path('%s-%02d' % (name, turn + 1))
+
+    # What does not change within a folder.
+
+    def settings(self):
+        """The measure, without the programs."""
+        return {'format': FORMAT, 'starts': self.starts, 'servers': self.servers,
+                'ways': self.ways, 'connections': CONNECTIONS, 'cold sessions': self.cold,
+                'processors of the server': self.division.server,
+                'processors of the load tool': self.division.tool,
+                'processors of the databases': self.division.databases,
+                'seconds': [WARM_UP, SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS]}
+
+    def begin(self):
+        """Refuses a folder of another measurement: a page never mixes two."""
+        now = {**self.settings(), 'the load tool': digest(self.load),
+               **{'the program of ' + name: digest(self.programs[name])
+                  for name in self.servers if name not in self.cannot()}}
+        kept = read_json(self.path('suite.json'))
+        if kept is None:
+            os.makedirs(self.folder, exist_ok=True)
+            if os.listdir(self.folder):
+                raise Cannot('%s has other files, and no suite.json: take a new folder' %
+                             self.folder)
+            keep_json(self.path('suite.json'), now)
+            return
+        other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
+        if other:
+            raise Cannot('%s was begun with another measure, and one page never mixes two. Not '
+                         'the same: %s. Take a new folder, or the options that it was begun with' %
+                         (self.folder, ', '.join(other)))
+
+    def cannot(self):
+        """The servers that this division cannot measure, each with the reason."""
+        many = len(self.division.server)
+        return {name: "%s's shop runs on %d processor%s so far, and here a server has %d: "
+                      '--division %d/... measures it' % (
+                          suite_page.TITLES[name], most, 's' * (most > 1), many, most)
+                for name in self.servers if (most := SERVERS[name].most) and most < many}
+
+    def spoken(self, name):
+        return [way for way in self.ways if way in SERVERS[name].speaks]
+
+    def is_elsewhere(self, name):
+        """Whether built.py knows nothing of it."""
+        return SERVERS[name].ours or name in self.elsewhere
+
+    # The steps.
+
+    def look(self):
+        """All that can be known to go wrong before an hour of work."""
+        problems = [not_built(LOAD)]
+        for name in self.servers:
+            if name in self.cannot() or name in self.elsewhere:
+                continue
+            if SERVERS[name].ours:
+                problems.append(not_built(SERVERS[name].program))
+            elif why := built.why_not(self.programs[name]):
+                problems.append('%s: benchmarks/suite/servers/build.py %s' % (why, name))
+        if shutil.disk_usage(self.folder if os.path.isdir(self.folder) else ROOT).free < ROOM:
+            problems.append('there are less than 5 GB of room on the disk')
+        with open('/proc/meminfo', encoding='ascii') as f:
+            free = {line.split(':')[0]: int(line.split()[1]) * 1024 for line in f}['MemAvailable']
+        if free < MEMORY:
+            problems.append('there is less than 3 GB of free memory')
+        if any(problems):
+            raise Cannot('\n  '.join(['this has to be mended first:', *filter(None, problems)]))
+
+    def minutes(self, starts):
+        """What so many starts take, about."""
+        rows = len(self.ways) + 1 + len(suite_page.SHARES)
+        each = (12 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
+                + RATE_SECONDS * (rows - len(self.ways)))
+        return starts * each / 60
+
+    def conforms(self, name):
+        """Why the server does not do what the contract says; empty: it does. Kept in the folder,
+        with the output of the cases."""
+        note = self.path('conformance-%s.json' % name)
+        if (kept := read_json(note)) is None:
+            print('%s: does it do what the contract says?' % suite_page.TITLES[name], flush=True)
+            left_out = [way for way in suite_page.WAYS if way not in SERVERS[name].speaks]
+            with open(self.path('conformance-%s.txt' % name), 'w+', encoding='utf-8') as said:
+                # On the server's processors: one of them may refuse more.
+                code = subprocess.run(
+                    [sys.executable, os.path.join(HERE, 'conformance.py'), '--part', 'shop',
+                     '--over', ','.join(self.spoken(name)),
+                     *(['--without', ','.join(left_out)] if left_out else []),
+                     *(['--built-elsewhere'] if self.is_elsewhere(name) else []),
+                     self.programs[name]],
+                    stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False,
+                    preexec_fn=lambda: os.sched_setaffinity(0, self.division.server)).returncode
+                said.seek(0)
+                lines = said.read().strip().splitlines()
+            wrong = next((line for line in lines if line.startswith(('FAIL:', 'ERROR:'))),
+                         lines[-1] if lines else 'it said nothing')
+            kept = {'why': '' if code in (0, 3) else
+                    'it does not do what the contract says: ' + wrong}
+            keep_json(note, kept)
+        return kept['why']
+
+    @contextlib.contextmanager
+    def running(self, name):
+        """A fresh server before fresh databases, with this program on the tool's processors."""
+        speaks = SERVERS[name].speaks
+        conformance.without = [way for way in suite_page.WAYS if way not in speaks]
+        allowed = os.sched_getaffinity(0)
+        os.sched_setaffinity(0, self.division.server)
+        try:
+            shop = Measured([self.programs[name]], 'h3' if 'h3' in speaks else 'http1',
+                            self.division, self.cold)
+            try:
+                shop.start()
+                os.sched_setaffinity(0, self.division.tool)
+                yield shop
+            finally:
+                shop.stop()
+        finally:
+            os.sched_setaffinity(0, allowed)
+
+    def ask(self, name, shop, way, said, *options):
+        """The load tool's exit status."""
+        return subprocess.run(
+            [self.load, *shop.address(way), '--scenario', 'browse', '--runs', '1',
+             '--connections', str(CONNECTIONS), '--threads', str(len(self.division.tool)),
+             *(['--built-elsewhere'] if self.is_elsewhere(name) else []), *options],
+            stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False).returncode
+
+    def rates_of(self, name):
+        """At which rates the server uses each share of its processors: {share: rate or why
+        there is none}."""
+        note = self.path('rates-%s.json' % name)
+        if (kept := read_json(note)) is None:
+            print('%s: at which rates does it use 25, 50 and 75 %% of its processors?' %
+                  suite_page.TITLES[name], flush=True)
+            way = suite_page.rates_by(self.spoken(name))
+            result, text = (self.path('found-%s.%s' % (name, end)) for end in ('json', 'txt'))
+            remove(result, text)
+            with self.running(name) as shop, open(text, 'w', encoding='utf-8') as said:
+                self.ask(name, shop, way, said, '--warm-up', str(WARM_UP), '--seconds', '5',
+                         '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
+            if not os.path.exists(result):
+                raise Cannot('the rates of %s were not found: %s' % (name, last_line(text)))
+            kept = {str(load['asked']['server_cpu']):
+                    round(load['asked']['rate']) if load['runs'] and not load['missing']
+                    else 'no rate was found: ' + (load['missing'] or 'no run ended')
+                    for load in readable.read(result)['loads']}
+            keep_json(note, kept)
+        return kept
+
+    def rows_of(self, name, rates, common):
+        """What a start of the server is asked: [(row, way, rate or None)]."""
+        by = suite_page.rates_by(self.spoken(name))
+        rows = [(way, way, None) for way in self.spoken(name)]
+        if common and by == suite_page.rates_by(self.ways):
+            rows.append((suite_page.COMMON, by, common))
+        return rows + [(suite_page.share_row(int(share)), by, rate)
+                       for share, rate in rates.items() if isinstance(rate, int)]
+
+    def one_start(self, name, turn, rows):
+        """Its note: {'failed': why, 'busy': who}, or None when it was made before."""
+        base = self.base(name, turn)
+        if os.path.exists(base + '.json'):
+            return None
+        for row, _, _ in rows:  # of one that was broken off
+            remove('%s-%s.json' % (base, row), '%s-%s.txt' % (base, row))
+        note = {'failed': '', 'busy': wait_for_quiet(PATIENCE if self.starts > 1 else 0)}
+        # Another row is the first one in each turn: what the rows before it have left in the
+        # database falls on all alike.
+        first = turn % len(rows)
+        try:
+            with self.running(name) as shop:
+                with open(base + '-warm-up.txt', 'w', encoding='utf-8') as said:
+                    self.ask(name, shop, rows[0][1], said, '--warm-up', str(WARM_UP),
+                             '--seconds', '1')
+                for row, way, rate in rows[first:] + rows[:first]:
+                    if why := self.one_row(name, shop, '%s-%s' % (base, row), way, rate):
+                        note['failed'] = why
+                        break
+                if not note['failed'] and processors.strays(shop.server.pid,
+                                                            set(self.division.server)):
+                    note['failed'] = 'a thread of it left its processors'
+        except database.Missing as why:
+            note['failed'] = 'it did not start: %s' % str(why).splitlines()[0]
+        keep_json(base + '.json', note)
+        return note
+
+    def one_row(self, name, shop, file, way, rate):
+        """Why it failed; empty: it did not."""
+        with open(file + '.txt', 'w', encoding='utf-8') as said:
+            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
+                     str(RATE_SECONDS if rate else FULL_SECONDS),
+                     *(['--rate', str(rate)] if rate else []), '--result', file + '.json')
+        if not os.path.exists(file + '.json'):
+            return 'there was no result: ' + last_line(file + '.txt')
+        return load_failed(readable.read(file + '.json'))
+
+    def one_turn(self, turn, rows):
+        """A start of each server that is not there yet."""
+        names = list(rows)
+        for name in names if turn % 2 == 0 else names[::-1]:
+            begun = time.monotonic()
+            note = self.one_start(name, turn, rows[name])
+            if note is not None:
+                print('%s, start %d of %d: %s, %.0f s' % (
+                    suite_page.TITLES[name], turn + 1, self.starts,
+                    'FAILED, ' + note['failed'] if note['failed'] else self.told(name, turn),
+                    time.monotonic() - begun), flush=True)
+
+    def told(self, name, turn):
+        """The requests a second of a start, for who watches."""
+        way = self.spoken(name)[0]
+        load = readable.read('%s-%s.json' % (self.base(name, turn), way))['loads'][0]
+        return '%s requests a second by %s' % (suite_page.compare.rate_text(
+            suite_page.compare.Side([load]).rates()[0]), suite_page.WAYS[way])
+
+    def set_aside(self, turn, names):
+        """Moves a turn away that is repeated, of all servers, so that they still take turns."""
+        os.makedirs(self.path('failed'), exist_ok=True)
+        for name in names:
+            its = os.path.basename(self.base(name, turn))
+            for file in os.listdir(self.folder):
+                if file.startswith((its + '-', its + '.')):
+                    os.rename(self.path(file), os.path.join(self.path('failed'), file))
+
+    def measure(self, rows):
+        """All starts that are not there yet, of the servers in `rows`."""
+        for turn in range(self.starts):
+            self.one_turn(turn, rows)
+        for turn in range(self.starts):
+            if any(read_json(self.base(name, turn) + '.json')['failed'] for name in rows
+                   if os.path.exists(self.base(name, turn) + '.json')) and not any(
+                       os.path.exists(os.path.join(self.path('failed'), os.path.basename(
+                           self.base(name, turn)) + '.json')) for name in rows):
+                print('Turn %d is repeated, since a server failed in it.' % (turn + 1), flush=True)
+                self.set_aside(turn, rows)
+            self.one_turn(turn, rows)
+
+    def kept(self):
+        """What the folder holds, for the page."""
+        out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
+        for name in self.servers:
+            for way in self.ways:
+                if way not in SERVERS[name].speaks:
+                    out.without[name, way] = "%s's shop does not speak %s yet" % (
+                        suite_page.TITLES[name], suite_page.WAYS[way])
+            its = read_json(self.path('conformance-%s.json' % name))
+            if its and its['why']:
+                out.without[name, None] = its['why']
+            for share, rate in (read_json(self.path('rates-%s.json' % name)) or {}).items():
+                if not isinstance(rate, int):
+                    out.without[name, suite_page.share_row(int(share))] = rate
+            out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
+        for name, why in self.cannot().items():
+            out.without[name, None] = why
+        if self.elsewhere:
+            out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
+                suite_page.TITLES[name] for name in self.elsewhere))
+        return out
+
+    def start_of(self, name, turn):
+        base = self.base(name, turn)
+        note = read_json(base + '.json')
+        if note is None:
+            return None
+        begin = os.path.basename(base) + '-'
+        return {**note, 'rows': {
+            file[len(begin):-len('.json')]: readable.read(self.path(file))
+            for file in os.listdir(self.folder) if file.startswith(begin)
+            and file.endswith('.json')}}
+
+    def whole(self):
+        """Whether nothing is left to measure, so that no program is needed."""
+        kept = read_json(self.path('suite.json')) or {}
+        return self.settings().items() <= kept.items() and all(
+            (read_json(self.base(name, turn) + '.json') or {'failed': 'not there'})['failed'] == ''
+            for name in self.servers if name not in self.cannot() for turn in range(self.starts))
+
+    def run(self):
+        """Whether each row has a number."""
+        if not self.whole():
+            self.look()
+            self.begin()
+            print(self.division.text())
+            with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE) if self.starts > 1
+                  else contextlib.nullcontext()):  # a trial has no verdict that others could spoil
+                names = [name for name in self.servers if name not in self.cannot()
+                         and self.spoken(name) and not self.conforms(name)]
+                rates = {name: self.rates_of(name) for name in names}
+                common = min((its['75'] for its in rates.values()
+                              if isinstance(its.get('75'), int)), default=None)
+                print('%d starts, about %.0f minutes when none is there yet' % (
+                    self.starts * len(names), self.minutes(self.starts * len(names))), flush=True)
+                self.measure({name: self.rows_of(name, rates[name], common) for name in names})
+        return self.write_page()
+
+    def write_page(self):
+        kept = self.kept()
+        text = '\n'.join(suite_page.page(kept)) + '\n'
+        with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
+            f.write(text)
+        print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
+        rows = [*self.ways, suite_page.COMMON, *map(suite_page.share_row, suite_page.SHARES)]
+        return not any(kept.why_not(name, row) for name in self.servers for row in rows)
+
+
+def names_of(text, known, option):
+    names = text.split(',')
+    if not set(names) <= set(known) or len(set(names)) != len(names):
+        raise Cannot('--%s takes some of %s, each once, with a comma between them' % (
+            option, ', '.join(known)))
+    return names
+
+
+def asked_for(words):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('folder', metavar='FOLDER')
+    parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
+    parser.add_argument('--servers', default=','.join(SERVERS))
+    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
+    parser.add_argument('--starts', type=int, default=10)
+    parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH',
+                        help='a server that was built elsewhere')
+    said = parser.parse_args(words)
+    if said.starts < 1:
+        raise Cannot('--starts takes 1 or more')
+    programs = {name: os.path.join(ROOT, its.program) for name, its in SERVERS.items()}
+    elsewhere = []
+    for each in said.program:
+        name, _, path = each.partition('=')
+        if name not in SERVERS or not os.path.isfile(path):
+            raise Cannot('--program takes a server and its program, as vtr=/a/folder/shop')
+        programs[name] = os.path.abspath(path)
+        elsewhere.append(name)
+    return Suite(os.path.abspath(said.folder),
+                 Division(said.division, one_of_each_core(os.sched_getaffinity(0))),
+                 names_of(said.servers, SERVERS, 'servers'),
+                 names_of(said.ways, suite_page.WAYS, 'ways'), said.starts, programs, elsewhere)
+
+
+def main():
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        return 0 if asked_for(sys.argv[1:]).run() else 1
+    except (Cannot, database.Missing, readable.Unreadable, lock.Busy) as why:
+        print('suite: %s' % why, file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print('\nsuite: ended by you. What is measured is kept, and the same command goes on.',
+              file=sys.stderr)
+        return 130
+
+
+if __name__ == '__main__':
+    sys.exit(main())
