@@ -7,6 +7,7 @@
 #include <exception>
 #include <new>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
@@ -41,6 +42,19 @@ template <class Network>
 concept knows_time = requires(Network& net) {
   { net.wall_clock().unix_ms() } -> std::convertible_to<std::uint64_t>;
 };
+
+// Whether an accept can find no room, and the network says why (vtr/net/network.hpp's README).
+// One without an operating system has no such failure, and pays nothing here.
+template <class Network>
+concept explains_full = requires(Network& net, std::span<char> room) {
+  { net.why_full(io::error::no_descriptors, room) } -> std::convertible_to<std::string_view>;
+};
+// Until when nothing more is said of accepts that found no descriptor, and no memory.
+struct told_full {
+  time::instant quiet[2]{};
+};
+// The same where that cannot be.
+struct never_full {};
 
 // Whether other programs run on this machine, which reach it at a loopback address. A machine
 // without an operating system is the program alone, and its network says so with
@@ -265,8 +279,12 @@ private:
       scope.start(name_.run(all_.ending.token(), tells));
       scope.start(name_.tell_changes(all_.ending.token(), tells));
     }
-    entrance door{this};
-    co_await io::accept_loop(door, loop, admission{this, &scope}, scope.token());
+    if constexpr (explains_full<Network>) {
+      entrance door{this};
+      co_await io::accept_loop(door, loop, admission{this, &scope}, scope.token());
+    } else {
+      co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
+    }
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();
@@ -336,19 +354,17 @@ private:
   void tell_full(io::error why) noexcept {
     if (why != io::error::no_descriptors && why != io::error::no_buffer_space)
       return;
-    time::instant& quiet = all_.quiet_about_full[why == io::error::no_descriptors ? 0 : 1];
+    time::instant& quiet = full_.quiet[why == io::error::no_descriptors ? 0 : 1];
     const time::instant now = net_->loop().now();
     if (now < quiet)
       return;
     quiet = now + time::hours(1);
     char room[line::most];
-    std::string_view reason;
-    if constexpr (requires { net_->why_full(why, room); })
-      reason = net_->why_full(why, room);
-    tell(full_line(all_.connections, why, reason).view());
+    tell(full_line(all_.connections, net_->why_full(why, room)).view());
   }
 
-  // The listener as the accept loop has it: a failure for want of room is told.
+  // The listener as the accept loop has it where the network explains_full: a failure for want
+  // of room is told.
   struct entrance {
     using stream_type = server::stream_type;
     using endpoint_type = typename listener_type::endpoint_type;
@@ -597,6 +613,7 @@ private:
   place_served at_;                       // for its lines, with its own port
   [[no_unique_address]] Name name_;
   [[no_unique_address]] Guard guard_;
+  [[no_unique_address]] std::conditional_t<explains_full<Network>, told_full, never_full> full_;
 };
 
 } // namespace vtr::web::detail

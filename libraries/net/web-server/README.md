@@ -134,9 +134,9 @@ the last failure of a second with the number of those before it.
 
 When an accept fails for want of a descriptor or of memory, the connections that there are
 go on, and who comes waits in the system's queue: the accept is tried again each tenth of
-a second. A line for the user says so, at most once an hour for each of the two, with the
-number of open connections and, where the network has
-`why_full(io::error, std::span<char>)`, the limit that is reached and what raises it.
+a second. On Linux and Windows a line for the user says so, at most once an hour for each
+of the two, with the number of open connections, the limit that is reached and what raises
+it: the network's `why_full(io::error, std::span<char>)`.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
