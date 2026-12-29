@@ -31,8 +31,9 @@ def lamp_server():
 
 def run(server, *words, password='shop', note=None):
     """Runs the example (this script's arguments) and shows it as a person would type it."""
-    name = os.path.basename(sys.argv[1])
+    name = os.path.basename(sys.argv[1]).removesuffix('.exe')
     print('$', name, 'shop@localhost/shop', *words, *(['  #', note] if note else []), flush=True)
     subprocess.run([*sys.argv[1:], 'shop@127.0.0.1:%d/shop' % server.postgres, *words], check=False,
                    timeout=40, stderr=subprocess.STDOUT,
-                   env={**os.environ, 'LAMP_SHOP_PASSWORD': password})
+                   env={**os.environ, 'LAMP_SHOP_PASSWORD': password,
+                        'WSLENV': 'LAMP_SHOP_PASSWORD'})  # which WSL gives to a Windows program
