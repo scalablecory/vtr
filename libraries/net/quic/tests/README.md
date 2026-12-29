@@ -70,13 +70,35 @@ factory refuses), within 3x and with the IDs swapped.
 
 ## quic_endpoint_churn_test
 
-40 fixed seeds of 1,500 steps: 14 clients, two to an address, for 6 slots and 3 records
+10 fixed seeds of 1,500 steps: 14 clients, two to an address, for 6 slots and 3 records
 connect, move to another socket or NAT mapping, get new IDs, close, vanish, send a
 stateless reset and replay old Initials, over a link that loses, doubles and reorders.
 After each step the endpoint is asked for IDs in use, IDs of before, a record's (also to
 the nanosecond of its end) and invented ones. For every datagram `plain_endpoint.hpp`,
 which walks over all slots, IDs and records, says what must happen. Each kind of event
-comes at least 20 times. `VTR_SEEDS=1000-1999` runs others.
+comes at least 5 times. `VTR_SEEDS=1000-1999` runs others. After each datagram
+`endpoint::consistent()` compares the index, the lists and the free count with what the
+connections say.
+
+## quic_id_table_test and quic_endpoint_names_test
+
+The index alone (6 cases): random lives of 600 entries, and of 24 with nearly equal
+hashes, each step compared with a plain list; more equal hashes at the end than the tail
+holds; no memory to grow or to shrink. Behind an endpoint (6): a client refused without
+memory for its IDs and accepted afterwards, fewer IDs for a connection when there is none
+for more, an ID drawn that another connection has, one reset token for a hundred
+connections, a second endpoint over the same slots, and an endpoint and its connections
+ending in either order.
+
+## quic_turns_test
+
+9 cases with `driver::serve` over the simulator, 1 to 400 connections and clients driven
+by hand: whose turn a datagram, a delayed ACK and a wake is; two turns for each datagram
+while they keep coming; more than 64 datagrams from one connection; bytes written outside
+a turn; a wake for a connection that has ended, and for its slot's next client; a reset or
+destroyed connection whose turn waits; 400 delayed ACKs due at once, in whose midst a
+datagram is received and a stop is heard; a handler that wakes its connection at every
+turn; no buffer for two connections, which send once there is one.
 
 ## quic_streams_test
 

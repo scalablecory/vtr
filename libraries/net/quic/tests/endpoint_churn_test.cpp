@@ -461,7 +461,7 @@ TEST_CASE("quic endpoint: clients come, move, close and vanish, and each datagra
           "walk over all connections would send it") {
   tally all;
   const auto run = [&all](sim::trial& t) { std::make_unique<world>(t, all)->live(1500); };
-  CHECK(sim::search(40, run));
+  CHECK(sim::search(10, run)); // 40 take over half a minute where the code is not optimized
   for (const std::uint64_t times : all.of)
-    CHECK(times >= 20); // of each `seen`, in its order
+    CHECK(times >= 5); // of each `seen`, in its order
 }

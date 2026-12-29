@@ -67,11 +67,16 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage`), its `config`, `stats`, events and close information, and the
   stream send and receive buffers.
 - `include/vtr/quic/endpoint.hpp`: `endpoint`, the server side of a port: routing by
-  connection ID, Version Negotiation, Retry, stateless resets, and the records
-  (`closed_connection`) that answer for closed connections whose slots went to others.
+  connection ID, Version Negotiation, Retry, stateless resets, the records
+  (`closed_connection`) that answer for closed connections whose slots went to others, and
+  whose turn it is.
+- `include/vtr/quic/detail/seat.hpp`: what an endpoint keeps of a connection, inside the
+  connection, and what the connection tells it.
+- `include/vtr/quic/detail/id_table.hpp`: the endpoint's index of IDs and reset tokens.
 - `include/vtr/quic/adapter.hpp`: `driver`, which runs a client connection or a server
-  endpoint over an `io::datagram_socket` and an `io::timer_service`; a server handler with
-  `sent(connection&)` is told after each turn's packets went to the socket.
+  endpoint over an `io::datagram_socket` and an `io::timer_service`; `wake(connection)`
+  has one of a server's run outside its turn; a server handler with `sent(connection&)` is
+  told after each turn's packets went to the socket.
 - `include/vtr/quic/testing/fake_tls.hpp`: testing support (hosted): `fake_tls`, a TLS 1.3
   handshake double with the same message flow and levels that can misbehave on request,
   and two scripted sessions.
@@ -93,16 +98,24 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - `src/records.cpp`: the sent-packet records, the ACK-only packets' send times kept for
   RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
-- `src/endpoint.cpp`: the endpoint's routing, Version Negotiation, Retry and stateless
-  resets.
+- `src/endpoint.cpp`: the endpoint's routing, Version Negotiation, Retry, stateless resets
+  and turns; `src/endpoint_check.cpp`: `consistent()`, for tests; `src/id_table.cpp`: the
+  index.
 - `src/packet.cpp`, `src/frame.cpp`, `src/transport_params.cpp`: the codecs.
 - `src/protection.cpp`: key derivation, AEAD, header protection, Initial secrets and the
   Retry tag.
 - `src/recovery.cpp`: RTT estimation and NewReno.
 
 ## Ownership, cancellation, allocation
-- No heap, no exceptions, no RTTI. Every table is fixed (`connection_storage`, the limits
-  in `connection.hpp`); what does not fit is refused or counted in `stats`, never grown.
+- No exceptions, no RTTI. A connection's tables are fixed (`connection_storage`, the
+  limits in `connection.hpp`); what does not fit is refused or counted in `stats`, never
+  grown.
+- A server's endpoint has one block of memory, the index of its connections' IDs, from
+  `alloc::default_pool`. It doubles when it is half full and gives memory back as
+  connections end. Without memory for a new client's IDs the client is refused with
+  CONNECTION_REFUSED; without memory for more IDs a connection has fewer spare ones.
+- An endpoint and the connections in its slots may end in either order, and another
+  endpoint over the same slots takes the connections over.
 - `receive` decrypts in place: the datagram's bytes are overwritten. `send` writes into
   the caller's buffer. Stream data is copied into the stream's send ring and held until
   acknowledged; received data waits in the stream's receive ring (its flow-control
@@ -111,12 +124,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   after the operation's terminal completion; a canceled receive (the timer, `wake()`, or
   `stop`) returns its buffer before the next wait.
 - An empty datagram pool is answered at once (decision 0124), never waited out: a send
-  stays with its connection (loss recovery sends it again), a datagram that arrives is
-  received into the driver's one reserve buffer and dropped, and a send the socket refuses
-  with `no_buffer_space` is dropped; each is counted in `driver_stats::no_buffer`. The
-  driver then suspends on the next receive, not on a timer. The reserve is taken by the
-  first wait that finds a buffer and held until the driver goes. A failed receive or send
-  waits 1 ms, doubling to 1 s, before the next attempt.
+  stays with its connection, a datagram that arrives is received into the driver's one
+  reserve buffer and dropped, and a send the socket refuses with `no_buffer_space` is
+  dropped (loss recovery sends it again); each is counted in `driver_stats::no_buffer`.
+  The driver then suspends on the next receive. A server's connection that found no buffer
+  keeps its turn: it is tried again when a datagram finds one, at a `wake()`, or after 1
+  ms, doubling to 16 ms. The reserve is taken by the first wait that finds a buffer and
+  held until the driver goes. A failed receive or send waits 1 ms, doubling to 1 s, before
+  the next attempt.
 - Entropy (connection IDs, PATH_CHALLENGE data, stateless reset bytes) and the static
   key (reset tokens, Retry tokens) come from the config and have no defaults.
 
@@ -127,10 +142,15 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
   a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
-  `run` 208 bytes with `wait` 728, `send_all` 240 and `send_one` 480 on linux-gcc, 872 in
-  all on linux-clang, which folds them in; `serve` 1952 on linux-gcc, 2728 on linux-clang.
+  `run` 248 bytes with `wait` 800, `send_all` 280 and `send_one` 536 on linux-gcc, 976 in
+  all on linux-clang, which folds them in; `serve` 1976 on linux-gcc, 2832 on linux-clang.
   They come from the driver's `Frames` resource (`vtr::default_frames` by default, the
   allocators' bucketed pool).
+- An endpoint's work for a datagram, a due timer, a `wake(connection)` or a new client
+  does not grow with its connections, but for the logarithm in the timer queue;
+  `driver::wake()` without a connection runs them all. Its index has 16 to 32 bytes for
+  each ID while it grows. A server looks at its socket after at most 64 turns
+  (`driver::turns_between_looks`), after two when a datagram was there.
 - `max_frames_per_packet` (10) retransmittable frames recorded per packet;
   `max_local_cids` (8) and `max_peer_cids` (8) connection IDs; `received_ranges` (16)
   packet number ranges per space (the lowest is forgotten, and older packets count as
@@ -163,10 +183,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 - **The driver uses one socket.** Client migration to a second local socket is the
   connection's API (`migrate`) and is tested sans-I/O; the driver does not wire a second
   socket.
-- **Routing is a linear search** of the endpoint's slots: fine for tens of connections.
-  The driver's `serve` then runs the handler and send loop of the connection the
-  datagram went to (and of those whose timer is due), not of every slot; a handler that
-  writes to another connection calls `wake()` so that one sends too.
+- **A server's connection sends in its own turn.** `serve` runs the handler and the send
+  loop of a connection when a datagram went to it or its timer is due. Who writes to
+  another connection, or closes it, calls `wake(connection)`: without it the bytes wait
+  for that connection's next datagram or timer.
+- **All slots are there from the start.** A server's memory is that of its slots, taken or
+  not, and their number is its limit.
 - **Slots under spoofed Initials.** A handshake holds its slot until
   `handshake_timeout` (10 s by default); when slots run out (`retry_reserve`), first
   Initials get a Retry and a validated client takes the slot of an unvalidated handshake.
@@ -178,10 +200,11 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   peer's datagrams with the same CONNECTION_CLOSE until the closing period ends. Without a
   free record such a connection keeps its slot until its period ends. An established
   connection its peer abandoned holds its slot until the idle timeout.
-- **Unrouted short headers go to the connection at their address.** A 1-RTT datagram no
-  connection ID routes is offered to the connection talking to its source address, so a
-  server sees its client's stateless reset (RFC 9000 10.3.1): a second scan of the slots,
-  and the bytes count toward that connection's received total.
+- **A client's stateless reset is recognised by its token alone.** A 1-RTT datagram no
+  connection ID routes, whose last 16 bytes are the reset token of an ID in use, ends the
+  connection at its source address (RFC 9000 10.3.1). When a client gives one token for
+  more than eight of its connections, which 10.3 forbids, eight are found by it and the
+  others end by the idle timeout.
 - **RTT samples from the newest ACK-only packets only.** The send times of ACK-only
   packets are kept, as many per level as its sent-packet records, so an ACK naming one as
   its largest gives the sample RFC 9002 5.1 takes; but one named after more ACK-only
@@ -214,8 +237,10 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (41): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (18): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 40 random lives of 14 clients for 6
+  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 10 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
+  `quic_endpoint_names_test` (6) and `quic_id_table_test` (6): the index, also without
+  memory. `quic_turns_test` (9): who has a turn at a server of up to 400 connections.
 - One behaviour a case: `quic_streams_test` (23, stream and flow-control frames, lost
   control frames, a stream's sending end and every stream's acknowledged),
   `quic_handshake_test` (22, keys per level, Retry, Version Negotiation, key updates,
@@ -235,3 +260,22 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 `benchmarks/quic_bench.cpp`: sealing and opening a 1200-byte packet under AES-128-GCM and
 ChaCha20-Poly1305 (AEAD and header protection), parsing an ACK and a STREAM frame, and a
 client's first datagram. Not yet measured: the machine is shared with other builds.
+
+`benchmarks/quic_many_bench.cpp`: one step of a server's `serve` that holds so many
+established connections, each picked at random, in nanoseconds. It is the cost of one
+operation on one core, over a socket that is a function and a clock that the benchmark
+moves: no network, no TLS and no streams, so it is not what a server with so many clients
+does. "PING" is a received 1-RTT packet, every second one with the ACK that is sent; "new
+client" a first Initial that is answered with a Retry.
+
+| connections | PING | `wake(connection)` | unknown ID | new client |
+|---|---|---|---|---|
+| 10 | 606 | 69 | 249 | 10,504 |
+| 1,000 | 727 | 179 | 264 | 10,448 |
+| 10,000 | 1,043 | 295 | 315 | 10,453 |
+| 50,000 | 1,302 | 671 | 675 | 11,499 |
+
+AMD Ryzen 9 5950X, WSL2, Clang 20 (`linux-clang`), 2026-12-28, load average 1.6, not
+pinned and without the machine lock. What it opens or seals itself is part of each PING
+and unknown ID, 150 ns. `tools/check.py build -p linux-clang quic_many_bench`, then
+`build/linux-clang/vtr/quic/quic_many_bench`, which takes 2 GB of memory.

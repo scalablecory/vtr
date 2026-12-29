@@ -411,7 +411,9 @@ The slots are the server's capacity: with both taken, a new client is refused un
 ends, and a handshake holds its slot until `handshake_timeout`. `retry_reserve` and the
 endpoint's third argument (records of closed connections) let a server under load give
 slots to clients that have proved their address. `serve` runs until `stop`, and calls the
-handler for the connection a datagram went to.
+handler for the connection a datagram went to or whose timer is due. When another part of
+your program writes to a connection, it calls the driver's `wake(connection)`, and the
+bytes go out at once; the others are not run for it.
 
 ## Connect as a client
 

@@ -21,12 +21,18 @@ using namespace vtr::quic::testing;
 namespace {
 
 using small_storage = connection_storage<6, 1024, 1024, 16>;
+// For more than 64 datagrams on their way.
+using large_storage = connection_storage<6, 131072, 1024, 128>;
 using driver_t = driver<sim::legacy::datagram_socket, exec::executor>;
 
 // A client and the server's connection of its slot.
 struct guest {
+  explicit guest(bool large = false)
+      : more(large ? std::make_unique<std::array<large_storage, 2>>() : nullptr) {}
   small_storage server_memory, client_memory;
-  connection server{server_memory.memory()}, client{client_memory.memory()};
+  std::unique_ptr<std::array<large_storage, 2>> more;
+  connection server{more ? (*more)[0].memory() : server_memory.memory()},
+      client{more ? (*more)[1].memory() : client_memory.memory()};
   fake_tls server_tls{{.side = role::server, .seed = 9}}, client_tls{{.seed = 3}};
 };
 
@@ -49,9 +55,9 @@ struct turn_log {
 
 // A server with `count` connections that are established and quiet, all from one address.
 struct hall {
-  explicit hall(std::size_t count) {
+  explicit hall(std::size_t count, bool large = false) {
     for (std::size_t i = 0; i < count; ++i) {
-      guests.push_back(std::make_unique<guest>());
+      guests.push_back(std::make_unique<guest>(large));
       slots.push_back(&guests.back()->server);
     }
     ep.emplace(endpoint_config{.connection = cfg, .tls = {this, &session_of}},
@@ -306,6 +312,34 @@ TEST_CASE("quic turns: while many timers are due the socket is looked at, and a 
   CHECK(h.ended);
 }
 
+TEST_CASE("quic turns: while datagrams keep coming and all have a turn due, two go on for each "
+          "datagram") {
+  constexpr std::size_t many = 400;
+  hall h(many);
+  h.begin();
+  const std::uint64_t before = h.ep->statistics().routed;
+  std::vector<bool> had(many);
+  std::size_t waiting = many, posted = 0;
+  std::uint64_t came = 0;
+  h.log.on_turn = [&](connection& c) {
+    const auto at =
+        static_cast<std::size_t>(std::find(h.slots.begin(), h.slots.end(), &c) - h.slots.begin());
+    waiting -= !had[at];
+    had[at] = true;
+    const std::uint64_t routed = h.ep->statistics().routed - before;
+    if (waiting == 0 && came == 0)
+      came = routed;
+    // There are always three more on their way.
+    while (waiting != 0 && posted < routed + 3 && posted < many)
+      h.say(*h.guests[posted++]);
+  };
+  h.serving->wake();
+  h.run(time::milliseconds(5));
+  CHECK_EQ(waiting, 0u);
+  CHECK(came > many / 4); // not one datagram in 64 turns
+  CHECK(came < many * 5 / 8);
+}
+
 TEST_CASE("quic turns: a handler that wakes its connection at every turn does not keep the driver "
           "from receiving") {
   hall h(10);
@@ -323,6 +357,39 @@ TEST_CASE("quic turns: a handler that wakes its connection at every turn does no
   CHECK_EQ(h.log.of(other), 1u);
   CHECK(!given_up);
   CHECK(h.log.turns.size() > 2);
+}
+
+TEST_CASE("quic turns: a connection with more than 64 datagrams to send has another turn for the "
+          "rest, with nothing arriving") {
+  hall h(1, true);
+  guest& g = *h.guests[0];
+  const auto id = g.server.open_stream(stream_kind::uni);
+  REQUIRE(id.has_value());
+  const std::vector<std::byte> bytes(100'000, std::byte{3});
+  std::vector<std::byte> in(bytes.size());
+  for (int round = 0; round < 12; ++round) { // the congestion window grows
+    REQUIRE(g.server.write(*id, bytes, io::write_option::flush) == bytes.size());
+    std::size_t got = 0;
+    for (int step = 0; step < 40 && got < bytes.size(); ++step) {
+      h.talk(g);
+      bool fin = false;
+      const auto n = g.client.read(*id, std::span(in).subspan(got), fin);
+      got += n.value_or(0);
+      h.world.wait(h.world.now() + time::milliseconds(30)); // a delayed ACK
+      g.client.on_timeout(h.world.now());
+      g.server.on_timeout(h.world.now());
+    }
+    REQUIRE(got == bytes.size());
+    h.talk(g);
+  }
+  h.begin();
+  const std::uint64_t before = g.server.statistics().datagrams_sent;
+  REQUIRE(g.server.write(*id, bytes, io::write_option::flush) == bytes.size());
+  h.serving->wake(g.server);
+  h.run(time::milliseconds(1));
+  CHECK(g.server.statistics().datagrams_sent - before > 80);
+  CHECK_EQ(h.log.turns.size(), 2u);
+  CHECK(h.ep->consistent(true));
 }
 
 TEST_CASE("quic turns: connections that found no buffer send when there is one again, long before "
