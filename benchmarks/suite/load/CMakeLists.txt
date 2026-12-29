@@ -18,7 +18,7 @@ if(NOT WIN32)
   set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
     VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
   vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
-    python_linux.cpp cold_linux.cpp report.cpp options.cpp ${load_scenarios}
+    python_linux.cpp cold_linux.cpp report.cpp options.cpp result.cpp ${load_scenarios}
     DEPS ${load_deps} uri json)
   if(TARGET load) # what a result says of the program that measured
     string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)

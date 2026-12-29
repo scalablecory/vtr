@@ -127,28 +127,61 @@ TechEmpower's tests: `--help` lists them.
 ## Keeping a result, and comparing two
 
 ```sh
-load http://localhost:8080 --scenario browse --runs 5 --result before.json
-load http://localhost:8080 --scenario browse --runs 5 --result after.json   # another server
-python3 benchmarks/suite/compare.py before.json after.json
+# For each start of the one server, and in turns with it for each of the other's (A B, B A, ...),
+# after `benchmarks/suite/database.py` was started anew:
+load http://localhost:8080 --scenario browse --runs 5 --result a1.json
+# With ten files of each:
+python3 benchmarks/suite/compare.py a*.json vs b*.json
 ```
 
 The file (JSON, about 5 KB for each run) has each run's counts and its times whole, as
-counts in steps of under 1 %, so that runs can be put together later. With them it has
-what a doubt would ask for: the processor, the system and its load average before the
-runs, the threads and processors of both sides, the report word for word, and of the
-program and of a server of the suite the commit, whether files had been changed since, and
-the compilers. Of a `--header` it has the name alone.
+counts in steps of under 1 %. With them it has what a doubt would ask for: the processor,
+the system and its load average before the runs, the threads of both sides and on which
+processors they ran, the arguments of the server and which start of it this was, the
+report, and of the program and of a server of the suite the commit, whether files had been
+changed since, and the compilers. Of the shop's databases it has when this copy was
+started, its size, the version of the contract, and what earlier runs had done to it.
+
+It names nobody: a `--header` is there without its value and an address without its query,
+the home folder is `~`, a server that is not on this computer is "another computer", and
+of the server's arguments those for a password, a secret, a token or a key are `...`.
 
 A file that is there already is never written over, and whether one can be made is tried
 before the runs. When a run ends with an error there is none.
 
-`compare.py` shows the median of the runs on each side with the lowest and highest, and
-says "no difference shown" where these ranges meet. Where they do not, two equal servers
-would look so too in 1 of 10 comparisons with 3 runs of each, and in 1 of 126 with 5 of
-each, so take 5. It says which settings, computers or tools were not the same on both
-sides. More runs of either go before and behind a `vs`: `compare.py a.json b.json vs
-c.json d.json`. The runs of one file come from one start of the server, so what differs
-from start to start shows only with several files.
+**A start of a server is one measurement**, however many runs it had: the runs of one
+start are more alike than two starts are. So `compare.py` gives no verdict on two files.
+It wants five starts of each server or more, each with a database of its own, measured in
+turns, so that a computer that becomes slower meanwhile is slower for both; the files know
+their times and it looks. It names a difference when hardly another way to deal the starts
+out to two sides makes any line of the page as clear, 1 in 100 at most. So of 100 pages
+about two equal servers one names a difference, however many lines a page has.
+
+How many starts it takes depends on how much the starts of one server differ (the standard
+deviation, in percent of their mean). These numbers of each side show a true 5 % on one
+line of 17 in 4 of 5 comparisons (made-up starts, 80 comparisons for each number):
+
+| One server's starts differ by | Starts of each |
+|---|---|
+| 1 % | 6 |
+| 1.5 % | 7 |
+| 2 % | 10 |
+| 2.5 % | 14 |
+| 3 % | 20 |
+
+Ten is the number to begin with. Where no difference shows, the page says how large one
+would have had to be. On a computer that others use at the same time none can be small:
+with 13 programs for 4 processors, 16 starts of the server on Tokio differed by 36 % in
+requests a second and by 27 % in P50 (`browse`, 32 connections, 2026-12-29).
+
+There is no verdict either, and the program ends with 1, for two loads that are not the
+same, for a server with a wrong answer or whose database does not have the work, and when
+the computer, the processors of a side or the tool's threads were others. What else was
+not alike stands beside each difference that it may explain: compiler flags, changed
+files, the server's arguments, the load of the computer, the tool's own doubts. A
+percentile with fewer than ten requests beyond it is not compared, which is a P99 of under
+1,000 requests a run. Of a time that some requests had not reached when the run was over,
+it says "at least so much longer", or nothing.
 
 ## What the numbers mean
 
@@ -346,10 +379,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (10 cases): what the databases may hold after a run by its
+- `load_kept_work_test` (12 cases): what the databases may hold after a run by its
   answers, at the last number that is right and the first that is not, after an earlier
   run that went wrong; how often the cache is asked and lacks a session; the file with the
-  next cold session; a script's answer.
+  next cold session; a script's answer; and what a result tells of an address, and of runs
+  that failed.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU and its lost datagrams, a server without room, and the bound on its own
   work for a request (about 9,000 instructions and 2.7 us, as below).
@@ -358,10 +392,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (14 cases): the search against made-up servers whose share goes with
+- `load_share_test` (17 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; the listening socket, and what it lost.
+  is read; the listening socket, and what it lost; and a server's arguments without its
+  secrets.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
   the program's own instructions and processor time for a request (about 3,200 and 7,800
@@ -376,9 +411,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   after one that was broken off, differ between two at once, or run out; and one that
   keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
-  own reading of the percentiles; it writes over nothing and leaves nothing half done.
-- `compare_test`: `compare.py` on made-up results: when it shows a difference, how often
-  chance would, and what it says of two loads that are not the same.
+  own reading of the percentiles, tells two starts of a server apart, and has no query; it
+  writes over nothing and leaves nothing half done.
+- `compare_test`: `compare.py` on made-up results: when it names a difference, that it
+  does so for two equal servers in 1 of 126 pages with five starts of each (2,000 pages),
+  each reason for no verdict, what stands beside one, and what is wrong with a damaged
+  file.
 - `load_built_test`: a server of other sources, or built again since it started, is
   refused.
 - Mutations: `tests/mutations.json`.

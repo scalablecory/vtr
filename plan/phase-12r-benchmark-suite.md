@@ -390,9 +390,16 @@ for each core. For the owner: point it at any server and read the table.
         `wrk` on a quiet computer: a reader's figures agree with both
         (`benchmarks/suite/load/README.md`).
 - [x] A result as a file (`load --result`, `load_result_test`), and
-      `benchmarks/suite/compare.py` for two of them or for several of each (`compare_test`).
-  - [ ] In a result, which processors each side was bound to, and not only how many; and the
-        versions and processors of the databases, which the baseline command knows.
+      `benchmarks/suite/compare.py` for several of each server (`compare_test`): it names
+      a difference only between five starts or more of each, measured in turns with a
+      fresh database each, and about two equal servers on 1 page of 100 at most.
+  - [ ] How much the starts of one server differ on a quiet computer: it decides how many
+        the baseline takes. 2 % need ten of each for a difference of 5 %, 3 % twenty.
+        Beside the other work of 2026-12-29 they differed by 36 %, and nothing under twice
+        as many requests would have shown.
+  - [ ] In a result, the versions and processors of the databases, which the baseline
+        command knows.
+  - [ ] Three servers take turns as A B C, C B A, so that each two of them do.
   - [ ] Two servers at the same share of their processors do not answer as many requests,
         so their times do not compare: `compare` has a second table, both at the lowest
         rate that each of them held (0285 item 4).

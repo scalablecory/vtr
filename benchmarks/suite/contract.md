@@ -82,7 +82,10 @@ the platform's own.
 
 Each call with a token, in this order:
 
-1. Ask memcached. A value whose time has not passed is the answer.
+1. Ask memcached. A value whose time has not passed is the answer. Each request asks for
+   itself: nobody keeps an answer for the next one, and requests with the same token that
+   come at the same moment do not share one look-up. That would be honest, and it is
+   another amount of work: the load tool counts the look-ups.
 2. Else ask PostgreSQL (`session`). A row is put into memcached, and that is awaited.
 3. No row: 401. That there was none is not kept.
 

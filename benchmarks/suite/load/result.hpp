@@ -1,7 +1,8 @@
 // What --result keeps of the runs: one file of JSON, with all that a person needs later to believe
 // its numbers or to doubt them, and the histograms whole. ../compare.py reads it: change both.
 //
-// No value of a --header is in it (one can be a password), and not the computer's name.
+// No value of a --header is in it (one can be a password), nor the query of an address, nor the
+// name of a computer.
 #pragma once
 
 #include <cstddef>
@@ -50,11 +51,25 @@ struct program {
   origin made_from;
   std::size_t processors = 0; // that it was given
   std::size_t threads = 0;
+  std::string runs_on;                // which processors, "0-3"
+  std::string start;                  // server_process::start(): one start has one of these
+  std::vector<std::string> arguments; // with the program, and without_secrets()
+  static constexpr auto json = vtr::json::members();
+};
+
+// The shop's databases before the first run, by ../database.py.
+struct databases {
+  std::string contract, data; // the version of ../contract.md, and what the data were made from
+  std::string began;          // when this copy of the data was started, in UTC
+  std::uint64_t bytes = 0;
+  std::uint64_t new_orders = 0, cold_used = 0; // what earlier runs had done to the fresh copy
+  std::uint64_t cold = 0;                      // the sessions that no cache has, those included
   static constexpr auto json = vtr::json::members();
 };
 
 struct settings {
-  std::string address, protocol;
+  std::string address; // address_to_keep()
+  std::string protocol;
   bool tls = false;
   std::string scenario; // empty: the page at `address`
   std::uint32_t count = 0;
@@ -62,7 +77,8 @@ struct settings {
   double rate = 0;                         // requests a second; 0: as many as are answered
   std::optional<std::uint32_t> server_cpu; // percent, for which the rate was found
   std::uint32_t seconds = 0;
-  std::uint32_t warm_up_seconds = 0; // that it took
+  std::uint32_t warm_up_seconds = 0; // as asked for
+  std::uint32_t warmed_up_in = 0;    // that it took, until the server was steady
   std::vector<std::string> headers;  // their names
   static constexpr auto json = vtr::json::members();
 };
@@ -91,20 +107,29 @@ struct run {
 struct load_runs {
   settings asked;
   std::string missing;
+  // An answer was wrong, or the databases do not have the work, or had an easier one than usual:
+  // these are not the numbers of a server that does what it is asked for.
+  bool failed = false;
   std::vector<std::string> doubts; // flaws()
-  std::string report;              // what the person read, word for word
+  std::string report;              // what the person read, but for the address
   std::vector<run> runs;
   static constexpr auto json = vtr::json::members();
 };
 
 struct file {
-  std::string format = "vtr load result 1";
+  std::string format = "vtr load result 2";
   std::string began; // in UTC, as 2027-01-05T10:20:30Z
   computer on;
-  program tool, server; // the server's name is empty when nobody here can see it
+  program tool, server;          // the server's name is empty when nobody here can see it
+  std::optional<databases> shop; // for a scenario that is the shop's
   std::vector<load_runs> loads;
   static constexpr auto json = vtr::json::members();
 };
+
+// The address without its query, for which "?..." stands, since a key can be in it. A server that
+// is asked for by any other name than this computer's own ones is "localhost" when it was seen
+// here, and else "another computer".
+[[nodiscard]] std::string address_to_keep(const target& to, bool seen_here);
 
 [[nodiscard]] load_runs of(const options& what, std::span<const tally> runs,
                            const server_use& server, std::string report,

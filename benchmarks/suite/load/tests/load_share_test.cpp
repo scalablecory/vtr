@@ -265,6 +265,45 @@ TEST_CASE("load: the processors that a server was given are those on which its t
   CHECK_EQ(told({}, {}), "0 of 0");
 }
 
+TEST_CASE("load: a set of processors is written by its numbers") {
+  CHECK_EQ(load::numbers_text({}), "");
+  CHECK_EQ(load::numbers_text(load::processor_set(0b1)), "0");
+  CHECK_EQ(load::numbers_text(load::processor_set(0b11'0110'1111)), "0-3,5-6,8-9");
+  load::processor_set last;
+  last[1023] = true;
+  CHECK_EQ(load::numbers_text(last), "1023");
+  last[1022] = last[4] = true;
+  CHECK_EQ(load::numbers_text(last), "4,1022-1023");
+}
+
+TEST_CASE("load: a program's arguments are told without its secrets and whose they are") {
+  const auto told = [](std::vector<std::string> arguments) {
+    std::string out;
+    for (const std::string& each : load::without_secrets(std::move(arguments), "/home/ann"))
+      out += (out.empty() ? "" : " ") + each;
+    return out;
+  };
+  CHECK_EQ(told({"/home/ann/shop", "--threads=4", "--root", "x:/home/ann/a:/home/ann/b"}),
+           "~/shop --threads=4 --root x:~/a:~/b");
+  CHECK_EQ(told({"shop", "--PassWord=a=b", "--api-key", "sesame", "8080"}),
+           "shop --PassWord=... --api-key ... 8080");
+  CHECK_EQ(told({"shop", "DB_TOKEN=sesame", "--auth", "--quiet", "fast"}),
+           "shop DB_TOKEN=... --auth --quiet fast");
+  CHECK_EQ(told({"shop", "--db", "postgres://ann:sesame@127.0.0.1/shop", "--to=http://a/b"}),
+           "shop --db postgres://...@127.0.0.1/shop --to=http://a/b");
+  const std::vector<std::string> root = load::without_secrets({"/bin/shop"}, "/");
+  REQUIRE(root.size() == 1);
+  CHECK_EQ(root[0], "/bin/shop");
+}
+
+TEST_CASE("load: this program is a process with a start of its own") {
+  const load::server_process own = load::server_process::this_one();
+  CHECK(own.given().any());
+  REQUIRE(!own.arguments().empty());
+  CHECK(own.arguments()[0].contains("load_share_test"));
+  CHECK(own.start().ends_with(" s after the computer's"));
+}
+
 TEST_CASE("load: a file that opens and cannot be read ends no measurement") {
   CHECK(!load::text_of("/proc/self/stat").empty());
   CHECK_EQ(load::text_of("/proc/self"), ""); // a directory: it opens, and each read of it fails

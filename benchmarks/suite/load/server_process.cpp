@@ -1,8 +1,60 @@
 #include "server_process.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
 
 namespace load {
+namespace {
+
+// Whether an option of this name takes what nobody else is to know.
+bool names_a_secret(std::string_view option) {
+  std::string small;
+  for (const char each : option)
+    small += each >= 'A' && each <= 'Z' ? static_cast<char>(each - 'A' + 'a') : each;
+  constexpr std::array<std::string_view, 6> words = {"pass", "secret", "token",
+                                                     "key",  "auth",   "credential"};
+  return std::ranges::any_of(words, [&](std::string_view word) { return small.contains(word); });
+}
+
+} // namespace
+
+std::string numbers_text(const processor_set& which) {
+  std::string out;
+  for (std::size_t i = 0; i < which.size(); ++i) {
+    if (!which[i])
+      continue;
+    const std::size_t first = i;
+    while (i + 1 < which.size() && which[i + 1])
+      ++i;
+    out += (out.empty() ? "" : ",") + std::to_string(first);
+    if (i != first)
+      out += "-" + std::to_string(i);
+  }
+  return out;
+}
+
+std::vector<std::string> without_secrets(std::vector<std::string> arguments,
+                                         std::string_view home) {
+  constexpr std::string_view hidden = "...";
+  bool of_a_secret = false; // the word before was an option that takes one
+  for (std::string& each : arguments) {
+    if (home.size() > 1)
+      for (std::size_t at = 0; (at = each.find(home, at)) != std::string::npos; ++at)
+        each.replace(at, home.size(), "~");
+    const std::size_t equals = each.find('=');
+    const bool option = each.starts_with('-');
+    if (equals != std::string::npos && names_a_secret(each.substr(0, equals)))
+      each = each.substr(0, equals + 1).append(hidden);
+    else if (of_a_secret && !option)
+      each = hidden;
+    of_a_secret = option && equals == std::string::npos && names_a_secret(each);
+    if (const std::size_t begin = each.find("://"); begin != std::string::npos)
+      if (const std::size_t at = each.find('@', begin); at != std::string::npos)
+        each.replace(begin + 3, at - begin - 3, hidden);
+  }
+  return arguments;
+}
 
 allowance allowance_of(std::span<const processor_set> first,
                        std::span<const processor_set> others) {
