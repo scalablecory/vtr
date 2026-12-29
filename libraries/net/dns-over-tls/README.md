@@ -18,6 +18,10 @@ web::client web(net);
 - One connection to a server for all lookups, begun by the first and closed after 10 s
   without an answer.
 - A dead connection costs one wait of 2 s: the question is then asked on a second one too.
+- The same line on Linux, on Windows, on a machine without an operating system, whose
+  first lookup waits for the machine's address, and in a test.
+
+[USAGE.md](USAGE.md) shows it in use.
 
 API:
 - `vtr/dns/over_tls.hpp` (`over_tls`, `tls_server`, `over_tls_options`)
@@ -25,7 +29,13 @@ API:
 - `vtr/dns/kept_connections.hpp` (`kept_connections`, `stream_opener`, `unreachable`): the
   connections alone, for a `dns::resolver` and any stream that is secret
 
+Example: `examples/clinic.cpp` (a web page whose name is looked up in private),
+`examples/pill_box.cpp` (a device without a clock), `examples/check_names.cpp` (many names
+over a stream of one's own).
+
 Untrusted input: what a server puts on the stream, read by `dns`'s `question_stream`; fuzzed by `dns_question_stream_fuzz`.
+Footprint gate: `dns-over-tls_footprint`
+Compliance matrices (`research/protocols/compliance/`): `rfc7858.md`.
 
 ## Files
 - `include/vtr/dns/over_tls.hpp`: the network; `detail/private_names.hpp`: its servers,
@@ -46,7 +56,9 @@ stream must not touch a buffer once the read or write that had it was destroyed:
 the question up, and the connection goes on. No lookup may be under way when the object
 goes.
 
-A connection and the frames of its coroutine come from `alloc::default_pool`.
+A connection is about 3 KiB, and that and the frames of its coroutine come from
+`alloc::default_pool`; `tls-connect`'s block for its stream is 64 KiB of pages. A lookup
+allocates its frames.
 
 ### Errors
 - `over_tls`'s constructor throws `invalid_argument` (`server_list_error`) for a wrong
@@ -103,5 +115,13 @@ nothing or are not there, and 300 random evenings with two of them, after each o
 all is well again. `dns_over_tls_memory_test` (1 case) refuses the memory for each part of
 a connection. `dns_over_tls_secure_test` (3 cases) runs over TLS: one connection for
 several questions, a goodbye whichever way it ends, a certificate for another name, and an
-owner that goes at any moment. Compliance: [RFC 7858 and
-8310](../../../research/protocols/compliance/rfc7858.md).
+owner that goes at any moment. `dns_over_tls_office_test` (3 cases) runs on the native
+stack: 20 evenings on a cable that loses frames, on which names have the same addresses as
+in the clear and port 53 hears of none, and a machine whose address is late or never
+comes. `clinic_runs` asks OpenSSL (Python's `ssl`) in front of dnsmasq, in a network
+namespace, and counts what is asked in the clear beside it. Mutations:
+`tests/mutations.json`.
+
+## Benchmarks
+`tools/check.py build -p linux-clang dns_over_tls_bench`, then
+`tools/perf/lock.py run -- build/linux-clang/vtr/dns-over-tls/dns_over_tls_bench`.

@@ -8,7 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `dns::resolver` share (RFC 7766, RFC 7858).
 - `over_tls`: a network on which `web::client`, `tls::connect`, `ntp::ask` and
   `net::connect` look names up over DNS over TLS, and `privacy_error`, which says why no
-  name server could be asked.
+  name server could be asked. On a `net::machine` the first lookup waits for the machine's
+  address (decision 0284).
+- Usage guide, with programs that run against a real name server (OpenSSL and dnsmasq).
 - Known hazards (README): The addresses are not hidden. A certificate is checked when the
   connection is opened. NTP is not authenticated. Out of memory while a connection is
   closed ends the program (TSM-1). `kept_connections`: the opener decides what is secret.

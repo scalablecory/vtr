@@ -13,14 +13,16 @@ vtr_test(NAME dns_over_tls_test SOURCES tests/dns_over_tls_test.cpp
 vtr_test(NAME dns_over_tls_office_test SOURCES tests/dns_over_tls_office_test.cpp
   DEPS dns-over-tls web-client ntp net-config net-config-testing network-testing)
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # its servers are a script's, in a network namespace
-  vtr_example(NAME clinic SOURCES examples/clinic.cpp DEPS dns-over-tls web-client net-system
-    OUTPUT examples/clinic.out DRIVER examples/clinic.py)
+  vtr_example(NAME clinic SOURCES examples/clinic.cpp examples/clinic.hpp
+    DEPS dns-over-tls web-client net-system OUTPUT examples/clinic.out DRIVER examples/clinic.py)
 endif()
+vtr_benchmark(NAME dns_over_tls_bench SOURCES benchmarks/dns_over_tls_bench.cpp
+  DEPS dns-over-tls network-testing)
 vtr_example(NAME clinic_test SOURCES examples/clinic_test.cpp
   DEPS dns-over-tls web-client network-testing OUTPUT examples/clinic_test.out)
 vtr_example(NAME check_names SOURCES examples/check_names.cpp
-  DEPS dns-over-tls network-testing OUTPUT examples/check_names.out)
-vtr_example(NAME pill_box SOURCES examples/pill_box.cpp
+  DEPS dns-over-tls network-testing OUTPUT examples/check_names.out FOOTPRINT dns-over-tls)
+vtr_example(NAME pill_box SOURCES examples/pill_box.cpp examples/private_office.hpp
   DEPS dns-over-tls web-client ntp ntp-keeper net-config net-config-testing network-testing
   OUTPUT examples/pill_box.out)
 if(TARGET dns_over_tls_memory_test) # its pages come from the test (refusing_pages.hpp)

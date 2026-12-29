@@ -224,6 +224,7 @@ record needs only its file; the record holds the full status.
 | [0281](0281-many-names-at-once.md) | Many names at once | auto-accepted |
 | [0282](0282-the-passwords-of-a-servers-users.md) | The passwords of a server's users | auto-accepted |
 | [0283](0283-work-from-another-thread.md) | Work from another thread: its values and its answers are awaited | auto-accepted |
+| [0284](0284-names-looked-up-in-private.md) | Names looked up in private | proposed |
 
-Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md).
+Proposed, waiting on the owner (7): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md), [0261](0261-each-layer-knows-its-user.md), [0284](0284-names-looked-up-in-private.md).
 <!-- end generated -->
