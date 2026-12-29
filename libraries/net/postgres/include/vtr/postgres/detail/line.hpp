@@ -269,7 +269,8 @@ private:
   time::instant front_since_{};
   loan_state loan_;
   std::uint32_t loans_ = 0;
-  std::uint32_t kept_ = 0; // see was_kept()
+  std::uint32_t kept_ = 0;    // see was_kept()
+  std::uint32_t sent_in_ = 0; // the loan in which something was sent last; 0: in none
 
   session session_;
   std::uint64_t finished_ = 0; // statements

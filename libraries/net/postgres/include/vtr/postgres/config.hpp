@@ -41,8 +41,8 @@ struct database_stats {
   std::uint32_t lent = 0;        // of them, to transactions
   std::uint64_t opened = 0;
   std::uint64_t failed = 0; // to be opened
-  // Statements, COMMIT among them, sent while their connection still owed the answer to another
-  // one, also when nobody waits for that answer any more.
+  // Statements sent while their connection still owed an answer to somebody else, also when nobody
+  // waits for that answer any more. Those of one transaction do not count behind each other.
   std::uint64_t behind = 0;
   std::uint64_t waited = 0;    // calls for which no connection was free at once
   time::duration waited_for{}; // the time of all of them together

@@ -10,8 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A server that is given by its address costs no resolver: no socket and no memory for
   one.
 Usage guide unchanged: a program sees no difference.
-- `database_stats::behind`: statements that were sent while their connection still owed
-  the answer to another one.
+- `database_stats::behind`: statements that were sent while their connection still owed an
+  answer to somebody else; those of one transaction do not count behind each other.
 Usage guide unchanged: it does not show the counts.
 - `vtr/postgres/session.hpp`, `startup.hpp`, `sign_in.hpp` and `message.hpp`: the protocol
   without I/O, and SCRAM-SHA-256.
