@@ -394,7 +394,13 @@ hardware is brought up one target per milestone (M10 to M17).
   compile time" is not by itself a goal. Counts a server scales by (connections first)
   have no fixed ceiling in their types: "16,384 connections is very small for a modern
   server. We must support any number of connections with a runtime configured limit"
-  (the owner, 2026-12-16). Limits are configured, never a share of memory: "total
+  (the owner, 2026-12-16). And of QUIC's endpoint, which looks through every connection
+  for each datagram: "wow that is incredibly inefficient. the server code in vtr needs to
+  be ready to support tens of thousands of concurrent connections. that does not meet the
+  enthusiast-grade intent requirement at all!" (the owner, 2026-12-28). Claude's reading:
+  no work for one packet, timer, accept or close grows with the number of connections, in
+  every protocol and on every host, and a README's "fine for tens" is an open defect, not
+  a known hazard. Limits are configured, never a share of memory: "total
   connection count, and total request size, are the two limiting factors. there will be
   no 'connections take half of system memory' type limit: that is entirely unscalable
   with regard to balancing the entire system" (the owner, 2026-12-16), and the second
