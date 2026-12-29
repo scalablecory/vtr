@@ -263,7 +263,7 @@ def component_of(path, root=ROOT):
         directory = registry.header_set(name)[0]
         if path.startswith(directory + '/'):
             return name, directory
-    for top in check.COMPONENT_TOPS + ('platforms', 'examples'):
+    for top in check.COMPONENT_TOPS + registry.APPLICATION_TOPS:
         name, slash, _ = path.removeprefix(top + '/').partition('/')
         if path.startswith(top + '/') and slash and \
                 os.path.isfile(os.path.join(root, top, name, 'CMakeLists.txt')):
@@ -372,8 +372,8 @@ def cmd_gate(args):
     dirs = gated_dirs(names)
     missing = [n for n in names if not dirs[n]]
     if missing or not (names or reach):
-        print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/ or examples/, '
-              'nor a header set in cmake/registry.json'
+        print('[FAIL] no component %s under libraries/<area>/, hal/, platforms/, examples/ or '
+              'benchmarks/suite/, nor a header set in cmake/registry.json'
               % ', '.join(repr(n) for n in missing or [args.component]))
         for line in [line for n in missing for line in tool_tests(n)]:
             print(line)

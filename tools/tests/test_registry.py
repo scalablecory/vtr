@@ -1,8 +1,17 @@
 """tools/registry.py: the symbol namespace a component's headers give it."""
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+
+for _d in ('check-deps', 'lint', '.'):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / _d))
+import check  # noqa: E402
+import check_deps  # noqa: E402
+import gate  # noqa: E402
+import own_tests  # noqa: E402
+import source_lint  # noqa: E402
 
 _TOOL = Path(__file__).resolve().parents[1] / 'registry.py'
 _spec = importlib.util.spec_from_file_location('vtr_registry_tool', _TOOL)
@@ -91,6 +100,20 @@ class NamespaceOf(unittest.TestCase):
                 (Path(root) / d / 'CMakeLists.txt').write_text('')
             self.assertEqual(registry.owners(root), {'dev': {(Path(root) / 'hal/dev').resolve(),
                                                              (Path(root) / 'platforms/b').resolve()}})
+
+    def test_a_program_of_the_benchmark_suite_is_a_component(self):
+        with tempfile.TemporaryDirectory() as root:
+            where = Path(root) / 'benchmarks/suite/tool'
+            where.mkdir(parents=True)
+            (where / 'CMakeLists.txt').write_text('')
+            path = 'benchmarks/suite/tool'
+            self.assertEqual(gate.component_of(path + '/a.hpp', root), ('tool', path))
+            self.assertIsNone(gate.component_of('benchmarks/suite/contract.md', root))
+            self.assertEqual(check.component_dir('tool', root), path)
+            self.assertEqual(own_tests.components(root), {'tool': path})
+            self.assertEqual(check_deps.unit_dirs(root), [path])
+        self.assertTrue(source_lint.lintable('benchmarks/suite/tool/a.hpp'))
+        self.assertTrue('benchmarks/suite/tool/a.hpp'.startswith(check.SOURCE_DIRS))
 
     def test_the_trees_owners_are_read_once(self):
         self.assertIs(registry.owners(), registry.owners())

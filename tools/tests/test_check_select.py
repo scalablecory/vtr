@@ -303,7 +303,7 @@ class BuildLib(unittest.TestCase):
 class LintChanged(unittest.TestCase):
     def test_changed_lints_what_the_branch_changed_since_main(self):
         for extra, want in (({'changed': 'main'}, 'main'), ({'changed': 'v1'}, 'v1'),
-                            ({'base': 'ci'}, 'ci'), ({}, None)):
+                            ({'base': 'ci'}, 'ci')):
             args = argparse.Namespace(files=[], all=False, base=None, fix=False,
                                       format_only=True)
             vars(args).update(extra)
@@ -316,7 +316,22 @@ class LintChanged(unittest.TestCase):
                 self.assertEqual(check.cmd_lint(args), 0)
             want = 'origin/main' if want == 'main' else want  # the later of the two
             changed.assert_called_once_with(want)
-            self.assertEqual([c.args[2] for c in git.call_args_list], [want] if want else [])
+            self.assertEqual([c.args[2] for c in git.call_args_list], [want])
+
+    def test_on_a_clean_tree_it_takes_what_the_branch_committed(self):
+        def linted(uncommitted):
+            args = argparse.Namespace(files=[], all=False, base=None, fix=False,
+                                      format_only=True)
+            files = {None: uncommitted, 'origin/main': ['tools/a.py', 'tools/b.py']}
+            with patch.object(check, 'changed_files', side_effect=files.get), \
+                    patch.object(check, 'check_touched_specs', return_value=True), \
+                    patch.object(gate, 'main_name', return_value='origin/main'), \
+                    patch.object(check, 'lint_python', return_value=True) as python, \
+                    contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(check.cmd_lint(args), 0)
+            return python.call_args.args
+        self.assertEqual(linted([]), (['tools/a.py', 'tools/b.py'], 'origin/main'))
+        self.assertEqual(linted(['tools/a.py']), (['tools/a.py'], None))
 
     def test_the_option_defaults_to_main(self):
         with patch.object(sys, 'argv', ['check.py', 'lint', '--changed']), \

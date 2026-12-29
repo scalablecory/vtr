@@ -163,7 +163,7 @@ import time
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
 LOGS = os.path.join(ROOT, 'build', 'logs')
-SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/')
+SOURCE_DIRS = ('libraries/', 'hal/', 'platforms/', 'tools/', 'examples/', 'tests/', 'benchmarks/')
 TIDY_DIRS = ('libraries/', 'hal/')
 # Source prefixes compiled only by another preset, and that preset (for clang-tidy).
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -1652,9 +1652,8 @@ def changed_files(base=None):
 
 
 def all_sources():
-    out = subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
-                         text=True).stdout.split()
-    return out
+    return subprocess.run(['git', 'ls-files', '*.cpp', '*.hpp'], cwd=ROOT, capture_output=True,
+                          text=True).stdout.split()
 
 
 COMPONENT_SUBDIRS = ('include', 'src', 'tests', 'fuzz', 'benchmarks', 'examples')
@@ -1883,8 +1882,7 @@ def sync_guides(files):
 
 
 def cmd_lint(args):
-    # --changed [REV]: what this branch changed since its merge base with REV (main), as
-    # --base does, without naming the files.
+    # --changed [REV]: what the branch changed since its merge base with REV (main), as --base.
     base = args.base or getattr(args, 'changed', None)
     if base == 'main':
         base = gate.main_name()  # the later of main and origin/main
@@ -1896,6 +1894,10 @@ def cmd_lint(args):
     if named is None:
         return DID_NOT_RUN
     picked = named or (all_sources() if args.all else changed_files(base))
+    if not (picked or base):
+        base = gate.main_name()
+        print('lint: nothing uncommitted: what the branch changed since %s' % base)
+        picked = changed_files(base)
     files = [f for f in picked if f.endswith(('.cpp', '.hpp')) and f.startswith(SOURCE_DIRS)]
     unread = [f for f in named if f not in files and not f.endswith('.py') and
               not source_lint.lintable(f) and not touched_specs([f])]
@@ -1909,9 +1911,7 @@ def cmd_lint(args):
     specs_ok = check_touched_specs(picked)
     specs_ok &= lint_python([f for f in picked if f.endswith('.py')], base)
     if not files:
-        if checked and not lint_source(checked):
-            return 1
-        if not specs_ok:
+        if checked and not lint_source(checked) or not specs_ok:
             return 1
         print('[ok] lint: no changed C++ sources')
         return 0
@@ -2061,7 +2061,7 @@ COMPONENT_TOPS = tuple('libraries/' + a for a in LIBRARY_AREAS) + tuple(
 
 
 def component_dir(name, root=ROOT):
-    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+    for top in COMPONENT_TOPS + registry.APPLICATION_TOPS:
         if os.path.isfile(os.path.join(root, top, name, 'CMakeLists.txt')):
             return top + '/' + name
     return None
@@ -2178,7 +2178,7 @@ def components():
     """(name, directory, include directories under include/vtr/, namespace) of every
     component: the target is vtr::<name>; the include path and namespace often differ."""
     out = []
-    for top in COMPONENT_TOPS + ('platforms', 'examples'):
+    for top in COMPONENT_TOPS + registry.APPLICATION_TOPS:
         base = os.path.join(ROOT, top)
         if not os.path.isdir(base):
             continue

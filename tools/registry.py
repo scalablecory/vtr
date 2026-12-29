@@ -16,6 +16,8 @@ _REG = json.loads((ROOT / 'cmake' / 'registry.json').read_text())
 
 AREAS = tuple(_REG['areas'])
 HAL_BACKENDS = tuple(_REG['hal_backends'])
+# Where the components are that are no libraries: each a directory with a CMakeLists.txt.
+APPLICATION_TOPS = ('platforms', 'examples', 'benchmarks/suite')
 SYSTEM_PAGES = dict(_REG['system_pages'])  # library, linux, windows: component names
 SHARED = dict(_REG['footprint']['shared'])
 UNTRACKED = frozenset(_REG['footprint']['untracked'])
@@ -72,7 +74,7 @@ _OWNERS = None
 
 def owners(root=ROOT):
     """{namespace: {component directory, resolved}} for the namespaces each component of
-    the tree (a directory under libraries/, hal/, platforms/ or examples/ with a
+    the tree (a directory under libraries/, hal/ or one of APPLICATION_TOPS with a
     CMakeLists.txt; its include/ and src/) opens outside its testing/ headers. Computed
     once per process for ROOT."""
     global _OWNERS
@@ -80,7 +82,7 @@ def owners(root=ROOT):
         return _OWNERS
     root = pathlib.Path(root)
     out = {}
-    for top in ('libraries', 'hal', 'platforms', 'examples'):
+    for top in ('libraries', 'hal') + APPLICATION_TOPS:
         for cm in sorted((root / top).glob('**/CMakeLists.txt')):
             d = cm.parent
             for n in _opened(d)[0]:
