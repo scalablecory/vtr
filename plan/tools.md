@@ -701,6 +701,9 @@ Done:
 - [ ] **B29.** `check.py test --component NAME --no-footprint`: a component's tests without
   its footprint builds, for a test-only change. (Phase 11 leftovers self-review,
   2026-12-27.)
+- [ ] **B30.** `check.py list --tests` marks which names are ctest cases and which are
+  built programs: for web-json it named `web_json_check`, while the case is
+  `web_json_check_runs`. (From the 12i batch 1 self-review, 2026-12-28.)
 - [x] **B28.** `check.py list` is `tools/listing.py`, a pure move out of `tools/check.py`
   (1,861 lines, 1,681 after it), as `gate.py` and `reach.py` were; its options and output
   stay. (The Windows PC's tools batch 12, 2026-12-24.)
@@ -2386,6 +2389,13 @@ Done:
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
   a refill that splits a line inside a word pair it did not choose. (From the tiers
   self-review, 2026-12-24.)
+- [ ] **G76.** New public identifiers are checked against the footprint gates'
+  `--forbid` regexes of the programs that include them: `detail::no_body_reader` in a
+  header tripped `hello_minimal_footprint_no_json`'s `body_reader` forbid, found only in
+  a dependent build by the lead. Either `source_lint.py` reports a new identifier that
+  contains a forbid term, or `check.py precheck` names the footprint gates of the
+  components that include a changed header. (From the 12i batch 1 self-review,
+  2026-12-28.)
 
 - [ ] **G25.** `compliance.py summary --surveys [--rows WORD]` counts each status per
   survey and lists the row numbers; `compliance.py check` covers the surveys too (status
@@ -4037,6 +4047,10 @@ Done:
     one line, and two words under the curve on each other, also by the tests' own checks.
     The words that ba8dff9d5 moved apart were near each other and not on each other,
     which it does not tell; `contour_looks_test.html` keeps its own checks for that.
+- [ ] **N184.** `tools/merge_notes.py [REPORTED_COMMIT]`: for a worker's self-review, the
+  commits on `origin/main` after its reported head (or after the merge commit), each
+  with id, subject and changed paths, instead of a 500-line `git show` read by hand.
+  (From the 12i batch 1 self-review, 2026-12-28.)
 - [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands
   in both modes: how many changed, in which roles and by how much, and any new finding of
   `check`. (From the self-review of the blue gap, 2026-12-25; its second request, a probe

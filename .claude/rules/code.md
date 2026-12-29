@@ -108,6 +108,10 @@ Advice, but for the bullets that name their check.
 - A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
+- A change to a stream, lease or completion contract that a wrapper observes (how a read
+  hands its buffer back, when a read is begun) runs every dependent component's whole
+  test set that wraps or includes the interface (`tools/check.py list --users NAME`),
+  not only the tests the batch converted.
 
 ## Comments
 
