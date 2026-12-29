@@ -206,9 +206,11 @@ struct event {
   std::span<const http::field> fields;
   std::string_view method, scheme, authority, path;
   std::uint16_t status = 0;
-  bool trailers = false;  // a trailer section
-  bool interim = false;   // client: a 1xx response
-  bool too_large = false; // over max_header_list_size: no fields (a server answers 431)
+  bool trailers = false; // a trailer section
+  bool interim = false;  // client: a 1xx response
+  // Over max_header_list_size: no fields, and of the pseudo fields the method alone, unchecked,
+  // when it came before the limit (a server answers 431).
+  bool too_large = false;
 };
 
 struct receive_result {

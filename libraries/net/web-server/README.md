@@ -303,8 +303,6 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - HTTP/2 without https; HTTP/3; TLS 1.2.
 - Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
   and sends the next one when an answer has come.
-- Over HTTP/2, a page of `answer_refusal` for a request whose fields or body are too long:
-  the client gets the status alone.
 - Over HTTP/2, more than 16 KiB of fields in one request, whatever `limits::header_bytes`
   says.
 - Asking an authority for a certificate (ACME): certbot or another client does it. A
@@ -344,10 +342,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   restart, with other names, out of its dates, damaged at each byte, locked, open to
   others, made by two at once; what stays of the key on the stack (25 cases where that
   cannot be looked at); the end during a handshake; clients that speak no TLS.
-- `web_server_h2_test` (6 cases): the same answers in both versions, the limit on requests
-  within one connection, a client that is told a limit, a password for one request beside
-  others without it, and the end with a slow page, one that is too slow, and an event
-  stream.
+- `web_server_h2_test` (7 cases): the same answers and refusals in both versions, the
+  limit on requests within one connection, a client that is told a limit, a password for
+  one request beside others without it, and the end with a slow page, one that is too
+  slow, and an event stream.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files

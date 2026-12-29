@@ -105,6 +105,10 @@ What each test checks; the README's Verification is the summary.
   handler that hears no stop has returned) and the connection's end; its place used again
   over 150 requests; none for a head that is refused; a constructor that throws, 110
   times beside a request that goes on.
+- `http2_refusal_test` (5 cases): a handler that writes the body of refusals
+  (`refusal_response`), with an object for each request and without: 413, 431 and 500; a
+  status that it changes; HEAD, and a head too long to know the method; no buffer, 120
+  times.
 - `http2_window_test` (12 cases): a PING answer written before the DATA its window update
   lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline

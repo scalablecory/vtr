@@ -111,10 +111,10 @@ struct http2_front {
   unsigned most = no_limit;        // likewise: web::limits::requests
 };
 
-// An operation of the connection's stream, which `cut` ends too. It has failed then: http2 takes
-// one that was only canceled for a sign to look again. After `cut` none begins: a write whose
-// token is requested already may still go through, with the answer that a handler gives when it is
-// told to stop. `Make` begins the stream's own operation, with a lease and a token.
+// An operation of the connection's stream, which `cut` cancels too. After `cut` none begins, each
+// fails: http2 looks again after one that was canceled, and a write whose token is requested
+// already may still go through, with the answer that a handler gives when it is told to stop.
+// `Make` begins the stream's own operation, with a lease and a token.
 template <class Make>
 class cut_operation {
   using below = std::invoke_result_t<Make&, vtr::lease, io::cancel_token>;
@@ -122,8 +122,8 @@ class cut_operation {
 
 public:
   cut_operation(io::cancel_token cut, io::cancel_token given, vtr::lease bytes, Make make)
-      : cut_(cut), given_(given), either_(given), by_cut_(either_.source()) {
-    if (cut_.register_callback(by_cut_, &ends_with_it::fire))
+      : either_(given), by_cut_(either_.source()) {
+    if (cut.register_callback(by_cut_, &ends_with_it::fire))
       below_.emplace(begun{make, bytes, either_.token()});
     else
       unused_ = std::move(bytes);
@@ -138,10 +138,7 @@ public:
   result await_resume() {
     if (!below_)
       return {std::unexpected(io::error::connection_reset), std::move(unused_)};
-    result got = below_->await_resume();
-    if (!got.status && cut_.requested() && !given_.requested())
-      got.status = std::unexpected(io::error::connection_reset);
-    return got;
+    return below_->await_resume();
   }
 
 private:
@@ -163,7 +160,6 @@ private:
     operator below() { return make(std::move(bytes), either); }
   };
 
-  io::cancel_token cut_, given_;
   io::linked_cancel_source either_;
   ends_with_it by_cut_;
   std::optional<below> below_; // none when it was cut before it began

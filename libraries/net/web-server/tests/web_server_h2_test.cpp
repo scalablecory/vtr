@@ -7,6 +7,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/password.hpp>
+#include <vtr/web/refusals.hpp>
 #include <vtr/web/testing/caller.hpp>
 
 using namespace lamp_house;
@@ -30,6 +31,12 @@ std::vector<wanted> with_passwords(const std::string& right) {
           {"/porch", "GET", "localhost", "aaaa-aaaa-aaaa"},
           {"/porch/on", "PUT"},
           {"/porch", "GET", "localhost", right}};
+}
+std::vector<wanted> refused_ones() {
+  return {{"/nowhere"},
+          {"/porch", "GET", "evil.example"},
+          {.path = "/porch/on", .method = "PUT", .body = std::string(101, 'x')},
+          {"/" + std::string(2000, 'x')}};
 }
 std::vector<wanted> news_and_a_thought() { return {{"/news"}, {"/think"}}; }
 std::vector<wanted> thoughts(std::size_t count) { return times(count, {"/think"}); }
@@ -87,6 +94,57 @@ TEST_CASE("web server h2: the limit on requests counts those of one connection, 
   CHECK_EQ(with_status(first, 503), 55u);
   CHECK_EQ(at.home.most_thinking, 5);
   CHECK_EQ(with_status(second, 200), 5u);
+}
+
+TEST_CASE("web server h2: a refusal is in the program's words in both versions, one before the "
+          "table was asked too") {
+  struct in_our_words {
+    std::string_view answer_refusal(const web::refused& why) const noexcept {
+      switch (why.status) {
+      case 404:
+        return "we have no such page";
+      case 413:
+        return "we take 100 letters";
+      case 421:
+        return "that is not us";
+      case 414: // HTTP/1.1 has a status of its own for the first line
+      case 431:
+        return "we do not read so much";
+      default:
+        return "no";
+      }
+    }
+  };
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        http2_caller one(on.net);
+        co_await one.connect();
+        first = co_await one.ask(refused_ones());
+        co_await one.close();
+        for (const wanted& it : refused_ones()) {
+          secure_caller old(on.net);
+          co_await old.connect();
+          co_await old.say(it.method + " " + it.path + " HTTP/1.1\r\nHost: " + it.host +
+                           "\r\nContent-Length: " + std::to_string(it.body.size()) + "\r\n\r\n" +
+                           it.body);
+          on.got.push_back(co_await old.hear());
+        }
+        on.stop();
+      },
+      in_our_words{}, kept, web::h2{}, web::limits{.header_bytes = 1000, .body_bytes = 100});
+  REQUIRE(first.size() == 4u);
+  REQUIRE(at.got.size() == 4u);
+  const std::uint16_t status[] = {404, 421, 413, 431};
+  const std::string_view text[] = {"we have no such page", "that is not us", "we take 100 letters",
+                                   "we do not read so much"};
+  for (std::size_t i = 0; i < 4; ++i) {
+    CHECK_EQ(first[i].status, status[i]);
+    CHECK_EQ(first[i].text, text[i]);
+    CHECK_EQ(at.got[i].substr(0, 12), "HTTP/1.1 " + std::to_string(i == 3 ? 414 : status[i]));
+    CHECK(at.got[i].ends_with(text[i]));
+  }
 }
 
 TEST_CASE("web server h2: a client that is told how many requests it may have at once holds the "

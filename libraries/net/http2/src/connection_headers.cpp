@@ -267,6 +267,9 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
   if (d.overflow) {
     ++stats_->too_large_lists;
     ev.too_large = true;
+    for (const http::field& x : st_.fields.first(d.count)) // those before the limit
+      if (x.name == ":method")
+        ev.method = x.value;
     if (ev.end_stream)
       end_remote(*s);
     progress();

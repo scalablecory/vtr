@@ -361,7 +361,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the end
   with two signals (7 cases of `http2_ending_test`); an object for each request (8 cases
-  of `http2_for_one_test`); the window deadline, its wait told, and control frames before
+  of `http2_for_one_test`); the handler's own refusals (5 cases of `http2_refusal_test`);
+  the window deadline, its wait told, and control frames before
   DATA (11 cases of `http2_window_test`); dry pools (`http2_pool_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`) and the written-stream hook (3 cases of
   `http2_told_test`).

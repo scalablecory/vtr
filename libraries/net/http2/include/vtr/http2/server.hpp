@@ -686,6 +686,7 @@ private:
   void buffered_trailers(stream_ctx* entry, const event& ev) noexcept;
   void complete(stream_ctx& sc) noexcept;
   void refuse(stream_ctx& sc, std::uint16_t status) noexcept;
+  [[gnu::noinline, gnu::cold]] bool refuse_in_words(stream_ctx& sc, std::uint16_t status) noexcept;
   // Copies the request's head into the slot's arena (c.head); the status to answer with
   // when it cannot (503: the arena's memory refused), else 0.
   std::uint16_t store_head(stream_ctx& c, const event& ev) noexcept;

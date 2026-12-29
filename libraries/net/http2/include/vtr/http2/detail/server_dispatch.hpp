@@ -8,6 +8,24 @@
 
 namespace vtr::http2 {
 
+namespace detail {
+// The server's own text for a refusing_handler, the words of HTTP/1.1's server.
+constexpr std::string_view why_refused(std::uint16_t status) noexcept {
+  switch (status) {
+  case 408:
+    return "request body timeout";
+  case 413:
+    return "content too large";
+  case 431:
+    return "request head too large";
+  case 500:
+    return "invalid response status";
+  default: // 503
+    return "no memory for the request";
+  }
+}
+} // namespace detail
+
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::on_event(const event& ev) noexcept {
   switch (ev.kind) {
@@ -76,6 +94,13 @@ void server_connection<Stream, Timers, Handler, Storage>::on_request(const event
     start_deadline(*entry);
   if (ev.too_large) {
     ++stats_->too_large;
+    if constexpr (http::refusing_handler<one>) {
+      entry->head_request = ev.method == "HEAD";
+      if (ev.method.empty()) { // unknown: a page would be wrong for HEAD, its size for the others
+        answer(ev.stream, 431, entry);
+        return;
+      }
+    }
     refuse(*entry, 431);
     return;
   }
@@ -176,12 +201,37 @@ server_connection<Stream, Timers, Handler, Storage>::store_head(stream_ctx& c,
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 void server_connection<Stream, Timers, Handler, Storage>::refuse(stream_ctx& sc,
                                                                  std::uint16_t status) noexcept {
+  bool answered = false;
+  if constexpr (http::refusing_handler<one>)
+    answered = refuse_in_words(sc, status);
   sc.head = nullptr;
   sc.arena.release();
   sc.req.reset();
   sc.big = nullptr; // was in the arena
   sc.gathered = sc.big_room = 0;
-  answer(sc.id, status, &sc);
+  if (!answered)
+    answer(sc.id, status, &sc);
+}
+
+// refuse()'s answer from a handler that writes the body of refusals (http::refusing_handler), as
+// HTTP/1.1's server asks it (http's detail/server_response.hpp, error_response). False when there
+// is no object for the request, or no buffer: the status alone is sent then.
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+bool server_connection<Stream, Timers, Handler, Storage>::refuse_in_words(
+    stream_ctx& sc, std::uint16_t status) noexcept {
+  if constexpr (one_each) // a head that was too long has none yet; one that failed is not retried
+    if (!sc.object && (status == 500 || !make_one(sc)))
+      return false;
+  vtr::lease page = resp_pool_->try_acquire();
+  if (page.empty())
+    return false;
+  response rs(page, resp_pool_, sc.arena.memory());
+  rs.status = status;
+  handler_of(sc).refusal_response(sc.taken ? nullptr : sc.head, detail::why_refused(status), rs);
+  if (rs.take_forwarded() || !http::detail::refuses(rs.status)) // neither is this answer's to send
+    rs.status = status;
+  answer(sc.id, rs.status, &sc, sc.head_request, &rs, &page);
+  return true;
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

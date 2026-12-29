@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- A handler with `refusal_response` (`http::refusing_handler`) writes the body of the
+  server's own refusals over HTTP/2 too: 408, 413, 431, 500 and 503.
+- Usage guide unchanged: a router over `web/refusals.hpp` does it for a program.
 - `config::max_concurrent_streams` limits the streams of a connection below the places of
   its storage, and is announced; `connection::stream_limit()` says what is.
 - Usage guide unchanged: its servers take as many requests as there are places.
