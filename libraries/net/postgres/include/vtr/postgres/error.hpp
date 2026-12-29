@@ -8,11 +8,11 @@
 //   state_conflict          the data or another transaction says no: already_exists,
 //                           missing_reference, check_failed, not_null, serialization, deadlock,
 //                           lock_unavailable, transaction_failed, too_many_rows, refused
-//   invalid_argument        the program is wrong: bad_config, bad_address, no_such_database,
-//                           wrong_statement, wrong_value, not_allowed, unlike_struct, null_value,
-//                           kept_unread
+//   invalid_argument        the program is wrong: bad_config, fewer_than_cores, bad_address,
+//                           no_such_database, wrong_statement, wrong_value, not_allowed,
+//                           unlike_struct, null_value, kept_unread
 //   connection_failure      nobody_answers, all_places_taken, starting_up, connection_lost,
-//                           maybe_done, timed_out
+//                           maybe_done, timed_out, all_in_transactions
 //   authentication_failure  wrong_password, sign_in_unsupported, server_unproven
 //   protocol_failure        broken_protocol
 //   out_of_space            no_memory
@@ -31,6 +31,7 @@ namespace vtr::postgres {
 enum class error : std::uint8_t {
   // The way there.
   bad_config,
+  fewer_than_cores, // connections, so that a core would have none
   bad_address,
   nobody_answers,
   all_places_taken, // the server has as many connections as it takes
@@ -49,6 +50,9 @@ enum class error : std::uint8_t {
   // `do` outside of a transaction that failed: it can have committed a part before.
   maybe_done,
   timed_out, // and nothing is kept, as with connection_lost
+  // As timed_out, of a call that waited for a connection while transactions had them all. One that
+  // asks the database, and not the transaction that it has itself, waits for itself.
+  all_in_transactions,
   no_memory,
   // What the server says of a statement.
   already_exists,
@@ -72,10 +76,12 @@ enum class error : std::uint8_t {
   kept_unread,
 };
 
-constexpr error_list<error, 31> errors_of(error) noexcept {
+constexpr error_list<error, 33> errors_of(error) noexcept {
   using enum error;
   return {"postgres",
           {{bad_config, "a database needs at least one connection, and time for its answers"},
+           {fewer_than_cores, "there are fewer connections than cores, and each core needs one: "
+                              "configure more connections, or run on fewer cores"},
            {bad_address, "that is not a database's address: user@host/database, or "
                          "user@host:port/database"},
            {nobody_answers, "no database server answers there"},
@@ -94,6 +100,9 @@ constexpr error_list<error, 31> errors_of(error) noexcept {
            {maybe_done, "there is no answer, and the server may have done what was asked, or not: "
                         "look before you ask again"},
            {timed_out, "it took too long"},
+           {all_in_transactions, "transactions had every connection until the time was over: a "
+                                 "statement inside of one goes to the transaction, not to the "
+                                 "database"},
            {no_memory, "there is no memory left for it"},
            {already_exists, "there is one already, and there may be only one"},
            {missing_reference, "a row that another one names is not there"},
@@ -125,6 +134,7 @@ constexpr errc to_errc(error code) noexcept {
   case maybe_done:
     return errc::connection_reset;
   case timed_out:
+  case all_in_transactions:
     return errc::timed_out;
   case no_such_database:
   case missing_reference:

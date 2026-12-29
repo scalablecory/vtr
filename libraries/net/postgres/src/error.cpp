@@ -42,6 +42,7 @@ void raise_error(error code) {
   using enum error;
   switch (code) {
   case bad_config:
+  case fewer_than_cores:
   case bad_address:
   case no_such_database:
   case wrong_statement:
@@ -57,6 +58,7 @@ void raise_error(error code) {
   case connection_lost:
   case maybe_done:
   case timed_out:
+  case all_in_transactions:
     raise<connection_failure>(code);
   case wrong_password:
   case sign_in_unsupported:

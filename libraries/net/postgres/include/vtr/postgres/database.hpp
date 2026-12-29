@@ -39,8 +39,20 @@
 // What fails is thrown: error.hpp has the list. Two of its errors say that the server has done
 // something although the call failed, or may have: `maybe_done` and `kept_unread`.
 //
+// While a transaction has the only connection (.connections = 1, or one for this core), every other
+// call waits for its end. A program that asks the database, and not the transaction that it has
+// itself, waits for itself then: until its limit, when `all_in_transactions` is thrown. With more
+// connections one is never given to a transaction, but such a statement does not see what the
+// transaction has changed, and can wait for its locks.
+//
 // A database belongs to one core. It ends before its network and after all calls to it, or the
 // program ends with a line that says so.
+//
+// A program starts nothing for it. The call that needs another connection opens it, and lets the
+// coroutine that reads and writes there go (vtr::start_detached). That one ends when the server
+// hangs up or the database goes, without waiting for the server, and net::run waits for it. So a
+// database can be a member of what a program keeps for each core, and goes after the tasks that
+// ask it.
 #pragma once
 
 #include <concepts>

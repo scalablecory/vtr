@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <span>
 #include <string>
 #include <vector>
@@ -16,6 +17,47 @@ using namespace world;
 task<void> ask_for(place& here, std::int64_t id, std::vector<std::string>& names) {
   const auto found = co_await here.shop.one<product>(find_product, id);
   names[static_cast<std::size_t>(id)] = found ? std::string(found->name) : "none";
+}
+
+// What a program keeps for each core, with a database in it that nobody runs.
+struct house {
+  house(made_up_network& net, const std::string& address)
+      : shop(net, {.address = address, .connections = 2}) {}
+  postgres::database shop;
+  int answers = 0;
+  int stopped = 0;
+};
+task<void> ask_house(house& home, std::int64_t takes, io::cancel_token stop) {
+  const auto found = co_await home.shop.one<product>(slow_read, takes, stop);
+  ++(found ? home.answers : home.stopped);
+}
+// Such a program: some of its tasks still wait for the server when it stops them.
+task<void> all_ask(made_up_network& net, house& home, exec::open_scope& scope) {
+  for (const std::int64_t takes : {0, 0, 0, 5, 5})
+    scope.start(ask_house(home, takes, scope.token()));
+  co_await net.loop().sleep_for(1_s);
+  scope.cancel();
+}
+task<void> live_in(made_up_network& net, house& home) {
+  co_await exec::with_scope([&](exec::open_scope& scope) { return all_ask(net, home, scope); });
+}
+// The programs of two cores, each with a house that is made before it and goes after it.
+task<void> two_houses(made_up_network& net, server_type& server, exec::open_scope& scope,
+                      std::array<int, 4>& seen) {
+  scope.start(server.serve(scope));
+  {
+    house first(net, server.address());
+    house second(net, server.address());
+    co_await vtr::when_all(live_in(net, first), live_in(net, second));
+    seen = {first.answers, first.stopped, second.answers, second.stopped};
+  }
+  co_await net.loop().sleep_for(10_s); // the server looks when it has worked off its statements
+  CHECK_EQ(server.open(), 0u);         // the houses took their connections along
+  scope.cancel();
+}
+task<void> with_houses(made_up_network& net, server_type& server, std::array<int, 4>& seen) {
+  co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return two_houses(net, server, scope, seen); });
 }
 
 } // namespace
@@ -52,6 +94,31 @@ TEST_CASE("postgres: rows in the caller's arena outlive their answer") {
     REQUIRE(all.size() == 3u);
     CHECK_EQ(all[2].name, "lamp 3");
   });
+}
+
+TEST_CASE("postgres: an answer that is kept stays good behind its database's end") {
+  static std::optional<postgres::rows<product>> kept;
+  run([](place& here) -> task<void> {
+    kept.emplace(co_await here.shop.all<product>(all_products));
+    for (int i = 0; i < 20; ++i)
+      (void)co_await here.shop.one<product>(find_product, std::int64_t{i});
+  });
+  std::string names;
+  for (const product& each : *kept)
+    names += std::string(each.name) + ";";
+  CHECK_EQ(names, "lamp 1;lamp 2;lamp 3;");
+  kept.reset();
+}
+
+TEST_CASE("postgres: a database in what a program keeps for a core works, and ends behind it") {
+  made_up_database knows;
+  teach(knows);
+  made_up_network net;
+  server_type server(net, knows);
+  std::array<int, 4> seen{};
+  net::run(net, [&](made_up_network& on) { return with_houses(on, server, seen); });
+  CHECK(seen == std::array<int, 4>{3, 2, 3, 2});
+  CHECK_EQ(server.connections, 4u);
 }
 
 TEST_CASE("postgres: many statements at once share the connections, each with its own answer") {
@@ -250,7 +317,7 @@ TEST_CASE("postgres: a config that cannot be is refused") {
     CHECK_EQ(made_with({.address = wrong}), 2);
 }
 
-TEST_CASE("postgres: each core has its part of the connections, and two at least") {
+TEST_CASE("postgres: the cores share the connections, and are never more than configured") {
   // What a network says of its cores (net.core()), and its console.
   struct cores {
     std::size_t index, all;
@@ -264,20 +331,41 @@ TEST_CASE("postgres: each core has its part of the connections, and two at least
     void tell(std::string_view line) const { *told += std::string(line) + "\n"; }
   };
   std::string told;
-  const auto shares = [&](std::size_t all, std::uint32_t connections) {
+  // 99 for a core that is refused.
+  const auto shares = [&](std::size_t all, std::optional<std::uint32_t> connections) {
     std::vector<std::uint32_t> out;
-    for (std::size_t index = 0; index < all; ++index)
-      out.push_back(postgres::detail::share_of(cores{index, all, &told}, connections));
+    for (std::size_t index = 0; index < all; ++index) {
+      try {
+        out.push_back(postgres::detail::share_of(cores{index, all, &told}, connections));
+      } catch (const invalid_argument& thrown) {
+        out.push_back(thrown.is(error::fewer_than_cores) ? 99 : 0);
+      }
+    }
     return out;
   };
-  CHECK(shares(1, 1) == std::vector<std::uint32_t>{1});
-  CHECK(shares(3, 7) == std::vector<std::uint32_t>{3, 2, 2});
+  using parts = std::vector<std::uint32_t>;
+  CHECK(shares(1, 1) == parts{1});
+  CHECK(shares(3, 7) == parts{3, 2, 2});
+  CHECK(shares(2, 0) == parts{0, 0}); // and the pool refuses none at all
+  // Nobody said a number.
+  CHECK(shares(1, std::nullopt) == parts{16});
+  CHECK(shares(3, std::nullopt) == parts{6, 5, 5});
+  CHECK(shares(32, std::nullopt) == parts(32, 2));
   CHECK_EQ(told, "");
-  CHECK(shares(3, 5) == std::vector<std::uint32_t>{2, 2, 2});
-  CHECK_EQ(told, "postgres: 5 connections are too few for all cores, so there can be 6\n");
+  CHECK(shares(3, 5) == parts{2, 2, 1});
+  CHECK_EQ(told, "postgres: .connections = 5 for 3 cores: a core with one lets every other "
+                 "statement wait while a transaction is open. Better are at least 6\n");
   told.clear();
-  CHECK(shares(4, 2) == std::vector<std::uint32_t>{2, 2, 2, 2});
-  CHECK_EQ(told, "postgres: 2 connections are too few for all cores, so there can be 8\n");
+  CHECK(shares(4, 4) == parts{1, 1, 1, 1});
+  CHECK(told.ends_with("at least 8\n"));
+  told.clear();
+  CHECK(shares(4, 3) == parts{99, 99, 99, 99});
+  CHECK_EQ(told, "postgres: .connections = 3 for 4 cores, and each needs one: configure at least "
+                 "4, or run on at most 3\n");
+  // The longest that there can be has its room.
+  std::array<char, postgres::detail::few_for_most> room;
+  constexpr auto most = std::numeric_limits<std::uint32_t>::max();
+  CHECK(postgres::detail::few_for(room, most, most).size() < room.size());
 }
 
 TEST_CASE("postgres: a commit that nobody awaits ends the program") {

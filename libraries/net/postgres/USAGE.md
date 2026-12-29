@@ -154,7 +154,8 @@ written `sale.template one<...>`.
 A program makes its `postgres::database` once and keeps it: each new one signs in anew.
 A call allocates about 1.5 KiB, and nothing for its rows but the blocks in which they
 came. It opens connections as they are needed, 16 at most unless you say `.connections`,
-and one that nobody uses for five minutes is closed.
+and one that nobody uses for five minutes is closed. You start nothing for it, and need
+not close it.
 
 ### Values stand behind the statement
 
@@ -304,6 +305,8 @@ What is thrown is a `postgres::error` with a text for people, as above. To act o
 - `serialization`, `deadlock`, `lock_unavailable`: another transaction was in the way. Run
   it again.
 - `connection_lost`, `timed_out`: there is no answer, and nothing was changed.
+- `all_in_transactions`: it waited for a connection, and transactions had them all until
+  its time was over. Often the program waits for itself: a transaction inside of another.
 - `maybe_done`: there is no answer to something that changes data, and nobody here knows
   whether it was done. Look before you ask again, or give each order a number of its own
   that the table takes once.
@@ -324,7 +327,8 @@ operator behind which somebody put a function that writes.
 
 A statement that leaves something on its connection leaves it for others. The compiler
 refuses those that it can see; a function that sets a role or takes an advisory lock it
-does not see. Give such work a `postgres::database` of its own with `.connections = 1`.
+does not see. Give such work a `postgres::database` of its own with `.connections = 1`, or
+as many as the cores that the program runs on: they are divided, and each core needs one.
 
 ## Testing your program
 

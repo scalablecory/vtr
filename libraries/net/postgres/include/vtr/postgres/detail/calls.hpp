@@ -31,26 +31,37 @@ namespace detail {
 
 const char* begin_text(isolation how) noexcept;
 
-// "postgres: 8 connections are too few for all cores, so there can be 64", in `room`.
-std::string_view too_few(std::span<char> room, std::uint32_t all, std::size_t made) noexcept;
+// What the program's console is told of a number of connections that is under two for each core,
+// in `room`.
+std::string_view few_for(std::span<char> room, std::uint32_t all, std::size_t cores) noexcept;
+inline constexpr std::size_t few_for_most = 240;
 
-// This core's part of the connections. A core with one could not have a transaction and a single
-// statement at once, so each has two at least, and the first one tells the program's console of
-// the number that this can make.
+// The connections of the whole program when it configured no number.
+constexpr std::uint32_t usual_connections(std::size_t cores) noexcept {
+  return static_cast<std::uint32_t>(std::max<std::size_t>(16, 2 * cores));
+}
+
+// This core's part of the connections, all of them together never more than what was configured.
+// The first core tells the console when a core has only one, or none, which is refused on each of
+// them: invalid_argument (fewer_than_cores).
 template <class Network>
-std::uint32_t share_of(Network&& net, std::uint32_t all) noexcept {
-  if constexpr (requires { net.core().share_of(all); }) {
+std::uint32_t share_of(Network&& net, std::optional<std::uint32_t> wanted) {
+  if constexpr (requires { net.core().share_of(std::size_t{}); }) {
     const std::size_t cores = net.core().count();
-    const auto share = static_cast<std::uint32_t>(net.core().share_of(all));
+    const std::uint32_t all = wanted.value_or(usual_connections(cores));
+    if (all == 0)
+      return 0; // which the pool refuses
     if constexpr (requires { net.tell(std::string_view()); }) {
       if (net.core().first() && cores > 1 && all < 2 * cores) {
-        std::array<char, 120> room;
-        net.tell(too_few(room, all, 2 * cores));
+        std::array<char, few_for_most> room;
+        net.tell(few_for(room, all, cores));
       }
     }
-    return cores > 1 ? std::max(share, std::uint32_t{2}) : share;
+    if (all < cores)
+      raise_error(error::fewer_than_cores);
+    return static_cast<std::uint32_t>(net.core().share_of(all));
   } else {
-    return all;
+    return wanted.value_or(usual_connections(1));
   }
 }
 
@@ -119,10 +130,11 @@ auto pack(V... values) noexcept {
                   "postgres: a value has a type that no column takes: see vtr/postgres/value.hpp. "
                   "An unsigned number is converted to a std::int64_t, a std::string goes as a "
                   "std::string_view that looks at it, and a token is the last argument");
-    if constexpr (stoppable)
+    if constexpr (stoppable) {
+      const io::cancel_token stop = std::get<count>(all);
       return packed<true, std::tuple_element_t<I, given>...>{{std::get<I>(std::move(all))...},
-                                                             std::get<count>(all)};
-    else
+                                                             stop};
+    } else
       return packed<false, std::tuple_element_t<I, given>...>{{std::get<I>(std::move(all))...}, {}};
   }(std::make_index_sequence<count>{});
 }

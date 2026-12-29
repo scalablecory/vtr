@@ -125,11 +125,11 @@ private:
     const auto done = co_await io::write_all(to, std::move(out), {}, io::write_option::flush);
     co_return done.status.has_value();
   }
-  task<void> give_up(std::uint32_t number) {
+  task<void> give_up(std::uint32_t number, io::cancel_token over) {
     ++cancels;
     if (cancels_take > time::duration::zero())
-      (void)co_await net_->loop().sleep_for(cancels_take);
-    if (ignores_cancels)
+      (void)co_await net_->loop().sleep_for(cancels_take, over);
+    if (ignores_cancels || over.requested())
       co_return;
     for (visitor& one : visitors_)
       if (one.number == number && one.gives_up != nullptr)
@@ -157,7 +157,7 @@ private:
         continue;
       std::string says = me.side.take({reinterpret_cast<const char*>(room.data()), *got.status});
       if (const auto number = me.side.cancels()) {
-        co_await give_up(*number);
+        co_await give_up(*number, me.over.token());
         co_return;
       }
       if (!counted) {

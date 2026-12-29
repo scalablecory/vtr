@@ -3,6 +3,7 @@
 #include "world.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -201,13 +202,83 @@ TEST_CASE("postgres: the only connection is lent when there can be no second") {
           auto buy = co_await here.shop.begin();
           (void)co_await buy.execute(take_one, std::int64_t{1});
           // Whoever asks beside it waits for its end, and here for himself, until the time is up.
-          CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == error::timed_out);
+          const auto from = here.net.loop().now();
+          CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) ==
+                error::all_in_transactions);
+          CHECK(co_await error_of(here.shop.begin()) == error::all_in_transactions);
+          CHECK(here.net.loop().now() - from < 6_s + 1_ms);
           co_await buy.commit();
           const auto count = co_await here.shop.one<std::int64_t>(count_products);
           CHECK_EQ(*count, 3);
           CHECK_EQ(here.server.connections, 1u);
         },
         how);
+  }
+}
+
+TEST_CASE("postgres: transactions that wait inside of each other are told what they wait for") {
+  run(
+      [](place& here) -> task<void> {
+        auto first = co_await here.shop.begin();
+        auto second = co_await here.shop.begin();
+        CHECK(co_await error_of(here.shop.begin()) == error::all_in_transactions);
+        // The third connection is kept for single statements. While it is busy there is no other,
+        // but a transaction is not what they wait for.
+        const auto count = co_await here.shop.one<std::int64_t>(count_products);
+        CHECK_EQ(*count, 3);
+        co_await second.rollback();
+        CHECK(!co_await error_of(here.shop.begin()));
+      },
+      {.connections = 3, .within = 2_s});
+}
+
+// --- the database goes, and its server says nothing -------------------------------------------
+
+namespace {
+// What a connection waits for when its database goes.
+enum class last { sign_in, answer, request_to_give_up };
+task<void> leave(made_up_network& net, server_type& server, last waits, time::instant& left,
+                 exec::open_scope& scope) {
+  scope.start(server.serve(scope));
+  {
+    server.silent = waits == last::sign_in;
+    server.cancels_take = 1000_s;
+    const std::string address = server.address();
+    // From the heap: the address sanitizer sees whoever looks at it afterwards.
+    const auto shop = std::make_unique<postgres::database>(
+        net, postgres::database_config{.address = address, .connections = 1});
+    const auto found = co_await io::within(net.loop(), 1_s, [&](io::cancel_token stop) {
+      return shop->one<product>(slow_read, std::int64_t{1000}, stop);
+    });
+    CHECK(!found || !*found);
+    if (waits == last::request_to_give_up)
+      co_await net.loop().sleep_for(2_s);
+    CHECK_EQ(server.cancels, waits == last::request_to_give_up ? 1u : 0u);
+    CHECK(server.open() != 0);
+    server.vanish(); // so that no word of the server ends the wait
+    left = net.loop().now();
+  }
+  // The server still works on what it has: one timer for the statement, one for the request to
+  // give it up. The connection has none any more.
+  co_await net.loop().sleep_for(500_us);
+  CHECK_EQ(net.loop().armed_timers(), static_cast<std::size_t>(waits));
+  scope.cancel();
+}
+task<void> with_server(made_up_network& net, server_type& server, last waits, time::instant& left) {
+  co_await exec::with_scope(
+      [&](exec::open_scope& scope) { return leave(net, server, waits, left, scope); });
+}
+} // namespace
+
+TEST_CASE("postgres: a program ends at once behind its database, whatever its server owes it") {
+  for (const last waits : {last::sign_in, last::answer, last::request_to_give_up}) {
+    made_up_database knows;
+    teach(knows);
+    made_up_network net;
+    server_type server(net, knows);
+    time::instant left;
+    net::run(net, [&](made_up_network& on) { return with_server(on, server, waits, left); });
+    CHECK(net.loop().now() - left < 1_ms);
   }
 }
 

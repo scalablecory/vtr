@@ -126,7 +126,7 @@ const char* begin_text(isolation how) noexcept {
   return "begin isolation level read committed";
 }
 
-std::string_view too_few(std::span<char> room, std::uint32_t all, std::size_t made) noexcept {
+std::string_view few_for(std::span<char> room, std::uint32_t all, std::size_t cores) noexcept {
   std::size_t used = 0;
   const auto say = [&](std::string_view text) {
     std::memcpy(room.data() + used, text.data(), text.size());
@@ -141,10 +141,20 @@ std::string_view too_few(std::span<char> room, std::uint32_t all, std::size_t ma
     } while (value != 0);
     say({digits.data() + at, digits.size() - at});
   };
-  say("postgres: ");
+  say("postgres: .connections = ");
   say_number(all);
-  say(" connections are too few for all cores, so there can be ");
-  say_number(made);
+  say(" for ");
+  say_number(cores);
+  if (all < cores) {
+    say(" cores, and each needs one: configure at least ");
+    say_number(cores);
+    say(", or run on at most ");
+    say_number(all);
+  } else {
+    say(" cores: a core with one lets every other statement wait while a transaction is open. "
+        "Better are at least ");
+    say_number(2 * cores);
+  }
   return {room.data(), used};
 }
 
@@ -409,8 +419,12 @@ task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop,
   me.resumed = true;
   if (me.failed)
     me.failed->raise();
-  if (!me.woken.is_set() && !stop.requested())
-    raise_error(error::timed_out);
+  if (!me.woken.is_set() && !stop.requested()) {
+    const auto lent = std::ranges::count_if(lines_, [](const line& one) { return one.lent(); });
+    const std::uint32_t kept_back = &among == &transactions_ ? 1 : 0;
+    const bool all_lent = lent != 0 && static_cast<std::uint32_t>(lent) + kept_back >= count_;
+    raise_error(all_lent ? error::all_in_transactions : error::timed_out);
+  }
   // A single statement chooses anew: between the call and now the line may have gone.
   co_return std::exchange(me.got, nullptr);
 }

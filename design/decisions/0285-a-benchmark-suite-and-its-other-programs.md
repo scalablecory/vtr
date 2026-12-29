@@ -98,7 +98,8 @@ turned away from it in version 11, so the suite measures which is better here (i
   binary values; pipelining; a transaction as an object, which only an awaited `commit()`
   keeps and whose end undoes it (as an object it can be awaited beside other calls, and
   its commit can leave with its statements: one round trip); a pool that grows to the
-  number that the program sets for all its cores, two at least for each. When all are busy
+  number that the program sets for all its cores and never past it, so that fewer than
+  cores are refused; without a number, 16 or two for each core. When all are busy
   a statement goes behind those already on a connection. A transaction waits for a
   connection, until its token or time limit ends that. This is not decision 0124's
   forbidden wait: no memory is waited for but another request's work in the database,

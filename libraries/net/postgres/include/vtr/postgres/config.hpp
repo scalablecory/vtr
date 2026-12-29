@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vtr/time/time.hpp>
 
@@ -12,9 +13,13 @@ struct database_config {
   // "user@host/database" or "user@host:port/database"; an IPv6 address stands in [ ].
   std::string_view address = {};
   std::string_view password = {}; // copied, and wiped when the last connection has ended
-  // The most connections of the whole program. One that runs on several cores divides them, and
-  // each core has two at least. PostgreSQL's own limit is 100 for all its clients.
-  std::uint32_t connections = 16;
+  // The most connections of the whole program, never exceeded; without a number 16, or two for each
+  // core when that is more. PostgreSQL's own limit is 100 for all its clients.
+  //
+  // A program that runs on several cores divides them. With one on a core its statements wait
+  // while a transaction is open there; the program's console is told of it. Fewer connections than
+  // cores are refused (fewer_than_cores).
+  std::optional<std::uint32_t> connections = {};
   // What a call takes at most, its wait for a connection included.
   time::duration within = time::seconds(30);
   // What the server's administrator sees in its list of connections.

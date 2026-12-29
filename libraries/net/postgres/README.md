@@ -89,15 +89,21 @@ the connection is closed.
 
 A transaction that goes without `commit()` sends ROLLBACK and waits for nothing.
 
+A connection is read and written by a coroutine that the pool lets go
+(`vtr::start_detached`); a program starts nothing for it. It holds nothing of the
+database's, and when the database goes it ends at once, whatever the server still owes, so
+`net::run` returns without a wait for a server that is dead.
+
 ### Errors
 
 Everything is thrown as `postgres::error`; `error.hpp` lists the kinds. Values are: no row
 (`one`), and a call that was stopped by its token.
 
 A failed call leaves the database usable. A failure of a statement in a transaction ends
-the transaction: it can only be undone. `connection_lost` and `timed_out` say that nothing
-was changed, `maybe_done` that it is not known, `kept_unread` that it was. `commit()`
-throws what the server finds only at the end, and then nothing is kept.
+the transaction: it can only be undone. `connection_lost`, `timed_out` and
+`all_in_transactions` say that nothing was changed, `maybe_done` that it is not known,
+`kept_unread` that it was. `commit()` throws what the server finds only at the end, and
+then nothing is kept.
 
 What a server sends is checked before a row reaches the program. A message that makes no
 sense closes the connection, and those who wait on it get `broken_protocol`, or
@@ -105,8 +111,10 @@ sense closes the connection, and those who wait on it get `broken_protocol`, or
 
 ## Limits and frames
 
-At most `connections` (16 unless told) for the whole program, two at least on each core;
-one is never lent to a transaction unless it is the only one. A call has `within`, 30
+At most `connections` for the whole program, which its cores divide; without a number 16,
+or two for each core when that is more. Fewer than cores are refused. One is never lent to
+a transaction, unless it is the only one: then every other call waits for the
+transaction's end, and gets `all_in_transactions` at its limit. A call has `within`, 30
 seconds unless told, and a connection 10 seconds to open. A message before the end of the
 sign-in has 64 KiB at most, and a password's rounds 10,000,000; an answer has no limit but
 the memory. A single row can have 1 GiB, as in PostgreSQL.
@@ -129,8 +137,9 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   The password itself is never sent.
 - **A function can change a connection for others.** A function that sets a role, creates
   a temporary table or takes an advisory lock does it on a shared connection, and nobody
-  is told. Do that on a `database` of its own with one connection. A transaction left open
-  and a changed `client_encoding` are noticed, and the connection is closed.
+  is told. Do that on a `database` of its own with one connection for each core. A
+  transaction left open and a changed `client_encoding` are noticed, and the connection is
+  closed.
 - **A view that writes is taken for a read.** When the connection breaks under a `select`
   whose view or operator calls a function that writes, the failure says `connection_lost`,
   though it may have been done. A function named in the statement is seen.
@@ -156,8 +165,8 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   `postgres_sign_in_test` (4 cases, with RFC 7677's exchange), `postgres_startup_test`
   (5 cases), `postgres_statement_test` (6 cases), `postgres_session_test` (21 cases): the
   layers without I/O, each length and order that a server can get wrong.
-- `postgres_database_test` (17 cases): the calls and their answers.
-- `postgres_trouble_test` (28 cases): lost connections, full and silent servers, limits.
+- `postgres_database_test` (19 cases): the calls and their answers.
+- `postgres_trouble_test` (30 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (21 cases): what a caller is told, against what was done.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
