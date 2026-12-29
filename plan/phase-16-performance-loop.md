@@ -40,12 +40,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
         second at P50 110 us and P99 175 us, against 103 and 165 us, nothing lost, 607 MB
         at the peak (2026-12-29, three runs of 10 s on loopback; the table is in the
         README of `http3`).
-  - [ ] partial: HTTP/3 holds 40,000 connections. At 2,000 requests a second, with the
-        server's processor at 82 %, 8.5 % of the requests got lost with their connection,
-        3,269 connections ended by a stateless reset, new ones were refused 481,496 times,
-        and 37,824 were held at once. Some 15,000 datagrams were dropped at the start of
-        each run, when the load tool closes all connections and opens them again. Done
-        when a run at that rate loses none.
+  - [x] HTTP/3 holds 40,000 connections: `hello_web` on one core answers 2,000 requests a
+        second of them and loses none, P50 125 us and P99 3.29 ms, its processor at 23 %,
+        2.42 GB at the peak (2026-12-29, three runs of 30 s on loopback, a computer in
+        use; the table is in the README of `http3`). Before, 8.5 % were lost: when the
+        load tool closed all connections at once, the socket dropped 15,660 datagrams,
+        15,658 dead connections kept their places for 30 s, and the full server turned
+        out honest handshakes that were milliseconds old. Now the socket drops none.
+    - [ ] How long a new client waits while 40,000 close is not measured.
   - [ ] In a closed loop `hello_web` on one core loses connections: of 10,000, 7.4 % of
         the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
         s at 21,007. The one UDP socket drops the datagrams (the item on it below).

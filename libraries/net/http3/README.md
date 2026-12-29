@@ -287,9 +287,12 @@ three.
 |---|---|---|---|---|---|---|
 | 100 | 2,000/s | 1,989 | 103 us | 165 us | none | 17.9 MB |
 | 10,000 | 2,000/s | 1,989 | 110 us | 175 us | none | 606.6 MB |
-| 40,000 | 2,000/s | 1,797 | 11.5 ms | over 3.79 s | 8.5 % | 2,395.2 MB |
+| 40,000 | 2,000/s | 2,000 | 125 us | 3.29 ms | none | 2,421.1 MB |
 | 10,000 | closed loop | 31,347 | 47.7 ms | 57.9 ms | 7.4 % | 709.6 MB |
 | 40,000 | closed loop | 21,007 | 287 ms | over 25 s | 0.18 %, and 4.7 % unanswered | 2,703.9 MB |
 
-So 10,000 connections are served as 100 are. 40,000 are partial: requests get lost at a rate
-that leaves the core room. In a closed loop the one UDP socket drops datagrams.
+So 10,000 connections are served as 100 are, and of 40,000 no request is lost at that
+rate. The row of 40,000 at 2,000/s was taken in runs of 30 s on a computer that others
+used (load average about 10; the P99 was 489 us, 3.29 ms and 3.93 ms), with the server's
+core at 23 %. The closed-loop rows are older than the driver's backlog
+(`quic/detail/backlog.hpp`): there the one UDP socket dropped datagrams.
