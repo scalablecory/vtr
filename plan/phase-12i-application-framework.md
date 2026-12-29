@@ -47,9 +47,14 @@ accepted").
   - [x] One rule for bodies: a handler gets a body only through a parameter that asks for
         one (a described type, `web::body_bytes`, `web::body_reader&`), so what it sees
         never depends on another route; adding a JSON route no longer empties the body
-        another handler reads. A route without a body parameter costs what it did before.
-        Landed: `web::body_bytes` and `web::body_reader&` in `vtr/web/body.hpp`; the
-        request a handler binds has an empty body in every table.
+        another handler reads. Landed: `web::body_bytes` and `web::body_reader&` in
+        `vtr/web/body.hpp`; the request a handler binds has an empty body in every table.
+    - [ ] Its cost on a route without a body parameter: the `hello_web` and
+          `hello_minimal` footprint before/after were not measured (the batch's closing
+          cap), and the two `hello_inlined_linux` inlining entries in
+          `examples/hello-web/tests/mutations.json` (`invoke.hpp`'s `apart` and
+          `call_apart`) are expected survivors under linux-clang after the larger
+          dispatch.
   - [ ] Events routes can refuse, as an ordinary response from a filter before the head;
         decision 0117's early head stays; events routes gain captures.
   - [x] A valid 401: `web::unauthorized<"Bearer">` names its challenge at compile time,
