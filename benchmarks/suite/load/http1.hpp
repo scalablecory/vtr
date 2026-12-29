@@ -9,6 +9,11 @@
 //   asked.mark_of(i)         the mark of one of them, the oldest first
 //   asked.ended(i, verdict, status)  the answer to one is whole; those behind it move up
 //   asked.cut_off(i)         one gets no whole answer, and its connection goes on
+//
+// A wire that has a clock of its own, as QUIC does, has three members more, which http3 describes:
+// wakes_at(), when fill() is to be called though nothing came; waits_for_server(), whether the
+// requests that are due wait for it; and begin() takes the connection below. Its `room` is what
+// one read may bring, where a read brings a datagram.
 #pragma once
 
 #include <algorithm>

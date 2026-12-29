@@ -140,6 +140,12 @@ TEST_CASE("load: what cannot be done is refused with the reason") {
            "with HTTP/2 at most 100 requests are at once on a connection, for every server alike: "
            "ASP.NET Core takes no more. Give more --connections");
   CHECK(typed({"localhost", "--at-once", "100", "--http2"}).has_value());
+  CHECK(has(refusal({"https://localhost", "--at-once", "101", "--http3"}),
+            "with HTTP/3 at most 100 requests are at once on a connection"));
+  CHECK(typed({"https://localhost", "--at-once", "100", "--http3"}).has_value());
+  CHECK(has(refusal({"localhost", "--http3"}), "--http3 is for an https:// address"));
+  CHECK(has(refusal({"https://localhost", "--http2", "--http3"}), "one protocol at a time"));
+  CHECK(has(refusal({"https://localhost", "--http3", "--http2"}), "one protocol at a time"));
   CHECK(typed({"localhost", "--at-once", "101"}).has_value());
   const auto help = typed({"--help"});
   REQUIRE(help);

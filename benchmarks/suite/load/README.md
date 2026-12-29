@@ -218,7 +218,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
   the server's CPU, a server without room, and the bound on its own work for a request
   (about 9,000 instructions and 2.7 us, as below).
-- `load_secure_test` (10 cases): who is believed by which `--trust`, what the refusals say,
+- `load_secure_test` (11 cases): who is believed by which `--trust`, by HTTP/3 too, what
+  the refusals say,
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
@@ -249,10 +250,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 The memory was measured again on 2026-12-29, after the connections had grown: 14.7 MB with
 64 and 51.0 and 52.2 MB with 10,000, at the same times. That is about 4 KB for each
 connection, and by TLS about 20 KB (10,000 to Kestrel, before they grew). One of HTTP/2
-takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One with
+takes about 8 KB without TLS and 27 KB by TLS (10,000 to a server on Tokio). One of HTTP/3
+takes about 95 KB: 110 MB with 1,000, and 927 MB with 10,000 to Kestrel. One with
 larger answers has more to read into, at most 16 KiB. One address of a server takes about
 28,000 connections, as many as Linux has ports for them; the program says how many
-`--addresses` more of them need.
+`--addresses` more of them need. The figures by TLS, and that with 10,000 of HTTP/3, were
+taken with portable AES in the tool.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
 in a closed loop the connections are the requests a second times the time of each, and by

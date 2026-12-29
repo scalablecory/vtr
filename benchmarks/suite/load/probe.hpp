@@ -240,7 +240,10 @@ inline std::string what_to_type(const options& what, const vtr::authentication_f
   using vtr::tls::connect_error;
   if (why.is(connect_error::expired) || why.is(connect_error::not_yet_valid))
     return ""; // that counts for whoever is trusted
-  const std::string begin = "load " + what.to.address() + " --trust ";
+  const std::string_view by = what.speaks == protocol::http3   ? " --http3"
+                              : what.speaks == protocol::http2 ? " --http2"
+                                                               : "";
+  const std::string begin = "load " + what.to.address() + std::string(by) + " --trust ";
   if (!what.trust.empty())
     return ". --trust " + what.trust +
            " does not vouch for it. A server that makes a new certificate at each start, as vtr's "
