@@ -133,6 +133,9 @@ vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net
 vtr_example(NAME box_office SOURCES examples/box_office.cpp
   DEPS web-server web-json net-linux uring
   OUTPUT examples/box_office.out DRIVER examples/box_office.py)
+vtr_example(NAME greenhouse SOURCES examples/greenhouse.cpp
+  DEPS web-server web-json net-linux uring
+  OUTPUT examples/greenhouse.out DRIVER examples/greenhouse.py)
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)

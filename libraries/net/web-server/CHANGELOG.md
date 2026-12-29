@@ -7,8 +7,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https and, for clients that
   begin with it, without. `web::limits::requests`
   counts each request of a connection, and a password lets in the request that has it.
-  `limits::requests_per_connection` is told to the client; nothing bounds it by default
-  but the 100 places of a connection.
+  `limits::requests_per_connection` is told to the client, and counts the handlers of
+  requests that were taken back; nothing bounds it by default but the 100 places of a
+  connection. `examples/greenhouse.cpp` and a section of the guide show it.
+- New hazard: "A client that takes its answer slowly is not ended".
 - An object with `answer_refusal` (`web/refusals.hpp`), given to `web::serve`, writes the
   body of the server's refusals too: a name that is not its own, another site's page, no
   room. `examples/box_office.cpp` and a section of the guide show it.

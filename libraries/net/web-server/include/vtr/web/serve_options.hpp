@@ -110,9 +110,10 @@ inline constexpr unsigned no_limit = ~0u;
 
 // How much work is let in. Nothing bounds the connections and the requests unless it is said
 // here: then a server that is asked for more than this machine has memory for refuses, or ends.
-// The two are the levels of one limit, soft and hard, for a connection has one request at a
-// time: with {.connections = 1200, .requests = 1000} number 1001 is told to come back, and at
-// 1200 nobody is let in.
+// Over HTTP/1.1 a connection has one request at a time, so the two are the levels of one limit,
+// soft and hard: with {.connections = 1200, .requests = 1000} number 1001 is told to come back,
+// and at 1200 nobody is let in. With web::h2 one connection has many, and
+// `requests_per_connection` says how many.
 struct limits {
   using serve_option = void;
   // At the same time. A connection over the limit is answered with 503 and closed.
@@ -146,9 +147,14 @@ struct limits {
 struct times {
   using serve_option = void;
   time::duration silence = time::seconds(30); // for the first byte of the next request
-  time::duration head = time::seconds(10);    // from there to the end of its fields
-  time::duration body = time::seconds(30);    // from there to the end of its body
-  time::duration sending = time::seconds(30); // for a client to take an answer, or a part of one
+  // From there to the end of its fields. With web::h2 it holds for each frame but a body's, and
+  // its end is the connection's: a line that stops for so long in the middle of one loses every
+  // request on it. The time in which the server writes, and does not read, is not counted then.
+  time::duration head = time::seconds(10);
+  time::duration body = time::seconds(30); // from there to the end of its body
+  // For a client to take an answer. It begins again with each piece that the client takes, so it
+  // ends one that takes nothing, and not one that is slow.
+  time::duration sending = time::seconds(30);
   // From the stop until requests that are still without their answer are cut off.
   time::duration last_answers = time::seconds(5);
 

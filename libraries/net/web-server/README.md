@@ -60,6 +60,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/box_office.cpp` (an API that says no in a form of its own),
 `examples/bills.cpp` (customers who are told apart by a filter),
 `examples/kettle.cpp` (a server beside the program's own work),
+`examples/greenhouse.cpp` (a page that asks for forty things at once, over HTTP/2),
 `examples/ferry.cpp` (a server on every core),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
@@ -131,9 +132,15 @@ Each connection has a frame, and a receive buffer of `limits::receive_bytes`, fr
 default pool and pages; a request takes a response buffer of 4 KiB and an arena, and gives
 them back. A body lies in memory whole before its handler, or a route that takes none,
 sees it: 99.6 KiB for one of 64 KiB whose last byte does not come, for `times::body`. An
-answer that nobody reads is held whole for `times::sending`. When there is no memory a
-request gets 503 at once, or its connection is closed; a 500, when it was the handler that
-got none.
+answer that nobody reads is held whole for `times::sending`, which begins again with each
+piece that is taken. When there is no memory a request gets 503 at once, or its connection
+is closed; a 500, when it was the handler that got none.
+
+With `web::h2` a connection that speaks HTTP/2 holds about 110 KiB, most of it 100 places
+for requests, and each request 8 KiB, its body and its handler's frame. A request that its
+client takes back keeps its place until its handler has ended. `times::head` holds for
+each head and for the client's first settings, and ends the whole connection: nothing
+behind a head that is not whole can be read.
 
 With `web::https` each connection has 64 KiB of pages more, for its keys and records,
 wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
@@ -268,7 +275,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **One client can take every place.** There is no limit on connections unless
   `web::limits` sets one; then memory is the limit, or on Linux the program's descriptors
   (the hard limit, which `net-linux` asks for), and a client that says nothing holds a
-  place for 30 s (`times::silence`).
+  place for 30 s (`times::silence`). With `web::h2` it is the same for the 100 requests of
+  each connection, without `limits::requests_per_connection`.
+- **A client that takes its answer slowly is not ended.** `times::sending` ends one that
+  takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
+  as it likes, in each version of HTTP.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
@@ -391,7 +402,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   over http and https; four servers in threads that start at once with one file; that
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
-  `porch_lamp_home_runs`, `box_office_runs`, `kettle_runs` and `ferry_runs`, asked by
+  `porch_lamp_home_runs`, `box_office_runs`, `kettle_runs`, `ferry_runs` and
+  `greenhouse_runs` (forty requests over one connection, and over forty), asked by
   curl; `porch_lamp_test_runs`. `porch_lamp_signed_runs`: a root, an authority below it
   and the server's certificate, all made by openssl, and curl, which believes the root
   alone.

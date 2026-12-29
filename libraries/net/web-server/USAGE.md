@@ -249,8 +249,9 @@ $ fg
   server then says so in a line, with what raises that limit, and who comes waits. One
   machine is crowd enough: a client that connects and says nothing keeps its place for 30
   seconds (`web::times::silence`). Who comes when the places are taken is told so over
-  http; over https the connection is closed. To choose a number, this is about
-  what one connection takes (Linux, Clang):
+  http; over https the connection is closed. With `web::h2` a connection carries many
+  requests, so it takes [a second number](#answer-everything-that-a-page-asks-at-once). To
+  choose a number, this is about what one connection takes (Linux, Clang):
 
   | One connection | http | https |
   |---|---|---|
@@ -647,7 +648,10 @@ for its `io::cancel_token`, a parameter as the others, or the server's end waits
 **Say what is too much.** `web::limits` has no limit on connections and requests unless
 you set one. Here the fifty-first connection is told to come back later, and a body of
 more than 200 bytes is refused before the handler sees it. `web::times` says how long the
-server waits for whom, and `web::port{80}` where it serves.
+server waits for whom, and `web::port{80}` where it serves. One of these times bounds less
+than it seems: `sending`, 30 seconds, begins again with each piece of an answer that the
+client takes. A client that takes a few bytes every 29 seconds keeps the answer in memory,
+and its connection, for as long as it likes. So set `connections` where strangers come.
 
 **What it costs.** A program that does not name `web::https` links nothing of TLS. A
 connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
@@ -750,6 +754,63 @@ that finds no room. The few that do not are in
 [`web`'s guide](../web/USAGE.md#when-it-goes-wrong). To answer with another status, return
 `web::with_status{400, refusal{"bad_request"}}`. The function is `noexcept` and `const`,
 and is asked by all connections: it chooses words, and leaves the work to the handlers.
+
+## Answer everything that a page asks at once
+
+A page about a greenhouse asks for forty beds. A browser has six connections to a server
+over HTTP/1.1, so the seventh request waits until one of them is free. With `web::h2{}` in
+the call (`vtr/web/h2.hpp`), a browser that comes over https sends all forty over one
+connection. The routes and handlers stay as they are. From
+[`greenhouse.cpp`](examples/greenhouse.cpp):
+
+<!-- example: examples/greenhouse.cpp#serve -->
+```cpp
+struct greenhouse_api : web::routes<web::get<"/", page>, web::get<"/beds/{id}", look>> {};
+
+int main(int argc, char** argv) try {
+  if (argc != 2)
+    return std::puts("usage: greenhouse NAME-OR-ADDRESS-OF-THIS-MACHINE"), 1;
+  const greenhouse house;
+  net::run([&](auto& net) {
+    return web::serve<greenhouse_api>(
+        net, house, web::h2{}, web::from_everywhere{}, web::called{argv[1]},
+        web::https{.credentials = web::kept_in("greenhouse.key")},
+        web::limits{.connections = 200, .requests_per_connection = 50});
+  });
+```
+
+<!-- output: examples/greenhouse.out -->
+```text
+$ ./greenhouse 10.0.0.7 &
+its certificate is its own, so browsers ask before they trust it: SHA-256 ...
+in a browser's details of the certificate it begins with ... and ends with ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ openssl s_client -connect 10.0.0.7:8080 </dev/null 2>/dev/null | openssl x509 >house.pem
+$ curl --cacert house.pem https://10.0.0.7:8080/beds/2
+{"id":2,"water":34}
+$ curl --parallel --cacert house.pem 'https://10.0.0.7:8080/beds/[0-39]' -o /dev/null -w 'HTTP/%{http_version}, new connections: %{num_connects}\n' | sort | uniq -c
+     39 HTTP/2, new connections: 0
+      1 HTTP/2, new connections: 1
+$ curl --parallel --http1.1 --cacert house.pem 'https://10.0.0.7:8080/beds/[0-39]' -o /dev/null -w 'HTTP/%{http_version}, new connections: %{num_connects}\n' | sort | uniq -c
+     40 HTTP/1.1, new connections: 1
+$ fg
+./greenhouse 10.0.0.7
+^C
+```
+
+- **Who doesn't know HTTP/2 gets HTTP/1.1,** at the same port. Browsers want https for
+  HTTP/2. Without `web::https` it is for programs that are told to begin with it, as
+  `curl --http2-prior-knowledge` is.
+- **Pages that listen for events** gain the most: over HTTP/1.1 a browser with six such
+  streams open, in all its tabs together, has no connection left for anything else.
+- **Say how many requests one connection may bring.** Without `.requests_per_connection`
+  it is 100 at once on each connection. The 200 connections allowed here could then bring
+  20,000 requests at the same moment, and each takes 8 KiB, its body, and what your
+  handler holds. With 50 it is half of that. Browsers and curl are told the number, and
+  wait with the next request until an answer has come. `web::limits{.requests = 1000}` is
+  for all clients together, and answers what is over it with a 503.
+- **A connection takes more memory:** about 110 KiB while it is open, beside what https
+  needs.
 
 ## Use every core
 
@@ -945,8 +1006,8 @@ same calls without the password. `told()` has the lines about handlers that fail
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1, and
-over https HTTP/2 when you add `web::h2{}` (`vtr/web/h2.hpp`) to the call. One password
-for everybody comes with it; accounts are yours to write, with a filter.
+HTTP/2 when you ask for it. One password for everybody comes with it; accounts are yours
+to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

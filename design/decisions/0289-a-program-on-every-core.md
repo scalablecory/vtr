@@ -142,7 +142,13 @@ HTTP/2 on it, with the option `web::h2`:
   password lets in the request that has it, and a failure is told by its own request.
 - **24.** `limits::requests_per_connection` is told to the client, which holds more back.
   Without it nothing bounds them that nobody configured, but for the places a connection
-  has room for. Beside `web::from_everywhere` the guide says what that means.
+  has room for. The guide says what that means for a server that is open to everybody.
+  What counts is the handlers that run: a client that takes its requests back does not get
+  room for others before those handlers have ended.
+- **26.** `times::head` holds over HTTP/2 for the client's first settings and for each
+  head to its last part, and its end is the connection's: what comes behind a head that is
+  not whole cannot be read. A connection that gets no memory for a frame stops its
+  handlers, waits for them and ends. The program goes on.
 - **25.** The end has two signals. At the first a connection says with GOAWAY that it
   takes no more, event streams stop, and other requests are answered. After
   `times::last_answers` the second one stops their handlers and ends the connection's
@@ -179,6 +185,9 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
 - Not built yet: HTTP/3.
+- `times::sending` begins again with each piece of an answer, in each version, so a client
+  that takes a byte now and then keeps its answer in memory. A lowest rate is an item of
+  phase 16.
 - An idle connection of HTTP/2 holds about 110 KiB, most of it 100 places for streams. For
   tens of thousands of connections the places have to come with the streams: an item of
   `http2`.
@@ -200,9 +209,11 @@ What of decision 0029 is amended, for hosted programs that run this way:
   (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
 - `hal/windows/net-windows`: the same on Windows, on 4 of its processors.
 - `libraries/net/web-server`: whole servers on made-up cores, and with real threads. For
-  items 22 to 25 `web_server_h2_test`, `web_server_h2c_test` and `web_server_cores_test`:
-  the same pages in both versions, clients that go, take requests back or stop in the
-  middle of the first bytes, and the end.
+  items 22 to 26 `web_server_h2_test`, `web_server_h2c_test`, `web_server_h2_bounds_test`,
+  `web_server_h2_memory_test` and `web_server_cores_test`: the same pages in both
+  versions, clients that go, take requests back or stop in the middle of the first bytes
+  or of a head, no memory, and the end. In `http2`, `http2_refused_frame_test` refuses
+  the frames of a connection one after another.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical
