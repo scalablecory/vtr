@@ -1,0 +1,133 @@
+# 0289: A program on every core: one thread accepts, and gives to the core that has the fewest
+
+- Status: proposed
+- Date: 2026-12-28
+- Phase: 12r (batches 7 and 8)
+- Governs: `libraries/core/sync/`, `libraries/net/network/`,
+  `libraries/net/network-testing/`, `hal/linux/net-linux/`
+
+## Context
+
+`net::run` has one core, and so has `web::serve`. Decision 0285 item 9 asks for the
+ordinary server on every core of the machine: on Linux and Windows now, on Hyper-V
+without an operating system later. The owner: "it is OK for the caller to need to do
+something a little extra to get the maximum performance, but we must still make those
+APIs well-designed and easy to use".
+
+Decision 0029 has one executor for each core and no work that moves. Its items 1, 9 and
+10 say how a hosted program does that: threads bound to processors, one for each physical
+core, and a listening socket with `SO_REUSEPORT` for each. This record keeps the first
+part and changes these three.
+
+What was measured first, on 2026-12-28: Ryzen 9 5950X under WSL2, 4 threads allowed, other
+programs running (load 2 to 7). These are shapes, not speeds. The programs are not in the
+tree. "Fullest" is the core with the most connections, over the mean.
+
+| Who gets a connection on Linux | 64 connections, 16 cores: fullest | 1,024, 16 | One connection, while a core computes for 100 ms |
+| --- | --- | --- | --- |
+| a listener for each core (`SO_REUSEPORT`) | 1.75 to 2.0 | 1.25 | waits when the kernel's hash picks that core (of 64 connections, 9 to 21 had not been taken after 50 ms) |
+| one listener, every core's ring accepts on it | 1.25 to 2.25; with 4 cores one took all 64 in 2 of 5 runs | 1.06 to 1.28 | waited 92 to 96 ms (median), 60 of 60 times |
+| one thread that only accepts, and counts | 1.0 | 1.0 | taken after 0.2 to 4 ms (3 tries) |
+
+A server's hard case is not a million short connections. It is a few dozen long ones,
+each with many requests, where a core with twice its share answers at half the speed.
+
+## Alternatives
+
+- **A listener for each core (`SO_REUSEPORT`),** as 0029 item 10 has it. The kernel
+  divides by a hash, so few connections come out unequal, and one waits behind a core that
+  computes while others sleep. Windows has nothing like it for TCP. Turned down by the
+  table. It remains the way to a second accepting thread, if one is ever too slow.
+- **One listener on which every core accepts.** The kernel tells the ring that asked
+  first, and nobody else. Turned down by the table.
+- **The cores hand connections on to each other.** The first design. It skewed a burst,
+  and needed each core to know what others had been promised.
+- **Work stealing,** as Tokio has. It moves tasks, so every frame, timer and stream would
+  be made for several threads, and every program would need `Send`. 0029's alternative B
+  stays out.
+- **A program that captures what the cores share,** as `net::run` allows. Simple to
+  write, and a race for whoever forgets. Turned down for item 2.
+
+## Decision
+
+The program:
+
+- **1.** `net::run_on_every_core(program, shared...)` runs the program once on each core,
+  on a thread of its own with a network and a loop of its own, and returns when all have
+  ended. When one throws, the others are stopped and the call throws the same.
+  `net::at_most{n}` before the program takes fewer cores.
+- **2.** The program captures nothing; what the cores share is given to the call, which
+  looks at the types. Those made for threads pass (`sync::guarded`, `std::atomic`, a type
+  with the member type `shared_by_threads`), and what is `const` or made in the call. Any
+  other does not compile, and the message names what to write.
+- **3.** `net::one_each<T>(...)` makes a T on each core from its network and these
+  arguments. It needs no lock, because no other thread comes there. The T outlives the
+  program and all that was spawned on its loop. It starts nothing itself that goes on: its
+  destructor could not wait for that, so the program does it, in `exec::with_scope`.
+- **4.** `sync::guarded<T>` is an object that several threads use one at a time, only
+  inside `with(function)`. It gives values out, no references.
+- **5.** `net.core()` has `index()`, `count()`, `first()`, `share_of(whole)`, `stop()` and
+  `end_all()`. A number that a person writes is the whole program's: a pool takes
+  `share_of` of it.
+- **6.** What the types do not show (a global variable, a pointer in a `const` object, a
+  `mutable` member, a lambda's capture by reference) stands in the guide beside the first
+  program. A pointer or view in a standard container or tuple is seen, and refused.
+
+Who gets a connection:
+
+- **7.** One thread does nothing but accept, and gives each connection to the core that
+  has the fewest over all ports. It knows what it gave; each core counts what has ended.
+  The same code serves Linux and Windows.
+- **8.** What a core has not taken by the second look, 1 to 2 ms, goes to one whose loop
+  sleeps. A core that was woken and that its system has not let run yet does not compute:
+  it keeps its connections for 16 looks more. On a busy machine all cores wake late, and
+  without this rule connections went round and ended unequal. A core that sleeps without
+  an accept at a port has enough to do: it is passed over there while another accepts.
+- **9.** Each core has room for 1024 connections at a port. When all are full the thread
+  stops accepting, and the system's queue holds the rest.
+- **10.** A connection that was accepted is served, or closed with a count and a line. A
+  port that is closed stays in memory until the run ends, because its last streams still
+  count in it. No program begins before every core has its thread.
+- **11.** With one core there is no thread, no ring and no bell: the listener is the
+  system's own.
+- **12.** Open connections do not move (0029 item 10's first sentence stands).
+
+What of decision 0029 is amended, for hosted programs that run this way:
+
+- **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
+  theirs. It is measured before `web::serve` uses this.
+- **14.** Item 9: one core of the program for each processor that the process may use,
+  hardware threads included, and no more than its share of time. This is an assumption,
+  which the quiet run compares with one for each physical core.
+- **15.** Item 10: one accepting thread in place of a listener with `SO_REUSEPORT` for
+  each core.
+
+## Consequences
+
+- A program of `net::run` pays nothing: neither it nor `system_network` changes.
+- A connection that finds its core asleep costs a wake-up, and the program has one thread
+  more, idle but when somebody connects.
+- The accepting thread used 6.4 to 7.1 µs for each connection that was opened and reset at
+  once. So one such thread would end at some 150,000 a second: an estimate, not measured.
+- What stays unequal is work: a core whose few clients ask for much is busier than the
+  others, and nothing moves it.
+- **Open, for the quiet run** (12r's batch 7). Nothing here is measured on 16 or 32 real
+  cores. (1) How evenly do connections come out there? (2) One core of the program for
+  each processor, or for each physical core (item 14)? (3) Bound threads against unbound
+  ones (item 13). (4) How many new connections a second does one accepting thread take?
+- **Open:** a signal between cores, for a server's event streams: an item of batch 7.
+- Not built yet: `web::serve` on it, Windows, HTTP/2, HTTP/3.
+- Hyper-V has no listener to share. There frames are led to their core by a hash, as in
+  `multiqueue-http`. The programs stay as they are; no portable part names a thread.
+
+## Evidence
+
+- `libraries/net/network`: the dealing beside a plain model, in every schedule of a few
+  steps, and between threads under ThreadSanitizer.
+- `libraries/net/network-testing`: whole programs on a made-up machine, with a core that
+  stands still, starts late, throws or leaves.
+- `hal/linux/net-linux`: real threads on 4 cores. The rule for cores that were woken in
+  item 8 comes from there: at a load of 11, 5 of 12 runs gave 64 connections unequally
+  (44, 4, 3 and 13 in the worst), and 1 of 16 with it.
+- Two fresh readers, one of the design and one of the hand-over, whose findings changed
+  both.

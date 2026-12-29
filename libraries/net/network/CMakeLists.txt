@@ -3,7 +3,17 @@ project(vtr-network VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME network KIND portable HEADER_ONLY
-  DEPS core random coro time async-io buffer executor dns)
+  DEPS core random coro time async-io buffer executor dns sync)
+vtr_test(NAME network_dealing_test SOURCES tests/network_dealing_test.cpp DEPS network)
+vtr_test(NAME network_doors_test SOURCES tests/network_doors_test.cpp DEPS network)
+vtr_test(NAME network_dealing_model_test SOURCES tests/network_dealing_model_test.cpp DEPS network
+  TIMEOUT 60 SHARDS 4)
+if(TARGET network_dealing_model_test)
+  target_compile_options(network_dealing_model_test PRIVATE -O2) # as sync_rings_test
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+    target_compile_definitions(network_dealing_model_test PRIVATE VTR_THINGS=1)
+  endif()
+endif()
 # On the network of the system that is built for. http, mdns and ntp: that needs_network knows
 # their classes (sync: a list for http's).
 vtr_test(NAME network_test SOURCES tests/network_test.cpp
@@ -28,6 +38,11 @@ if(TARGET network_test AND VTR_COMPILE_TESTS)
         PASS_REGULAR_EXPRESSION "the network is gone when this returns")
     endif()
   endforeach()
+  # Never built: clang-tidy has the file's flags from here, and not from another test's.
+  add_library(network_run_refused_flags OBJECT EXCLUDE_FROM_ALL tests/network_run_refused.cpp)
+  target_compile_features(network_run_refused_flags PRIVATE cxx_std_23)
+  target_include_directories(network_run_refused_flags PRIVATE ${run_includes})
+  target_compile_definitions(network_run_refused_flags PRIVATE ${run_definitions} VTR_CASE=0)
 endif()
 # ASKS_NAMES: its resolver opens the socket for a question, though no server is asked.
 vtr_benchmark(NAME network_bench SOURCES benchmarks/network_bench.cpp DEPS network net-system

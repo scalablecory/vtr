@@ -10,6 +10,7 @@
 #include <netinet/tcp.h>
 #include <sys/socket.h>
 #include <unistd.h>
+#include <utility>
 #include <vtr/io/error.hpp>
 
 namespace vtr::net {
@@ -23,8 +24,11 @@ io::ipv6_endpoint endpoint_of(const ::sockaddr_storage& at) noexcept {
     return uring::from_sockaddr(reinterpret_cast<const ::sockaddr_in6&>(at));
   return {};
 }
+
+} // namespace
+
 // Every address of an IPv4 socket is `::`, as it was given.
-io::ipv6_endpoint bound_to(int fd) noexcept {
+io::ipv6_endpoint detail::bound_to(int fd) noexcept {
   ::sockaddr_storage here{};
   ::socklen_t size = sizeof here;
   if (::getsockname(fd, reinterpret_cast<::sockaddr*>(&here), &size) != 0)
@@ -34,6 +38,8 @@ io::ipv6_endpoint bound_to(int fd) noexcept {
              ? io::ipv6_endpoint(io::ipv6_address::any(), at.port())
              : at;
 }
+
+namespace {
 
 // Whether the kernel has IPv6 and this system no address of it, not even ::1: then the list of
 // them is there and empty.
@@ -88,9 +94,24 @@ void turn(int fd, int level, int option, int value) {
   must(::setsockopt(fd, level, option, &value, sizeof value));
 }
 
-uring::fd_handle open_socket(uring::ring& on, bool ipv6, int type) {
-  uring::fd_handle made(on, ::socket(ipv6 ? AF_INET6 : AF_INET, type | SOCK_CLOEXEC, 0));
-  must(made.fd());
+// A new socket, until somebody takes it.
+class new_socket {
+public:
+  explicit new_socket(int fd) : fd_(fd) { must(fd); }
+  new_socket(new_socket&& other) noexcept : fd_(other.take()) {}
+  new_socket& operator=(new_socket&&) = delete;
+  ~new_socket() {
+    if (fd_ >= 0)
+      ::close(fd_);
+  }
+  [[nodiscard]] int fd() const noexcept { return fd_; }
+  [[nodiscard]] int take() noexcept { return std::exchange(fd_, -1); }
+
+private:
+  int fd_;
+};
+new_socket open_socket(bool ipv6, int type) {
+  new_socket made(::socket(ipv6 ? AF_INET6 : AF_INET, type | SOCK_CLOEXEC, 0));
   if (ipv6) // whatever net.ipv6.bindv6only says
     turn(made.fd(), IPPROTO_IPV6, IPV6_V6ONLY, 0);
   return made;
@@ -174,7 +195,7 @@ task<io::outcome<system_stream>> connect(uring::ring& on, bool ipv6, io::ipv6_en
                                          io::cancel_token stop) {
   if (!ipv6 && needs_ipv6(to))
     raise<connection_failure>(system_error::no_ipv6);
-  system_stream made(on, open_socket(on, ipv6, SOCK_STREAM).release());
+  system_stream made(on, open_socket(ipv6, SOCK_STREAM).take());
   // What is written goes when it is written (vtr/net/network.hpp).
   turn(made.fd(), IPPROTO_TCP, TCP_NODELAY, 1);
   const auto ended = co_await io::slot_awaiter<uring::detail::raising<connect_ops, &no_way_there>>(
@@ -198,29 +219,32 @@ io::ipv6_endpoint system_stream::peer_endpoint() const noexcept {
     return {};
   return endpoint_of(there);
 }
-io::ipv6_endpoint system_stream::local_endpoint() const noexcept { return bound_to(fd()); }
+io::ipv6_endpoint system_stream::local_endpoint() const noexcept { return detail::bound_to(fd()); }
 
-system_listener::system_listener(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at) {
+int detail::listening_socket(bool ipv6, const io::ipv6_endpoint& at) {
   if (!ipv6 && needs_ipv6(at))
     raise<invalid_argument>(system_error::no_ipv6);
   detail::raise_descriptor_limit();
-  socket_ = open_socket(on, ipv6, SOCK_STREAM);
-  turn(socket_.fd(), SOL_SOCKET, SO_REUSEADDR, 1);
-  bind_to(socket_.fd(), ipv6, at);
-  turn(socket_.fd(), IPPROTO_TCP, TCP_NODELAY, 1); // for its streams, as connect's
+  new_socket door = open_socket(ipv6, SOCK_STREAM);
+  turn(door.fd(), SOL_SOCKET, SO_REUSEADDR, 1);
+  bind_to(door.fd(), ipv6, at);
+  turn(door.fd(), IPPROTO_TCP, TCP_NODELAY, 1); // for its streams, as connect's
   // The kernel cuts it to net.core.somaxconn, which can be set higher than SOMAXCONN is.
   constexpr int backlog = std::numeric_limits<int>::max();
-  must(::listen(socket_.fd(), backlog));
+  must(::listen(door.fd(), backlog));
+  return door.take();
 }
+system_listener::system_listener(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at)
+    : socket_(on, detail::listening_socket(ipv6, at)) {}
 io::ipv6_endpoint system_listener::local_endpoint() const noexcept {
-  return bound_to(socket_.fd());
+  return detail::bound_to(socket_.fd());
 }
 
 system_socket::system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at)
     : ipv6_(ipv6) {
   if (!ipv6 && needs_ipv6(at))
     raise<invalid_argument>(system_error::no_ipv6);
-  socket_ = open_socket(on, ipv6, SOCK_DGRAM);
+  socket_ = uring::fd_handle(on, open_socket(ipv6, SOCK_DGRAM).take());
   bind_to(socket_.fd(), ipv6, at);
   // The address that each datagram was sent to.
   if (ipv6)
@@ -228,6 +252,8 @@ system_socket::system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint
   else
     turn(socket_.fd(), IPPROTO_IP, IP_PKTINFO, 1);
 }
-io::ipv6_endpoint system_socket::local_endpoint() const noexcept { return bound_to(socket_.fd()); }
+io::ipv6_endpoint system_socket::local_endpoint() const noexcept {
+  return detail::bound_to(socket_.fd());
+}
 
 } // namespace vtr::net
