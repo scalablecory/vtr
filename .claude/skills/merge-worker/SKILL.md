@@ -230,7 +230,8 @@ the plan's order: what would a user of vtr miss without it? A true finding about
 fault is no reason for a design; refusing or taking out comes first (the owner,
 2026-12-28: "Maybe this is getting an inappropriate level of focus"). For an interface,
 ask for the first ten lines of the user's program, with each name in them explained,
-before the table of calls. "Its tests run" says which tests, for a component that gets a
+before the table of calls. For input, name one ordinary amount: "a script that sends 200
+commands gets 200 answers". "Its tests run" says which tests, for a component that gets a
 tiny addition only. A brief never asks for a commit's own id inside a file
 that commit changes: ask for the commit's subject. A brief names only tools that exist
 (`ls tools/`), and for a missing one the scratch recipe. It states what the result must

@@ -2968,6 +2968,11 @@ Done:
 
 ## N. Other tools
 
+- [ ] **N179.** `footprint.py table PLATFORM --check` says when a README's size table is
+  not that of the programs built, and `campaign.py` prints the machine's load with its
+  inputs a second: a fuzz target that gave 216 inputs in 60 s gave 11,323 in 20 s on
+  another day, and nothing said why. (From the self-review of typing to a Pico 2,
+  2026-12-28.)
 - [ ] **N176.** The gate's step `users` runs the lists that are cheap (23 tests, 16 s) and
   prints the others shortest first, each with its price. Its first full runs took 228 s in
   four gates and found nothing; a line of what it had not run named the test that failed

@@ -414,7 +414,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   left. For whatever has two halves or shares a port, the list is a table: every way to
   end against everybody who is still there. For a device: what if it was already so before
   the program began, stops in the middle, or never stops? For a promise about what comes
-  over a wire: what can come, when, who looks when, and what nobody can see; the reader
+  over a wire: first the ordinary senders by name (a person typing, a script), each with
+  its line end, its rate and how many at once, and a test for each that says how much must
+  arrive; it runs again on every repair that refuses or throws away input, before a reader
+  sees it. Then what can come, when, who looks when, and what nobody can see; the reader
   gets that table before there is code. For a promise about what a person sees ("the lamp
   is lit unless ..."): every way to leave the program, the next start among them, and each
   part that acts, not only each sensor, failing for good. For what judges (a test helper,
