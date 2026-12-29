@@ -96,7 +96,7 @@ T taken_apart(const exchange& one, std::span<const std::byte> body) {
 }
 
 void talk(std::span<const std::byte> bytes) {
-  session line;
+  session line(1);
   const std::tuple<std::int64_t, std::string_view> values(7, "seven");
   std::array<exchange, 6> all;
   std::array<std::byte, 2048> room;
@@ -114,6 +114,7 @@ void talk(std::span<const std::byte> bytes) {
       one.wanted = postgres::detail::wanted_by<std::string_view>;
     one.one_row = i == 1;
     one.begins = i == 2 ? "begin" : nullptr;
+    one.commits = i == 5;
     const std::uint64_t size = line.size_of(one);
     const std::size_t before = out.size();
     line.send(one, out);

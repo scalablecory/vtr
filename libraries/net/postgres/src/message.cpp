@@ -8,6 +8,17 @@
 
 namespace vtr::postgres {
 
+bool leaves_texts_alone(std::span<const std::byte> body) noexcept {
+  body_reader reader(body);
+  const std::string_view name = reader.text();
+  const std::string_view value = reader.text();
+  if (!reader.ended())
+    return false;
+  if (name == "client_encoding")
+    return value == "UTF8";
+  return name != "standard_conforming_strings" || value == "on";
+}
+
 std::optional<server_words> read_words(std::span<const std::byte> body) noexcept {
   server_words words;
   body_reader reader(body);

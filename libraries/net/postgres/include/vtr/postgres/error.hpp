@@ -9,7 +9,8 @@
 //                           missing_reference, check_failed, not_null, serialization, deadlock,
 //                           lock_unavailable, transaction_failed, too_many_rows, refused
 //   invalid_argument        the program is wrong: bad_address, no_such_database,
-//                           wrong_statement, wrong_value, not_allowed, unlike_struct, null_value
+//                           wrong_statement, wrong_value, not_allowed, unlike_struct, null_value,
+//                           kept_unread
 //   connection_failure      nobody_answers, all_places_taken, starting_up, connection_lost,
 //                           maybe_done, timed_out
 //   authentication_failure  wrong_password, sign_in_unsupported, server_unproven
@@ -42,7 +43,9 @@ enum class error : std::uint8_t {
   broken_protocol,
   connection_lost, // and nothing of what was asked has been kept
   maybe_done,      // it was lost, or given up, when the server may have done what was asked
-  timed_out,       // and the statement had not been sent
+  // Nothing is kept: the statement had not been sent, or its transaction is undone, or it begins
+  // with a word that only reads. (A function that a `select` calls may have written all the same.)
+  timed_out,
   no_memory,
   // What the server says of a statement.
   already_exists,
@@ -61,9 +64,12 @@ enum class error : std::uint8_t {
   unlike_struct,
   null_value,
   too_many_rows,
+  // One of the three above, or no_memory, for a statement that changes something: it ran and is
+  // kept, and only its rows cannot be given to the program. Asking again would do it twice.
+  kept_unread,
 };
 
-constexpr error_list<error, 29> errors_of(error) noexcept {
+constexpr error_list<error, 30> errors_of(error) noexcept {
   using enum error;
   return {"postgres",
           {{bad_address, "that is not a database's address: user@host/database, or "
@@ -75,7 +81,8 @@ constexpr error_list<error, 29> errors_of(error) noexcept {
            {wrong_password, "the server does not know this user, or not this password"},
            {sign_in_unsupported, "the server asks for a sign-in that this client does not do: it "
                                  "knows SCRAM-SHA-256, and none"},
-           {server_unproven, "the server did not show that it knows the password"},
+           {server_unproven, "the server did not show that it knows the password: it asked for "
+                             "none, or its proof is wrong"},
            {no_random_numbers, "this machine gives no random numbers"},
            {broken_protocol, "what the server sent is not PostgreSQL's protocol as this client "
                              "understands it"},
@@ -98,7 +105,9 @@ constexpr error_list<error, 29> errors_of(error) noexcept {
            {refused, "the server refused the statement"},
            {unlike_struct, "the columns of the answer do not fit the type that takes them"},
            {null_value, "a column has no value (NULL): its member needs to be a std::optional"},
-           {too_many_rows, "there is more than one row where one was asked for"}}};
+           {too_many_rows, "there is more than one row where one was asked for"},
+           {kept_unread, "the statement was done and is kept, but the program cannot take the "
+                         "rows that it gave: do not ask again"}}};
 }
 constexpr errc to_errc(error code) noexcept {
   using enum error;

@@ -1,7 +1,7 @@
 // A connection that takes statements, without I/O: many of them may be on their way at once,
 // each is answered in its turn, and one that fails takes no other with it.
 //
-//   postgres::session line;                            // behind a startup that is ready
+//   postgres::session line(random_number);             // behind a startup that is ready
 //   postgres::exchange mine;                           // one statement and what becomes of it
 //   mine.said = ..., mine.values = ..., mine.wanted = ...;
 //   line.send(mine, out);                              // line.size_of(mine) bytes for the server
@@ -47,18 +47,6 @@ template <class... T>
 inline constexpr std::array<std::uint32_t, sizeof...(T)> types_of{wire<T>::number...};
 template <class... T>
 inline constexpr std::array<std::uint16_t, sizeof...(T)> formats_of{(wire<T>::binary ? 1 : 0)...};
-
-template <class T>
-void put_value(message_writer& out, const T& value) noexcept {
-  if constexpr (wire<T>::may_be_null) {
-    if (!value) {
-      out.four(0xffff'ffff);
-      return;
-    }
-  }
-  out.four(static_cast<std::uint32_t>(wire<T>::size(value)));
-  wire<T>::put(out, value);
-}
 } // namespace detail
 
 template <detail::sendable... T>
@@ -97,9 +85,15 @@ public:
   std::span<const detail::wanted_column> wanted; // empty: its rows, if any, are not looked at
   bool one_row = false;                          // more is `too_many_rows`
   const char* begins = nullptr; // the transaction that starts with it: "begin", or with more
+  bool commits = false;         // it is COMMIT
 
-  // Once it is finished.
+  // Once it is finished, or its connection has ended. send() clears them, so an exchange can be
+  // sent once more.
   std::optional<error> failure;
+  // The failure is the server's refusal, so nothing of the statement was done. A failure without
+  // it is one of its rows, which the program cannot take: the statement itself ran, and is kept
+  // unless a transaction around it is undone.
+  bool nothing_done = false;
   std::uint32_t rows = 0;    // that were good and wanted
   std::uint64_t touched = 0; // as the server counts them: rows given, or changed
   bool undone = false;       // it was COMMIT, and the server has rolled back
@@ -151,8 +145,12 @@ public:
     failed,   // `whose` has a failure now, which words() or misfit() explains; its end follows
     finished, // `whose` is over and no longer the session's
     notice,   // words() has it
-    ended,    // the server ends the connection, and words() has why, if it said it
-    broken,   // that is not what the server may say here: the connection is of no use
+    // The server ends the connection, and words() has why. `whose`, if there is one, has a
+    // failure only if it is known that nothing of it was done; nobody knows of the others.
+    ended,
+    // That is not what the server may say here, or a setting has changed that this library's
+    // statements rest on: the connection is of no use, and what was on its way may be done.
+    broken,
   };
   // The same, and for which statement.
   struct taken {
@@ -160,7 +158,10 @@ public:
     exchange* whose = nullptr;
   };
 
-  session() noexcept = default;
+  // `names` is random, anew for each connection: the names of its prepared statements count from
+  // there. A pooler may lend this client a server's connection that others have used, and a name
+  // of theirs must not be one of ours.
+  explicit session(std::uint64_t names) noexcept : first_name_(names) {}
   session(const session&) = delete;
   session& operator=(const session&) = delete;
   ~session();
@@ -185,11 +186,13 @@ public:
   [[nodiscard]] exchange* front() noexcept { return first_; }
   [[nodiscard]] std::size_t under_way() const noexcept { return count_; }
   // Takes the front one out, unfinished, for a connection that is gone; null when there is none.
-  // One without a failure may have been done.
+  // It may have been done, unless it has `nothing_done`.
   exchange* give_up() noexcept;
 
   // Of the last one that finished: whether the connection is in a transaction, open or failed.
   [[nodiscard]] bool in_transaction() const noexcept { return status_ != 'I'; }
+  // Whether it is in one of which nothing can be kept any more.
+  [[nodiscard]] bool transaction_failed() const noexcept { return status_ == 'E'; }
 
 private:
   using step = exchange::step;
@@ -213,6 +216,7 @@ private:
   std::uint32_t places_ = 0;
   std::uint32_t kept_ = 0;
   std::uint32_t names_ = 0; // given so far
+  std::uint64_t first_name_;
   server_words words_{};
   std::optional<detail::mismatch> misfit_;
   char status_ = 'I';

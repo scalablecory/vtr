@@ -36,8 +36,11 @@ startup::startup(const identity& who, scram_keys& kept, const sign_in::nonce& ra
     out.text("application_name");
     out.text(who.program);
   }
+  // How the server reads our texts, whatever its administrator chose: see leaves_texts_alone().
   out.text("client_encoding");
   out.text("UTF8");
+  out.text("standard_conforming_strings");
+  out.text("on");
   out.byte(0);
   out.end();
   size_ = out.size();
@@ -49,6 +52,7 @@ startup::next startup::take(char kind, std::span<const std::byte> body) noexcept
   case 'R':
     return authenticate(body_reader(body));
   case 'S': // a setting, as its version
+    return leaves_texts_alone(body) ? next::receive : fail(error::broken_protocol);
   case 'N': // a notice
   case 'v': // it would like another version of the protocol, and takes this one
     return next::receive;
@@ -88,6 +92,10 @@ startup::next startup::authenticate(body_reader body) noexcept {
     // One that asked for SCRAM and then takes us without its end may not know the password.
     if (stage_ != stage::nothing && stage_ != stage::trusted)
       return fail(stage_ == stage::done ? error::broken_protocol : error::server_unproven);
+    // Nor may one that asks for nothing, though we have a password: whoever sits between us and
+    // the server could say so, and would then read and answer everything.
+    if (stage_ == stage::nothing && !who_.password.empty() && !who_.trusts_any_server)
+      return fail(error::server_unproven);
     stage_ = stage::done;
     return next::receive;
   case scram: {

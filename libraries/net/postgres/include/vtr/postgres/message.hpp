@@ -113,6 +113,12 @@ struct server_words {
 // no code.
 std::optional<server_words> read_words(std::span<const std::byte> body) noexcept;
 
+// The body of a ParameterStatus ('S'), which says that a setting has another value now: whether
+// the server still reads a statement's text as this library does. It does not when it takes
+// another encoding, or a backslash in a plain '...' for more than itself: then a quote ends
+// somewhere else, and what was a value's text is a part of the statement. False for a broken one.
+bool leaves_texts_alone(std::span<const std::byte> body) noexcept;
+
 // One column of an answer, as the server describes it.
 struct column {
   std::string_view name;

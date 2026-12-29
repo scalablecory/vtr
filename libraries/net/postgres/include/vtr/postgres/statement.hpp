@@ -9,7 +9,15 @@
 //     that has to build its statements there is `made_at_run_time`;
 //   - more than one statement in a text;
 //   - a word that changes the connection and not the data: `begin`, `commit`, `set`, `listen`
-//     and their like. The connection is shared, so it would fall on whoever comes next.
+//     and their like, a temporary table, set_config() for longer than a transaction. The
+//     connection is shared, so it would fall on whoever comes next.
+//
+// What a function does when a statement calls it, and what stands inside `do $$ ... $$`, the
+// compiler does not see. One that changes its connection for longer than its transaction (another
+// role, a temporary table, an advisory lock) changes it for others, and nobody is told: do that
+// on a database object of its own with one connection. Two things are noticed: a transaction left
+// open, and another reading of texts (client_encoding, standard_conforming_strings). Then the
+// connection is closed.
 //
 // The text of a literal stays for as long as the program runs, so a statement is a pointer to
 // it, and its hash is worked out by the compiler.
@@ -57,9 +65,7 @@ public:
       if (is_space(letter)) {
         ++at_;
       } else if (ahead("--")) {
-        at_ = text_.find('\n', at_);
-        if (at_ == text_.npos)
-          at_ = text_.size();
+        skip_line();
       } else if (ahead("/*")) {
         if (!skip_comment())
           return part::unfinished;
@@ -82,8 +88,11 @@ public:
         found = text_.substr(from, at_ - from);
         // E'...' has backslashes; the other letters in front of a quote change nothing here.
         if (at_ < text_.size() && text_[at_] == '\'' && found.size() == 1) {
-          if (!skip_quoted('\'', lower(found[0]) == 'e'))
-            return part::unfinished;
+          const bool backslashes = lower(found[0]) == 'e';
+          do {
+            if (!skip_quoted('\'', backslashes))
+              return part::unfinished;
+          } while (backslashes && goes_on());
           return part::other;
         }
         return part::word;
@@ -102,6 +111,32 @@ public:
 private:
   [[nodiscard]] constexpr bool ahead(std::string_view what) const noexcept {
     return text_.substr(at_).starts_with(what);
+  }
+  // A comment behind `--`: either character ends its line.
+  constexpr void skip_line() noexcept {
+    at_ = text_.find_first_of("\n\r", at_);
+    if (at_ == text_.npos)
+      at_ = text_.size();
+  }
+  // Whether a text that has ended goes on on a later line, as the first part began: then we are
+  // at its next quote.
+  constexpr bool goes_on() noexcept {
+    const std::size_t from = at_;
+    bool next_line = false;
+    while (at_ < text_.size()) {
+      if (ahead("--")) {
+        skip_line();
+      } else if (is_space(text_[at_])) {
+        next_line = next_line || text_[at_] == '\n' || text_[at_] == '\r';
+        ++at_;
+      } else {
+        if (next_line && text_[at_] == '\'')
+          return true;
+        break;
+      }
+    }
+    at_ = from;
+    return false;
   }
   // Comments nest.
   constexpr bool skip_comment() noexcept {
@@ -186,20 +221,76 @@ struct statement_check {
   std::size_t values = 0;
 };
 
-// Whether a statement that begins with these two words may run there.
+inline constexpr const char* changes_connection =
+    "postgres: that would change a connection which others use after this statement";
+
+// Looks at a statement's parts, one after the other, for what leaves something behind on its
+// connection and does not show in the first word: temporary tables and views, and set_config().
+class leftovers {
+public:
+  // `found` is empty for a place and a text.
+  constexpr void see(std::string_view found) noexcept {
+    const std::string_view name =
+        found.starts_with('"') && found.size() >= 2 ? found.substr(1, found.size() - 2) : found;
+    if (parts_ == 0)
+      creates_ = same_word(found, "create");
+    if (one_of(found, {"temp", "temporary"})) {
+      // `insert into temp` is about a table of that name; `select ... into temp x` makes one.
+      const std::string_view before = one_of(last_, {"local", "global"}) ? older_ : last_;
+      const bool into = same_word(before, "into") && !one_of(older_, {"insert", "merge"});
+      if (creates_ || into)
+        wrong_ = changes_connection;
+    }
+    if (same_word(found, "hold") && same_word(last_, "with"))
+      wrong_ = "postgres: a cursor `with hold` stays on a connection which others use after this";
+    if (found == "." && same_word(last_, "pg_temp"))
+      wrong_ = changes_connection;
+    if (found == "(") {
+      if (same_word(last_, "set_config") && !in_config_) {
+        in_config_ = true;
+        config_deep_ = deep_;
+      }
+      ++deep_;
+    } else if (found == ")") {
+      --deep_;
+      if (in_config_ && deep_ == config_deep_) {
+        in_config_ = false;
+        if (!same_word(last_, "true"))
+          wrong_ = "postgres: set_config() without a plain `true` as its last value changes a "
+                   "connection which others use after this statement";
+      }
+    }
+    creates_ = creates_ && one_of(found, {"create", "or", "replace", "local", "global"});
+    older_ = last_;
+    last_ = name;
+    ++parts_;
+  }
+  [[nodiscard]] constexpr const char* wrong() const noexcept { return wrong_; }
+
+private:
+  std::string_view last_, older_; // of the parts seen; the quotes of a name are off
+  std::size_t parts_ = 0;
+  bool creates_ = false; // nothing but `create` and what may stand before `temp` so far
+  bool in_config_ = false;
+  std::size_t deep_ = 0, config_deep_ = 0; // of parentheses
+  const char* wrong_ = nullptr;
+};
+
+// Whether a statement that begins with these words may run there.
 constexpr const char* wrong_word(std::string_view first, std::string_view second,
-                                 runs_in where) noexcept {
+                                 std::string_view third, runs_in where) noexcept {
   constexpr std::string_view of_transactions[] = {"begin", "start",    "commit",
                                                   "end",   "rollback", "abort"};
   constexpr std::string_view of_connections[] = {
       "set", "reset", "discard", "listen", "unlisten", "prepare", "deallocate", "execute", "load"};
   constexpr std::string_view of_savepoints[] = {"savepoint", "release", "declare", "lock"};
-  constexpr std::string_view temporary[] = {"temp", "temporary"};
+  constexpr std::string_view of_nothing[] = {"work", "transaction"};
   constexpr std::string_view only_here[] = {"local", "transaction", "constraints"};
   if (same_word(first, "copy"))
     return "postgres: this client does not do `copy`";
   if (where == runs_in::transaction) {
-    if (same_word(first, "rollback") && same_word(second, "to"))
+    if (same_word(first, "rollback") &&
+        same_word(one_of(second, of_nothing) ? third : second, "to"))
       return nullptr;
     if (one_of(first, of_transactions))
       return "postgres: a transaction ends with commit() or rollback(), not with a statement";
@@ -212,9 +303,7 @@ constexpr const char* wrong_word(std::string_view first, std::string_view second
     if (one_of(first, of_savepoints))
       return "postgres: that is for a transaction, which begins with begin()";
   }
-  if (one_of(first, of_connections) || (same_word(first, "create") && one_of(second, temporary)))
-    return "postgres: that would change a connection which others use after this statement";
-  return nullptr;
+  return one_of(first, of_connections) ? changes_connection : nullptr;
 }
 
 // Reads a whole text. `where` is where it is to run.
@@ -223,7 +312,8 @@ constexpr statement_check check_statement(std::string_view text, runs_in where) 
   if (text.contains('\0'))
     return {"postgres: a statement has no 0 inside"};
   sql_scanner sql(text);
-  std::string_view first, second;
+  std::string_view first[3]; // of its parts, those that are words
+  leftovers left;
   std::size_t words = 0, highest = 0, different = 0;
   bool seen[256] = {}; // of the first places; more are counted by their highest alone
   bool ended = false;
@@ -245,16 +335,16 @@ constexpr statement_check check_statement(std::string_view text, runs_in where) 
         ++different;
       }
     }
-    if (words < 2 && !(words == 0 && sql.found == "(")) { // `(select ...) union (select ...)`
-      (words == 0 ? first : second) = next == part::word ? sql.found : std::string_view();
-      ++words;
-    }
+    left.see(next == part::place ? std::string_view() : sql.found);
+    if (words < 3 && !(words == 0 && sql.found == "(")) // `(select ...) union (select ...)`
+      first[words++] = next == part::word ? sql.found : std::string_view();
   }
-  if (first.empty())
+  if (first[0].empty())
     return {"postgres: a statement begins with a word"};
   if (different != (highest < 256 ? highest : 256))
     return {"postgres: a place is left out: $1, $2 and so on, with none missing"};
-  return {wrong_word(first, second, where), highest};
+  const char* const wrong = wrong_word(first[0], first[1], first[2], where);
+  return {wrong != nullptr ? wrong : left.wrong(), highest};
 }
 
 constexpr std::uint64_t hash_of(std::string_view text) noexcept {

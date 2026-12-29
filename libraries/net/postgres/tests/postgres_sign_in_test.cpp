@@ -69,6 +69,23 @@ TEST_CASE("postgres: RFC 7677's example signs in, and the server proves itself")
   CHECK(!salted.derive(4094));
 }
 
+TEST_CASE("postgres: two starts at once that share their keys do not mix them up") {
+  scram_keys keys;
+  sign_in first("user", "pencil", keys, our_nonce);
+  REQUIRE(first.take_challenge(challenge));
+  REQUIRE(first.derive(5000));
+  // One takes the kept keys, and before it proves itself another start keeps those of another
+  // salt: the server had been told a new password between the two.
+  sign_in again("user", "pencil", keys, our_nonce);
+  REQUIRE(again.take_challenge(challenge));
+  REQUIRE(again.derive(1));
+  sign_in salted("user", "pencil", keys, our_nonce);
+  REQUIRE(salted.take_challenge(with("x,s=X22ZaJ0SNY7soEsUEjb6gQ==,i=2")));
+  REQUIRE(salted.derive(5000));
+  CHECK(again.proof().ends_with("p=dHzbZapWIk4jUhN+Ute9ytag9zjfMHgsqmmiz7AndVQ="));
+  CHECK(again.is_the_server(good_end));
+}
+
 TEST_CASE("postgres: a name's comma and equals sign are written as RFC 5802 says") {
   scram_keys keys;
   const sign_in in("a,b=c", "", keys, our_nonce);

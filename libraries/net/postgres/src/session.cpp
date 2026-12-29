@@ -42,18 +42,21 @@ using detail::mismatch;
 using detail::plan;
 using detail::row_check;
 
-constexpr std::size_t name_size = 9; // 'v' and eight digits; none for 0
+constexpr std::size_t name_size = 17; // 'v' and sixteen digits; none for 0
 
-// The name of a prepared statement on its connection.
+// The name of a prepared statement on its connection. It is counted from a random number: a
+// pooler between us and the server lends one server's connection to several clients, and a Bind
+// must not find the statement that another one prepared there.
 struct plan_name {
   std::array<char, name_size> digits;
   std::size_t size = 0;
-  explicit plan_name(std::uint32_t number) noexcept : digits{} {
+  plan_name(std::uint64_t from, std::uint32_t number) noexcept : digits{} {
     if (number == 0)
       return;
+    const std::uint64_t name = from + number;
     digits[0] = 'v';
     for (std::size_t i = 1; i < name_size; ++i)
-      digits[i] = "0123456789abcdef"[number >> (4 * (name_size - 1 - i)) & 15];
+      digits[i] = "0123456789abcdef"[name >> (4 * (name_size - 1 - i)) & 15];
     size = name_size;
   }
   [[nodiscard]] std::string_view text() const noexcept { return {digits.data(), size}; }
@@ -154,6 +157,11 @@ std::uint64_t session::size_of(exchange& one) noexcept {
 }
 
 void session::send(exchange& one, message_writer& out) noexcept {
+  // What became of it when it was sent before is no answer to this time.
+  one.failure.reset();
+  one.rows = 0;
+  one.touched = 0;
+  one.nothing_done = one.undone = one.again = false;
   if (one.begins != nullptr) {
     out.begin('P');
     out.text("");
@@ -170,11 +178,11 @@ void session::send(exchange& one, message_writer& out) noexcept {
     put_run(out);
   }
   const auto count = static_cast<std::uint16_t>(one.values.types.size());
-  const plan_name name(one.number_);
+  const plan_name name(first_name_, one.number_);
   if (one.closes_ != 0) {
     out.begin('C');
     out.byte('S');
-    out.text(plan_name(one.closes_).text());
+    out.text(plan_name(first_name_, one.closes_).text());
     out.end();
     one.plan_->stale = 0;
   }
@@ -254,6 +262,7 @@ session::taken session::take(char kind, std::span<const std::byte> body) noexcep
   misfit_.reset();
   switch (kind) {
   case 'S': // a setting has changed
+    return {leaves_texts_alone(body) ? event::nothing : event::broken};
   case 'A': // a notification: nobody here listens, but a function may have asked for them
     return {event::nothing};
   case 'N': {
@@ -307,7 +316,7 @@ session::taken session::take(char kind, std::span<const std::byte> body) noexcep
       return {event::broken};
     if (one.at_ == step::rows) {
       one.touched = rows_of(tag);
-      one.undone = tag == "ROLLBACK";
+      one.undone = one.commits && tag == "ROLLBACK";
     }
     go_on(one);
     return {event::nothing};
@@ -333,16 +342,27 @@ session::taken session::take_error(std::span<const std::byte> body) noexcept {
   if (!said)
     return {event::broken};
   words_ = *said;
-  const bool ends = first_ == nullptr || said->severity == "FATAL" || said->severity == "PANIC" ||
-                    said->code.starts_with("57P0");
   if (first_ == nullptr)
     return {event::ended};
   exchange& one = *first_;
-  // Behind the end of its command, before the end of its transaction, an end of the connection
-  // leaves open which of the two came first.
-  if (ends && one.at_ == step::ready && !one.failure)
+  // The severity says whether the connection ends: a function may raise any code as an ERROR.
+  if (said->severity == "FATAL" || said->severity == "PANIC") {
+    if (one.nothing_done)
+      return {event::ended, &one}; // that was said before
+    // Whether it is kept nobody knows, but where the server's administrator ended a statement that
+    // had not come to its end: COMMIT may have done its work by then, and so may the end of a
+    // statement of its own, behind its tag.
+    if (said->code == "57P01" && one.at_ != step::ready && !one.commits) {
+      one.failure = meaning_of(said->code);
+      one.nothing_done = true;
+    } else {
+      one.failure.reset();
+    }
     return {event::ended, &one};
+  }
 
+  if (one.closes_ != 0 && one.at_ <= step::closed && one.plan_->stale == 0)
+    one.plan_->stale = one.closes_; // the server passed over it
   plan* const known =
       one.plan_ != nullptr && one.plan_->number == one.number_ ? one.plan_ : nullptr;
   if (one.prepares_ && one.at_ < step::bound) {
@@ -355,11 +375,12 @@ session::taken session::take_error(std::span<const std::byte> body) noexcept {
       known->number = 0;
       known->stale = said->code == "0A000" ? one.number_ : 0;
     }
-    one.again = !ends && one.begins == nullptr;
+    one.again = one.begins == nullptr;
   }
   one.failure = meaning_of(said->code);
+  one.nothing_done = true;
   one.at_ = step::ready;
-  return {ends ? event::ended : event::failed, &one};
+  return {event::failed, &one};
 }
 
 // The columns of a statement that was prepared with this exchange.

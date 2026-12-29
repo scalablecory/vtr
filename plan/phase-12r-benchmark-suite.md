@@ -413,7 +413,10 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] A real PostgreSQL as its peer: each of those types, each kind of failure, a server
         that stops in the middle, a wrong password, more requests than connections, and a
         request whose client has gone away while its statement runs.
-  - [ ] PBKDF2 with HMAC-SHA-256 in `crypto`, which SCRAM needs.
+  - [ ] A real pgbouncer in between, in its transaction and its statement mode. What a pooler
+        does to the names of prepared statements is tested against a made-up server alone; the
+        program is not installed on this PC.
+  - [x] PBKDF2 with HMAC-SHA-256 in `crypto`, which SCRAM needs (`crypto_pbkdf2_test`).
 - [ ] libraries/net/memcached (0285 item 8) with `get`, `set` and `delete`, likewise, with
       a real memcached.
 

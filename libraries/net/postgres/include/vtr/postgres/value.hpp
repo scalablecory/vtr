@@ -275,8 +275,21 @@ struct wire<std::optional<T>> : wire<T> {
   }
 };
 
-// A list, in the form that array_recv takes: one dimension, no NULL, its type, its length, and
-// that it counts from 1.
+// A value with its length in front; NULL is a length of -1 and nothing behind it.
+template <class T>
+void put_value(message_writer& out, const T& value) noexcept {
+  if constexpr (wire<T>::may_be_null) {
+    if (!value) {
+      out.four(0xffff'ffff);
+      return;
+    }
+  }
+  out.four(static_cast<std::uint32_t>(wire<T>::size(value)));
+  wire<T>::put(out, value);
+}
+
+// A list, in the form that array_recv takes: one dimension, whether it may have a NULL, its
+// type, its length, and that it counts from 1.
 template <class T>
   requires requires { wire<T>::list_number; }
 struct wire<std::span<const T>> : wire_defaults<std::span<const T>> {
@@ -290,16 +303,14 @@ struct wire<std::span<const T>> : wire_defaults<std::span<const T>> {
   }
   static void put(message_writer& out, std::span<const T> value) noexcept {
     out.four(value.empty() ? 0 : 1);
-    out.four(0);
-    out.four(std::same_as<T, std::string_view> ? type_number::text : wire<T>::number);
+    out.four(wire<T>::may_be_null ? 1 : 0); // whether there may be a NULL
+    out.four(wire<T>::number == type_number::any ? type_number::text : wire<T>::number);
     if (value.empty())
       return;
     out.four(static_cast<std::uint32_t>(value.size()));
     out.four(1);
-    for (const T& one : value) {
-      out.four(static_cast<std::uint32_t>(wire<T>::size(one)));
-      wire<T>::put(out, one);
-    }
+    for (const T& one : value)
+      put_value(out, one);
   }
 };
 

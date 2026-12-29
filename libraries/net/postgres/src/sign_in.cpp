@@ -109,7 +109,11 @@ sign_in::sign_in(std::string_view user, std::string_view password, scram_keys& k
   first_size_ = size_;
 }
 
-sign_in::~sign_in() { crypto::wipe(expected_); }
+sign_in::~sign_in() {
+  crypto::wipe(client_);
+  crypto::wipe(server_);
+  crypto::wipe(expected_);
+}
 
 void sign_in::add(std::string_view text) noexcept {
   VTR_ASSERT(text.size() <= text_.size() - size_);
@@ -144,8 +148,13 @@ bool sign_in::take_challenge(std::string_view challenge) noexcept {
   const auto had = std::span(kept_->salt_).first(kept_->salt_size_);
   derived_ =
       kept_->rounds_ == rounds && std::ranges::equal(had, std::span(salt_).first(salt_size_));
-  if (!derived_)
+  // As they are now: a start beside this one may keep others before our proof is made.
+  if (derived_) {
+    client_ = kept_->client_;
+    server_ = kept_->server_;
+  } else {
     work_.emplace(password_, std::span<const std::byte>(salt_).first(salt_size_), rounds);
+  }
   return true;
 }
 
@@ -160,8 +169,10 @@ bool sign_in::derive(std::uint32_t rounds) noexcept {
     keyed.update(std::as_bytes(std::span<const char>(name.data(), name.size())));
     return keyed.finish();
   };
-  crypto::assign_secret(kept_->client_, of("Client Key"));
-  crypto::assign_secret(kept_->server_, of("Server Key"));
+  crypto::assign_secret(client_, of("Client Key"));
+  crypto::assign_secret(server_, of("Server Key"));
+  kept_->client_ = client_;
+  kept_->server_ = server_;
   kept_->salt_ = salt_;
   kept_->salt_size_ = salt_size_;
   kept_->rounds_ = rounds_;
@@ -181,13 +192,13 @@ std::string_view sign_in::proof() noexcept {
   const std::string_view signed_part(text_.data() + header_size, size_ - header_size);
   const auto message = std::as_bytes(std::span<const char>(signed_part.data(), signed_part.size()));
 
-  auto stored = crypto::sha256::hash(kept_->client_);
+  auto stored = crypto::sha256::hash(client_);
   hmac signature(stored);
   signature.update(message);
   auto shown = signature.finish();
   for (std::size_t i = 0; i < shown.size(); ++i)
-    shown[i] ^= kept_->client_[i];
-  hmac theirs(kept_->server_);
+    shown[i] ^= client_[i];
+  hmac theirs(server_);
   theirs.update(message);
   crypto::assign_secret(expected_, theirs.finish());
 

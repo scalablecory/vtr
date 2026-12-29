@@ -15,7 +15,9 @@
 //   }
 //
 // The password is never sent, neither as text nor as MD5: a server that asks for that is
-// refused. One that asks for nothing is taken; one that began to prove itself has to finish.
+// refused. So is one that asks for nothing when there is a password, since it has not shown that
+// it knows it (`identity::trusts_any_server` takes it), and one that begins to prove itself and
+// does not finish. Without a password one that asks for nothing is taken.
 #pragma once
 
 #include <array>
@@ -36,6 +38,9 @@ struct identity {
   std::string_view password; // may be empty, for a server that asks for none
   std::string_view database;
   std::string_view program = {}; // shown in the server's list of connections
+  // Takes a server that asks for no password, though there is one here ("trust" in the server's
+  // pg_hba.conf). It gives up the only proof that this is the server and not somebody between.
+  bool trusts_any_server = false;
 };
 
 // The start of one connection. It does not move, and what `who` looks into outlives it.

@@ -48,6 +48,7 @@ void raise_error(error code) {
   case not_allowed:
   case unlike_struct:
   case null_value:
+  case kept_unread:
     raise<invalid_argument>(code);
   case nobody_answers:
   case all_places_taken:

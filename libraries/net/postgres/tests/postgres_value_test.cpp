@@ -100,6 +100,22 @@ TEST_CASE("postgres: a list goes as one array that counts from 1") {
                                                            "\0\0\0\1"
                                                            "\0\0\0\1a"
                                                            "\0\0\0\0"s);
+  // A NULL among them is a length of -1, not an empty value.
+  const std::array<std::optional<int>, 2> some{std::nullopt, 7};
+  CHECK_EQ(sent(std::span<const std::optional<int>>(some)), "\0\0\0\1"
+                                                            "\0\0\0\1"
+                                                            "\0\0\0\x17"
+                                                            "\0\0\0\2"
+                                                            "\0\0\0\1"
+                                                            "\xff\xff\xff\xff"
+                                                            "\0\0\0\4\0\0\0\7"s);
+  const std::array<std::optional<std::string_view>, 1> no_text{};
+  CHECK_EQ(sent(std::span<const std::optional<std::string_view>>(no_text)), "\0\0\0\1"
+                                                                            "\0\0\0\1"
+                                                                            "\0\0\0\x19"
+                                                                            "\0\0\0\1"
+                                                                            "\0\0\0\1"
+                                                                            "\xff\xff\xff\xff"s);
 }
 
 TEST_CASE("postgres: a time goes as microseconds since 2000, and comes back the same") {

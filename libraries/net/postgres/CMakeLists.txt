@@ -2,7 +2,8 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-postgres VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME postgres KIND portable DEPS core members crypto timebase allocators async-io
+vtr_library(NAME postgres KIND portable
+  DEPS core members crypto timebase time allocators arena coro executor sync async-io network
   SOURCES src/error.cpp src/message.cpp src/row_type.cpp src/session.cpp src/sign_in.cpp
     src/startup.cpp)
 vtr_test(NAME postgres_message_test SOURCES tests/postgres_message_test.cpp DEPS postgres)

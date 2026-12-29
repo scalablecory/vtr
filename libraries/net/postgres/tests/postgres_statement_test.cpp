@@ -43,6 +43,12 @@ TEST_CASE("postgres: the places of a statement are counted, not those in texts a
   CHECK(values_in("select a$1 from b") == 0); // a name may hold a '$'
   CHECK(values_in("(select $1) union (select $2)") == 2);
   CHECK(values_in("select 1; -- the end") == 0);
+  CHECK(values_in("select $1 -- and $2\r, $2") == 2);
+  // A text goes on on a later line, with the backslashes of its beginning.
+  CHECK(values_in("select E'a'\n  'b\\'$2', $1") == 1);
+  CHECK(values_in("select E'a' -- more\n 'b\\'$2', $1") == 1);
+  CHECK(values_in("select 'a'\n  'b\\', $1") == 1);
+  CHECK(values_in("select E'a', 'b\\', $1") == 1);
 }
 
 TEST_CASE("postgres: a statement with a hole, without an end or with another behind it is none") {
@@ -63,21 +69,59 @@ TEST_CASE("postgres: a statement with a hole, without an end or with another beh
 }
 
 TEST_CASE("postgres: what would change a shared connection is refused where it would run") {
-  for (const char* const text :
-       {"begin", "START transaction", "commit", "end", "rollback", "abort", "savepoint a",
-        "set search_path to b", "set local a to 1", "reset all", "discard all", "listen a",
-        "unlisten a", "copy a from stdin", "create temp table a()", "CREATE TEMPORARY TABLE a()",
-        "prepare a as select 1", "/* first */ begin", "lock table a"})
+  for (const char* const text : {"begin",
+                                 "START transaction",
+                                 "commit",
+                                 "end",
+                                 "rollback",
+                                 "abort",
+                                 "savepoint a",
+                                 "set search_path to b",
+                                 "set local a to 1",
+                                 "reset all",
+                                 "discard all",
+                                 "listen a",
+                                 "unlisten a",
+                                 "copy a from stdin",
+                                 "create temp table a()",
+                                 "CREATE TEMPORARY TABLE a()",
+                                 "prepare a as select 1",
+                                 "/* first */ begin",
+                                 "lock table a",
+                                 "--\rbegin\nwork"})
     CHECK(refused(text));
-  CHECK(!refused("create table temp()"));
-  CHECK(!refused("update a set b = 1"));
+  // What leaves something on the connection without saying so in its first word.
+  for (const char* const text :
+       {"create local temp table a()", "create GLOBAL temporary table a()",
+        "create or replace temp view a as select 1", "create temp sequence a",
+        "select b into temp a from c", "select b into local temporary table a from c",
+        "with d as (select 1) select * into temporary a from d", "create table pg_temp.a()",
+        "create table \"pg_temp\" . a()", "select set_config('role', 'b', false)",
+        "select set_config('role', 'b', $1)", "select pg_catalog.set_config('a', f(true), c)",
+        "declare a cursor with hold for select 1"}) {
+    CHECK(refused(text));
+    CHECK(refused(text, runs_in::transaction));
+  }
+  for (const char* const text :
+       {"create table temp()", "update a set b = 1", "insert into temp values (1)",
+        "insert into temporary (a) values (1)",
+        "merge into temp using b on c when matched then "
+        "delete",
+        "select temp from weather", "select b into kept from c", "create index on temp (a)",
+        "select 'pg_temp.a'", "select a from holds with_hold",
+        "select set_config('role', f('b', (1)), true)"})
+    CHECK(!refused(text));
 
   const auto here = runs_in::transaction;
   for (const char* const text :
        {"begin", "commit", "rollback", "end", "abort", "set a to 1", "copy a from stdin",
         "prepare transaction 'a'", "create temp table a()"})
     CHECK(refused(text, here));
+  CHECK(refused("rollback transaction", here));
+  CHECK(refused("rollback work and chain", here));
+  CHECK(refused("rollback to a"));
   for (const char* const text : {"savepoint a", "rollback to a", "release a", "set local a to 1",
+                                 "rollback transaction to savepoint a", "ROLLBACK WORK TO a",
                                  "SET TRANSACTION isolation level serializable",
                                  "set constraints all deferred", "lock table a"})
     CHECK(!refused(text, here));

@@ -8,6 +8,7 @@
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
+using std::string_literals::operator""s;
 using std::string_view_literals::operator""sv;
 using next = postgres::startup::next;
 using postgres::error;
@@ -53,7 +54,8 @@ struct ending {
   next how;
   error why;
 };
-ending with_password(std::string_view password, std::string_view servers) {
+ending with_password(std::string_view password, std::string_view servers,
+                     bool trusts_any_server = false) {
   made_up_database knows;
   knows.user = "shop";
   knows.password = servers;
@@ -61,6 +63,7 @@ ending with_password(std::string_view password, std::string_view servers) {
   scram_keys keys;
   identity who = shop;
   who.password = password;
+  who.trusts_any_server = trusts_any_server;
   startup begin(who, keys, our_nonce);
   const next how = start(begin, server);
   return {how, begin.why()};
@@ -72,8 +75,13 @@ std::string auth(std::uint32_t what, std::string_view more = {}) {
 
 TEST_CASE("postgres: a connection starts with the password, or without when nobody asks") {
   CHECK(with_password("secret", "secret").how == next::ready);
-  CHECK(with_password("secret", "").how == next::ready);
   CHECK(with_password("", "").how == next::ready);
+  // There is a password and the server does not ask: whoever answers may be anybody.
+  const auto unproven = with_password("secret", "");
+  CHECK(unproven.how == next::failed);
+  CHECK(unproven.why == error::server_unproven);
+  CHECK(with_password("secret", "", true).how == next::ready);
+  CHECK(with_password("secret", "secret", true).how == next::ready);
   const auto wrong = with_password("Secret", "secret");
   CHECK(wrong.how == next::failed);
   CHECK(wrong.why == error::wrong_password);
@@ -87,9 +95,9 @@ TEST_CASE("postgres: the greeting names the user, the database and the program")
   identity who = shop;
   who.program = "till";
   const startup begin(who, keys, our_nonce);
-  CHECK_EQ(
-      to_send(begin).substr(4),
-      "\0\3\0\0user\0shop\0database\0goods\0application_name\0till\0client_encoding\0UTF8\0\0"sv);
+  CHECK_EQ(to_send(begin).substr(4),
+           "\0\3\0\0user\0shop\0database\0goods\0application_name\0till\0client_encoding\0UTF8\0"
+           "standard_conforming_strings\0on\0\0"sv);
   CHECK_EQ(to_send(begin).size(), static_cast<unsigned char>(to_send(begin)[3]));
   CHECK(startup::valid(shop));
   CHECK(!startup::valid({.user = "", .password = "", .database = "a"}));
@@ -108,12 +116,15 @@ TEST_CASE("postgres: the server's words and the key for giving up are kept") {
   server_side server(knows);
   scram_keys keys;
   startup refused(shop, keys, our_nonce);
-  CHECK(start(refused, server) == next::failed);
+  const std::string said = server.take(to_send(refused)); // which words() looks into
+  CHECK(hear(refused, 'E', std::string_view(said).substr(5)) == next::failed);
   CHECK_EQ(refused.words().code, "28000"sv);
 
   knows.user = "shop";
   server_side good(knows);
-  startup begin(shop, keys, our_nonce);
+  identity unasked = shop;
+  unasked.password = {};
+  startup begin(unasked, keys, our_nonce);
   REQUIRE(start(begin, good) == next::ready);
   REQUIRE(begin.key().has_value());
   CHECK_EQ(begin.key()->process, 1234u);
@@ -166,8 +177,13 @@ TEST_CASE("postgres: a server that began to prove itself has to finish") {
   CHECK(after(0, 'R', auth(10, "no end")) == error::broken_protocol);
   CHECK(after(0, 'E', "no end") == error::broken_protocol);
 
+  CHECK(after(0, 'S', "client_encoding\0LATIN1\0"s) == error::broken_protocol);
+  CHECK(after(0, 'S', "standard_conforming_strings\0off\0"s) == error::broken_protocol);
+
   scram_keys keys;
-  startup begin(shop, keys, our_nonce);
+  identity unasked = shop;
+  unasked.password = {};
+  startup begin(unasked, keys, our_nonce);
   CHECK(hear(begin, 'N', "") == next::receive);
   CHECK(hear(begin, 'R', auth(0)) == next::receive);
   CHECK(hear(begin, 'S', "a\0b\0"sv) == next::receive);

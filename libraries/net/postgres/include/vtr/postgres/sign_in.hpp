@@ -108,7 +108,8 @@ private:
   std::size_t salt_size_ = 0;
   std::uint32_t rounds_ = 0; // that the server asked for; 0 before
   std::optional<crypto::pbkdf2_block<crypto::sha256>> work_;
-  bool derived_ = false; // the keys are for this password, salt and number
+  bool derived_ = false; // the two keys are for this password, salt and number
+  std::array<std::byte, 32> client_{}, server_{};
   std::array<char, 9 + most_challenge + 3 + digest_text> last_; // the last message
   std::array<std::byte, 32> expected_{};                        // ServerSignature
 };
