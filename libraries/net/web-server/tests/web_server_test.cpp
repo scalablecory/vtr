@@ -484,6 +484,7 @@ TEST_CASE("web server: the last failure of a second is told when that is over, o
 namespace {
 // A machine whose descriptors are all taken for a while, by the program itself or by others.
 struct full_machine : made_up_network {
+  static inline io::error why = io::error::no_descriptors; // what its accepts fail with
   bool full = false;
   struct listener_type : made_up_network::listener_type {
     using below = made_up_network::listener_type;
@@ -498,7 +499,7 @@ struct full_machine : made_up_network {
       }
       auto await_resume() -> decltype(inner.await_resume()) {
         if (*full)
-          return std::unexpected(io::error::no_descriptors);
+          return std::unexpected(why);
         return inner.await_resume();
       }
     };
@@ -530,6 +531,74 @@ TEST_CASE(
   });
   REQUIRE(at.got.size() == 1u);
   CHECK(at.got[0].starts_with("HTTP/1.1 200"));
+}
+
+namespace {
+// The lines but for the first, which says where the server is.
+template <class Network>
+std::vector<std::string> later_lines(const Network& net) {
+  const std::vector<std::string>& all = net.told();
+  return {all.begin() + (all.empty() ? 0 : 1), all.end()};
+}
+// One whose system knows the reason.
+struct full_machine_that_knows : full_machine {
+  static std::string_view why_full(io::error, std::span<char> room) noexcept {
+    std::string_view text = "it is Sunday";
+    std::copy(text.begin(), text.end(), room.begin());
+    return {room.data(), text.size()};
+  }
+};
+template <class Network>
+task<void> full_for(scene_on<Network>& on, time::duration time) {
+  caller lost(on.net);
+  on.net.full = true;
+  (void)co_await lost.connect();
+  (void)co_await on.sleep(time);
+  on.net.full = false;
+  (void)co_await on.sleep(200_ms);
+}
+} // namespace
+
+TEST_CASE(
+    "web server: that nobody gets in for want of room is told once an hour, with the reason") {
+  scene_on<full_machine> at;
+  full_machine::why = io::error::no_descriptors;
+  play(at, [](scene_on<full_machine>& on) -> task<void> {
+    caller stays(on.net);
+    (void)co_await stays.connect();
+    (void)co_await stays.say(get("/news"));
+    (void)co_await stays.hear(100_ms);
+    co_await full_for(on, 30_s); // some 300 accepts
+    CHECK_EQ(later_lines(on.net).size(), 1u);
+    co_await full_for(on, 1_s); // again within the hour
+    CHECK_EQ(later_lines(on.net).size(), 1u);
+    full_machine::why = io::error::no_buffer_space; // another reason
+    co_await full_for(on, 1_s);
+    CHECK_EQ(later_lines(on.net).size(), 2u);
+    (void)co_await on.sleep(time::hours(1));
+    co_await full_for(on, 1_s);
+    on.stop();
+  });
+  full_machine::why = io::error::no_descriptors;
+  const std::vector<std::string> said = later_lines(at.net);
+  REQUIRE(said.size() == 3u);
+  CHECK_EQ(said[0],
+           "no more connections get in for now, with 1 open: the system gives this program "
+           "no more of them");
+  CHECK_EQ(said[1],
+           "no more connections get in for now, with 1 open: there is no memory for another one");
+  CHECK(said[2].starts_with("no more connections get in for now, with "));
+}
+
+TEST_CASE("web server: a network that knows why there is no room says it in the server's line") {
+  scene_on<full_machine_that_knows> at;
+  play(at, [](scene_on<full_machine_that_knows>& on) -> task<void> {
+    co_await full_for(on, 1_s);
+    on.stop();
+  });
+  const std::vector<std::string> said = later_lines(at.net);
+  REQUIRE(said.size() == 1u);
+  CHECK_EQ(said[0], "no more connections get in for now, with 0 open: it is Sunday");
 }
 
 TEST_CASE("web server: over the limit of requests is 503, and the connection stays") {

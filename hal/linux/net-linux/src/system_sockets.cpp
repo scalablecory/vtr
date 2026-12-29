@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstring>
 #include <fcntl.h>
+#include <limits>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -202,11 +203,13 @@ io::ipv6_endpoint system_stream::local_endpoint() const noexcept { return bound_
 system_listener::system_listener(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at) {
   if (!ipv6 && needs_ipv6(at))
     raise<invalid_argument>(system_error::no_ipv6);
+  detail::raise_descriptor_limit();
   socket_ = open_socket(on, ipv6, SOCK_STREAM);
   turn(socket_.fd(), SOL_SOCKET, SO_REUSEADDR, 1);
   bind_to(socket_.fd(), ipv6, at);
   turn(socket_.fd(), IPPROTO_TCP, TCP_NODELAY, 1); // for its streams, as connect's
-  constexpr int backlog = 128;
+  // The kernel cuts it to net.core.somaxconn, which can be set higher than SOMAXCONN is.
+  constexpr int backlog = std::numeric_limits<int>::max();
   must(::listen(socket_.fd(), backlog));
 }
 io::ipv6_endpoint system_listener::local_endpoint() const noexcept {

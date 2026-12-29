@@ -5,11 +5,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME net-linux KIND hosted
   DEPS core coro time buffer random random-linux async-io executor dns dns-linux uring network
     secrets secrets-linux x509 x509-linux
-  SOURCES src/console.cpp src/group_socket.cpp src/neighborhood.cpp src/secret_file.cpp
-          src/system_network.cpp src/system_sockets.cpp)
+  SOURCES src/console.cpp src/descriptors.cpp src/group_socket.cpp src/neighborhood.cpp
+          src/secret_file.cpp src/system_network.cpp src/system_sockets.cpp)
 # Each sets up a ring, and names uring for that: none is registered where there is no io_uring.
 vtr_test(NAME net_linux_test SOURCES tests/net_linux_test.cpp DEPS net-linux uring)
 vtr_test(NAME net_linux_start_test SOURCES tests/net_linux_start_test.cpp DEPS net-linux uring)
+vtr_test(NAME net_linux_descriptors_test SOURCES tests/net_linux_descriptors_test.cpp
+  DEPS net-linux uring)
 vtr_test(NAME net_linux_without_ipv6_test SOURCES tests/net_linux_without_ipv6_test.cpp
   DEPS net-linux uring ntp-keeper)
 vtr_test(NAME net_linux_console_test SOURCES tests/net_linux_console_test.cpp DEPS net-linux uring)

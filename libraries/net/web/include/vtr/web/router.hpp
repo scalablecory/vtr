@@ -3,10 +3,13 @@
 // route (a handler returning a handler_task, handler_task.hpp) makes it http's awaited
 // kind: its call returns an awaited_response, and the chosen coroutine handler runs when
 // the server awaits that; a table without one instantiates none of it. A table with a body
-// route (a parameter read from the body, bind.hpp) makes it a pulling handler
-// (http::pulling_handler): the server calls it after the head, and the body of a request a
-// body route takes is pulled into the request's arena before its parameters bind; a table
-// without one instantiates none of that. A table with an events route (events.hpp,
+// route (a described type, body_bytes or body_reader&, bind.hpp and request_body.hpp) makes it a
+// pulling handler (http::pulling_handler): the server calls it after the head, and the
+// whole body of a request a whole-body route takes is pulled into the request's arena
+// before its parameters bind, while a body_reader route reads the stream as it arrives; a
+// route without a body parameter reads no body, and the request a handler binds has an
+// empty body. A table without a body route instantiates none of that. A table with an
+// events route (events.hpp,
 // decision 0117) makes it http's mixed handler (http::mixed_handler): awaited, with
 // streams(head) claiming the GET and HEAD requests to an events route's path and stream()
 // running that route's handler over an event_writer; a table without one has neither.
@@ -83,6 +86,7 @@
 #include <vtr/web/errors.hpp>
 #include <vtr/web/handler_task.hpp>
 #include <vtr/web/predicates.hpp>
+#include <vtr/web/request_body.hpp>
 #include <vtr/web/results.hpp>
 #include <vtr/web/routes.hpp>
 
@@ -205,6 +209,12 @@ class router {
   // or, in a table with a json_limit, that route's limit (detail::no_body_limit for a route
   // without one; 0 when none was chosen).
   using wanted_body = std::conditional_t<table::body_limits, std::size_t, bool>;
+  // Whether any route reads the body as it arrives (`web::body_reader&`), and what
+  // pull_body makes to pass through dispatch: a body_reader only then.
+  static constexpr bool body_streams = []<std::size_t... I>(std::index_sequence<I...>) {
+    return (detail::streams_body<typename table::template at<I>::traits::args>::value || ...);
+  }(std::make_index_sequence<table::count>{});
+  using reader_type = std::conditional_t<body_streams, body_reader, detail::no_reader>;
   // Whether a state object is the host's cause_source (cause.hpp): the call then gives
   // pull_body, which runs when awaited, after the host's setting has ended, the cause the
   // source held at the call.
@@ -260,9 +270,10 @@ public:
   // handler_task) it returns an awaited_response, which the server awaits (http's awaited
   // kind): ready when a plain route or a refusal answered; else the chosen handler runs when
   // it is awaited and the response is written when it finishes. With a body route it
-  // returns a pulled_response, whose task (frame from the default pool) pulls a body route's
-  // body into the request's arena, then binds and calls as the others do. Throws what a
-  // plain handler throws; what a coroutine handler throws comes from the await.
+  // returns a pulled_response, whose task (frame from the default pool) pulls a whole-body
+  // route's body into the request's arena (or hands a body_reader route the stream), then
+  // binds and calls as the others do. Throws what a plain handler throws; what a coroutine
+  // handler throws comes from the await.
   decltype(auto) operator()(const http::request& rq, http::response& rs) {
     if constexpr (body_routes) {
       if constexpr (!table::coroutines) {
@@ -415,11 +426,13 @@ private:
       return (std::get<std::remove_cvref_t<A>&>(states_));
   }
 
-  // A body-route table's request: matched once; when the route chosen binds a body, the body
-  // is pulled into the request's arena (read_whole) and the request matched again with it
-  // (the same route: matching reads only the head), else answered by that first dispatch.
-  // A body that fails is the server's to answer (408, 413, 400; nothing for a peer gone),
-  // one the arena cannot hold, or one over the route's json_limit, the router's 413.
+  // A body-route table's request: matched once; when the route chosen binds the whole body,
+  // the body is pulled into the request's arena (read_whole) and the request matched again
+  // with it (the same route: matching reads only the head); a body_reader route and every
+  // route without a body parameter are called by that first dispatch, with the reader over
+  // the stream for the former. A body that fails is the server's to answer (408, 413, 400;
+  // nothing for a peer gone), one the arena cannot hold, or one over the route's
+  // json_limit, the router's 413.
   // With the host's cause_source (keeps_cause) the call passes `why`, the cause the source
   // held then (the pack is empty otherwise, so the frame holds none), and each dispatch here
   // binds it.
@@ -428,7 +441,8 @@ private:
     static_assert(sizeof...(Why) == (keeps_cause ? 1 : 0));
     pending out;
     wanted_body wanted{};
-    dispatch_caused(rq, rs, out, &wanted, why...);
+    reader_type reader = make_reader(rq);
+    dispatch_caused(rq, rs, out, &wanted, &reader, why...);
     http::request whole = rq; // the same head, arena and stop, with the body pulled
     if (wanted) {
       pulled got; // one await per instantiation: a table without a limit passes none
@@ -437,18 +451,28 @@ private:
       else
         got = co_await read_whole(rq, whole.body);
       if (got == pulled::whole)
-        dispatch_caused(whole, rs, out, nullptr, why...);
+        dispatch_caused(whole, rs, out, nullptr, &reader, why...);
       else if (got == pulled::too_large)
         refuse(rq, rs, 413);
     }
     if constexpr (table::coroutines)
       co_await out;
   }
+  // The reader pull_body passes through dispatch: a body_reader over the request's stream
+  // for a table with a body_reader& route, else nothing.
+  static reader_type make_reader(const http::request& rq) noexcept {
+    if constexpr (body_streams)
+      return body_reader(rq.streamed_body());
+    else {
+      (void)rq;
+      return {};
+    }
+  }
   // pull_body's dispatch: with `why`, the cause_source holds it for the call that binds the
   // handler's parameters, and none after it, a throw included.
   template <class Out, std::same_as<cause>... Why>
   void dispatch_caused(const http::request& rq, http::response& rs, Out& out, wanted_body* wanted,
-                       Why... why) {
+                       reader_type* reader, Why... why) {
     if constexpr (sizeof...(Why) != 0) {
       struct held_cause {
         cause_source& source;
@@ -456,9 +480,9 @@ private:
       };
       held_cause held{std::get<cause_source&>(states_)};
       ((held.source.current = why), ...);
-      dispatch(rq, rs, out, wanted);
+      dispatch(rq, rs, out, wanted, reader);
     } else {
-      dispatch(rq, rs, out, wanted);
+      dispatch(rq, rs, out, wanted, reader);
     }
   }
 
@@ -534,7 +558,7 @@ private:
   // a body is not called: *wanted is set instead (pull_body).
   template <class Out>
   void dispatch(const http::request& rq, http::response& rs, Out& out,
-                wanted_body* wanted = nullptr) {
+                wanted_body* wanted = nullptr, reader_type* reader = nullptr) {
     typename matcher::state s; // it clears what a match reads unset, and only that
     s.head = &rq.head;
     s.method = rq.method();
@@ -554,7 +578,7 @@ private:
         matcher::read_fields(s, rq.head);
     if constexpr (table::queries.size > 0)
       matcher::read_query(s, query);
-    sink<Out> k{*this, rq, rs, query, out, wanted};
+    sink<Out> k{*this, rq, rs, query, out, wanted, reader};
     if (matcher::match(s, k, path))
       return;
     // A route that takes a request names its method, so only a refusal asks about it.
@@ -582,11 +606,13 @@ private:
     http::response& rs;
     std::string_view query;
     Out& out;
-    wanted_body* wanted; // non-null: a body route's body is to be pulled first (dispatch)
+    wanted_body* wanted; // non-null: a whole-body route's body is to be pulled first (dispatch)
+    reader_type* reader; // the request's body_reader when the table has a body_reader& route
     template <std::size_t I>
     void take(const typename matcher::state& s) {
       self.current_ = static_cast<std::uint16_t>(I);
-      if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {
+      if constexpr (detail::expects_whole_body<
+                        typename table::template at<I>::traits::args>::value) {
         if (wanted != nullptr) {
           if constexpr (table::body_limits)
             *wanted = table::template at<I>::body_limit;
@@ -604,7 +630,7 @@ private:
       const detail::bind_status st = std::apply(
           [&](State&... states) {
             return detail::invoke<typename table::template at<I>, head_codes>(out, s, rq, rs, query,
-                                                                              states...);
+                                                                              reader, states...);
           },
           self.states_);
       if constexpr (detail::reads_body<typename table::template at<I>::traits::args>::value) {

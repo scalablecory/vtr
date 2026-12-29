@@ -26,8 +26,8 @@
 //     buffered kind's. The request and the response live in the connection's frame until
 //     then. The awaitable is held there as a named object, so an elidable task type
 //     (`vtr::task`) is not placed in the connection's frame (`web::router` returns one
-//     whose handler frames live in the request's arena). While it waits, a request without
-//     a body is watched for the peer's drop (request::stop(), connection::watch_peer).
+//     whose handler frames live in the request's arena). While it waits, the request is
+//     watched for the peer's drop (request::stop(), connection::watch_peer), body or not.
 //     One that pulls the body (pulling_handler) is called as soon as the head is in, the
 //     body left unread for it to pull through request::streamed_body() (the body_reader
 //     below), so the body need not fit the buffer; what it leaves is read and discarded
@@ -41,9 +41,9 @@
 // A handler that is awaited and also has `stream()` and `streams(head)` (mixed_handler,
 // decision 0117 item 1) picks per request: the requests `streams` claims take the streaming
 // path, the others the awaited (or pulling) one. Its streamed request's
-// response_stream::stop() is requested when the server stops or, for a request without a
-// body, when the peer closes or resets while the handler streams (the same watch as an
-// awaited request's).
+// response_stream::stop() is requested when the server stops or when the peer closes or
+// resets while the handler streams (the same watch as an awaited request's), a body
+// included.
 // A handler with a `unix_time()` member (seconds since 1970 from a wall clock, as
 // std::int64_t, or as std::optional<std::int64_t> empty while the clock is not set:
 // `dated_handler`, parser.hpp) gets a Date field on every response it has a time for (RFC
@@ -198,6 +198,9 @@ private:
       };
   // An awaited handler that pulls the body (pulling_handler): called once the head is in.
   static constexpr bool pulling = awaited && pulling_handler<Handler>;
+  // Whether the connection watches the peer while the handler runs (awaited and mixed
+  // handlers; a streaming-only handler has no stop token for the peer's drop).
+  static constexpr bool watches_peer = awaited || mixed;
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const request_head& hd, const std::exception* e, response& rs) {
@@ -242,6 +245,34 @@ private:
     else
       return false;
   }
+  // What `in` holds of a pulling or streaming request's body without consuming it: the
+  // body is not all there yet, is all there with nothing after it, or is all there with
+  // bytes after it (a pipelined request).
+  enum class body_buffered : std::uint8_t { incomplete, complete, more };
+  // How a peer watch ended: still watching, the peer ended its stream, or a read failed.
+  enum class peer_loss : std::uint8_t { none, eof, failed };
+  // The peer watch of one request (detail/server_head.hpp's watch_peer): one read of `in`'s
+  // spare room at a time, by either the watch or the request's body reader, never both.
+  // `reader` is the request's body reader when it has one (a mixed request, or a pulling
+  // request); the watch reads body bytes into `in` for it (not steals them), keeps
+  // watching while the body is incomplete, and ends without a loss when the body is
+  // complete with a pipelined request after it (buffered or read later). `consumed` is what
+  // `in` held of this request when the handler ran; without a reader, bytes beyond it are
+  // already a pipelined request and end the watch without a loss. `reading` is true while
+  // a read is outstanding: `detach()` is refused then. `start_on_read` lets the body
+  // reader restart the watch as it returns to the handler; false during the post-handler
+  // drain.
+  struct peer_watch {
+    vtr::lease* in = nullptr;
+    io::cancel_source* dropped = nullptr; // handler stop, requested on loss
+    io::cancel_source quit;               // cancels the watch's read
+    vtr::task<void> task;                 // watch_peer, while it runs
+    body_reader* reader = nullptr;
+    std::size_t consumed = 0; // bytes of `in` holding this request
+    peer_loss lost = peer_loss::none;
+    bool reading = false;
+    bool start_on_read = false;
+  };
   // What a buffered handler's response sends (next() in turn): the head's own buffers when it
   // did not fit in front of the body, `first`, the body's further buffers, then `second` when
   // not empty; none when the response is held (decision 0052). `more` holds the buffers (the
@@ -283,6 +314,9 @@ private:
   enum class chunk_step : std::uint8_t { more, done, failed };
   // Reads more input into `in` (appending, up to its capacity).
   auto read_more(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
+  // Reads more of a request's head into `in`: the lease, with the bytes `in` already holds,
+  // goes to the stream, so a stream wrapper sees a request begun before the read returns.
+  auto read_head(vtr::lease& in, read_phase& ph, io::cancel_token stop) -> vtr::task<read_result>;
   // Parses the located head in `in` into the request's arena (arena_): the head's bytes are
   // copied there and parsed, so the head and its field entries live with the arena. The
   // failure to answer (503 when the arena's memory refused, the parser's status for a bad
@@ -340,11 +374,12 @@ private:
   // then the response sent as buffered_request sends one.
   vtr::task<bool> pulled_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
-  // While an awaited handler runs: reads into `in`'s spare room, and requests `dropped` (the
-  // handler's stop) when the peer ends its stream or the read fails, the peer gone. Data
-  // (a pipelined request, appended to `in`) or `quit` ends it. Started by resuming its
-  // handle, joined with `finished`.
-  vtr::task<void> watch_peer(vtr::lease& in, io::cancel_source& dropped, io::cancel_token quit);
+  // Reads into `in`'s spare room for a peer watch, requesting `w.dropped` (the handler's
+  // stop) when the peer ends its stream or a read fails, the peer gone. Data is appended to
+  // `in`; a pipelined request after a complete body (already buffered or read now) ends the
+  // watch without a loss, while an incomplete body keeps it watching. `w.quit` ends it.
+  // Started by resuming its handle, joined with `finished`.
+  vtr::task<void> watch_peer(peer_watch& w);
   // Awaits a task started without an await (its handle resumed): resumes the awaiter when
   // it finishes, then rethrows what it let escape.
   struct finished {
@@ -355,6 +390,15 @@ private:
     }
     void await_resume() { started.handle().promise().rethrow_failure(); }
   };
+  // Starts the watch when its request has room and it is not already running; throws what
+  // its frame allocation throws.
+  void start_peer_watch(peer_watch& w);
+  // Restarts a body reader's watch after `read()` hands bytes or its end back to the
+  // handler, when `start_on_read` allows and the peer is not lost.
+  void resume_watch(peer_watch* w);
+  // Cancels the watch's outstanding read and joins it, leaving `w.task` empty. Every way
+  // the handler ends goes through here before `in` is used again (or drained).
+  vtr::task<void> pause_watch(peer_watch& w);
   // After the handler (either kind): the 500 that replaces what a handler that threw left,
   // the head, and what goes out (respond's second half). `is_head` and `keep_alive` are
   // the request head's, read before the handler ran: a handler may take the arena the head
@@ -365,16 +409,15 @@ private:
   vtr::task<bool> stream_request(vtr::lease& in, std::size_t head_size, request_head& head,
                                  io::cancel_token stop);
   // A mixed handler's streamed request (decision 0117 item 6): its stop is the server's or
-  // the peer's drop; a request without a body is watched for that drop (watch_peer, reading
-  // into `in`'s spare room) while the handler streams. Set by start_watch before the
-  // handler, ended by the handler's caller (`quit`, then `finished`).
+  // the peer's drop; the request is watched for that drop (watch_peer, reading into `in`'s
+  // spare room) while the handler streams, sharing the reads with its body reader. Set by
+  // start_watch before the handler, ended by the handler's caller.
   struct streamed_watch {
     std::optional<io::linked_cancel_source> stop; // the handler's: response_stream::stop()
-    io::cancel_source quit;                       // ends the watch
-    vtr::task<void> task;                         // watch_peer, while it runs
+    peer_watch peer;
   };
   // Throws what the watch's frame allocation throws (inside the handler's catch).
-  void start_watch(vtr::lease& in, const request_head& head);
+  void start_watch(vtr::lease& in, body_reader& body);
   // The handler threw (decision 0096 item 19); called inside the catch, so it never
   // suspends: counts it and calls the handler's on_failure, when it has one, with the
   // exception (nullptr for one not derived from std::exception). on_failure and

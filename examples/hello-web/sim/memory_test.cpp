@@ -10,8 +10,11 @@
 // allocation larger than a page; the spare goes back before the count, so the pool's
 // numbers are the requests' alone. From the default pool: the router's body-pulling
 // coroutine (web::router::pull_body: hello.cpp's table has a body route, so every request
-// goes through it) and the connection's own frames (one under optimized Clang, two for a
-// POST, whose body is read; more where the compiler elides fewer). Everything else a
+// goes through it) and the connection's own frames (under optimized Clang, one for a
+// request without a body, the peer watch; a POST's body is read through two body_stream
+// reads and the peer watch is restarted around them, five frames per request in the
+// pipeline measure below, four for a connection's last request; more where the compiler
+// elides fewer). Everything else a
 // request needs is in its arena: the head and its fields, the response's text, a coroutine
 // handler's frame and, where Clang elides it, the frame of the task the handler awaits.
 //
@@ -264,9 +267,12 @@ constexpr std::string_view item_post = "POST /items HTTP/1.1\r\nHost: vtr\r\n"
 TEST_CASE("hello-web memory: a plain handler's request takes its arena's pages, the router's "
           "frame and the connection's") {
   // The arena's pages and runs, the router's pull_body frame (with its body reader's elided
-  // into it), and the connection's frames (one, two for the POST's body), under optimized
-  // Clang; the head, its field entries and what the handler writes are in the arena: each
-  // route's peak, in bytes, is the last column (the same on every 64-bit build).
+  // into it), and the connection's frames under optimized Clang: one for a request without
+  // a body (the peer watch), five for the POST (its body's two stream reads, and the peer
+  // watch started, restarted after each read and once more for the pipelined request that
+  // follows it in the measure's five-request connection); the head, its field entries and
+  // what the handler writes are in the arena: each route's peak, in bytes, is the last
+  // column (the same on every 64-bit build).
   for (const auto& [name, request, status, pages, runs, peak] :
        {std::tuple{"GET /", "GET / HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ", 1u, 0u, 64u},
         std::tuple{"GET /items/1", "GET /items/1 HTTP/1.1\r\nHost: vtr\r\n\r\n", "HTTP/1.1 200 ",
@@ -289,7 +295,7 @@ TEST_CASE("hello-web memory: a plain handler's request takes its arena's pages, 
     CHECK_EQ(r.runs, std::uint64_t{runs});
     if (elides) {
       CHECK_EQ(r.other, 1u);
-      CHECK_EQ(r.frames, post ? 2u : 1u);
+      CHECK_EQ(r.frames, post ? 5u : 1u);
     } else { // GCC keeps the body reader's frame (read_whole) out of pull_body's
       CHECK(r.other >= 1u && r.other <= (post ? 2u : 1u));
       CHECK(r.frames >= (post ? 2u : 1u));
