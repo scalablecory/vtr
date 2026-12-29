@@ -166,7 +166,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   (5 cases), `postgres_statement_test` (6 cases), `postgres_session_test` (21 cases): the
   layers without I/O, each length and order that a server can get wrong.
 - `postgres_database_test` (19 cases): the calls and their answers.
-- `postgres_trouble_test` (30 cases): lost connections, full and silent servers, limits.
+- `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (21 cases): what a caller is told, against what was done.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
