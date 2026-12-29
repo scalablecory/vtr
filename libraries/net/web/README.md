@@ -610,3 +610,16 @@ provisional):
 | none | 3.09 s | 31,994 B | 3.01 s | 25,967 B |
 | 1 | 4.84 s | 100,256 B | 5.44 s | 91,753 B |
 | 3 | 6.07 s | 121,917 B | 8.29 s | 119,885 B |
+
+A page of twelve rows with a number and a text in each (`benchmarks/web_page_bench.cpp`,
+1,117 bytes), beside the same page written by hand with a function that escapes
+(linux-clang, 2026-12-29, the same machine, three runs of each, 1-minute load 9,
+provisional):
+
+| | Time | Instructions (callgrind) |
+|---|---|---|
+| from pieces | 446 to 449 ns | 8,256 |
+| by hand | 552 to 560 ns | 8,475 |
+
+The hand-written one took 440 to 447 ns before another commit that left it as it is, so
+its time says that the two are alike, not that pieces are faster.

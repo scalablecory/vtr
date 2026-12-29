@@ -2,10 +2,10 @@
 
 The server that [the contract](../../contract.md) describes, on every processor that it is
 given, over HTTP/1.1, plain and by TLS. It passes `conformance.py` in both ways, without
-its cases for HTTP/2 and HTTP/3. It also has five of [TechEmpower's
-tests](../../techempower.md): `/plaintext`, `/json`, `/db`, `/queries` and `/updates`.
-Not done yet: `/fortunes` and `/cached-queries`, for which vtr needs a page from pieces
-that escape and a cache in the program; and a measurement.
+its cases for HTTP/2 and HTTP/3. It also has six of [TechEmpower's
+tests](../../techempower.md): `/plaintext`, `/json`, `/db`, `/queries`, `/fortunes` and
+`/updates`. Not done yet: `/cached-queries`, for which vtr needs a cache in the program;
+and a measurement.
 
 ```sh
 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
@@ -30,7 +30,7 @@ table of all calls is at the end of the file.
 | `answers.hpp` | the one form in which the shop says no |
 | `sessions.hpp` | tokens, and the filter that finds out who asks |
 | `store.hpp` | the statements for PostgreSQL |
-| `techempower.hpp` | the five tests of TechEmpower, with their statements |
+| `techempower.hpp` | the six tests of TechEmpower, with their statements |
 | `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
 | `tally.hpp` | what all cores have counted together |
 | `shop.hpp`, `main.cpp` | the server at its one or two addresses, and the command line |
@@ -55,10 +55,11 @@ Lines of source, without empty ones and those that hold a comment alone:
 | The counters of all cores | 86 | none | none |
 | All | 790 | 604 | 1,307 |
 
-The files with TechEmpower's calls, and Tokio's file for HTTP/3, are not counted. The same
-five calls take 110 lines here and 162 in Tokio's. The sums still do not compare like with
-like: both others serve HTTP/2 too, and their counters for the clients are their own code.
-The rows for the calls and the models have the same work in all three.
+The files with TechEmpower's calls, and Tokio's file for HTTP/3, are not counted. The five
+calls that Tokio's shop has as well take 110 lines here and 162 there; `/fortunes` takes
+26 more here. The sums still do not compare like with like: both others serve HTTP/2 too,
+and their counters for the clients are their own code. The rows for the calls and the
+models have the same work in all three.
 
 ## Where vtr made this shop write more
 
