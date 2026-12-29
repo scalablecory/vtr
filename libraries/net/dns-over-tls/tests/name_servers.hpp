@@ -1,7 +1,7 @@
 // Name servers that talk over streams, for the tests of the kept connections: each is a port of
 // the test's own machine on a made_up_network, and what it does with a connection and a question
 // is the test's to say. In the clear, so that a test sees every byte and thousands of runs take
-// seconds; what TLS adds is in dns_kept_secure_test.cpp.
+// seconds; what TLS adds is in dns_over_tls_secure_test.cpp.
 #pragma once
 
 #include <array>

@@ -55,10 +55,10 @@ Session resumption, raw public keys as RFC 7858 4.2 pins them, and falling back 
 server in the clear: a lookup fails instead.
 
 ## Verification
-`dns_kept_connections_test` (20 cases) has servers that answer late, in another order, in
-pieces, too long, not at all or to what nobody asked, that hang up, read nothing or are
+`dns_over_tls_connections_test` (20 cases) has servers that answer late, in another order,
+in pieces, too long, not at all or to what nobody asked, that hang up, read nothing or are
 not there, and 300 random evenings with two of them, after each of which all is well
-again. `dns_kept_memory_test` (1 case) refuses the memory for each part of a connection.
-`dns_kept_secure_test` (3 cases) runs over TLS: one connection for several questions, a
-goodbye whichever way it ends, a certificate for another name, and an owner that goes at
-any moment.
+again. `dns_over_tls_memory_test` (1 case) refuses the memory for each part of a
+connection. `dns_over_tls_secure_test` (3 cases) runs over TLS: one connection for several
+questions, a goodbye whichever way it ends, a certificate for another name, and an owner
+that goes at any moment.
