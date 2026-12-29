@@ -223,7 +223,7 @@ and 20 sign-ins.
 
 | | Default | Why |
 |---|---|---|
-| connections to PostgreSQL, for the whole server | at most 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. One small number for all would favor a client that sends many statements over one connection |
+| connections to PostgreSQL, for the whole server | at most 100, or one for each processor when a server has more than 100; within that, each server's own best number, which the run sets | PostgreSQL has a process for each, and 100 is its own default. vtr's cores share no connection, so each needs one. One small number for all would favor a client that sends many statements over one connection |
 | connections to memcached | at most 1,024 | memcached's own default |
 | largest request body | 16 KiB | ten lines of an order are far below it |
 | connections and requests | none | nobody configured one |

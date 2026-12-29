@@ -5,6 +5,9 @@
 //                          net::one_each<shop::services>(asked.servers), others, asked);
 #pragma once
 
+#include <cstdint>
+#include <format>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vtr/coro/task.hpp>
@@ -25,6 +28,16 @@ struct options {
   std::string_view certificate, key;   // the PEM files for it
   places servers;
 };
+
+// Why the shop cannot run on so many cores, each of which needs a connection to PostgreSQL. Empty
+// when it can.
+inline std::string too_few_connections(std::uint32_t most, std::uint32_t cores) {
+  if (most >= cores)
+    return {};
+  return std::format("--connections {} is fewer than its {} processors: give at least {}, or "
+                     "start it with fewer, as in: taskset -c 0-{} shop ...",
+                     most, cores, cores, most - 1);
+}
 
 // Serves on this core until Ctrl-C. `with` is the core's own, `others` and `asked` are for all.
 template <class Network>

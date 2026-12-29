@@ -15,6 +15,7 @@ MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads wait
 TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
+NEAR = 0.05  # of the server's processors: a row further from its share is none at that share
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
@@ -39,6 +40,7 @@ class Kept:
         self.without = {}
         self.about = {}  # of a server the lines on its settings, and on who judged it
         self.tree = {}  # of built.checked_out(), when the first start was made
+        self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -56,7 +58,18 @@ class Kept:
             return '%d of %d starts; the same command goes on' % (done, len(starts))
         if missing := [its for start in starts if (its := missing_in(start, row))]:
             return 'in %d of %d starts %s' % (len(missing), len(starts), missing[0])
-        return '' if starts else 'no start of it was asked for'
+        return self.other_share(name, row) if starts else 'no start of it was asked for'
+
+    def other_share(self, name, row):
+        """Why a row at a share of the server's processors is none at that share; empty: it is, or
+        it is another row."""
+        wanted = next((share for share in SHARES if share_row(share) == row), None)
+        used = side(self, name, row).seen('server_share') if wanted else []
+        if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
+            return ''
+        return 'it used %s of them%s, at the rate that was found for %d %%' % (
+            compare.share_text(statistics.fmean(used)),
+            ' in the mean of the starts' if len(used) > 1 else '', wanted)
 
     def files(self, name, row):
         return [start['rows'][row] for start in self.starts[name]]
@@ -73,6 +86,15 @@ def missing_in(start, row):
 def side(kept, name, row):
     """The start's numbers of one row, as compare.py reads them."""
     return compare.Side([file['loads'][0] for file in kept.files(name, row)])
+
+
+def not_full(its):
+    """In how many starts of a row at full load nobody was full, when the server was not in most;
+    0: it was, or nobody knows, or compare.py says who was in its place."""
+    others = [load['full'] for load in its.loads if load['full'] not in ('', 'server')]
+    if 2 * len(others) <= len(its.loads) or its.full_before_the_server():
+        return 0
+    return others.count('elsewhere')
 
 
 def merged(kept, name, rows):
@@ -108,7 +130,17 @@ class Pair:
             self.no_verdict = str(why)
             return
         self.loads = dict(zip(self.rows, loads, strict=True))
+        for row in kept.ways:
+            idle = [TITLES[name] for name in self.names
+                    if row in self.loads and not_full(side(kept, name, row))]
+            if idle and not self.loads[row].no_verdict:
+                self.loads[row].no_verdict = '%s could have done more' % ' and '.join(idle)
         self.beside = compare.not_alike(first, second)
+
+    def why_none(self):
+        """Why no row has a verdict, when it is the same for all; empty: it is not."""
+        whys = {load.no_verdict for load in self.loads.values()} or {self.no_verdict}
+        return whys.pop() if len(whys) == 1 else ''
 
     def line(self, row, name):
         load = self.loads.get(row)
@@ -178,13 +210,41 @@ def full_load(kept, notes):
         if why := kept.why_not(name, row):
             notes[name, why].append(WAYS[row])
             return 'not measured'
-        rates = side(kept, name, row).rates()
-        return '%s (%s to %s)' % tuple(map(compare.rate_text, (
-            compare.mean(rates), min(rates), max(rates))))
-    yield 'Requests a second at full load, the mean of the starts (the lowest to the highest):'
+        its = side(kept, name, row)
+        return of_starts(its.rates(), compare.rate_text) + (', NOT FULL' if not_full(its) else '')
+    yield 'Requests a second at full load%s:' % (
+        ', the mean of the starts (the lowest to the highest)'
+        if any(len(starts) > 1 for starts in kept.starts.values()) else '')
     yield from table(['', *(TITLES[name] for name in kept.servers), 'who was full'],
                      *([WAYS[row], *(cell(name, row) for name in kept.servers),
                         full_text(kept, row)] for row in kept.ways))
+    yield from idle_servers(kept)
+
+
+def of_starts(values, text):
+    """Their mean, and from where to where they went when there are several."""
+    return text(compare.mean(values)) + (
+        ' (%s to %s)' % (text(min(values)), text(max(values))) if len(values) > 1 else '')
+
+
+def idle_servers(kept):
+    """What is known of a server that was not full, though it got as many requests as it took."""
+    for name in kept.servers:
+        for row in kept.ways:
+            if kept.why_not(name, row) or not (count := not_full(its := side(kept, name, row))):
+                continue
+            seen = [(what, its.seen(part)) for what, part in (
+                ('the server', 'server_share'),
+                ('the busiest of its threads', 'server_busiest_thread'),
+                ('the databases', 'databases_share'))]
+            yield ('%s: by %s that is NOT its full load. In %d of %d starts nobody was full, so '
+                   'something held it up. Of their processors used: %s.' % (
+                       TITLES[name], WAYS[row], count, len(its.loads), ', '.join(
+                           '%s %s' % (what, compare.share_text(statistics.fmean(used)))
+                           for what, used in seen if used)))
+            if lines := sum('the server stood in line' in load['doubts'] for load in its.loads):
+                yield ('  In %d of them its threads stood in line for a processor: other programs '
+                       'were there, or its own threads for each other.' % lines)
 
 
 def median_time(kept, name, row, per_mille):
@@ -233,16 +293,17 @@ def memory(kept, way):
         if not kept.why_not(name, way):
             seen = side(kept, name, way).seen('server_memory')
             if seen:
-                yield [TITLES[name], '%s (%s to %s)' % tuple(map(compare.size_text, (
-                    compare.mean(seen), min(seen), max(seen))))]
+                yield [TITLES[name], of_starts(seen, compare.size_text)]
 
 
 def verdicts(pairs, rows):
+    beside = {tuple(pair.beside) for pair in pairs}
     for pair in pairs:
-        yield '%s beside %s:' % (TITLES[pair.names[1]], TITLES[pair.names[0]])
-        if pair.no_verdict:
-            yield '  no verdict: %s' % pair.no_verdict
+        title = '%s beside %s:' % (TITLES[pair.names[1]], TITLES[pair.names[0]])
+        if why := pair.why_none():
+            yield '%s no verdict: %s.' % (title, why)
             continue
+        yield title
         cells = []
         for row in rows:
             if row not in pair.loads:
@@ -254,8 +315,10 @@ def verdicts(pairs, rows):
                 continue
             cells += [['%s, %s' % (what, line.name), line.verdict()] for line in load.lines]
         yield from table(*cells)
-        if pair.beside:
+        if pair.beside and len(beside) > 1:
             yield '  Not alike either, and may be why: %s.' % '; '.join(pair.beside)
+    if len(beside) == 1 and (same := beside.pop()):
+        yield 'Not alike either, and may be why: %s.' % '; '.join(same)
 
 
 def programs(kept):
@@ -307,6 +370,13 @@ def reconnects(kept):
                            '' if row in ('http1', 'h2c') else ', each time with a TLS handshake'))
 
 
+def plain_settings(kept):
+    """What the page says near its top when nobody looked for the servers' best settings."""
+    return [] if kept.tuned else [
+        'NOT with their best settings: nobody looked for them, and each server has the same '
+        '(connections.py looks, and --settings takes what it finds).']
+
+
 def page(kept):
     """Its lines."""
     main, rates_way = kept.ways[0], rates_by(kept.ways)
@@ -315,9 +385,13 @@ def page(kept):
     waited, loads = disturbed(kept)
     out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were on '
            'the load tool\'s processors. Measure again on a quiet computer.' % (waited, loads),
-           ''] if waited > MOST_DISTURBED * loads else []
-    out += [pair.sentence(main) for pair in reversed(pairs)] or [
-        'No two servers were measured, so there is nothing to compare.']
+           *plain_settings(kept), ''] if waited > MOST_DISTURBED * loads else []
+    none = {pair.why_none() for pair in pairs}
+    none = none.pop() if len(none) == 1 else ''  # the same for all, and it is said once
+    first = ['No verdict on these servers: %s.' % none] if none else [
+        pair.sentence(main) for pair in reversed(pairs)] or [
+            'No two servers were measured, so there is nothing to compare.']
+    out += [first[0], *([] if out else plain_settings(kept)), *first[1:]]
     out += ['%s is not in this comparison: %s.' % (TITLES[name], why)
             for name in kept.servers if (why := kept.why_not(name, main))]
     count = len(next(iter(kept.starts.values()), []))
@@ -333,7 +407,7 @@ def page(kept):
         out += ['', 'Not measured:']
         out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
                 for (name, why), rows in notes.items()]
-    if pairs:
+    if pairs and not none:
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]
         out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '

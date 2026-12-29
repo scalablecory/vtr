@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Measures the suite's servers beside each other, and makes a page of it: the baseline.
 
-  suite.py FOLDER                   # all servers, ten starts of each in turns; about an hour
+  suite.py FOLDER                   # all servers, ten starts of each in turns
   suite.py FOLDER --starts 1        # tries it, without a verdict
   suite.py FOLDER --division 1/2/4 --ways http1,https
-                                    # processors of the server, the load tool and the databases
+                                    # processors of the server, the load tool and the databases;
+                                    # these two ways take about 75 minutes
 
 The same command goes on in a folder that was begun: what is there is not measured again, and when
 all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
@@ -313,6 +314,7 @@ class Suite:
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None):
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
+        self.tuned = given is not None
         self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
         self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
                       for name in servers}
@@ -353,11 +355,13 @@ class Suite:
             if os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            keep_json(self.path('programs.json'), {'tree': built.checked_out(), 'servers': {name: {
+            about_each = {name: {
                 'sources': '' if name in self.elsewhere else built.sources(name),
                 'collector': collector_of(self.programs[name], len(self.division.server)),
                 **self.given[name], 'note': self.notes.get(name, ''),
-                'ours': SERVERS[name].ours} for name in self.servers}})
+                'ours': SERVERS[name].ours} for name in self.servers}
+            keep_json(self.path('programs.json'), {
+                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -397,7 +401,8 @@ class Suite:
     def minutes(self, starts):
         """What so many starts take, about."""
         rows = len(self.ways) + 1 + len(suite_page.SHARES)
-        each = (12 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
+        # 40 s are the fresh database and server, and what the warm-ups add.
+        each = (40 + WARM_UP + (SHORT_WARM_UP + 1) * rows + FULL_SECONDS * len(self.ways)
                 + RATE_SECONDS * (rows - len(self.ways)))
         return starts * each / 60
 
@@ -576,7 +581,7 @@ class Suite:
         """What the folder holds, for the page."""
         out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
-        out.tree = programs['tree']
+        out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
         for name in self.servers:
             for way in self.ways:
                 if way not in SERVERS[name].speaks:

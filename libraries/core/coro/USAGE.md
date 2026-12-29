@@ -95,6 +95,39 @@ it with a `done`, and the coroutine goes on when somebody calls `done(answer)`:
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Ask for a whole list at once
+
+How many products a basket has is known only when the program runs. Put the tasks into a
+`std::vector` and give it away; `#include <vtr/coro/when_all_range.hpp>`:
+
+<!-- example: examples/coro_basket.cpp#basket -->
+```cpp
+vtr::task<void> show_basket(event_loop& loop, std::vector<int> products) {
+  std::vector<vtr::task<int>> asked;
+  for (const int product : products)
+    asked.push_back(price(loop, product));
+  const std::vector<int> cents = co_await vtr::when_all(std::move(asked));
+
+  for (std::size_t i = 0; i < products.size(); ++i)
+    std::printf("%d ms: product %d costs %d cents\n", loop.now, products[i], cents[i]);
+}
+```
+
+<!-- output: examples/coro_basket.out -->
+```text
+30 ms: product 1 costs 100 cents
+30 ms: product 3 costs 300 cents
+30 ms: product 2 costs 200 cents
+```
+
+The results have the order of the tasks, whichever came first. All of the tasks start at
+once: when a service should not get a thousand questions together, hand them over in
+parts. If one fails, see [When it goes wrong](#when-it-goes-wrong): it is as with two.
+
+The tasks and the results take their room from the vector's allocator. In a web handler
+that can be the request's arena: `vtr::alloc::arena_std_vector<vtr::task<int>>
+asked(arena);` from `<vtr/arena/arena_allocator.hpp>`.
+
 ## Know what it allocates
 
 A call of a coroutine makes a frame, one block of memory with its parameters and local
