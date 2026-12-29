@@ -39,6 +39,10 @@ Usage guide unchanged: a library that has TLS asks, and a program does not.
 - `system_network::hold_datagrams`, as `net-linux` has it: a new socket of Windows holds
   64 KiB.
 Usage guide unchanged: a server of QUIC asks, and its programs have few datagrams.
+- `net::run_on_every_core` (`system_cores.hpp`, decision 0289): a program once on each
+  core, whose listeners share one port, as `net-linux` has it, whose guide shows it.
+- Known hazards (README): What the cores share without saying so. A program that listens
+  anew for ever grows.
 - Known hazard (README): A VPN can count as a link.
 - Known hazard (README): A neighbor's direct answer can miss the program.
 - Known hazard (README): Two networks in one program are two loops.

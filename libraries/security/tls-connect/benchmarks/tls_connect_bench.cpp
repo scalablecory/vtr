@@ -27,6 +27,9 @@ task<void> serve(net::system_network& net, net::system_network::listener_type& d
         (void)co_await peer.hear({}); // its goodbye
     } catch (const failure&) {
     }
+    // By a reset, once the client has said goodbye: else each connection keeps one of the
+    // computer's ports for a minute (Linux) or two (Windows), and there are thousands.
+    peer.stream().abort();
     co_await peer.quiet();
   }
 }

@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <fstream>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
 #include <numeric>
 #include <optional>
 #include <sched.h>
@@ -167,7 +168,9 @@ TEST_CASE("net-linux cores: 64 connections are 16 for each of four cores, in one
         REQUIRE(core >= 0);
         ++had[static_cast<std::size_t>(core)];
       }
-      exact = had == std::array<int, cores>{16, 16, 16, 16};
+      std::array<int, cores> even{};
+      even.fill(64 / cores);
+      exact = had == even;
     });
   CHECK(exact);
 }
@@ -598,6 +601,17 @@ TEST_CASE("net-linux cores: a connection that no core took is closed") {
   char none = 0;
   CHECK_EQ(::recv(ends[1], &none, 1, MSG_DONTWAIT), 0);
   ::close(ends[1]);
+}
+
+TEST_CASE("net-linux cores: what is written to an accepted connection goes at once") {
+  net::detail::linux_cores::door door(any_port);
+  const client one(door.local_endpoint().port());
+  const auto got = door.accept();
+  REQUIRE(got.has_value());
+  int on = 0;
+  socklen_t size = sizeof on;
+  CHECK(::getsockopt(got->fd, IPPROTO_TCP, TCP_NODELAY, &on, &size) == 0 && on != 0);
+  net::detail::linux_cores::drop(*got);
 }
 
 TEST_CASE("net-linux cores: the lines for the person at the console") {
