@@ -710,8 +710,8 @@ std::optional<std::uint32_t> verify_device_token(const app::secret& key, std::st
 // The authenticate filter: the Authorization field to the caller it proves. No field, a
 // malformed field or an unknown token is 401 with the Bearer challenge; a valid token of
 // another role is refused later by a role filter with 403.
-web::result<caller, web::unauthorized_t<"Bearer">> authenticate(
-    web::field<"authorization"> given, const settings& cfg) {
+web::result<caller, web::unauthorized_t<"Bearer">> authenticate(web::field<"authorization"> given,
+                                                                const settings& cfg) {
   if (!given.present)
     return web::unauthorized<"Bearer">();
   const auto token = bearer_token(given.value);

@@ -191,11 +191,10 @@ TEST_CASE("http: an awaited handler answers when its peer half-closes after a bo
   afixture f;
   std::string reply;
   const instant start = f.w.now();
-  REQUIRE(f.run(exchange(
-      f,
-      "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx"
-      "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
-      &reply)));
+  REQUIRE(f.run(exchange(f,
+                         "POST /watch HTTP/1.1\r\nHost: a\r\nContent-Length: 1\r\n\r\nx"
+                         "GET /x HTTP/1.1\r\nHost: a\r\n\r\n",
+                         &reply)));
   CHECK(!f.h.stopped);
   CHECK(f.w.now() - start >= seconds(60)); // the handler's own sleep ended it, not the peer
   CHECK(reply.ends_with("\r\n\r\nwaited /x"));
@@ -221,8 +220,7 @@ TEST_CASE("http: an awaited handler stops when its peer resets while it waits af
 TEST_CASE("http: an awaited handler cannot detach its request while the peer is watched") {
   afixture f;
   std::string reply;
-  REQUIRE(f.run(
-      exchange(f, "GET /detach HTTP/1.1\r\nHost: a\r\n\r\n", &reply, 0, {}, false)));
+  REQUIRE(f.run(exchange(f, "GET /detach HTTP/1.1\r\nHost: a\r\n\r\n", &reply, 0, {}, false)));
   CHECK(!f.h.detached);
   CHECK_EQ(f.h.budget.refused, 1u);
   CHECK(reply.ends_with("\r\n\r\nwaited /detach")); // the connection served it
