@@ -19,6 +19,7 @@ import os
 import re
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -48,15 +49,23 @@ class Shop:
         self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|'})
         self.command = command
         self.server = None
-        self.port = database.free_port()
+        self.port, self.safe_port = database.free_port(), database.free_port()
+        self.certificate = os.path.join(self.data.sockets, 'server.pem')
 
     def start(self):
         self.data.start()
         path = os.path.join(self.data.sockets, 'server.log')
+        key = os.path.join(self.data.sockets, 'server.key')
+        subprocess.run(
+            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
+             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
         with open(path, 'wb') as log:
             self.server = subprocess.Popen(
                 [*self.command, '--listen', '127.0.0.1:%d' % self.port, *self.data.for_a_server(),
-                 '--connections', '20'], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                 '--connections', '20', '--listen-tls', '127.0.0.1:%d' % self.safe_port,
+                 '--certificate', self.certificate, '--key', key],
+                stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                 preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
@@ -474,6 +483,41 @@ class Database(Case):
         self.assertLessEqual(row['n'], 20)
 
 
+class Safe(Case):
+    """The same calls by TLS."""
+
+    def hello(self, *protocols, most=ssl.TLSVersion.TLSv1_3):
+        """A connection on which the client speaks these, and trusts this server alone."""
+        ways = ssl.create_default_context(cafile=shop.certificate)
+        ways.maximum_version = most
+        ways.set_alpn_protocols(protocols)
+        plain = socket.create_connection(('127.0.0.1', shop.safe_port), SECONDS)
+        try:
+            return ways.wrap_socket(plain, server_hostname='127.0.0.1')
+        except OSError:
+            plain.close()
+            raise
+
+    def test_the_same_answer_by_tls(self):
+        head = {'Authorization': 'Bearer ' + token_of(1)}
+        line = http.client.HTTPConnection('127.0.0.1', shop.safe_port, timeout=SECONDS)
+        with self.hello('http/1.1') as line.sock:
+            self.assertEqual(line.sock.version(), 'TLSv1.3')
+            self.assertEqual(line.sock.selected_alpn_protocol(), 'http/1.1')
+            line.request('GET', '/products/1', headers=head)
+            answer = Answer(line.getresponse())
+        self.assertEqual(answer.status, 200)
+        self.assertEqual(answer.body, shop.ask('GET', '/products/1', token_of(1)).body)
+
+    def test_http2_is_there_for_who_asks(self):
+        with self.hello('h2', 'http/1.1') as line:
+            self.assertEqual(line.selected_alpn_protocol(), 'h2')
+
+    def test_no_older_tls(self):
+        with self.assertRaises(ssl.SSLError):
+            self.hello('http/1.1', most=ssl.TLSVersion.TLSv1_2).close()
+
+
 class Neighbors(Case):
     """Last, by name and by main()'s order: they stop the two databases."""
 
@@ -530,7 +574,7 @@ def main():
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     cases = unittest.TestSuite(
         unittest.defaultTestLoader.loadTestsFromTestCase(kind)
-        for kind in (Accounts, Cache, Products, Orders, Database, Neighbors))
+        for kind in (Accounts, Cache, Products, Orders, Database, Safe, Neighbors))
     try:
         shop = Shop(sys.argv[1:])
         try:

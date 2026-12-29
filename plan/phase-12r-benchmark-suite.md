@@ -290,6 +290,11 @@ for each core. For the owner: point it at any server and read the table.
         vtr's own `tls`, `http2` and `quic` can hide a fault that both of its ends share.
         The report names the protocol that was spoken, for the two below too, and never
         takes another one in silence.
+    - [x] HTTP/1.1 by TLS 1.3, by hand (2026-12-28): `load` with 64 and 10,000 connections
+          against Kestrel, whose TLS is OpenSSL; no request lost or wrong. Kestrel speaks
+          TLS with `--listen-tls` (`benchmarks/suite/contract.md`, `conformance.py`).
+    - [ ] HTTP/2 and HTTP/3; and a script that repeats it, with a page that needs a
+          session: by hand the answer was the 401 that a request without one gets.
   - [ ] HTTP/2 over `http2::connection` in the client's role: `http2::client` sends in
         batches and cannot start a request at a set moment. By TLS alone. `--at-once` is
         the number of streams, as for HTTP/3.
@@ -300,8 +305,9 @@ for each core. For the owner: point it at any server and read the table.
         and with 40,000 on two addresses (`--addresses`): the times of 64, and about 3 KB
         each (`benchmarks/suite/load/README.md`, `load_program_test`). All are gone
         through before the first request is due and after the last, at no time between.
-    - [ ] The same with https, HTTP/2 and HTTP/3. A connection by TLS has 59,040 bytes of
-          `tls`'s own, so 10,000 take some 600 MB: by reading, not measured.
+    - [x] The same with https: 10,000 connections to Kestrel at 2,000 requests a second,
+          225 MB, so about 20 KB each (measured by hand, 2026-12-28).
+    - [ ] The same with HTTP/2 and HTTP/3.
 - [x] Every answer's status, length and content is checked against the first answer. Wrong
       answers and lost requests are counted apart, and are no requests done.
 - [ ] `--server-cpu 50` finds the rate (0285 item 4). A share that cannot be reached is

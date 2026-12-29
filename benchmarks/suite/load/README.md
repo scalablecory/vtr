@@ -165,20 +165,20 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz`.
   idle ones, a child that answers, a process apart, and other programs on the processors.
 - Mutations: `tests/mutations.json`.
 
-**Many connections** (2026-12-29, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,
-2 threads, on 4 processors of a Ryzen PC that other programs used as well, load average
-about 4): the times do not grow with the number of connections, which shows that the work
-for a request does not either.
+**Many connections** (2026-12-28, `plain_server.cpp` with a delay of 2 ms, `--rate 5000`,
+2 threads, on 4 threads of a Ryzen 9 5950X that other programs used as well, load average
+2 to 3; runs of 3 seconds): the times hardly grow with the number of connections.
 
-| Connections | P50 | P99 | The program's own part, P99 | Its peak memory |
-|---|---|---|---|---|
-| 64 | 2.06 ms | 2.15 ms | 35.6 us | 11.4 MB |
-| 10,000 | 2.06 ms | 2.15 ms | 35.8 us | 39.9 MB |
-| 40,000 on 2 addresses | 2.10 ms | 2.15 ms | 39.9 us | 142.9 MB |
+| Connections | Runs | P50 | P99 | The program's own part, P99 | Its peak memory |
+|---|---|---|---|---|---|
+| 64 | 1 | 2.09 ms | 2.13 ms | 34.0 us | 11.4 MB |
+| 10,000 | 1 | 2.10 ms | 2.15 ms | 37.1 us | 38.9 MB |
+| 40,000 on 2 addresses | 2 | 2.10 ms | 2.15 and 4.16 ms | 60.9 us | 140.9 MB |
 
-That is about 3 KB for each connection. One with larger answers has more to read into, at
-most 16 KiB. One address of a server takes about 28,000 connections, as many as Linux has
-ports for them; the program says how many `--addresses` more of them need.
+That is about 3 KB for each connection, and by TLS about 20 KB (10,000 to Kestrel). One
+with larger answers has more to read into, at most 16 KiB. One address of a server takes
+about 28,000 connections, as many as Linux has ports for them; the program says how many
+`--addresses` more of them need.
 
 Beside `wrk` 4.1.0 (2026-12-28, `plain_server.cpp` with a delay of 2 ms, 32 connections):
 in a closed loop the connections are the requests a second times the time of each, and by
