@@ -4,17 +4,20 @@
 // closed at drain_timeout, and serve's return once every slot has ended.
 #include "http3_server_scenario.hpp"
 
+#include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 using namespace http3_server_scenario;
 
 namespace {
 
-// The config of the stop cases: a drain deadline of `drain`.
-h3::server_config drain_config(time::duration drain) {
+// The config of the stop cases: a drain deadline of `drain`, and no idle bound or this one.
+h3::server_config drain_config(time::duration drain, time::duration idle = {}) {
   h3::server_config cfg;
   cfg.drain_timeout = drain;
+  cfg.idle_timeout = idle;
   return cfg;
 }
 
@@ -23,9 +26,9 @@ constexpr time::duration drain = time::seconds(5);
 // A scenario whose one request, "/slow", has its awaited handler running when it returns.
 struct slow_request {
   explicit slow_request(time::duration delay, bool close_when_done,
-                        time::duration drain_timeout = drain)
-      : handler{nullptr, delay},
-        sc(handler, {.latency = time::milliseconds(5)}, 1, drain_config(drain_timeout)) {
+                        time::duration drain_timeout = drain, time::duration idle_timeout = {})
+      : handler{nullptr, delay}, sc(handler, {.latency = time::milliseconds(5)}, 1,
+                                    drain_config(drain_timeout, idle_timeout)) {
     handler.ex = &sc.fx.ex;
     sc.app.close_when_done = close_when_done;
     sc.app.requests.push_back(get("/slow"));
@@ -307,6 +310,119 @@ TEST_CASE("http3 server: a connection whose handshake ends after the stop is clo
   CHECK(!late.app.requests[0].done || late.app.requests[0].status == 0);
   CHECK_EQ(sc.stats.connections, 1u); // never served
   CHECK_EQ(h.started, 1u);
+}
+
+TEST_CASE("http3 server: a stop's drain deadline holds when the server's timer fires for a "
+          "deadline that is gone") {
+  // A response stalls, so the timer is set for its stall deadline; the client reads it all and
+  // is silent from then on, held open by a request that it never ends. The timer finds nobody
+  // due, and nothing else happens before the drain's deadline.
+  streamer h;
+  h3::server_config cfg = drain_config(drain);
+  cfg.stall_timeout = time::seconds(1);
+  scenario<streamer> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
+  sc.app.close_when_done = false;
+  sc.app.read_budget = 0;
+  sc.app.requests.push_back(get("/big"));
+  h3::testing::exchange open = get("/open");
+  open.method = "POST";
+  open.body = "x";
+  open.open_ended = true;
+  sc.app.requests.push_back(open);
+  sc.fx.ex.spawn(fetch(sc.fx, sc.cs, sc.client, sc.ctls, sc.app, sc.fetched));
+  REQUIRE(sc.fx.run_until([&] { return sc.server.running() == 2; }));
+  (void)sc.fx.run_until([] { return false; }, time::milliseconds(500));
+  sc.app.read_budget = std::size_t{1} << 20;
+  poke(sc);
+  REQUIRE(sc.fx.run_until([&] { return sc.app.requests[0].done; }, time::milliseconds(300)));
+  sc.stop_server();
+  const time::instant stopped = sc.fx.ex.now();
+  REQUIRE(sc.fx.run_until([&] { return sc.client.state() != quic::conn_state::established; },
+                          drain + drain));
+  const time::duration took = sc.fx.ex.now() - stopped;
+  CHECK(took >= drain);
+  CHECK(took < drain + time::milliseconds(300));
+  CHECK_EQ(sc.stats.stall_timeouts, 0u);
+  CHECK_EQ(sc.stats.drain_closes, 1u);
+  REQUIRE(sc.fx.run_until([&] { return sc.served; }));
+}
+
+TEST_CASE("http3 server: a stop's early close comes before a later idle deadline") {
+  // The idle bound's GOAWAY has gone and is acknowledged, its close is due in ten seconds: the
+  // stop closes the connection after a closing period.
+  slow_request s(time::milliseconds(1), false, time::seconds(60), time::seconds(10));
+  REQUIRE(s.started);
+  REQUIRE(s.sc.fx.run_until([&] { return !s.sc.app.goaways.empty(); }));
+  (void)s.sc.fx.run_until([] { return false; }, time::seconds(1));
+  REQUIRE(s.sc.client.state() == quic::conn_state::established);
+  s.sc.stop_server();
+  const time::instant stopped = s.sc.fx.ex.now();
+  REQUIRE(s.sc.fx.run_until([&] { return s.sc.client.state() != quic::conn_state::established; }));
+  CHECK(s.sc.fx.ex.now() - stopped < time::milliseconds(500));
+  CHECK_EQ(s.sc.stats.acknowledged_closes, 1u);
+  REQUIRE(s.sc.fx.run_until([&] { return s.sc.served; }));
+}
+
+namespace {
+
+// A server of one slot that can refuse a client its TLS session, and one client, answered.
+struct refusing {
+  explicit refusing(time::duration handler_runs)
+      : handler{&fx.ex, handler_runs},
+        ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {this, &make}}, side->slots,
+           records),
+        sock(*socket_t::bind(fx.net, fx.server_ep)),
+        server(sock, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats),
+        first(fx, at(3, 50000), 11) {
+    first.app.requests[0].path = "/slow";
+    fx.ex.spawn(serve(server, ep, stop.token(), served));
+    fx.ex.spawn(dial(fx, first));
+  }
+  ~refusing() { (void)fx.shutdown(); }
+  static quic::tls_session* make(void* p, std::size_t slot) noexcept {
+    auto& self = *static_cast<refusing*>(p);
+    return self.refuse ? nullptr : server_side<1>::make(self.side.get(), slot);
+  }
+  fixture fx;
+  awaited_handler handler;
+  h3::server_config config = drain_config(drain);
+  h3::server_stats stats{};
+  quic::driver_stats dstats{};
+  std::unique_ptr<server_side<1>> side = std::make_unique<server_side<1>>();
+  std::array<quic::closed_connection, 2> records;
+  bool refuse = false, served = false;
+  io::cancel_source stop;
+  quic::endpoint ep;
+  socket_t sock;
+  h3::server<socket_t, exec::executor, awaited_handler> server;
+  peer first;
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a stop ends though the last connection's slot went to a client that was "
+          "refused") {
+  // The last connection is in its closing period, closed once it had acknowledged everything
+  // or at the drain's deadline; a new client gets its slot and no TLS session.
+  for (const bool at_deadline : {false, true}) {
+    refusing s(at_deadline ? time::seconds(3600) : time::milliseconds(1));
+    REQUIRE(s.fx.run_until(
+        [&] { return at_deadline ? s.server.running() == 1 : s.first.app.requests[0].done; }));
+    s.stop.request_cancel();
+    const quic::connection& slot = s.side->conn[0];
+    REQUIRE(s.fx.run_until([&] { return slot.state() == quic::conn_state::closing; }, drain * 2));
+    CHECK_EQ(s.stats.drain_closes, at_deadline ? 1u : 0u);
+    s.refuse = true;
+    const time::instant came = s.fx.ex.now();
+    peer late(s.fx, at(4, 50001), 12);
+    s.fx.ex.spawn(dial(s.fx, late));
+    REQUIRE(s.fx.run_until([&] { return s.served; }, time::seconds(60)));
+    CHECK(s.fx.ex.now() - came < time::milliseconds(20)); // at once
+    CHECK_EQ(s.ep.statistics().refused, 1u);
+    REQUIRE(s.fx.run_until([&] { return late.done; })); // it was told
+    CHECK_EQ(late.conn.close_reason().code,
+             static_cast<std::uint64_t>(quic::transport_error::connection_refused));
+  }
 }
 
 TEST_CASE("http3 server: valid refuses a negative drain deadline") {
