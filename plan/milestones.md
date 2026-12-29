@@ -121,7 +121,9 @@ says where they are now. Where the two differ:
   the stream contract (adopted in M5, before HTTP/3), 11's benchmarks and single-protocol
   footprint checks, and the showcase's numbers (requests per second per HTTP version,
   latency, image size, memory at idle and under load) recorded on each host, and
-  TechEmpower's benchmarks (the owner, 2026-12-25; phase 12h). Reached when every open cost
+  TechEmpower's benchmarks (the owner, 2026-12-25; phase 12h), and the benchmark suite (the
+  owner's request of 2026-12-28, phase 12r: a load tool and one REST application on vtr,
+  Tokio and ASP.NET Core; placed here by the lead). Reached when every open cost
   item on the path is closed or its gap is accepted by the owner.
   The owner also assigned security-related diagnostics to M6 for another agent on
   2026-12-19; their carried items remain open in phase 12h. The intermittent host HTTPS
