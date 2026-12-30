@@ -469,10 +469,9 @@ for each core. For the owner: point it at any server and read the table.
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
     - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
-  - [x] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`
-        (exit code 3: all four ways passed, without HTTP/3).
-  - [ ] On Windows: the same run with `beside.py`.
-  - [ ] HTTP/3.
+  - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
+        processor (2026-12-29; on Windows on three too, without HTTP/3).
+  - [ ] HTTP/3 on several processors.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
