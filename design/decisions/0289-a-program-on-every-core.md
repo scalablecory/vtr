@@ -193,8 +193,10 @@ On a computer without an operating system:
   back. A card that is done with its frames in another order makes the division wrong for
   a moment, never the sum. `stack::retry_output` stays: the stack's own pause doubles
   after each retry that does not send all, which a busy connection never does, so core 0
-  tells its stack when half of its frames have left, or after a millisecond. The end waits
-  for what the others have sent, within the time that a network has to leave.
+  tells its stack when half of its frames have left, or after a millisecond. Without that
+  a connection beside three cores that keep a card of 16 places full sends 2,070 frames in
+  a second of the simulation, and 2,583 with it. The end waits for what the others have
+  sent, within the time that a network has to leave.
 - **32.** `net::steer` names the core for a frame by a keyed hash, or by the port for what
   a core opened itself. A core that does not know the frame passes it on, and the last one
   answers for the machine. So there is no table of connections that a stranger could fill,

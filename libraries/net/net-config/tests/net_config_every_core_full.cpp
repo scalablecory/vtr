@@ -134,7 +134,7 @@ TEST_CASE("every core: a connection of the first core has its part of a card tha
       its);
   const std::size_t frames = at.bytes / 1'400;
   std::printf("%zu frames of the connection, %zu datagrams\n", frames, at.datagrams);
-  CHECK(frames > 2'000);
+  CHECK(frames > 2'300); // 2,070 when core 0's stack is not told that its frames have left
   CHECK(at.datagrams > 2 * frames);
 }
 

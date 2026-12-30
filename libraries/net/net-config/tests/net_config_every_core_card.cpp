@@ -176,6 +176,24 @@ TEST_CASE("every core: a frame for a cable that is out does not wait for a place
   CHECK(it.all.nothing_out()); // lost, as on a cable
 }
 
+TEST_CASE("every core: the last frame of the others, which the card refused, is still to be sent") {
+  first_core it(4, 4);
+  it.board.places = 4;
+  (void)it.turn();
+  while (it.sends()) { // all places, while nobody waits
+  }
+  CHECK(!it.card.has_to_send());
+  REQUIRE(it.other_sends(1));
+  (void)it.turn();
+  CHECK(it.all.nothing_out()); // it has left its ring
+  CHECK(it.card.has_to_send());
+  it.board.room = 1;
+  it.now = it.now + 1_ms;
+  (void)it.turn();
+  CHECK_EQ(it.board.sizes.size(), 5u);
+  CHECK(!it.card.has_to_send());
+}
+
 TEST_CASE("every core: a card has no more frames than are counted") {
   first_core it(4, plenty);
   (void)it.turn();
