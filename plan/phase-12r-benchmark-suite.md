@@ -157,11 +157,11 @@ for each core. For the owner: point it at any server and read the table.
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
     - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
-      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
-            now, the most that `hv_run.py` gives; not tried again.
-      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
-            rule named load.exe after it. The owner's yes was for that run; the other rows
-            wait for another.
+      - [ ] 10,000 connections: the image had places for 4,096, and the load tool waited 5 s
+            for each of the others. It has 100,000 now. KVM, 4,096 MB: h2 in 27 s, http1 in
+            16 s, and 20,000 by h2 do not end it. Not tried on Hyper-V again.
+      - [ ] HTTP/3, which `--hyperv` asks for too (the owner's yes, 2026-12-29): `me` and
+            `browse` worked; the other rows were not tried.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
