@@ -4,11 +4,14 @@ here. Started by hand, since it needs Windows: join_test.py [unittest's words]
 
 Windows reaches both on 127.0.0.1 of WSL. The program that carries that puts the ends of a
 connection a little later than one computer would, so each wait here has room."""
+import concurrent.futures
+import contextlib
 import os
 import socket
 import struct
 import subprocess
 import sys
+import threading
 import time
 import unittest
 
@@ -206,6 +209,50 @@ class Join(unittest.TestCase):
         self.assertGreater(calls, 3)
         self.assertLess(calls, 12)  # after 0.1, 0.2, 0.4, 0.8 s and then each second
 
+    def test_a_dead_database_does_not_make_it_call_all_the_time(self):
+        self.start('p:100')
+        self.database.close()
+        self.bound_calls()
+
+    def test_a_database_that_ends_each_call_does_not_either(self):
+        # As Windows does it for a while for a port that WSL has closed.
+        self.start('p:100')
+
+        def end_each():
+            with contextlib.suppress(OSError):
+                while True:
+                    self.database.accept()[0].close()
+        threading.Thread(target=end_each, daemon=True).start()
+        self.bound_calls()
+
+    def test_a_machine_that_always_speaks_too_early_does_not_either(self):
+        self.start('p:100')
+        self.database.close()  # so that its bytes are there before the database
+        self.bound_calls(THEIRS + b'and more')
+
+    def bound_calls(self, word=THEIRS):
+        """The machine takes each connection as soon as it comes, whatever became of the last."""
+        calls, until = [], time.monotonic() + 5
+
+        def take():
+            while time.monotonic() < until and len(calls) < MANY:
+                with contextlib.suppress(OSError):
+                    connection, _ = self.machine.accept()
+                    self.addCleanup(connection.close)
+                    connection.settimeout(SECONDS)
+                    read(connection, 33)
+                    connection.sendall(word)
+                    calls.append(1)
+        MANY = 3000
+        self.machine.settimeout(0.5)
+        with concurrent.futures.ThreadPoolExecutor(16) as together:
+            for _ in range(16):
+                together.submit(take)
+        print('%d connections in %.1f s without an answer of the database' % (
+            len(calls), time.monotonic() - until + 5))
+        self.assertGreater(len(calls), 100)
+        self.assertLess(len(calls), 1000)  # each of the 100 after 0.1, 0.2, 0.4, 0.8 s, then 1 s
+
     def test_wrong_words_are_refused(self):
         def status(machine, kind, secrets=OURS + THEIRS):
             done = subprocess.run([beside.of_ours(), 'join', '5', machine, kind], cwd='/mnt/c',
@@ -216,13 +263,42 @@ class Join(unittest.TestCase):
         good = 'p:1:127.0.0.1:1'
         self.assertEqual(status('127.0.0.1:1', good), 0)
         # To port 0 no system sends anything, so nobody is called when the check is broken.
-        self.assertEqual(status('172.31.255.254:0', good), 0)
-        for machine in ('172.32.0.1:0', '172.15.255.255:0', '192.0.2.1:0', 'shop:0'):
+        for machine in ('172.32.0.1:0', '192.0.2.1:0', '[::1]:0', 'shop:0'):
             self.assertEqual(status(machine, good), 2, machine)
         for kind in ('p:1:172.16.0.1:1', 'p:0:127.0.0.1:1', 'pp:1:127.0.0.1:1', 'p'):
             self.assertEqual(status('127.0.0.1:1', kind), 2, kind)
         for secrets in (OURS, OURS + THEIRS + b'\0', b''):
             self.assertEqual(status('127.0.0.1:1', good, secrets), 2)
+
+
+class Way(unittest.TestCase):
+    """Which addresses it calls (Switch.cs), for adapters that are made up."""
+    SWITCH = 'vEthernet (Default Switch)='
+    OFFICE = 'Ethernet=172.20.0.9/16'  # of the same private range
+
+    def way(self, machine, *adapters):
+        """(our address on the way to the machine, or why there is none; the exit status)."""
+        done = subprocess.run([beside.of_ours(), 'way', '5', machine, *adapters], cwd='/mnt/c',
+                              stdin=subprocess.DEVNULL, capture_output=True, check=False)
+        self.assertEqual(done.stderr, b'')
+        return done.stdout.decode().strip(), done.returncode
+
+    def test_only_an_address_in_the_switchs_own_network(self):
+        there = self.OFFICE, self.SWITCH + '172.23.64.1/20'
+        for machine in ('172.23.64.2', '172.23.70.9', '172.23.79.254'):
+            self.assertEqual(self.way(machine, *there), ('172.23.64.1', 0))
+        # The network's own, Windows' own, the one for all, the nearest outside, the office's.
+        for machine in ('172.23.64.0', '172.23.64.1', '172.23.79.255', '172.23.63.255',
+                        '172.23.80.0', '172.20.0.10'):
+            said, status = self.way(machine, *there)
+            self.assertEqual(status, 2, machine)
+            self.assertIn('is no machine', said)
+
+    def test_without_the_switch_nobody_is_called(self):
+        for others in ((), (self.OFFICE,), ('vEthernet (WSL)=172.20.0.1/20',)):
+            said, status = self.way('172.20.0.10', *others)
+            self.assertEqual(status, 2)
+            self.assertIn('no adapter "vEthernet (Default Switch)"', said)
 
 
 class Through(unittest.TestCase):
