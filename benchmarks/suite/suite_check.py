@@ -54,8 +54,8 @@ TO_FILL_A_MACHINE = 128
 COUNTED = (  # the difference is measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are, up to 14 points off from what its host',
     'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, while',
-    'by our reckoning the program that joins it to memcached for `me` is full before it. So its',
-    'shares are not to be compared with those of a program on Linux or Windows.')
+    '`me` also passes the program that joins it to memcached. So its shares are not to be compared',
+    'with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share, a second each; then two of four (most_looks in load/share.hpp)
@@ -129,9 +129,8 @@ def rows_of(asked):
 
 
 ROWS = rows_of(suite_rows.ROWS)
-# What a machine is asked instead. An answer to `cached-queries` leaves it without the joiner, whose
-# one processor is full before the machine's (that is reckoned: some 20 us for each `me`), and is
-# twice the work of `me`: so the load tool, which is on this computer too, can fill it.
+# What a machine is asked instead. It answers `cached-queries` alone, while `me` also passes the
+# joiner; and that is twice the work of `me`, for the load tool is on this computer too.
 ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
                               title='%s at ' + SHARES + ' %', connections=TO_FILL_A_MACHINE,
                               fills=True)}
