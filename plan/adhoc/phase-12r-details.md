@@ -128,6 +128,18 @@ with an older commit):
 The case of the two passwords compares measured work, so on a busy computer it may fail by
 itself. When it does so in a quiet hour, that is a finding about the server.
 
+## Open in the check of every cell
+
+**ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
+PC): in 2 of 2 runs of `suite.py --try` the load tool refused the row. In one the shop had
+asked memcached for 1,252 sessions and answered 28,794 requests that had one. Claude's
+reading, not tried: its memcached client gives up after a second (`Program.cs`) and the
+shop asks PostgreSQL. In the check's shorter load the row worked.
+
+**How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
+vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
+by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.

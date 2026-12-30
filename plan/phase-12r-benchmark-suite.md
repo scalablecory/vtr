@@ -144,31 +144,44 @@ In benchmarks/suite/load: a program in C++ over `net::network`, one thread and o
 for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
-      table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
-  - [ ] vtr's shop by HTTP/3.
-  - [ ] TechEmpower's rows against the two programs that were made for them.
+      table has the holes. On 2026-12-29 all did on Linux but what stands below.
+  - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
+        vtr's by HTTP/3, of which 35 worked later.
+  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] vtr's search for a share by HTTPS failed at 75 % in 2 of 2 whole tables; none
           has been made since its repair
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
-    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
-          by two ways, and vtr's by four took 11.9 alone.
+    - [ ] The whole table takes more than its limit of ten minutes, on Linux too
+          ([times](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
   - [ ] Columns for the shop as an image.
     - [x] Windows joins the machine on Hyper-V with the databases in WSL:
           `beside.exe join` calls both, and two secrets come before a database is called
           (`join_test.py`, against a machine that is made up).
     - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2
       processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
-          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
+          and the whole way works with it under KVM: the load tool and `beside.exe` on
+          Windows.
+    - [ ] The same on Hyper-V: nothing has run there yet, and the image's path in
+          `on_hyperv.py` is a guess until it is built.
+    - [ ] `--machine` with `image.py` loses connections that come at once: QEMU's own
+          network lets one wait at a port. 28 of its 142 cells failed so, most of them by
+          h2c or with 2,000 connections. Over a cable (`beside_the_image.py`) no request
+          went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [ ] The long run, as one of a minute.
-  - [ ] `suite.py` measures each row that the check has, from one list of rows.
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
+        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
+    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
+          for few of its sessions (the page with the times). Not tried on a quiet
+          computer.
+    - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
       ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
@@ -414,7 +427,9 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
-    - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
+    - [x] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share:
+          no report, and 209 without the guard (2026-12-29, by hand).
+    - [ ] The same over HTTP/2.
   - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
         processor (2026-12-29; on Windows on three too, without HTTP/3).
   - [ ] HTTP/3 on several processors.
@@ -440,10 +455,20 @@ for each core. For the owner: point it at any server and read the table.
 ### 5. Hyper-V without an operating system, on one core
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
-      of Windows. It turns itself off when nobody asks it anything for 10 seconds.
-  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run
-        16, 2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the
-        card's receive ring, the tap or the machine's own stack lost it is not known.
+      of Windows. It ends 10 seconds after its joiner has gone.
+  - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
+        over all five ways on KVM, through `beside_the_image.py`.
+  - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
+        stranger at the joiner's port, and each way to end.
+    - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
+          joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
+        measured with the baseline.
+  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
+        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
+        receive ring, the tap or the machine's own stack lost it is not known.
+  - [ ] That `conformance.py` sees when a machine listens (its ports are not this
+        computer's) has no test but its own runs.
 
 ### 6. A profile in one command
 
