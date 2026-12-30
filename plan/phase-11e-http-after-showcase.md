@@ -56,6 +56,8 @@ WebSockets' permessage-deflate follows 12d's `compress`.
         shop's image, of 128 connections a second, 1 to 54 had no answer in 5 s in 28 of
         30 seconds with eight, and none with the longer queue (KVM, 2026-12-29). For the
         images of `web-host` a twin sends 100 datagrams while nobody reads.
+  - [ ] The same shown on an image of `platforms/web-host` under KVM: many new
+        connections a second over HTTP/3, each with its answer.
   - [x] `web::serve` with `web::h3` over a network without `hold_datagrams` does not
         compile, and says that a class around a network passes the call on
         (`web_server_refused_27`).

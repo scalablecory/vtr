@@ -138,6 +138,7 @@ to 4). This file is how tests are written here.
 - A count in output is asserted as a whole line or word, never a substring ("1 item(s)"
   also matches "11 item(s)"). A displayed number's check bounds its value, not only its
   form. A test's expected output is written from the formatter's code, not from memory.
+  One that holds times is not rewritten before many seeds say whether the change is real.
   A check of a value a real host computes (an offset, a timestamp) runs on that host as
   soon as it is written: a bound taken from the twin does not hold there.
 - For every exchange with a peer, a case for each thing the peer may do: accept, refuse,
