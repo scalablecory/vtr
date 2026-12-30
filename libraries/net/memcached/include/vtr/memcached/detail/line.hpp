@@ -10,10 +10,15 @@
 //
 // What a line holds has these bounds. A call waits for `within`. Once the server owes an answer
 // for that long, and said nothing for that long, the line is quiet: the keeper sends nothing more
-// on it. When the first answer is late by `patience` as well, the line ends. A fill is not taken
-// while a write has been under way for a quarter of `within`, nor while more waits than one of the
-// largest values. So of values there are never more here than two of the largest, and as much again
-// on its way.
+// on it. It is quiet too while the oldest answer is late by `patience` as well, whatever comes: so
+// the list does not grow behind a server that says a little from time to time. The line ends when
+// no answer was completed for `within` and `patience`. A fill is not taken while a write has been
+// under way for a quarter of `within`, nor while more waits than one of the largest values. So of
+// values there are never more here than two of the largest, and as much again on its way.
+//
+// An answer can be late because the program itself computed: then it is there and was not read. So
+// before the line ends it looks twice, half a `patience` apart, and a look that comes later than
+// its time by as much is a first one again.
 #pragma once
 
 #include <array>
@@ -161,13 +166,16 @@ private:
   place where_;
   time::duration within_;
   std::size_t largest_value_;
-  bool open_ = false;    // there is a stream
-  time::instant start_;  // when it was made, and from open_ on when it was opened
-  bool proven_ = false;  // it said that it is alive
-  bool useful_ = false;  // it answered a call
-  time::instant heard_;  // when something came last; at first when the line was made
-  time::instant writes_; // when the write that is under way began
-  watch watch_;          // set while anything is owed: see look()
+  bool open_ = false;   // there is a stream
+  time::instant start_; // when it was made, and from open_ on when it was opened
+  bool proven_ = false; // it said that it is alive
+  bool useful_ = false; // it answered a call
+  time::instant heard_; // when something came last; at first when the line was made
+  time::instant answered_ = time::instant::min(); // when an answer was complete last
+  time::instant doubted_ = time::instant::min();  // the end that look() has seen coming, and when
+  time::instant gives_up_{};                      // it ends the line, if that is still its end
+  time::instant writes_;                          // when the write that is under way began
+  watch watch_;                                   // set while anything is owed: see look()
 
   intrusive_list<open_place> places_; // that were given on it, and are neither used nor given back
   growing_ring<owed> owes_;           // in the order in which the answers come
