@@ -884,6 +884,8 @@ class Suite:
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
         out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
         out.trial = self.trial
+        rates = {name: read_json(self.path('rates-%s.json' % name)) or {} for name in self.servers}
+        out.common = suite_page.common_of(self.of_the_main_way(rates))
         for name in self.servers:
             for way in self.ways:
                 if why := self.not_there(name, way):
@@ -893,7 +895,7 @@ class Suite:
                 out.without[name, None] = its['why']
             elif name in self.unfound:
                 out.without[name, None] = self.unfound[name]
-            for way, found in (read_json(self.path('rates-%s.json' % name)) or {}).items():
+            for way, found in rates[name].items():
                 for share, rate in found.items():
                     if not isinstance(rate, int):
                         out.without[name, suite_page.share_row(int(share), way)] = rate
@@ -953,16 +955,15 @@ class Suite:
                         self.unfound[name] = str(why).splitlines()[0]
                         print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
                 names = list(rates)
-                found = [its.get(suite_page.rates_by(self.ways), {}) for its in rates.values()]
-                # Of a server that does not reach 75 %, the highest one that was found.
-                common = min(filter(None, (max(filter(lambda rate: isinstance(rate, int),
-                                                      its.values()), default=None)
-                                           for its in found)), default=None)
+                common, *_ = suite_page.common_of(self.of_the_main_way(rates)) or [None]
                 self.cold = self.cold_of(names)
                 print('%d starts, about %.1f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
                 self.measure({name: self.rows_of(name, rates[name], common) for name in names})
         return self.write_page()
+
+    def of_the_main_way(self, rates):
+        return {name: its.get(suite_page.rates_by(self.ways), {}) for name, its in rates.items()}
 
     def write_page(self):
         kept = self.kept()

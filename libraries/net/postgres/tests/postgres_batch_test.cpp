@@ -407,6 +407,42 @@ TEST_CASE("postgres: a batch whose caller is destroyed leaves the connection to 
       {.connections = 1, .within = 10_min});
 }
 
+TEST_CASE("postgres: a batch that goes in the moment of its turn leaves it to a transaction") {
+  run(
+      [](place& here) -> task<void> {
+        auto buy = co_await here.shop.begin();
+        (void)co_await buy.execute(take_one, std::int64_t{1});
+        // The other connection has all that it can take, for a minute.
+        arena_of_a_test theirs;
+        batch full(here.shop, theirs.arena);
+        for (int each = 0; each != 64; ++each)
+          (void)full.execute(slow_write, std::int64_t{60});
+        held busy = hold(full.run());
+        (void)co_await here.wait(100_ms);
+
+        auto goes = std::make_unique<slow_batch>(here, 5, true);
+        held caller = hold(run_it(*goes));
+        static std::optional<time::instant> lent;
+        lent.reset();
+        const auto buys = [](place& at) -> task<void> {
+          auto mine = co_await at.shop.begin();
+          lent = at.net.loop().now();
+          co_await mine.commit();
+        };
+        held waits = hold(buys(here));
+        const auto commits = [](postgres::transaction& of) -> task<void> { co_await of.commit(); };
+        const auto from = here.net.loop().now();
+        held commit = hold(commits(buy)); // it wakes the batch, which has not run yet
+        CHECK(!lent);
+        caller.destroy();
+        (void)co_await here.wait(1_s);
+        REQUIRE(lent);
+        CHECK(*lent - from < 1_ms);
+        CHECK_EQ(here.shop.stats().lent, 0u);
+      },
+      {.connections = 2, .within = 10_min});
+}
+
 TEST_CASE("postgres: a batch without statements asks nothing, and one is like any other") {
   run([](place& here) -> task<void> {
     arena_of_a_test mine;

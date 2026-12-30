@@ -272,13 +272,17 @@ TEST_CASE("postgres: one connection that is on its way is enough beside a transa
     way = here.net.loop().now() - from;
   });
   run([](place& here) -> task<void> {
-    // Somebody asks while the first connection signs in, so a second one is begun.
+    // Without a password the first connection is there after two ways and has its answer after
+    // three. In between somebody else asks, and a second one is begun. The first one serves both,
+    // and has nothing to do from four ways on until the second is there, after four and a half.
     const auto late = [](place& at) -> task<void> {
-      (void)co_await at.wait(way * 3);
+      (void)co_await at.wait(way * 5 / 2);
       (void)co_await at.shop.one<std::int64_t>(count_products);
     };
     const auto sale = [](place& at) -> task<void> {
       (void)co_await at.shop.one<std::int64_t>(count_products);
+      (void)co_await at.wait(way * 5 / 4);
+      CHECK_EQ(at.server.connections, 2u);
       const auto from = at.net.loop().now();
       auto buy = co_await at.shop.begin();
       CHECK(at.net.loop().now() == from);
@@ -289,6 +293,29 @@ TEST_CASE("postgres: one connection that is on its way is enough beside a transa
     co_await vtr::when_all(late(here), sale(here));
     CHECK_EQ(here.server.connections, 2u);
   });
+}
+
+static task<void> asks_once(place& here) {
+  (void)co_await here.shop.one<std::int64_t>(count_products);
+}
+TEST_CASE("postgres: three that come at once get three connections and not four") {
+  run([](place& here) -> task<void> {
+    co_await vtr::when_all(sale_with_a_single(here, 1_s), sale_with_a_single(here, 1_s),
+                           here.shop.one<std::int64_t>(count_products));
+    CHECK_EQ(here.server.connections, 3u);
+  });
+  // Nor many more than there are callers when these are many.
+  run(
+      [](place& here) -> task<void> {
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          for (int each = 0; each != 4; ++each)
+            scope.start(sale_with_a_single(here, 1_s));
+          for (int each = 0; each != 8; ++each)
+            scope.start(asks_once(here));
+        });
+        CHECK(here.server.connections <= 12);
+      },
+      {.connections = 32});
 }
 
 TEST_CASE("postgres: a server that has fewer places than was thought still serves single ones") {

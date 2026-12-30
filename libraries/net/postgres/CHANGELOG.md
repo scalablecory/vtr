@@ -21,6 +21,10 @@ Usage guide unchanged: a program calls it as before.
   it, and another is opened behind it. It waited for the other one's sign-in before, three
   ways there and back. A single statement right behind it waits for that now.
 Usage guide unchanged: a program calls it as before.
+- No connection is opened for a transaction that gets one in the same moment. Four
+  transactions and eight single statements at once had 22 connections, and have 12 at
+  most.
+Usage guide unchanged: a program calls it as before.
 - `postgres::batch`: many statements that one caller sends in one piece and waits for
   once. 500 of them by `when_all` wait three times or more, since a connection takes 64 at
   once. When a batch goes with statements that were never sent, `database_stats::unsent`

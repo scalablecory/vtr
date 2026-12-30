@@ -427,6 +427,7 @@ for each core. For the owner: point it at any server and read the table.
   - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
   - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
         `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [x] [First use](adhoc/phase-12r-details.md#a-statements-first-use) in two round trips.
   - [ ] A long batch that nobody waits for, on a server without a cancel key
         ([details](adhoc/phase-12r-details.md#an-open-case-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not

@@ -52,6 +52,15 @@ def share_rows(ways):
     return [share_row(share, way) for way in ways for share in SHARES]
 
 
+def common_of(rates):
+    """The rate that every server holds, whose it is, and at which share of its processors that one
+    does it: (rate, name, share), or None. `rates` has {share: rate, or why there is none} of each
+    server. It is the slowest one's at 75 %, or at the highest share that was found for it."""
+    most = [max((rate, name, int(share)) for share, rate in found.items() if isinstance(rate, int))
+            for name, found in rates.items() if any(isinstance(it, int) for it in found.values())]
+    return min(most, default=None)
+
+
 class Kept:
     """What a folder holds. `starts` has a list for each server, one entry for each turn: None for
     one that was not made yet, else {'rows': {row: file}, 'failed': text, 'busy': text}. `without`
@@ -63,6 +72,7 @@ class Kept:
         self.connections, self.row = connections, row  # what they were asked (suite_rows.py)
         self.starts = {name: [] for name in servers}
         self.without = {}
+        self.common = None  # common_of()
         self.about = {}  # of a server the lines on its settings, and on who judged it
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
@@ -393,10 +403,13 @@ ASPNET_MOVES = (
 
 
 def rate_tables(kept, way, notes):
-    yield 'Times by %s, all servers at the same rate%s:' % (
-        WAYS[way], '' if kept.trial else
-        ', that at which the slowest of them uses 75 % of its processors, or the most of 25, 50 '
-        'and 75 % that it reaches')
+    whose = ''
+    if kept.common and not kept.trial:
+        _, name, share = kept.common
+        whose = ', that at which the slowest of them (%s) uses %d %% of its processors%s' % (
+            TITLES[name], share, '' if share == SHARES[-1] else
+            ', the highest share that was found for it')
+    yield 'Times by %s, all servers at the same rate%s:' % (WAYS[way], whose)
     yield from table(['', *RATE_HEAD], *(
         [kept.titled(name), *rate_row(kept, name, COMMON, notes, 'the same rate')]
         for name in kept.servers))

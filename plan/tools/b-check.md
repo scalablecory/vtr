@@ -109,10 +109,10 @@
   same, its section on HTTP/3 and the duplicate ACK.)
 - [ ] **B76.** A benchmark of `tcp`: a megabyte over a lossy line, 1,000 seeds, the mean
   and the spread at 1, 3 and 10 %, to compare two revisions. (The same.)
-- [ ] **B77.** `check.py done` finds the tests that a changed Python module reaches through
+- [x] **B77.** `check.py done` finds the tests that a changed Python module reaches through
   the scripts that import it: `database.py`'s change broke seven of the clients' tests for
   two hours. (12r databases and batch self-review, 2026-12-30.)
-- [ ] **B78.** `mutate.py --union` takes the merge base and names the entries that one side
+- [x] **B78.** `mutate.py --union` takes the merge base and names the entries that one side
   deleted, in place of bringing them back. (The same.)
 - [ ] **B79.** `check.py test --repeat N` tells each run as it ends: 24 runs that a limit
   cut off said nothing. (12r suite-ends self-review, 2026-12-30.)

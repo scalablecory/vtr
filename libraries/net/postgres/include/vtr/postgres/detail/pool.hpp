@@ -6,9 +6,9 @@
 // can serve. When no more can come, statements go behind others, where the fewest are, and at most
 // `most_on_one` on a connection. A transaction gets a connection of its own by the same rules. One
 // connection is kept for single statements, so that a program which asks for one inside of its
-// transaction does not wait for itself. The first transaction gets the last one nevertheless when
-// it is idle and another can come, which is opened then; and a pool that can have no second
-// connection lends its one.
+// transaction does not wait for itself. A transaction that begins while no other has a connection
+// gets the last one nevertheless when it is idle and another can come, which is opened then; and
+// a pool that can have no second connection lends its one.
 //
 // All others wait here, and are served in the order in which they came, single statements and
 // transactions alike. What is on a connection already is not taken off it again: without the limit

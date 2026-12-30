@@ -293,9 +293,10 @@ std::uint32_t pool::places() noexcept {
 }
 line* pool::lendable() noexcept {
   const survey now = look_around();
-  // The last one is kept for single statements. The first transaction gets it nevertheless while
-  // another can come, so that it does not wait for a sign-in beside a line that has nothing to do.
-  // Not a second one: the server may refuse the other, and then both can wait for themselves.
+  // The last one is kept for single statements. A transaction gets it nevertheless when no other
+  // has a line and one more can come, so that it does not wait for a sign-in beside a line that has
+  // nothing to do. Not a second one: the server may refuse the other, and then both can wait for
+  // themselves.
   if (more_can_come(now)) {
     const bool first = std::ranges::none_of(lines_, [](const line& one) { return one.lent(); });
     return now.idle != 0 && (now.there >= 2 || first) ? now.best : nullptr;
@@ -350,6 +351,11 @@ void pool::settle() noexcept {
   if (nobody_waits())
     return;
   serve_in_turn();
+  // A transaction can have a line as soon as those that were woken have taken their places, in the
+  // same moment: none is opened for it. The last of them comes back here, also when its caller
+  // goes.
+  if (expected_ != 0 && !transactions_.empty() && lendable() != nullptr)
+    return;
   // One more for each who still waits.
   while (true) {
     const survey now = look_around();

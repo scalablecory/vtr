@@ -840,6 +840,26 @@ a queue that stays nothing was lost in three runs, and the cases failed all the 
 Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
 capture of one failed call would show it, or that it is wrong.
 
+## A statement's first use
+
+`POST /orders` on a connection that has not seen the shop's statements yet, counted on the
+wire to PostgreSQL 16 (2026-12-30; a connection is open already):
+
+| Server | Round trips at first | Later | What it sends at first |
+|---|---|---|---|
+| vtr | 2 | 2 | Parse, Describe, Bind, Execute and Sync of all statements in one flight |
+| ASP.NET Core, Npgsql 11.0.0 | 2 | 2 | BEGIN and the same of both statements in one flight |
+| Tokio, tokio-postgres 0.7.19 | 3 | 2 | Parse, Describe and Sync, and waits; then the rest |
+
+The two others' source agrees: `WriteExecute` in Npgsql's `NpgsqlCommand.cs` writes Parse
+for what is being prepared, with Bind and Execute behind it; `prepare` in tokio-postgres'
+`prepare.rs` awaits ParseComplete and the columns.
+
+vtr's shop took 5, and that was no wait for a Parse. The pool lent its last connection to
+no transaction while it could open another, so the first transaction of a core waited
+three round trips for a second sign-in, beside a connection with nothing to do. It takes
+that one now.
+
 ## An open case of a batch
 
 A server or pooler that gives no key for cancel requests: 500 long statements whose caller

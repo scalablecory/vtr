@@ -249,6 +249,8 @@ class SuiteTest(InAFolder):
         with open(made.path('page.txt'), encoding='utf-8') as f:
             page = f.read()
         self.assertRegex(page, r'\n  vtr, 50 % +not reached *\n  vtr, 75 % +not reached *\n')
+        self.assertIn(' at the same rate, that at which the slowest of them (vtr) uses 25 % of its '
+                      'processors, the highest share that was found for it:\n', page)
         self.assertIn('\n\nMore than a server can use:\n  vtr, 50 % of its processors by HTTP/1.1, '
                       '75 % of its processors by HTTP/1.1: ' + most + '\n', page)
         self.assertNotIn('ot measured', page)
@@ -815,8 +817,7 @@ class SuiteTest(InAFolder):
     def test_the_times_are_those_by_tls_when_it_was_measured(self):
         page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
         self.assertIn('\nTimes by HTTPS, all servers at the same rate, that at which the slowest '
-                      'of them uses 75 % of its processors, or the most of 25, 50 and 75 % that it '
-                      'reaches:\n', page)
+                      'of them (ASP.NET Core) uses 75 % of its processors:\n', page)
         self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
         self.assertTrue(made.asked)
 
