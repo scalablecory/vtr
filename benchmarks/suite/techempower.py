@@ -223,11 +223,12 @@ class Once(Asking):
         said = {row['name']: row['setting'] for row in self.shop.rows(
             "select name, setting from pg_settings where name in ('synchronous_commit',"
             " 'wal_level', 'max_connections', 'random_page_cost', 'listen_addresses')")}
+        self.assertEqual(said.pop('listen_addresses'), self.shop.data.addresses())
         self.assertEqual(said, {
             'synchronous_commit': 'off', 'wal_level': 'minimal', 'max_connections': '2000',
-            'random_page_cost': '2', 'listen_addresses': '127.0.0.1'} if off else {
+            'random_page_cost': '2'} if off else {
             'synchronous_commit': 'on', 'wal_level': 'replica', 'max_connections': '110',
-            'random_page_cost': '4', 'listen_addresses': '127.0.0.1'})
+            'random_page_cost': '4'})
 
     def test_each_row_is_read_by_a_statement_of_its_own(self):
         for path, wanted in (('/db', ['world']), ('/queries?queries=7', ['world'] * 7),

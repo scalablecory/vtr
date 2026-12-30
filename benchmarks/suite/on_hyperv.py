@@ -1,9 +1,10 @@
 """vtr's shop as a machine of its own, asked from Windows (suite_check.py --hyperv).
 
 The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py starts it. Windows
-reaches that machine, and WSL does not; the machine reaches neither PostgreSQL nor memcached, which
-stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), with each_way.py
-in front of memcached, and the load tool runs on Windows too.
+reaches that machine, and WSL does not, so the load tool runs on Windows too. The machine calls
+PostgreSQL and memcached in WSL itself, at WSL's own address and at DATABASES: Windows has to pass
+on what goes from its one network to the other, and WSL's firewall has to let those two ports in
+(README.md of load/, "vtr's shop on Hyper-V").
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
@@ -11,52 +12,35 @@ And Windows puts its processors where it likes: hv_run.py has no way to bind the
 import contextlib
 import glob
 import os
-import random
 import re
 import signal
 import socket
 import subprocess
 import sys
-import threading
 import time
 
-import beside
 import database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
+CURL = '/mnt/c/Windows/System32/curl.exe'  # Windows' own
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
 MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 take 2,500
+# PostgreSQL's and memcached's ports for a machine there. A rule of WSL's firewall names them.
+DATABASES = 25432, 21211
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
           "moment which coroutine runs, which vtr's programs for Linux and Windows leave out, and "
-          'has HTTP/3 on one processor alone. What it says to memcached passes two programs of the '
-          'suite, and the processor time of the one in WSL counts to the databases.')
+          'has HTTP/3 on one processor alone. It calls the databases in WSL itself, over a network '
+          'that Windows makes between the two.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
 FAILED = re.compile(r'^shop: (?!ended)(.*)', re.M)
 ENDED = 'shop: ended'
-# A machine of several cores has a port for each, where the connections of that core wait, one after
-# the other from --parked on. The shop takes no port below this one for that, nor more than 8 cores.
-FIRST_PARKED = 49152
-NAMES = ('--listen', '--listen-h2c', '--listen-tls', '--parked')
-
-
-def parked(cores):
-    """How many connections wait at each core, by the joiner's letter: PostgreSQL's, memcached's."""
-    return {'p': -(-100 // cores), 'm': 2}
-
-
-def ports_in_a_row(count):
-    """The first of so many that nobody has now. Linux gives a connection none from 61000 on."""
-    while True:
-        first = random.randrange(61000, 65537 - count)
-        with contextlib.suppress(OSError), contextlib.ExitStack() as held:
-            for port in range(first, first + count):
-                held.enter_context(socket.socket()).bind(('127.0.0.1', port))
-            return first
+# The last is where a connection ends the machine: nobody can send it a signal.
+NAMES = ('--listen', '--listen-h2c', '--listen-tls', '--end-at')
 
 
 def said_in(name):
@@ -67,19 +51,23 @@ def said_in(name):
 
 class HyperV:
     """A start of the image on Hyper-V. `command` begins with what hv_run.py is started by."""
-    ports = (80, 8080, 443, FIRST_PARKED)  # in the order of NAMES
-
-    def take(self, cores):
-        self.cores = cores
+    ports = (80, 8080, 443, 9000)  # in the order of NAMES
+    listens = '0.0.0.0'
+    http3 = True
 
     def __init__(self, image, command=None, runner=RUNNER):
         self.image, self.runner = image, runner
         self.command = command or [sys.executable, os.path.join(ROOT, 'tools/hyperv/hv_run.py')]
 
-    def start(self, words, files, log):
+    @staticmethod
+    def open(databases):
+        """Before the databases start: they are to be where the machine calls them."""
+        databases.open_to_windows(DATABASES)
+
+    def start(self, words, files, cores, log):
         """`files` are the options whose value is a file; the machine has no files, so their texts
         go into the image. That is a copy, which lies in memory and in the folders of hv_run.py's
-        run, and goes with it: it holds the key and the secrets."""
+        run, and goes with it: it holds the key."""
         sys.path[:0] = [os.path.join(ROOT, 'tools/image-builder'),
                         os.path.join(ROOT, 'benchmarks/suite/servers/vtr')]
         import image  # noqa: PLC0415 - only a start here needs both
@@ -98,10 +86,10 @@ class HyperV:
                 f.write(mkvhdx.fixed_vhdx(mkvhdx.gpt_disk(esp)))
             self.process = subprocess.Popen(
                 [*self.command, '/proc/self/fd/%d' % disk, '--network', '--memory', str(MEMORY),
-                 '--cores', str(self.cores), '--seconds', str(LONGEST), '--until', ENDED],
+                 '--cores', str(cores), '--seconds', str(LONGEST), '--until', ENDED],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[disk],
-                # Not ended with us by a signal: it deletes the copy of the image. The joiner's
-                # end ends the machine, and so hv_run.py too.
+                # Not ended with us by a signal: it deletes the copy of the image, once the machine
+                # has ended.
                 start_new_session=True)
         finally:
             os.close(disk)
@@ -121,8 +109,15 @@ class HyperV:
         """Where Windows finds it: the last address that it had."""
         return ADDRESS.findall(self.console())[-1]
 
+    def end(self):
+        """A connection from Windows, whatever becomes of the request on it."""
+        subprocess.run([CURL, '--silent', '--noproxy', '*', '--max-time', '5',
+                        'http://%s:%d/' % (self.host(), self.ports[-1])], cwd=WINDOWS, check=False,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                       stderr=subprocess.DEVNULL)
+
     def give_up(self):
-        """After END seconds. Nothing but its own word or its time ends a machine there."""
+        """After END seconds. Nothing but such a connection or its time ends a machine there."""
         return 'the machine did not end when it was told to; Hyper-V ends it %d minutes after ' \
                'its start' % (LONGEST // 60)
 
@@ -130,19 +125,23 @@ class HyperV:
 class Here:
     """The same by a program in WSL that takes the shop's words, at ports of 127.0.0.1: image.py,
     which starts QEMU, or a test's."""
+    listens = '127.0.0.1'
+    http3 = False  # Windows reaches ports of WSL by TCP alone
 
     def __init__(self, command):
         self.command = command
+        self.ports = [database.free_port() for _ in NAMES]
 
-    def take(self, cores):
+    @staticmethod
+    def open(databases):
+        """They are at 127.0.0.1, where the program finds them."""
+
+    def start(self, words, _, cores, log):
         """On one core it is started as before there were more."""
-        self.cores = ['--cores', str(cores)] if cores > 1 else []
-        self.ports = (*(database.free_port() for _ in NAMES[1:]), ports_in_a_row(cores))
-
-    def start(self, words, _, log):
         self.log = log.name
+        cores = ['--cores', str(cores)] if cores > 1 else []
         self.process = subprocess.Popen(
-            [*self.command, *self.cores, *words], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            [*self.command, *cores, *words], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             preexec_fn=database.ends_with_us(signal.SIGTERM))
 
     def console(self):
@@ -152,78 +151,54 @@ class Here:
     def host():
         return '127.0.0.1'
 
+    def end(self):
+        with (contextlib.suppress(OSError),
+              socket.create_connection((self.host(), self.ports[-1]), 5) as line):
+            line.recv(1)  # until the machine has closed it
+
     def give_up(self):
         self.process.kill()
         return 'the machine did not end when it was told to, and was killed'
 
 
 class Machine:
-    """A machine that runs, with the program that joins it to the databases: what the suite asks of
-    beside.Server. `stores` are the databases, with each_way.py before memcached, `files` their
-    certificate and key. It gets a core for each of the `processors`, on which the joiner runs."""
+    """A machine that runs: what the suite asks of beside.Server. `files` are its certificate and
+    its key, `settings` more words for the shop, the databases' places among them."""
 
-    def __init__(self, start, stores, files, settings, processors, log):
-        self.machine, self.log, self.joiner = start, log, None
-        start.take(len(processors))
-        # The image's address comes when its port of UDP listens too. WSL's relay has TCP alone.
-        self.http3 = isinstance(start, HyperV)
-        # New for each start: whoever knows them gets a connection to the databases.
-        secrets = os.urandom(64).hex()
+    def __init__(self, start, files, settings, cores, log):
+        self.machine, self.log, self.http3 = start, log, start.http3
+        self.told = False
         words = [text for name, port in zip(NAMES, start.ports)
-                 for text in (name, ('127.0.0.1:%d' if isinstance(start, Here) else '0.0.0.0:%d') %
-                              port)]
-        options = [text for pair in files.items() for text in pair]
-        start.start([*words, '--parked-secrets', secrets, *options, *settings], files, log)
+                 for text in (name, '%s:%d' % (start.listens, port))]
+        start.start([*words, *(text for pair in files.items() for text in pair), *settings], files,
+                    cores, log)
         try:
-            self.wait_for(lambda: ADDRESS.search(start.console()), 'an address')
-            self.join(secrets, stores, processors)
+            self.wait_for_address()
         except BaseException:
             self.kill()
             self.wait()
             raise
 
-    def wait_for(self, there, what):
-        """Raises database.Missing when the machine ends first or does not get there."""
+    def wait_for_address(self):
+        """Raises database.Missing when the machine ends first or has none in time."""
         until = time.monotonic() + START
-        while not there():
+        while not ADDRESS.search(self.machine.console()):
             why = FAILED.search(self.machine.console())
             if why or self.machine.process.poll() is not None:
                 raise database.Missing('the machine ended: %s; its output is in %s' % (
                     why.group(1).strip() if why else 'it did not say why', self.log.name))
             if time.monotonic() > until:
-                raise database.Missing('the machine has not said %s in %d s; its output is in %s' %
-                                       (what, START, self.log.name))
+                raise database.Missing('the machine has not said an address in %d s; its output is'
+                                       ' in %s' % (START, self.log.name))
             time.sleep(0.1)
-
-    def join(self, secrets, stores, processors):
-        places = ['%s:%d:127.0.0.1:%s' % (kind, count, port) for (kind, count), port in zip(
-            parked(len(processors)).items(), (stores.postgres, '%d/each-way' % stores.each_way))]
-        first = self.machine.ports[-1]
-        self.joiner = subprocess.Popen(
-            [beside.of_ours(), 'join', beside.mask(processors),
-             '%s:%d-%d' % (self.machine.host(), first, first + len(processors) - 1), *places],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, cwd=WINDOWS)
-        self.joiner.stdin.write(secrets.encode() + b'\n')
-        self.joiner.stdin.flush()
-        said = []
-        threading.Thread(target=lambda: said.append(self.joiner.stdout.readline()),
-                         daemon=True).start()
-        self.wait_for(lambda: said, 'that connections may wait there')
-        if not said[0]:
-            raise database.Missing('beside.exe could not join the machine to the databases: ' +
-                                   self.last_words())
-
-    def last_words(self):
-        return (said_in(self.log.name).strip().splitlines() or ['it said nothing'])[-1]
 
     def address(self, name):
         """HOST:PORT on Windows of what an option of NAMES opened."""
         return '%s:%d' % (self.machine.host(), self.machine.ports[NAMES.index(name)])
 
     def poll(self):
-        """None while it runs and has its databases."""
-        ended = self.machine.process.poll()
-        return ended if ended is not None or self.joiner is None else self.joiner.poll()
+        """None while it runs."""
+        return self.machine.process.poll()
 
     @staticmethod
     def strays():
@@ -231,21 +206,18 @@ class Machine:
         return 0
 
     def kill(self):
-        """The end of the joiner's input tells the machine to end."""
-        if self.joiner:
-            self.joiner.stdin.close()
-            try:
-                self.joiner.wait(END)
-            except subprocess.TimeoutExpired:
-                self.joiner.kill()
-            self.joiner.stdout.close()
+        """Tells the machine to end, if it can be told: without an address it ends by itself."""
+        if self.poll() is not None:
+            return
+        if ADDRESS.search(self.machine.console()):
+            self.told = True
+            self.machine.end()
         elif isinstance(self.machine, Here):
             self.machine.process.terminate()
 
     def wait(self):
-        """A machine that nobody told to end does so after a minute without connections."""
-        told = self.joiner is not None and self.joiner.returncode == 0
+        """A machine that nobody told has its own minute without an address before it ends."""
         try:
-            self.machine.process.wait(END if told else START + END)
+            self.machine.process.wait(END if self.told else START + END)
         except subprocess.TimeoutExpired:
             print('suite: ' + self.machine.give_up(), file=sys.stderr)

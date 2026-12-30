@@ -187,7 +187,7 @@ Of that file these are left out:
 
 | Setting there | Here | Why |
 |---|---|---|
-| `listen_addresses = '*'` | `127.0.0.1` | all runs on one computer, and nobody else is to reach it |
+| `listen_addresses = '*'` | `127.0.0.1`, and WSL's own address for servers on Windows | all runs on one computer, and nobody else is to reach it |
 | `io_workers`, a quarter of its processors | none | PostgreSQL 18 brought it, and here it is 16 |
 
 What its Docker image adds is not taken either: `kernel.shmmax` and `kernel.shmall` are

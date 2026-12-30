@@ -4,10 +4,6 @@
 //   beside.exe serve PROCESSORS PROGRAM ARG...
 //   beside.exe run PROCESSORS PROGRAM ARG...
 //   beside.exe build PROCESSORS PROGRAM ARG...
-//   beside.exe join PROCESSORS ...        joins connections, in Joiner.cs
-//   beside.exe through PROCESSORS ...     the same
-//   beside.exe way PROCESSORS ...         a test's question, in Switch.cs
-//   beside.exe relay PROCESSORS ...       another one's, in RelayTry.cs
 //
 // PROCESSORS is a mask of those that the program may use; its priority is low, and it has no
 // window. The end of our input ends us, and the job object ends the program and all that it
@@ -28,14 +24,6 @@ using System.Threading.Channels;
 
 var given = nint.Parse(args[1]);
 Windows.HoldChildren(given);
-if (args[0] == "join")
-    return await Joiner.Run(args[2..]);
-if (args[0] == "through")
-    return await Joiner.Listen(args[2..]);
-if (args[0] == "way")
-    return Switch.Try(args[2..]);
-if (args[0] == "relay")
-    return await RelayTry.Run(args[2..]);
 Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; // inherited
 
 string[] names = ["http", "clear", "safe"];

@@ -24,7 +24,5 @@ endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)
 vtr_test(NAME shop_test SOURCES tests/shop_test.cpp
   DEPS ${shop_deps} web-client network-testing)
-vtr_test(NAME joined_network_test SOURCES tests/joined_network_test.cpp
-  DEPS crypto executor coro sync async-io time network network-testing)
 vtr_test(NAME tally_in_image_test SOURCES tests/tally_in_image_test.cpp
   DEPS web-json json executor coro sync async-io time network network-testing)

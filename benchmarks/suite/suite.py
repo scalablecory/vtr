@@ -46,7 +46,6 @@ import signal
 import subprocess
 import sys
 import time
-import types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
@@ -210,16 +209,16 @@ class Apart(database.Databases):
 
 
 class Measured(conformance.Shop):
-    """A server as it is measured: right before its databases, which log nothing. The base has
-    relays between them, for its cases, so its constructor is not for this. `more` are settings of
-    PostgreSQL beside the suite's own."""
+    """A server as it is measured: it calls the databases themselves, which log nothing. The base
+    has relays between them, for its cases, so its constructor is not for this. `more` are settings
+    of PostgreSQL beside the suite's own."""
 
     def __init__(self, command, way, division, cold, more):  # noqa: super().__init__ is left out
         self.data = Apart(division.databases, cold, more)
         self.command, self.way, self.server = command, way, None
         self.on_windows, self.processors_there = command[0].endswith('.exe'), division.server
-        self.relay, self.cache_relay = (types.SimpleNamespace(port=port, close=lambda: None)
-                                        for port in (self.data.postgres, self.data.memcached))
+        if self.on_windows:
+            self.data.open_to_windows()
         self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
@@ -239,7 +238,8 @@ class AsMachine(Measured):
 
     def __init__(self, machine, division, cold, more):
         super().__init__(['no command'], 'http1', division, cold, more)
-        self.machine, self.data.each_way = machine, database.free_port()
+        self.machine = machine
+        machine.open(self.data)
 
     def start(self):
         self.data.start()
@@ -247,8 +247,8 @@ class AsMachine(Measured):
         self.certify(key)
         with open(os.path.join(self.data.sockets, 'server.log'), 'wb') as log:
             self.server = on_hyperv.Machine(
-                self.machine, self.data, {'--certificate': self.certificate, '--key': key},
-                self.settings, self.processors_there, log)
+                self.machine, {'--certificate': self.certificate, '--key': key},
+                [*self.data.for_a_server(), *self.settings], len(self.processors_there), log)
 
     def address(self, way):
         return [*on_windows.words_to_ask(
@@ -257,7 +257,7 @@ class AsMachine(Measured):
                 *(['--h3-to-machine'] if way == 'h3' else [])]
 
     def stop(self):
-        if self.server:  # whether it has ended or not: a program that joins it is beside it
+        if self.server:
             self.server.kill()
             self.server.wait()
             self.server = None
