@@ -158,6 +158,11 @@ void add_failures(std::string& out, const tally& all, bool mix) {
     out += with_commas(all.failed_connects) + (all.failed_connects == 1 ? " time" : " times") +
            " the server did not take a connection. Why, the last time: " +
            std::string(all.not_taken_since) + ".\n";
+  if (all.not_open != 0)
+    out +=
+        with_commas(all.not_open) + (all.not_open == 1 ? " connection was" : " connections were") +
+        " not open when the load began: the server had not taken so many, also when it was asked "
+        "again for some seconds.\n";
 }
 
 // What the numbers of the runs are weakened by.

@@ -99,6 +99,10 @@ class Test(unittest.TestCase):
         def run(**what):
             return self.fault(lambda load: load['runs'][0].update(what))
         self.assertEqual(run(went_wrong=3), '3 requests went wrong')
+        self.assertEqual(run(went_wrong=3, not_open=0), '3 requests went wrong')
+        self.assertEqual(run(went_wrong=3, not_open=1),
+                         'before the load it took %d of %d connections by HTTP/1.1'
+                         % (suite_check.CONNECTIONS - 1, suite_check.CONNECTIONS))
         self.assertRegex(run(right=0, done_in_time=0),
                          r'^it answered nothing by HTTP/1\.1 in \d+ s$')
         self.assertRegex(run(done_in_time=0, rest_seconds=0.96),

@@ -509,11 +509,13 @@ public:
   vtr::task<void> live(vtr::exec::open_scope& all) {
     const vtr::io::cancel_token stop = all.token();
     duration pause = first_pause;
-    bool tried = false;
+    bool tried = false, was_open = false;
     while (!stop.requested()) {
       std::optional<stream> way = co_await connected(stop);
       if (!std::exchange(tried, true))
         ++of_->tried_;
+      if (way && !std::exchange(was_open, true))
+        of_->opened();
       bool was_of_use = false;
       if (way) {
         carrier_type& one = unused();

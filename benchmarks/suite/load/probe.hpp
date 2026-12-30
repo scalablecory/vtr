@@ -259,8 +259,9 @@ vtr::task<std::vector<vtr::io::ipv6_endpoint>> addresses_of(Net& net, const targ
 }
 
 // The first of the addresses at which somebody speaks QUIC. Nobody says that nobody is there, so
-// each has its share of the time. `tried` is what it took. Throws: as quic_network::connect, and
-// connect_error (nobody_answers).
+// each has its share of the time. One that refuses for now, as after a load that it is not done
+// with (CONNECTION_REFUSED), is asked again within that. `tried` is what it took. Throws: as
+// quic_network::connect, and connect_error (nobody_answers).
 template <vtr::net::network Net>
 vtr::task<typename quic_network<Net>::stream_type>
 first_by_quic(quic_network<Net>& net, const std::vector<vtr::io::ipv6_endpoint>& all,
@@ -273,9 +274,26 @@ first_by_quic(quic_network<Net>& net, const std::vector<vtr::io::ipv6_endpoint>&
   for (const vtr::io::ipv6_endpoint& each : all) {
     vtr::io::cancel_source late;
     const patience limit(net.loop(), late, probe_within / static_cast<std::int64_t>(all.size()));
-    auto way = co_await net.connect(each, late.token());
-    if (way)
-      co_return std::move(*way);
+    constexpr auto full = static_cast<quic_refusal>(0x02); // CONNECTION_REFUSED (RFC 9000 20.1)
+    bool was_full = false;
+    for (vtr::time::duration pause = vtr::time::milliseconds(50); !limit.ended();
+         pause = pause * 2) {
+      bool is_full = false;
+      try {
+        auto way = co_await net.connect(each, late.token());
+        if (way)
+          co_return std::move(*way);
+      } catch (const vtr::connection_failure& e) {
+        if (!e.is(full))
+          throw;
+        is_full = was_full = true;
+      }
+      if (!is_full)
+        break;
+      (void)co_await net.loop().sleep_for(pause, late.token());
+    }
+    if (was_full)
+      vtr::raise<vtr::connection_failure>(full);
   }
   vtr::raise<vtr::connection_failure>(vtr::net::connect_error::nobody_answers);
 }
