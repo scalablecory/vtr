@@ -11,6 +11,7 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME shop_uefi SOURCES image.cpp
     DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools json)
   target_include_directories(shop_uefi PRIVATE ${VTR_ROOT}/examples/fridge)
+  include(${CMAKE_CURRENT_LIST_DIR}/hyperv.cmake)
   if(VTR_BUILD_TESTS)
     add_test(NAME shop_image_qemu COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/shop_image_test.py
@@ -25,3 +26,5 @@ vtr_test(NAME shop_test SOURCES tests/shop_test.cpp
   DEPS ${shop_deps} web-client network-testing)
 vtr_test(NAME joined_network_test SOURCES tests/joined_network_test.cpp
   DEPS crypto executor coro sync async-io time network network-testing)
+vtr_test(NAME tally_in_image_test SOURCES tests/tally_in_image_test.cpp
+  DEPS web-json json executor coro sync async-io time network network-testing)

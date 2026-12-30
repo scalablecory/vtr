@@ -344,7 +344,7 @@ void deliver(in_flight& p) {
   if (p.d == dir::to_server) {
     std::array<std::byte, 1500> reply{};
     const auto r = ep->receive(p.data, p.from, now, reply);
-    if (r.reply) {
+    if (r.reply && r.evicted.host_len == 0) { // who gave way is not on this wire
       ++replies;
       tap_to = p.from;
       emit(dir::to_client, std::span(reply.data(), r.reply), server_addr, p.local);

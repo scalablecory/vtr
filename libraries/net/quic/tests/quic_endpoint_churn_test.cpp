@@ -37,7 +37,9 @@ enum class seen : std::uint8_t {
   bad_token,         // a token from another address, or too old
   into_free,         // a client gets a place that is free,
   into_closing,      // ... a closing connection's,
-  into_unvalidated,  // ... or an unvalidated handshake's
+  into_unproven,     // ... one's that closed before its address was proven,
+  into_unvalidated,  // ... or an unvalidated handshake's,
+  told,              // whose client is told so
   put_off,           // no answer, while those handshakes are young
   refused,           // no place at all
   tls_refused,       // the TLS factory gives no session
@@ -74,7 +76,7 @@ public:
       slots_[i] = &servers_[i].conn;
     endpoint_config ec{.connection = settings(server_key_), .tls = {this, &world::session}};
     ec.retry_reserve = t.seed() % 3;
-    plain_ = {slots_, closed_, ec.retry_reserve, since_};
+    plain_ = {slots_, closed_, ec.retry_reserve, since_, proven_};
     ep_.emplace(ec, std::span<connection* const>(slots_), closed_);
   }
 
@@ -393,6 +395,11 @@ private:
       for (const auto& [was, id] : of_closing)
         t_.must(was != got.conn || plain_.record_of(id.bytes(), now_) != nullptr,
                 "each ID of a connection that gave up its place is a record's");
+      if (got.reply != 0) {
+        t_.must(want.from == expectation::place::unvalidated && got.evicted.host_len != 0,
+                "only a handshake that gives way is told so");
+        tally_(seen::told);
+      }
       break;
     case kind::retry:
       t_.must(got.conn == nullptr && got.reply != 0, "a Retry when places are short");
@@ -418,7 +425,10 @@ private:
     }
     t_.must(ep_->consistent(), "the endpoint's lists and its index say what the connections do");
     if (got.reply != 0)
-      send_away({false, from, copy(std::span(reply).first(got.reply))});
+      send_away({false, got.evicted.host_len != 0 ? got.evicted : from,
+                 copy(std::span(reply).first(got.reply))});
+    for (std::size_t j = 0; j < places; ++j)
+      proven_[j] |= slots_[j]->address_validated();
     if (got.conn != nullptr)
       for (std::size_t j = 0; j < places; ++j)
         if (slots_[j] == got.conn)
@@ -432,12 +442,15 @@ private:
     t_.must(parse_header(d, id_size, h) == header_status::ok && in.owns_cid(h.dcid),
             "a new connection has the ID that its client chose");
     for (std::size_t j = 0; j < places; ++j)
-      if (slots_[j] == &in)
+      if (slots_[j] == &in) {
         since_[j] = now_;
+        proven_[j] = false;
+      }
     t_.must(in.peer_address() == from, "a new connection knows its client's address");
-    tally_(want.from == expectation::place::free      ? seen::into_free
-           : want.from == expectation::place::closing ? seen::into_closing
-                                                      : seen::into_unvalidated);
+    tally_(want.from == expectation::place::free       ? seen::into_free
+           : want.from == expectation::place::closing  ? seen::into_closing
+           : want.from == expectation::place::unproven ? seen::into_unproven
+                                                       : seen::into_unvalidated);
     for (const connection* c : slots_)
       if (c != &in && c->state() == conn_state::established && c->peer_address() == from)
         tally_(seen::shared_address);
@@ -469,6 +482,7 @@ private:
   std::array<unsigned, (clients + 1) / 2> mapping_{};
   std::array<connection*, places> slots_{};
   std::array<time::instant, places> since_{}; // when each was let in
+  std::array<bool, places> proven_{};         // whether its client proved an address since
   std::array<closed_connection, records> closed_{};
   plain_endpoint plain_;
   std::optional<endpoint> ep_;

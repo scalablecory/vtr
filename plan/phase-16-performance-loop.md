@@ -271,6 +271,8 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
         past it the server answers 500 (`oversized_heads`), though since L4 (phase 11b)
         the field count itself has no limit. A block over it should go out as HEADERS
         and CONTINUATION frames or encode into a growing output buffer, not a 500.
+  - [ ] Without memory, `pool::put` of `postgres` throws, and is to give a value: it ended
+        a machine.
 - [ ] R2. Native-stack tables: the ARP cache `neighbor_cache<16>` and IPv6 neighbors
       (8) become growing tables with expiry (decision 0113 item 15, amended by 0124);
       a UDP socket's queue (8 datagrams) becomes a run-time receive budget; TCP's

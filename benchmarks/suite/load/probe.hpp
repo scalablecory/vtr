@@ -56,6 +56,18 @@ bool is_here(Net& net, const vtr::io::ipv6_address& at) {
     return false;
   }
 }
+// Whether a connection leads to this computer. To one of its own addresses a system calls from
+// that same address, so a stream that knows its own end needs no socket for the answer: on
+// Windows a bound UDP socket can make the firewall ask the person at the screen.
+template <class Net, class Stream>
+bool leads_here(Net& net, const Stream& way) {
+  const vtr::io::ipv6_address there = way.peer_endpoint().address();
+  if constexpr (requires { way.local_endpoint(); })
+    return there.is_loopback() || (there.is_v4_mapped() && there.v4().is_loopback()) ||
+           there == way.local_endpoint().address();
+  else
+    return is_here(net, there);
+}
 
 // The one request of a look, for the wire (http1.hpp).
 template <class Wire>
@@ -342,7 +354,7 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
         auto names = net.resolver();
         auto way = co_await vtr::net::connect(net, names, what.to.host, what.to.port);
         out.at = way.peer_endpoint();
-        if (!what.elsewhere && !detail::is_here(net, out.at.address()))
+        if (!what.elsewhere && !detail::leads_here(net, way))
           co_return refused(stranger);
         if (what.to.secure) {
           auto safe =

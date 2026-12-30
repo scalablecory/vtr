@@ -110,8 +110,6 @@ class Fake(unittest.TestCase):
 
 class Refusals(Fake):
     def test_a_way_that_the_server_has_not_got_there_is_refused(self):
-        self.assertIn('takes 256 connections by HTTP/3', self.refused(
-            self.trace('--way', 'h3', '--connections', '257')))
         with mock.patch.object(suite, 'one_of_each_core', lambda _: [0, 1, 2, 3, 4, 5, 6, 7]):
             trace = self.trace('--way', 'h3', '--division', '2/2/4')
         self.assertIn('speaks HTTP/3 on 1 processor', self.refused(trace))

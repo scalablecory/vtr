@@ -1,7 +1,7 @@
 // web::serve with web::h3 when the default pool refuses blocks at any step of a connection of
 // HTTP/3, from its first datagram on: at most that connection is lost, no handler outlives it, and
 // the next client is answered.
-#include "http3_caller.hpp"
+#include "quic_crowd.hpp"
 
 #include <new>
 #include <optional>
@@ -73,7 +73,53 @@ void refuses_each(std::size_t count) {
   }
 }
 
+// With one place, which a handshake over QUIC has, one more comes over TCP.
+struct one_place : scene {
+  std::size_t which = 0;
+  bool reached = false, taken = false, closed = false, told = false;
+};
+task<void> comes_over_tcp(one_place& on) {
+  (void)co_await on.sleep(1_ms);
+  quic_crowd in(certificate_in(file_of(on.net)));
+  half_open_guest first(on.net, in);
+  co_await first.knock();
+  REQUIRE(first.thinks_it_is_in());
+  caller second(on.net);
+  {
+    refuse_nth refusal(on.which);
+    try {
+      on.taken = co_await second.connect();
+      if (on.taken)
+        (void)co_await second.hear(5_ms);
+      on.closed = second.closed;
+    } catch (const vtr::failure&) {
+    } catch (const std::bad_alloc&) {
+    }
+    on.reached = refusal.refused() != 0;
+  }
+  co_await first.hear();
+  on.told = first.was_told();
+  on.stop();
+}
+
 } // namespace
+
+TEST_CASE("web server h3: a handshake keeps its place when there is no memory for who would get "
+          "it") {
+  int spared = 0, gave_way = 0;
+  std::size_t n = 1;
+  for (bool more = true; more; ++n) {
+    REQUIRE(n < too_many_steps);
+    one_place at;
+    at.which = n;
+    play(at, comes_over_tcp, kept, web::h3{}, web::limits{.connections = 1});
+    more = at.reached;
+    spared += at.taken && at.closed && !at.told ? 1 : 0;
+    gave_way += at.taken && !at.closed && at.told ? 1 : 0;
+  }
+  CHECK(spared >= 1);
+  CHECK(gave_way >= 1);
+}
 
 TEST_CASE("web server h3: a block refused at any step costs one connection at most") {
   refuses_each(1);

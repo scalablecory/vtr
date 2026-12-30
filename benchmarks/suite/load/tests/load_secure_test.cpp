@@ -7,6 +7,10 @@
 #include "stub_http3.hpp"
 #include "stub_server.hpp"
 
+#if defined(__x86_64__)
+#include <cpuid.h>
+#endif
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -153,8 +157,14 @@ TEST_CASE("load: a server is believed by its own certificate, its authority's or
 #if defined(__x86_64__)
 TEST_CASE("load: the cipher runs on the processor's own instructions, where it has them") {
   const crypto::cpu_features told = load::cpu_for_ciphers();
-  CHECK_EQ(told.aes, __builtin_cpu_supports("aes") != 0);
-  CHECK_EQ(told.clmul, __builtin_cpu_supports("pclmul") != 0);
+  // Asked of the processor itself: Clang has no __builtin_cpu_supports for Windows' linker.
+  unsigned a = 0;
+  unsigned b = 0;
+  unsigned c = 0;
+  unsigned d = 0;
+  REQUIRE(__get_cpuid(1, &a, &b, &c, &d) != 0);
+  CHECK_EQ(told.aes, (c & bit_AES) != 0);
+  CHECK_EQ(told.clmul, (c & bit_PCLMUL) != 0);
 }
 #endif
 

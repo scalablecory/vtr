@@ -426,16 +426,14 @@ class SuiteTest(InAFolder):
         self.assertRegex(page, r'HTTP/3 +not measured +38')
 
     def test_a_way_with_a_limit_is_asked_up_to_it_and_has_the_reason_past_it(self):
-        def of(name, division, connections):
+        def of(name, division):
             return MadeUp(os.path.join(self.folder, name), starts=1, division=division,
-                          ways=('http1', 'h3'), row=suite_rows.Row(name, 'browse', connections))
-        for name, division, connections, why in (
-                ('all', '1/1/2', 0, ''), ('last', '1/1/2', 256, ''),
-                ('more', '1/1/2', 257, "vtr's shop takes 256 connections by HTTP/3 at most so "
-                                       'far, and these are 257'),
-                ('two', '2/2/4', 0, "vtr's shop speaks HTTP/3 on 1 processor at most so far, and "
-                                    'has 2 here')):
-            page, whole = self.run_it(made := of(name, division, connections))
+                          ways=('http1', 'h3'), row=suite_rows.Row(name, 'browse', 10_000))
+        for name, division, why in (
+                ('one', '1/1/2', ''),
+                ('two', '2/2/4', "vtr's shop speaks HTTP/3 on 1 processor at most so far, and "
+                                 'has 2 here')):
+            page, whole = self.run_it(made := of(name, division))
             self.assertEqual((whole, 'vtr, HTTP/3: ' in page), (not why, bool(why)), name)
             self.assertIn(why, page)
             self.assertEqual(made.spoken('tokio'), ['http1', 'h3'])

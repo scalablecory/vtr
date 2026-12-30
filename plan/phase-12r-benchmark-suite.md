@@ -121,20 +121,10 @@ merge, half of it for readers, repairs and gates.
 | 9 | the rest of the two clients | 3,000 | 3 | 7, 8 |
 | 10 | Hyper-V on every core | 4,000 | 5, 7 | 8, 9 |
 
-ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the
-contract. Tokio's is a second look at the same. Their page tries the tool, the contract
-and the search for a share of the CPU before vtr's clients rest on them.
-
-**The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
-lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
-name, so each page has its row, as "not measured", until it is. The numbers stay as they
-are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
-this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
-Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
-and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
-changes the same files. The alternative was profiles first: they would help to make
-HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
+The order is 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10; why, in
+[plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md). Hyper-V on every core (10)
+is one of the owner's three platforms by name, so each page has its row, as "not
+measured", until it is.
 
 ### 1. The load tool
 
@@ -147,7 +137,7 @@ for each core. For the owner: point it at any server and read the table.
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
         vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [ ] vtr by HTTP/3 on several processors.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -166,8 +156,15 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: nothing has run there yet, and the image's path in
-          `on_hyperv.py` is a guess until it is built.
+    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
+      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
+            now, the most that `hv_run.py` gives; not tried again.
+      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
+            rule named load.exe after it. The owner's yes was for that run; the other rows
+            wait for another.
+    - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
+          in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
+          Not explained.
     - [ ] `--machine` with `image.py` loses connections that come at once: QEMU's own
           network lets one wait at a port. 28 of its 142 cells failed so, most of them by
           h2c or with 2,000 connections. Over a cable (`beside_the_image.py`) no request
@@ -180,10 +177,7 @@ for each core. For the owner: point it at any server and read the table.
         ([the page for the Linux computer](briefs/linux-baseline.md)).
     - [ ] On a second computer, and its two measuring steps at their full length (on the
           PC all five went through with `--try`).
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
-        whole way with each on Linux.
-    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
-          ([cause](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
+  - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
@@ -461,17 +455,20 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. It ends 10 seconds after its joiner has gone.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
+  - [x] The same image on every core of its machine, over the four other ways:
+        `conformance.py` passes with 4 cores, and each core has a port for the joiner.
+    - [ ] HTTP/3 there ([what it
+          needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
   - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
-        stranger at the joiner's port, and each way to end.
+        stranger at the joiner's port, each way to end, and all that with 4 cores.
     - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
           joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [ ] `busy_ns` of `/counters` is empty in the image: no page knows the server's share.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
-  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
-        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
-        receive ring, the tap or the machine's own stack lost it is not known.
-  - [ ] That `conformance.py` sees when a machine listens (its ports are not this
-        computer's) has no test but its own runs.
+  - [ ] [A SYN that was sent again
+        once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
+  - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
 
 ### 6. A profile in one command
 
@@ -550,10 +547,9 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
-          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
-    - [ ] Places that grow, with 10,000 quiet connections.
-    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
+    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
+    - [ ] A quiet one holds some 110 KiB; four smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and
@@ -584,7 +580,11 @@ for each core. For the owner: point it at any server and read the table.
         HTTPS) and with 8, and each seat is sold once.
     - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
           of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
+        `core_address` and the ports of `crew.hpp` go to headers of their own.
+  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
+        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
+        `VTR_CURL_H3`.
   - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
         5353, so a browser on another finds it a second later.
   - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.

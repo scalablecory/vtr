@@ -454,7 +454,9 @@ TEST_CASE("joined network: it is deserted after a minute without a joiner, 10 s 
   with_the_port(net, [](machine& on) -> task<void> {
     const auto deserted_after = [&]() -> task<double> {
       const time::instant begun = on.loop().now();
-      co_await on.waiting().until_deserted({});
+      shop::joiner_patience patience;
+      patience.begins(begun);
+      co_await on.waiting().until_deserted(patience, {});
       co_return static_cast<double>((on.loop().now() - begun).ns) / 1e9;
     };
     const double nobody = co_await deserted_after();
@@ -474,6 +476,63 @@ TEST_CASE("joined network: it is deserted after a minute without a joiner, 10 s 
     };
     auto [told, said] = co_await when_all(deserted_after(), says_so());
     CHECK(told >= 7 && told < 7.2);
+  });
+}
+
+TEST_CASE("joined network: a core whose joiner has gone goes on while one waits at another core") {
+  machine net(secrets());
+  with_the_port(net, [](machine& on) -> task<void> {
+    shop::waiting_connections<stream> another_core(on.loop(), secrets());
+    shop::joiner_patience patience;
+    std::optional<time::instant> ended_at;
+    const auto the_other = [&]() -> task<void> {
+      co_await another_core.until_deserted(patience, {});
+      ended_at = on.loop().now();
+    };
+    const auto joins = [&]() -> task<void> {
+      // Nothing begins before the address is told, however long that takes.
+      co_await pause(on, 100_s);
+      CHECK(!ended_at.has_value());
+      patience.begins(on.loop().now());
+      stream joiner = co_await wait_there(on, 'p');
+      co_await pause(on, 200_s);
+      CHECK(!ended_at.has_value());
+    };
+    const time::instant begun = on.loop().now();
+    co_await when_all(the_other(), on.waiting().until_deserted(patience, {}), joins());
+    REQUIRE(ended_at.has_value());
+    const double after = static_cast<double>((*ended_at - begun).ns) / 1e9;
+    CHECK(after >= 310 - 1.5 && after < 311.5);
+  });
+}
+
+TEST_CASE("joined network: each core has one of the ports, at which the network finds it") {
+  for (std::size_t cores = 1; cores <= shop::most_parked_cores; ++cores)
+    for (const std::uint32_t first : {49152u, 49153u, 50007u, 65536u - 8}) {
+      const auto port = static_cast<std::uint16_t>(first);
+      CHECK(shop::has_parked_ports(port, cores));
+      std::vector<bool> taken(cores);
+      for (std::size_t core = 0; core < cores; ++core) {
+        const std::uint16_t its = shop::parked_port(port, core, cores);
+        REQUIRE(its >= first && its < first + cores);
+        CHECK(!taken[its - first]);
+        taken[its - first] = true;
+        CHECK_EQ(its % cores, core);
+      }
+    }
+  CHECK(shop::has_parked_ports(80, 1));
+  CHECK(!shop::has_parked_ports(49151, 2));
+  CHECK(!shop::has_parked_ports(65535, 2));
+  CHECK(shop::has_parked_ports(65534, 2));
+  CHECK(!shop::has_parked_ports(50000, 9));
+}
+
+TEST_CASE("joined network: without the secrets no connect waits for a joiner") {
+  machine net(std::nullopt);
+  net::run(net, [](machine& on) -> task<void> {
+    auto elsewhere = on.listen({door.address(), 80});
+    CHECK_EQ((co_await try_to_connect(on, {door.address(), 80})).how, "connected");
+    CHECK((co_await try_to_connect(on, machine::postgres)).how != "connected");
   });
 }
 

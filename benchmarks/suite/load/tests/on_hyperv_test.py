@@ -110,6 +110,8 @@ class Test(unittest.TestCase):
         self.assertEqual(joined, ['join', '5', '172.20.1.9:5900', 'p:100:127.0.0.1:5001',
                                   'm:2:127.0.0.1:5002'])
         self.assertIn('--network', options)
+        # As many as the page says.
+        self.assertIn('has %s core:' % options[options.index('--cores') + 1], on_hyperv.PLACED)
         self.assertEqual(options[options.index('--until') + 1], 'shop: ended')
         self.assertNotIn(secrets, ' '.join(options) + self.read('log'))
         self.assertEqual(sorted(os.listdir(self.folder)), [

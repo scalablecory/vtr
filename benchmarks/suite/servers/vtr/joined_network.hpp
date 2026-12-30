@@ -22,11 +22,15 @@
 //                    no longer than `serve` goes on. Several get theirs in the order they came.
 //   a new caller     1 s for its 33 bytes; 128 of them at a time, the next ones in the listener
 //   a waiting one    until a connect takes it, or it ends, or says something unasked; 256 of them
-//   until_deserted   as long as connections wait here, and 10 s more (60 s for the first)
+//   until_deserted   as long as connections wait at the machine, and 10 s more (60 s for the first)
+//
+// A machine with several cores has all this once for each, and a port for each: a connection that
+// waits at a core is for that core's databases (parked_port). Only the patience is the machine's.
 #pragma once
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -72,13 +76,46 @@ struct joining_secrets {
   }
 };
 
+// The joiner opens a set of connections for each core, and PostgreSQL takes some 100 in all.
+inline constexpr std::size_t most_parked_cores = 8;
+inline constexpr std::size_t first_steered_port = 49152;
+
+// Whether so many cores can each have a port from `first` on.
+constexpr bool has_parked_ports(std::uint16_t first, std::size_t cores) noexcept {
+  return cores == 1 ||
+         (cores <= most_parked_cores && first >= first_steered_port && first + cores - 1 <= 0xffff);
+}
+// The port at which `core` listens for the joiner: one of the `cores` numbers from `first` on. A
+// connection to a number from 49152 on goes to the core `number % cores` (vtr/net/steering.hpp),
+// which alone could have it for a connection of its own, and does not while it listens there.
+constexpr std::uint16_t parked_port(std::uint16_t first, std::size_t core,
+                                    std::size_t cores) noexcept {
+  return static_cast<std::uint16_t>(first + (core + cores - first % cores) % cores);
+}
+
+// How long the machine still waits for the joiner: one for all its cores, whose loops have one
+// clock.
+class joiner_patience {
+public:
+  using shared_by_threads = void; // for net::run_on_every_core
+  static constexpr time::duration at_first = time::seconds(60), later = time::seconds(10);
+
+  // From when the joiner can know the machine's address. Before it nothing is over.
+  void begins(time::instant now) noexcept { until_ns_ = (now + at_first).ns; }
+  // One of its connections waits at some core.
+  void goes_on(time::instant now) noexcept { until_ns_ = (now + later).ns; }
+  [[nodiscard]] bool is_over(time::instant now) const noexcept { return now.ns >= until_ns_; }
+
+private:
+  std::atomic<std::int64_t> until_ns_ = time::instant::max().ns;
+};
+
 // The connections of the joiner that wait here. It outlives every task that it has given.
 template <io::byte_stream Stream>
 class waiting_connections {
 public:
   static constexpr std::size_t most_unproven = 128, most_waiting = 256;
-  static constexpr time::duration to_prove = time::seconds(1), to_connect = time::seconds(10),
-                                  first_patience = time::seconds(60), patience = time::seconds(10);
+  static constexpr time::duration to_prove = time::seconds(1), to_connect = time::seconds(10);
 
   waiting_connections(exec::executor& loop, const joining_secrets& secrets) noexcept
       : loop_(&loop), secrets_(secrets), unproven_(loop, most_unproven), told_to_end_(loop) {}
@@ -118,17 +155,13 @@ public:
     co_return std::move(*mine.stream);
   }
 
-  // Until the joiner has said 'e', or nobody waits here any more. Not before the joiner can know
-  // the machine's address.
-  task<void> until_deserted(io::cancel_token stop) {
-    time::duration patient_for = first_patience;
-    time::instant since = loop_->now();
+  // Until the joiner has said 'e' here, or nobody waits any more at any core: they all run this
+  // with the same `patience`.
+  task<void> until_deserted(joiner_patience& patience, io::cancel_token stop) {
     while (!told_to_end_.is_set() && !stop.requested()) {
-      if (waiting_ != 0) {
-        since = loop_->now();
-        patient_for = patience;
-      }
-      if (loop_->now() - since >= patient_for)
+      if (waiting_ != 0)
+        patience.goes_on(loop_->now());
+      if (patience.is_over(loop_->now()))
         co_return;
       io::linked_cancel_source look(stop);
       const exec::executor::deadline soon(*loop_, look.source(), loop_->now() + time::seconds(1));
@@ -297,29 +330,33 @@ struct joined_places {
                                     memcached_text = "192.0.2.2:11211";
 };
 
-// A machine's network (net::machine) on which a connect to one of these places takes a waiting
-// connection. All else is the machine's.
+// A machine's network on which a connect to one of these places takes a waiting connection. All
+// else is the machine's, and everything is without the secrets, for one that has no joiner.
 template <class Machine>
 class joined_network : public Machine, public joined_places {
 public:
   using stream_type = typename Machine::stream_type;
 
   template <class... Args>
-  explicit joined_network(const joining_secrets& secrets, Args&&... machine)
-      : Machine(std::forward<Args>(machine)...), waiting_(this->loop(), secrets) {}
+  explicit joined_network(const std::optional<joining_secrets>& secrets, Args&&... machine)
+      : Machine(std::forward<Args>(machine)...) {
+    if (secrets)
+      waiting_.emplace(this->loop(), *secrets);
+  }
 
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {}) {
-    if (to == postgres)
-      return waiting_.take('p', stop);
-    if (to == memcached)
-      return waiting_.take('m', stop);
+    if (waiting_ && to == postgres)
+      return waiting_->take('p', stop);
+    if (waiting_ && to == memcached)
+      return waiting_->take('m', stop);
     return Machine::connect(to, stop);
   }
 
-  [[nodiscard]] waiting_connections<stream_type>& waiting() noexcept { return waiting_; }
+  // Only with the secrets.
+  [[nodiscard]] waiting_connections<stream_type>& waiting() noexcept { return *waiting_; }
 
 private:
-  waiting_connections<stream_type> waiting_;
+  std::optional<waiting_connections<stream_type>> waiting_;
 };
 
 } // namespace shop

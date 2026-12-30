@@ -3,9 +3,9 @@
 #pragma once
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#include <ctime>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -63,12 +63,16 @@ inline unsigned long value_after(std::string_view text, std::string_view name) {
 inline std::string two(unsigned value) { return (value < 10 ? "0" : "") + std::to_string(value); }
 // So many seconds from now, by this computer's clock, in its quotes.
 inline std::string time_in(long long seconds) {
-  const std::time_t when = std::time(nullptr) + static_cast<std::time_t>(seconds);
-  std::tm parts{};
-  ::gmtime_r(&when, &parts);
-  std::string out(22, ' ');
-  std::strftime(out.data(), out.size() + 1, "\"%Y-%m-%dT%H:%M:%SZ\"", &parts);
-  return out;
+  using namespace std::chrono;
+  const auto when =
+      floor<std::chrono::seconds>(system_clock::now()) + std::chrono::seconds(seconds);
+  const auto midnight = floor<days>(when);
+  const year_month_day date(midnight);
+  const hh_mm_ss time(when - midnight);
+  const auto of = [](auto part) { return two(static_cast<unsigned>(part.count())); };
+  return "\"" + std::to_string(static_cast<int>(date.year())) + "-" +
+         two(static_cast<unsigned>(date.month())) + "-" + two(static_cast<unsigned>(date.day())) +
+         "T" + of(time.hours()) + ":" + of(time.minutes()) + ":" + of(time.seconds()) + "Z\"";
 }
 constexpr long long day_seconds = 86'400;
 

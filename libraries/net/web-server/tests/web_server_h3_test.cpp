@@ -100,6 +100,7 @@ TEST_CASE("web server h3: the same pages come over HTTP/3, which the answers ove
   CHECK(has(at.got[0], "HTTP/1.1 200 OK"));
   CHECK(has(at.got[0], "\r\nAlt-Svc: h3=\":8080\"; ma=3600\r\n"));
   CHECK(has(at.got[0], "\r\n\r\non"));
+  CHECK(!told(at.net, "no memory")); // nobody was refused
 }
 
 TEST_CASE("web server h3: without web::h2 too, and in the other order") {
@@ -242,42 +243,52 @@ TEST_CASE("web server h3: one over TCP and one over QUIC leave no room for a thi
   CHECK_EQ(with_status(second, 200), 0u);
 }
 
-TEST_CASE("web server h3: who comes when all 256 places are taken is refused, and told of at the "
-          "end") {
+TEST_CASE(
+    "web server h3: one in its closing period takes no place from the next, over TCP or UDP") {
   scene at;
   play(
       at,
       [](scene& on) -> task<void> {
-        std::vector<std::unique_ptr<http3_caller>> all;
-        std::vector<task<void>> running;
-        io::cancel_source enough;
-        for (int i = 0; i < 256; ++i) {
-          all.push_back(std::make_unique<http3_caller>(on.net));
-          all.back()->app.close_when_done = false;
-          all.back()->add({"/porch"});
-          running.push_back(all.back()->run(8080, enough.token()));
-        }
-        auto late = [](scene& of, io::cancel_source& over) -> task<void> {
-          (void)co_await of.sleep(10_s);
-          second = co_await ask_over_quic(of.net, porches(1), 5_s);
-          over.request_cancel();
-        };
-        running.push_back(late(on, enough));
-        co_await when_all(std::move(running));
-        first.clear();
-        for (const auto& one : all)
-          first.push_back(one->app.requests[0]);
+        // Gone after 10 ms, and not only when its own closing period is over.
+        first = co_await ask_over_quic(on.net, porches(1), 10_ms);
+        second = co_await ask_over_quic(on.net, porches(1), 10_ms);
+        (void)co_await on.sleep(5_s);
+        (void)co_await ask_over_quic(on.net, porches(1), 10_ms);
+        secure_caller old(on.net);
+        co_await old.connect();
+        co_await old.say(get("/porch"));
+        on.got.push_back(co_await old.hear());
         on.stop();
       },
-      kept, web::h3{});
-  CHECK_EQ(with_status(first, 200), 256u);
-  CHECK_EQ(with_status(second, 200), 0u);
-  CHECK(told(at.net, "HTTP/3 had all the 256 connections that it can have at once, and refused "));
+      kept, web::h3{}, web::limits{.connections = 1});
+  CHECK_EQ(with_status(first, 200), 1u);
+  CHECK_EQ(with_status(second, 200), 1u);
+  REQUIRE(at.got.size() == 1u);
+  CHECK(has(at.got[0], "200"));
 }
 
-TEST_CASE(
-    "web server h3: who is refused for the program's own limit is not told to be one too many "
-    "for HTTP/3") {
+TEST_CASE("web server h3: more closing ones than the limit count, until their period ends") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        first.clear();
+        for (int i = 0; i < 4; ++i) {
+          const exchanges one = co_await ask_over_quic(on.net, porches(1), 10_ms);
+          first.push_back(one[0]);
+        }
+        (void)co_await on.sleep(5_s);
+        second = co_await ask_over_quic(on.net, porches(1));
+        on.stop();
+      },
+      kept, web::h3{}, web::limits{.connections = 1});
+  REQUIRE(first.size() == 4u);
+  CHECK_EQ(first[1].status, 200);
+  CHECK(with_status(first, 200) < 4u);
+  CHECK_EQ(with_status(second, 200), 1u);
+}
+
+TEST_CASE("web server h3: who is refused for the program's own limit is not told to lack memory") {
   scene at;
   play(
       at,
@@ -293,8 +304,8 @@ TEST_CASE(
       kept, web::h3{}, web::limits{.connections = 300});
   CHECK_EQ(with_status(first, 200), 0u);
   CHECK(!told(at.net, "HTTP/3"));
-  CHECK_EQ(web::detail::no_places_line(12, 256).view(),
-           "HTTP/3 had all the 256 connections that it can have at once, and refused 12");
+  CHECK_EQ(web::detail::no_memory_line(812).view(),
+           "HTTP/3 had no memory for more than 812 connections at once, and refused some");
 }
 
 TEST_CASE("web server h3: at the end a slow page is still answered beside an event stream that is "

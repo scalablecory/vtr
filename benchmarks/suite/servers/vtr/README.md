@@ -38,20 +38,21 @@ table of all calls is at the end of the file.
 | `cached.hpp` | the rows that `/cached-queries` keeps in memory |
 | `in_arena.hpp` | lists, texts and tasks that run at the same time, in a request's arena |
 | `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
-| `tally.hpp`, `tally_of_one.hpp` | what all cores have counted together, and the same for an image's one core |
-| `for_all_cores.hpp` | a value that all cores change, one after the other |
+| `tally.hpp`, `tally_in_image.hpp` | what all cores have counted together, and the same for an image, whose cores cannot wake each other's programs |
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
 | `image_shop.hpp` | the program without an operating system, but for what differs between machines |
 | `image.cpp`, `image.py` | the same for a PC with an Intel network card, and what starts it in QEMU |
+| `image_hyperv.cpp`, `hyperv.cmake` | the same as a virtual machine of Hyper-V, which `../../on_hyperv.py` starts |
 | `joined_network.hpp` | the databases of a machine that cannot call them: another program brings the connections |
 | `beside_the_image.py` | a network without rights, in which a test or a load tool reaches the image |
 
 ## Without an operating system
 
-`shop_uefi` is the same shop as an image that boots by UEFI, on one core, with an Intel
-network card. `image.py` takes the words of the shop on Linux, writes them into a copy of
-the image and starts that in QEMU:
+`shop_uefi` is the same shop as an image that boots by UEFI, on every processor core of a
+PC with an Intel network card. HTTP/3 it serves when there is one core. `image.py` takes
+the words of the shop on Linux, writes them into a copy of the image and starts that in
+QEMU, with one core or as many as `--cores N` says:
 
 ```sh
 tools/check.py build -p kvm-x86_64 shop_uefi
@@ -63,6 +64,11 @@ through `beside_the_image.py`. An image has none of the standard library's conta
 So the shop keeps a request's lists in its arena, and the rows of `/cached-queries` in
 arrays.
 
+`shop_hyperv` is the same on Hyper-V, with its network adapter and its time.
+`../../suite_check.py --hyperv` starts it. `shop_hyperv_qemu` boots it on the bus that
+QEMU has of Hyper-V, where both are missing: it shows that the image reads its words and
+says why it ends.
+
 A machine on Hyper-V can be called by its computer, and cannot call back: the computer's
 firewall stops that. For such a machine the image takes `--parked ADDRESS:PORT
 --parked-secrets HEX` in the place of the two databases. `beside.exe join` then calls it,
@@ -70,8 +76,14 @@ shows its secret, and leaves connections there that lead to PostgreSQL and memca
 Whoever does not know the secret is hung up on after a second at most. The secrets are
 drawn anew for each start, and the machine ends 10 s after the last such connection.
 
-`shop_image_qemu` starts the image and plays the databases' side, and
-`joined_network_test` tries `--parked` against callers of every kind.
+On several cores each needs connections of its own, so a machine with N cores listens at N
+ports from PORT on, one for each core. It then takes eight cores at most, and a PORT from
+49152 on: a connection there comes to the core that listens, whatever its other end is.
+The machine never takes one of these ports for a connection of its own.
+
+`shop_image_qemu` starts the image and plays the databases' side,
+`joined_network_test` tries `--parked` against callers of every kind, and
+`tally_in_image_test` the counters of all cores.
 
 `shop_test` is the shop's twin: the whole server on a made-up network, with a made-up
 database and cache. Its cores take turns on one thread, so it does not show a race between
@@ -88,18 +100,19 @@ Lines of source, without empty ones and those that hold a comment alone:
 | What | vtr | ASP.NET Core | Tokio |
 |---|---|---|---|
 | Calls, and the form of a refusal | 114 | 82 | 199 |
-| Models | 137 | 31 | 138 |
-| Sessions | 119 | 117 | 104 |
-| PostgreSQL | 170 | 210 | 434 |
-| Start, server, cache, passwords | 182 | 164 | 432 |
-| The counters of all cores | 86 | none | none |
-| All | 808 | 604 | 1,307 |
+| Models | 134 | 31 | 138 |
+| Sessions | 115 | 117 | 104 |
+| PostgreSQL | 173 | 210 | 442 |
+| Start, server, cache, passwords | 239 | 165 | 493 |
+| The counters of all cores | 85 | none | none |
+| Lists and texts in a request's arena | 49 | none | none |
+| All | 909 | 605 | 1,376 |
 
-The files with TechEmpower's calls (`cached.hpp` is one here), and Tokio's file for
-HTTP/3, are not counted. The five calls without `/fortunes` and `/cached-queries` take 110
-lines here and 162 on Tokio. The sums still do not compare like with like: the other two's
-counters for the clients are their own code. The rows for the calls and the models have
-the same work in all three.
+What serves TechEmpower's calls (`cached.hpp` is part of it here), what an image alone
+needs, and Tokio's file for HTTP/3 are not counted. The five calls without `/fortunes` and
+`/cached-queries` take 110 lines here and 162 on Tokio. The sums still do not compare like
+with like: the other two's counters for the clients are their own code. The rows for the
+calls and the models have the same work in all three.
 
 ## Where vtr made this shop write more
 
@@ -107,7 +120,8 @@ Each is a gap of a library, to be closed there.
 
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
-| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
+| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 85 | none, all threads share one pool | none, all threads share one pool |
+| An image has no `std::vector` and no `std::string`, so a request's lists, joined texts and tasks at the same time have helpers of the shop's own (`in_arena.hpp`) | 49 | none | none |
 | The command line is read by hand: options, their texts, a number | 43 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |

@@ -58,7 +58,9 @@ struct rig {
     return {.connection = server_cfg,
             .tls = {this, +[](void* self, std::size_t slot) noexcept -> tls_session* {
                       fake_tls& made = static_cast<rig*>(self)->tls[slot];
-                      made = fake_tls({.side = role::server, .seed = 9});
+                      made = fake_tls({.side = role::server,
+                                       .seed = 9,
+                                       .padding = static_cast<rig*>(self)->padding});
                       return &made;
                     }}};
   }
@@ -100,6 +102,7 @@ struct rig {
   storage memory[2];
   std::optional<connection> first{memory[0].memory()}, second{memory[1].memory()};
   fake_tls tls[2] = {fake_tls{{.side = role::server}}, fake_tls{{.side = role::server}}};
+  std::size_t padding = 0; // of the server's part of the next handshakes
   connection* slots[2] = {&*first, &*second};
   instant now{5'000'000'000};
   std::optional<endpoint> ep;
@@ -164,7 +167,9 @@ TEST_CASE("quic endpoint: a first ID that comes again after its connection has c
   server.ep.emplace(server.settings(), server.slots, closed);
   client_side stays(9), a(1), other(2), again(3);
   (void)server.come(stays); // so one slot is left
-  // A client's first Initial, and the server closes at once.
+  // A client that has answered the first datagram of a long handshake, so that its address is
+  // proven (one that is not leaves no record), and the server closes.
+  server.padding = 3000;
   std::array<std::byte, 1500> d{}, reply{};
   const auto refused = [&](client_side& c) {
     auto initial = server.initial(c);
@@ -175,6 +180,12 @@ TEST_CASE("quic endpoint: a first ID that comes again after its connection has c
       got = server.ep->receive(initial, c.at, server.now, reply);
     }
     REQUIRE(got.accepted);
+    const std::size_t first = server.second->send(d, server.now).size;
+    c.conn.receive(std::span(d).first(first), addr(1, 443), 0, server.now);
+    for (std::size_t n = 0; (n = c.conn.send(d, server.now).size) != 0;)
+      (void)server.ep->receive(std::span(d).first(n), c.at, server.now, reply);
+    REQUIRE(server.second->address_validated());
+    REQUIRE(server.second->state() == conn_state::handshaking);
     server.second->close(1);
     REQUIRE(server.second->send(d, server.now).size != 0);
   };

@@ -12,7 +12,9 @@
 // PTOs, 10.2). When a client finds no slot free, the endpoint moves the one whose period
 // began first into a closed_connection record, which goes on answering for it (10.2.1:
 // its connection IDs and its CONNECTION_CLOSE are all it needs), and gives the slot to
-// the client.
+// the client. One whose client never proved its address gets no such period when somebody
+// needs its slot: the datagrams of a stranger who forges addresses would hold it, for three
+// PTOs each.
 //
 // Nothing here looks at every connection for one datagram, client or timer: a hash index
 // has each ID and reset token (detail/id_table.hpp, keyed with a secret that comes from the
@@ -77,7 +79,7 @@ struct endpoint_stats {
       short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
-      evicted = 0,           // unvalidated handshakes that gave their slot to a validated client
+      evicted = 0,           // unproven() ones that gave their slot to another client
       put_off = 0,           // validated clients not answered, since those handshakes are younger
                              // than endpoint::unproven_for: they send their Initial again
       retired = 0,        // closing or draining connections moved to a record (closed_connection)
@@ -130,8 +132,11 @@ public:
 
   struct outcome {
     connection* conn = nullptr; // the connection the datagram went to (or was started)
-    std::size_t reply = 0;      // bytes in `reply` to send back to the sender
+    std::size_t reply = 0;      // bytes in `reply` to send, back to the sender or to `evicted`
     bool accepted = false;      // conn is new
+    // Set (host_len is not 0) when the reply is for another client, whose handshake ended so
+    // that this one has a slot: it may think that it is connected.
+    path_address evicted{};
   };
   // Handles one datagram from `from`. A reply (Version Negotiation, Retry, stateless
   // reset, or the CONNECTION_CLOSE with CONNECTION_REFUSED of a client refused when no
@@ -157,7 +162,43 @@ public:
   }
   // How many connections there are: neither idle nor closed, so with those whose handshake
   // goes on and those in their closing period.
-  [[nodiscard]] std::size_t in_use() const noexcept { return slots_.size() - free_; }
+  [[nodiscard]] std::size_t in_use() const noexcept {
+    return count(place::unvalidated) + count(place::open) + count(place::closing);
+  }
+  // Those that end by themselves soon, in their closing or draining period, but for unproven().
+  [[nodiscard]] std::size_t closing() const noexcept { return count(place::closing); }
+  // Those whose client has not proven its address: handshakes, honest ones for a round trip and
+  // forged ones, and what was closed before the proof, until its period ends or its slot is
+  // needed.
+  [[nodiscard]] std::size_t unproven() const noexcept { return count(place::unvalidated); }
+  [[nodiscard]] std::size_t free_slots() const noexcept { return count(place::free); }
+
+  // For a server that has memory for whoever comes: slots that come and go while it serves.
+  // Each may be called from tls_factory::make, whose own connection is among the free ones.
+  //
+  // The slots from now on: the same connections at the same places, and null where there is
+  // none (yet, or any more).
+  void use_slots(std::span<connection* const> slots) noexcept { slots_ = slots; }
+  // The connection at slots()[at], new there and idle, is the endpoint's from here on.
+  void add_slot(std::size_t at) noexcept;
+  // The connection that has been free for the longest, which is not the endpoint's any more: the
+  // caller puts null at its place (slot_of, which it still knows) and may end it. Null when none
+  // is.
+  connection* take_slot() noexcept;
+  // One that gave way: null without. A handshake's client may think that it is connected, so it
+  // has to be told: with the first `size` bytes of the buffer, a CONNECTION_CLOSE
+  // (CONNECTION_REFUSED), sent to `to`. 0: it had ended already, or no more may be sent to an
+  // unproven address (8.1).
+  struct gave_way {
+    connection* conn = nullptr; // free now
+    std::size_t size = 0;
+    path_address to{};
+  };
+  // Ends one of the unproven(), for who needs its place outside this endpoint (stats: evicted):
+  // one that is closed already, else the oldest handshake. `farewell`: 1200 bytes or more.
+  gave_way drop_unproven(instant now, std::span<std::byte> farewell) noexcept;
+  // endpoint_config::require_retry from now on.
+  void require_retry(bool on) noexcept { cfg_.require_retry = on; }
 
   // Whose turn it is, for a driver (quic::driver): a turn lets the application act, runs the
   // connection's timer and sends what it has. A connection is asked for by ready() or by its
@@ -237,13 +278,18 @@ private:
   // The connection whose client lost its state and says so with this datagram (10.3.1), or null.
   [[nodiscard]] connection* reset_by(std::span<const std::byte> datagram,
                                      const path_address& from) const noexcept;
-  static place place_for(const connection& c) noexcept;
+  // The place of `c`, which has the place `now`.
+  static place place_for(const connection& c, place now) noexcept;
   place_list& list(place p) noexcept { return places_[static_cast<std::size_t>(p) - 1]; }
+  std::size_t& count(place p) noexcept { return counts_[static_cast<std::size_t>(p) - 1]; }
+  [[nodiscard]] std::size_t count(place p) const noexcept {
+    return counts_[static_cast<std::size_t>(p) - 1];
+  }
   // A free slot, or one that is made free for this client; null when there is none.
-  connection* slot_for(bool address_validated, instant now) noexcept;
-  // The oldest handshake with an address nobody proved, which gives up its slot or memory
-  // (counted), when it began at `latest` or before; else null.
-  connection* unproven_since(instant latest) noexcept;
+  gave_way slot_for(bool address_validated, instant now, std::span<std::byte> farewell) noexcept;
+  // drop_unproven() of a handshake that began at `latest` or before; with instant::min() only of
+  // one that is closed already.
+  gave_way end_unproven(instant latest, instant now, std::span<std::byte> farewell) noexcept;
   // The part of receive for a client's first Initial.
   outcome start(std::span<std::byte> d, const header& h, const path_address& from, instant now,
                 std::span<std::byte> reply) noexcept;
@@ -269,10 +315,10 @@ private:
   random::key secret_;                  // the index's
   detail::id_table index_;
   // Every connection is on one of these: free ones (the last one freed is first, its memory
-  // still in the cache), handshakes with an address nobody proved (oldest first), other live
-  // ones, closing and draining (oldest first).
+  // still in the cache), those with an address nobody proved (closed ones first, then the
+  // handshakes, oldest first), other live ones, closing and draining (oldest first).
   std::array<place_list, 4> places_;
-  std::size_t free_ = 0; // connections on the first
+  std::array<std::size_t, 4> counts_{}; // connections on each
   ready_list ready_;
   bool first_ = false;                     // the next ready one goes before a due one (ready_first)
   bool due_next_ = false;                  // the last turn was a ready one's: a due one is next
