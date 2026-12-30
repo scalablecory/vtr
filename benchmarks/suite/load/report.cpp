@@ -453,6 +453,13 @@ std::string not_reached_text(double share, std::size_t processors, double rate, 
          full + ", " + with_commas(static_cast<std::uint64_t>(rate)) + " requests a second";
 }
 
+std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors) {
+  return "the server did not hold a rate for " + std::to_string(wanted) + " %, and it has used " +
+         percent(share) + " of " + processors_text(processors) +
+         " before. So it is not full: something held it up meanwhile, in it or on this computer. "
+         "Measure again, and with more --connections when it is the same";
+}
+
 std::string rough_rate(double rate_of_a_point) {
   if (rate_of_a_point <= 0.1)
     return "";

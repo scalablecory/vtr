@@ -678,6 +678,10 @@ TEST_CASE("load: a server that was far above a share is not full when it does no
   CHECK(load::what_stops(0.75, still, all, 0.9) == limit::tool);
   const load::server_look crowded{.share = 0.4, .busiest = 0.4, .in_line = 0.5};
   CHECK(load::what_stops(0.75, crowded, all, 0.1) == limit::line);
+  CHECK_EQ(load::held_up_text(25, 0.497, 2),
+           "the server did not hold a rate for 25 %, and it has used 49.7 % of 2 processors "
+           "before. So it is not full: something held it up meanwhile, in it or on this computer. "
+           "Measure again, and with more --connections when it is the same");
 }
 
 TEST_CASE("load: databases or a tool that were full before the server take its place") {

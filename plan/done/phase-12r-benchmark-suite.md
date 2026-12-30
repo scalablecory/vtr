@@ -147,6 +147,21 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         whole way with each on Linux.
     - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
           ([cause](../adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
+- Under "Every server, way and call works once":
+  - [x] One command from a fresh checkout to the page: `suite_all.py`
+        ([the page for the Linux computer](../briefs/linux-baseline.md)).
+    - [x] In a fresh Ubuntu 24.04 under QEMU, by the page alone, with Ubuntu's .NET SDK:
+          each step with `--try` at b489a35f5 (2026-12-30).
+- [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
+      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
+      ([cells](../adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
+  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
+        Windows on no more than as many;
+  - [x] server, tool and databases are on threads of their own; with fewer than four cores
+        the suite refuses, and for Windows the page says where the databases are; what
+        will be used is printed first;
+  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
+        of the run, no program that it started is left on either side.
 
 ## 2. The contract, the database and the first two servers
 
@@ -286,3 +301,12 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
       left out, and what is slow is phase 16's item 13. `conformance.py` found neither a
       server that remembers a right password nor one that keeps products; now it does.
 - [x] One command measures the three servers and makes the page above.
+
+## 10. Hyper-V on every core
+
+- [x] On every core with one channel, its core handing frames to their owners (0289, items
+      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
+  - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
+        processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
+        HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
+        in phase 13g, "Every core of an image, beyond the benchmark".

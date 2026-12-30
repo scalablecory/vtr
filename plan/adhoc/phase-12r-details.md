@@ -700,8 +700,47 @@ those of Linux with made-up ones. Then, in seconds until nothing was left:
   and the tool each had as many processors as that line says.
 - **Left out,** since no cell needs it: a `systemd-run` unit in WSL, `--memory`, and an
   end of the Windows side when no line has come for 5 seconds.
-- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, the servers
-  on Tokio and ASP.NET Core, and a machine on Hyper-V, which ends by its own time.
+- With the servers on Tokio and ASP.NET Core nothing was left either, in all 11 cells of
+  Linux and all 13 of `--windows` each: 7 seconds after at the latest.
+- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, and a machine
+  on Hyper-V, which ends by its own time.
+
+## The long run, before its 20 minutes
+
+Tried on 2026-12-30 with `suite_long.py --try --seconds 180` for each server, at a low
+priority while others built (3 to 9 processors of other programs), so the rates say
+nothing of the servers. Each ran to the end; the programs wrote no byte of their own.
+
+| | Requests a second | Longest answer | Memory, first to last | Open files | Orders | Tables grew by |
+|---|---|---|---|---|---|---|
+| vtr, Linux | 10,082 | 854 ms | 7.91 to 8.84 MB | 95 | 90,841 | 25.7 MB |
+| vtr, `--windows` | 8,936 | 1.90 s | 45.5 to 45.4 MB | 195 | 80,507 | 22.6 MB |
+| Tokio, Linux | 6,439 | 2.69 s | 12.3 to 12.2 MB | 161 | 58,007 | 16.3 MB |
+| Tokio, `--windows` | 4,218 | 1.74 s | 21.7 to 21.7 MB | 246 | 38,076 | 10.9 MB |
+| ASP.NET Core, Linux | 2,494 | 2.26 s | 70.9 to 134 MB | 642 to 650 | 22,563 | 6.85 MB |
+| ASP.NET Core, `--windows` | 2,218 | 1.86 s | 53.8 to 107 MB | 1,073 to 1,077 | 20,052 | 6.06 MB |
+
+- **Its commands,** at a commit whose programs are built, from a quiet computer (the run
+  waits two minutes for a load under 2, then refuses):
+
+  ```sh
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long --division 1/2/4
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long-windows --division 1/2/4 --windows
+  ```
+
+  With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
+  has found for it. About 24 minutes for each server, twice that for one with a doubt.
+- **The disk:** an order leaves 274 bytes in the tables; PostgreSQL's log keeps up to
+  about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
+  less than 9.6 GB free on one server processor. All of it is on the databases' disk, and
+  goes at the next start of any part of the suite; the file that holds WSL's disk on
+  Windows' own does not shrink again.
+- **Not tried:** a run without `--try`, since the computer was never quiet; whether ASP.NET
+  Core's memory stops growing, which three minutes do not show.
+- **Not seen:** a file of a server on Windows by its name; what the server wrote is
+  counted, as Windows counts it.
 
 ## What stands on 2026-12-28
 

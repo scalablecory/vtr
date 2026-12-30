@@ -11,7 +11,7 @@ import signal
 import subprocess
 import unittest
 
-from running import command, greedy_on, load, main, on_processors, server
+from running import command, found, greedy_on, load, main, on_processors, server
 
 
 class NoShare(unittest.TestCase):
@@ -62,15 +62,20 @@ class NoShare(unittest.TestCase):
                     if 'as many requests as are answered' in line:
                         break
                 os.kill(worker, signal.SIGSTOP)
-                out, wrong = running.communicate(timeout=30)
+                out, wrong = running.communicate(timeout=40)  # it waits 5 s for each of four looks
             finally:
                 os.kill(worker, signal.SIGCONT)
                 running.kill()
         self.assertNotIn('full', out, begin)
         self.assertEqual(running.returncode, 1, begin + out + wrong)
-        self.assertRegex(wrong, r'^load: the server did not hold a rate for 25 %, and it has used '
-                                r'[3-5]\d\.\d % of 2 processors before\. So it is not full: ')
         self.assertNotIn('latency', out)
+        most = float(found(r'(?:it has used|The most was) (\d+\.\d) % of 2 processors', wrong)[1])
+        # Where the computer gave it clearly more than the quarter, the reason is certain. Else it
+        # did not get that far, and the tool names what it saw instead (what_stops() has its test).
+        if most > 31:
+            self.assertRegex(wrong, r'^load: the server did not hold a rate for 25 %, and it has '
+                                    r'used [3-5]\d\.\d % of 2 processors before\. So it is not '
+                                    r'full: ')
 
     def test_more_processors_than_the_server_may_run_on(self):
         with contextlib.ExitStack() as stack:

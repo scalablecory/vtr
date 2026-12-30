@@ -26,6 +26,7 @@ import datetime
 import itertools
 import json
 import math
+import operator
 import random
 import re
 import statistics
@@ -257,13 +258,16 @@ class Dealing:
         middle = statistics.fmean(places)
         self.at = [each - middle for each in places]
         self.squares = sum(each * each for each in self.at)
-        self.ways = [(way, self.left_of(way)) for way in ways_to_deal(first, self.many - first)]
-        self.truth = range(first), self.left_of(range(first))
+        # Each way as the call that takes the first side's values out of all, and its left_of().
+        self.ways = [(its, self.left_of(its)) for its in itertools.starmap(
+            operator.itemgetter, ways_to_deal(first, self.many - first))]
+        its = operator.itemgetter(*range(first))
+        self.truth = its, self.left_of(its)
 
-    def left_of(self, way):
+    def left_of(self, its):
         """Of the sum of squares of being on the first side."""
         return (self.first * (1 - self.first / self.many)
-                - sum(self.at[i] for i in way) ** 2 / self.squares)
+                - sum(its(self.at)) ** 2 / self.squares)
 
     def without_drift(self, values):
         middle = statistics.fmean(values)
@@ -281,19 +285,21 @@ class Clearness:
         self.squares = sum(each * each for each in self.logs)
         # Values that are read in steps can be equal by that alone.
         self.rounding = max(line.step, 0.002) ** 2 / 12
-        self.own = self.of(dealing.truth)
-        self.above, self.spread, self.error = self.parts(dealing.truth)
+        self.above, self.spread, self.error = next(self.parts([dealing.truth]))
+        self.own = abs(self.above) / self.error
 
-    def parts(self, way):
-        """The first side's more, the square of what one start differs by, and the error."""
-        starts, left = way
-        above = sum(self.logs[i] for i in starts) / left
-        spread = max(0.0, self.squares - above * above * left) / (self.dealing.many - 3)
-        return above, spread, math.sqrt((spread + self.rounding) / left)
+    def parts(self, ways):
+        """For each way the first side's more, the square of what one start differs by, and the
+        error. A page has a hundred thousand of them, so what they share is looked up once."""
+        logs, squares, rounding = self.logs, self.squares, self.rounding
+        free = self.dealing.many - 3
+        for its, left in ways:
+            above = sum(its(logs)) / left
+            spread = max(0.0, squares - above * above * left) / free
+            yield above, spread, math.sqrt((spread + rounding) / left)
 
-    def of(self, way):
-        above, _, error = self.parts(way)
-        return abs(above) / error
+    def of_each_way(self):
+        return [abs(above) / error for above, _, error in self.parts(self.dealing.ways)]
 
     def uneven(self):
         """Whether the starts of one side differ much more than the other's."""
@@ -317,8 +323,7 @@ def judge(lines, places, rare=RARE):
     told = sorted((Clearness(line, dealing) for line in lines), key=lambda each: each.own)
     clearest, chances = [0.0] * len(dealing.ways), []
     for each in told:  # from the least clear one up
-        clearest = [max(most, each.of(way))
-                    for most, way in zip(clearest, dealing.ways, strict=True)]
+        clearest = list(map(max, clearest, each.of_each_way()))
         # The two sides exchanged are as clear, but for the last digits.
         chances.append(sum(most >= each.own * (1 - 1e-9) for most in clearest) / len(clearest))
     chance = 0.0

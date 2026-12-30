@@ -507,10 +507,7 @@ finding too_little(std::uint32_t wanted, const load::options& look, const bench&
     out.missing = "at most " + reached + ": it waited for something else";
     break;
   case load::limit::held_up:
-    complain("the server did not hold a rate for " + std::to_string(wanted) +
-             " %, and it has used " + reached +
-             " before. So it is not full: something held it up meanwhile, in it or on this "
-             "computer. Measure again, and with more --connections when it is the same");
+    complain(load::held_up_text(wanted, *most.share, on.processors));
     out.missing = "it was held up, and is not full";
     break;
   }

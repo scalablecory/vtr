@@ -132,6 +132,9 @@ enum class full_one : std::uint8_t {
 // that cannot is a result, and no fault of the measurement.
 [[nodiscard]] std::string not_reached_text(double share, std::size_t processors, double rate,
                                            limit why, std::optional<int> core);
+// For one that did not hold the rate, and that used `share` before (limit::held_up); without a
+// stop.
+[[nodiscard]] std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors);
 // What makes a found rate less exact, for the summary too; empty when a point of the server's
 // processors is a small part of the rate (share_search::rate_of_a_point).
 [[nodiscard]] std::string rough_rate(double rate_of_a_point);

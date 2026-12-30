@@ -477,7 +477,7 @@ def programs(kept):
         if file is None:
             continue
         # vtr's own build notes nothing beside its programs, and makes the load tool too.
-        made = file['server'].get('made_from', {}).get('compilers') or file['tool'].get(
+        made = file['server' if name in ('tokio', 'aspnet') else 'tool'].get(
             'made_from', {}).get('compilers') or ['compiler not known']
         threads = file['server']['threads']
         yield '%s: %s, %d thread%s' % (TITLES[name], '; '.join(made), threads, 's' * (threads != 1))
