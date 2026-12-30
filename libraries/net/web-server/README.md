@@ -349,9 +349,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   again. `net.core().end_all()` ends all, without that. Without an operating system only
   the clients of the core that ended connect again.
 - **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
-  with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` the system chooses a
-  free port of TCP, and the one of UDP with that number can be another program's: then the
-  server does not start.
+  with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` on Linux and Windows
+  the server gets a number that is free for both.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
