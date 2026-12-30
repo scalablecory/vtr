@@ -80,6 +80,8 @@ class AllTest(unittest.TestCase):
             os.path.join(self.folder, 'measure'), '--servers', 'vtr,tokio,aspnet', '--division',
             '1/1/1', '--ways', 'h2', '--starts', '5', '--rows', 'me,db'])
         self.assertIn('The page is %s/measure/page.txt.' % self.folder, said)
+        self.go('--only', 'measure')
+        self.assertIn('http1,https,h2c', self.ran[-1])
 
     def test_a_try_goes_through_all_steps_in_folders_of_its_own(self):
         os.makedirs(os.path.join(self.folder, 'try-connections'))

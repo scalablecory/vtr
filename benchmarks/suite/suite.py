@@ -5,7 +5,7 @@
   suite.py FOLDER --starts 1        # tries it, without a verdict
   suite.py FOLDER --division 1/2/4 --ways http1,https
                                     # processors of the server, the load tool and the databases;
-                                    # these two ways take about two hours
+                                    # these two ways take about two hours, each more half an hour
   suite.py FOLDER --rows me,db,at-once
                                     # other requests than `browse`, each in FOLDER/ROW with a page
                                     # of its own; --help says which there are
@@ -19,9 +19,9 @@ that it started. The folder keeps a result of the load tool for each start and r
 compare.py can look at any two servers.
 
 Before the first start each server has to do what contract.md says (conformance.py), and the rates
-at which it uses 25, 50 and 75 % of its processors are looked for once. Each start has a fresh
-database and a fresh server, and the servers take turns: A B C, C B A. A turn in which a server
-failed is repeated once at the end.
+at which it uses 25, 50 and 75 % of its processors are looked for once, by each way. Each start has
+a fresh database and a fresh server, and the servers take turns: A B C, C B A. A turn in which a
+server failed is repeated once at the end.
 
 A start begins with full load by all ways at once, until the server no longer gets faster by it
 (warming.py). That takes 40 s, for .NET some two minutes, and the page says how long it was.
@@ -66,7 +66,7 @@ import warming  # noqa: E402
 
 TREE = 'build/linux-clang'  # vtr's optimized build
 LOAD = TREE + '/vtr/load/load'
-FORMAT = 'vtr suite 1'
+FORMAT = 'vtr suite 2'  # 1 had the shares of the processors by one way alone
 SHORT_WARM_UP = 3  # seconds before each row, for its connections; the load tool adds what it takes
 FULL_SECONDS, RATE_SECONDS = 12, 7
 SESSION = 30e-6  # seconds to write one into the fresh database
@@ -478,7 +478,7 @@ class Suite:
         for its in filter(None, map(self.warmth_of, names)):
             # Twice the warm-up that it took, and the rows at a rate as half full ones.
             seconds = (2 * its['seconds'] + len(self.ways) * (FULL_SECONDS + 5)
-                       + (1 + len(suite_page.SHARES)) * (RATE_SECONDS + 5) / 2)
+                       + (1 + len(suite_page.share_rows(self.ways))) * (RATE_SECONDS + 5) / 2)
             most = max(most, seconds * max(its['rates']))
         return self.sessions_for(most)
 
@@ -564,7 +564,7 @@ class Suite:
 
     def minutes(self, names):
         """What all starts of these servers take, about."""
-        rows = len(self.ways) + 1 + len(suite_page.SHARES)
+        rows = len(self.ways) + 1 + len(suite_page.share_rows(self.ways))
         # 34 s are the fresh database and server, and what the short warm-ups add.
         each = (34 + self.cold * SESSION + (SHORT_WARM_UP + 1) * rows
                 + FULL_SECONDS * len(self.ways) + RATE_SECONDS * (rows - len(self.ways)))
@@ -689,30 +689,34 @@ class Suite:
             return self.until_warm(piece)
 
     def rates_of(self, name):
-        """At which rates the server uses each share of its processors: {share: rate or why
-        there is none}."""
+        """At which rates the server uses each share of its processors: {way: {share: rate or why
+        there is none}}."""
         note = self.path('rates-%s.json' % name)
         if (kept := read_json(note)) is None:
             print('%s: at which rates does it use 25, 50 and 75 %% of its processors?' %
                   suite_page.TITLES[name], flush=True)
-            way = suite_page.rates_by(self.spoken(name))
-            result, text = (self.path('found-%s.%s' % (name, end)) for end in ('json', 'txt'))
-            remove(result, text)
             with self.running(name) as shop:
                 keep_json(self.path('warm-up-%s.json' % name),
                           self.warm(name, shop, self.spoken(name), self.path('found-' + name)))
-                with open(text, 'w', encoding='utf-8') as said:
-                    self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
-                             '5', '--server-cpu', ','.join(map(str, suite_page.SHARES)),
-                             '--result', result)
-            if not os.path.exists(result):
-                raise Cannot('the rates of %s were not found: %s' % (name, last_line(text)))
-            kept = {str(load['asked']['server_cpu']):
-                    round(load['asked']['rate']) if load['runs'] and not load['missing']
-                    else 'no rate was found: ' + (load['missing'] or 'no run ended')
-                    for load in readable.read(result)['loads']}
+                kept = {way: self.rates_by_way(name, shop, way) for way in self.spoken(name)}
             keep_json(note, kept)
         return kept
+
+    def rates_by_way(self, name, shop, way):
+        """{share: rate or why there is none}, of a warm server."""
+        result, text = (self.path('found-%s-%s.%s' % (name, way, end)) for end in ('json', 'txt'))
+        remove(result, text)
+        with open(text, 'w', encoding='utf-8') as said:
+            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
+                     '5', '--server-cpu', ','.join(map(str, suite_page.SHARES)),
+                     '--result', result)
+        if not os.path.exists(result):
+            raise Cannot('the rates of %s by %s were not found: %s' % (
+                name, suite_page.WAYS[way], last_line(text)))
+        return {str(load['asked']['server_cpu']):
+                round(load['asked']['rate']) if load['runs'] and not load['missing']
+                else 'no rate was found: ' + (load['missing'] or 'no run ended')
+                for load in readable.read(result)['loads']}
 
     def rows_of(self, name, rates, common):
         """What a start of the server is asked: [(row, way, rate or None)]."""
@@ -720,8 +724,9 @@ class Suite:
         rows = [(way, way, None) for way in self.spoken(name)]
         if common and by == suite_page.rates_by(self.ways):
             rows.append((suite_page.COMMON, by, common))
-        return rows + [(suite_page.share_row(int(share)), by, rate)
-                       for share, rate in rates.items() if isinstance(rate, int)]
+        return rows + [(suite_page.share_row(int(share), way), way, rate)
+                       for way, found in rates.items()
+                       for share, rate in found.items() if isinstance(rate, int)]
 
     def one_start(self, name, turn, rows):
         """Its note: {'failed': why, 'busy': who}, or None when it was made before."""
@@ -825,9 +830,10 @@ class Suite:
                 out.without[name, None] = its['why']
             elif name in self.unfound:
                 out.without[name, None] = self.unfound[name]
-            for share, rate in (read_json(self.path('rates-%s.json' % name)) or {}).items():
-                if not isinstance(rate, int):
-                    out.without[name, suite_page.share_row(int(share))] = rate
+            for way, found in (read_json(self.path('rates-%s.json' % name)) or {}).items():
+                for share, rate in found.items():
+                    if not isinstance(rate, int):
+                        out.without[name, suite_page.share_row(int(share), way)] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
@@ -875,8 +881,9 @@ class Suite:
                         self.unfound[name] = str(why).splitlines()[0]
                         print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
                 names = list(rates)
-                common = min((its['75'] for its in rates.values()
-                              if isinstance(its.get('75'), int)), default=None)
+                found = [its.get(suite_page.rates_by(self.ways), {}) for its in rates.values()]
+                common = min((its['75'] for its in found if isinstance(its.get('75'), int)),
+                             default=None)
                 self.cold = self.cold_of(names)
                 print('%d starts, about %.0f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
@@ -889,7 +896,7 @@ class Suite:
         with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
             f.write(text)
         print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
-        rows = [*self.ways, suite_page.COMMON, *map(suite_page.share_row, suite_page.SHARES)]
+        rows = [*self.ways, suite_page.COMMON, *suite_page.share_rows(self.ways)]
         return not any(kept.why_not(name, row) for name in self.servers for row in rows
                        if not self.excused(name, row))
 
@@ -915,10 +922,11 @@ class Trial(Suite):
 
     def excused(self, name, row):
         """What the server is known not to have is no fault that a trial has found."""
-        return not self.spoken(name) or row in self.ways and bool(self.not_there(name, row))
+        way = row.partition('-')[2] or row  # of share25-h2c, and of h2c
+        return not self.spoken(name) or way in self.ways and bool(self.not_there(name, way))
 
     def rates_of(self, name):
-        return self.held
+        return dict.fromkeys(self.spoken(name), self.held)
 
     def seconds_of(self, rate):
         # The first answer of each of 10,000 takes a slow server several seconds.

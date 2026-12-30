@@ -32,7 +32,7 @@ class MadeUpLong(suite_test.MadeUp, suite_long.Long):
             programs={name: __file__ for name in suite.SERVERS}, elsewhere=[])
         self.load = __file__
         self.does, self.rates = self.has, suite_test.RATES
-        self.made, self.asked, self.now = [], [], 0
+        self.made, self.asked, self.by, self.now = [], [], [], 0
         self.dice = suite_test.random.Random(5)
         self.begin_warming()
 
