@@ -173,8 +173,7 @@ class Row:
 
 def rows_of(asked):
     """All that is tried, by name: each row that suite.py measures, and those at a set rate."""
-    # The first answer of each of 20,000 takes a slow server on a full processor several seconds.
-    alone = {name: Row(its, seconds=12 if its.connections >= 20_000 else 1)
+    alone = {name: Row(its, seconds=suite_rows.seconds_to_try(its.connections))
              for name, its in asked.items()}
     out = {
         **{name: its for name, its in alone.items() if name == its.asked.scenario},
@@ -251,9 +250,9 @@ def fault_in(load, stores=True, seen=True):
         return '; '.join(found or load['doubts']) or 'a failure without a reason'
     if not load['runs']:
         return 'no run ended'
+    if why := compare.nothing_answered(load):
+        return why
     for run in load['runs']:
-        if not run['right']:
-            return 'no answer'
         if any(compare.within(run['latency'], place) is None for place in (500, 900, 990)):
             return 'no P50, P90 and P99'
         for what in needed:

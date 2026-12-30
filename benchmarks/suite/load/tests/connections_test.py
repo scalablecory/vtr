@@ -315,6 +315,16 @@ class Test(unittest.TestCase):
         self.assertIn('tokio has no settings: tokio with --connections 100 --lent 25: while it '
                       'warmed up by HTTP/1.1, there was no result: load: something', said)
 
+    def test_a_setting_with_which_nothing_was_answered_in_time_is_in_no_mean(self):
+        for _ in range(2):  # the second time in the same folder
+            well, chosen, said = self.run_it(
+                lambda words, _: 0 if words == connections.most(100, 25) else 1000,
+                servers=('tokio', 'vtr'))
+            self.assertFalse(well)
+            self.assertEqual(list(chosen), ['vtr'])
+            self.assertIn('tokio has no settings: tokio with --connections 100 --lent 25: it '
+                          'answered nothing by HTTP/1.1 in 10 s\n', said)
+
     def test_a_server_that_still_became_faster_is_told(self):
         climbs = connections.most(100)
         for _ in range(2):  # the second time from what is kept

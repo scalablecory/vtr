@@ -220,6 +220,22 @@ class Runs(Fake):
             self.run_trace()
         self.assertFalse((self.root / 'new/page.txt').exists())
 
+    def test_a_load_without_an_answer_in_time_is_none_to_take_a_profile_of(self):
+        trace = self.trace('--with', 'samples')
+        os.makedirs(trace.folder)
+        load = {'missing': '', 'asked': {'protocol': 'HTTP/3', 'tls': True, 'seconds': 4},
+                'runs': [{'went_wrong': 0, 'right': 9, 'done_in_time': 0, 'rest_seconds': 2.0}]}
+        shop = types.SimpleNamespace(address=lambda way: ['http://127.0.0.1:1'])
+
+        def run(words, **_):
+            Path(words[words.index('--result') + 1]).write_text('made')
+        with mock.patch.object(suite_trace.subprocess, 'run', run), \
+                mock.patch.object(suite_trace.readable, 'read', lambda _: {'loads': [load]}):
+            with self.assertRaisesRegex(suite.Cannot, 'nothing by HTTP/3 in 4 s; its last answers'):
+                trace.load(shop, 'load', 4)
+            load['runs'][0]['done_in_time'] = 1
+            self.assertEqual(trace.load(shop, 'again', 4), load)
+
 
 class Exit(unittest.TestCase):
     def ends(self, why):

@@ -440,6 +440,26 @@ class Compare(unittest.TestCase):
         self.assertIn('nothing was measured after: full at 27 % of 4 processors',
                       self.no_verdict(starts(CLOSE), bad))
 
+    def test_a_run_without_an_answer_in_time_is_no_rate_of_0_and_in_no_mean(self):
+        ways = {('HTTP/1.1', False): 'HTTP/1.1', ('HTTP/1.1', True): 'HTTPS',
+                ('HTTP/2', False): 'h2c', ('HTTP/2', True): 'HTTP/2', ('HTTP/3', True): 'HTTP/3'}
+        for (protocol, tls), name in ways.items():
+            bad = starts([200] * 5)
+            for each in bad:
+                each['loads'][0]['asked'].update(protocol=protocol, tls=tls)
+            good = changed(copy.deepcopy(bad), lambda each: None)
+            bad[3]['loads'][0]['runs'][0].update(done_in_time=0, rest_seconds=2.02)
+            lines = self.said(good, bad, verdict=False)
+            said = ' '.join(' '.join(lines).split())
+            self.assertIn('a start after has no rate: it answered nothing by %s in 10 s; its last '
+                          'answers came 2.0 s after the end' % name, said)
+            self.assertRegex(self.line(lines, 'requests a second'), r' 200 to 200 +- ')
+        # One run of several is enough: a median would hide it.
+        load = result([100, 100, 100])['loads'][0]
+        self.assertEqual(compare.Side([load]).rates(), [100])
+        load['runs'][1]['done_in_time'] = 0
+        self.assertEqual(compare.Side([load]).rates(), [])
+
     def test_a_load_without_a_verdict_leaves_the_others_theirs(self):
         def two(rates):
             return changed(starts(rates), lambda each: each.update(

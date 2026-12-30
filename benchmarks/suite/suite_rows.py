@@ -84,6 +84,13 @@ ROWS = {
 }
 
 
+def seconds_to_try(connections):
+    """Of load, for a trial. On a full processor the first answer of each of thousands takes a slow
+    server several seconds: a small busy machine had none by HTTP/3 in 1 s, and the last of 2,000
+    after 3."""
+    return 12 if connections >= 10_000 else 3 if connections >= 1000 else 1
+
+
 def on_windows(row):
     """The same as it can be there: Windows has 16,384 ports for the connections from here, for all
     programs together."""

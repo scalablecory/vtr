@@ -232,7 +232,7 @@ class Pair:
 def pairs_of(kept, row):
     """Each two servers that have the row, the slower one first."""
     there = [name for name in kept.servers if not kept.why_not(name, row)]
-    there.sort(key=lambda name: compare.mean(side(kept, name, row).rates() or [0]))
+    there.sort(key=lambda name: compare.mean(side(kept, name, row).rates()))
     return [Pair(kept, one, other) for one, other in itertools.combinations(there, 2)]
 
 
