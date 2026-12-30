@@ -404,10 +404,18 @@ class Databases:
             time.sleep(0.05)
         raise Missing('%s did not start in 30 seconds' % name)
 
+    def log_at_most(self, wanted):
+        """Of `wanted` ("4GB") what the disk has room for. PostgreSQL's log passes its limit while a
+        checkpoint runs, and the orders need room too: so a third of the disk, whatever is used of
+        it now, that a second start gets the same as the first."""
+        room = shutil.disk_usage(folder()).total // 3 >> 20
+        return wanted if int(wanted.removesuffix('GB')) << 10 <= room else '%dMB' % room
+
     def start_postgres(self):
         settings = {'listen_addresses': self.addresses(), 'port': self.postgres,
                     'unix_socket_directories': self.sockets, 'max_connections': 110,
                     'shared_buffers': '256MB', 'max_wal_size': '4GB', **self.more}
+        settings['max_wal_size'] = self.log_at_most(settings['max_wal_size'])
         if self.host != LOCAL:  # else the cluster's own, which lets nobody else in
             settings['hba_file'] = os.path.join(self.sockets, 'let_in')
             self.write(settings['hba_file'], LET_IN.encode())

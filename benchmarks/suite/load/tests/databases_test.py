@@ -147,6 +147,16 @@ class Test(unittest.TestCase):
                 ['host', 'all', 'all', '127.0.0.1/32', 'scram-sha-256'],
                 ['host', 'shop', 'shop', 'all', 'scram-sha-256']])
 
+    def test_postgresqls_log_fits_the_disk(self):
+        for gigabytes, more, told in ((12, {}, '4GB'), (11, {}, '3754MB'), (3, {}, '1024MB'),
+                                      (3, database.TECHEMPOWER, '1GB'),
+                                      (2, database.TECHEMPOWER, '682MB')):
+            self.replace(database.shutil, disk_usage=lambda name, room=gigabytes << 30: (
+                types.SimpleNamespace(total=room) if name == self.folder else None))
+            postgres, _ = self.started(database.Databases(more))
+            with self.subTest(gigabytes=gigabytes, told=told):
+                self.assertIn('-cmax_wal_size=' + told, postgres)
+
     def test_a_port_that_a_machine_needs_is_never_changed_for_another(self):
         for host in ('127.0.0.1', ELSEWHERE):
             with socket.create_server((host, 0)) as taken:

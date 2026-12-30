@@ -741,14 +741,21 @@ class Database(Case):
         print('\n  round trips to PostgreSQL:')
         with shop.relay.holding(held):
             for call, most, *request in calls:
+                # A disk that was slow for once looks like a round trip more (0.48 s were seen for
+                # one commit), but not each time. So a call that took too many is asked twice more.
                 with self.subTest(call=call):
-                    start = time.monotonic()
-                    answer = shop.ask(*request)
-                    took = time.monotonic() - start
-                    trips = int(took / held)
-                    self.assertLess(answer.status, 300)
-                    print('    call %s: %d' % (call, trips))
-                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+                    for more in (2, 1, 0):
+                        start = time.monotonic()
+                        answer = shop.ask(*request)
+                        took = time.monotonic() - start
+                        trips = int(took / held)
+                        self.assertLess(answer.status, 300)
+                        print('    call %s: %d (%.2f s)' % (call, trips, took))
+                        if trips <= most:
+                            break
+                        self.assertTrue(more, 'three times more than %d round trips' % most)
+                        if call == 2:  # its token is no longer one
+                            request[2] = self.login(71)[0]
 
     @staticmethod
     @contextlib.contextmanager

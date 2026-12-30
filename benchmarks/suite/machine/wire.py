@@ -36,9 +36,13 @@ $of prio 2 u32 $port flowid 5e:4
 trap - EXIT
 """
 # TCP sends ten packets and waits for word of them, and PostgreSQL's answers to 20 queries in a row
-# are 20 packets: with a delay that is a round trip too many. So a connection may begin with more.
-WIDE = 'initcwnd 1000'
-ROUTES = """ip -4 route show dev %(card)s | sed 's/ *initcwnd [0-9]*//' | while read -r route; do
+# are 20 packets: with a delay that is a round trip too many. So a connection may begin with more. A
+# server's TCP waits so too, in the middle of a long request: 500 queries are 23 KB. The word that
+# it waits for would come with the first answer, which is held back, so the machine gives it at
+# once.
+WIDE = 'initcwnd 1000 quickack 1'
+ROUTES = """ip -4 route show dev %(card)s | sed -E 's/ *(initcwnd|quickack) [0-9]+//g' |
+while read -r route; do
     ip -4 route change $route dev %(card)s %(wide)s || exit 1
 done"""
 OWN = 'noqueue', 'mq', 'fq_codel', 'pfifo_fast', 'fq'  # queues that a system has by itself

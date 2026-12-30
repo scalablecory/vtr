@@ -23,6 +23,7 @@ import database  # noqa: E402
 
 PATIENCE = 60  # seconds for a connection
 SAID = re.compile(r'^databases: (key|address|kernel|ended:|no) ?(.*?)\r?\n', re.M)
+FULL = re.compile(r'[^\r\n]*No space left on device|[Oo]ut of memory: Killed process \d+ \([^)]*\)')
 
 
 class Lost(database.Missing):
@@ -35,9 +36,15 @@ def told(console):
     return dict(SAID.findall(console))
 
 
+def full(text):
+    """The first word in it of a disk or a memory that had no more room; empty: there is none."""
+    found = FULL.search(text)
+    return found[0].strip() if found else ''
+
+
 class Control:
     """`way` are the words of ssh that lead there: a port of this computer, or a ProxyCommand.
-    `why` gives what the machine said when it ended, or nothing."""
+    `why` gives what the machine did by its own words ("turned itself off: ..."), or nothing."""
 
     def __init__(self, key, host_key, way, why=lambda: ''):
         self.key, self.host_key, self.why = key, host_key, why
@@ -88,9 +95,7 @@ class Control:
 
     def lost(self, what):
         """One line, since the suite keeps the first one alone."""
-        ended = self.why()
-        return Lost('the databases\' machine ' + (
-            'turned itself off: ' + ended if ended else ' '.join(what.split())))
+        return Lost('the databases\' machine ' + (self.why() or ' '.join(what.split())))
 
     def run(self, *command, text='', user='root', check=True):
         """A command in the machine, to its end; what it printed."""
