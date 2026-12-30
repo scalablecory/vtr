@@ -86,12 +86,12 @@ class Server:
     """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
     and `ours` that vtr's own build makes it. `most` has the processors and the connections that a
     way takes, {way: (processors, connections)}: on more processors the server starts without it.
-    `machine` makes the start of a server that is a machine of its own (on_hyperv.py). The programs
-    are in programs.py."""
+    `machine` makes the start of a server that is a machine of its own (on_hyperv.py), and
+    `waits` has why it is not asked a way that it does speak. The programs are in programs.py."""
 
-    def __init__(self, speaks, lacks=(), ours=False, most=(), machine=None):
+    def __init__(self, speaks, lacks=(), ours=False, most=(), machine=None, waits=()):
         self.speaks, self.lacks, self.ours, self.most = speaks, lacks, ours, dict(most)
-        self.machine = machine
+        self.machine, self.waits = machine, dict(waits)
 
     def speaks_on(self, processors):
         return tuple(way for way in self.speaks
@@ -109,6 +109,8 @@ MACHINES = ('hyperv', 'machine')  # those that take_machine() adds
 def not_there(name, row, way, processors):
     """Why the server, on so many processors, cannot be asked for a row this way; empty: it can."""
     its, title, spoken = SERVERS[name], suite_page.TITLES[name], suite_page.WAYS[way]
+    if way in its.waits:
+        return its.waits[way]
     if way not in its.speaks:
         return "%s's shop does not speak %s yet" % (title, spoken)
     if way not in its.speaks_on(processors):
@@ -133,9 +135,10 @@ def take_machine(command=None):
     Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
-        # Windows reaches a machine in WSL by TCP alone.
-        [way for way in SERVERS['vtr'].speaks if way != 'h3' or not command], ours=True,
-        most=SERVERS['vtr'].most,
+        [way for way in SERVERS['vtr'].speaks if way != 'h3'], ours=True,
+        waits={'h3': 'Windows reaches a machine in WSL by TCP alone' if command else
+                     'Windows may ask about its firewall when a program there speaks HTTP/3 to '
+                     'another machine'},
         machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
     return name
 
@@ -253,9 +256,9 @@ class AsMachine(Measured):
                 self.settings, self.processors_there, log)
 
     def address(self, way):
-        return on_windows.words_to_ask(
+        return [*on_windows.words_to_ask(
             *(self.server.address(name) for name in ('--listen', '--listen-h2c', '--listen-tls')),
-            self.certificate, way)
+            self.certificate, way), '--elsewhere']  # its address is not the computer's
 
     def stop(self):
         if self.server:  # whether it has ended or not: a program that joins it is beside it

@@ -261,6 +261,29 @@ TEST_CASE("load: a server on another computer gets no request unless --elsewhere
   CHECK_EQ(taken->right.content, "hello");
 }
 
+TEST_CASE("load: a stream that knows its own end tells without a socket where it leads") {
+  struct no_sockets {
+  } net; // it has no bind(), so this case compiles only while none is asked for
+  struct stream {
+    io::ipv6_address own;
+    io::ipv6_address other;
+    [[nodiscard]] io::ipv6_endpoint local_endpoint() const { return {own, 50'000}; }
+    [[nodiscard]] io::ipv6_endpoint peer_endpoint() const { return {other, 80}; }
+  };
+  const auto four = [](int a, int b, int c, int d) {
+    return io::ipv6_address::mapped(
+        io::ipv4_address::from_octets(static_cast<std::uint8_t>(a), static_cast<std::uint8_t>(b),
+                                      static_cast<std::uint8_t>(c), static_cast<std::uint8_t>(d)));
+  };
+  const auto here = [&](const io::ipv6_address& own, const io::ipv6_address& other) {
+    return load::detail::leads_here(net, stream{own, other});
+  };
+  CHECK(here(four(127, 0, 0, 1), four(127, 0, 0, 9)));
+  CHECK(here(io::ipv6_address{}, io::ipv6_address::loopback()));
+  CHECK(here(four(192, 0, 2, 7), four(192, 0, 2, 7)));
+  CHECK(!here(four(192, 0, 2, 7), four(192, 0, 2, 8)));
+}
+
 TEST_CASE("load: numbers are written with three digits that count") {
   const auto text = [](time::duration time, bool at_least = false) {
     return load::time_text({time, at_least});

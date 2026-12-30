@@ -260,7 +260,9 @@ column to the table for Windows. This program runs on Windows and asks the machi
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
 holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
-puts it on processors of its own choice. It needs the runner of `tools/hyperv/README.md`.
+puts it on processors of its own choice. It is not asked over HTTP/3: for that a program
+on Windows opens a UDP port to another machine, and Windows may ask about its firewall.
+The column needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -607,7 +609,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (46 cases): what is typed, the first look, and every line of the
+- `load_words_test` (47 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that

@@ -319,14 +319,18 @@ class Test(unittest.TestCase):
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
         self.assertEqual(part.cells, {
-            'me http1': '', 'me h3': ''})
+            'me http1': '', 'me h3': 'Windows may ask about its firewall when a program there '
+                                     'speaks HTTP/3 to another machine'})
+        shop = suite.AsMachine(None, types.SimpleNamespace(databases=[0], server=[0]), None, [])
+        shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
+        self.assertEqual(shop.address('h2c'), ['http://at--listen-h2c', '--http2', '--elsewhere'])
         self.assertEqual(suite.take_machine(['a', 'command']), 'machine')
         self.addCleanup(suite.SERVERS.pop, 'machine')
         part = MadeUp(self.folder, 'machine', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me'], ['h2', 'h3'])
         self.assertEqual(part.cells, {
-            'me h2': '', 'me h3': "vtr in a machine's shop does not speak HTTP/3 yet"})
+            'me h2': '', 'me h3': 'Windows reaches a machine in WSL by TCP alone'})
         os.remove(suite_check.cells_file(self.folder, 'machine', True))
         self.assertEqual(len(part.starts), 1)
 
@@ -371,12 +375,47 @@ class Test(unittest.TestCase):
         beside.run = lambda program, args, processors, **_: given.append(
             (args, processors)) or types.SimpleNamespace(returncode=3)
         for connections, left in (('999', 2), ('1000', 1)):
-            self.assertEqual(on_windows.call_load(
-                'load', [4], ['--connections', connections, '--trust', '/a/b.pem', '--result',
-                              '/c/not there.json'], None, 5), 3)
+            with open(os.path.join(self.folder, 'said'), 'w', encoding='ascii') as said:
+                self.assertEqual(on_windows.call_load(
+                    'load', [4], ['--connections', connections, '--trust', '/a/b.pem', '--result',
+                                  '/c/not there.json'], said, 5), 3)
             self.assertEqual(given.pop(), (['--connections', connections, '--trust', 'W:\\a\\b.pem',
                                             '--result', 'W:\\c\\not there.json'], [4]))
+            self.assertEqual(given, [])  # a load that failed is not made again
             self.assertEqual(len(waiting), left)
+
+    def test_a_load_tool_that_windows_did_not_start_is_started_once_more(self):
+        for what, name in ((on_windows.beside, 'run'), (on_windows, 'PAUSE')):
+            self.addCleanup(setattr, what, name, getattr(what, name))
+        on_windows.PAUSE = 0
+        wsl = '<3>WSL (12 - ) ERROR: UtilAcceptVsock:281: accept4 failed 110\n'
+        path = "load: the file ..., cannot be used (Windows' error 109): start it again\n"
+        for turns, status, calls in (
+                ([(1, wsl), (0, 'fine\n')], 0, 2), ([(2, path), (0, 'fine\n')], 0, 2),
+                ([(1, wsl), (1, wsl), (0, '')], 1, 2),  # no third time
+                ([(1, wsl), (3, 'load: no\n'), (0, '')], 3, 2),
+                ([(0, wsl), (1, '')], 0, 1)):  # it had its result
+            left = list(turns)
+
+            def run(*_, stdout, left=left, **__):
+                status, text = left.pop(0)
+                stdout.write(text)
+                stdout.flush()  # as a program's own words are there at its end
+                return types.SimpleNamespace(returncode=status)
+            on_windows.beside.run = run
+            # What an earlier call said there does not count.
+            with open(os.path.join(self.folder, 'said'), 'w', encoding='ascii') as said:
+                said.write(wsl)
+                said.flush()
+                self.assertEqual(on_windows.call_load('load', [4], [], said, 5), status)
+            self.assertEqual(len(turns) - len(left), calls)
+        left = [(1, 'load: no\n'), (0, '')]
+        with open(os.path.join(self.folder, 'said'), 'w', encoding='ascii') as said:
+            said.write(wsl)
+            said.flush()
+            on_windows.beside.run = lambda *_, **__: types.SimpleNamespace(
+                returncode=left.pop(0)[0])
+            self.assertEqual(on_windows.call_load('load', [4], [], said, 5), 1)
 
     def test_a_program_or_an_image_of_older_sources_is_told(self):
         self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)

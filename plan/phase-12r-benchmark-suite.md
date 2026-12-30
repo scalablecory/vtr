@@ -166,8 +166,10 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V. Its image is there (`shop_hyperv`), boots on QEMU's bus and
-          ends there for want of a clock (`shop_hyperv_qemu`). Nothing has run on Hyper-V.
+    - [ ] The same on Hyper-V. The machine (`shop_hyperv`) starts, listens and ends there.
+          No cell has worked yet: the load tool bound a UDP socket to see whose address it
+          asks, which its guard refuses. It binds none for TCP now; not tried there again.
+      - [ ] HTTP/3 to it: Windows may ask about its firewall, which waits for the owner.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
