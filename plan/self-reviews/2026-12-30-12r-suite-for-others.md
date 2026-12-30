@@ -103,3 +103,47 @@ and needed no fix.
 - **code:** `suite_check.py --ready`, and the Windows builds in `suite_all.py`.
 - **agent:** the merge line names `git merge -m` or `-F`; without either the trailers are
   missing.
+
+## Afterwards: the Linux computer had dotnet all the time
+
+5c5e58792, merged in fc9d581b6. The owner asked why that computer needs a package for
+ASP.NET Core when dotnet is installed on it. It needed one because `build.py` knew
+Windows' `dotnet.exe` alone.
+
+**Why nobody asked.** What was true of the PC was written down as true of Linux.
+
+- The first brief asked for a list of what must be installed, ".NET and Rust for Linux"
+  in it, and said what is there "on this PC now". The other computer had no such line.
+- `build.py` came on 2026-12-28 with the SDK that the PC has. That was right for the PC.
+- The owner's yes to the installs left out a .NET SDK for Linux. That is a limit on what
+  we install on the PC. I read it as "there is no SDK on Linux".
+- My first draft of the page (b7f597f63, 2026-12-29) had this way in it: an SDK for Linux
+  and "a few lines in `build.py`". I set it aside because it "needs a yes of its own", so
+  I took for granted that it had to be installed. The same draft listed the computer's
+  number of cores as something to find out, and dotnet not.
+- From then on the archive was the plan, and the work went into making it safe: a note of
+  its sources, a refusal of other ones, both commands in the message, a trial, a SHA-256.
+  Each step was checked, and none asked whether the archive was needed.
+
+**The question that would have found it.** In the brief, beside "on this PC now": "What is
+on the other computer already? Who can tell us?" On the page, before its table of
+installs: "What do these commands print?", with `dotnet --list-sdks`, `rustc --version`,
+`lscpu` and `ldd --version`. The owner or the Linux lead could have answered in a minute.
+For me it was a sentence of my own that should have become a question: "cannot be built
+there" says something about a computer that I had never seen.
+
+**What it cost.** The way with the archive, its messages and its tests, two archives, and
+new builds of all programs of Tokio and ASP.NET Core, since `build.py` is part of their
+digests. The archive stays as the way out for a computer without an SDK.
+
+**Still open.** The build with a real SDK of Linux has not been tried. The other rows of
+the table (PostgreSQL, memcached, Rust, curl) are still "install this", though that
+computer may have some of them, and the suite looks for them in its own folder alone.
+That is on purpose for the versions, which should be the PC's, but the page does not say
+so.
+
+- **rule:** a page or a brief for another computer begins with what is there, asked of
+  somebody who can look. What nobody has looked at is written as a question.
+- **agent:** a limit on what we may install says nothing of what is there.
+- **code:** `suite_all.py --only build` could print what it found, not only what is
+  missing. Its output would then be the answer to the question above.
