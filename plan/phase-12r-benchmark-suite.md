@@ -157,11 +157,11 @@ for each core. For the owner: point it at any server and read the table.
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
     - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
-          (`join_test.py`). Under QEMU 11 of 12 cells worked; h2c lost 2 connections there.
+          (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
-      - [ ] 2 processors: not tried.
-      - [ ] 10,000 connections by h2: 4,847 never had an answer in 14 s, while the others
-            had several. By http1 all had one. No longer the image's 4,096 places.
+      - [ ] 10,000 connections by h2: 4,847 never had an answer in 14 s. Up to 9,692
+            statements stood on one PostgreSQL connection (counted in KVM), and younger ones
+            passed them; `postgres` serves by turn now. Not tried on Hyper-V since.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.

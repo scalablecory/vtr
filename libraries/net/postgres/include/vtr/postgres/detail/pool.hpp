@@ -172,9 +172,9 @@ public:
   // A line gave no sign of life. It ends, and so do the others that nobody has heard of for as
   // long: they lead to the same machine, and to ask one after the other takes a second each.
   void silent(line& which) noexcept;
-  // The most statements under way on a connection that many share. More of them do not make a
-  // connection faster that has its server at work without a pause, and each is one that a younger
-  // statement on another connection may pass.
+  // The most statements under way on a connection that many share. Each is one that a younger
+  // statement on another connection may pass, and more of them save nothing: with half as many a
+  // statement costs 1 % more instructions, with twice as many no fewer (README, Benchmarks).
   static constexpr std::size_t most_on_one = 64;
   // A line has got an answer and owes `left` still. Those that wait are let on in lots, when half
   // of the places are free: to look who comes next costs a walk over all lines.
@@ -241,7 +241,8 @@ private:
   void open_one() noexcept;
   // Closes the lines that nobody has used for minutes, and comes back for the next one.
   void close_idle() noexcept;
-  // Who comes a second time, since the place it was woken for has gone, keeps its `turn`.
+  // Who comes a second time, since the place it was woken for has gone or its statement has to be
+  // sent once more, keeps its `turn`.
   task<line*> wait(waiters& among, std::uint64_t turn, time::instant end, io::cancel_token stop);
   static void fail_all(waiters& among, const opening_failure& why) noexcept;
   task<asked> ask_now(question what, io::cancel_token stop);
@@ -262,7 +263,8 @@ private:
   bool careful_ = true;           // none was opened since the last failure: one at a time
   time::instant refused_until_{}; // no more are opened beside those that there are
   waiters singles_;               // by their turns, as the next
-  waiters transactions_;          // whose turns are counted by stats_.waited
+  waiters transactions_;          // the same
+  std::uint64_t turns_ = 0;       // given out, each to a call for as long as it takes
   std::uint32_t expected_ = 0;    // single statements that were woken and have not run since
   std::size_t calls_ = 0;         // whose frames are there, waiting or not
   exec::quiet_timer retry_;       // at refused_until_, while somebody waits

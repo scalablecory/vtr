@@ -341,8 +341,8 @@ void pool::serve_in_turn() noexcept {
       left = places();
       continue;
     }
-    // A single statement also passes a transaction that no connection can be lent to: it takes
-    // nothing away from it. A transaction that passed one would take its connection.
+    // A single statement also passes a transaction that no connection can be lent to now: that one
+    // waits for a transaction to end, or for a connection to open, and not for statements.
     if (singles_.empty() || left == 0)
       return;
     waiter& first = *singles_.pop_front();
@@ -440,7 +440,7 @@ task<line*> pool::wait(waiters& among, std::uint64_t turn, time::instant end,
   waiter me(*this, turn);
   if (among.empty() || among.back().turn < turn)
     among.push_back(me);
-  else // it was woken, and its place has gone: only those that were woken with it are older
+  else // it had its turn before those that came while it was served: few are older
     waiters::insert(*std::ranges::find_if(among, [&](waiter& each) { return each.turn > turn; }),
                     me);
   settle();
@@ -469,7 +469,8 @@ task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
     one->lend(begin);
     co_return one;
   }
-  one = co_await wait(transactions_, ++stats_.waited, loop_->now() + within_, stop);
+  ++stats_.waited;
+  one = co_await wait(transactions_, ++turns_, loop_->now() + within_, stop);
   if (one != nullptr)
     one->loan().begin = begin;
   co_return one;
@@ -577,7 +578,8 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
     raise_error(error::wrong_statement);
   }
   const time::instant end = loop_->now() + within_;
-  bool forgotten = false; // the server had lost its plan, once
+  const std::uint64_t turn = ++turns_; // also when it is sent once more
+  bool forgotten = false;              // the server had lost its plan, once
   while (true) {
     if (stop.requested())
       co_return asked();
@@ -588,7 +590,8 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
       if (singles_.empty() && expected_ == 0)
         on = choose();
       const bool waited = on == nullptr;
-      const std::uint64_t turn = waited ? ++stats_.waited : 0;
+      if (waited)
+        ++stats_.waited;
       while (on == nullptr) {
         co_await wait(singles_, turn, end, stop);
         const bool late = loop_->now() >= end;

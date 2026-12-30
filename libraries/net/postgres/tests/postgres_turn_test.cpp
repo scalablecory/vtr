@@ -4,9 +4,13 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
+#include <vtr/sim/search.hpp>
+#include <vtr/sim/trial.hpp>
 
 namespace {
 
@@ -154,6 +158,32 @@ TEST_CASE(
       {.connections = 4, .within = 10_min});
 }
 
+TEST_CASE("postgres: a statement that has to be sent once more goes before those that came later") {
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.one<std::int64_t>(count_products); // the server knows it now
+        here.server.forget_statements();
+        std::vector<std::size_t> served;
+        const auto asks = [](place& at, std::vector<std::size_t>& out,
+                             std::size_t mine) -> task<void> {
+          (void)co_await at.shop.one<std::int64_t>(count_products);
+          out.push_back(mine);
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          for (std::size_t each = 0; each != 10 * places_on_one; ++each)
+            scope.start(asks(here, served, each));
+        });
+        REQUIRE(served.size() == 10 * places_on_one);
+        const auto last_of_the_first = std::ranges::find_last_if(
+            served, [](std::size_t each) { return each < places_on_one; });
+        const std::size_t before =
+            static_cast<std::size_t>(last_of_the_first.begin() - served.begin());
+        CHECK(before >= places_on_one); // some did have to be sent again
+        CHECK(before < 4 * places_on_one);
+      },
+      {.connections = 1});
+}
+
 TEST_CASE("postgres: when the first in the line leaves, the next one gets its turn at once") {
   run(
       [](place& here) -> task<void> {
@@ -215,9 +245,12 @@ TEST_CASE("postgres: who is stopped in the moment of its turn leaves no place ta
           const auto frees = [](place& at, postgres::transaction& mine,
                                 io::cancel_source& out) -> task<void> {
             (void)co_await at.wait(10_ms);
-            auto ends = mine.commit(); // which gives the connection back, and wakes the other one
-            out.request_cancel();
-            co_await std::move(ends);
+            const auto stops = [](io::cancel_source& it) -> task<void> {
+              it.request_cancel();
+              co_return;
+            };
+            // The commit gives the connection back and wakes the other one, which has not run yet.
+            co_await vtr::when_all(mine.commit(), stops(out));
           };
           co_await vtr::when_all(
               note_stopped(gave, here.shop.one<std::int64_t>(count_products, stop.token())),
@@ -249,4 +282,120 @@ TEST_CASE("postgres: when a connection ends, those that wait go on with the next
         CHECK_EQ(here.server.connections, 2u);
       },
       {.connections = 1});
+}
+
+TEST_CASE("postgres: callers in the line that are destroyed one after the other leave a pool") {
+  for (const std::uint32_t connections : {1u, 2u}) // full, and with room for one more
+    run(
+        [](place& here) -> task<void> {
+          {
+            auto buy = co_await open_one(here);
+            std::vector<held> callers;
+            const auto asks = [](place& at) -> task<void> {
+              (void)co_await at.shop.one<product>(slow_read, std::int64_t{1});
+            };
+            const auto buys = [](place& at) -> task<void> { (void)co_await open_one(at); };
+            callers.push_back(hold(asks(here)));
+            callers.push_back(hold(buys(here)));
+            callers.push_back(hold(asks(here)));
+            callers.push_back(hold(buys(here)));
+            for (held& each : callers) // each wakes the next one, which goes before it runs
+              each.destroy();
+            co_await buy.commit();
+          }
+          CHECK_EQ(here.shop.stats().lent, 0u);
+          CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == std::nullopt);
+        },
+        {.connections = connections});
+}
+
+// --- any order of events ------------------------------------------------------------------------
+
+namespace {
+
+sim::trial* luck = nullptr; // of the run that is going on
+std::uint32_t may_have = 0; // connections, in this run
+int crowded = 0;            // runs in which more were there at once than have places
+
+struct caller {
+  outcome is;
+  io::cancel_source stop;
+  std::optional<time::instant> stops, destroyed; // when, if at all
+  std::optional<held> frame;                     // goes first
+};
+task<void> call(place& here, caller& me, std::uint64_t kind) {
+  if (kind == 0) {
+    const auto buys = [](place& at, io::cancel_token stop) -> task<void> {
+      auto buy = co_await at.shop.begin(stop);
+      if (!buy)
+        co_return;
+      (void)co_await buy->execute(take_one, std::int64_t{1});
+      (void)co_await at.wait(10_ms);
+      co_await buy->commit();
+    };
+    co_await note(me.is, buys(here, me.stop.token()));
+  } else if (kind < 7) {
+    co_await note(me.is, here.shop.one<product>(slow_read, std::int64_t{1}, me.stop.token()));
+  } else {
+    co_await note(me.is, here.shop.one<std::int64_t>(count_products, me.stop.token()));
+  }
+}
+
+task<void> crowd(place& here) {
+  auto& dice = luck->dice();
+  // On a coarse grid, so that several things happen in one turn of the loop.
+  const auto soon = [&] {
+    return here.net.loop().now() +
+           time::milliseconds(static_cast<std::int64_t>(dice.below(12)) * 10);
+  };
+  std::vector<std::unique_ptr<caller>> all;
+  std::size_t most = 0;
+  for (int step = 0; step < 60; ++step) {
+    for (std::uint64_t more = step < 30 ? dice.below(30) : 0; more != 0; --more) {
+      caller& one = *all.emplace_back(std::make_unique<caller>());
+      if (dice.below(5) == 0)
+        one.stops = soon();
+      if (dice.below(5) == 0)
+        one.destroyed = soon();
+      const std::uint64_t kind = dice.below(20);
+      one.frame.emplace(hold(call(here, one, kind)));
+    }
+    if (dice.below(20) == 0)
+      here.server.hang_up();
+    if (dice.below(20) == 0)
+      here.server.places = 1 + dice.below(4);
+    for (auto& each : all) {
+      if (each->stops && *each->stops <= here.net.loop().now())
+        each->stop.request_cancel();
+      if (each->destroyed && *each->destroyed <= here.net.loop().now())
+        each->frame->destroy();
+    }
+    most = std::max(most, static_cast<std::size_t>(std::ranges::count_if(
+                              all, [](const auto& each) { return !each->frame->done(); })));
+    (void)co_await here.wait(10_ms);
+  }
+  (void)co_await here.wait(20_min); // half of what a call may take
+  for (const auto& each : all) {
+    luck->must(each->frame->done(), "nobody waits for ever");
+    luck->must(each->is.failure != error::timed_out &&
+                   each->is.failure != error::all_in_transactions,
+               "nobody waits as long as a call may take");
+  }
+  luck->must(here.shop.stats().lent == 0, "nothing is lent any more");
+  luck->must(!co_await error_of(here.shop.one<std::int64_t>(count_products)), "a last call works");
+  if (most > may_have * places_on_one)
+    ++crowded;
+}
+
+} // namespace
+
+TEST_CASE("postgres: whatever happens to callers and connections, nobody waits for ever") {
+  crowded = 0;
+  CHECK(sim::search(100, [](sim::trial& trial) {
+    luck = &trial;
+    may_have = 1 + static_cast<std::uint32_t>(trial.dice().below(4));
+    run(crowd, {.connections = may_have, .within = 40_min});
+    luck = nullptr;
+  }));
+  CHECK(crowded >= 30);
 }
