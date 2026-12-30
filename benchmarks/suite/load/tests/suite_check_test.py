@@ -36,6 +36,7 @@ def right():
         each.update(server_share=0.5, databases_share=0.1, server_memory=1000)
     for load in out['loads']:  # the load tool leaves out what was not asked for (result.cpp)
         load['asked'] = {name: its for name, its in load['asked'].items() if its is not None}
+        load['asked']['connections'] = suite_check.CONNECTIONS
     return out
 
 
@@ -343,8 +344,10 @@ class Test(unittest.TestCase):
         # eight, 8 and 5 more of these for an uneven server, the run of up to 20, and two seconds
         # from one to the next.
         again = 2 * 2 + 3 * (22 * 2 + 7 * 8 + 20) + 2 * (2 + 3 * (22 + 7 + 1))
+        # And twice the search for one share anew, with 128 and with 512 connections.
+        again += 2 * (2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
         self.assertEqual(longer, [False, False, False, '20'])
-        self.assertEqual(seen, [('1', True, 0, 177), ('8', False, 0, 90), ('8', False, 1, 90),
+        self.assertEqual(seen, [('1', True, 0, 297), ('8', False, 0, 90), ('8', False, 1, 90),
                                 ('4', True, 2, again)])
         way, options = part.warmed[0]
         self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
@@ -755,6 +758,10 @@ class Test(unittest.TestCase):
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
+        # With 128 and with 512 connections, for a server that waits, the search can begin anew.
+        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (2 + 14 + 2 * 4)
+        self.assertEqual([suite_check.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
+                         [5, 2, 1, 1, 0, 0])  # as load_share_test.cpp has them
         shares = suite_check.ROWS['shares']
         self.assertEqual(shares.patience('http1'), seconds + looks * 2)
         self.assertEqual(shares.patience('h3'), seconds + looks * 6)
@@ -765,7 +772,68 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, does=hang)
         part.run(['shares'], ['h2'])
         self.assertEqual((part.cells, len(part.calls)),
-                         ({'shares h2': 'the load tool did not end within 177 s'}, 1))
+                         ({'shares h2': 'the load tool did not end within 297 s'}, 1))
+
+    def test_a_share_that_took_more_connections_is_told_with_their_number(self):
+        def measure(file):  # 75 % misses at first
+            its = right()
+            load, again = its['loads'][0], len(part.calls) == 2
+            its['loads'] = [
+                {**load, 'doubts': [] if again or share != 75 else ['not the share asked for'],
+                 'asked': {**load['asked'], 'server_cpu': share, 'connections': many}}
+                for share, many in ({75: 512} if again else {25: 32, 50: 128, 75: 128}).items()]
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=measure)
+        part.run(['shares'], ['h2'])
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn('Tokio, shares, h2: 50 % with 128, 75 % with 512', lines)
+        # Another run of the same folder forgets it.
+        part = MadeUp(self.folder, does=lambda file: None)
+        part.run(['shares'], ['h2'])
+        self.assertNotIn('with 512', str(suite.read_json(part.file)))
+
+    def test_only_the_shares_of_a_server_that_is_alone_run_at_normal_priority(self):
+        beside = on_windows.beside
+        self.addCleanup(setattr, beside, 'at_normal_priority', beside.at_normal_priority)
+        for alone, starts in ((True, [['me', False], ['shares', True], ['two', False]]),
+                              (False, [['me', False], ['two', False]])):
+            seen = []
+            part = MadeUp(tempfile.mkdtemp(dir=self.folder),
+                          does=lambda file: suite.keep_json(file, {**right(), 'loads': []}))
+            part.alone, start = alone, part.start
+
+            def noted(on, normal, cells, start=start, seen=seen):
+                row = cells[0][0]
+                start(on, normal, cells)
+                seen.append([row, beside.at_normal_priority])
+            part.start = noted
+            part.run(['me', 'shares', 'two'], ['h2'])
+            self.assertEqual(seen, starts)
+
+    def test_a_server_is_alone_on_windows_when_no_other_is_tried_beside_it(self):
+        words = []
+
+        def parts(said, servers, many):
+            words.append(suite_check.words_of(said, servers[0], 0))
+            return True
+        for what, instead in (('stale_of', lambda *_: []), ('run_parts', parts),
+                              ('take_windows', lambda: None),
+                              ('lanes', lambda *_, **__: ([[0, 2], [4, 6]], [8]))):
+            self.addCleanup(setattr, suite_check, what, getattr(suite_check, what))
+            setattr(suite_check, what, instead)
+        self.addCleanup(setattr, sys, 'argv', sys.argv)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        for more, alone, told in (
+                (['--servers', 'vtr', '--windows'], True, False),
+                (['--servers', 'vtr,tokio', '--windows'], False, True),
+                (['--servers', 'vtr,tokio', '--windows', '--rows', 'me'], False, False),
+                (['--servers', 'vtr'], False, False)):
+            sys.argv = ['suite_check.py', self.folder, *more]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                suite_check.main()
+            self.assertEqual('--alone' in words.pop(), alone, more)
+            self.assertEqual(suite_check.SIDE_BY_SIDE[0] in said.getvalue(), told, more)
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
