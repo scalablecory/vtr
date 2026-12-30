@@ -24,8 +24,8 @@ class Program:
     sources: str
     program: str
     target: str
-    # Without a better number from a search. A program that has none here chooses by itself, as the
-    # entry does that it follows, and is given none.
+    # Until a search has found better ones. A program that has none here chooses by itself: Tokio's
+    # as its entry does, and ASP.NET Core's for trials alone (techempower.md, "Its PostgreSQL").
     arguments: list = dataclasses.field(default_factory=lambda: ['--connections', '20'])
     postgres: dict = dataclasses.field(default_factory=dict)  # `more` of database.Databases
 

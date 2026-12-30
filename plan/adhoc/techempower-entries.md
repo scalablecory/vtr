@@ -130,7 +130,9 @@ reading:
   connections, without a search (`benchmarks/suite/techempower.md`, "Its PostgreSQL").
   This takes the place of the last two rows of the table above, but for the version. vtr
   has no entry: its number is looked for over these database calls, and until then it is
-  the shop's.
+  the shop's. Later the same day: ASP.NET Core's is looked for too, by the same rule,
+  since the entry's 18 goes with its multiplexing (an independent reader's finding, and
+  the lead's decision).
 - **quick_cache with their limit of 10,000** drops rows here: it divides the limit over
   its shards, which fill unevenly (read in its source). Their entry answers `null` for
   such a row, and ours would read it again. So the limit is 20,000, and the page says why.

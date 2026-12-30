@@ -416,6 +416,9 @@ for each core. For the owner: point it at any server and read the table.
         in the same way for each server and writes them for `suite.py --settings`.
   - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
         alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
+  - [ ] No number of TechEmpower's rows counts before it has looked over their database
+        calls for ASP.NET Core and vtr, by one rule and with 18 and 100 in its list: part
+        of the baseline. Tokio keeps its entry's, one for each processor.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
