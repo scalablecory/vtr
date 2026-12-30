@@ -73,9 +73,15 @@ using core_part = void (*)(void* with, std::size_t core) noexcept;
 //
 // `core_type` is what another core has below its network, as the board on core 0: made there, of
 // the board and the core's number, with a loop on the same clock as the board's.
+//
+// The board's card says besides, on core 0, where its places are divided between the cores:
+//
+//   tx_places()     how many frames it always has places for, 0 while it does not run
+//   tx_in_flight()  how many it has taken and not sent yet, as of now
 template <class B>
 concept many_core_board =
-    board<B> && io::blocking_event_source<typename B::core_type> &&
+    board<B> && detail::counting_card<typename B::card_type> &&
+    io::blocking_event_source<typename B::core_type> &&
     std::constructible_from<typename B::core_type, B&, std::size_t> &&
     requires(B& on, typename B::core_type& core, std::size_t number, core_part part, void* with) {
       { on.cores() } noexcept -> std::same_as<std::size_t>;

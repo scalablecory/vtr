@@ -27,6 +27,7 @@
 #include <vtr/net/steering.hpp>
 #include <vtr/net_config/address_state.hpp>
 #include <vtr/net_config/any_address6.hpp>
+#include <vtr/net_config/detail/card_shares.hpp>
 #include <vtr/net_config/detail/crew.hpp>
 #include <vtr/net_config/detail/received_frame.hpp>
 #include <vtr/net_config/leased_address.hpp>
@@ -39,7 +40,7 @@ template <class Real, class Config>
 class core_address; // below
 
 // See the top of this file. It belongs to its core.
-template <class Card>
+template <counting_card Card>
 class core_card {
   static constexpr std::size_t at_a_time = 64; // frames, between two looks at the timers
 
@@ -83,16 +84,22 @@ public:
   }
   io::outcome<void> try_transmit(lease frame) {
     if (first()) {
-      // After each frame of its own go as many of the others as there are other cores, if they have
-      // any: a turn of this core can be long, and what is only sent between two turns would be lost
-      // for want of room.
-      auto sent = card_->try_transmit(std::move(frame));
-      if (sent && lets_out_) {
-        refused_ = stood_back_ = false;
+      if (all_->cores() == 1)
+        return card_->try_transmit(std::move(frame));
+      // Before each frame of its own go as many of the others as there are other cores, if they
+      // have any: a turn of this core can be long, and what is only sent between two turns would
+      // be lost for want of room. While some of them wait, this core has no more than its places.
+      if (lets_out_)
         (void)let_out(all_->cores() - 1);
-        look_again_ = {}; // if the card is full now
-      } else if (!sent) {
-        refused_ = sent.error() == io::error::no_buffer_space;
+      count_card();
+      io::outcome<void> sent = std::unexpected(io::error::no_buffer_space);
+      if (!shares_.full() && (!stands_ || shares_.own() < places_ - others_most_))
+        sent = card_->try_transmit(std::move(frame));
+      if (sent)
+        shares_.took(false);
+      else if (sent.error() == io::error::no_buffer_space) {
+        refused_ = true;
+        had_ = shares_.own();
       }
       return sent;
     }
@@ -129,6 +136,8 @@ public:
   }
   [[nodiscard]] time::instant next_deadline() const noexcept {
     time::instant next = stands_ ? look_again_ : time::instant::max();
+    if (refused_)
+      next = std::min(next, try_again_);
     if (take_again_ != time::instant{})
       next = std::min(next, take_again_);
     if constexpr (requires { card_->next_deadline(); })
@@ -221,26 +230,27 @@ public:
     return any;
   }
   // Core 0 puts the others' frames on the cable, if it is `in` and they are of this network. While
-  // the card has no room or there is no buffer, they wait.
+  // they have all their places in the card (card_shares.hpp) or there is no buffer, they wait.
   //
-  // The places that a card frees between two turns all fall to this call. So when the card had none
-  // for a frame of core 0's own, the others stand back until one of its goes, but not for longer
-  // than `for_the_first`, and not twice before they had a turn: what was refused may be tried no
-  // more, or be too large for the places that ever get free. try_again() has core 0's stack send in
-  // this same turn: by its own clock it might only do so when the others have filled the card.
+  // try_again() has core 0's stack send in this same turn, when a frame of its own was refused and
+  // half of its frames have left since, or a millisecond has passed since the last time. By its own
+  // clock the stack waits longer each time that it cannot send all it has, which a busy connection
+  // never can.
   bool send_out(buffer_pool& frames, bool in, time::instant now, auto&& try_again) noexcept {
     if (all_->cores() == 1)
       return false;
     lets_out_ = &frames;
     in_ = in;
-    if (std::exchange(refused_, false) && !stood_back_) {
-      stood_back_ = stands_ = true;
-      look_again_ = now + for_the_first;
-      try_again();
+    if (refused_) {
+      count_card();
+      if (now >= try_again_ || shares_.own() < (had_ + 1) / 2) {
+        refused_ = false;
+        try_again_ = now + time::milliseconds(1);
+        try_again();
+      }
     }
-    if (stands_ && now < look_again_)
+    if (full_ && now < look_again_) // to copy a frame for each look would be dear
       return false;
-    stood_back_ = false;
     const bool any = let_out(at_a_time);
     look_again_ = now + time::milliseconds(1);
     return any;
@@ -312,19 +322,31 @@ private:
     return false;
   }
 
+  // What has left the card since the last look, and how the places are divided.
+  void count_card() noexcept {
+    shares_.has(card_->tx_in_flight());
+    places_ = card_->tx_places();
+    others_most_ = card_shares::of_others(places_, all_->cores());
+    places_ = std::max(places_, others_most_ + 1);
+  }
   // Core 0 puts up to `most` frames of the others on the cable; whether any went. `stands_` says
-  // afterwards whether some wait: for a buffer, where they lie, or for the card, the first in
-  // `waits_`.
+  // afterwards whether some wait: for places of the others or a buffer, where they lie, or for the
+  // card, the first in `waits_`. That is `full_`: the others have places, but core 0 is in them.
   bool let_out(std::size_t most) noexcept {
     bool any = false;
-    stands_ = false;
+    stands_ = full_ = false;
     for (; most != 0 && (waits_ || !all_->nothing_out()); --most) {
+      count_card();
+      if (in_ && (shares_.others() >= others_most_ || shares_.full())) {
+        stands_ = true;
+        break;
+      }
       lease copy = lets_out_->try_acquire(); // before the frame leaves its place
       if (copy.empty()) {
         all_->count_no_buffer();
         stands_ = true;
       } else if (waits_) {
-        stands_ = !goes(*waits_, std::move(copy));
+        stands_ = full_ = !goes(*waits_, std::move(copy));
         if (!stands_)
           waits_.reset();
       } else {
@@ -333,7 +355,7 @@ private:
             return;
           waits_.emplace().put(it.frame());
           waits_->network = it.network;
-          stands_ = true;
+          stands_ = full_ = true;
         });
       }
       if (stands_)
@@ -349,6 +371,8 @@ private:
     fill(copy, it.frame());
     try {
       const auto sent = card_->try_transmit(std::move(copy));
+      if (sent)
+        shares_.took(true);
       return sent.has_value() || sent.error() != io::error::no_buffer_space;
     } catch (const failure&) { // the card's own: it is counted there, and machine::watch sees it
       return true;
@@ -366,9 +390,6 @@ private:
     copy.clear();
     std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
   }
-  // Over the pause of the stack's TCP after try_again() (tx_retry_delay), and of who sends over
-  // UDP.
-  static constexpr time::duration for_the_first = time::milliseconds(2);
 
   crew* all_;
   std::size_t core_ = 0;
@@ -378,10 +399,13 @@ private:
   buffer_pool* lets_out_ = nullptr;     // core 0's, for the others' frames, once it has sent any
   bool in_ = false;                     // the cable, when core 0 last looked
   std::optional<passed_frame> waits_{}; // core 0's: the card had no room for it
-  // Core 0's: the others' frames wait until look_again_; the card had no room for its own last one;
-  // they have waited for such a one since their last turn.
-  bool stands_ = false, refused_ = false, stood_back_ = false;
-  time::instant look_again_{};
+  card_shares shares_;                  // core 0's: whose the frames in the card are
+  std::size_t places_ = 2, others_most_ = 1; // in the card, and of these the others'; count_card()
+  // Core 0's: some of the others' frames wait until look_again_, and (full_, only with stands_) the
+  // card refused one; a frame of its own was refused since try_again().
+  bool stands_ = false, full_ = false, refused_ = false;
+  std::size_t had_ = 0; // of its own frames, that were in the card at the refusal
+  time::instant look_again_{}, try_again_{};
   time::instant take_again_{}; // the inbox, which waits for a buffer until then; else the start
   datagram_ways ways_;         // of those from the cable on core 0, and of this core's own
 };

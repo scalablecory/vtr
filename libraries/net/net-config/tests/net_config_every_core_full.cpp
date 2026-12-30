@@ -150,3 +150,25 @@ TEST_CASE(
   at.office.run_for(1_s); // what the card has taken still has its way to go
   CHECK_EQ(at.datagrams, 180u);
 }
+
+TEST_CASE("every core: a card that takes no frame any more does not hold up the end for longer "
+          "than a network has to leave") {
+  sink at;
+  const first_cores its{&at};
+  const time::instant began = at.office.loop.now();
+  time::duration over{};
+  net::run_on_every_core(
+      at.board, {.hostname = "shop"},
+      [](auto& net, const first_cores& other) -> task<void> {
+        (void)co_await net.loop().sleep_for(10_s);
+        if (net.core().first())
+          other.guest->has_card(0, 1_ms);
+        else
+          co_await send_many(net, 60);
+      },
+      its);
+  over = at.office.loop.now() - began;
+  CHECK(over > 20_s); // it waited
+  CHECK(over < 23_s); // 11 s of the program and 10 s for the network
+  CHECK_EQ(at.datagrams, 0u);
+}

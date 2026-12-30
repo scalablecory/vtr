@@ -228,6 +228,9 @@ public:
   // MTU and the Ethernet header (and a VLAN tag: io::frame_fits); io_failure (io_failure)
   // once the port has failed. The lease is released either way.
   io::outcome<void> try_transmit(vtr::lease l);
+  // The segment's tx_queue as of now, and how many of its places are taken.
+  [[nodiscard]] std::size_t tx_places() const noexcept;
+  [[nodiscard]] std::size_t tx_in_flight() const noexcept;
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
   // The port fails as a NIC that went away does: pending receives end with io_failure, and

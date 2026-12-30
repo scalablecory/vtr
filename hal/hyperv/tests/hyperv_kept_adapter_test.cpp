@@ -481,6 +481,43 @@ TEST_CASE("kept_adapter: the frames under way when an adapter is taken away are 
   }
 }
 
+TEST_CASE(
+    "kept_adapter: there is a place for as many frames as it says, though the host reads none") {
+  net on;
+  on.host.add(on.first.device);
+  const auto fill = [](net& at) -> vtr::task<std::size_t> {
+    // Two pages for a frame, as for a header at the worst.
+    alignas(4096) static std::array<std::byte, 8192> pages;
+    (void)co_await at.vm.loop().sleep_for(seconds(1));
+    at.first.hold_sends = true;
+    at.first.channel()->paused = true;
+    const std::size_t places = at.card.tx_places();
+    std::size_t sent = 0;
+    const auto send = [&] {
+      vtr::lease frame = vtr::lease::borrow(std::span(pages).subspan(4096 - 700, 1400));
+      frame.commit(1400);
+      return at.card.try_transmit(std::move(frame)).has_value();
+    };
+    while (sent < places && send())
+      ++sent;
+    CHECK_EQ(sent, places);
+    CHECK_EQ(at.card.tx_in_flight(), places);
+    while (send())
+      ++sent;
+    CHECK(sent < places * 3 / 2); // it says no fewer than it has to
+    at.host.resume(*at.first.channel());
+    at.first.release_sends(10);
+    (void)co_await at.vm.loop().sleep_for(seconds(1));
+    CHECK_EQ(at.card.tx_in_flight(), sent - 10);
+    at.first.release_sends();
+    at.first.hold_sends = false;
+    (void)co_await at.vm.loop().sleep_for(seconds(1));
+    co_return places;
+  };
+  CHECK(on.vm.run(fill(on)) > 1'500);
+  CHECK_EQ(on.card.tx_in_flight(), 0u);
+}
+
 TEST_CASE("kept_adapter: after one that does not start the next is tried at once") {
   net on;
   on.first.versions = {};
