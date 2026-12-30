@@ -11,6 +11,7 @@
 //                           forms and redirects; echo requests
 //   ipv4_test_pmtu.cpp      path MTU
 //   ipv4_test_tcp.cpp       SYN eviction, offload, accept backlogs and connection slots
+//   ipv4_test_room.cpp      who gives way when the table or the memory is full
 //   ipv4_test_config.cpp    configuration; RFC 791, 792 and 1122 rows; RFC 9293 3.9 rows
 //   netstack_arp_test.cpp   address defence; ARP and address conflicts
 //   netstack_igmp_test.cpp  IGMPv3 and its older-querier modes; multicast reception
@@ -382,10 +383,11 @@ struct fixed_clock {
 
 inline std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address to,
                                         std::uint16_t sport, std::uint32_t seq, std::uint32_t ack,
-                                        std::uint8_t flags, std::uint16_t window = 8192) {
+                                        std::uint8_t flags, std::uint16_t window = 8192,
+                                        std::uint16_t dport = 80) {
   tcp::segment s;
   s.source_port = sport;
-  s.destination_port = 80;
+  s.destination_port = dport;
   s.sequence = tcp::seq{seq};
   s.acknowledgment = tcp::seq{ack};
   s.flags = flags;
@@ -396,15 +398,16 @@ inline std::vector<std::byte> tcp_frame(io::mac_address to_mac, io::ipv4_address
 }
 // Completes a handshake from port `sport`; returns the server's ISN + 1.
 inline std::uint32_t handshake(sim_network& n, raw_peer& peer, net::testing::sim_host& h,
-                               std::uint16_t sport) {
+                               std::uint16_t sport, std::uint16_t dport = 80) {
   peer.captured.clear();
-  peer.send(syn_frame(h.port.mac(), addr(2), sport, 1000));
+  peer.send(syn_frame(h.port.mac(), addr(2), sport, 1000, dport));
   advance(n, milliseconds(1));
   for (auto& f : peer.captured)
     if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
         load_be16(f.data() + 36) == sport) {
       const std::uint32_t isn = load_be32(f.data() + 38);
-      peer.send(tcp_frame(h.port.mac(), addr(2), sport, 1001, isn + 1, tcp::flag::ack));
+      peer.send(
+          tcp_frame(h.port.mac(), addr(2), sport, 1001, isn + 1, tcp::flag::ack, 8192, dport));
       advance(n, milliseconds(1));
       return isn + 1;
     }

@@ -15,6 +15,7 @@
 //   ipv6_test_udp.cpp     acceptance and pay-for-use; UDP over IPv6; flow labels and echo
 //                         requests
 //   ipv6_test_tcp.cpp     TCP over IPv6; SYN cookies and the connection index
+//   ipv6_test_room.cpp    who gives way when the table or the memory is full
 //   ipv6_test_icmp.cpp    ICMPv6 errors and path MTU; reassembly; errors the host sends
 //   ipv6_test_groups.cpp  group table, address lifetimes and sources (phase 9 review)
 // `tools/check.py list "netstack-ipv6: <words>"` finds a case by name.

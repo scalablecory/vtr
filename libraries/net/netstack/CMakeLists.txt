@@ -18,12 +18,14 @@ vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
 vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
   tests/netstack_unpinged6_test.cpp DEPS netstack executor simulation)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp
-  tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_config.cpp
+  tests/ipv4_test_pmtu.cpp tests/ipv4_test_tcp.cpp tests/ipv4_test_room.cpp
+  tests/ipv4_test_config.cpp
   tests/netstack_arp_test.cpp tests/netstack_igmp_test.cpp tests/netstack_tables_test.cpp
   tests/netstack_buffers_test.cpp tests/netstack_listener_test.cpp
   tests/netstack_readdress_test.cpp)
 set(netstack_ipv6_test_sources tests/ipv6_test_nd.cpp tests/ipv6_test_slaac.cpp
   tests/ipv6_test_mld.cpp tests/ipv6_test_udp.cpp tests/ipv6_test_tcp.cpp
+  tests/ipv6_test_room.cpp
   tests/ipv6_test_icmp.cpp tests/ipv6_test_groups.cpp
   tests/netstack_ipv6_readdress_test.cpp tests/netstack_ask_routers_test.cpp)
 vtr_test(NAME netstack_ipv4_test SOURCES ${netstack_ipv4_test_sources} DEPS netstack executor simulation TIMEOUT 300)

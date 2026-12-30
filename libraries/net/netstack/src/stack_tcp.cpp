@@ -30,70 +30,77 @@ tcp::config stack::tcp_config_for(io::ipv4_address peer) const noexcept {
   return tc;
 }
 
-std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, io::ipv4_address peer,
+std::optional<std::uint32_t> stack::alloc_conn(std::int32_t listener, io::ipv4_address peer,
                                                bool evict) noexcept {
-  auto idx = alloc_conn(for_syn, tcp_config_for(peer), evict);
+  auto idx = alloc_conn(listener, tcp_config_for(peer), evict);
   if (idx) // the interface's limit, above any floor of TCP's (its 64 bytes with timestamps)
     conns_[*idx].c.set_link_mtu(caps_.mtu);
   return idx;
 }
 
-std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& tc,
+std::optional<std::uint32_t> stack::alloc_conn(std::int32_t listener, const tcp::config& tc,
                                                bool evict) noexcept {
+  auto idx = free_conn(tc);
+  if (!idx && make_room(listener, evict))
+    idx = free_conn(tc); // the room's own slot and buffers
+  return idx;
+}
+
+std::optional<std::uint32_t> stack::free_conn(const tcp::config& tc) noexcept {
   // The lowest free slot (its generation advanced), from a new chunk when the held ones are
   // full; none when every slot of the limit is taken or the page source refused the chunk.
-  if (const auto taken = conns_.acquire()) {
-    const std::uint32_t i = *taken;
-    // Its buffers, leased from the pools. A refusal is exhaustion (decision 0113 item 8):
-    // the slot goes back and nothing is reclaimed or evicted for it, so a SYN is dropped or
-    // answered with a cookie and an open ends with no_buffer_space, as at a full table.
-    lease rx = tcp_pools_.rx->try_acquire();
-    lease tx = rx ? tcp_pools_.tx->try_acquire() : lease{};
-    if (!tx) {
-      // No trim to arrange: the chunk is as it was, or the new one taken for this slot, a
-      // spare, is the only chunk this leaves wholly free.
-      conns_.release(i);
-      return std::nullopt;
-    }
-    auto& c = conns_[i];
-    c.rx_buffer.take(std::move(rx));
-    c.tx_buffer.take(std::move(tx));
-    c.index = i;
-    c.in_use = true;
-    c.attached = false;
-    c.connecting = false;
-    c.output_blocked = false;
-    c.ttl = 0;
-    c.v6 = false;
-    c.listener = -1;
-    c.c.reset({c.rx_buffer.storage, cfg_.tcp_rx_buffer}, {c.tx_buffer.storage, cfg_.tcp_tx_buffer},
-              tc, &challenge_);
-    c.opened = clock_.now();
-    return i;
+  const auto taken = conns_.acquire();
+  if (!taken)
+    return std::nullopt;
+  const std::uint32_t i = *taken;
+  lease rx = tcp_pools_.rx->try_acquire();
+  lease tx = rx ? tcp_pools_.tx->try_acquire() : lease{};
+  if (!tx) {
+    // No trim to arrange: the chunk is as it was, or the new one taken for this slot, a
+    // spare, is the only chunk this leaves wholly free.
+    conns_.release(i);
+    return std::nullopt;
   }
-  // Every slot is taken. First reclaim a closed-by-the-application connection that has
-  // nothing left to deliver: TIME-WAIT, then one whose data the peer has all acknowledged
-  // and that waits only on FINs (FIN-WAIT-2, or LAST-ACK and CLOSING after the peer's FIN).
-  // Clients that close and reconnect at once (an HTTP server closing keep-alive connections
-  // after N requests) find their old connections in these states.
-  // The candidates are in the stack's lists (classify), so nothing here walks the table.
+  auto& c = conns_[i];
+  c.rx_buffer.take(std::move(rx));
+  c.tx_buffer.take(std::move(tx));
+  c.index = i;
+  c.in_use = true;
+  c.attached = false;
+  c.connecting = false;
+  c.output_blocked = false;
+  c.ttl = 0;
+  c.v6 = false;
+  c.listener = -1;
+  c.c.reset({c.rx_buffer.storage, cfg_.tcp_rx_buffer}, {c.tx_buffer.storage, cfg_.tcp_tx_buffer},
+            tc, &challenge_);
+  c.opened = clock_.now();
+  return i;
+}
+
+bool stack::make_room(std::int32_t listener, bool evict) noexcept {
   if (lists_ == nullptr)
-    return std::nullopt; // a stack without TCP (an open on it)
+    return false; // a stack without TCP (an open on it)
   slot_lists<conn_slot>& lists = *lists_;
-  for (auto* list : {&lists.time_wait, &lists.fin_done})
-    if (conn_slot* c = list->front()) {
-      std::uint8_t silent = 0;
-      if (kind_of(*c, silent) == c->kind)
-        release_conn(*c);
-      else
-        classify(*c); // changed with no after_change since: moved, then the lists again
-      return alloc_conn(for_syn, tc, evict);
+  // First a closed-by-the-application connection that has nothing left to deliver: TIME-WAIT,
+  // then one whose data the peer has all acknowledged and that waits only on FINs (FIN-WAIT-2,
+  // or LAST-ACK and CLOSING after the peer's FIN). Clients that close and reconnect at once (an
+  // HTTP server closing keep-alive connections after N requests) find their old connections in
+  // these states. The candidates are in the stack's lists (classify): nothing walks the table.
+  while (conn_slot* c =
+             lists.time_wait.front() ? lists.time_wait.front() : lists.fin_done.front()) {
+    std::uint8_t silent = 0;
+    if (kind_of(*c, silent) == c->kind) {
+      release_conn(*c);
+      return true;
     }
+    classify(*c); // changed with no after_change since: moved, then the lists again
+  }
   // With SYN cookies on, a SYN that finds no slot gets a cookie (no state, no cost): it
   // resets nothing and evicts nothing (M4RR-2). The cookie's ACK, which proves a real
   // peer, takes a slot by the steps below.
   if (!evict)
-    return std::nullopt;
+    return false;
   // Then a stuck orphan (stuck_orphan) is reset (decision 0064; the ABORT, RFC 9293
   // 3.10.5) and the slot reused. Its peer may have vanished (crashed, unplugged, or an
   // attacker dropping its own ACKs), and its retransmissions would hold the slot for
@@ -106,7 +113,7 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
     flush_conn(*orphan);
     after_change(*orphan); // closed, detached: released
     if (!orphan->in_use)
-      return alloc_conn(for_syn, tc, evict);
+      return true;
   }
   // A SYN is dropped (its client retransmits it) while connections are draining: they free their
   // slots within a round trip or a scheduling pass (an application that has yet to see EOF and
@@ -117,18 +124,37 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
   // persist timer for as long as the peer allows (minutes), and must not switch eviction off
   // meanwhile. (Closed ones whose peer went silent were reset above; a closed one held by a zero
   // window whose peer answers the probes stays, MUST-37.)
-  if (for_syn && lists.draining > 0)
-    return std::nullopt;
+  if (listener >= 0 && lists.draining > 0)
+    return false;
   // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:
   // its peer gets a reset if it ever completes. Under a SYN flood the flood's own entries
   // are the oldest, so a legitimate client (or an outgoing connect) still gets a slot, and
   // has as many new SYNs' time to complete its handshake as there are slots.
-  conn_slot* oldest = lists.half_open.front();
-  if (!oldest)
-    return std::nullopt;
+  if (conn_slot* oldest = lists.half_open.front()) {
+    ++stats_.tcp_syn_evicted;
+    release_conn(*oldest);
+    return true;
+  }
+  // Last, a port whose program does not accept must not hold the places of the others: the
+  // longest waiting connection of the listener with the most is reset, if more wait there than
+  // at the newcomer's own. (Within one listener it would only trade a client about to be served
+  // for another.) A connection that somebody accepted or opened is never taken.
+  const listener_slot* most = nullptr;
+  std::size_t waiting =
+      listener < 0 ? 0 : listeners_[static_cast<std::size_t>(listener)].waiting.size();
+  for (const listener_slot& other : listeners_)
+    if (other.waiting.size() > waiting) {
+      waiting = other.waiting.size();
+      most = &other;
+    }
+  if (most == nullptr)
+    return false;
+  conn_slot& oldest = *most->waiting.front();
   ++stats_.tcp_syn_evicted;
-  release_conn(*oldest);
-  return alloc_conn(for_syn, tc);
+  oldest.c.abort();
+  flush_conn(oldest);
+  after_change(oldest); // finished and nobody's: released
+  return !oldest.in_use;
 }
 
 namespace {

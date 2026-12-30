@@ -11,9 +11,18 @@
   acknowledge slowly (M4RR-1). The final rule is in "Decision (as amended)" below.
   Decision 0113 item 15, step (i3): the candidates are kept in lists, and the tie-break
   among stuck orphans with equal timeouts is the first to reach that count (see there).
-  Its 2026-12-29 amendment: a listener has no accept backlog of 8 any more; as many
-  connections as the table has wait to be accepted, so the 16 slots for "two backlogs"
-  below are room, and no reserve that the stack holds.
+- Amended 2026-12-29 (auto-accepted): a listener has no accept backlog of 8 any more; as
+  many connections as the table has wait to be accepted. So the reason below for turning
+  option D down ("those waiting in accept backlogs (8 per listener)" bound what cannot be
+  reclaimed) no longer holds: one port whose program does not accept could fill the table
+  for every other. Instead of a reserve for each listener, which is a number that nobody
+  configured, step 4 takes a place back when it is needed: with no half-open connection
+  left to evict, the longest waiting one of the listener with the most waiting is reset,
+  if more wait there than at the newcomer's own listener. (Within one listener it would
+  only trade one client about to be served for another.) An accepted connection is never
+  taken. And the whole order now also runs when a buffer or a slot chunk is refused, not
+  only at a full table: memory can end first, and then half-open connections of a flood
+  kept out a client that had answered its cookie.
 - Governs: `examples/web-app/`, `libraries/net/netstack/`
 
 ## Context
@@ -94,6 +103,9 @@ On a full table, after TIME-WAIT and nothing-outstanding FIN-wait reclaim:
    longest closed (since 0113's step (i3): the first to reach that count, then the longest
    closed past its limit, then the first whose probe went unanswered).
 3. The drain check and the eviction of the oldest half-open connection are unchanged.
+4. Else the longest waiting connection of the listener with the most waiting ones is
+   reset, if more wait there than at the newcomer's listener (none, for an outgoing
+   connect).
 The RFC argument for 2 (silent peers): the application has closed the connection and no
 longer holds it; the peer is not acknowledging, so no data is moving; R2 still governs
 every connection that is not in a full table's way (SHLD-11 met, row 83), and the reset

@@ -10,6 +10,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   accepts it gives its slot and buffers back at once; `accept()` then waits for the next
   instead of ending with `connection_aborted`. That is still the answer to an `accept()`
   that was already woken for it.
+- Changed: a refused buffer or slot chunk takes a place back in the same order as a full
+  table. Before, nothing was, and while a flood's half-open connections held the memory,
+  clients that had answered their cookies were dropped.
+- Added to that order: at last the longest waiting client of the listener with the most
+  waiting is reset, if more wait there than at the newcomer's own. A port whose program
+  does not accept can't take the whole table from the other ports. `tcp_syn_evicted`
+  counts these too.
 Usage guide unchanged: no call changed, and the guide names no number of waiting clients.
 
 - Added: `stack::tcp_connect(to, token, watch)`, `tcp_stream::write(lease, token, option,

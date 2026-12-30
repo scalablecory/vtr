@@ -462,7 +462,7 @@ bool stack::connect_awaiter::await_ready() noexcept {
     early_ = io::error::network_unreachable;
     return true;
   }
-  auto idx = s_->alloc_conn(false, to_.address());
+  auto idx = s_->alloc_conn(stack::no_listener, to_.address());
   const std::uint16_t port = s_->ephemeral_port(to_, &stack::tcp_taken, &to_);
   if (!idx || port == 0) {
     if (idx)

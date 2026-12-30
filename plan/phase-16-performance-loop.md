@@ -239,6 +239,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
         100 a second, and is left against the cost of the frames alone. To be measured
         first: what one request that is taken back at once costs.
 
+- [ ] 18. From the reader of netstack's listener (2026-12-29), which holds any number of
+      waiting clients now:
+  - [ ] Closing a listener with thousands waiting tells only as many clients as the device
+        takes frames (256 of 39,700 resets left the simulated card), and holds the core in
+        one piece: 13 ms for 39,700 with Clang here, 454 ms in the reader's slow build. In
+        portions, and an aborted connection stays until its reset has gone.
+  - [ ] A pending `accept` whose listener is closed, and another opened in the same slot
+        at the same port before the wait resumes, looks at the new one: a generation in
+        `listener_slot`. Found by reading, no test shows it yet.
+
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
 The owner approved, 2026-12-21: after M5's L1 to L4 (phase 11b), the fixed tables the

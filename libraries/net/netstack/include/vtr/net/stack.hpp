@@ -920,14 +920,18 @@ private:
   // TCP
   // A connection slot set up for `peer`: the second overload with tcp_config_for(peer)
   // (window scaling offered only to on-link peers), and the interface MTU as its link limit.
-  std::optional<std::uint32_t> alloc_conn(bool for_syn, io::ipv4_address peer,
+  std::optional<std::uint32_t> alloc_conn(std::int32_t listener, io::ipv4_address peer,
                                           bool evict = true) noexcept;
-  // A slot for a new connection with `tc` (stack_tcp.cpp): a free one, a reclaimed closed
-  // one, or the oldest half-open one evicted. `for_syn`: none while connections are
-  // draining. `evict` false: no half-open connection is evicted (a SYN cookie answers
-  // instead). A chunk the page source refuses is a full table.
-  std::optional<std::uint32_t> alloc_conn(bool for_syn, const tcp::config& tc,
+  // A slot with buffers for a client of `listener`: free_conn's, else one that make_room frees.
+  std::optional<std::uint32_t> alloc_conn(std::int32_t listener, const tcp::config& tc,
                                           bool evict = true) noexcept;
+  static constexpr std::int32_t no_listener = -1; // for an open
+  // A free one: none at a full table, or when a chunk or a buffer is refused.
+  std::optional<std::uint32_t> free_conn(const tcp::config& tc) noexcept;
+  // Takes one back: a closed connection's, else the oldest half-open one's, else the longest
+  // waiting one's of the listener with the most, if more than at `listener`. False: there is
+  // none, or a client comes while connections drain. `evict` false: only with nothing to deliver.
+  bool make_room(std::int32_t listener, bool evict) noexcept;
   // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
   void on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept;
   void flush_conn6(conn_slot& c) noexcept;
