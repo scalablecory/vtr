@@ -16,6 +16,8 @@
 - [ ] **H69.** The image's profile (samples by part, the time of a load in 8 and 512 MiB;
   branch `many-profile`) as an option of the shop's image, printed at its end alone. It
   found the uncached RAM. (The same.)
+- [ ] **H70.** `suite_check.py --ready`: which programs are out of date, without a run; and
+  `suite_all.py` builds Windows' too. (12r suite for others self-review, 2026-12-30.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

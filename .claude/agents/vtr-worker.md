@@ -147,7 +147,13 @@ the lead's messages are lost with it. This file stays.
 - **A tool of several programs** gets the command that runs them all first, with a shortest
   setting, and it runs after each part that is added. One that can do a part of its work
   (`--rows`, `--only`) has a test of its exit status when that part passes and the rest was
-  never tried.
+  never tried. When others will run it, it is tried from a fresh checkout by its page alone
+  on the day the page is written; its whole output is read, and the times it announces are
+  held against a clock.
+- **A new case of a script's test** runs through `check.py test` before its commit, not only
+  by itself: what adopts its programs differs there.
+- **Before a tolerance** for a measured value is written, its spread is measured on each
+  thing that it will judge.
 - **Before a library's time-out is changed**, read what the library does after several of
   them have run out.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
