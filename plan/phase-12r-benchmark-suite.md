@@ -177,8 +177,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
   - [x] One command from a fresh checkout to the page: `suite_all.py`
         ([the page for the Linux computer](briefs/linux-baseline.md)).
-    - [ ] On a second computer, and its two measuring steps at their full length (on the
-          PC all five went through with `--try`).
+    - [ ] On a second computer, with a .NET SDK of Linux, and both measuring steps at
+          full length (on the PC: `--try`).
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285

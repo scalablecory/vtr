@@ -10,8 +10,8 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 
 **In this order:**
 
-1. Install what ["What it needs"](#what-it-needs) names, and copy ASP.NET Core's two
-   programs from the PC, as it says there.
+1. Install what ["What it needs"](#what-it-needs) names. `dotnet --list-sdks` has to name
+   an SDK of .NET 10 or newer; without one, see [there](#without-such-an-sdk).
 2. Give the command with `--try` at its end. It builds the programs first (the table says
    how long), and then goes through the other steps in 12 minutes, with three rows and
    loads of a second. "All steps ended well" at the end says that everything works here.
@@ -24,7 +24,7 @@ while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
-| `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool |
+| `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool; ASP.NET Core's two are not timed with an SDK on Linux |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
@@ -62,6 +62,8 @@ without root, a service or a new package source. Deleting the folder removes it.
 |---|---|---|
 | PostgreSQL 16.16, memcached 1.6.24, `libpq`, `libevent` | Ubuntu 24.04's packages, each taken apart with `dpkg-deb -x FILE ~/.local/opt/vtr-bench/debs` | all three |
 | Rust 1.101.0 | `rustup-init`, with `RUSTUP_HOME` and `CARGO_HOME` set to `rustup` and `cargo` in that folder, and `--no-modify-path`; the first build fetches the crates | Tokio |
+| an SDK of .NET 10 or newer | the `dotnet` that is on the PATH already; the first build fetches the packages of the lock files and the runtime into `dotnet` in that folder | ASP.NET Core |
+| MsQuic 2.6.0 | `libmsquic_2.6.0_amd64.deb`, named in Microsoft's index `https://packages.microsoft.com/ubuntu/24.04/prod/dists/noble/main/binary-amd64/Packages.gz`, SHA-256 `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9`; taken apart into `debs` like the others | ASP.NET Core's HTTP/3; without it `build` stops and names it |
 | curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder | the check of HTTP/3 |
 
 Their files, sources and SHA-256 are in [the record of the PC's
@@ -72,8 +74,21 @@ up: cargo does not see that an unpacked crate has lost files (in Windows' folder
 temporary files it happened, and Tokio's program did not link). If Tokio's build names
 missing files, delete `cargo/registry/src` in it, and cargo unpacks the crates again.
 
-**ASP.NET Core's two programs come from the PC,** since they are built with Windows' .NET
-SDK. They bring their runtime and MsQuic. With the same commit checked out on both:
+**ASP.NET Core's two programs are built here, and you are the first to try it.** The PC
+builds them with Windows' SDK, and its Linux has none, so there the command was tried only
+with a made-up `dotnet`. The options are the same: the program brings its own runtime, and
+its packages are those of the lock files. Two things can differ:
+
+- **The runtime** is the newest 10.0.x that the SDK knows; the PC's is 10.0.16. The page
+  of results names the one that ran, under "ASP.NET Core". With another one, say so when
+  you compare the pages.
+- **The build** can stop where a newer SDK warns of more, or finds other packages than the
+  lock files have (NU1004). Send its message, and take the way below meanwhile.
+
+### Without such an SDK
+
+`build` says which SDKs there are, and installs none. Then the two programs come from the
+PC, with their runtime and MsQuic. With the same commit checked out on both:
 
 ```sh
 # on the PC

@@ -38,8 +38,7 @@ class AllTest(unittest.TestCase):
                 (suite, 'not_built', lambda program: self.why('load')),
                 (suite, 'stale', lambda name, its: self.why(its.name)),
                 (suite, 'digest', lambda name: self.digests + name),
-                (suite_all, 'missing', lambda *_: []),
-                (suite_all, 'is_windows_here', lambda: False)):
+                (suite_all, 'missing', lambda *_: [])):
             self.addCleanup(setattr, where, name, getattr(where, name))
             setattr(where, name, new)
 
@@ -187,20 +186,20 @@ class MissingTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.bench = temporary.name
-        self.lacks, self.windows, self.speaks = {}, False, True
+        self.lacks, self.no_sdk, self.speaks = {}, '', True
         for where, name, new in (
                 (suite.database, 'folder', lambda: self.bench),
                 (suite_all, 'ROOT', self.bench),
                 (suite.conformance.asking, 'can', lambda way: self.speaks),
                 (suite_all, 'lacking',
                  lambda path, _: self.lacks.get(os.path.basename(path), [])),
-                (suite_all, 'is_windows_here', lambda: self.windows)):
+                (suite_all.dotnet_sdk, 'why_not', lambda: self.no_sdk)):
             self.addCleanup(setattr, where, name, getattr(where, name))
             setattr(where, name, new)
         self.quic = [os.path.join(os.path.dirname(its.program), 'libmsquic.so.2')
                      for _, its in suite_all.programs_for(['aspnet'])]
         for file in ('debs/usr/lib/postgresql/16/bin/postgres', 'debs/usr/bin/memcached',
-                     'cargo/bin/cargo', *self.quic):
+                     'cargo/bin/cargo', 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2', *self.quic):
             os.makedirs(os.path.dirname(os.path.join(self.bench, file)), exist_ok=True)
             with open(os.path.join(self.bench, file), 'w', encoding='utf-8'):
                 pass
@@ -216,6 +215,8 @@ class MissingTest(unittest.TestCase):
         for file, stale, says in (
                 ('debs/usr/bin/memcached', (), 'the databases: '),
                 ('cargo/bin/cargo', ('tokio-techempower',), "Tokio's server: "),
+                ('debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2', ('aspnet-techempower',),
+                 "ASP.NET Core's server by HTTP/3: "),
                 (self.quic[1], (), "ASP.NET Core's server by HTTP/3: ")):
             path = os.path.join(self.bench, file)
             os.rename(path, path + '.away')
@@ -233,14 +234,18 @@ class MissingTest(unittest.TestCase):
         (line,) = self.told()
         self.assertIn('postgres needs libicuuc.so.74, libnuma.so.1, which is not there', line)
 
-    def test_a_shop_on_dotnet_without_windows_is_told_with_both_commands(self):
+    def test_a_shop_on_dotnet_without_an_sdk_is_told_with_both_ways_out(self):
+        self.no_sdk = 'it takes a newer SDK'
         for name in ('aspnet', 'aspnet-techempower'):
             (line,) = self.told(name)
+            self.assertTrue(line.startswith('it takes a newer SDK: install a newer SDK, or copy '
+                                            'both shops from the PC, where '), line)
             self.assertIn('tar -C build/suite -czf dotnet-shops.tar.gz aspnet/publish/shop/'
                           'release_linux-x64 aspnet-techempower/publish/techempower/'
                           'release_linux-x64\n', line)
             self.assertIn('tar -C build/suite -xzf dotnet-shops.tar.gz\n', line)
-        self.windows = True
+        self.assertEqual(self.told(), [])  # both are there, so nobody needs an SDK
+        self.no_sdk = ''
         self.assertEqual(self.told('aspnet'), [])
 
     def test_the_brief_has_the_place_that_the_messages_name(self):
