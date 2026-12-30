@@ -224,8 +224,11 @@ python3 benchmarks/suite/suite_check.py FOLDER
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
 set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with many
-requests at once. A table says which work, and why the others do not. A request that got
-its answer late is no fault, and one that never got it is. It takes ten minutes, or less
+requests at once. A table says which work, and why the others do not. A row at a share
+works when the server used that share within a tenth of it, and within 5 points
+(`share_may_move()` in `report.cpp`), and one at a set rate when the rate was held. Either
+is tried once more before it counts as a fault. A request that got its
+answer late is no fault, and one that never got it is. It takes ten minutes, or less
 with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
 nothing. Programs that are not built from the sources that are there are refused, with the
 command that builds them.
@@ -264,14 +267,15 @@ says itself, and that is up to 14 points off from what its host counts
 (`../servers/vtr/README.md`): its shares are not to be compared with those of a program on
 Linux or Windows. How much memory it uses, nobody says. Its shares are those of
 `cached-queries`, not of `me` as for the programs. The machine answers `cached-queries`
-alone, while each `me` passes the joiner, whose one processor may be full before the
-machine's; and the work of an answer is twice that of `me`, so the load tool can fill the
-machine. It has up to three threads and 128 connections for that, since a machine on
-Hyper-V waits longer for each request than a program on this computer. The machine has a
-core for each processor that a server gets in the row. Hyper-V puts them on processors of
-its own choice. For HTTP/3 this program opens UDP ports that are connected to the machine
-(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
-leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
+alone, while each `me` passes the joiner, whose one processor is full before the machine's
+(reckoned from 20 us a request in a trial, and not measured on Hyper-V); and the work of
+an answer is twice that of `me`, so the load tool can fill the machine. It has up to three
+threads and 128 connections for that, since a machine on Hyper-V waits longer for each
+request than a program on this computer. The machine has a core for each processor that a
+server gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
+program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
+ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column
+needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -343,8 +347,8 @@ their own places with the note beside them, both need no option (the page linked
 
 What a row has to have: at full load, that the server was full in half of its starts or
 more, else the page says NOT FULL beside the number and gives no verdict on it; at 25, 50
-or 75 % of its processors, that it used within 5 points of that in the mean of its starts,
-else it is not measured.
+or 75 % of its processors, that it used within 2.5, 5 and 5 points of that in the mean of
+its starts and held the rate in each, else it is not measured.
 
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
 `--seconds` of them, and names those that became slower, kept more and more memory, stood

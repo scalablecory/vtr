@@ -309,14 +309,29 @@ class SuiteTest(InAFolder):
     def test_a_row_far_from_its_share_is_no_row_at_that_share(self):
         def off(name, _, row, its):
             if name == 'aspnet' and row in ('share25', 'share50'):
-                its['loads'][0]['runs'][0]['server_share'] = 0.21 if row == 'share25' else 0.44
+                its['loads'][0]['runs'][0]['server_share'] = 0.23 if row == 'share25' else 0.44
+            if name == 'vtr' and row in ('share25', 'share75'):  # the width is a tenth of 25 %
+                its['loads'][0]['runs'][0]['server_share'] = 0.22 if row == 'share25' else 0.71
         page, whole = self.run_it(MadeUp(self.folder, does=off))
         self.assertFalse(whole)
         self.assertRegex(page, r'  ASP\.NET Core, 25 % +4,000 ')
         self.assertRegex(page, r'  ASP\.NET Core, 50 % +not measured\n')
+        self.assertRegex(page, r'  vtr, 25 % +not measured\n')
+        self.assertRegex(page, r'  vtr, 75 % +18,000 ')
         self.assertIn('  ASP.NET Core, 50 % of its processors by HTTP/1.1, 50 % of its processors '
                       'by HTTPS: it used 44.0 % of them in the mean of the starts, at the rate '
                       'that was found for 50 %\n', page)
+
+    def test_a_row_whose_rate_was_not_held_is_no_row_at_that_share(self):
+        def behind(name, turn, row, its):
+            if name == 'tokio' and row == 'share75' and turn == 3:
+                its['loads'][0]['doubts'] = ['rate not held']
+        page, whole = self.run_it(MadeUp(self.folder, does=behind))
+        self.assertFalse(whole)
+        self.assertRegex(page, r'  Tokio, 75 % +not measured\n')
+        self.assertIn('  Tokio, 75 % of its processors by HTTP/1.1, 75 % of its processors by '
+                      'HTTPS: in 1 of 10 starts the rate that was found for 75 % was not held\n',
+                      page)
 
     def test_the_time_that_is_announced_is_that_of_the_starts_and_their_warm_ups(self):
         made = MadeUp(self.folder)

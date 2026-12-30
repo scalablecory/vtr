@@ -101,7 +101,7 @@ class Test(unittest.TestCase):
 
     def test_a_busy_computer_is_no_fault_and_a_broken_rule_is_one(self):
         self.assertEqual(self.fault(lambda load: load.update(doubts=[
-            'the tool stood in line', 'not warmed up', 'rate not held'])), '')
+            'the tool stood in line', 'not warmed up', 'the tool was late'])), '')
         for doubt in ('the server broke a rule', 'at most 1 at once on a connection',
                       'connections ended with an error'):
             self.assertEqual(self.fault(lambda load, doubt=doubt: load.update(
@@ -224,6 +224,55 @@ class Test(unittest.TestCase):
             part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=busy)
             part.run([row], ['h2'])
             self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
+
+    def missing_its_mark(self, row, *looks):
+        """A cell whose load tool, call after call, gives for each share (or 0) what it measured, or
+        None: as it was asked. The cell's text, and the shares that each call looked for."""
+        asked = []
+
+        def measure(file):
+            its = right()
+            load = its['loads'][0]
+            its['loads'] = []
+            for share in asked[-1] or [0]:
+                used, *doubts = looks[len(asked) - 1].get(share) or [share / 100 or 0.5]
+                its['loads'].append({**load, 'doubts': ['the tool was late', *doubts],
+                                     'asked': {**load['asked'], 'rate': 1000,
+                                               'server_cpu': share or None},
+                                     'runs': [{**load['runs'][0], 'server_share': used}]})
+            suite.keep_json(file, its)
+        part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=measure)
+        call = part.made.call_load
+
+        def noted(shop, way, said, options, patience):
+            asked.append([int(share) for share in options[options.index('--server-cpu') + 1].split(
+                ',')] if '--server-cpu' in options else [])
+            call(shop, way, said, options, patience)
+        part.made.call_load = noted
+        part.run([row], ['h2'])
+        return part.cells[row + ' h2'], asked
+
+    def test_a_share_that_missed_its_mark_is_looked_for_once_more_and_else_a_fault(self):
+        off = [0.924, 'not the share asked for']
+        # The two that were right are not looked for again.
+        self.assertEqual(self.missing_its_mark('shares', {75: off}, {}), ('', [[25, 50, 75], [75]]))
+        self.assertEqual(self.missing_its_mark('shares', {25: off, 75: off}, {25: off}),
+                         ('25 % was asked for and 92.4 % measured', [[25, 50, 75], [25, 75]]))
+        both = self.missing_its_mark('shares', {25: off, 75: off}, {
+            25: [0.3, 'not the share asked for'],
+            75: [1.0, 'rate not held', 'not the share asked for', 'the tool stood in line']})[0]
+        self.assertEqual(both, '25 % was asked for and 30.0 % measured; 75 % was asked for and '
+                               '100.0 % measured, 1,000 requests a second were asked for and 500 '
+                               "answered, other programs ran on the load tool's processors")
+
+    def test_a_rate_that_was_not_held_is_asked_once_more_and_else_a_fault(self):
+        slow = [0.5, 'rate not held']
+        self.assertEqual(self.missing_its_mark('me-rate', {0: slow}, {}), ('', [[], []]))
+        self.assertEqual(self.missing_its_mark('me-rate', {0: slow}, {0: slow}), (
+            '1,000 requests a second were asked for and 500 answered', [[], []]))
+        self.assertEqual(self.missing_its_mark('shares', {50: slow}, {50: slow}), (
+            'at 50 % 1,000 requests a second were asked for and 500 answered',
+            [[25, 50, 75], [50]]))
 
     def test_techempowers_rows_have_a_start_of_their_own_program(self):
         part = MadeUp(self.folder)

@@ -13,10 +13,12 @@ How much memory it uses cannot be seen from outside, so its cells do not ask for
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
-memory. Whether other programs were in the way is not asked. A request that got its answer late is
-no fault, and one that never got it is: the load tool waits for them after the end, as long as
-answers come (load/README.md). What is there from an earlier run of the same folder stays in the
-table, until it is tried again.
+memory. A set rate was held, and a share of the server's processors is the one that was asked for,
+within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/report.cpp). What misses is
+tried once more, since other programs can be in the way, and its text says what was asked for and
+what was measured. A request that got its answer late is no fault, and one that never got it is: the
+load tool waits for them after the end, as long as answers come (load/README.md). What is there from
+an earlier run of the same folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
@@ -51,18 +53,26 @@ CONNECTIONS = 32
 TO_FILL_A_MACHINE = 128
 COUNTED = (  # the difference is measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are, up to 14 points off from what its host',
-    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, and',
-    'for `me` it waits for the program that joins it to memcached. So its shares are not to be',
-    'compared with those of a program on Linux or Windows.')
+    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, while',
+    'by our reckoning the program that joins it to memcached for `me` is full before it. So its',
+    'shares are not to be compared with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share, a second each; then two of four (most_looks in load/share.hpp)
 # Seconds from one look to the next: the connections are made anew. When the first packet of one is
 # lost, HTTP/3 has it after five.
 BETWEEN, BETWEEN_H3 = 2, 6
-HUNG = 'the load tool did not end within %d s'
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
+TOOL_WAITED = 'the tool stood in line'  # Windows does not say it of any program
+
+
+class Hung(Exception):
+    """The load tool did not end. It is not tried again, since each try takes minutes."""
+
+
+class NoResult(Exception):
+    """The load tool ended without a file, with what it complained of."""
 
 
 class Row:
@@ -86,13 +96,13 @@ class Row:
         """Whether it is at shares of the server's processors."""
         return '--server-cpu' in self.more
 
-    def patience(self, way):
-        """The seconds after which the load tool hangs."""
+    def patience(self, way, shares=len(suite_page.SHARES)):
+        """The seconds after which the load tool hangs, that looks for so many shares."""
         if not self.shares:
             return PATIENCE
         # At full load twice; for each share the short looks, two longer ones and the run.
-        looks = 2 + len(suite_page.SHARES) * (LOOKS + 2 + 1)
-        longer = len(suite_page.SHARES) * 2 * 3
+        looks = 2 + shares * (LOOKS + 2 + 1)
+        longer = shares * 2 * 3
         return looks + longer + looks * (BETWEEN_H3 if way == 'h3' else BETWEEN)
 
 
@@ -120,8 +130,8 @@ def rows_of(asked):
 
 ROWS = rows_of(suite_rows.ROWS)
 # What a machine is asked instead. An answer to `cached-queries` leaves it without the joiner, whose
-# one processor is full before the machine's, and is twice the work of `me`: so the load tool, which
-# is on this computer too, can fill it.
+# one processor is full before the machine's (that is reckoned: some 20 us for each `me`), and is
+# twice the work of `me`: so the load tool, which is on this computer too, can fill it.
 ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
                               title='%s at ' + SHARES + ' %', connections=TO_FILL_A_MACHINE,
                               fills=True)}
@@ -147,35 +157,57 @@ NOT_CROSSED = textwrap.wrap(
 
 def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
-    are. `stores`: its requests ask PostgreSQL. `seen`: the server is a program that the load tool
-    can look at. A machine says itself how much it computed, and nothing of its memory."""
-    needed = ['server_share', *(['server_memory'] if seen else []),
-              *(['databases_share'] if stores else [])]
+    are. `stores` and `seen` are as in fault_in()."""
     loads = file['loads']
     if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):
         return 'not each share was measured'
-    for load in loads:
-        if why := suite.ended_or_wrong(load) or load['missing']:
-            return why
-        found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
-        if load['failed'] or found:
-            return '; '.join(found or load['doubts']) or 'a failure without a reason'
-        if not load['runs']:
-            return 'no run ended'
-        for run in load['runs']:
-            if not run['right']:
-                return 'no answer'
-            if any(compare.within(run['latency'], place) is None for place in (500, 900, 990)):
-                return 'no P50, P90 and P99'
-            for what in needed:
-                if run.get(what) is None:
-                    return 'the load tool does not say: ' + what.replace('_', ' ')
-            if run['unanswered']:  # a limit of the server's when whole connections had none
-                silent = re.search(r'^[\d,]+ of the [\d,]+ connections never had an answer',
-                                   load.get('report', ''), re.MULTILINE)
-                return silent.group() if silent else '%s of %s requests never had an answer' % (
-                    '{:,}'.format(run['unanswered']), '{:,}'.format(run['asked']))
-    return ''
+    return '; '.join(dict.fromkeys(filter(None, (fault_in(load, stores, seen) for load in loads))))
+
+
+def fault_in(load, stores=True, seen=True):
+    """The same of one load. `stores`: its requests ask PostgreSQL. `seen`: the server is a program
+    that the load tool can look at. A machine says itself how much it computed, and nothing of its
+    memory."""
+    needed = ['server_share', *(['server_memory'] if seen else []),
+              *(['databases_share'] if stores else [])]
+    if why := suite.ended_or_wrong(load) or load['missing']:
+        return why
+    found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
+    if load['failed'] or found:
+        return '; '.join(found or load['doubts']) or 'a failure without a reason'
+    if not load['runs']:
+        return 'no run ended'
+    for run in load['runs']:
+        if not run['right']:
+            return 'no answer'
+        if any(compare.within(run['latency'], place) is None for place in (500, 900, 990)):
+            return 'no P50, P90 and P99'
+        for what in needed:
+            if run.get(what) is None:
+                return 'the load tool does not say: ' + what.replace('_', ' ')
+        if run['unanswered']:  # a limit of the server's when whole connections had none
+            silent = re.search(r'^[\d,]+ of the [\d,]+ connections never had an answer',
+                               load.get('report', ''), re.MULTILINE)
+            return silent.group() if silent else '%s of %s requests never had an answer' % (
+                '{:,}'.format(run['unanswered']), '{:,}'.format(run['asked']))
+    return missed_by(load)
+
+
+def missed_by(load):
+    """What a load was asked for and what it measured, when these are not the same; else empty."""
+    asked, run, doubts = load['asked'], load['runs'][0], load['doubts']
+    out = []
+    if suite_page.OFF_ITS_SHARE in doubts:
+        out.append('%d %% was asked for and %s measured' % (
+            asked['server_cpu'], compare.share_text(run['server_share'])))
+    if suite_page.NOT_HELD in doubts:
+        out.append('%s%s requests a second were asked for and %s answered' % (
+            'at %d %% ' % asked['server_cpu'] if asked['server_cpu'] and not out else '',
+            compare.rate_text(asked['rate']),
+            compare.rate_text(run['done_in_time'] / asked['seconds'])))
+    if out and TOOL_WAITED in doubts:
+        out.append('other programs ran on the load tool\'s processors')
+    return ', '.join(out)
 
 
 def why_none(name):
@@ -240,25 +272,55 @@ class Part:
         """Why it does not work; empty: it does."""
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
-        suite.remove(base + '.json')
         its = row_of(self.name, row)
+        look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
+        suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
+        try:
+            file = self.ask(shop, its, way, base, suite_page.SHARES)
+        except Hung as why:
+            return str(why)
+        except (readable.Unreadable, NoResult) as why:
+            file, first = {'loads': []}, str(why)
+        else:
+            first = fault_of(file, its.shares, **look)
+        if not first or shop.server.poll() is not None:
+            return first
+        # Other programs can hide a rate, or change what the server does for a request. So a share
+        # that is not right is looked for once more, and a rate that was not held is asked again.
+        right = {load['asked']['server_cpu']: load for load in file['loads']
+                 if not fault_in(load, **look)}
+        left = [share for share in suite_page.SHARES if share not in right]
+        if not its.shares and not any(suite_page.NOT_HELD in load['doubts']
+                                      for load in file['loads']):
+            return first
+        try:
+            again = self.ask(shop, its, way, base + '-again', left)
+        except (Hung, readable.Unreadable, NoResult):
+            return first
+        if its.shares:
+            right.update((load['asked']['server_cpu'], load) for load in again['loads'])
+            again['loads'] = [right[share] for share in sorted(right)]
+        return fault_of(again, its.shares, **look)
+
+    def ask(self, shop, its, way, base, shares):
+        """What the load tool found, of these shares alone in a row that has some. BASE.txt gets
+        what it says."""
+        suite.remove(base + '.json')
+        patience = its.patience(way, len(shares))
         threads = len(self.made.division.tool) if its.fills else 1
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
                 self.made.call_load(shop, way, said, [
-                    *its.options, '--runs', '1', '--threads', str(threads), '--warm-up', '0',
+                    *(','.join(map(str, shares)) if word == SHARES else word
+                      for word in its.options),
+                    '--runs', '1', '--threads', str(threads), '--warm-up', '0',
                     '--seconds', str(its.seconds), '--built-elsewhere',
-                    '--result', base + '.json'], its.patience(way))
+                    '--result', base + '.json'], patience)
             except subprocess.TimeoutExpired:
-                return HUNG % its.patience(way)
+                raise Hung('the load tool did not end within %d s' % patience) from None
         if not os.path.exists(base + '.json'):
-            return why_none(base + '.txt')
-        try:
-            file = readable.read(base + '.json')
-            return fault_of(file, its.shares, its.asked.stores,
-                            seen=self.name not in suite.MACHINES)
-        except readable.Unreadable as why:
-            return str(why)
+            raise NoResult(why_none(base + '.txt'))
+        return readable.read(base + '.json')
 
     def start(self, on, cells):
         """One start of the server, and these cells; those are left that it ended before."""
@@ -268,9 +330,6 @@ class Part:
             while cells:
                 row, way = cells.pop(0)
                 why = self.cell(shop, row, way)
-                again = ROWS[row].shares and why != HUNG % ROWS[row].patience(way)
-                if why and again and shop.server.poll() is None:
-                    why = self.cell(shop, row, way)  # other programs can hide the rate
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
