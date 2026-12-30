@@ -85,6 +85,13 @@ private:
 
 } // namespace
 
+// It stands first: only a program's first question could be the slow one.
+TEST_CASE("load: the pace of the clock is known before anybody asks for a time") {
+  const auto before = std::chrono::steady_clock::now();
+  CHECK(load::windows::time_of(1'000'000'000).ns > 0);
+  CHECK(std::chrono::steady_clock::now() - before < std::chrono::milliseconds(15));
+}
+
 TEST_CASE("load: a look at a server on Windows is no list of all that runs there") {
   const shell server;
   const auto its = load::server_process::named({server.number()});

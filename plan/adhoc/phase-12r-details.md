@@ -1059,6 +1059,10 @@ it once as well: its P99 was 1.07 to 2.18 ms before. On Linux, where a look read
 the same runs had 13 to 24 requests over 1 ms late and none over 5 ms (the latest 2.9 ms),
 too few to reach P99.
 
+A run without `--result` stood still for 21 to 34 ms more, once at its first look: the
+program measured the pace of the processor's clock there, by a sleep of 20 ms. It does so
+at its start now. With `--result`, as the suite asks it, that was before the runs.
+
 The threads are still found at each look, from the server's processes alone
 (`NtGetNextThread`). A process that the server starts in the run is found after it, and
 then the run has no share of the CPU, and says why.

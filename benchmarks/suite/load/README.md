@@ -813,10 +813,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   it ran on the processors of its shell, the server, this program and the databases apart.
   The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
-  over loopback, and which servers it refuses. `load_look_windows_test` (3 cases,
+  over loopback, and which servers it refuses. `load_look_windows_test` (4 cases,
   Windows): a look at a server while the load runs computes less than a fourth of what a
   list of the computer's threads takes, and sees a new thread's work; a new process is
-  found by the look after the run.
+  found by the look after the run; and the first look does not wait for the clock's pace.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
   words the image gets, which run's address counts, how a start fails, and that the
   machine is told to end.
