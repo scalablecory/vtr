@@ -21,6 +21,8 @@ vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h3_test SOURCES tests/web_server_h3_test.cpp
   DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h3_cores_test SOURCES tests/web_server_h3_cores_test.cpp
+  DEPS web-server tls-connect network-testing random sync)
 vtr_test(NAME web_server_h3_many_test SOURCES tests/web_server_h3_many_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h3_gone_test SOURCES tests/web_server_h3_gone_test.cpp

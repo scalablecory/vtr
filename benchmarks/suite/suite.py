@@ -99,7 +99,7 @@ class Server:
 
 
 SERVERS = {
-    'vtr': Server(tuple(suite_page.WAYS), ours=True, most={'h3': 1}),
+    'vtr': Server(tuple(suite_page.WAYS), ours=True),
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
@@ -132,7 +132,7 @@ def take_machine(command=None):
     Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
-        SERVERS['vtr'].speaks, ours=True, most=SERVERS['vtr'].most,
+        SERVERS['vtr'].speaks, ours=True, most={'h3': 1},  # an image has web::h3 on one core
         waits={'h3': 'Windows reaches a machine in WSL by TCP alone'} if command else {},
         machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
     return name

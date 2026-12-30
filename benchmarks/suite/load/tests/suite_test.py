@@ -526,6 +526,8 @@ class SuiteTest(InAFolder):
         def of(name, division):
             return MadeUp(os.path.join(self.folder, name), starts=1, division=division,
                           ways=('http1', 'h3'), row=suite_rows.Row(name, 'browse', 10_000))
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'most', suite.SERVERS['vtr'].most)
+        suite.SERVERS['vtr'].most = {'h3': 1}
         for name, division, why in (
                 ('one', '1/1/2', ''),
                 ('two', '2/2/4', "vtr's shop speaks HTTP/3 on 1 processor at most so far, and "
@@ -776,7 +778,9 @@ class RowsTest(InAFolder):
             seen.append((way, 'h3' in suite.conformance.without))
             raise Told
         suite.Measured, seen[:] = waits_for, []
-        for processors in (1, 2):  # vtr's shop opens no UDP port on two
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'most', suite.SERVERS['vtr'].most)
+        suite.SERVERS['vtr'].most = {'h3': 1}
+        for processors in (1, 2):  # with such a limit it opens no UDP port on two
             made.division.server = processors * sorted(os.sched_getaffinity(0))[:1]
             with self.assertRaises(Told), suite.Suite.running(made, 'vtr'):
                 pass

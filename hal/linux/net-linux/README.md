@@ -118,7 +118,9 @@ all are full, the rest wait in the system's queue. With one core there is no thr
 or room. A connection that waits for a core that computes goes to a sleeping one after 1
 to 2 ms; a core that the system has not let run yet keeps its connections for 16 ms more.
 A core that sleeps and accepts nobody at a port, because it has enough to do, gets none
-there while another accepts.
+there while another accepts. At a UDP port of all cores (`bind_beside`) each has a socket
+with `SO_REUSEPORT`, and the system chooses by a hash of both addresses and ports. Another
+program of the same user that binds there with that option gets a part of the datagrams.
 
 A neighborhood has two descriptors, and three for each socket. It looks at the first 64
 links that work, and gives `net::max_links` of those that count. Who waits for a change
@@ -156,14 +158,14 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 - `net_linux_test` (7 cases): the contract suite of `network`, over `::1` and over
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; the processor's instructions for AES-GCM.
-- `net_linux_cores_test` (20 cases), with real threads: connections evenly on four cores,
-  thousands that come and go, that what is written goes at once, a core that computes or
-  has enough to do, a program that throws, what outlives it, Ctrl-C, one core without a
-  thread, the affinity, no thread to be had, descriptors that run out.
-  `net_linux_threads_test` (1 case): when the last thread cannot be started no program
-  begins. `net_linux_cores_memory_test` (2 cases): memory refused at each step of the
-  start, and as each core opens a port. Step by step in `network-testing`
-  (`network_testing_cores_test`).
+- `net_linux_cores_test` (21 cases), with real threads: `network`'s contract suite of a
+  UDP port that all cores have; connections evenly on four cores, thousands that come and
+  go, that what is written goes at once, a core that computes or has enough to do, a
+  program that throws, what outlives it, Ctrl-C, one core without a thread, the affinity,
+  no thread to be had, descriptors that run out. `net_linux_threads_test` (1 case): when
+  the last thread cannot be started no program begins. `net_linux_cores_memory_test` (2
+  cases): memory refused at each step of the start, and as each core opens a port. Step by
+  step in `network-testing` (`network_testing_cores_test`).
 - `net_linux_start_test` (2 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left.
 - `net_linux_descriptors_test` (8 cases), in child processes: the limit that the first

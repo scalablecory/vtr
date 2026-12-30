@@ -6,10 +6,12 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <vector>
 #include <vtr/net/testing/made_up_cores.hpp>
+#include <vtr/net/testing/shared_port_contract.hpp>
 #include <vtr/net/together.hpp>
 #include <vtr/sync/guarded.hpp>
 
@@ -316,6 +318,47 @@ TEST_CASE("cores: who is told of a failed accept can say how many were open on a
       },
       failures);
   CHECK_EQ(failures.load(), 1);
+}
+
+TEST_CASE("cores: a UDP port of all cores passes the contract suite") {
+  for (const std::size_t cores : {2U, 4U, 16U}) {
+    const auto run = [cores](auto program, auto& shared) {
+      made_up_network machine;
+      made_up_cores(machine, cores).run(program, shared);
+    };
+    for (const char* const name : net::testing::shared_port_case_names) {
+      const auto report = net::testing::run_shared_port_case(run, name);
+      if (!report.ok())
+        std::printf("%s on %zu cores: %s\n", name, cores, report.expr);
+      CHECK(report.ok());
+    }
+  }
+}
+
+TEST_CASE("cores: that a datagram reached nobody is told to the core that sent it") {
+  made_up_network machine;
+  std::atomic<int> told = 0;
+  made_up_cores(machine, 3)
+      .run(
+          [](auto& net, auto& count) -> task<void> {
+            auto listener = net.listen(door_at);
+            auto socket = net.bind_beside(listener);
+            (void)co_await net.loop().sleep_for(10_ms); // all have theirs
+            std::array<std::byte, 1500> room{};
+            const bool sends = net.core().index() == 1;
+            if (sends)
+              (void)co_await socket.send_to(lease::borrow(std::span(room).first(1)),
+                                            {io::ipv6_address::loopback(), 4999});
+            const auto got = co_await io::within(net.loop(), 100_ms, [&](io::cancel_token stop) {
+              return socket.receive_from(lease::borrow(room), stop);
+            });
+            REQUIRE(!got.status);
+            const bool hears = got.status.error() == io::error::connection_refused;
+            CHECK_EQ(hears, sends);
+            count += hears ? 1 : 0;
+          },
+          told);
+  CHECK_EQ(told.load(), 1);
 }
 
 TEST_CASE("cores: a stop by Ctrl-C is told from one by the program") {

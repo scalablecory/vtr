@@ -133,9 +133,23 @@ struct turn_log {
   }
 };
 
-template <class Server>
+// A watch with a say: there is no room for the client of `its` once its handshake is complete.
+struct no_room {
+  quic::connection* its = nullptr;
+  std::size_t refused = 0;
+  bool may_go_on(const quic::connection& c) noexcept {
+    if (c.state() != quic::conn_state::established)
+      return true;
+    ++refused;
+    quic::endpoint::refuse(*its);
+    return false;
+  }
+  void turned(const quic::connection&) noexcept {}
+};
+
+template <class Server, class Watch>
 task<void> serve_watched(Server& s, quic::endpoint& ep, io::cancel_token stop, bool& ended,
-                         turn_log& watch) {
+                         Watch& watch) {
   co_await s.serve(ep, stop, watch);
   ended = true;
 }
@@ -143,8 +157,11 @@ task<void> serve_watched(Server& s, quic::endpoint& ep, io::cancel_token stop, b
 // With a time for the last answers, for a handler with an object for each request.
 template <class Server>
 task<void> serve_to_cut(Server& s, quic::endpoint& ep, io::cancel_token stop, io::cancel_token cut,
-                        bool& ended) {
-  co_await s.serve(ep, stop, cut);
+                        bool& ended, turn_log* watch) {
+  if (watch != nullptr)
+    co_await s.serve(ep, stop, cut, *watch);
+  else
+    co_await s.serve(ep, stop, cut);
   ended = true;
 }
 
@@ -162,7 +179,8 @@ inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
 template <class Handler, class Frames = alloc::default_pool, std::size_t Slots = 1>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
-                    std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr)
+                    std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr,
+                    no_room* full = nullptr)
       : fx(dc, seed), config(cfg), srv(std::make_unique<server_side<Slots>>()),
         ep(quic::endpoint_config{.connection = fx.qcfg(),
                                  .tls = {srv.get(), &server_side<Slots>::make}},
@@ -172,9 +190,11 @@ struct scenario {
                frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
     if constexpr (h3::handler_for_each<Handler>)
-      fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served));
+      fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served, watch));
     else if (watch != nullptr)
       fx.ex.spawn(serve_watched(server, ep, halt.token(), served, *watch));
+    else if (full != nullptr)
+      fx.ex.spawn(serve_watched(server, ep, halt.token(), served, *full));
     else
       fx.ex.spawn(serve(server, ep, halt.token(), served));
   }

@@ -49,6 +49,20 @@ the same day.
 - When crowds of 700 come and go, the free places are given back and taken again with each
   (704, 192, 704). A reader measured no time lost by it.
 
+## What is open of HTTP/3 on every core
+
+- On Windows the suite once gave up on the shop after 30 s, whose log said that it served
+  at all its ports. Seen once in 100 starts (2026-12-29); 92 of them one after another, 80
+  with busy processors, took under 1.5 s each. A port that another program had in WSL gave
+  the same picture when it was planted: `beside.py` took its ports there late, and lost
+  the failure in a thread. It takes them first now and names the one that is taken;
+  whether that was the cause is not proven. The next time the message says what was asked
+  and what `beside.exe` had found.
+- A client whose address changes connects again, and a new one waits behind a core that
+  computes. After the first baseline, if its counts for each core ask for it: the branch
+  `http3-cores` (8986557ff) has names of connections that say their core, and a ring
+  between the cores. Before it is taken: +0 bytes in hello_web, and a reader.
+
 ## HTTP/3 on every core of an image
 
 What a machine without an operating system needs beside what Linux and Windows do:

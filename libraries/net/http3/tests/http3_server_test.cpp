@@ -47,6 +47,27 @@ TEST_CASE("http3 server: a serve's watch reads each connection after its turn, f
   CHECK_EQ(sc.stats.connections, 1u);
 }
 
+TEST_CASE("http3 server: whom a watch refuses at the end of the handshake has no request run") {
+  for (const bool refuses : {false, true}) {
+    buffered_handler h;
+    turn_log none;
+    no_room full;
+    scenario<buffered_handler> sc(h, {.latency = time::milliseconds(5)}, 1, {},
+                                  refuses ? nullptr : &none, &full);
+    full.its = sc.srv->slots[0];
+    sc.app.at_once = true; // the request comes with the client's Finished
+    sc.app.requests.push_back(get("/a"));
+    REQUIRE(sc.run());
+    CHECK_EQ(full.refused, refuses ? 1u : 0u);
+    CHECK_EQ(sc.stats.requests, refuses ? 0u : 1u);
+    CHECK_EQ(sc.stats.connections, refuses ? 0u : 1u);
+    CHECK_EQ(sc.app.requests[0].status, refuses ? 0u : 200u);
+    CHECK_EQ(sc.client.close_reason().code ==
+                 static_cast<std::uint64_t>(quic::transport_error::connection_refused),
+             refuses);
+  }
+}
+
 TEST_CASE("http3 server: awaited handlers run as tasks, a fast one answered past a slow one") {
   awaited_handler h{nullptr, time::milliseconds(300)};
   scenario<awaited_handler> sc(h);

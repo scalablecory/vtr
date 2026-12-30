@@ -94,6 +94,9 @@
 - [ ] **B70.** `check.py done` names the command of `conformance.py` when sources under
   `benchmarks/suite/servers/` changed. (12r suite in one command, self-review,
   2026-12-29.)
+- [ ] **B71.** `check.py done` names, before it starts, the mutation entries of the branch
+  that survived their last run, instead of failing on them after seven minutes.
+  (`web::serve` with HTTP/3 on every core, self-review, 2026-12-29.)
 
 Done:
 

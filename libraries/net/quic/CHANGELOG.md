@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `endpoint::refuse(connection)`, which ends a connection as one that a server
+  takes no more (CONNECTION_REFUSED), for a limit that is known only after the handshake.
+- Added: `tls_factory::make_room` and `endpoint::make_room`, for a factory with a limit: a
+  client that has proven its address ends as many old unproven handshakes as that takes,
+  or none when there are too few; without them it is one, whatever the limit.
+  `endpoint::outcome::evicted` names the last of them. When one ended and there is still
+  no session, that one is told, and the client is put off instead of refused.
+- Changed: `endpoint::gave_way` is `quic::gave_way`.
+Usage guide unchanged: a server on several cores needs these, and the guide has none.
 - Added: `connection::idle_period()`, the idle timeout in force, for whoever sends PINGs to
   keep a quiet connection open.
 - Added: an endpoint's slots can come and go while it serves (`endpoint::use_slots`,

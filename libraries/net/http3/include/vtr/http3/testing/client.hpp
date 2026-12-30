@@ -1,10 +1,10 @@
-// A small HTTP/3 client for tests and twins (hosted only: std::string and std::vector),
-// run as the application of a client quic::connection (quic::driver::run calls it each
-// turn): once the handshake is confirmed it opens its control stream (SETTINGS: no QPACK
-// table, so every response's section is static references and literals) and its QPACK
-// streams, then sends each queued request on a stream of its own, all at once, and reads
-// each response to its stream's end. It closes the connection (code 0) once every request
-// has its answer, when `close_when_done`.
+// A small HTTP/3 client for tests and twins (hosted only: std::string and std::vector), run as the
+// application of a client quic::connection (quic::driver::run calls it each turn): once the
+// handshake is confirmed (or before, `at_once`) it opens its control stream (SETTINGS: no QPACK
+// table, so every response's section is static references and literals) and its QPACK streams, then
+// sends each queued request on a stream of its own, all at once, and reads each response to its
+// stream's end. It closes the connection (code 0) once every request has its answer, when
+// `close_when_done`.
 #pragma once
 
 #include <algorithm>
@@ -65,6 +65,8 @@ class client {
 public:
   std::deque<exchange> requests; // append before or while it runs; read once done
   bool close_when_done = true;
+  // It sends with its Finished, as browsers do, and not only once the handshake is confirmed.
+  bool at_once = false;
   // Response octets (frames included) it still reads, each read taking from it: a slow or
   // stalled client, whose QUIC credit then closes. The caller raises it to read on.
   std::size_t read_budget = ~std::size_t{0};
@@ -105,7 +107,8 @@ public:
       if (e.kind == quic::event_kind::closed)
         closed_ = true;
     }
-    if (!c.handshake_confirmed() || closed_)
+    if (closed_ ||
+        !(at_once ? c.state() == quic::conn_state::established : c.handshake_confirmed()))
       return;
     if (!started_ && !start(c))
       return;

@@ -155,7 +155,9 @@ the lead's messages are lost with it. This file stays.
   lines changed. Fuzzing: 60 s, always with the target's name (without one, every target
   is built). Repeats: 5. Never `ci.sh standalone`. No second gate on an unchanged commit.
   Entries and clang-tidy run with each piece, since three minutes at the end hold about 25
-  entries.
+  entries. Before the last merge of main, `tools/mutate.py --unproven --spec A,B` over the
+  batch's specs, its output read whole. A case pointed at a second form of a function runs
+  both forms.
 - **`main` as a git ref means `origin/main`**, fetched first, here and in the brief: the
   local `main` of a worktree is stale. So `--since origin/main` too. Never move that ref.
 - **Never two builds of one preset at the same time**; different presets may run together.

@@ -33,6 +33,7 @@
 #include <vtr/iocp/doorbell.hpp>
 #include <vtr/iocp/port.hpp>
 #include <vtr/iocp/unattached.hpp>
+#include <vtr/net/cores_socket.hpp>
 #include <vtr/net/every_core.hpp>
 #include <vtr/net/run_cores.hpp>
 #include <vtr/net/system_network.hpp>
@@ -54,6 +55,12 @@ struct windows_cores {
   // Closed already when Windows does not attach it: its first read throws `closed`.
   static system_network::stream_type open(system_network& net, passed one) noexcept;
   static void drop(passed one) noexcept { iocp::discard(one.socket); }
+
+  using shared_socket = cores_socket;
+  static shared_socket bind_shared(system_network& net, const io::ipv6_endpoint& at,
+                                   std::size_t core, std::size_t cores) {
+    return {net.port(), net.loop(), at, core, cores};
+  }
 
   class door {
   public:

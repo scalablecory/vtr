@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/allocators/testing/refuse_nth.hpp>
+#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h3.hpp>
 
@@ -102,7 +103,57 @@ task<void> comes_over_tcp(one_place& on) {
   on.stop();
 }
 
+// On two cores with one place for both: a client over TCP for whom a block is refused, and then
+// one over QUIC.
+struct empty_house {};
+std::string_view its_porch(const empty_house&) { return "off"; }
+struct small_api : web::routes<web::get<"/porch", its_porch>> {};
+struct one_place_of_all : scene {
+  std::size_t which = 0;
+  bool reached = false;
+  std::uint16_t after = 0;
+};
+task<void> loses_a_block(one_place_of_all& on) {
+  (void)co_await on.sleep(5_ms);
+  {
+    // It sends nothing: a client's TLS cannot do without memory at its end.
+    caller one(on.net);
+    refuse_nth refusal(on.which);
+    try {
+      if (co_await one.connect())
+        (void)co_await one.hear(5_ms);
+    } catch (const vtr::failure&) {
+    } catch (const std::bad_alloc&) {
+    }
+    on.reached = refusal.refused() != 0;
+  }
+  (void)co_await on.sleep(1_s);
+  const auto after = co_await ask_over_quic(on.net, just("/porch"), 5_s);
+  on.after = after[0].status;
+  on.net.press_ctrl_c();
+}
+
 } // namespace
+
+TEST_CASE("web server h3: on several cores no refused block of a client over TCP costs a place") {
+  const empty_house home;
+  std::size_t n = 1;
+  for (bool more = true; more; ++n) {
+    REQUIRE(n < too_many_steps);
+    one_place_of_all at;
+    at.which = n;
+    net::testing::made_up_cores cores(at.net, 2);
+    REQUIRE(at.net.loop().spawn(loses_a_block(at)));
+    cores.run(
+        [](auto& net, auto& all) {
+          return web::serve<small_api>(net, all, kept, web::h3{}, web::limits{.connections = 1});
+        },
+        home);
+    more = at.reached;
+    CHECK_EQ(at.after, 200);
+  }
+  CHECK(n > 5);
+}
 
 TEST_CASE("web server h3: a handshake keeps its place when there is no memory for who would get "
           "it") {

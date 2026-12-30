@@ -59,6 +59,8 @@ Footprint gate: `network_footprint`
   others.
 - `include/vtr/net/testing/neighborhood_contract.hpp`: its contract suite, 5 cases.
 - `include/vtr/net/testing/network_contract.hpp`: the contract suite, 11 cases.
+- `include/vtr/net/testing/shared_port_contract.hpp`: the suite of a UDP port that all
+  cores have, 4 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own
   network must pass, over its loopback interface.
 - `include/vtr/net/testing/made_up_names.hpp`: a resolver over a table.
@@ -94,6 +96,11 @@ but for coroutine frames, which come from the default pool.
   `std::string_view why_full(io::error why, std::span<char> room) noexcept`, for a line
   that `web::serve` tells. Systems' networks have it. Without it the server says nothing
   and pays nothing, as in an image, whose accept has no such failure.
+- On every core of Linux and Windows, `bind_beside(listener)` gives a core its own UDP
+  socket at the listener's address and port, for HTTP/3. The system divides the senders
+  between the cores by a hash, and anew when one of these sockets comes or goes. It throws
+  `state_conflict` (`address_in_use`) when another program has the port: on the first core
+  that asks, and on each other one, as a `listen` that failed.
 - On every core, `listen` throws as the system's, and `out_of_space` (`no_buffer_space`)
   without memory. A port that the first core could not open fails on each other core that
   asks for it, too, and is as if nobody had asked. A core that calls `listen` once more
@@ -141,10 +148,11 @@ could not tell them from a sleeping coroutine of the program's.
   made does not compile.
 - `network_dealing_test` (27 cases): how connections are dealt out to cores, also beside a
   plain model and between threads with two ports. `network_dealing_model_test` (9 cases):
-  every schedule of a few steps loses nothing. `network_doors_test` (6 cases): where the
+  every schedule of a few steps loses nothing. `network_doors_test` (8 cases): where the
   thread that accepts sleeps, the port that its line names, and a port that cannot be
-  opened. `network_doors_memory_test` (2 cases): memory
-  refused at each step of opening one, and a thread that accepts without asking for any.
+  opened, of TCP or UDP, which one core tells. `network_doors_memory_test` (2 cases):
+  memory refused at each step of opening one, and a thread that accepts without asking for
+  any.
 - `network_passing_test` (8 cases) and `network_passing_model_test` (3 cases): datagrams
   between cores arrive once and whole, or are dropped and counted, and wake who sleeps.
 - `network_first_runs`: the example, whose server starts late.

@@ -4,8 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME net-windows KIND hosted
   DEPS core coro time random random-windows async-io executor crypto dns dns-windows iocp iphelper
-    network secrets secrets-windows x509 x509-windows
-  SOURCES src/console.cpp src/neighborhood.cpp src/processor.cpp src/secret_file.cpp
+    network secrets secrets-windows sync x509 x509-windows
+  SOURCES src/console.cpp src/cores_socket.cpp src/neighborhood.cpp src/processor.cpp src/secret_file.cpp
           src/system_cores.cpp src/system_network.cpp)
 target_link_libraries(vtr_net_windows PUBLIC mincore) # QueryInterruptTime
 # The suite makes a resolver: it asks nobody, but it has the sockets to do so.
