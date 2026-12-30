@@ -170,6 +170,30 @@ refused before, 0 of 4 after. What is left:
 vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
 by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
 
+## 10,000 connections by h2 on Hyper-V
+
+The shop's image on one core, `browse`, 12 s, one run each on 2026-12-29:
+
+- Before `postgres` served by turn: 4,847 connections never had an answer.
+- With it, and a load tool that gave up 2 s after the end: 2,430 requests a second, 21
+  connections without an answer.
+- The same with a load tool that waits as long as answers come: 2,000 a second, half of
+  them after 4.06 s, the last one 3.85 s after the end. 1,234 requests were lost with
+  their connection, 690 were dropped without a word and sent again, 703 never had an
+  answer, and neither had 1,215 of the connections. By HTTP/1.1 all is well at 13,970 a
+  second.
+
+The machine said once that memcached says nothing, and then that it answers again. At its
+end 13 handlers still waited for PostgreSQL. Under KVM no request was lost in five runs at
+1,813 to 2,788 a second. A server that is only slow must not lose anything, so this is a
+fault, and its cause is not known. To tell apart, by counts:
+
+- the core works for so long without giving way that the time of a call to memcached or
+  PostgreSQL runs out although its answer is there;
+- the network card's ring or a pool of buffers is empty, segments get lost, and TCP gives
+  the connections up;
+- a time limit of ours ends connections that only wait for their turn.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.

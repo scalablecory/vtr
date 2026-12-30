@@ -74,7 +74,8 @@ only until the caller's timeout.
 
 Frames: the state's coroutines take their frames from `Frames` (decision 0040, the
 default pool by default); each pump start also takes a starter frame from the default
-pool.
+pool. When a frame is refused (memory is out), the stream is broken and its operations
+throw `out_of_space` (`no_space`): what was queued is never sent.
 
 ### Errors
 
@@ -166,6 +167,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   seal's place, the bytes each write took, over a busy and a partly accepting transport)
   and its reads' waits (the peer's flight, a record's rest and its length, the next
   record, over a transport that splits records).
+- `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
+  connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
   (`examples/hello-web`): the hook's observer, the event log's request ends over TLS, and
   the handshake's and a split record's waits.

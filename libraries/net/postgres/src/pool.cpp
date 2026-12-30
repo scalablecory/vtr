@@ -200,15 +200,22 @@ void credentials::let_go() noexcept {
 // --- the pool ---------------------------------------------------------------------------------
 
 pool::waiter::~waiter() {
-  if (list_hook::linked())
+  if (list_hook::linked()) {
     waiters::erase(*this);
+    of->settle(); // it may have been the one whose turn it was
+    return;
+  }
   // Its caller left between the handing over and its next turn.
   if (got != nullptr) {
     got->roll_back();
     got->let_go();
   } else if (woken.is_set() && !resumed) {
+    leave_place();
     of->settle(); // for the next one
   }
+}
+void pool::waiter::leave_place() noexcept {
+  of->expected_ -= std::exchange(expected, false) ? 1 : 0;
 }
 
 pool::pool(exec::executor& loop, const network_calls& net, const database_config& how,
@@ -272,6 +279,7 @@ pool::survey pool::look_around() noexcept {
     if (one.takes()) {
       ++out.there;
       out.idle += one.under_way() == 0 ? 1 : 0;
+      out.room += static_cast<std::uint32_t>(most_on_one - std::min(most_on_one, one.under_way()));
       if (out.best == nullptr || one.under_way() < out.best->under_way() ||
           (one.under_way() == out.best->under_way() && one.front_since() > out.best->front_since()))
         out.best = &one;
@@ -286,11 +294,18 @@ pool::survey pool::look_around() noexcept {
 
 line* pool::choose() noexcept {
   const survey now = look_around();
+  if (now.room == 0)
+    return nullptr;
   // Behind others only when no other connection can come: else one slow statement holds up a call
   // that a new connection would serve.
   if (now.idle != 0 || !more_can_come(now))
     return now.best;
   return nullptr;
+}
+std::uint32_t pool::places() noexcept {
+  const survey now = look_around();
+  const std::uint32_t all = more_can_come(now) ? now.idle : now.room;
+  return all - std::min(all, expected_);
 }
 line* pool::lendable() noexcept {
   const survey now = look_around();
@@ -310,18 +325,38 @@ std::uint32_t pool::waiting() const noexcept {
   return out;
 }
 
-void pool::settle() noexcept {
-  while (!transactions_.empty()) {
-    line* const one = lendable();
-    if (one == nullptr)
-      break;
-    waiter& first = *transactions_.pop_front();
-    one->lend(nullptr);
-    first.got = one;
+void pool::serve_in_turn() noexcept {
+  std::uint32_t left = places();
+  while (!nobody_waits()) {
+    const bool transaction_first =
+        !transactions_.empty() &&
+        (singles_.empty() || transactions_.front().turn < singles_.front().turn);
+    if (line* const one = transaction_first ? lendable() : nullptr; one != nullptr) {
+      if (expected_ != 0)
+        return; // places on it may be kept: the last of those that were woken comes back here
+      waiter& first = *transactions_.pop_front();
+      one->lend(nullptr);
+      first.got = one;
+      first.woken.set();
+      left = places();
+      continue;
+    }
+    // A single statement also passes a transaction that no connection can be lent to now: that one
+    // waits for a transaction to end, or for a connection to open, and not for statements.
+    if (singles_.empty() || left == 0)
+      return;
+    waiter& first = *singles_.pop_front();
+    first.expected = true;
+    ++expected_;
     first.woken.set();
+    --left;
   }
-  for (std::uint32_t idle = look_around().idle; idle != 0 && !singles_.empty(); --idle)
-    singles_.pop_front()->woken.set();
+}
+
+void pool::settle() noexcept {
+  if (nobody_waits())
+    return;
+  serve_in_turn();
   // One more for each who still waits.
   while (true) {
     const survey now = look_around();
@@ -334,10 +369,7 @@ void pool::settle() noexcept {
     else
       break;
   }
-  const survey now = look_around();
-  if (now.best != nullptr && !more_can_come(now))
-    while (waiter* const each = singles_.pop_front())
-      each->woken.set();
+  serve_in_turn(); // when no more can come, there is room behind others
   if (waiting() != 0 && count_ < most_ && loop_->now() < refused_until_)
     retry_.arm(refused_until_); // else those that wait would do so until something else happens
 }
@@ -402,21 +434,22 @@ void pool::silent(line& which) noexcept {
   }
 }
 
-task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop, bool again) {
+task<line*> pool::wait(waiters& among, std::uint64_t turn, time::instant end,
+                       io::cancel_token stop) {
   const time::instant from = loop_->now();
-  if (!again)
-    ++stats_.waited;
-  waiter me(*this);
-  if (again)
-    among.push_front(me); // it was the first, and what it was woken for has gone
-  else
+  waiter me(*this, turn);
+  if (among.empty() || among.back().turn < turn)
     among.push_back(me);
+  else // it had its turn before those that came while it was served: few are older
+    waiters::insert(*std::ranges::find_if(among, [&](waiter& each) { return each.turn > turn; }),
+                    me);
   settle();
   if (!me.woken.is_set())
     (void)co_await io::within(*loop_, end - from, stop,
                               [&](io::cancel_token token) { return me.woken.wait(token); });
   stats_.waited_for += loop_->now() - from;
   me.resumed = true;
+  me.leave_place(); // its caller takes it now, before anybody else runs
   if (me.failed)
     me.failed->raise();
   if (!me.woken.is_set() && !stop.requested()) {
@@ -431,12 +464,13 @@ task<line*> pool::wait(waiters& among, time::instant end, io::cancel_token stop,
 
 task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
   const inside here(calls_);
-  line* one = transactions_.empty() ? lendable() : nullptr;
+  line* one = nobody_waits() && expected_ == 0 ? lendable() : nullptr;
   if (one != nullptr) {
     one->lend(begin);
     co_return one;
   }
-  one = co_await wait(transactions_, loop_->now() + within_, stop, false);
+  ++stats_.waited;
+  one = co_await wait(transactions_, ++turns_, loop_->now() + within_, stop);
   if (one != nullptr)
     one->loan().begin = begin;
   co_return one;
@@ -462,6 +496,7 @@ asked pool::put(line& on, const question& what) {
   request* const made = request::make(*loop_);
   if (made == nullptr) {
     on.loan().failed = what.in != nullptr;
+    settle(); // somebody else may have the place
     raise_error(error::no_memory);
   }
   made->said = what.said;
@@ -478,6 +513,7 @@ asked pool::put(line& on, const question& what) {
   if (const auto wrong = on.send(*made)) {
     made->free();
     on.loan().failed = lent;
+    settle();
     raise_error(*wrong);
   }
   if (lent)
@@ -542,16 +578,22 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
     raise_error(error::wrong_statement);
   }
   const time::instant end = loop_->now() + within_;
-  bool forgotten = false; // the server had lost its plan, once
+  const std::uint64_t turn = ++turns_; // also when it is sent once more
+  bool forgotten = false;              // the server had lost its plan, once
   while (true) {
     if (stop.requested())
       co_return asked();
     line* on = in;
+    bool last_expected = false;
     if (on == nullptr) {
-      if (singles_.empty()) // else those that wait come first
+      // Those that wait come first, and so do those that were woken and have not run yet.
+      if (singles_.empty() && expected_ == 0)
         on = choose();
-      for (bool again = false; on == nullptr; again = true) {
-        co_await wait(singles_, end, stop, again);
+      const bool waited = on == nullptr;
+      if (waited)
+        ++stats_.waited;
+      while (on == nullptr) {
+        co_await wait(singles_, turn, end, stop);
         const bool late = loop_->now() >= end;
         if (stop.requested() || late) {
           settle(); // it may have been woken, too: that is the next one's now
@@ -561,8 +603,11 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
         }
         on = choose();
       }
+      last_expected = waited && expected_ == 0;
     }
     asked one = put(*on, what);
+    if (last_expected)
+      settle(); // a transaction may have waited for that
     (void)co_await io::within(*loop_, end - loop_->now(), stop,
                               [&](io::cancel_token token) { return one->over.wait(token); });
     if (!one->over.is_set()) {

@@ -168,17 +168,55 @@ TEST_CASE("load: a rate over what the server can do is not held, and the waits g
   CHECK(near(static_cast<double>(told.asked), 21'000, 500));
   CHECK(near(static_cast<double>(told.done_in_time), 10'000, 5));
   CHECK_EQ(ends_of(told), told.asked);
-  // From the warm-up on: 13 s of work done of 22 s.
-  CHECK(near(static_cast<double>(told.unanswered), 9'000, 700));
-  // One that was due t seconds after the beginning took t seconds. The last that came had waited
-  // for 2 s when the run was over, unanswered as 9,000 were, so only a time below that is
-  // certain. The tenth part of 21,000 came at 1.55 s, since the first that counts came at 0.5.
-  CHECK(!told.latency.within(100).at_least);
+  // From the warm-up on 11 s of 22 s of work were done, and the rest is waited for.
+  CHECK_EQ(told.right, told.asked);
+  CHECK(near(static_cast<double>(told.rest.ns) / 1e9, 11, 0.7));
+  CHECK(!told.rest_went_on);
+  // One that was due t seconds after the beginning took t seconds. The tenth part of 21,000 came
+  // at 1.55 s, since the first that counts came at 0.5.
   CHECK(near(ms(told.latency.within(100)), 1'550, 60));
-  CHECK(told.latency.within(200).at_least);
-  CHECK(told.latency.within(990).at_least);
-  CHECK(told.latency.most().at_least);
+  CHECK(near(ms(told.latency.most()), 11'000, 700));
+  CHECK(!told.latency.most().at_least);
   CHECK_EQ(told.latency.count(), told.asked);
+}
+
+TEST_CASE("load: answers after the end are waited for as long as they come, and for 30 s at most") {
+  // 55,000 are due from the warm-up on, and 1,000 a second is all that the server can do.
+  const load::tally told = run(a_part(), {}, {.rate = 5000});
+  CHECK(told.rest_went_on);
+  CHECK(near(static_cast<double>(told.rest.ns) / 1e9, 30, 0.01));
+  CHECK_EQ(ends_of(told), told.asked);
+  CHECK(near(static_cast<double>(told.unanswered), 14'000, 1'000));
+  // The last that came was due 8.2 s after the beginning, and how much longer the others take
+  // nobody knows.
+  CHECK(!told.latency.within(500).at_least);
+  CHECK(told.latency.within(900).at_least);
+  CHECK(told.latency.most().at_least);
+
+  // Two of three connections get their answers 4 s after the end, and the third never one: the
+  // wait is over 5 s after those.
+  behaviour how;
+  how.takes = 14_s;
+  how.serves_only = 2;
+  load::part what = a_part();
+  what.connections = 3;
+  what.settles = {};
+  network net;
+  served seen;
+  const time::instant begun = net.loop().now();
+  const load::tally late = net::run(net, [&](network& on) { return measure(on, what, how, seen); });
+  CHECK_EQ(late.asked, 3u);
+  CHECK_EQ(late.right, 2u);
+  CHECK_EQ(late.unanswered, 1u);
+  CHECK_EQ(late.silent, 1u);
+  CHECK(!late.rest_went_on);
+  CHECK(near(static_cast<double>(late.rest.ns) / 1e9, 4, 0.01));
+  CHECK(near(static_cast<double>((net.loop().now() - begun).ns) / 1e9, 1 + 14 + 5, 0.1));
+
+  load::tally both = told; // of two threads
+  both.add(late);
+  CHECK(both.rest == told.rest);
+  CHECK(both.rest_went_on);
 }
 
 TEST_CASE("load: requests at once go out as a pipeline, and each has its own time") {
@@ -530,7 +568,7 @@ TEST_CASE("load: where nobody listens each request is lost, and the run ends in 
     CHECK(told.failed_connects >= 5);
     CHECK(told.failed_connects < 200);
     CHECK_EQ(told.not_taken_since, "connection refused");
-    CHECK((net.loop().now() - begun) < 14_s);
+    CHECK((net.loop().now() - begun) < 17_s); // a loss is no answer, so 5 s after the end
   }
 }
 
@@ -549,7 +587,7 @@ TEST_CASE("load: a server that never answers leaves waits of which only the leas
     // Those of the warm-up too, on which nothing comes: in the closed loop there are no others.
     CHECK(near(static_cast<double>(told.asked), rate > 0 ? 110 : 2, rate > 0 ? 30 : 0));
     CHECK(told.latency.within(10).at_least);
-    CHECK(near(ms(told.latency.most()), 13'000, 500));
+    CHECK(near(ms(told.latency.most()), 16'000, 500));
   }
 }
 

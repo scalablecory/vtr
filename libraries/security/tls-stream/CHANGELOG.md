@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A pump whose frame or starter gets no memory breaks its stream
+  (`out_of_space`, `no_space`): it panicked, or was waited for without an end.
+Usage guide unchanged: a stream that throws is handled in the guide already.
+
 - What a read waits on (decision 0244 amendment A4): `read_wait` and `read_wait_hook`. A
   pump hook with `reading(wait)` is told before each transport read whether it waits for
   the peer's flight, a record's rest (the bytes held, the record's length once its header

@@ -13,7 +13,9 @@
   trial        suite.py --try --rows all: the whole path for each row, with loads of a second
   check        suite_check.py: each row by each version of HTTP
   connections  connections.py: with which settings each server is fastest
-  measure      suite.py with these settings: ten starts of each server
+  measure      suite.py with these settings: ten starts of each server, by all five ways. With
+               --ways or --rows it has a folder of its own, FOLDER/measure-h2 for --ways h2, so
+               that one way a night uses what the other steps found once
 
 A step that fails ends it, says what to look at, and what follows is not begun: a number of a
 suite that works in part is none. The same command goes on where it ended. A trial and a check that
@@ -138,8 +140,12 @@ class All:
         self.folder = os.path.abspath(said.folder)
         self.run = run or run_it
         # What was tried is never beside what is measured in one folder.
-        self.found, self.measured = ('try-connections', 'try-measure') if said.short else (
+        self.found, begin = ('try-connections', 'try-measure') if said.short else (
             'connections', 'measure')
+        # One way a night, or other rows later, have what the first four steps found.
+        part = [*(said.ways if set(said.ways) != set(suite_page.WAYS) else []),
+                *(said.rows.split(',') if said.rows else [])]
+        self.measured = '-'.join([begin, *part])
         self.rows = (said.rows or TRIED) if said.short else 'all'  # of the trial and the check
 
     def path(self, name):
@@ -247,7 +253,7 @@ def asked_for(words):
     which.add_argument('--only', metavar='STEP,..')
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
-    parser.add_argument('--ways', default='http1,https,h2c')
+    parser.add_argument('--ways', default=','.join(suite_page.WAYS))
     parser.add_argument('--rows', help='all, or some of these: ' + ', '.join(suite_rows.ROWS))
     parser.add_argument('--starts', type=int, default=10)
     said = parser.parse_args(words)

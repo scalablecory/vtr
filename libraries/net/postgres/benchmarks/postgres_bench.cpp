@@ -89,6 +89,12 @@ BENCHMARK("postgres: one row, 64 statements at once on 2 connections", n) {
   net::run(postgres::testing::beside(
       knows, [&](auto& net, std::string_view address) { return finds(net, address, n, 64); }));
 }
+BENCHMARK("postgres: one row, 2,000 statements at once on 2 connections", n) {
+  made_up_database knows;
+  teach(knows);
+  net::run(postgres::testing::beside(
+      knows, [&](auto& net, std::string_view address) { return finds(net, address, n, 2000); }));
+}
 BENCHMARK("postgres: 1,000 rows", n) {
   made_up_database knows;
   teach(knows);

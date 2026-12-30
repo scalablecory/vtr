@@ -305,6 +305,10 @@ task<void> serve_from_image(Core&, core_of_shop<Core>& here, whole_shop<Clock>& 
   co_await exec::when_any(core.stop(), shop, joiner, told);
 }
 
+// Of each core. More than the memory holds, so the memory is the limit: a place in the table takes
+// under 50 bytes, and a client that finds none waits without a word.
+inline constexpr std::size_t most_connections = 100'000;
+
 // The program, with the words in the image, on a net::watched_board for several cores. Returns what
 // app_main returns; the board can go then.
 template <net::many_core_board Board, class Clock>
@@ -319,7 +323,7 @@ int run_image(Board& on, Clock& clock, print_line print) try {
     return failed(print, why);
   static whole_shop<Clock> all(*asked, clock, on.watches()); // the rows have no room on the stack
   net::run_on_every_core(
-      on, {.hostname = "shop", .limits = {.connections = 4096}},
+      on, {.hostname = "shop", .limits = {.connections = most_connections}},
       [](auto& net, auto& here, auto& shared) { return serve_from_image(net, here, shared); },
       net::one_each<core_of_shop<net::core_machine<typename Board::card_type>>>(all), all);
   print("shop: ended");

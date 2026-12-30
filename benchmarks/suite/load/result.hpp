@@ -110,6 +110,7 @@ struct piece {
 struct run {
   std::uint64_t asked = 0, right = 0, done_in_time = 0, due_in_time = 0, ended_in_time = 0;
   std::uint64_t went_wrong = 0, idle_lost = 0, unanswered = 0, new_connections = 0;
+  double rest_seconds = 0;
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
   // Of the shop: those that were new to its cache, and those that the server put there.
   std::optional<std::uint64_t> new_sessions, cached_sessions;

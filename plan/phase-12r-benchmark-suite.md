@@ -157,12 +157,12 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
-      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
-            now, the most that `hv_run.py` gives; not tried again.
-      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
-            rule named load.exe after it. The owner's yes was for that run; the other rows
-            wait for another.
+    - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
+          (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
+    - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
+      - [ ] 10,000 connections by h2 fail there: connections end without a word, and 1,215
+            never had an answer. Under KVM all have theirs. The cause is not known
+            ([counts](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
@@ -466,7 +466,7 @@ for each core. For the owner: point it at any server and read the table.
           joiner's last connection (`joined_network_test` has the second on virtual time).
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it.
-    - [ ] The row of shares on Hyper-V itself has not run.
+    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] [A SYN that was sent again
