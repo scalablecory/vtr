@@ -843,6 +843,17 @@ int main(int argc, char** argv) try {
     say(load::help_text());
     return 0;
   }
+  if (what->h3_to_machine) {
+#ifdef _WIN32
+    const std::string why = load::call_machine(what->to.host);
+#else
+    const std::string why = "--h3-to-machine is for Windows, where Hyper-V is";
+#endif
+    if (!why.empty()) {
+      std::fprintf(stderr, "load: %s\n", why.c_str());
+      return 2;
+    }
+  }
   return measure(*what);
 } catch (const std::exception& e) { // this system gives no sockets, no thread or no memory
   std::fprintf(stderr, "load: %s\n", e.what());

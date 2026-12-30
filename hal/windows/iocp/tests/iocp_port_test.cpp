@@ -178,6 +178,68 @@ TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test pro
   }));
 }
 
+namespace {
+constexpr std::uint32_t numbered(unsigned a, unsigned b, unsigned c, unsigned d) {
+  return a << 24 | b << 16 | c << 8 | d;
+}
+template <class E>
+bool lets_call(const E& to) {
+  const iocp::socket_address native = iocp::to_native(to);
+  return may_call_datagrams(native.bytes.data(), native.size);
+}
+constexpr io::ipv4_address a_machine = io::ipv4_address::from_octets(172, 20, 16, 9);
+const std::vector<adapter> made_up{{L"Ethernet", numbered(198, 51, 100, 2), 24},
+                                   {L"vEthernet (WSL)", numbered(172, 21, 16, 1), 20},
+                                   {L"vEthernet (Default Switch)", numbered(172, 20, 16, 1), 20}};
+} // namespace
+
+// Asked of the guard alone, and no socket is made: the guard remembers a machine for good, so what
+// it lets through is tried in a child.
+TEST_CASE("iocp tests: a UDP socket may call one machine of the Default Switch, once it is named") {
+  CHECK(!lets_call(ipv4_endpoint(a_machine, 443)));
+  CHECK(!lets_call(ipv6_endpoint(io::ipv6_address::mapped(a_machine), 443)));
+  CHECK(!lets_call(ipv4_endpoint({}, 443)));
+  CHECK(!lets_call(ipv6_endpoint({}, 443)));
+  CHECK(!lets_call(ipv6_endpoint(far6, 443)));
+  CHECK(lets_call(loopback<ipv4_endpoint>()));
+  CHECK(lets_call(loopback<ipv6_endpoint>()));
+  // Outside the switch: in another adapter's network, just before and behind its own, and three
+  // addresses of it that are no machine's.
+  for (const std::uint32_t outside :
+       {numbered(198, 51, 100, 7), numbered(172, 21, 16, 9), numbered(172, 20, 15, 255),
+        numbered(172, 20, 32, 0), numbered(172, 20, 16, 0), numbered(172, 20, 31, 255),
+        numbered(172, 20, 16, 1), std::uint32_t{0}})
+    CHECK(let_machine(outside, made_up) != nullptr);
+  CHECK(let_machine(numbered(172, 20, 16, 9), {made_up[0], made_up[1]}) != nullptr);
+  CHECK(let_machine(numbered(172, 20, 16, 9), {}) != nullptr);
+  CHECK(!lets_call(ipv4_endpoint(a_machine, 443))); // a refusal lets nothing through
+  const auto [ended, said] = vtr::testing::panics_with([] {
+    if (let_machine(numbered(172, 20, 16, 9), made_up) == nullptr &&
+        lets_call(ipv4_endpoint(a_machine, 443)) &&
+        lets_call(ipv6_endpoint(io::ipv6_address::mapped(a_machine), 443)) &&
+        !lets_call(ipv4_endpoint(io::ipv4_address::from_octets(172, 20, 16, 10), 443)) &&
+        !lets_call(ipv4_endpoint(far4, 443)) && !lets_call(ipv6_endpoint(far6, 443)) &&
+        !lets_bind(ipv4_endpoint(a_machine, 0), true) &&
+        let_machine(numbered(172, 20, 16, 10), made_up) != nullptr &&
+        !lets_call(ipv4_endpoint(io::ipv4_address::from_octets(172, 20, 16, 10), 443)) &&
+        lets_call(ipv4_endpoint(a_machine, 443)))
+      vtr::panic("one machine and no other");
+  });
+  CHECK(ended);
+  CHECK(said.find("one machine and no other") != std::string::npos);
+}
+
+TEST_CASE("iocp tests: a UDP socket that is connected off loopback ends the test program") {
+  const auto [ended, said] = vtr::testing::panics_with([] {
+    const port p; // Winsock
+    const iocp::socket_address to = iocp::to_native(ipv4_endpoint(far4, 443));
+    (void)::connect(::WSASocketW(AF_INET, SOCK_DGRAM, 0, nullptr, 0, 0),
+                    reinterpret_cast<const ::sockaddr*>(to.bytes.data()), to.size);
+  });
+  CHECK(ended);
+  CHECK(said.find("called another computer") != std::string::npos);
+}
+
 // --- waiting ------------------------------------------------------------------------------
 
 TEST_CASE("iocp: the clock is the counter over its frequency, and never goes back") {

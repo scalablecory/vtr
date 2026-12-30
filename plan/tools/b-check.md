@@ -91,6 +91,9 @@
 - [ ] **B69.** `check.py precheck` without a name takes the components that the branch
   changed, as `done` does: a CHANGELOG line that `sync` lacked cost a whole `done`. (12r
   every core of an image, self-review, 2026-12-29.)
+- [ ] **B70.** `check.py done` names the command of `conformance.py` when sources under
+  `benchmarks/suite/servers/` changed. (12r suite in one command, self-review,
+  2026-12-29.)
 
 Done:
 

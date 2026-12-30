@@ -1,4 +1,8 @@
 [
+ {"file": "hal/windows/iocp/tests/iocp_loopback_only.cpp", "from": "if (machine_let != 0 && machine != machine_let)", "to": "if (machine_let != 0 && machine != machine_let && false)", "test": "iocp_port_test", "filter": "may call one machine", "preset": "windows-clang", "why": "a second machine is let through"},
+ {"file": "hal/windows/iocp/tests/iocp_loopback_only.cpp", "from": "if ((machine & ~others) == (each.address & ~others) && machine", "to": "if (machine", "test": "iocp_port_test", "filter": "may call one machine", "preset": "windows-clang", "why": "an address outside the switch is let through"},
+ {"file": "hal/windows/iocp/tests/iocp_loopback_only.cpp", "from": "if (each.name != L\"vEthernet (Default Switch)\" || each.bits", "to": "if (each.bits", "test": "iocp_port_test", "filter": "may call one machine", "preset": "windows-clang", "why": "the network of a home counts as the switch"},
+ {"file": "hal/windows/iocp/tests/iocp_loopback_only.cpp", "from": "(machine_let != 0 && v4_of(at, size) == machine_let)", "to": "machine_let != 0", "test": "iocp_port_test", "filter": "may call one machine", "preset": "windows-clang", "why": "once a machine is named every address is let through"},
  {"file": "hal/windows/iocp/src/net.cpp", "from": "::listen(socket, queue_of(backlog))", "to": "::listen(socket, false ? queue_of(backlog) : backlog)", "test": "iocp_limits_test", "filter": "holds as many as it was asked for", "preset": "windows-clang", "why": "200 connections wait for an accept, however many were asked for"},
  {
   "file": "hal/windows/iocp/src/net.cpp",

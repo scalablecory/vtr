@@ -24,6 +24,9 @@ NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'
 MANY = 1000  # connections of one load
 MOST_WAITING = 3000  # ports
 PATIENCE = 150  # seconds; Windows gives a port back after 120
+# WSL's own word, and the load tool's when wslpath gave it no answer (load/cold_windows.cpp).
+NOT_STARTED = (b'UtilAcceptVsock', b"(Windows' error 109)")
+PAUSE = 5  # seconds
 
 
 def path(name):
@@ -75,8 +78,24 @@ def takes_many(words):
     return '--connections' in words and int(words[words.index('--connections') + 1]) >= MANY
 
 
+def did_not_start(said, begin):
+    """Whether WSL failed to start a program for the other side, by what `said` has from there on:
+    the load tool, or what that asks here before its load. A busy computer does that."""
+    with open(said.name, 'rb') as f:
+        f.seek(begin)
+        text = f.read()
+    return any(sign in text for sign in NOT_STARTED)
+
+
 def call_load(load, processors, words, said, patience):
-    """Its exit status. Raises subprocess.TimeoutExpired."""
+    """Its exit status. One that did not start is started once more, and `said`, a file with a
+    name, keeps the words of both. Raises subprocess.TimeoutExpired."""
     with ports() if takes_many(words) else contextlib.nullcontext():
-        return beside.run(load, words_for(words), processors, stdout=said, stderr=said,
-                          timeout=patience).returncode
+        for last in (False, True):
+            begin = os.path.getsize(said.name)
+            status = beside.run(load, words_for(words), processors, stdout=said, stderr=said,
+                                timeout=patience).returncode
+            # HTTP/3 to a machine is allowed once, and WSL cannot say whether the tool began.
+            if last or status == 0 or '--h3-to-machine' in words or not did_not_start(said, begin):
+                return status
+            time.sleep(PAUSE)

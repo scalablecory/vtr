@@ -136,6 +136,12 @@ the lead's messages are lost with it. This file stays.
   linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
+- **A tool of several programs** gets the command that runs them all first, with a shortest
+  setting, and it runs after each part that is added. One that can do a part of its work
+  (`--rows`, `--only`) has a test of its exit status when that part passes and the rest was
+  never tried.
+- **Before a library's time-out is changed**, read what the library does after several of
+  them have run out.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
   find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no

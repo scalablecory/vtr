@@ -42,6 +42,12 @@
 
 #include "secure.hpp"
 #include "system.hpp"
+#ifdef _WIN32
+#include <concepts>
+#include <vtr/net/system_network.hpp>
+
+#include "machine_windows.hpp"
+#endif
 
 namespace load {
 
@@ -327,7 +333,7 @@ public:
         .max_streams_bidi = 0, // a server opens none (RFC 9114 6.1)
         .max_streams_uni = detail::quic_memory::servers_streams,
     };
-    auto all = std::make_unique<block>(net_->bind(own_side(to)), to, loop(), at_once_, request_,
+    auto all = std::make_unique<block>(socket_for(to), to, loop(), at_once_, request_,
                                        detail::trust(whom_->authorities, whom_->exactly), *chance_,
                                        vtr::tls::clock_ref(net_->wall_clock()), name_);
     if constexpr (requires { all->socket.fd(); })
@@ -346,6 +352,14 @@ public:
   }
 
 private:
+  [[nodiscard]] socket socket_for(const vtr::io::ipv6_endpoint& to) {
+#ifdef _WIN32
+    if constexpr (std::same_as<Net, vtr::net::system_network>)
+      if (calls_machine())
+        return connected_to(net_->port(), to);
+#endif
+    return net_->bind(own_side(to));
+  }
   // On this computer a connection comes from the address that it goes to: each has some 28,000
   // ports.
   [[nodiscard]] static vtr::io::ipv6_endpoint own_side(const vtr::io::ipv6_endpoint& to) noexcept {

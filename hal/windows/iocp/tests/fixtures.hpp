@@ -2,9 +2,12 @@
 // contract suites over loopback, for either address family.
 #pragma once
 
+#include <cstdint>
 #include <cstdio>
+#include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/report.hpp>
@@ -26,6 +29,18 @@ void without_ipv6(bool now) noexcept;
 // Whether the guard there lets a UDP socket be bound to `address`, a sockaddr of `size` bytes,
 // in a program that `asks` name servers (ASKS_NAMES in its CMake line).
 bool may_bind_datagrams(const void* address, int size, bool asks) noexcept;
+// An IPv4 address, in the computer's byte order, that Windows has on an adapter; defined there too.
+struct adapter {
+  std::wstring name;
+  std::uint32_t address;
+  unsigned bits;
+};
+// Lets UDP sockets be connected to this machine from now on, for good, and to no second one: one
+// on the Default Switch by these adapters, or by those of this computer. Null, or why not.
+const char* let_machine(std::uint32_t machine, const std::vector<adapter>& adapters);
+const char* let_machine(std::uint32_t machine);
+// Whether the guard lets a UDP socket be connected to `address`, a sockaddr.
+bool may_call_datagrams(const void* address, int size) noexcept;
 // How many of the computer's ports for outgoing connections wait since a client of a listener of
 // this program closed first; there too.
 int ports_left();

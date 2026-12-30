@@ -38,6 +38,7 @@ struct options {
   std::string result;           // a file for what was measured (result.hpp); empty: none
   bool elsewhere = false;       // the server may be on another computer
   bool built_elsewhere = false; // a server of the suite may be of other or unknown sources
+  bool h3_to_machine = false;   // the server is a machine of Hyper-V (machine_windows.hpp)
   bool help = false;
 };
 
