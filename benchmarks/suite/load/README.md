@@ -299,7 +299,9 @@ full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1 r
 as the machine then slept until the next request reached it. The load tool has up to three
 threads and 128 connections to fill the machine, since a machine on Hyper-V waits longer
 for each request than a program on this computer. The machine has a core for each
-processor that a server gets in the row. Hyper-V puts them on processors of its own
+processor that a server gets in the row, and is alone in having the same shares of 4
+(`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
+load tool has two threads. Hyper-V puts the machine's cores on processors of its own
 choice. For HTTP/3 this program opens UDP ports that are connected to the machine
 (`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
 leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.

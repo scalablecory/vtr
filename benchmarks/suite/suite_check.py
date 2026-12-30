@@ -60,10 +60,15 @@ CONNECTIONS = 32
 # An answer of a machine on Hyper-V passes the switch, and with 32 under way the machine waited for
 # them: it was 36 to 67 % full.
 TO_FILL_A_MACHINE = 128
+MOST_THREADS = 3  # of the load tool, one on each of its processors
 COUNTED = (  # the difference is measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are, up to 14 points off from what its host',
     'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, without',
     'a database. So its shares are not to be compared with those of a program on Linux or Windows.')
+IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0.25 to 0.76
+    'A machine in WSL takes the time in which it waits for its processor for work of its own. QEMU',
+    'itself and every other program there make it wait, so its shares move while its work does',
+    'not, and a share that missed says nothing of the image when the computer is busy.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
@@ -103,7 +108,8 @@ class Row:
     def __init__(self, asked, *more, title='%s', on=1, ways=None, seconds=1,
                  connections=CONNECTIONS, fills=False):
         self.title = title.replace('%s', asked.title)
-        self.asked, self.on, self.ways, self.seconds = asked, on, ways or asked.ways, seconds
+        self.asked, self.on, self.seconds = asked, on, seconds
+        self.ways = asked.ways if ways is None else ways
         self.more, self.connections, self.fills = more, connections, fills
         self.at_most = None  # seconds of a run that gets longer (lasting())
 
@@ -161,7 +167,10 @@ def rows_of(asked):
     return {**out,
             'two': Row(asked['browse'], title='%s, 2 processors', on=2),
             'two-rate': Row(asked['browse'], '--rate', '200', title='the same, 200 a second',
-                            on=2)}
+                            on=2),
+            # Three servers beside each other have two processors each: it is a machine's row.
+            'shares-four': Row(asked['me'], '--server-cpu', SHARES, ways=(), on=4,
+                               title='%s at ' + SHARES + ' %, 4 processors')}
 
 
 ROWS = rows_of(suite_rows.ROWS)
@@ -170,10 +179,11 @@ ROWS = rows_of(suite_rows.ROWS)
 # they filled 93 % of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the
 # machine asleep until the next request came: what kept these up is outside of it.
 ROWS_OF_A_SEGMENT = 35
-ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
-                              '--count', str(ROWS_OF_A_SEGMENT),
-                              title='%%s of %d rows at %s %%' % (ROWS_OF_A_SEGMENT, SHARES),
-                              connections=TO_FILL_A_MACHINE, fills=True)}
+ON_A_MACHINE = {name: Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
+                          '--count', str(ROWS_OF_A_SEGMENT), on=on,
+                          title='%%s of %d rows at %s %%%s' % (ROWS_OF_A_SEGMENT, SHARES, more),
+                          connections=TO_FILL_A_MACHINE, fills=True)
+                for name, on, more in (('shares', 1, ''), ('shares-four', 4, ', 4 processors'))}
 
 
 def row_of(server, row):
@@ -191,7 +201,7 @@ def take_windows():
 NOT_CROSSED = textwrap.wrap(
     'Not tried together, since that would take hours: a share of the processors with other calls '
     'than `me`; many connections, many requests at once, or 2 processors with '
-    'other calls than `browse`.', 96)
+    'other calls than `browse`. Shares of 4 processors are asked of a machine alone.', 96)
 
 
 def fault_of(file, shares, stores=True, seen=True):
@@ -263,21 +273,22 @@ def why_none(name):
 
 def lanes(there, alone=False):
     """For each server that runs beside the others: two processors of its own, the second one the
-    load tool's too; and those of all databases. For one that runs `alone`: as many as four, all but
-    the first the load tool's."""
+    load tool's too; and those of all databases. One that runs `alone` has all but the last two."""
     if len(there) < 4:
         raise suite.Cannot('this shell may use %d cores, and it takes 4' % len(there))
     if alone:
-        return [there[:-2][:4]], there[-2:]
+        return [there[:-2]], there[-2:]
     many = min(len(suite.SERVERS), (len(there) - 2) // 2)
     return [there[2 * i:2 * i + 2] for i in range(many)], there[2 * many:]
 
 
 class Lane:
-    """What a server's processors are for a start on `on` of them (as suite.Division)."""
+    """What a server's processors are for a start on `on` of them (as suite.Division). The load tool
+    has those behind the server's; where none are left, the server's second one is its too."""
 
     def __init__(self, own, stores, on):
-        self.server, self.tool, self.databases = own[:on], own[1:], stores
+        self.server, self.databases = own[:on], stores
+        self.tool = (own[on:] or own[1:])[:MOST_THREADS]
 
 
 def bench_of(name):
@@ -420,7 +431,11 @@ class Part:
                 its = row_of(self.name, row)
                 if way not in its.ways:
                     continue
-                if why := suite.not_there(self.name, its.asked, way, its.on):
+                why = suite.not_there(self.name, its.asked, way, its.on)
+                if len(self.own) < its.on:
+                    why = 'the server is to have %d processors, and there are %d for it here' % (
+                        its.on, len(self.own))
+                if why:
                     self.note(row, way, YET + why)
                 else:
                     asked.setdefault((its.on, its.asked.part), []).append((row, way))
@@ -449,7 +464,7 @@ def table_of(cells, servers, rows, ways):
     whys = []
 
     def text(name, row, way):
-        if way not in ROWS[row].ways:
+        if way not in row_of(name, row).ways:
             return '-'
         why = cells[name].get('%s %s' % (row, way))
         if not why:
@@ -491,6 +506,8 @@ def table_of(cells, servers, rows, ways):
         out += ['', suite.on_hyperv.PLACED, *([] if place.of() else [suite.on_hyperv.IN_WSL])]
     if any(name in suite.MACHINES for name in servers):
         out += ['', *COUNTED]
+    if suite.MACHINES[1] in servers:
+        out += ['', *IN_WSL]
     return out, all(cell.startswith('ok') for cell in each)
 
 
@@ -532,7 +549,8 @@ def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
             asked = names or ([machine] if machine else programs)
             good = table_of(cells, asked, rows or list(ROWS), ways or list(WAYS))[1]
             never = sum('%s %s' % (row, way) not in cells[name] for name in asked
-                        for row in rows or ROWS for way in ways or WAYS if way in ROWS[row].ways)
+                        for row in rows or ROWS for way in ways or WAYS
+                        if way in row_of(name, row).ways)
             if never:
                 out += ['', '%d cells that were asked for were NEVER TRIED (?), so this check is '
                             'no pass.' % never]

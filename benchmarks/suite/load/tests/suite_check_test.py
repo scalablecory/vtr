@@ -587,7 +587,8 @@ class Test(unittest.TestCase):
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         lines, _ = suite_check.tables_of(self.folder, True, 'hyperv')  # its row, by its own name
         self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
-                         ['cached-queries of 35 rows at 25,50,75 %'])
+                         ['cached-queries of 35 rows at 25,50,75 %',
+                          'cached-queries of 35 rows at 25,50,75 %, 4 processors'])
         self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
@@ -665,6 +666,41 @@ class Test(unittest.TestCase):
             self.assertEqual(len(part.calls), 2)  # and one of them after a warm-up
             # And the databases that this scenario has.
             self.assertEqual([part.made.row.scenario, len(part.starts)], [scenario, 1])
+
+    def test_a_machine_alone_has_the_shares_of_four_processors_where_there_are_four_for_it(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        suite.take_machine(['a', 'command'])
+        self.addCleanup(suite.SERVERS.pop, 'machine')
+        few = suite_check.YET + 'the server is to have 4 processors, and there are 2 for it here'
+
+        def three(file):
+            loads = [right()['loads'][0] for _ in range(3)]
+            for load, share in zip(loads, (25, 50, 75), strict=True):
+                load['asked']['server_cpu'] = share
+            suite.keep_json(file, {**right(), 'loads': loads})
+        for name, own, cells, starts in (
+                ('machine', [0, 2, 4, 6, 8, 10], {'shares-four h2': ''}, [[0, 2, 4, 6]]),
+                ('machine', [0, 2], {'shares-four h2': few}, []),
+                ('tokio', [0, 2, 4, 6, 8, 10], {}, [])):
+            suite.remove(suite_check.cells_file(self.folder, name, True))
+            part = MadeUp(self.folder, name, does=three)
+            part.own, part.made.strayed = own, lambda shop: False
+            part.run(['shares-four'], ['h2'])
+            self.assertEqual([part.cells, [server for server, _ in part.starts]], [cells, starts])
+            # What nobody can ask of a program is no cell that was never tried.
+            page = '\n'.join(suite_check.tables_of(self.folder, True, None, [name],
+                                                   ['shares-four'], ['h2'])[0])
+            self.assertNotIn('NEVER TRIED', page)
+        suite.remove(suite_check.cells_file(self.folder, 'machine', True))
+        page = '\n'.join(suite_check.tables_of(self.folder, True, 'machine', ['machine'],
+                                               ['shares-four'], ['h2'])[0])
+        self.assertIn('1 cells that were asked for were NEVER TRIED', page)
+        self.assertIn(suite_check.IN_WSL[0], page)
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine())
+        page = '\n'.join(suite_check.tables_of(self.folder, True, 'hyperv')[0])
+        self.assertIn(suite_check.COUNTED[0], page)
+        self.assertNotIn(suite_check.IN_WSL[0], page)
 
     def test_only_a_machine_behind_the_network_of_qemu_gets_time_for_its_connections(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
@@ -830,10 +866,17 @@ class Test(unittest.TestCase):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
         self.assertEqual(suite_check.lanes([0, 1, 2, 3]), ([[0, 1]], [2, 3]))
-        # Alone: one is the server's, the others the load tool's, and the last two the databases'.
-        for there, own, stores in ((range(16), [0, 1, 2, 3], [14, 15]),
-                                   (range(8), [0, 1, 2, 3], [6, 7]), (range(4), [0, 1], [2, 3])):
-            self.assertEqual(suite_check.lanes(list(there), alone=True), ([own], stores))
+        # Alone: the server's, up to three behind them for the load tool, the databases' last two.
+        for there, tools, stores in (
+                (16, {1: [1, 2, 3], 2: [2, 3, 4], 4: [4, 5, 6]}, [14, 15]),
+                (8, {1: [1, 2, 3], 2: [2, 3, 4], 4: [4, 5]}, [6, 7]),
+                (4, {1: [1], 2: [1]}, [2, 3])):  # the server's second one is the load tool's too
+            [own], its = suite_check.lanes(list(range(there)), alone=True)
+            self.assertEqual(its, stores)
+            for on, tool in tools.items():
+                lane = suite_check.Lane(own, its, on)
+                self.assertEqual((lane.server, lane.tool, lane.databases),
+                                 (list(range(on)), tool, stores))
         with self.assertRaises(suite.Cannot):
             suite_check.lanes([0, 1, 2])
 
