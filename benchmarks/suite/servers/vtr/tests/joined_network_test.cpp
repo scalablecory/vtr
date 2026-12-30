@@ -366,6 +366,35 @@ TEST_CASE("joined network: a connect that is stopped ends at once, and leaves th
   });
 }
 
+TEST_CASE(
+    "joined network: a connect that is given a connection and stopped at one moment closes it, "
+    "and the joiner learns nothing") {
+  machine net(secrets());
+  with_the_port(net, [](machine& on) -> task<void> {
+    int both = 0;
+    // The joiner's words take 50 us to the machine: a sweep of the stop around their arrival.
+    for (int us = 40; us <= 60; ++us) {
+      stream joiner = co_await call(on);
+      co_await pause(on, 1_s);
+      const auto connects = [&]() -> task<ended> {
+        io::cancel_source stop;
+        const exec::executor::deadline then(on.loop(), stop,
+                                            on.loop().now() + time::microseconds(us));
+        co_return co_await try_to_connect(on, machine::postgres, stop.token());
+      };
+      auto [how, said] = co_await when_all(connects(), say(joiner, joiners + 'p'));
+      CHECK_EQ(how.how, "stopped");
+      co_await pause(on, 1_s);
+      if (on.waiting().waiting() == 0 && (co_await hear(joiner, 1)).empty())
+        ++both;
+      joiner.close();
+      co_await pause(on, 1_s);
+      CHECK_EQ(on.waiting().waiting(), 0u);
+    }
+    CHECK(both > 0);
+  });
+}
+
 TEST_CASE("joined network: silent strangers keep the joiner out for no more than a second") {
   machine net(secrets());
   with_the_port(net, [](machine& on) -> task<void> {

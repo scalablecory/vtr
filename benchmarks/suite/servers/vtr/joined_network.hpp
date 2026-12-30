@@ -13,7 +13,8 @@
 //
 // Who sends anything else, or not all of it within a second, is hung up on. The joiner's secret is
 // asked first, so that a stranger learns nothing, and the machine's tells the joiner that it is the
-// right machine that it lets to its databases.
+// right machine that it lets to its databases. Nothing is encrypted: whoever can listen on the
+// switch, or stand between the two, gets both.
 //
 // Who waits, for whom, and how long:
 //

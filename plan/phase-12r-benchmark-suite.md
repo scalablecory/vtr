@@ -415,7 +415,9 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
-    - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
+    - [x] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share:
+          no report, and 209 without the guard (2026-12-29, by hand).
+    - [ ] The same over HTTP/2.
   - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
         processor (2026-12-29; on Windows on three too, without HTTP/3).
   - [ ] HTTP/3 on several processors.
@@ -444,7 +446,10 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. It ends 10 seconds after its joiner has gone.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
-  - [ ] No test of the tree starts the image: each run was by hand.
+  - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
+        stranger at the joiner's port, and each way to end.
+    - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
+          joiner's last connection (`joined_network_test` has the second on virtual time).
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
