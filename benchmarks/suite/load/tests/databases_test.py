@@ -190,7 +190,9 @@ class Test(unittest.TestCase):
 
     def test_a_port_that_a_machine_needs_is_never_changed_for_another(self):
         for host in ('127.0.0.1', ELSEWHERE):
-            with socket.create_server((host, 0)) as taken:
+            # Not port 0: that one is free at this address, and a connection of another program
+            # may have had it at the other a moment ago.
+            with socket.create_server((host, database.free_port())) as taken:
                 port = taken.getsockname()[1]
                 both = database.Databases()
                 both.open_to_windows((database.free_port(), port))
