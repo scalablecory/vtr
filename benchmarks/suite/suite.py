@@ -235,7 +235,7 @@ class Measured(conformance.Shop):
 
     def look_at_settings(self):
         """Asks PostgreSQL itself. Raises database.Missing when it runs as for conformance.py, which
-        logs each statement and waits for no disk."""
+        has it log each statement."""
         its = self.data.sql('select name from (values %s) its (name, value)'
                             ' where current_setting(name) = value' % ', '.join(
                                 "('%s', '%s')" % each for each in conformance.OF_THE_CASES.items()))

@@ -149,7 +149,8 @@ class Shop:
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     env={**os.environ, **environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
-                self.relay.pid = self.server.pid
+                for relay in self.relays:
+                    relay.pid = self.server.pid
         for _ in range(600):
             if self.server.poll() is not None:
                 break
