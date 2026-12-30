@@ -121,20 +121,10 @@ merge, half of it for readers, repairs and gates.
 | 9 | the rest of the two clients | 3,000 | 3 | 7, 8 |
 | 10 | Hyper-V on every core | 4,000 | 5, 7 | 8, 9 |
 
-ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the
-contract. Tokio's is a second look at the same. Their page tries the tool, the contract
-and the search for a share of the CPU before vtr's clients rest on them.
-
-**The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
-lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
-name, so each page has its row, as "not measured", until it is. The numbers stay as they
-are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
-this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
-Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
-and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
-changes the same files. The alternative was profiles first: they would help to make
-HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
+The order is 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10; why, in
+[plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md). Hyper-V on every core (10)
+is one of the owner's three platforms by name, so each page has its row, as "not
+measured", until it is.
 
 ### 1. The load tool
 
@@ -166,8 +156,15 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: nothing has run there yet, and the image's path in
-          `on_hyperv.py` is a guess until it is built.
+    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
+      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
+            now, the most that `hv_run.py` gives; not tried again.
+      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
+            rule named load.exe after it. The owner's yes was for that run; the other rows
+            wait for another.
+    - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
+          in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
+          Not explained.
     - [ ] `--machine` with `image.py` loses connections that come at once: QEMU's own
           network lets one wait at a port. 28 of its 142 cells failed so, most of them by
           h2c or with 2,000 connections. Over a cable (`beside_the_image.py`) no request
@@ -180,10 +177,7 @@ for each core. For the owner: point it at any server and read the table.
         ([the page for the Linux computer](briefs/linux-baseline.md)).
     - [ ] On a second computer, and its two measuring steps at their full length (on the
           PC all five went through with `--try`).
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
-        whole way with each on Linux.
-    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
-          ([cause](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
+  - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test

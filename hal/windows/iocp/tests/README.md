@@ -5,8 +5,10 @@ All run on Windows (decision 0210 item 5), in the `windows-clang` preset, on loo
 anywhere else, or send from a UDP socket that nobody bound, and refuses sockets and binds
 on demand. `cmake/vtr.cmake` links it into every test, example and benchmark that stands
 on `iocp`. Where a target says `ASKS_NAMES` it lets one other shape pass: a UDP socket on
-port 0 of any address, as a resolver's, which hears only who it has asked. It does not see
-what `rio` sends, whose sockets are bound before. Mutations: `mutations.json`.
+port 0 of any address, as a resolver's, which hears only who it has asked. A program may
+name one machine on Hyper-V's Default Switch, once, which its UDP sockets then may
+`connect` to. It does not see what `rio` sends, whose sockets are bound before. Mutations:
+`mutations.json`.
 
 The same file ends a program with a failure when it leaves more than 500 of Windows' ports
 in use. Windows has 16,384 for outgoing connections, for all programs together, and the
@@ -20,7 +22,7 @@ clients and server are two programs has to see to it alone.
   4 KiB socket buffers.
 - `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
   with an accept in flight.
-- `iocp_port_test` (37 cases): the clock against Windows' counter, and its scale at seven
+- `iocp_port_test` (39 cases): the clock against Windows' counter, and its scale at seven
   frequencies over 292 years; deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine; a port destroyed before its socket, or while a
   coroutine takes long; a machine without a free port, without IPv6 or without an IPv6

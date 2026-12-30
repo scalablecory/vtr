@@ -128,6 +128,11 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         `made_up_machine.py` 47 of 48 cells of eleven rows worked in two runs. The one
         that failed was a fault of `looks.py`, which a PostgreSQL process that was just
         ending stopped; with that repaired it worked.
+- Under "Every server, way and call works once":
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
+        whole way with each on Linux.
+    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
+          ([cause](../adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
 
 ## 2. The contract, the database and the first two servers
 

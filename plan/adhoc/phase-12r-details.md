@@ -381,6 +381,21 @@ small number for all would have let vtr win by that alone. So:
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
 
+## Why the batches have their order
+
+ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the
+contract. Tokio's is a second look at the same. Their page tries the tool, the contract
+and the search for a share of the CPU before vtr's clients rest on them.
+
+The order was proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and HTTP/3,
+and accepted by the lead that day. The batches' numbers stay as they are, since other
+texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
+before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
+have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3 (batch
+8) come before the profiles (batch 6), and with them batch 7, which changes the same
+files. The alternative was profiles first: they would help to make HTTP/1.1 faster while
+the suite could not yet compare what most people's browsers speak.
+
 ## What is never claimed from one machine
 
 The tool, the database, memcached and the server share this PC's 32 threads.

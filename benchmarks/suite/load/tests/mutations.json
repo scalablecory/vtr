@@ -1,4 +1,16 @@
 [
+ {"file": "benchmarks/suite/suite.py", "from": "{'.img': '.elf'}.get(end, end)", "to": "end", "test": "suite_check_test", "why": "an image that was just built is refused as old", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/suite.py", "from": "    if way in its.waits:", "to": "    if way in ():", "test": "suite_check_test", "why": "the table says that a machine's shop does not speak HTTP/3, and not that Windows may ask", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/suite.py", "from": "self.certificate, way), '--elsewhere',", "to": "self.certificate, way),", "test": "suite_check_test", "why": "the load tool refuses the machine, whose address is not the computer's", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/on_windows.py", "from": "or not did_not_start(said, begin)", "to": "or True", "test": "suite_check_test", "why": "a busy computer leaves holes in the table", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/on_windows.py", "from": "or '--h3-to-machine' in words or", "to": "or", "test": "suite_check_test", "why": "HTTP/3 to a machine, allowed for one run, is sent twice", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/suite.py", "from": "if way == 'h3' and not SERVERS[MACHINES[0]].waits else", "to": "if way == 'h3' else", "test": "suite_check_test", "why": "the load tool may send datagrams to a machine that nobody allowed", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/on_windows.py", "from": "if last or status == 0 or", "to": "if last or", "test": "suite_check_test", "why": "a load that has its result is made again", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/on_windows.py", "from": "        f.seek(begin)", "to": "        f.seek(0)", "test": "suite_check_test", "why": "what an earlier call said there makes a load that failed run again", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/on_windows.py", "from": "NOT_STARTED = (b'UtilAcceptVsock', b\"(Windows' error 109)\")", "to": "NOT_STARTED = (b'UtilAcceptVsock',)", "test": "suite_check_test", "why": "a wslpath that did not start leaves a hole in the table", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/probe.hpp", "from": "           there == way.local_endpoint().address();", "to": "           (there == way.local_endpoint().address() && false);", "test": "load_words_test", "filter": "tells without a socket", "why": "a server at the computer's own address counts as somebody else's"},
+ {"file": "benchmarks/suite/load/probe.hpp", "from": "           there == way.local_endpoint().address();", "to": "           there != way.local_endpoint().address();", "test": "load_words_test", "filter": "tells without a socket", "why": "somebody else's server counts as the computer's own"},
+ {"file": "benchmarks/suite/load/probe.hpp", "from": "(there.is_v4_mapped() && there.v4().is_loopback())", "to": "(there.is_v4_mapped() && there.v4().is_loopback() && false)", "test": "load_words_test", "filter": "tells without a socket", "why": "a server at 127.0.0.9 counts as somebody else's"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "set(self.runs(self.process.pid)) - self.earlier", "to": "set(self.runs(self.process.pid))", "test": "on_hyperv_test", "why": "the address of a machine that is gone gets the first secret", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "secrets = os.urandom(64).hex()", "to": "secrets = os.path.basename('7' * 128)", "test": "on_hyperv_test", "why": "the secrets are the same at each start", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "            if word in files:", "to": "            if word in ():", "test": "on_hyperv_test", "why": "the image gets the name of the key's file, which it has not", "preset": "linux-gcc"},
@@ -142,8 +154,8 @@
  },
  {
   "file": "benchmarks/suite/load/probe.hpp",
-  "from": "      if (!what.elsewhere && !detail::is_here(net, out.at.address()))",
-  "to": "      if (!what.elsewhere && !detail::is_here(net, out.at.address()) && false)",
+  "from": "      if (!what.elsewhere && !detail::leads_here(net, way))",
+  "to": "      if (!what.elsewhere && !detail::leads_here(net, way) && false)",
   "test": "load_words_test",
   "filter": "unless --elsewhere is said",
   "why": "a mistyped address puts a load on somebody else's server"
