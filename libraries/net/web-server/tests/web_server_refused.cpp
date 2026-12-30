@@ -68,6 +68,16 @@ void on_all(net::testing::made_up_cores& cores, const house& home) {
 #elif VTR_CASE == 16
   all_bodies all;
   cores.run([](auto& net, auto& given) { return web::serve<body_api>(net, given); }, all);
+#elif VTR_CASE == 28 // as case 27, for a call of a network of several cores
+  cores.run(
+      []<class Network>(Network&, auto& given) {
+        struct forgetful : Network {
+          void bind_beside();
+        };
+        forgetful* around = nullptr;
+        return web::serve<api>(*around, given, web::https{}, web::h3{});
+      },
+      home);
 #else
   (void)cores, (void)home;
 #endif

@@ -37,16 +37,16 @@ public:
 };
 
 // One of them. It asks for /porch, stays without a word and asks again when it is told to.
-class quic_guest {
+template <class Socket = io::legacy_datagram_socket<made_up_network::socket_type>>
+class quic_guest_over {
   using session = quic::tls_client_session<tls::default_provider, quic_caller::knows>;
-  using socket_type = io::legacy_datagram_socket<made_up_network::socket_type>;
 
 public:
-  explicit quic_guest(quic_crowd& in) : in_(&in), conn_(room_.memory(in.pools)) {
+  explicit quic_guest_over(quic_crowd& in) : in_(&in), conn_(room_.memory(in.pools)) {
     app.close_when_done = false;
   }
-  quic_guest(const quic_guest&) = delete;
-  quic_guest& operator=(const quic_guest&) = delete;
+  quic_guest_over(const quic_guest_over&) = delete;
+  quic_guest_over& operator=(const quic_guest_over&) = delete;
 
   void ask() {
     http3::testing::exchange one;
@@ -74,10 +74,15 @@ public:
   }
   // Until the connection has ended, or `stop`.
   task<void> run(made_up_network& net, std::uint16_t port, io::cancel_token stop) {
-    socket_type socket(net.bind({here, 0}));
+    Socket socket(net.bind({here, 0}));
+    co_await run_at(socket, net.loop(), {here, port}, stop);
+  }
+  // The same from a socket of some network.
+  task<void> run_at(Socket& socket, exec::executor& loop, io::ipv6_endpoint to,
+                    io::cancel_token stop) {
     quic::driver_stats stats;
-    quic::driver<socket_type, exec::executor> driver(socket, net.loop(), in_->datagrams, stats);
-    (void)begin({}, net.loop().now(), {here, port});
+    quic::driver<Socket, exec::executor> driver(socket, loop, in_->datagrams, stats);
+    (void)begin({}, loop.now(), to);
     driver_ = &driver;
     co_await driver.run(conn_, app, stop);
     driver_ = nullptr;
@@ -99,8 +104,9 @@ private:
   std::unique_ptr<session> tls_;
   std::array<std::byte, 32> key_{}; // read as long as the connection lives
   quic::connection conn_;
-  quic::driver<socket_type, exec::executor>* driver_ = nullptr; // while `run` goes on
+  quic::driver<Socket, exec::executor>* driver_ = nullptr; // while `run` goes on
 };
+using quic_guest = quic_guest_over<>;
 
 // A client that has all of the server's first answer, and whose own answer is lost: for it the
 // handshake is done, and the server has no proof of its address.

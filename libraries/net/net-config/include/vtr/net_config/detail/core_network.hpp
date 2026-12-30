@@ -224,6 +224,39 @@ public:
       throw;
     }
   }
+  // This core's UDP socket at the address and port of a listener of all cores: for HTTP/3 beside
+  // HTTP/1.1. A sender's core follows from the addresses and ports of both ends, as a connection's
+  // does. While that core has no socket there, the next one that has gets the datagram; so all
+  // cores open theirs before one of them reads. When one core closes its own, the senders of the
+  // others stay where they are. A datagram in fragments is lost there, and counted. A core's first
+  // call takes memory for the frames that it sends (crew_wide).
+  // Throws: as net::machine's bind; out_of_space (no_buffer_space) also without that memory;
+  // state_conflict (address_in_use) also when a core has bound the port alone; invalid_argument
+  // (invalid_argument) on several cores for a port from 49152 on, all of whose senders one core
+  // would have.
+  socket_type bind_beside(const listener_type& at) {
+    not_the_first_ = false;
+    const io::ipv6_endpoint where = at.local_endpoint();
+    if (all_ == nullptr)
+      return socket_type(below::bind(where), nullptr, 0);
+    if (where.port() >= steering_ephemeral_min)
+      raise<invalid_argument>(errc::invalid_argument);
+    constexpr std::size_t over_udp = SIZE_MAX; // no `nth` of a listener's
+    try {
+      if (!all_->take_udp_beside(where.port()))
+        raise<state_conflict>(errc::address_in_use);
+      try {
+        all_->widen(index_); // for its answers
+        return socket_type(below::bind(where), all_, where.port(), true);
+      } catch (...) {
+        all_->give_udp_beside(where.port());
+        throw;
+      }
+    } catch (...) {
+      not_the_first_ = all_->refused(index_, where, over_udp);
+      throw;
+    }
+  }
 
   bool poll() noexcept {
     const bool progress = below::poll();
@@ -241,17 +274,19 @@ class core_machine<Card>::socket_type : public below::socket_type {
 
 public:
   socket_type() noexcept = default;
-  socket_type(base made, detail::crew* all, std::uint16_t number) noexcept
-      : base(std::move(made)), all_(all), number_(number) {}
+  // `beside`: other cores have one there too.
+  socket_type(base made, detail::crew* all, std::uint16_t number, bool beside = false) noexcept
+      : base(std::move(made)), all_(all), number_(number), beside_(beside) {}
   socket_type(socket_type&& other) noexcept
       : base(static_cast<base&&>(other)), all_(std::exchange(other.all_, nullptr)),
-        number_(other.number_) {}
+        number_(other.number_), beside_(other.beside_) {}
   socket_type& operator=(socket_type&& other) noexcept {
     if (this != &other) {
       give_back();
       base::operator=(static_cast<base&&>(other));
       all_ = std::exchange(other.all_, nullptr);
       number_ = other.number_;
+      beside_ = other.beside_;
     }
     return *this;
   }
@@ -263,11 +298,17 @@ public:
 
 private:
   void give_back() noexcept {
-    if (detail::crew* const all = std::exchange(all_, nullptr))
+    detail::crew* const all = std::exchange(all_, nullptr);
+    if (all == nullptr)
+      return;
+    if (beside_)
+      all->give_udp_beside(number_);
+    else
       all->give_udp(number_);
   }
   detail::crew* all_ = nullptr; // null with one core, and once it is closed
   std::uint16_t number_ = 0;
+  bool beside_ = false; // from bind_beside
 };
 
 } // namespace vtr::net

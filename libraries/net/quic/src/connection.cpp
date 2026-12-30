@@ -305,7 +305,7 @@ void connection::receive(std::span<std::byte> d, const path_address& from, std::
       if (role_ == role::client || !confirmed_ || cfg_.disable_active_migration ||
           h.type != packet_type::one_rtt) {
         ++stats_.migration_refused;
-        break;
+        continue; // 12.2: a packet that is not taken says nothing of those behind it
       }
       // Tentatively: a packet that does not decrypt must not cost another path.
       p = spare_path();

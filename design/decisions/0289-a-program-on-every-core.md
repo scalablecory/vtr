@@ -169,12 +169,10 @@ HTTP/3 with the option `web::h3`:
 - **28.** Limits, times, password, refusals, lines and the end are those of the other
   versions, and connections and requests of all count together. A request has a handler
   object of its own (`http3`'s `for_one`), as over HTTP/2.
-- **29.** On more than one core of a computer without an operating system it is refused at
-  the start, instead of being served by one of them in silence. The places of its
-  connections are taken as clients come, and no number bounds them but
-  `web::limits::connections`. Under that limit a connection whose client has not proven
-  its address gives way to a client over TCP: one that is closed already first, and else
-  the oldest handshake, whose client is told so.
+- **29.** The places of its connections are taken as clients come, and no number bounds
+  them but `web::limits::connections`. Under that limit a connection whose client has not
+  proven its address gives way to a client over TCP: one that is closed already first, and
+  else the oldest handshake, whose client is told so.
 
 On a computer without an operating system:
 
@@ -185,14 +183,17 @@ On a computer without an operating system:
 - **31.** Core 0 has the card and all that is about the address: DHCP, the check that
   nobody else has it, the look at the cable. The others take what it tells. Each core has
   a TCP/IP stack of its own, and frames go between the cores as copies in rings of fixed
-  size; a full one loses frames, as a cable does, and counts them.
+  size; a full one loses frames, as a cable does, and counts them. After each frame of its
+  own core 0 sends one for each other core. A full card gives its next place to core 0,
+  and then the others have a turn.
 - **32.** `net::steer` names the core for a frame by a keyed hash, or by the port for what
   a core opened itself. A core that does not know the frame passes it on, and the last one
   answers for the machine. So there is no table of connections that a stranger could fill,
   and a listener need not be on every core.
-- **33.** A UDP port has one socket on the whole machine, whose core is noted. The parts
-  of a datagram that is too long for a frame all go to it, by the port in the first part.
-  The alternative, every part to every core, joined a stranger's fragments on each.
+- **33.** A UDP port has one socket on the whole machine, whose core is noted, or one on
+  each core (item 39). The parts of a datagram that is too long for a frame all go to the
+  one socket, by the port in the first part. The alternative, every part to every core,
+  joined a stranger's fragments on each.
 - **34.** A failure crosses cores as its kind, code, domain and a bounded text, and is
   thrown anew: an exception cannot leave its core there.
 
@@ -220,7 +221,19 @@ HTTP/3 on every core of Linux and Windows:
   (`disable_active_migration`), and does not hear one that did, on the same core either:
   what happens does not depend on the hash. The alternative, to pass such datagrams to the
   core that has the connection, is written on the branch `http3-cores` with a ring for
-  each pair of cores, and waits for the numbers of the first benchmark.
+  each pair of cores, and waits for the numbers of the first benchmark. Until then such a
+  client waits for its own time limit: the other core's reset carries a token that it does
+  not know, for each endpoint has a key of its own.
+
+HTTP/3 on every core of a computer without an operating system:
+
+- **39.** As items 35 to 38, with `net::steer` (item 32) in the place of the system's
+  hash. Each core that opens such a socket gets a larger ring to core 0, for its answers;
+  a program without one has none of it. While a core has no socket at the port, the next
+  core that has one gets its clients, and nobody else's move. Parts of a datagram to such
+  a port are lost and counted: QUIC forbids them (RFC 9000 14), and joined on one core
+  they would let a stranger choose it. A port from 49152 on is refused at the start, for
+  `net::steer` reads a core out of such a number, and one core would have all clients.
 
 What of decision 0029 is amended, for hosted programs that run this way:
 
@@ -251,7 +264,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/3 on several cores without an operating system.
+- On several cores without an operating system answers over UDP can be lost inside the
+  machine, when a crowd's do not fit into the rings to core 0. Their size, 1,024 frames
+  for each core, was counted with 2,000 clients on QEMU's Intel card, and is no promise
+  for more. Nobody who sends over UDP hears of a loss: an item of phase 16.
 - For HTTP/3 the measure of the Context is not met in one case: a client whose address
   changes notices, since it has to connect again (item 38).
 - UDP doesn't say that a client is gone. So the server asks each quiet client that has a
@@ -305,6 +321,9 @@ What of decision 0029 is amended, for hosted programs that run this way:
 - For items 35 to 38 `web_server_h3_cores_test` on made-up cores, and the benchmark's
   shop, which passes both parts of `conformance.py` over HTTP/3 on three processors of
   Linux and of Windows.
+- For item 39 `net_every_core_test` and `web_server_machine_h3_test` on made-up cores. The
+  benchmark's shop as an image passes both parts of `conformance.py` over HTTP/3 on four
+  processors in QEMU, where each core had some of ten clients that came one by one.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical

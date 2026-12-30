@@ -32,13 +32,13 @@ namespace quic_caller {
 
 using namespace vtr;
 
-// Accepts a server that has this certificate alone.
+// Accepts a server that has this certificate alone; when it is empty, any.
 struct knows {
   static constexpr std::size_t max_chain = 2;
   std::vector<std::byte> certificate;
   tls::result<x509::public_key_view> authenticate(tls::certificate_chain chain, std::string_view,
                                                   std::int64_t) noexcept {
-    if (chain.empty() || !std::ranges::equal(chain[0], certificate))
+    if (chain.empty() || (!certificate.empty() && !std::ranges::equal(chain[0], certificate)))
       return std::unexpected(tls::alert::bad_certificate);
     const auto leaf = x509::parse(chain[0]);
     if (!leaf)

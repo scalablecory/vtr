@@ -553,11 +553,9 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me', 'two', 'two-rate'], ['http1', 'h3'])
-        one = suite_check.YET + "vtr on Hyper-V's shop speaks HTTP/3 on 1 processor at most so " \
-                                'far, and has 2 here'
         self.assertEqual(part.cells, {
-            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': one, 'two-rate http1': '',
-            'two-rate h3': one})
+            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': '', 'two-rate http1': '',
+            'two-rate h3': ''})
         shop = suite.AsMachine(on_hyperv.Here(['x']), types.SimpleNamespace(
             databases=[0], server=[0]), None, [])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
@@ -595,7 +593,7 @@ class Test(unittest.TestCase):
         lines, _ = suite_check.tables_of(self.folder, True)
         two = next(line for line in lines if line.startswith('browse, 2 processors'))
         self.assertEqual(two.replace('|', '').split()[3:],
-                         ['?'] * 15 + ['ok', '?', '?', '?', '-1)'])
+                         ['?'] * 15 + ['ok', '?', '?', '?', 'ok'])
         shares = next(line for line in lines if line.startswith('me at '))
         self.assertEqual(shares.split()[-5:], ['?'] * 5)
         # Of a program the load tool sees the memory too.
@@ -806,6 +804,25 @@ class Test(unittest.TestCase):
         os.utime(source, (later, later))
         for name in ('shop.img', 'shop.elf'):
             self.assertIn('not of the sources', suite.not_built('build/some-preset/' + name))
+
+    def test_a_part_that_waits_for_another_program_says_so_while_it_waits(self):
+        go, page = (os.path.join(self.folder, name) for name in ('go', 'part.txt'))
+
+        class Person(io.StringIO):
+            def write(self, text):
+                with open(go, 'w', encoding='ascii'):  # the part ends only once this was read
+                    return super().write(text)
+        # Ends by itself with another status when nobody hears it.
+        part = ('import os, sys, time\nprint(sys.argv[2] + ": it", file=sys.stderr, flush=True)\n'
+                'print("a", os.environ["OF"], flush=True)\nend = time.monotonic() + 10\n'
+                'while not os.path.exists(sys.argv[1]):\n'
+                '    time.sleep(0.05)\n    assert time.monotonic() < end\nsys.exit(7)')
+        with contextlib.redirect_stderr(Person()) as heard:
+            self.assertEqual(suite_check.run_part(
+                [sys.executable, '-c', part, go, database.WAITS], page, {'OF': 'b'}), 7)
+        self.assertEqual(heard.getvalue(), database.WAITS + ': it\n')
+        with open(page, encoding='utf-8') as f:
+            self.assertEqual(f.read(), database.WAITS + ': it\na b\n')
 
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])

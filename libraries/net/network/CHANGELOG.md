@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `testing/shared_port_contract.hpp` also takes a network without a loopback address.
+Usage guide unchanged: it is for tests of a network.
 - The contract suite has a case for `hold_datagrams`, which every network with sockets of
   its own has: 300 datagrams that come while the program is busy, more than a new socket
   holds on any system, are all there, in order, or the network has said that it holds

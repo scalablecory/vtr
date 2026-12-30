@@ -10,6 +10,8 @@
                                     # other requests than `browse`, each in FOLDER/ROW with a page
                                     # of its own; --help says which there are
   suite.py FOLDER --windows         # servers and load tool as programs of Windows (on_windows.py)
+  suite.py FOLDER --windows --databases vtr-databases
+                                    # and the databases in a machine of their own on Hyper-V
   suite.py FOLDER --try --rows all  # the whole path for each row, with loads of a second: whether
                                     # it works, on a busy computer too
 
@@ -56,6 +58,7 @@ import database  # noqa: E402
 import lock  # noqa: E402
 import on_hyperv  # noqa: E402
 import on_windows  # noqa: E402
+import place  # noqa: E402
 import processors  # noqa: E402
 import programs as programs_of  # noqa: E402
 import readable  # noqa: E402
@@ -75,6 +78,7 @@ QUIET = 0.25  # processors' worth of other programs that may compute
 PATIENCE = 120  # seconds to wait for that
 ROOM = 5_000_000_000  # bytes on the disk
 MEMORY = 3_000_000_000
+MACHINE_OF_DATABASES = 'the machine of the databases'  # in suite.json when they have one
 
 
 class Cannot(Exception):
@@ -131,7 +135,7 @@ def take_machine(command=None):
     Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
-        SERVERS['vtr'].speaks, ours=True, most={'h3': 1},  # an image has web::h3 on one core
+        SERVERS['vtr'].speaks, ours=True,
         waits={'h3': 'Windows reaches a machine in WSL by TCP alone'} if command else {},
         machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
     return name
@@ -186,14 +190,15 @@ class Division:
 
     def text(self):
         many = len(self.server)
-        return ('Processors: the server on %s, the load tool on %s, the databases on %s. A server '
-                'on %d of them says nothing of one on more.' % (*(
-                    ','.join(map(str, each)) for each in (self.server, self.tool, self.databases)),
-                                                       many))
+        return ('Processors: the server on %s, the load tool on %s, %s %s. A server '
+                'on %d of them says nothing of one on more.' % (
+                    *(','.join(map(str, each)) for each in (self.server, self.tool)),
+                    'left for the machine of the databases:' if place.of() else 'the databases on',
+                    ','.join(map(str, self.databases)), many))
 
 
 class Apart(database.Databases):
-    """The databases, on processors of their own."""
+    """The databases in WSL, on processors of their own."""
 
     def __init__(self, given, cold, more):
         super().__init__(more, cold)
@@ -214,7 +219,7 @@ class Measured(conformance.Shop):
     of PostgreSQL beside the suite's own."""
 
     def __init__(self, command, way, division, cold, more):  # noqa: super().__init__ is left out
-        self.data = Apart(division.databases, cold, more)
+        self.data = place.here(more, cold) if place.of() else Apart(division.databases, cold, more)
         self.command, self.way, self.server = command, way, None
         self.on_windows, self.processors_there = command[0].endswith('.exe'), division.server
         if self.on_windows:
@@ -222,6 +227,17 @@ class Measured(conformance.Shop):
         self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
+
+    def start(self):
+        self.look_at_databases()
+        super().start()
+
+    @staticmethod
+    def look_at_databases():
+        """Before each start: what conformance.py does to their machine's network is no part of a
+        measurement. Raises database.Missing."""
+        if its := place.of():
+            its.refuse_faults()
 
     def address(self, way):
         """What the load tool is told to ask it this way."""
@@ -242,6 +258,7 @@ class AsMachine(Measured):
         machine.open(self.data)
 
     def start(self):
+        self.look_at_databases()
         self.data.start()
         key = self.key_file()
         self.certify(key)
@@ -515,7 +532,8 @@ class Suite:
                 'processors of the server': self.division.server,
                 'processors of the load tool': self.division.tool,
                 'processors of the databases': self.division.databases,
-                'seconds': [SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS]}
+                'seconds': [SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS],
+                **({MACHINE_OF_DATABASES: its.settings()} if (its := place.of()) else {})}
 
     def begin(self):
         """Refuses a folder of another measurement: a page never mixes two."""
@@ -882,10 +900,13 @@ class Suite:
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
                                          judged.get(self.of[name].name, {})))
-        if self.on_windows:
+        if its := place.of():
+            out.said.append(its.text())
+        elif self.on_windows:
             out.said.append(on_windows.PLACE)
-            if programs.get('normal priority'):  # of the start of this folder, not of today
-                out.said.append(on_windows.PRIORITY)
+        # Of the start of this folder, not of today.
+        if self.on_windows and programs.get('normal priority'):
+            out.said.append(on_windows.PRIORITY)
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -904,8 +925,9 @@ class Suite:
 
     def whole(self):
         """Whether nothing is left to measure, so that no program is needed."""
-        kept = read_json(self.path('suite.json')) or {}
-        return self.settings().items() <= kept.items() and all(
+        kept, asked = read_json(self.path('suite.json')) or {}, self.settings()
+        where = MACHINE_OF_DATABASES
+        return asked.items() <= kept.items() and kept.get(where) == asked.get(where) and all(
             (read_json(self.base(name, turn) + '.json') or {'failed': 'not there'})['failed'] == ''
             for name in self.servers for turn in range(self.starts))
 
@@ -1113,6 +1135,7 @@ def options_of(about_it):
                         help='the arguments and environment of each server, as JSON')
     parser.add_argument('--windows', action='store_true',
                         help='the servers and the load tool are programs of Windows')
+    place.add_option(parser)
     return parser
 
 
@@ -1139,9 +1162,10 @@ def made_of(said):
     programs = placed_by(said.program)
     division = Division(said.division, one_of_each_core(os.sched_getaffinity(0)))
     servers = names_of(said.servers, SERVERS, 'servers')
+    given = settings_in(said.settings, division, servers) if said.settings else None
+    place.take(said.databases, said.windows)
     return {'folder': os.path.abspath(said.folder), 'division': division, 'servers': servers,
-            'programs': programs, 'elsewhere': list(programs),
-            'given': settings_in(said.settings, division, servers) if said.settings else None}
+            'programs': programs, 'elsewhere': list(programs), 'given': given}
 
 
 def asked_for(words):

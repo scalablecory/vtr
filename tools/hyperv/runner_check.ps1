@@ -1,5 +1,8 @@
 # Runs runner.ps1, the copy beside this file, unmodified and unelevated, against a fake Hyper-V
-# module and a fake COM1 pipe: fourteen runs, about 90 s. A manual check, for Windows PowerShell.
+# module and a fake COM1 pipe, under both names that it can have: 24 runs, about 85 s. A
+# manual check, for Windows PowerShell. The machine of the other name runs all the while.
+# In a folder of WSL (\\wsl.localhost\...) it also tries files that are links, which only an
+# administrator can make elsewhere; on a drive of Windows, a folder that is one.
 #
 #   powershell -ExecutionPolicy Bypass -File runner_check.ps1 -Folder C:\a\new\folder
 #
@@ -13,18 +16,34 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $Folder) {
   if (Get-ChildItem -LiteralPath $Folder -Force) { throw "$Folder is not empty" }
 }
-foreach ($name in 'inbox', 'work', 'out') {
-  [void](New-Item -ItemType Directory -Force -Path (Join-Path $Folder $name))
+[void](New-Item -ItemType Directory -Force -Path $Folder)
+$everything = (Resolve-Path -LiteralPath $Folder).ProviderPath
+
+# From here on $Folder is one copy of the runner, and $inbox its requests.
+function use_copy($vm) {
+  $script:Folder = Join-Path $everything $vm
+  $script:inbox = Join-Path $Folder 'in'
+  foreach ($name in 'in', 'work', 'out') { [void](New-Item -ItemType Directory -Force -Path (Join-Path $Folder $name)) }
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Folder
+  @{ inbox = $inbox; vm = $vm } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Encoding UTF8
+  put_image
+  $global:fake.name = $vm
 }
-$Folder = (Resolve-Path -LiteralPath $Folder).ProviderPath
-$inbox = Join-Path $Folder 'inbox'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Folder
-@{ inbox = $inbox } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Encoding UTF8
-[IO.File]::WriteAllText((Join-Path $inbox 'i.vhdx'), 'vhdxfile, a fake')
+
+# A fake image, as far as the runner reads one itself, with one byte that is not 0.
+function put_image($at = 9, $length = 192KB) {
+  $bytes = New-Object byte[] $length
+  [Text.Encoding]::ASCII.GetBytes('vhdxfile').CopyTo($bytes, 0)
+  $bytes[$at] = 7
+  [IO.File]::WriteAllBytes((Join-Path $inbox 'i.vhdx'), $bytes)
+}
 
 # What the fake VM is, and what was asked of it. unheard, stalled and left count what its
 # console met: 20 ms with nobody connected, 20 ms with a full pipe, a reader that went.
 $global:fake = [hashtable]::Synchronized(@{
+    name = ''; free = 100GB; harmed = 0 # of the drive; and how often the other machine was touched
+    vhd = @{ VhdType = 'Fixed'; ParentPath = $null; Size = 64MB; FileSize = 68MB }
+    path = ''; set_fails = 0 # the VM's folder; which call of Set-VM fails, none if 0
     state = 'None'; boots = 0; notes = ''; disk = $null; mac = $null; macs = 0
     calls = New-Object Collections.ArrayList
     sizes = New-Object Collections.ArrayList
@@ -32,7 +51,13 @@ $global:fake = [hashtable]::Synchronized(@{
     stopping = 0 }) # how many more times a VM that turns off says that it still does
 
 New-Module -Name 'Hyper-V' -ScriptBlock {
-  function vm { [pscustomobject]@{ Name = 'vtr-test'; Id = 'id'; Notes = $global:fake.notes; State = $global:fake.state } }
+  function vm { [pscustomobject]@{ Name = $global:fake.name; Id = 'id'; Notes = $global:fake.notes; Path = $global:fake.path; State = $global:fake.state } }
+  # The other machine: it carries the same mark, and runs.
+  function other_vm {
+    $name = $(if ($global:fake.name -eq 'vtr-test') { 'vtr-databases' } else { 'vtr-test' })
+    [pscustomobject]@{ Name = $name; Id = 'other'; Notes = 'made by vtr hyperv-runner; deleted after each run'; Path = ''; State = 'Running' }
+  }
+  function not_other($vm) { if ($vm -and $vm.Id -ne 'id') { ++$global:fake.harmed; throw 'the other machine was touched' } }
   function log($text) { [void]$global:fake.calls.Add($text) }
   function leaf($path) { Split-Path $path -Leaf }
 
@@ -43,26 +68,36 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   function Get-VM {
     param($Id)
     if ($global:fake.state -eq 'Stopping' -and --$global:fake.stopping -le 0) { $global:fake.state = 'Off' }
+    if (-not $Id) { other_vm }
     if ($global:fake.state -ne 'None') { vm }
   }
+  function Get-VMSwitch { param($Name) if (-not $global:fake.no_switch) { $Name } }
   function New-VM {
     param($Name, $Generation, $MemoryStartupBytes, [switch]$NoVHD, $Path)
+    if ($Name -cne $global:fake.name) { ++$global:fake.harmed }
+    log "New-VM $Name"
     $global:fake.state = 'Off'
     $global:fake.mac = 'first'
+    $global:fake.path = "$Path\$Name"
+    $global:fake.notes = ''
     vm
   }
   function Set-VM {
     param($VM, $Notes, [switch]$StaticMemory, $ProcessorCount, $CheckpointType, $AutomaticStartAction, $AutomaticStopAction)
-    $global:fake.notes = $Notes
+    log "Set-VM $(@($PSBoundParameters.Keys | Sort-Object) -join ' ')"
+    if ($global:fake.set_fails -and --$global:fake.set_fails -eq 0) { throw 'Hyper-V sets nothing' }
+    if ($Notes) { $global:fake.notes = $Notes }
   }
   function Remove-VM {
     param($VM, [switch]$Force)
+    not_other $VM
     refuse_stopping
     $global:fake.state = 'None'
     log 'Remove-VM'
   }
   function Stop-VM {
     param($VM, [switch]$TurnOff, [switch]$Force)
+    not_other $VM
     log 'Stop-VM'
     refuse_stopping
     $global:fake.state = 'Off'
@@ -98,11 +133,11 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
     process { log "Vlan access=$Access $VlanId trunk=$Trunk $AllowedVlanIdList untagged=$Untagged" }
   }
 
-  function Get-VHD { param($Path) [pscustomobject]@{ VhdType = 'Fixed'; ParentPath = $null; Size = 64MB } }
+  function Get-VHD { param($Path) [pscustomobject]$global:fake.vhd }
   function New-VHD {
-    param($Path, $SizeBytes, [switch]$Fixed)
+    param($Path, $SizeBytes, [switch]$Fixed, [switch]$Dynamic)
     [IO.File]::WriteAllText($Path, 'x')
-    log "New-VHD $(leaf $Path) $SizeBytes"
+    log "New-VHD $(leaf $Path) $SizeBytes$(if ($Dynamic) { ' dynamic' })"
   }
   function Resize-VHD { param($Path, $SizeBytes) log "Resize-VHD $(leaf $Path) $SizeBytes" }
   function Add-VMHardDiskDrive {
@@ -126,6 +161,7 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   Export-ModuleMember -Function *-*
 } | Import-Module -Global
 function global:Get-WinEvent { }
+function global:Get-Volume { param($FilePath) [pscustomobject]@{ SizeRemaining = $global:fake.free } }
 
 # The management interface, of which the runner asks one thing: a picture of the screen. The
 # fake's has its whole length in four bytes before its pixels, as the real Hyper-V's has, and
@@ -174,7 +210,7 @@ $machine = [powershell]::Create()
   while (-not $fake.stop) {
     if ($fake.state -ne 'Running') { Start-Sleep -Milliseconds 20; continue }
     $boot = $fake.boots
-    $server = New-Object IO.Pipes.NamedPipeServerStream('vtr-test', 'InOut', 1, 'Byte', 'Asynchronous', 0, 512)
+    $server = New-Object IO.Pipes.NamedPipeServerStream($fake.name, 'InOut', 1, 'Byte', 'Asynchronous', 0, 512)
     $wait = $server.WaitForConnectionAsync()
     $said = $false
     $tick = 0
@@ -228,9 +264,168 @@ function go($id, $request, $off_at = 0, $stopping = 0, $refused = 0) {
   check 'ran without an error' ($result.ok -and -not $result.error)
   check "every event done, but $refused" (@($result.events | Where-Object { $_.said -ne 'done' }).Count -eq $refused)
   check 'the VM is gone, the work folder empty' ($fake.state -eq 'None' -and -not (Get-ChildItem (Join-Path $Folder 'work') -Force))
+  check "it was $($fake.name), and the other machine runs on" ($fake.calls -ccontains "New-VM $($fake.name)" -and -not $fake.harmed)
 }
 
+# Whether the runner refuses a request with these fields, and with which words. No VM is made.
+function refuses($field, $value, $words) {
+  $request = @{ id = 'x'; image = 'i.vhdx'; $field = $value }
+  $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $inbox 'request.json') -Encoding UTF8
+  $said = 'taken'
+  try { & (Join-Path $Folder 'runner.ps1') -CheckOnly | Out-Null } catch { $said = $_.Exception.Message }
+  check "$field = $value`: $said" ($said -match $words)
+}
+
+# The databases' machine first: what the other may, and it may not.
+use_copy 'vtr-databases'
+go 'data' @{ seconds = 3; network = $true }
+check 'the boot was heard' ($console -match 'boot 1')
+check 'it has a second disk that grows, and it is empty' ($fake.calls -ccontains 'New-VHD data.vhdx 17179869184 dynamic' -and $fake.calls -ccontains 'Add-Disk 1 data.vhdx')
+go 'until' @{ seconds = 9; until = @('tick 1.10') }
+check 'ended by the text' ($result.ended -match 'tick 1.10' -and $result.seconds -lt 5)
+go 'last-words' @{ seconds = 43200; memory_mb = 4096; cores = 4 } 20
+check 'the last words were heard' ($result.ended -eq 'the VM turned off' -and $console -match 'last words')
+refuses 'seconds' 43201 'not in 1\.\.43200'
+refuses 'seconds' 43200 'taken'
+refuses 'memory_mb' 4098 'not in 64\.\.4096'
+refuses 'cores' 5 'not in 1\.\.4'
+refuses 'events' @(, (event 1 'reset')) 'no events'
+refuses 'console_closed' $true 'no events'
+refuses 'vm' 'vtr-test' 'unknown field'
+refuses 'data' 1 'unknown field'
+
+# A run that fails: what it says matches $words, and nothing of it is left. $request: its text.
+# Returns through $result.
+function fails($what, $request, $words, $id = '') {
+  $fake.calls.Clear()
+  if ($request -isnot [string]) { $id = $request.id; $request = $request | ConvertTo-Json }
+  if ($request) { [IO.File]::WriteAllText("$inbox\request.json", $request) }
+  & (Join-Path $Folder 'runner.ps1') | Out-Null
+  $script:result = Get-Content -LiteralPath (Join-Path $Folder "out\$id\result.json") -Raw | ConvertFrom-Json
+  check "$what`: $($result.error)" (-not $result.ok -and $result.error -cmatch $words -and $fake.state -eq 'None' -and -not (Get-ChildItem (Join-Path $Folder 'work') -Force))
+}
+
+# Without room for the data nothing starts, and all is deleted.
+$fake.free = 31GB
+fails 'a drive that is nearly full' @{ id = 'full'; image = 'i.vhdx' } '32 GB free'
+check 'its VM was there and was deleted' ($fake.calls -ccontains 'Remove-VM')
+$fake.free = 100GB
+
+# An image says of itself what it is.
+$good = $fake.vhd
+$fake.vhd = $good + @{}; $fake.vhd.Size = 69MB # its file has 68
+fails 'an image called fixed that can grow' @{ id = 'grows'; image = 'i.vhdx' } 'larger than its file'
+$fake.vhd.Size = $fake.vhd.FileSize = 1GB + 2MB
+fails 'an image that is larger than any may be' @{ id = 'large'; image = 'i.vhdx' } 'larger than its file'
+$fake.vhd = $good + @{}; $fake.vhd.VhdType = 'Dynamic'
+fails 'an image that grows' @{ id = 'dynamic'; image = 'i.vhdx' } 'not a fixed disk'
+$fake.vhd = $good
+# The first and the last byte of each header's name of a log, and those around them.
+foreach ($header in 64KB, 128KB) {
+  foreach ($at in 48, 63) {
+    put_image ($header + $at)
+    fails "an image with a log, by byte $at at $header" @{ id = "log-$header-$at"; image = 'i.vhdx' } 'a log that was not played'
+  }
+  foreach ($at in 47, 64) {
+    put_image ($header + $at)
+    go "no-log-$header-$at" @{ seconds = 1 }
+  }
+}
+put_image 9 (128KB + 63)
+fails 'an image that ends in its second header' @{ id = 'short'; image = 'i.vhdx' } 'ends in its headers'
+put_image
+
+# A VM whose mark or settings Hyper-V did not take: ours by its folder.
+foreach ($call in 1, 2) {
+  $fake.set_fails = $call
+  fails "Hyper-V refuses setting $call" @{ id = "set-$call"; image = 'i.vhdx' } 'Hyper-V sets nothing \(line'
+  check 'and the VM was deleted' ($fake.calls -ccontains 'Remove-VM')
+}
+check 'the mark was set alone, before the rest' (@($fake.calls -like 'Set-VM *')[0] -ceq 'Set-VM Notes VM')
+
+# What a request holds is not told: this process can read more than who asks.
+fails 'a request that is no JSON' 'root:secret' '\Athe request is not JSON \(line'
+fails 'a request that is a list' '["secret"]' '\Athe request is not an object \(line'
+fails 'a request that is too long' ('"' + 'x' * 65KB + '"') 'request.json is too long'
+fails 'an image that is not there' @{ id = 'none'; image = 'none.vhdx' } 'none.vhdx cannot be opened'
+$secret = Join-Path $everything 'secret'
+[IO.File]::WriteAllText($secret, 'secret')
+if ($everything -match '\A\\\\wsl(\.localhost|\$)\\[^\\]+(\\.*)\z') {
+  $there = $Matches[2] -replace '\\', '/'
+  function link($kind, $name) {
+    & "$([Environment]::SystemDirectory)\wsl.exe" -e ln $kind "$there/secret" "$there/vtr-databases/in/$name"
+    if ($LASTEXITCODE) { throw 'no link was made' }
+  }
+  link '-sf' 'l.vhdx'
+  fails 'an image that is a link' @{ id = 'link'; image = 'l.vhdx' } 'l.vhdx is a link'
+  link '-f' 'l.vhdx'
+  fails 'an image that is another file too' @{ id = 'hard'; image = 'l.vhdx' } 'l.vhdx has another name too'
+  link '-sf' 'request.json'
+  fails 'a request that is a link' '' 'request.json is a link'
+  link '-f' 'request.json'
+  fails 'a request that is another file too' '' 'request.json has another name too'
+  Remove-Item -LiteralPath "$inbox\request.json"
+  '  --   not tried here: a folder that is a link'
+} else {
+  '  --   not tried here: files that are links'
+  Rename-Item -LiteralPath $inbox 'elsewhere'
+  [void](New-Item -ItemType Junction -Path $inbox -Value (Join-Path $Folder 'elsewhere'))
+  fails 'a folder that is a link' @{ id = 'folder'; image = 'i.vhdx' } 'does not lie in'
+  [IO.Directory]::Delete($inbox)
+  Rename-Item -LiteralPath (Join-Path $Folder 'elsewhere') 'in'
+}
+
+# What the installer asks. Its request has no image and makes no VM.
+$fake.calls.Clear()
+@{ id = 'asked'; check = $true } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $inbox 'request.json') -Encoding UTF8
+& (Join-Path $Folder 'runner.ps1') | Out-Null
+$asked = Get-Content -LiteralPath (Join-Path $Folder 'out\asked\result.json') -Raw | ConvertFrom-Json
+check 'a request for an answer gets one, and no VM' ($asked.ok -and $asked.ended -ceq 'checked' -and -not $fake.calls.Count)
+$fake.no_switch = $true
+fails 'nor a yes where a run could not begin' @{ id = 'no-switch'; check = $true } 'no Default Switch'
+$fake.no_switch = $false
+refuses 'check' 1 'not true or false'
+
+# PowerShell looks for a command's module in the user's folder until the first line is done.
+$tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot 'runner.ps1'), [ref]$null, [ref]$null)
+$first = $tree.EndBlock.Statements[0]
+check 'it names the folder of its modules before anything' ($first.Extent.Text -match '\A\$env:PSModulePath = ' -and -not $first.Find({ $args[0] -is [Management.Automation.Language.CommandAst] }, $true))
+
+function says($word) {
+  try { & (Join-Path $Folder 'runner.ps1') @word | Out-Null; 'nothing' } catch { $_.Exception.Message }
+}
+check 'a word it does not know starts nothing' ((says @{ Other = $true }) -match 'parameter')
+check 'it is ready' ((says @{ Ready = $true }) -eq 'nothing')
+$fake.state = 'Running'
+$fake.notes = 'somebody''s own'
+$fake.path = "$Folder\workshop\vtr-databases" # not in work, though its name begins so
+check 'a VM of this name that is somebody else''s is refused' ((says @{ Ready = $true }) -match 'not this script')
+check 'and not deleted' ((says @{ Clear = $true }) -match 'not this script' -and $fake.state -eq 'Running')
+$fake.notes = 'made by vtr hyperv-runner; deleted after each run'
+check 'one that was cut off is told' ((says @{ Ready = $true }) -match 'cut off')
+check 'and deleted' ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None' -and -not $fake.harmed)
+foreach ($name in 'work', 'WORK') {
+  $fake.state = 'Running'
+  $fake.notes = ''
+  $fake.path = "$Folder\$name\vtr-databases"
+  check "one without a mark in $name too" ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None')
+}
+Remove-Item -LiteralPath (Join-Path $Folder 'config.json')
+check 'with its name it needs no config.json' ((says @{ Ready = $true; Machine = 'vtr-databases' }) -eq 'nothing')
+
+use_copy 'mine'
+check 'a copy for any other name starts nothing' ((says @{ Ready = $true }) -match 'names no machine')
+use_copy 'VTR-TEST'
+check 'nor in other letters' ((says @{ Ready = $true }) -match 'names no machine')
+
+use_copy 'vtr-test'
+refuses 'seconds' 3601 'not in 1\.\.3600'
+refuses 'memory_mb' 4098 'not in 64\.\.4096'
+refuses 'cores' 9 'not in 1\.\.8'
+refuses 'events' @(, (event 3601 'reset')) 'not in 0\.\.3600'
+
 go 'plain' @{ seconds = 3 }
+check 'it has no second disk' (-not ($fake.calls -like 'New-VHD*'))
 check 'the boot was heard' ($console -match 'boot 1')
 
 go 'until' @{ seconds = 9; until = @('tick 1.10') }
