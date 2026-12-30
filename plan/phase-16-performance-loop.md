@@ -184,6 +184,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] `web`: a refusal as a page. A site shows its visitors its "not found" page more
         carefully than most, and a refusal handler (`refusals.hpp`) gives a text alone: it
         has no response that a `web::page` could be written into (decision 0290).
+  - [ ] `web`: 47 mutation entries of how a page's piece is read at compile time were
+        written and have not run (30 minutes at most); none is in the spec.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
 - [ ] 14. For the suite, from the self-reviews of vtr's shop (2026-12-29):

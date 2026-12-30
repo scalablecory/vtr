@@ -1,7 +1,7 @@
 {
  "vtr": {
-  "sources": "29b99f819d3146a7ecc69f972d47530d560342a3716ca398db67037f243bb23d",
-  "settings": "one server at one address, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
+  "sources": "c386e18b5037d804afa4739abbd05cccaaedab69afc51b47bb1f45c986c0ecf8",
+  "settings": "one server, over HTTP/1.1 and HTTP/2, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
  },
  "tokio": {
   "sources": "03e7f69d6739118b1ce0e034e0371c580c77c3a2da9388f87a37c07b967b2d45",
