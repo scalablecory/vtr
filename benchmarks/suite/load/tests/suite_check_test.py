@@ -253,28 +253,28 @@ class Test(unittest.TestCase):
             'two h3': "vtr's shop speaks HTTP/3 on 1 processor at most so far, and has 2 here"})
         self.assertEqual(len(part.calls), 2)
 
-    def test_requests_under_way_at_the_end_are_said_in_a_cell_that_works(self):
-        def late(file):
-            its = right()
-            its['loads'][0]['runs'][0].update(unanswered=8620, asked=20_000)
-            suite.keep_json(file, its)
-        part = MadeUp(self.folder, does=late)
-        part.run(['many'], ['http1'])
-        why = 'answers, but 8,620 of 20,000 requests under way at the end'
-        self.assertEqual(part.cells, {'many http1': why})
-        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
-        self.assertTrue(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
-        self.assertEqual((lines[-3].split()[-1], lines[-1]), ('ok1)', '1) Tokio: ' + why))
+    def test_a_request_that_never_had_its_answer_is_a_fault_and_a_late_one_is_not(self):
+        def ends(**how):
+            def does(file):
+                its = right()
+                its['loads'][0]['runs'][0].update(**how)
+                suite.keep_json(file, its)
+            part = MadeUp(self.folder, does=does)
+            part.run(['many'], ['http1'])
+            return suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
+        lines, good = ends(unanswered=21, asked=20_000)
+        self.assertFalse(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 0 of 1 cells.'), lines[0])
+        self.assertEqual((lines[-3].split()[-1], lines[-1]),
+                         ('1)', '1) Tokio: 21 of 20,000 requests never had an answer'))
+        self.assertTrue(ends(rest_seconds=12.5)[1])
         # As report.cpp says it (add_silent): one that takes only so many looks like a slow one.
-        its = right()
-        its['loads'][0]['runs'][0].update(unanswered=8620, asked=20_000)
-        its['loads'][0]['report'] = 'P50\n6,027 of the 10,000 connections never had an answer: the'
-        self.assertEqual(suite_check.left_over(its),
-                         'answers, but 6,027 of the 10,000 connections never had an answer')
-        self.away = [7]  # and a fault still counts
-        part.run(['many'], ['http1'])
-        self.assertEqual(part.cells, {'many http1': 'a thread of the server left its processors'})
+        self.assertEqual(self.fault(lambda load: load.update(
+            runs=[{**load['runs'][0], 'unanswered': 8620}],
+            report='P50\n6,027 of the 10,000 connections never had an answer: the')),
+                         '6,027 of the 10,000 connections never had an answer')
+        self.away = [7]
+        self.assertTrue(ends()[0][-1].endswith('a thread of the server left its processors'))
 
     def test_each_row_of_the_suite_is_tried(self):
         asked = {**suite_rows.ROWS, 'more': suite_rows.Row('more', 'buy', connections=30_000)}

@@ -35,17 +35,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
         the requests with them, at 31,347 requests a second; of 40,000 the P99 is over 25
         s at 21,007. The one UDP socket drops the datagrams (the item on it below).
   - [x] The Linux web host's UDP socket holds 4 MiB while the server is busy, and the host says so where... (done: plan/done/phase-16-performance-loop.md)
-  - [ ] What a longer stall costs. A server of 3,000 connections at 2,000 requests a
-        second that was stopped for 0.5 s lost no datagram: 1.4 MiB waited, and were gone
-        50 ms later. Stopped for 2 s, 4 MiB were full with some 3,800 datagrams. Each
-        connection had one request under way, so 3,000 datagrams at most were new and the
-        others were repeats, which clients send at each probe timeout. The kernel dropped
-        1,379 datagrams during the stall and 1,012 in the 70 ms after it, while the server
-        worked through what it had; 170 ms after the stall nothing waited. The server was
-        then idle, and the clients whose requests were lost waited for their next probe, 2
-        s and more. That fits one earlier run of ten, which answered 1,259 requests a
-        second (5,283 datagrams dropped) without a stall made on purpose; it did not come
-        again, so its cause is not shown.
+  - [ ] What a longer stall costs: stopped for 0.5 s, a server of 3,000 connections lost
+        no datagram; stopped for 2 s some 2,400, and clients waited 2 s and more
+        ([detail](adhoc/phase-16-details.md#what-a-longer-stall-costs)).
+  - [ ] The shop's image on one core answers 2,430 requests a second with 10,000
+        connections by h2 on Hyper-V, and 11,000 with 32; by HTTP/1.1 14,053 with 10,000.
+        Not the handshakes, which are over before the count begins, and not TLS alone: h2c
+        is as slow. A trace to take
+        ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [x] A QUIC server takes what waits at its socket into memory of its own while it works, every 0.1 ms... (done: plan/done/phase-16-performance-loop.md)
     - [ ] A client that says goodbye in a datagram that gets lost holds its place until
           the idle timeout. Whether a full server should send a PING to who has been

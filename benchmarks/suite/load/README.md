@@ -224,11 +224,11 @@ python3 benchmarks/suite/suite_check.py FOLDER
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
 set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with many
-requests at once. A table says which work, and why the others do not. A server that still
-had requests to answer two seconds after the end works, and the table says how many. It
-takes ten minutes, or less with `--servers`, `--ways` and `--rows`, and may run on a busy
-computer: its numbers mean nothing. Programs that are not built from the sources that are
-there are refused, with the command that builds them.
+requests at once. A table says which work, and why the others do not. A request that got
+its answer late is no fault, and one that never got it is. It takes ten minutes, or less
+with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
+nothing. Programs that are not built from the sources that are there are refused, with the
+command that builds them.
 
 ### On Windows
 
@@ -536,8 +536,13 @@ it says "at least so much longer", or nothing.
   both at one `--rate`.
 - **Without `--rate` the times are those of a full server.** They grow with the number of
   connections, and say little about how long people wait.
-- **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
-  time is longer.
+- **After the end** the program waits for the answers that are still due, as long as they
+  come: until none has come for 5 seconds, and for 30 seconds at most. They are in the
+  times and not in the requests a second, and a line says how long they took when it was
+  over a second (`rest_seconds` in the file). A full server with 10,000 requests under way
+  needs seconds for them, and that is no fault.
+- **`>` before a time:** some requests never had an answer, or none in those 30 seconds,
+  so the true time is longer.
 - **The program's own delay** is told when it is over a tenth of the times, with a rate
   and without: a request had its place and went out later. The run is marked then. The
   program says too when it waited for a processor that another program had, and when a
@@ -609,7 +614,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_histogram_test` (13 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
-- `load_worker_test` (28 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (29 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.

@@ -46,6 +46,12 @@ struct piece_tally {
   }
 };
 
+// After the measured time a thread waits for the answers that are due: until none has come for the
+// first of these, and for the second at most. A server with 10,000 requests under way that does
+// 2,500 a second needs 4 s for them, and that is no fault.
+inline constexpr vtr::time::duration quiet_ends = vtr::time::seconds(5);
+inline constexpr vtr::time::duration waits_at_most = vtr::time::seconds(30);
+
 // What one thread saw, or several together.
 struct tally {
   histogram latency;  // of the right answers, and the waits of the unanswered
@@ -61,7 +67,11 @@ struct tally {
   std::uint64_t cut_off = 0;   // the server ended it without a whole answer, and nothing else
   // The same as idle_dropped below, for requests that may not be sent twice.
   std::uint64_t idle_lost = 0;
-  std::uint64_t unanswered = 0; // when the patience was over
+  std::uint64_t unanswered = 0; // when nobody waited for them any more (quiet_ends, waits_at_most)
+  // From the end of the measured time to the last answer after it; and whether answers still came
+  // when waits_at_most was over.
+  vtr::time::duration rest{};
+  bool rest_went_on = false;
   // Of the unanswered: those that never went out, since the server took no more on the connection.
   std::uint64_t never_sent = 0;
   std::string_view reset_with; // the code of the last of `cut_off`, if one came; of static storage
@@ -166,6 +176,8 @@ struct tally {
     cut_off += other.cut_off;
     idle_lost += other.idle_lost;
     unanswered += other.unanswered;
+    rest = std::max(rest, other.rest);
+    rest_went_on = rest_went_on || other.rest_went_on;
     never_sent += other.never_sent;
     if (!other.reset_with.empty())
       reset_with = other.reset_with;
