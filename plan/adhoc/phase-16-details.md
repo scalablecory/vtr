@@ -113,3 +113,20 @@ By reading, and by the trial image's counts with 10,000 connections:
 
 The executor's pass by time as well as by count costs a clock read for some resumptions,
 and it is not shown yet that a program needs it.
+
+## The tests with a database
+
+The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+    `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+    `/cached-queries`.
+- They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+  pipelining.
+
+## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
+
+The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
+baseline and traces.
+
+This and the next one wait: the owner, 2026-12-28, asked whether
+that computer may get the installs: "don't worry about the linux lead right now."
+Nobody asks again until the suite works on this PC.

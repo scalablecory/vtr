@@ -19,9 +19,11 @@ Beside each program a note says from which sources it was made (built.py).
 import glob
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -146,6 +148,51 @@ def tokio(profile='release', what=SHOP):
     return program
 
 
+def unpacked(crates):
+    """Each package that cargo has unpacked in `crates` and that is not whole any more, with the
+    time at which it lost files."""
+    for package in sorted(glob.glob(os.path.join(crates, 'registry/src/*/*/'))):
+        package = package.rstrip('/')
+        archive = package.replace('/registry/src/', '/registry/cache/') + '.crate'
+        if not os.path.exists(archive):
+            yield package, 0  # nothing says what it had, nor since when
+            continue
+        there = {os.path.relpath(os.path.join(folder, name), os.path.dirname(package))
+                 for folder, _, names in os.walk(package) for name in names}
+        with tarfile.open(archive) as files:
+            gone = [each.name for each in files if each.isfile() and each.name not in there]
+        if gone:
+            folders = {os.path.join(os.path.dirname(package), os.path.dirname(name))
+                       for name in gone}
+            yield package, max(os.path.getmtime(folder) if os.path.isdir(folder) else
+                               os.path.getmtime(package) for folder in folders)
+
+
+def mend(every):
+    """Windows' folder for temporary files gets cleaned, and what goes first are the files of
+    `every`/cargo that nobody read lately. Cargo does not see it, and a package's own build script
+    may leave out what is missing: a program was not linked for want of routines that aws-lc-sys
+    brings along. So such a package is unpacked again, from the archive that is there, and the files
+    that its script made since go, in the folder of each checkout."""
+    count, scripts = 0, set()
+    for package, when in unpacked(os.path.join(every, 'cargo')):
+        name = re.sub(r'-\d+\.\d+\.\d+.*', '', os.path.basename(package))
+        for made in glob.glob(os.path.join(every, '*/tokio/*/build', name + '-*')):
+            if (re.fullmatch(name + '-[0-9a-f]{16}', os.path.basename(made)) and
+                    glob.glob(os.path.join(made, 'out/*')) and  # else it only told of settings
+                    os.path.getmtime(made) > when):
+                its = os.path.join(os.path.dirname(os.path.dirname(made)), '.fingerprint',
+                                   os.path.basename(made))
+                shutil.rmtree(its, ignore_errors=True)  # by which cargo takes it for done
+                shutil.rmtree(made)
+                scripts.add(name)
+        shutil.rmtree(package)  # the last, so that a mend that was stopped goes on
+        count += 1
+    if count:
+        print('build: files were gone from %d packages, which are unpacked again. Built anew: %s'
+              % (count, ', '.join(sorted(scripts)) or 'none'), file=sys.stderr)
+
+
 def tokio_windows(what=SHOP):
     """By the compiler that is there. Its own cargo is called, since rustup's might fetch another
     one."""
@@ -157,9 +204,11 @@ def tokio_windows(what=SHOP):
     helper = beside()
     out = os.path.join(windows_out(), 'tokio')
     # For every checkout: cargo lets one at a time write there.
-    crates = os.path.join(windows_folder('TEMP'), 'vtr-suite/cargo')
+    every = os.path.join(windows_folder('TEMP'), 'vtr-suite')
+    crates = os.path.join(every, 'cargo')
     for folder in (out, crates):
         os.makedirs(folder, exist_ok=True)
+    mend(every)
     program = os.path.join(out, 'release', name + '.exe')
     tools = path(found[0])
     on_windows([helper, 'build', '3', tools + r'\cargo.exe', 'build', '--release', '--locked',

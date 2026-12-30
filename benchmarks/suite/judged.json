@@ -1,10 +1,41 @@
 {
  "vtr": {
-  "sources": "c386e18b5037d804afa4739abbd05cccaaedab69afc51b47bb1f45c986c0ecf8",
-  "settings": "one server, over HTTP/1.1 and HTTP/2, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
+  "sources": "12c3a27d9ec8720178e47e984c996b13c923043fc8be36e9180619c7e46671aa",
+  "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
+  "judged": {
+   "by": "Claude, an AI, from the project's own guidance",
+   "on": "2026-12-29",
+   "commit": "0d79fa63a",
+   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found.",
+   "warts": [
+    "Its processor cores share no connection to PostgreSQL and no turn for a password: an order or a sign-in can wait while another core is free, and P99 shows it.",
+    "With fewer than two connections to PostgreSQL for each core, an open transaction holds up all other statements of that core.",
+    "A sign-in asks memcached once more than those of the other two servers do.",
+    "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
+    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
+    "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all.",
+    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+   ]
+  }
+ },
+ "vtr-techempower": {
+  "sources": "12c3a27d9ec8720178e47e984c996b13c923043fc8be36e9180619c7e46671aa",
+  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
+  "judged": {
+   "by": "Claude, an AI, from the project's own guidance",
+   "on": "2026-12-29",
+   "commit": "0d79fa63a",
+   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library.",
+   "warts": [
+    "Its processor cores share no connection to PostgreSQL, so a request can wait while another core is free, and P99 shows it.",
+    "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
+    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
+    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+   ]
+  }
  },
  "tokio": {
-  "sources": "1ecdda716c84c25e1b4786af92872d77278596ac75acfe0451bb2f93872d443b",
+  "sources": "69361a98da8eccdd05b26fe8b605d351e20e816f6225cfecd74782cfd48c1c05",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -13,7 +44,7 @@
   }
  },
  "aspnet": {
-  "sources": "a1b6d2e1caaa3cab42cb43e707bf321c5d4dee672582627ae0e9e96eab44a2d8",
+  "sources": "788d8998d3f9f8e90fa4c8382961ef928881fde8ccb444c1bc73c4d508131839",
   "settings": "Kestrel and the thread pool with their own numbers of threads; Npgsql 11.0.0, which prepares up to 20 statements by itself; EnyimMemcachedCore 3.5.2 with at most 1000 connections, its own 10 s to connect and 9 s to read, while a call stops waiting for it after a second; /fortunes is a Razor component, the platform's own way, which is slower than the package RazorSlices of TechEmpower's entry",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -22,7 +53,7 @@
   }
  },
  "tokio-techempower": {
-  "sources": "1ecdda716c84c25e1b4786af92872d77278596ac75acfe0451bb2f93872d443b",
+  "sources": "69361a98da8eccdd05b26fe8b605d351e20e816f6225cfecd74782cfd48c1c05",
   "settings": "after the entry of axum at TechEmpower (frameworks/Rust/axum): on Linux each processor has a thread with a runtime, listeners on the same ports and one connection to PostgreSQL of its own; on Windows, which cannot share a port so, one runtime with a thread and a connection for each processor; Tokio 1.55.1, Axum 0.8.9, Hyper 1.13.1 with its experimental pipeline_flush, rustls 0.23.49, tokio-postgres 0.7.19, yarte 0.15.7, quick_cache 0.6.24; mimalloc; built for this very processor (target-cpu=native) with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -31,12 +62,12 @@
   }
  },
  "aspnet-techempower": {
-  "sources": "ef8e9d5d1fbb6cc77d5c014f91d4c56a659362cda1b44bb8407cfa4c680a3922",
+  "sources": "1c57b8d8c55ba7fb231483825c2390e4053dee934b6b523909a47cac57149335",
   "settings": "after the entry Minimal of ASP.NET Core at TechEmpower (frameworks/CSharp/aspnetcore), without its multiplexing: Npgsql 10.0.0, which prepares each statement at its first use and resets no connection; Dapper 2.1.66, but for the reads of /queries and /updates, which go out together; RazorSlices 0.9.5; no logging",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
    "on": "2026-12-29",
-   "says": "Yes: the code of the project's own Minimal entry; but its 18 connections went with multiplexing, which is off here, so its number has to be looked for."
+   "says": "Yes: the code of the project's own Minimal entry; but its 18 connections went with multiplexing, which is off here, so how many it needs has to be found by trying."
   }
  }
 }

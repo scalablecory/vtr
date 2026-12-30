@@ -144,7 +144,9 @@ private:
     return found_->rate * (1 + side * std::min(way, 0.2));
   }
   // The first of the two is the one at the higher rate. When they do not fit together, or the
-  // share is far from both, the rate stays the one that was found.
+  // share is far from both, the rate stays the one that was found. When both are on the same side
+  // of the share, it is that of the nearer one: nobody looked further out, and for a server whose
+  // share moves by itself the line went to a third of the rate.
   void looked_longer(point here, bool held) noexcept {
     if (!longer_look_ && held) {
       longer_look_ = here;
@@ -158,7 +160,7 @@ private:
     const double by_these = between(here, *longer_look_, wanted_);
     if (by_these < 0.4 * rate_ || by_these > 1.6 * rate_)
       return;
-    rate_ = by_these;
+    rate_ = std::clamp(by_these, here.rate, longer_look_->rate);
     steepness_ = steepness({rate_, wanted_}, *longer_look_);
   }
 

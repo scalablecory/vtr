@@ -110,9 +110,10 @@ class Fake(unittest.TestCase):
 
 class Refusals(Fake):
     def test_a_way_that_the_server_has_not_got_there_is_refused(self):
-        with mock.patch.object(suite, 'one_of_each_core', lambda _: [0, 1, 2, 3, 4, 5, 6, 7]):
+        with mock.patch.object(suite, 'one_of_each_core', lambda _: [0, 1, 2, 3, 4, 5, 6, 7]), \
+                mock.patch.object(suite.SERVERS['vtr'], 'most', {'h3': 1}):
             trace = self.trace('--way', 'h3', '--division', '2/2/4')
-        self.assertIn('speaks HTTP/3 on 1 processor', self.refused(trace))
+            self.assertIn('speaks HTTP/3 on 1 processor', self.refused(trace))
 
     def test_vtune_that_is_not_there_is_refused_with_its_commands(self):
         with mock.patch.object(suite_trace.vtune, 'vtune_path',
@@ -145,8 +146,8 @@ class Refusals(Fake):
 
     def test_an_old_program_is_refused_with_what_builds_it(self):
         with mock.patch.object(suite_trace, 'stale', lambda row: 'old: ' + row.target):
-            self.assertIn('build -p linux-clang shop', self.refused(self.trace('--with',
-                                                                              'samples')))
+            self.assertIn('build -p linux-clang-shipped shop',
+                          self.refused(self.trace('--with', 'samples')))
 
     def test_a_folder_with_files_is_left_alone(self):
         trace = self.trace('--with', 'samples')

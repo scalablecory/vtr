@@ -196,7 +196,8 @@ class All:
         if out := missing(self.said.servers, self.said.ways, todo):
             raise Stopped(2, '\n  '.join(['this is missing:', *out]))
         load = suite.not_built(suite.LOAD)
-        commands = (['tools/check.py build -p linux-clang load'] if load else []) + [
+        preset = suite.programs_of.SHIPPED
+        commands = (['tools/check.py build -p %s load' % preset] if load else []) + [
             its.target for its, _ in todo]
         for target in commands:
             print('-- %s' % target, flush=True)
