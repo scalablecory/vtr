@@ -14,7 +14,8 @@ sys.path[:0] = [os.path.join(HERE, '..'), os.path.join(ROOT, 'tools/netns')]
 import image  # noqa: E402
 import run_dir  # noqa: E402
 
-WORDS = ['--listen', '0.0.0.0:80', '--parked', '0.0.0.0:5900', '--parked-secrets', '5a' * 64]
+WORDS = ['--listen', '0.0.0.0:80', '--end-at', '0.0.0.0:9000', '--postgres', '192.0.2.1:25432',
+         '--memcached', '192.0.2.1:21211']
 
 
 def main():

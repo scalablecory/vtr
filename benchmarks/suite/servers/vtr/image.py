@@ -3,16 +3,15 @@
 
 Usage: image.py shop_uefi.img [--cores N] --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 ...
 
-The machine has one processor, or N. With --parked 127.0.0.1:PORT --parked-secrets HEX in the place
-of the two databases a joiner brings the connections to them (joined_network.hpp), as in Hyper-V, to
-the N ports from there on, and the machine ends after the joiner.
+The machine has one processor, or N. With --end-at 127.0.0.1:PORT the first connection to that port
+ends it.
 
-The words are those of the shop on Linux, and the addresses too: a connection to them goes into
-the machine, and the machine's to the databases come out of it, by QEMU's own network, or by a
+The other words are those of the shop on Linux, and the addresses too: a connection to them goes
+into the machine, and the machine's to the databases come out of it, by QEMU's own network, or by a
 cable when this runs under beside_the_image.py, as a test of the whole shop and every measurement
-need it. QEMU's network lets one connection wait at a port. The words are written into a
-copy of the image, with the texts of the certificate and the key, and the copy lives in memory
-alone. This process becomes QEMU, so whoever started it ends it with SIGTERM."""
+need it. QEMU's network lets one connection wait at a port. The words are written into a copy of the
+image, with the texts of the certificate and the key, and the copy lives in memory alone. This
+process becomes QEMU, so whoever started it ends it with SIGTERM."""
 import os
 import pwd
 import sys
@@ -33,14 +32,14 @@ class Wrong(Exception):
     """What the person who started this has to know."""
 
 
-def for_the_machine(words, cores=1):
+def for_the_machine(words):
     """(the words as the image is to have them, its ports)."""
     out, ports = [], []
     for at, word in enumerate(words):
         name = words[at - 1] if at % 2 else ''
-        if name.startswith('--listen') or name == '--parked':
+        if name.startswith('--listen') or name == '--end-at':
             port = int(word.rpartition(':')[2])
-            ports += range(port, port + cores) if name == '--parked' else [port]
+            ports.append(port)
             word = '0.0.0.0:%d' % port
         elif name in ('--postgres', '--memcached') and word.startswith('127.0.0.1:'):
             word = HOST + word[len('127.0.0.1'):]
@@ -94,7 +93,7 @@ def main():
     try:
         with open(sys.argv[1], 'rb') as f:
             image = f.read()
-        words, ports = for_the_machine(words, cores)
+        words, ports = for_the_machine(words)
         disk = in_memory('disk', written_into(image, words))
     except (OSError, Wrong) as why:
         print('image:', why, file=sys.stderr)

@@ -18,6 +18,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
 import database  # noqa: E402
+import on_hyperv  # noqa: E402
 import on_windows  # noqa: E402
 import programs  # noqa: E402
 import suite  # noqa: E402
@@ -557,13 +558,8 @@ class Test(unittest.TestCase):
         self.assertEqual(part.cells, {
             'me http1': '', 'me h3': '', 'two http1': '', 'two h3': one, 'two-rate http1': '',
             'two-rate h3': one})
-        shop = suite.AsMachine(None, types.SimpleNamespace(databases=[0], server=[0]), None, [])
-        # What carries memcached's bytes into WSL for it computes for the databases.
-        self.assertEqual(shop.data.ports(),
-                         [shop.data.postgres, shop.data.memcached, shop.data.each_way])
-        program = suite.Measured(['shop'], 'http1', types.SimpleNamespace(
+        shop = suite.AsMachine(on_hyperv.Here(['x']), types.SimpleNamespace(
             databases=[0], server=[0]), None, [])
-        self.assertEqual(program.data.ports(), [program.data.postgres, program.data.memcached])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
         self.assertEqual(shop.address('h2c'), ['http://at--listen-h2c', '--http2', '--elsewhere'])
         # The load tool's guard lets no datagram to a machine without this word.

@@ -1,9 +1,11 @@
 """The suite with the servers and the load tool as programs of Windows (suite.py --windows).
 
-PostgreSQL and memcached stay in WSL, as does this script; Windows' programs reach them there. Each
-server and the load tool run in a job object, on the processors that the division gives them, by
-Windows' numbers (servers/beside/Beside.cs). WSL is a virtual machine whose processors Windows puts
-where it likes, so the databases can be on any of them.
+PostgreSQL and memcached stay in WSL, as does this script. The servers call them at WSL's own
+address (database.own_address), not at Windows' 127.0.0.1, whose way into WSL stands still when much
+goes both ways on one connection. Each server and the load tool run in a job object, on the
+processors that the division gives them, by Windows' numbers (servers/beside/Beside.cs). WSL is a
+virtual machine whose processors Windows puts where it likes, so the databases can be on any of
+them.
 """
 import contextlib
 import fcntl
@@ -16,10 +18,9 @@ import beside
 
 TREE = 'build/windows-clang'
 LOAD = TREE + '/vtr/load/load.exe'
-PLACE = ('The databases ran in WSL, whose processors Windows puts where it likes: at times they '
-         'may have stood in the way of the server or the load tool. When much goes both ways on '
-         'one connection, WSL can hold it up for good: where a run says "not the cache\'s '
-         'usual work", the misses may be from that, and not the server\'s.')
+PLACE = ('The databases ran in WSL, and each server called them there itself, at the address that '
+         'WSL has on its own network with Windows. Windows puts the processors of WSL where it '
+         'likes: at times the databases may have stood in the way of the server or the load tool.')
 # Options of the load tool whose value is a file's name.
 FILES = ('--trust', '--result')
 NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'
