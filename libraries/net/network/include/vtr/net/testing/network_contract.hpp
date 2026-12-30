@@ -210,6 +210,36 @@ vtr::task<void> datagrams(Fixture& fixture, io::testing::report& results) {
   VTR_CONTRACT(results, in.status->source == one.local_endpoint());
 }
 
+// A socket that asks to hold more than a new one does has all that come while its program is busy,
+// in their order. One socket is all that a server over UDP has for its clients.
+template <class Fixture>
+vtr::task<void> holds_datagrams(Fixture& fixture, io::testing::report& results) {
+  constexpr std::size_t crowd = 100;
+  auto& net = fixture.network();
+  auto one = net.bind({fixture.own_address(), 0});
+  auto other = net.bind({fixture.own_address(), 0});
+  std::array<char, 200> line; // the system may allow less, and says so: enough for these
+  (void)net.hold_datagrams(other, crowd * 2048, line);
+  std::array<std::byte, 1> sent, room;
+  for (std::size_t i = 0; i < crowd; ++i) {
+    const char number = static_cast<char>(i);
+    auto out = co_await one.send_to(holding(sent, {&number, 1}), other.local_endpoint());
+    VTR_CONTRACT(results, out.status && *out.status == 1);
+    // On the way there is room for some, and for one while the way is not known yet.
+    if (i % 8 == 0)
+      (void)co_await net.loop().sleep_for(time::milliseconds(2));
+  }
+  (void)co_await net.loop().sleep_for(time::milliseconds(20)); // all have arrived
+  for (std::size_t i = 0; i < crowd; ++i) {
+    io::cancel_source lost;
+    const exec::executor::deadline limit(net.loop(), lost, net.loop().now() + time::seconds(5));
+    auto in = co_await other.receive_from(vtr::lease::borrow(room), lost.token());
+    VTR_CONTRACT(results, in.status && in.status->size == 1);
+    VTR_CONTRACT(results, static_cast<std::size_t>(in.buffer.bytes()[0]) == i);
+    VTR_CONTRACT(results, in.status->source == one.local_endpoint());
+  }
+}
+
 // The network's resolver answers an address that is a text, of either family.
 template <class Fixture>
 vtr::task<void> finds_names(Fixture& fixture, io::testing::report& results) {
@@ -237,8 +267,9 @@ vtr::task<void> has_time_and_chance(Fixture& fixture, io::testing::report& resul
 } // namespace network_cases
 
 inline constexpr const char* network_case_names[] = {
-    "connects", "arrived_wins", "late_stop", "stopped_before_read", "refused",
-    "stopped",  "port_taken",   "datagrams", "finds_names",         "has_time_and_chance"};
+    "connects",        "arrived_wins", "late_stop",          "stopped_before_read",
+    "refused",         "stopped",      "port_taken",         "datagrams",
+    "holds_datagrams", "finds_names",  "has_time_and_chance"};
 
 // Runs the case `name` of network_case_names; the report says what did not hold.
 template <class Fixture>
@@ -257,6 +288,7 @@ io::testing::report run_network_case(Fixture& fixture, std::string_view name) {
                          {"stopped", &stopped<Fixture>},
                          {"port_taken", &port_taken<Fixture>},
                          {"datagrams", &datagrams<Fixture>},
+                         {"holds_datagrams", &holds_datagrams<Fixture>},
                          {"finds_names", &finds_names<Fixture>},
                          {"has_time_and_chance", &has_time_and_chance<Fixture>}};
   static_assert(std::size(cases) == std::size(network_case_names));

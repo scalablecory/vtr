@@ -73,7 +73,9 @@ port unreachable delivered to the sender's socket, the ICMP token bucket, forged
 errors outside the TCP window, path MTU discovery through a simulated router
 (fragmentation needed with and without the next-hop MTU, a black hole, forged errors, UDP,
 ageing back up), IGMP timers, suppression and Leave, address defense, and two probe series
-on one stack (`probe_series`: neither reads nor ends the other's).
+on one stack (`probe_series`: neither reads nor ends the other's), and what a UDP socket
+holds (as many as asked for, in order, over several pages and with reads between; eight
+with little memory or none; all given back when they are read or the socket is closed).
 `tests/netstack_tables_test.cpp` covers the tables (decision 0113 item 15): one run from
 the page source, given back at destruction; a refused run thrown as `out_of_space`; each
 limit refused past its bound with `invalid_argument` before a run is taken, and taken at

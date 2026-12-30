@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The contract suite has a case for `hold_datagrams`, which every network with sockets of
+  its own has: 100 datagrams that come while the program is busy are all there, in order.
+Usage guide unchanged: a server's library asks, and a program does not.
 - `net::together` works in an image, where its object has pages of its own.
 Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
