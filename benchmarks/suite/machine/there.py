@@ -63,6 +63,17 @@ class Databases(database.Databases):
     def log_from(self, begin):
         return self.way.run('tail', '-c', '+%d' % (begin + 1), self.there + '/run/postgres.log')
 
+    def logs(self):
+        """What it can still bring here: a machine that is gone brings none."""
+        names = super().logs()
+        for name in names:
+            with contextlib.suppress(FileNotFoundError):  # an earlier run's
+                os.unlink(name)
+            with contextlib.suppress(control.Lost):
+                said = self.way.run('cat', '%s/run/%s' % (self.there, os.path.basename(name)))
+                self.write(name, said.encode())
+        return names
+
     def serve(self):
         """The service there, with this checkout's own files."""
         self.way.send(self.there + '/suite', [os.path.join(SUITE, each) for each in FILES])

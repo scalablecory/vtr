@@ -191,6 +191,23 @@ class There(unittest.TestCase):
         with self.assertRaisesRegex(database.Missing, 'no room'):
             self.ask('{"why": "no room"}\n')
 
+    def test_their_logs_come_here_unless_the_machine_is_gone(self):
+        its = object.__new__(there.Databases)
+        its.way, its.there, its.sockets = mock.Mock(), '/srv/shop', folder_of(self)
+        for name in ('postgres.log', 'memcached.log'):
+            with open(os.path.join(its.sockets, name), 'w', encoding='utf-8') as f:
+                f.write('an earlier run')
+
+        def run(*command):
+            if command != ('cat', '/srv/shop/run/postgres.log'):
+                raise control.Lost('gone')
+            return 'said there'
+        its.way.run = run
+        postgres, memcached = its.logs()
+        with open(postgres, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'said there')
+        self.assertFalse(os.path.exists(memcached))
+
 
 class Serve(unittest.TestCase):
     def setUp(self):

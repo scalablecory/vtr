@@ -347,3 +347,17 @@ sessions and cross-origin rules as filters; HTTP caching last.
 - From phase 13g (2026-12-17), which had it from phase 10's "M4 itself" (the web-app's
   AArch64 TLS image, beside the web-app rewrite above):
   - [ ] The AArch64 TLS image tested (no test runs it).
+
+### The rest of the PostgreSQL and memcached clients (from phase 12r, 2026-12-30)
+
+- [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
+      benchmarks of both.
+  - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
+  - [x] memcached: guide, examples, `memcached_bench`.
+  - [ ] postgres, memcached: the benchmarks' numbers, on a quiet machine.
+  - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
+        number in `core::failure` costs hello_web 96 bytes without being used.)
+  - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in
+        their own forms.
+  - [ ] TCP keepalive in the networks: a machine that loses its power under a statement is
+        noticed only at the call's limit.

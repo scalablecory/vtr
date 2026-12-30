@@ -451,6 +451,10 @@ class Databases:
             f.seek(begin)
             return f.read()
 
+    def logs(self):
+        """The files of this computer with all that both said, if there are any."""
+        return [os.path.join(self.sockets, name + '.log') for name in ('postgres', 'memcached')]
+
     def stop(self):
         self.stop_memcached()
         self.stop_postgres()

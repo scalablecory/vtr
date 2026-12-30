@@ -251,27 +251,32 @@ void line::finish(request& one, request::end how) noexcept {
     pool_->settle();
 }
 
-std::optional<error> line::send(request& one) noexcept {
+std::optional<error> line::add(request& one, bool follows) noexcept {
   const std::uint64_t size = session_.size_of(one);
   if (size > session::most_message)
     return error::wrong_value;
   const auto room = gathers_.more(static_cast<std::size_t>(size));
   if (room.empty())
     return error::no_memory;
-  // A transaction's statements that go out together do not stand behind anybody else's.
+  // Statements that go out together, or in one transaction, do not stand behind anybody else's.
   const bool same_loan = lent_ && sent_in_ == loan_.number;
   sent_in_ = lent_ ? loan_.number : 0;
   if (under_way() == 0)
     front_since_ = loop_->now();
-  else if (pool_ != nullptr && !same_loan)
+  else if (pool_ != nullptr && !same_loan && !follows)
     pool_->count_behind();
   one.at = added_;
   message_writer out(room);
   session_.send(one, out);
   added_ += size;
   gathers_.added(static_cast<std::size_t>(size));
-  bell.ring();
   return std::nullopt;
+}
+std::optional<error> line::send(request& one) noexcept {
+  const auto wrong = add(one, false);
+  if (!wrong)
+    bell.ring();
+  return wrong;
 }
 std::span<std::byte> line::to_send() noexcept {
   if (closing() || canceling_) // the cancel request must not hit what would go out now
@@ -296,6 +301,11 @@ void line::leave(request& one) noexcept {
 
 void line::time_came(exec::timer* self) noexcept { static_cast<watch*>(self)->of->look(); }
 
+// So much of a batch is left, and nobody waits for any of it, that no statement can go behind it.
+// Then the line ends: a cancel request ends one statement alone.
+bool line::all_for_nobody() const noexcept {
+  return under_way() == abandoned_ && abandoned_ > pool::most_on_one;
+}
 // Somebody left a second ago, or the server was asked to give a statement up and did not. As
 // long as answers come, or somebody waits for the first one, the line is left alone: a late
 // caller does not end the statements of others.
@@ -305,6 +315,8 @@ void line::look() noexcept {
   if (looking_ && seen_ == finished_)
     return pool_->silent(*this);
   if (stuck_ && seen_ == finished_)
+    return close();
+  if (all_for_nobody() && seen_ != finished_) // else what runs for long is given up first
     return close();
   if (seen_ != finished_ || !static_cast<const request*>(session_.front())->abandoned) {
     seen_ = finished_;
@@ -327,8 +339,9 @@ void line::give_up_abandoned() noexcept {
 }
 void line::cancel_ended(bool in_doubt) noexcept {
   canceling_ = false;
-  if (in_doubt && !closing())
-    close(); // it may still come, and hit whatever runs here by then
+  // It may still come, and hit whatever runs here by then; or it ended one of very many.
+  if ((in_doubt || all_for_nobody()) && !closing())
+    close();
   if (!gathers_.empty())
     bell.ring();
   if (pool_ != nullptr)

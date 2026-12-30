@@ -457,13 +457,14 @@ class Suite:
     piece, until_warm = warming.PIECE, staticmethod(warming.until_steady)  # of the warm-up
     settles = SHORT_WARM_UP
     trial = one_of_several = False
+    contract = None  # the folder of suite_contract.py, whose notes are taken
+    at_most, sought = 20, suite_page.SHARES  # seconds of a look for the rates, and of which shares
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None,
                  row=suite_rows.ROWS['browse'], shared=None):
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
         self.shared = shared or folder
         self.tuned = given is not None
-        self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
         self.starts, self.placed, self.all_elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.on_windows = LOAD == on_windows.LOAD
@@ -478,8 +479,10 @@ class Suite:
         self.programs = {name: self.placed.get(its.name) or os.path.join(ROOT, its.program)
                          for name, its in self.of.items()}
         self.elsewhere = [name for name, its in self.of.items() if its.name in self.all_elsewhere]
-        # A program without arguments chooses by itself: what was found for the shop is not for it.
-        self.given = {name: {what: given[name][what] for what in PLAIN} if given and its.arguments
+        # Of the program itself: what was found for a shop is not for TechEmpower's tests.
+        found = {name: (given or {}).get(its.name) for name, its in self.of.items()}
+        self.notes = {name: its['note'] for name, its in found.items() if its}
+        self.given = {name: {what: found[name][what] for what in PLAIN} if found[name]
                       else {'arguments': its.starts_with(len(self.division.server)),
                             'environment': {}}
                       for name, its in self.of.items()}
@@ -549,7 +552,8 @@ class Suite:
                 **self.given[name], 'note': self.notes.get(name, ''),
                 'ours': SERVERS[name].ours} for name in self.servers}
             keep_json(self.path('programs.json'), {
-                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each})
+                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
+                'normal priority': on_windows.beside.at_normal_priority})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -571,6 +575,10 @@ class Suite:
     def is_elsewhere(self, name):
         """Whether built.py knows nothing of it."""
         return SERVERS[name].ours or name in self.elsewhere
+
+    def has_a_verdict(self):
+        """Whether other programs could spoil what it says."""
+        return self.starts > 1 and not self.trial
 
     # The steps.
 
@@ -597,18 +605,39 @@ class Suite:
             (self.warmth_of(name) or {'seconds': warming.SHORTEST})['seconds'])
                                  for name in names) / 60
 
+    def program_digest(self, name):
+        return read_json(self.path('suite.json'))['the program of ' + name]
+
+    def conformance_of(self, name):
+        """What a note is about, apart from the ways."""
+        return {'program': self.program_digest(name), 'part': self.row.part,
+                'processors': self.division.server, **self.given[name]}
+
     def conformance_note(self, name):
         """Rows of the same part, by the same ways and settings, share it."""
-        program = read_json(self.path('suite.json'))['the program of ' + name]
-        same = json.dumps([self.spoken(name), self.given[name], program])
+        same = json.dumps([self.spoken(name), self.conformance_of(name)])
         return os.path.join(self.shared, 'conformance-%s-%s-%s.json' % (
             name, self.row.part, hashlib.sha256(same.encode()).hexdigest()[:8]))
+
+    def asked_before(self, name):
+        """The note of suite_contract.py on the same, by these ways at least; None: there is none.
+        A server with settings that connections.py found has not been asked yet."""
+        begin = 'conformance-%s-%s-' % (name, self.row.part)
+        for file in sorted(os.listdir(self.contract)) if self.contract else ():
+            if file.startswith(begin) and file.endswith('.json'):
+                kept = read_json(os.path.join(self.contract, file))
+                if kept['of'] == self.conformance_of(name) and set(self.spoken(name)) <= set(
+                        kept['ways']):
+                    return kept
+        return None
 
     def conforms(self, name):
         """Why the server does not do what the contract says; empty: it does. Kept in the folder,
         with the output of the cases."""
         note = self.conformance_note(name)
-        if (kept := read_json(note)) is None:
+        if (kept := read_json(note)) is None and (kept := self.asked_before(name)):
+            keep_json(note, kept)
+        if kept is None:
             print('%s: does it do what the contract says?' % suite_page.TITLES[name], flush=True)
             left_out = [way for way in suite_page.WAYS if way not in self.speaks(name)]
             if self.row.part == 'techempower':
@@ -630,7 +659,10 @@ class Suite:
             wrong = next((line for line in lines if line.startswith(('FAIL:', 'ERROR:'))),
                          lines[-1] if lines else 'it said nothing')
             kept = {'why': '' if code in (0, 3) else
-                    'it does not do what the contract says: ' + wrong}
+                    'it does not do what the contract says: ' + wrong,
+                    'ways': self.spoken(name), 'of': self.conformance_of(name),
+                    'left out': [line for line in lines if 'not run: ' in line
+                                 or line.endswith(' skipped')]}
             keep_json(note, kept)
         return kept['why']
 
@@ -732,10 +764,11 @@ class Suite:
         result, text = (self.path('found-%s-%s.%s' % (name, way, end)) for end in ('json', 'txt'))
         remove(result, text)
         with open(text, 'w', encoding='utf-8') as said:
-            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds', '5',
+            self.ask(name, shop, way, said, '--warm-up', str(self.settles), '--seconds',
+                     str(min(5, self.at_most)),
                      # All starts use these rates, and an uneven server's need more looks.
-                     '--seconds-at-most', '20',
-                     '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
+                     '--seconds-at-most', str(self.at_most),
+                     '--server-cpu', ','.join(map(str, self.sought)), '--result', result)
         if not os.path.exists(result):
             raise Cannot('the rates of %s by %s were not found: %s' % (
                 name, suite_page.WAYS[way], last_line(text)))
@@ -761,7 +794,7 @@ class Suite:
             return None
         for row, _, _ in rows:  # of one that was broken off
             remove('%s-%s.json' % (base, row), '%s-%s.txt' % (base, row))
-        note = {'failed': '', 'busy': wait_for_quiet(PATIENCE if self.starts > 1 else 0)}
+        note = {'failed': '', 'busy': wait_for_quiet(PATIENCE if self.has_a_verdict() else 0)}
         # Another row is the first one in each turn: what the rows before it have left in the
         # database falls on all alike.
         first = turn % len(rows)
@@ -868,8 +901,9 @@ class Suite:
             out.said.append(its.text())
         elif self.on_windows:
             out.said.append(on_windows.PLACE)
-        if self.on_windows:
-            out.said.append(on_windows.PAUSES)
+        # Of the start of this folder, not of today.
+        if self.on_windows and programs.get('normal priority'):
+            out.said.append(on_windows.PRIORITY)
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -900,8 +934,11 @@ class Suite:
             self.look()
             self.begin()
             print(self.division.text())
-            with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE) if self.starts > 1
-                  else contextlib.nullcontext()):  # a trial has no verdict that others could spoil
+            if self.has_a_verdict() and self.starts < suite_page.ENOUGH:
+                print('THE PAGE WILL NOT SAY WHO IS FASTER: that takes --starts %d or more.' %
+                      suite_page.ENOUGH, flush=True)
+            with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE)
+                  if self.has_a_verdict() else contextlib.nullcontext()):
                 names = [name for name in self.servers
                          if self.spoken(name) and not self.conforms(name)]
                 rates = {}
@@ -941,18 +978,23 @@ class Suite:
 
 class Trial(Suite):
     """The same path from the start to the page with loads of a second, to see whether it works.
-    What takes minutes is left out: the contract, the search for the rates, and warming up."""
-    piece, settles, trial = 2, 0, True
+    What takes minutes is left out, or done once: where `searches` is set one rate is looked for,
+    by one way for each server, on a server that warmed up by the rule. What the contract says is
+    asked when the folder of suite_contract.py is given, and this has not been asked."""
+    piece, settles, trial, at_most, sought = 2, 0, True, 2, (50,)
     held = {'25': 20, '50': 40, '75': 60}  # rates that each server holds, also at `login`
+    most_pieces = 5  # one more than the rule needs at least
+    searches = warms_by_the_rule = False
 
-    @staticmethod
-    def until_warm(piece):
+    def until_warm(self, piece):
+        if self.warms_by_the_rule:
+            return warming.until_steady(piece, self.piece, self.most_pieces)
         rate, disturbed = piece()
-        return {'seconds': Trial.piece, 'steady': True, 'rate': rate, 'disturbed': disturbed,
+        return {'seconds': self.piece, 'steady': True, 'rate': rate, 'disturbed': disturbed,
                 'rates': [rate]}
 
     def conforms(self, name):
-        return ''
+        return super().conforms(name) if self.contract else ''
 
     def excused(self, name, row):
         """What the server is known not to have is no fault that a trial has found."""
@@ -960,7 +1002,29 @@ class Trial(Suite):
         return not self.spoken(name) or way in self.ways and bool(self.not_there(name, way))
 
     def rates_of(self, name):
-        return dict.fromkeys(self.spoken(name), self.held)
+        """Those that were found by one way, and for the others what each server holds. On a busy
+        computer a share can have no rate: that is told, and is no fault."""
+        spoken = self.spoken(name)
+        out = {way: dict(self.held) for way in spoken}
+        if not self.searches:
+            return out
+        way, note = spoken[self.servers.index(name) % len(spoken)], self.path(
+            'found-%s.json' % name)
+        if (found := read_json(note)) is None:
+            print('%s: at which rate does it use 50 %% of its processors, by %s?' % (
+                suite_page.TITLES[name], suite_page.WAYS[way]), flush=True)
+            for_all, self.cold, self.warms_by_the_rule = self.cold, self.cold_for(45), True
+            try:
+                with self.running(name) as shop:
+                    keep_json(self.path('warm-up-%s.json' % name),
+                              self.warm(name, shop, spoken, self.path('found-' + name)))
+                    found = self.rates_by_way(name, shop, way)
+            finally:
+                self.cold, self.warms_by_the_rule = for_all, False
+            keep_json(note, found)
+            print('  ' + ', '.join('%s %%: %s' % one for one in found.items()), flush=True)
+        out[way].update((share, rate) for share, rate in found.items() if isinstance(rate, int))
+        return out
 
     def seconds_of(self, rate):
         # The first answer of each of 10,000 takes a slow server several seconds.
@@ -968,12 +1032,14 @@ class Trial(Suite):
 
     def minutes(self, names):
         many = len(self.ways) + 1 + len(suite_page.share_rows(self.ways))
-        return len(names) * (10 + many * (1 + self.seconds_of(0))) / 60
+        return self.starts * len(names) * (10 + many * (1 + self.seconds_of(0))) / 60
 
     def measure(self, rows):
-        self.set_aside(0, [name for name in rows  # of an earlier command
-                           if (read_json(self.base(name, 0) + '.json') or {}).get('failed')])
-        self.one_turn(0, rows)
+        for turn in range(self.starts):
+            self.set_aside(turn, [
+                name for name in rows  # of an earlier command
+                if (read_json(self.base(name, turn) + '.json') or {}).get('failed')])
+            self.one_turn(turn, rows)
 
 
 class Rows:
@@ -1010,9 +1076,9 @@ class Rows:
 
 
 def settings_in(name, division, servers):
-    """What the file of --settings, as connections.py writes it, has for these servers: {server:
-    {'arguments': [text], 'environment': {name: text}, 'note': a sentence for the page or ''}}. The
-    best settings depend on the division, so the file has its own."""
+    """What the file of --settings, as connections.py writes it, has: by a program's name in
+    programs.py {'arguments': [text], 'environment': {name: text}, 'note': text for the page or ''}.
+    The best settings depend on the division, so the file has its own."""
     given = read_json(name)
     if given is None:
         raise Cannot('--settings: there is no file %s' % name)
@@ -1027,8 +1093,8 @@ def settings_in(name, division, servers):
                 and isinstance(its['environment'], dict) and texts(its['environment'].values()))
     if (not isinstance(given, dict) or set(given) != {'division', 'servers'}
             or not isinstance(given['servers'], dict)
-            or not all(server in SERVERS and right(its)
-                       for server, its in given['servers'].items())):
+            or not all(program in (*SERVERS, *programs_of.LOOKED_FOR) and right(its)
+                       for program, its in given['servers'].items())):
         raise Cannot('%s is not a file of connections.py: it has "division", three lists of '
                      'processors, and "servers", where each of %s has "arguments", "environment" '
                      'and "note"' % (name, ', '.join(SERVERS)))
@@ -1037,7 +1103,9 @@ def settings_in(name, division, servers):
         raise Cannot('%s was found with the server, the load tool and the databases on processors '
                      '%s, and here they are on %s: look again with this --division' % (
                          name, given['division'], ours))
-    if missing := [server for server in servers if server not in given['servers']]:
+    wanted = [*servers, *(name for name in map(programs_of.found_as, servers)
+                          if name in programs_of.LOOKED_FOR)]
+    if missing := [name for name in wanted if name not in given['servers']]:
         raise Cannot('%s has no settings for %s: look for them too, or leave it out with '
                      '--servers' % (name, ', '.join(missing)))
     return given['servers']
@@ -1100,19 +1168,27 @@ def made_of(said):
 def asked_for(words):
     parser = options_of(__doc__)
     parser.add_argument('--ways', default=','.join(suite_page.WAYS))
-    parser.add_argument('--starts', type=int, default=10)
+    parser.add_argument('--starts', type=int, help='10, and 1 with --try')
     parser.add_argument('--rows', help='all, or some of these, each in a folder of its own: ' +
                         ', '.join(suite_rows.ROWS))
+    parser.add_argument('--contract', metavar='FOLDER',
+                        help='of suite_contract.py: what it asked is not asked again')
     parser.add_argument('--try', action='store_true', dest='trial',
                         help='one start with loads of a second: whether it works')
     said = parser.parse_args(words)
-    if said.starts < 1:
+    kind, starts = (Trial, 1) if said.trial else (Suite, 10)
+    on_windows.beside.at_normal_priority = said.windows and not said.trial
+    starts = starts if said.starts is None else said.starts
+    if starts < 1:
         raise Cannot('--starts takes 1 or more')
+    if said.contract and not os.path.isdir(said.contract):
+        raise Cannot('--contract: there is no folder %s' % said.contract)
     ways, both = names_of(said.ways, suite_page.WAYS, 'ways'), made_of(said)
-    kind, starts = (Trial, 1) if said.trial else (Suite, said.starts)
     if said.rows is None:
-        return kind(ways=ways, starts=starts, **both)
-    folder, made = both.pop('folder'), {}
+        its = kind(ways=ways, starts=starts, **both)
+        its.contract, its.searches = said.contract, True
+        return its
+    folder, made, parts = both.pop('folder'), {}, set()
     rows = ','.join(suite_rows.ROWS) if said.rows == 'all' else said.rows
     for name in names_of(rows, suite_rows.ROWS, 'rows'):
         row = suite_rows.ROWS[name]
@@ -1121,6 +1197,9 @@ def asked_for(words):
             raise Cannot('--rows: %s is measured by %s alone' % (name, ', '.join(row.ways)))
         made[name] = kind(os.path.join(folder, name), ways=its, starts=starts, row=row,
                           shared=folder, **both)
+        made[name].contract = said.contract
+        made[name].searches = row.part not in parts  # in a trial: once for each program
+        parts.add(row.part)
     return Rows(folder, made)
 
 

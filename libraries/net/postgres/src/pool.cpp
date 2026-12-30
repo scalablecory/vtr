@@ -70,22 +70,6 @@ std::optional<address_parts> parts_of(std::string_view address) noexcept {
   return out;
 }
 
-bool only_reads(const question& what) noexcept {
-  return what.said.effect == statement_effect::reads;
-}
-
-// Counts a call for as long as its frame is there.
-class inside {
-public:
-  explicit inside(std::size_t& calls) noexcept : calls_(&calls) { ++calls; }
-  inside(const inside&) = delete;
-  inside& operator=(const inside&) = delete;
-  ~inside() { --*calls_; }
-
-private:
-  std::size_t* calls_;
-};
-
 // Behind a COMMIT that nobody has heard good news of, a rollback() is no mistake.
 class unless_kept {
 public:
@@ -523,29 +507,31 @@ asked pool::put(line& on, const question& what) {
   return {on, *made};
 }
 
-void pool::rows_of_no_use(const question& what, error why) {
-  raise_error(undone(what) || only_reads(what) ? why : error::kept_unread);
+error pool::why_no_use(const question& what, error why) noexcept {
+  return undone(what) || only_reads(what) ? why : error::kept_unread;
 }
+void pool::rows_of_no_use(const question& what, error why) { raise_error(why_no_use(what, why)); }
 
-// Looks why a statement gave nothing. Returns when it is to be sent once more, and throws for
-// everything else.
-void pool::judge(const request& one, const question& what, bool may_repeat) {
+// Why a statement gave nothing; empty when it is to be sent once more.
+std::optional<error> pool::judge(const request& one, const question& what,
+                                 bool may_repeat) noexcept {
   switch (one.how) {
   case request::end::answered:
     if (*one.failure == error::maybe_done) // it failed, and may have kept a part before
-      raise_error(error::maybe_done);
+      return error::maybe_done;
     if (!one.nothing_done) // it ran
-      rows_of_no_use(what, *one.failure);
+      return why_no_use(what, *one.failure);
     if (one.again && may_repeat)
-      return;
-    raise_error(*one.failure);
+      return std::nullopt;
+    return *one.failure;
   case request::end::unsent:
     if (may_repeat)
-      return; // nobody has seen it: it goes to another
-    raise_error(error::connection_lost);
+      return std::nullopt; // nobody has seen it: it goes to another
+    return error::connection_lost;
   case request::end::lost:
-    raise_error(undone(what) || only_reads(what) ? one.reason : error::maybe_done);
+    break;
   }
+  return undone(what) || only_reads(what) ? one.reason : error::maybe_done;
 }
 
 // Whether nothing will be kept of a statement that was sent: its transaction has not sent its
@@ -618,8 +604,9 @@ task<asked> pool::ask_now(question what, io::cancel_token stop) {
     }
     if (one->how == request::end::answered && !one->failure)
       co_return one;
-    // It can be sent once more, or this throws.
-    judge(*one.operator->(), what, in == nullptr && (!one->again || !forgotten));
+    if (const auto why =
+            judge(*one.operator->(), what, in == nullptr && (!one->again || !forgotten)))
+      raise_error(*why);
     forgotten = forgotten || one->again;
     if (loop_->now() >= end)
       raise_error(error::timed_out);

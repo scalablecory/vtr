@@ -1,12 +1,12 @@
 {
  "vtr": {
-  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
+  "sources": "d41950b98bbbaae9f2ebe2acb79e9263b475adf3db679ba9929ddf0b59018ee9",
   "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
-   "on": "2026-12-29",
-   "commit": "0d79fa63a",
-   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found.",
+   "on": "2026-12-30",
+   "commit": "b489a35f5",
+   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found (the whole, 2026-12-29). Its eight calls are the same since then; they were read again beside the other two servers, and of vtr's libraries what changed in the clients of PostgreSQL and memcached: nothing there is made for the benchmark alone (another reader, 2026-12-30).",
    "warts": [
     "Its processor cores share no connection to PostgreSQL and no turn for a password: an order or a sign-in can wait while another core is free, and P99 shows it.",
     "With fewer than two connections to PostgreSQL for each core, an open transaction holds up all other statements of that core.",
@@ -14,33 +14,34 @@
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
     "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
     "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all.",
-    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+    "The files of the machine without an operating system were not read in full by any judge."
    ]
   }
  },
  "vtr-techempower": {
-  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
-  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
+  "sources": "d41950b98bbbaae9f2ebe2acb79e9263b475adf3db679ba9929ddf0b59018ee9",
+  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the reads of /queries and /updates go out together on one connection, a statement with a Sync for each row (postgres::batch); the rows of /cached-queries are kept once for all, by code of the server's own",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
-   "on": "2026-12-29",
-   "commit": "0d79fa63a",
-   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library.",
+   "on": "2026-12-30",
+   "commit": "b489a35f5",
+   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library (the whole, 2026-12-29). That /queries and /updates now send their reads as one batch is fair: each row is a statement of its own with a Sync behind it, which the rules allow, and the other two programs send theirs together too, by NpgsqlBatch and by tokio-postgres (this change, another reader, 2026-12-30).",
    "warts": [
+    "The entry of ASP.NET Core at TechEmpower waits for each row before it asks for the next. Here all three programs send the reads of a request together, so these numbers are not those of its entry.",
     "Its processor cores share no connection to PostgreSQL, so a request can wait while another core is free, and P99 shows it.",
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
     "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
-    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+    "The files of the machine without an operating system were not read in full by any judge."
    ]
   }
  },
  "tokio": {
-  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
+  "sources": "78992b0225bffe9c08117ee1986b15f56d1d0911b93817a445118bafb5e910b3",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
-   "on": "2026-12-29",
-   "says": "Yes: idiomatic axum, hyper and tokio-postgres, a fair and fast implementation when run with the settings the sweep finds."
+   "on": "2026-12-30",
+   "says": "Yes: idiomatic axum, hyper and tokio-postgres, a fair and fast implementation when run with the settings the sweep finds (the whole, 2026-12-29). What writes goes on in a task of its own when its client has gone: fair as it is, a spawn is Tokio's usual answer and changes no measured row (that change alone, read by another on 2026-12-30). Taking the connection before the spawn was that reader's repair, and nobody read it again."
   }
  },
  "aspnet": {
@@ -53,12 +54,12 @@
   }
  },
  "tokio-techempower": {
-  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
+  "sources": "78992b0225bffe9c08117ee1986b15f56d1d0911b93817a445118bafb5e910b3",
   "settings": "after the entry of axum at TechEmpower (frameworks/Rust/axum): on Linux each processor has a thread with a runtime, listeners on the same ports and one connection to PostgreSQL of its own; on Windows, which cannot share a port so, one runtime with a thread and a connection for each processor; Tokio 1.55.1, Axum 0.8.9, Hyper 1.13.1 with its experimental pipeline_flush, rustls 0.23.49, tokio-postgres 0.7.19, yarte 0.15.7, quick_cache 0.6.24; mimalloc; built for this very processor (target-cpu=native) with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
-   "on": "2026-12-29",
-   "says": "Yes: the design of the entry on Linux, with current crates; on Windows it is an ordinary server with one shared runtime, not the entry's design."
+   "on": "2026-12-30",
+   "says": "Yes: the design of the entry on Linux, with current crates; on Windows it is an ordinary server with one shared runtime, not the entry's design (the whole, 2026-12-29). What changed since is in the shop's part of these sources, whose pool and spawn this program does not use (another reader, 2026-12-30)."
   }
  },
  "aspnet-techempower": {

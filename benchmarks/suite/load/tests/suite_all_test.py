@@ -25,7 +25,9 @@ import suite  # noqa: E402
 import suite_all  # noqa: E402
 import suite_check  # noqa: E402
 
-ALL = ['suite.py', 'suite_check.py', 'connections.py', 'suite.py']
+ALL = ['suite_contract.py', 'suite.py', 'suite_check.py', 'connections.py', 'suite.py']
+# With --try the last two are each ended in the middle and go on, the last in a run of its own.
+TRIED = [*ALL[:3], 'connections.py', 'connections.py', 'suite.py', 'suite.py', 'suite.py']
 
 
 def write(path, text=''):
@@ -70,6 +72,8 @@ class AllTest(unittest.TestCase):
         self.folder = os.path.join(temporary.name, 'all')
         self.bench = os.path.join(temporary.name, 'bench')
         self.stale, self.status, self.ran, self.digests = set(), {}, [], 'one'
+        # How a program does that is ended in the middle, and whether it had made a start.
+        self.after_ctrl_c, self.keeps, self.makes = 130, True, True
         for where, name, new in (
                 (suite, 'not_built', lambda program: self.why('load')),
                 (suite, 'stale', lambda name, its: self.why(its.name)),
@@ -85,11 +89,26 @@ class AllTest(unittest.TestCase):
         """What it says; self.ran gets the programs that it ran."""
         self.ran = []
 
-        def run(command):
+        def run(command, seen=None):
             self.ran.append(command[1:] if command[1] != '-u' else command[2:])
             if 'build' in command[1] or 'check.py' in command[1]:
                 self.stale.discard(self.builds(command))
-            return self.status.get(os.path.basename(self.ran[-1][0]), 0)
+            name, folder = os.path.basename(self.ran[-1][0]), self.ran[-1][1]
+            start = os.path.join(folder, 'vtr --connections 4, start 1.json'
+                                 if name == 'connections.py' else 'me/vtr-01.json')
+            if seen:
+                self.assertFalse(seen())
+                write(os.path.join(folder, 'rates-vtr.json'))  # this is no start
+                self.assertFalse(seen())
+                if self.makes:
+                    write(start)
+                    self.assertTrue(seen())
+                return self.after_ctrl_c
+            if name == 'suite_contract.py':
+                os.makedirs(folder, exist_ok=True)
+            if '--try' in command and os.path.exists(start) and not self.keeps:
+                os.utime(start, (1, 1))
+            return self.status.get(name, 0)
         its = suite_all.asked_for([self.folder, '--division', '1/1/1', *words])
         os.makedirs(its.folder, exist_ok=True)
         its.run = run
@@ -107,13 +126,15 @@ class AllTest(unittest.TestCase):
     def test_the_steps_come_in_their_order_with_the_same_division(self):
         said = self.go('--ways', 'h2', '--rows', 'me,db', '--starts', '5')
         self.assertEqual(self.names(), ALL)
-        trial, check, connections, measure = self.ran
+        contract, trial, check, connections, measure = self.ran
+        self.assertEqual(contract[2:], ['--servers', 'vtr,tokio,aspnet', '--division', '1/1/1'])
         self.assertEqual(trial[4:], ['--try', '--rows', 'all', '--division', '1/1/1'])
         self.assertEqual(check[2:], ['--servers', 'vtr,tokio,aspnet'])
         self.assertEqual(connections[4:], ['--division', '1/1/1'])
         self.assertEqual(measure[1:], [
             os.path.join(self.folder, 'measure-h2-me-db'), '--servers', 'vtr,tokio,aspnet',
-            '--division', '1/1/1', '--ways', 'h2', '--starts', '5', '--rows', 'me,db'])
+            '--division', '1/1/1', '--starts', '5', '--contract', contract[1], '--ways', 'h2',
+            '--rows', 'me,db'])
         self.assertIn('The page is %s/measure-h2-me-db/page.txt.' % self.folder, said)
 
     def test_the_baseline_is_by_all_five_ways(self):
@@ -125,29 +146,71 @@ class AllTest(unittest.TestCase):
         self.go('--ways', 'h2')
         self.assertEqual(self.names(), ALL)
         self.go('--ways', 'h3')
-        self.assertEqual(self.names(), ALL[2:])  # connections.py goes on in its own folder
+        self.assertEqual(self.names(), ALL[3:])  # connections.py goes on in its own folder
         self.assertEqual(self.ran[-1][1], os.path.join(self.folder, 'measure-h3'))
 
     def test_a_try_goes_through_all_steps_in_folders_of_its_own(self):
-        os.makedirs(os.path.join(self.folder, 'try-connections'))
         found = os.path.join(self.folder, 'try-connections/settings.json')
-        with open(found, 'w', encoding='utf-8'):
-            pass
-        for words, rows, its in ((['--try'], 'me,db,connections', 'try-measure'),
-                                 (['--try', '--rows', 'buy'], 'buy', 'try-measure-buy')):
+        for words, rows, its, alone, ran in (
+                (['--try'], 'me,db,connections', 'try-measure', 'h2-me', TRIED),
+                # The settings are there by now, so there is no search to end in the middle.
+                (['--try', '--rows', 'buy'], 'buy', 'try-measure-buy', 'h2-buy',
+                 TRIED[:3] + TRIED[4:]),
+                (['--try', '--rows', 'many', '--ways', 'https,http1'], 'many',  # it has no HTTPS
+                 'try-measure-https-http1-many', 'http1-many', TRIED[:3] + TRIED[4:]),
+                (['--try', '--rows', 'all', '--ways', 'h2c,h3'], 'all',
+                 'try-measure-h2c-h3-all', 'h2c-me', TRIED[:3] + TRIED[4:])):
             said = self.go(*words)
-            self.assertEqual(self.names(), ALL)
-            trial, check, connections, measure = self.ran
+            self.assertEqual(self.names(), ran)
+            contract, trial, check = self.ran[:3]
+            connections, measure, broken, on = self.ran[-4:]
             self.assertEqual(trial[5:7], ['--rows', rows])
-            self.assertEqual(check[4:], ['--rows', rows])
+            self.assertEqual(check[4:], ['--rows', rows] if rows != 'all' else [])
             self.assertEqual((connections[1], connections[-1]),
                              (os.path.join(self.folder, 'try-connections'), '--try'))
             self.assertEqual(measure[1], os.path.join(self.folder, its))
             self.assertIn('--try', measure)
-            self.assertEqual(measure[-2:], ['--settings', found])
+            self.assertNotIn('--contract', measure)  # its settings mean nothing
             self.assertIn('The page is %s/%s/page.txt.' % (self.folder, its), said)
-        self.go()  # what was tried with some rows is no trial of all
-        self.assertEqual(self.names(), ALL)
+            # One way and one row, with what the contract says of the settings that were found.
+            self.assertEqual(broken, on)
+            way, row = alone.split('-')
+            settings = ['--settings', found] if os.path.exists(found) else []
+            self.assertEqual(on[1:], [
+                os.path.join(self.folder, 'try-alone-' + alone), '--servers', 'vtr,tokio,aspnet',
+                '--division', '1/1/1', '--try', '--starts', '6', '--contract', contract[1],
+                '--ways', way, '--rows', row, *settings])
+            write(found)
+            if rows != 'all':  # what was tried with some rows is no trial of all
+                self.go('--only', 'trial')
+                self.assertEqual(self.names(), ['suite.py'])
+                os.remove(self.ran[0][1] + '.passed')
+        self.go()
+        self.assertEqual(self.names(), ALL[3:])
+
+    def test_what_does_not_end_or_go_on_after_ctrl_c_ends_a_try(self):
+        self.go('--try', '--only', 'contract,trial,check')
+        for status, self.makes in ((0, False), (130, False), (0, True), (1, True), (-2, True)):
+            self.after_ctrl_c = status
+            with self.assertRaisesRegex(suite_all.Stopped, 'and ended with %d' % status) as why:
+                self.go('--try', '--only', 'connections')
+            self.assertTrue(why.exception.status)
+            self.assertEqual(self.names(), ['connections.py'])
+            if self.makes:
+                os.remove(os.path.join(self.ran[0][1], 'vtr --connections 4, start 1.json'))
+        self.after_ctrl_c, self.keeps = 130, False
+        with self.assertRaisesRegex(suite_all.Stopped, 'did not keep what it had: .*start 1.json'):
+            self.go('--try', '--only', 'connections')
+
+    def test_the_contract_is_asked_again_when_its_cases_are_others(self):
+        self.go('--only', 'contract')
+        self.go('--only', 'contract')
+        self.assertEqual(self.ran, [])
+        folder = self.folder
+        suite_all.suite.digest = lambda name: name + str(name.endswith('conformance.py'))
+        self.go('--only', 'contract')
+        self.assertEqual(self.names(), ['suite_contract.py'])
+        self.assertTrue(self.ran[0][1].startswith(folder + '/contract-'))
 
     def test_the_measurement_has_the_settings_that_were_found(self):
         os.makedirs(os.path.join(self.folder, 'connections'))
@@ -158,16 +221,17 @@ class AllTest(unittest.TestCase):
         self.assertEqual(self.ran[0][-2:], ['--settings', found])
 
     def test_a_step_is_left_out_by_a_word(self):
-        self.go('--without', 'trial,connections')
+        self.go('--without', 'contract,trial,connections')
         self.assertEqual(self.names(), ['suite_check.py', 'suite.py'])
+        self.assertNotIn('--contract', self.ran[-1])
         self.go('--only', 'connections')
         self.assertEqual(self.names(), ['connections.py'])
         self.assertNotIn('The page is', self.go('--only', 'build'))
         self.assertEqual(self.ran, [])
 
     def test_nothing_comes_after_a_step_that_failed(self):
-        for name, ran in (('suite.py', ALL[:1]), ('suite_check.py', ALL[:2]),
-                          ('connections.py', ALL[1:3])):
+        for name, ran in (('suite_contract.py', ALL[:1]), ('suite.py', ALL[:2]),
+                          ('suite_check.py', ALL[1:3]), ('connections.py', ALL[2:4])):
             self.status = {name: 1}
             with self.assertRaisesRegex(suite_all.Stopped, 'ended with 1.*--without') as why:
                 self.go()
@@ -176,16 +240,17 @@ class AllTest(unittest.TestCase):
             self.assertEqual(self.names(), ran)
         self.status = {}
         self.go()
-        self.assertEqual(self.names(), ALL[2:])
+        self.assertEqual(self.names(), ALL[3:])
 
     def test_a_program_that_was_built_anew_is_tried_anew(self):
-        self.go('--only', 'trial,check')
+        steps = 'contract,trial,check'
+        self.go('--only', steps)
         before = [command[1] for command in self.ran]
-        self.assertIn('It passed with these programs', self.go('--only', 'trial,check'))
+        self.assertEqual(self.go('--only', steps).count('It passed with these programs'), 3)
         self.assertEqual(self.ran, [])
         self.digests = 'two'
-        self.go('--only', 'trial,check')
-        self.assertEqual(self.names(), ALL[:2])
+        self.go('--only', steps)
+        self.assertEqual(self.names(), ALL[:3])
         self.assertFalse(set(before) & {command[1] for command in self.ran})
 
     def test_what_is_old_is_built_and_nothing_else(self):
@@ -416,6 +481,29 @@ class ProgramTest(unittest.TestCase):
             self.addCleanup(os.environ.__setitem__, 'PATH', path)
             os.environ['PATH'] = folder + ':' + path
             self.assertEqual(suite_all.lacking('any', {}), ['libone.so'])
+
+    def test_a_program_gets_ctrl_c_when_it_is_time(self):
+        with tempfile.TemporaryDirectory() as folder:
+            start = os.path.join(folder, 'start')
+            code = ('import sys, time\n'
+                    'try:\n'
+                    '    open(%r, "w").close()\n'
+                    '    time.sleep(15)\n'
+                    'except KeyboardInterrupt:\n'
+                    '    sys.exit(130)\n' % start)
+            began = time.monotonic()
+            self.assertEqual(suite_all.run_it([sys.executable, '-c', code],
+                                              lambda: os.path.exists(start)), 130)
+            self.assertLess(time.monotonic() - began, 10)
+            # One that ends before it is time keeps its own status.
+            self.assertEqual(suite_all.run_it([sys.executable, '-c', 'raise SystemExit(4)'],
+                                              lambda: False), 4)
+            os.remove(start)
+            deaf = code.replace('sys.exit(130)', 'time.sleep(15)')
+            with (mock.patch.object(suite_all, 'ENDS_IN', 0.5),
+                  self.assertRaisesRegex(suite_all.Stopped, 'did not end within')):
+                suite_all.run_it([sys.executable, '-c', deaf], lambda: os.path.exists(start))
+            self.assertLess(time.monotonic() - began, 14)
 
     def test_ctrl_c_and_a_stop_wait_for_the_program_that_runs(self):
         slow = ('import os, signal, time\n'

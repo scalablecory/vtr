@@ -237,6 +237,51 @@ task<std::span<const std::string_view>> sold_out(postgres::database& shop, alloc
 }
 ```
 
+## Ask once for each of a list
+
+A shopping cart, or a page that shows what a customer looked at last: the same question
+for each of a list. A batch sends them in one piece, so the page waits for the server
+once, however long the list is and however many others ask at the same time:
+
+<!-- example: examples/postgres_cost.cpp#batch -->
+```cpp
+// What this many lamps cost together, each looked up by its number.
+task<std::int64_t> price_of(postgres::database& shop, alloc::arena& notes,
+                            std::span<const std::int64_t> lamps) {
+  postgres::batch asks(shop, notes);
+  std::vector<postgres::answer<std::optional<std::int32_t>>> prices;
+  for (const std::int64_t lamp : lamps)
+    prices.push_back(asks.one<std::int32_t>(price, lamp)); // nothing is sent yet
+  co_await asks.run();
+
+  std::int64_t all = 0;
+  for (const auto& each : prices)
+    all += each.get().value_or(0); // no such lamp: nothing to pay
+  co_return all;
+}
+```
+
+It is no transaction, and promises no order: an update that stands in front of an insert
+can run behind it, with both answers good. What depends on an order belongs in a
+transaction, which is the next section. Each statement ends by itself, and one that the
+server refuses takes no other with it. `run()` waits for all of them and then throws what
+the first of those failed with that did; who wants to know more catches that, and asks
+each answer: `get()` gives what its statement gave, or throws its failure. A batch that
+goes with statements and no `run()` ends the program with a line that says so, so add them
+when they are to be asked. The arena has to outlive the batch and the task of its `run()`.
+
+What it costs:
+
+- All of it goes to one connection. What stands behind a batch there waits until all of it
+  is done, so give the server smaller ones of what takes it long.
+- When the connection breaks, or the time is up, each statement that changes data and was
+  not answered is `maybe_done`. After a batch of 500 updates that can be 500 to look for.
+- Statements, values, texts and answers lie in the arena, and all that is sent lies in the
+  connection's buffer first, which grows to that size.
+
+One statement with `where id = any($1)` and a `std::span` of the ids gives many rows for
+less than that, when all rows come from one table.
+
 ## Keep things together
 
 `shop.begin()` gives a transaction with a connection of its own. What happens in it is
@@ -282,6 +327,7 @@ the first question, with the sign-in:   5 there and back,  1 connections
 the next one:                           1 there and back,  1 connections
 a thousand at once:                     5 there and back, 16 connections
 a thousand more:                        1 there and back, 16 connections
+500 in a batch:                         1 there and back, 16 connections
 a sale, one after the other:            3 there and back, 16 connections
 a sale, all at once:                    1 there and back, 16 connections
 ```
@@ -385,6 +431,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "TLS: what goes to the server and back can be read" breaks 4: a database that a company
   rents is out of reach.
   Wanted: `{.address = "shop@db.example/shop", .authorities = ours}`.
-- `co_await vtr::when_all(` breaks 4: it takes as many tasks as the program was written
-  with, so 20 updates in one transaction cannot leave together.
-  Wanted: `co_await vtr::when_all(updates)` for a list of tasks.
+- `postgres::batch asks(shop, notes);` breaks 4: it takes a database and no transaction,
+  so 20 updates that belong together need a list of tasks for `when_all`.
+  Wanted: `postgres::batch asks(sale, notes);`.

@@ -138,36 +138,63 @@ phase 16). The answers and the work in the databases stay the same for all.
 
 ## Open in the two servers
 
-**A client that leaves Tokio's server while it writes.** When its request was a sign-in,
-a sign-out or `/updates`, the pool gets a connection back that still owes an answer. The
-next one that writes waits behind it, and `behind` does not count that (`Store::write`;
-found by reading, 2026-12-29, not tried).
+**A client that left Tokio's server while it wrote** (mended 2026-12-30). When its request
+was a sign-in, a sign-out or `/updates`, the pool got a connection back that still owed an
+answer. The next one who wrote waited behind it: with the row locked, a stranger's order
+had no answer for 20 s. And the token of a sign-out could stay in memcached. Each of them
+now takes a connection first and then runs in a task of its own, as an order did. The case
+`while_it_writes` of `conformance.py` fails for the server before it at all three calls;
+vtr's and ASP.NET Core's passed it as they were.
 
-**Not explained, on Windows** (2026-12-29, all with other work on the PC, none compared
-with an older commit):
+What that case does not ask: 100 clients sign out and leave while the rows are locked.
+vtr's server and ASP.NET Core's let all 100 sign out in the end, one after the other,
+before clients who are still there. Tokio's now drops those who had no connection yet
+(`OfTokio`). The contract asks for neither.
 
-- `test_password_hashes_hold_up_no_other_call`: one call beside the hashes took as long as
-  they, 0.5 and 2 s. Tokio's server: in 1 whole run and in 1 of 12 runs of the case alone.
-  Since the case makes its connection before the hashes come, 24 of 24 passed; so a new
-  connection behind 100 others is the likely place, and not the cause. ASP.NET Core's
-  server failed the changed case once, in the run without a mutation before entry 33 of
-  `servers/mutations.json`, whose output nobody read, and then passed 7 of 7, the last
-  time before that entry, which is killed.
-- ASP.NET Core over HTTPS, a wrong password against an unknown email: failed in 1 whole
-  run, where ten times the unknown email took less than half of ten times the wrong
-  password (474,531,880 cycles against 1,040,675,060). Alone the case passed 29 of 30
-  times.
-- The 30th of these ended without a verdict: neither passed nor failed was printed, and
-  its output was not kept. The message of commit 8eec6bba9 speaks of "none of 29 since"
-  and leaves this run out.
+**A call beside the password hashes that took as long as they:** ours, and no server's.
+WSL cannot reach Windows' 127.0.0.1, so `beside.py` carries the connections of the cases,
+and one Python thread of it takes them one after the other. Tokio's server on Windows, 100
+wrong passwords at once and a new connection behind them, 2026-12-30:
 
-The case of the two passwords compares measured work, so on a busy computer it may fail by
-itself. When it does so in a quiet hour, that is a finding about the server.
+| Asked by | Load | Rounds | New connection's answer after: median, longest |
+|---|---|---|---|
+| `beside.py` | 7.9 to 9.8 | 25 | 84 and 126 ms |
+| `beside.py`, 8 more programs that compute | 15.9 to 17.4 | 25 | 257 and 522 ms |
+| a program on Windows itself | 2.9 | 100 | first answer 0.5 and 17 ms |
+| the same, 8 more programs that compute | 7.6 | 100 | first answer 0.6 and 16 ms |
+
+All hashes together took 543 to 661 ms. In the first two rows the connection was not yet
+taken for all but some 15 ms of its time. No measured load goes that way. The case makes
+its connection first; an old one was answered after 59 ms at most (ASP.NET Core, 50
+rounds). That ASP.NET Core failed the changed case once, on 2026-12-29, is not explained
+by this and was not seen again.
+
+**A wrong password that took more work than an unknown email,** on ASP.NET Core: .NET
+compiles its methods again beside the first calls, and that work was counted to whichever
+password came then. Ten sign-ins, in millions of cycles, six or eight fresh starts of 60
+calls each, without the first 20 calls (load 4.6 to 6.7, 2026-12-30):
+
+| Server | Least | Most |
+|---|---|---|
+| ASP.NET Core | 423 | 831 |
+| the same with `DOTNET_TieredCompilation=0` | 413 | 480 |
+| Tokio | 456 | 526 |
+
+A ratio of two, as in the run that failed, did not come again in these. The case now asks
+by turns, four times five calls of each, and compares the least: 10 of 10 runs passed,
+in which five calls took 195 to 581 million and the least of four 195 to 241. The case of
+the right password does the same.
+
+**A run without a verdict** cannot be explained any more. Its like now leaves its output
+and the logs (`kept_output.py`).
 
 ## Tokio stands still on Windows
 
-Seen three times in the whole table of 2026-12-30 (one processor, databases in WSL). The
-cause is not known.
+Windows does it at our low priority, and not Tokio: the server or the load tool is ready
+to compute and gets no processor for 50 to 500 ms. Tokio's server and vtr's show it also
+since they call the databases without WSL's relay; the older files have it for ASP.NET
+Core's too. It was seen first in the whole table of 2026-12-30 (one processor, databases
+in WSL):
 
 | Row | Asked a second | Due | Answered in time | Longest answer |
 |---|---|---|---|---|
@@ -178,14 +205,66 @@ cause is not known.
 In the first row exactly the 1,098 missing answers took 180 to 201 ms, and none took 50
 to 180. So nothing was answered for some 190 ms, from about 95 ms before the end, and then
 all at once. The server used 72.8 % of its processor and the databases 22 %; the load tool
-was at most 0.7 ms late for 99 of 100 requests. So neither the tool nor a full server is
-it. The first questions:
+was at most 0.7 ms late for 99 of 100 requests.
 
-- The pool's connections to PostgreSQL go through WSL's loopback, and half of all requests
-  wait on one that is shared. Does that one stand still, or all?
-- 200 ms is what a delayed ACK or a TCP retransmission takes. Is it one?
-- Do vtr and ASP.NET Core never show it, in all result files that there are? In that table
-  neither had an answer over 150 ms at a set rate.
+Afterwards, 2026-12-30, each server alone at the rate asked, 32 connections, 4 s a run,
+the server on processor 4 and the tool on 6, other agents at work on the PC. A small
+program beside each run looked some 1,000 times a second at whether the threads of both
+waited or were ready without a processor:
+
+| Server, `me` | A second | Runs | With answers over 100 ms | Longest | Load |
+|---|---|---|---|---|---|
+| Tokio, http1 | 9,000 | 149 | 17 | 310 ms | 4.3 to 15.1 |
+| Tokio, h2c | 6,000 | 15 | 1 | 190 ms | 3.9 to 6.0 |
+| vtr, http1 | 9,000 | 20 | 1 | 145 ms | 2.7 to 8.6 |
+| ASP.NET Core, http1 | 2,200 | 15 | 0 | 56 ms | 2.7 to 6.6 |
+
+- **Who has no processor:** within the worst 200 ms of a run, the server or the tool was
+  ready and did not run for 55 to 200 ms in 16 of Tokio's 17 slow runs by http1, and for
+  32 ms in the median of the other 132. In the slowest one the server had none for 292 ms
+  at a stretch. In 10 of the 16 it was the tool more than the server. The 17th (113 ms)
+  is not explained.
+- **Who has it instead:** suspected are WSL's virtual processors. Over 20 s they took 3.4
+  to 3.6 of the 4.2 to 4.4 processors that were busy, at Windows' normal priority; our
+  programs run below that, so as not to disturb who sits there, and Windows puts WSL's
+  where it likes. Which program had the processor in such a moment was not seen: that
+  takes an administrator. Against it speaks that four more computing programs in WSL
+  changed nothing (6 of 35 runs with them, 5 of 35 without).
+- **No network is needed:** a program that computed for 0.3 ms each millisecond, at the
+  same low priority, missed 8 % of its time on processor 4 within 10 s, 381 ms at a
+  stretch, and none on processor 20.
+- **It is no delayed ACK and no retransmission:** Windows sent no TCP segment again in any
+  run with an answer over 100 ms. The databases' threads in WSL waited for a processor for
+  36 ms at most at a stretch, where that was looked at.
+- **vtr and ASP.NET Core in the older files:** vtr's `db` by HTTPS had 22 answers over 100
+  ms (200 at most), ASP.NET Core's `me` 1,210 (146 at most). Tokio's `/plaintext`, which
+  asks no database, had 32.
+
+**Our own low priority lets it happen; at normal priority no answer took 100 ms.** One
+start of Tokio's server, `me` by http1 at 6,000 and 9,000 a second, 4 s a run, the three
+ways in random turns, in two rounds on 2026-12-30 (load 2.5 to 10.7):
+
+| Server and load tool run at | Runs | Longest over 50 ms | Over 100 ms | The longest of all |
+|---|---|---|---|---|
+| low priority, as in all runs above | 31 | 9 | 3 | 545 ms |
+| normal priority, the same processors | 29 | 2 | 0 | 66 ms |
+| the same, databases on one processor of WSL, not two | 30 | 1 | 0 | 55 ms |
+
+In the run with 545 ms the server had no processor for 523 ms at a stretch. That the
+databases had less of WSL made no difference that so few runs could show. The 53, 55 and
+66 ms at normal priority are not explained. Only Tokio's server was tried so.
+
+`queries` at 200 a second by h2c, tried again at low priority without the relay: 45 ms at
+most in 20 runs of 4 s (load 6.2 to 10.1). How much the relay added was not measured: the
+runs with it were not made again. ASP.NET Core at 5,000 a second, more than it could
+answer at first, had one run with 354 answers over 100 ms, 768 at most, that this does not
+explain: neither the server nor the tool was without a processor for long.
+
+For who measures on Windows: the server and the load tool of a measured load run at normal
+priority (`beside.at_normal_priority`), a trial and the check at the low one, where nobody
+judges a longest answer. The load tool cannot tell on Windows that a thread stood in line
+(`lines_are_told()`), so many starts by turns are still needed, and one longest answer
+says nothing about its server.
 
 ## Open in the check of every cell
 
@@ -440,6 +519,13 @@ also spoils the numbers.
   it. Its times are not comparable with the programs' until it can.
 - That machine ends early only by a line on its console: one that hangs stays for the 30
   minutes that it was started for.
+- `conformance.py` with a server on Windows leaves some 7,800 connections in `TIME_WAIT`
+  for two minutes, of 16,384 ports that the whole computer has (2026-12-30: 19 before the
+  run, 7,789 behind it, nearly all on loopback, 6,237 of them to three neighboring ports).
+  Suspected: `Beside.cs`, which carries each connection to the server, closes first; the
+  programs behind the ports were not looked up. If so, it should end with a reset where no
+  case asks how a connection ends. Until then `conformance.py` waits before each way while
+  more than 3,000 ports are taken.
 
 ## How every program is to end with the suite
 
@@ -554,7 +640,12 @@ small number for all would have let vtr win by that alone. So:
   since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
   makers' choice. vtr does as Tokio.
 - **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
-  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
+  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it. The fastest
+  is taken, and among those within 3 % of it the one with the lowest P99. The 3 % are
+  chosen. On 2026-12-30 three starts of the same setting differed by 13 % (vtr), 43 %
+  (Tokio) and 13 % (ASP.NET Core), with other programs on the same processors in all nine,
+  so that says nothing of a quiet computer. `connections.py`'s page has this difference
+  of its own starts, and says when it is more than 3 %.
 - **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
   connection between requests, so each may have as many as there are requests at once, up
   to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
@@ -575,11 +666,13 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
 2. The same disk started as `vtr-test`, with the runner as it is installed. On 2026-12-30:
    its address after 16 to 21 s, two queues of hv_netvsc, the shop's data made in 10.7 s
    and started again in 0.3 s; left alone, it turned itself off after ten minutes.
-3. The runner for two machines, its installer that keeps the old one until the new one is
-   there, and the fakes for both (`tools/hyperv/runner_check.ps1` and
-   `tools/hyperv/install_check.ps1`, which need Windows and no Hyper-V); a fresh reader
-   before the owner installs it, once. Its first look (2026-12-30) had nine findings: the
-   runner is a task of the system's now, and reads its requests in a folder of its own.
+3. The runner for two machines, its installer, and the fakes for both
+   (`tools/hyperv/runner_check.ps1` and `tools/hyperv/install_check.ps1`, which need
+   Windows and no Hyper-V); a fresh reader before the owner installs it, once. Its first
+   look (2026-12-30) had nine findings: the runner is a task of the system's now, and
+   reads its requests in a folder of its own. Its second look found that putting back what
+   was installed before was itself a way to an administrator's rights: the installer
+   deletes the old ones first, and everything when a step fails.
 4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
    them.
 5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the
@@ -587,6 +680,15 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    databases' place, cores, memory and kernel.
 6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
    and the text on forwarding.
+
+## Two open cases of a batch
+
+- A server or pooler that gives no key for cancel requests: 500 long statements whose
+  caller has left keep their connection, since the line closes only when an answer came or
+  a cancel request has ended. The made-up server always gives a key, so no test can show
+  it yet.
+- A coroutine that is destroyed between adding to a `postgres::batch` and its `run()` ends
+  the program, as a forgotten `run()` does: the two look alike to `~batch`.
 
 ## Why the batches have their order
 

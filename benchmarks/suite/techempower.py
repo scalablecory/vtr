@@ -277,9 +277,29 @@ class Once(Asking):
                 with self.subTest(path=path):
                     start = time.monotonic()
                     self.assertEqual(self.shop.ask('GET', path).status, 200)
-                    trips = int((time.monotonic() - start) / held)
+                    took = time.monotonic() - start
+                    trips = int(took / held)
                     print('    %s: %d' % (path, trips))
-                    self.assertLessEqual(trips, most)
+                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+
+    def test_four_that_ask_for_500_rows_at_once_each_wait_for_postgresql_once(self):
+        """What one alone gets, a client among others gets too."""
+        def one(_):
+            start = time.monotonic()
+            self.assertEqual(self.shop.ask('GET', '/queries?queries=500').status, 200)
+            return time.monotonic() - start
+
+        def four():
+            return list(many.map(one, range(4)))
+        held = 0.4
+        with concurrent.futures.ThreadPoolExecutor(4) as many:
+            with self.shop.relay.holding(0.1):  # so all four are there at the same time
+                for _ in range(20):  # each has a connection, and its statement prepared
+                    four()
+            with self.shop.relay.holding(held):
+                took = four()
+        print('\n  round trips of four at once:', [int(each / held) for each in took])
+        self.assertLess(max(took), 2 * held)
 
     def test_pipelined_requests_are_answered_in_their_order(self):
         asked = ['/plaintext'] * 40 + ['/json', '/db', '/plaintext', '/queries?queries=3'] * 6

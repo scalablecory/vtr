@@ -5,10 +5,11 @@
 //   beside.exe run PROCESSORS PROGRAM ARG...
 //   beside.exe build PROCESSORS PROGRAM ARG...
 //
-// PROCESSORS is a mask of those that the program may use; its priority is low, and it has no
-// window. The end of our input ends us, and the job object ends the program and all that it
-// started; a server is told to end first, and has 10 seconds. "run" and "build" run the program to
-// its end and have its exit status; all that a build prints is an error's for our caller.
+// PROCESSORS is a mask of those that the program may use; its priority is low, or normal when the
+// mask has ":normal" behind it, and it has no window. The end of our input ends us, and the job
+// object ends the program and all that it started; a server is told to end first, and has 10
+// seconds. "run" and "build" run the program to its end and have its exit status; all that a build
+// prints is an error's for our caller.
 //
 // For "serve", {http}, {clear} and {safe} in an argument become addresses of 127.0.0.1 with free
 // ports. All connections come over standard input and output, in frames: a number for the
@@ -22,9 +23,12 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 
-var given = nint.Parse(args[1]);
+const string AsOthers = ":normal";
+var normal = args[1].EndsWith(AsOthers, StringComparison.Ordinal);
+var given = nint.Parse(normal ? args[1][..^AsOthers.Length] : args[1]);
 Windows.HoldChildren(given);
-Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal; // inherited
+if (!normal) // inherited
+    Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.BelowNormal;
 
 string[] names = ["http", "clear", "safe"];
 var ports = names.Select(_ => FreePort()).ToArray();

@@ -143,8 +143,11 @@ for each core. For the owner: point it at any server and read the table.
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
-    - [ ] Tokio's server stands still for some 190 ms
-          ([numbers](adhoc/phase-12r-details.md#tokio-stands-still-on-windows)).
+    - [x] The standstill of some 190 ms at Tokio's server is
+          [Windows'](adhoc/phase-12r-details.md#tokio-stands-still-on-windows).
+      - [ ] `suite.py` measures there at normal priority, and its page says so.
+      - [ ] The load tool says there which run was hit.
+      - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
@@ -373,11 +376,12 @@ for each core. For the owner: point it at any server and read the table.
         same version before the two are compared.
   - [ ] No test sees that all UDP sockets are open before the first request (tried by
     hand).
-- [ ] Not explained, on Windows
-  ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
-  - [ ] a call beside the password hashes that took as long as they;
-  - [ ] a wrong password that took more work than an unknown email;
-  - [ ] a run of that case without a verdict.
+- [ ] Faults of the cases on Windows
+  ([numbers](adhoc/phase-12r-details.md#open-in-the-two-servers)):
+  - [x] a call beside the password hashes waited in our own `beside.py`;
+  - [ ] ASP.NET Core failed that case once after its repair: not explained;
+  - [x] a wrong password took more work: .NET compiled beside it;
+  - [x] a run without a verdict leaves its output (`conformance_output_test`).
 - [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
         calls `processors.py` with its number once it listens and again after the first
@@ -385,17 +389,18 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
   - [x] The search for the settings of each: `benchmarks/suite/connections.py` tries them
-        in the same way for each server and writes them for `suite.py --settings`.
-  - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
-        alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
-  - [ ] No number of TechEmpower's rows counts before it has looked over their database
-        calls for ASP.NET Core and vtr, by one rule and with 18 and 100 in its list: part
-        of the baseline. Tokio keeps its entry's, one for each processor.
+        by one rule for each server, over TechEmpower's calls too
+        ([details](adhoc/phase-12r-details.md#how-each-server-reaches-its-databases)).
+    - [ ] The rule's 3 % are chosen: see on the first quiet run how much equal starts differ.
+    - [ ] The search itself on a quiet computer, before any number of TechEmpower's rows.
+  - [ ] The shops' goes by `browse` alone. For Tokio also `--lent` for each mix: with
+        orders alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
-  - [ ] A client that leaves Tokio's server while it writes: its lent connection
+  - [x] A client that leaves Tokio's server while it writes holds up nobody
         ([details](adhoc/phase-12r-details.md#open-in-the-two-servers)).
+    - [ ] At the other two, who left before its turn takes it.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
   - [ ] A call without a token beside `/me`, which shows what
@@ -408,13 +413,13 @@ for each core. For the owner: point it at any server and read the table.
 ### 3. The two clients, as far as the shop needs them
 
 - [ ] libraries/net/postgres (0285 item 7), which is there but for the open lines below.
-  - [x] The protocol with its fuzz target, SCRAM-SHA-256 with PBKDF2 in `crypto`, and the
-        database with a pool for each core (`postgres_random_test`: under faults by chance,
-        what callers are told is what the server kept).
-  - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
-        (`postgres_outage_test`).
-  - [x] `when_all` over a vector or a span of tasks, in `coro`: TechEmpower's `/queries`
-        has up to 500 statements at once (`coro_when_all_range_test`).
+  - [x] The protocol with its fuzz target, and the database with a pool for each core
+        (`postgres_random_test`).
+  - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
+  - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
+        `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [ ] Two open cases of a batch that nobody waits for, or never ran
+        ([details](adhoc/phase-12r-details.md#two-open-cases-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
@@ -566,17 +571,7 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 9. The rest of the two clients
 
-- [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
-      benchmarks of both.
-  - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
-  - [x] memcached: guide, examples, `memcached_bench`.
-  - [ ] postgres, memcached: the benchmarks' numbers, on a quiet machine.
-  - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
-        number in `core::failure` costs hello_web 96 bytes without being used.)
-  - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in
-        their own forms.
-  - [ ] TCP keepalive in the networks: a machine that loses its power under a statement is
-        noticed only at the call's limit.
+In [plan/phase-12d-application-libraries.md](phase-12d-application-libraries.md).
 
 ### 10. Hyper-V on every core
 
@@ -584,19 +579,8 @@ for each core. For the owner: point it at any server and read the table.
       30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
   - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
         processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
-        HTTPS) and with 8, and each seat is sold once.
-    - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
-          of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
-        `core_address` and the ports of `crew.hpp` go to headers of their own.
-  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
-        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
-        `VTR_CURL_H3`.
-  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
-        5353, so a browser on another finds it a second later.
-  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
-- [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
-      then on the real one. Begun only if a page shows that the one channel was the limit.
+        HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
+        in phase 13g, "Every core of an image, beyond the benchmark".
 
 ### Later, by itself
 
@@ -610,8 +594,6 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.
-- [ ] For batch 5: a way for the VM to reach the database, which opens a port of this PC
-      to its virtual switch and needs a rule in the firewall.
 - [ ] When a page is wanted as a result (first after batch 2): a time at which the suite
       may have the whole PC for some minutes. The owner can start it, or say yes to an
       agent's run.

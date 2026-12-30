@@ -40,7 +40,6 @@ SETTINGS = [('scenario', 'scenario'), ('count', 'rows'), ('protocol', 'protocol'
             ('warm_up_seconds', 'seconds of warm-up'), ('headers', 'headers')]
 MAIN = ('browse', 'db')  # the scenarios whose requests a second, without a rate, are the main line
 RARE = 0.01  # how often a page may name a difference between two equal servers
-ENOUGH = 5  # starts of each: with four, dealing them out has too few ways for RARE
 MOST_WAYS = 20_000  # of dealing the starts out that are tried; of more, so many are drawn
 STEP = 1 / 128  # of a time, the most that a histogram rounds it up (load/histogram.hpp)
 SEEN_MOSTLY = 0.84  # standard errors beyond the limit, where 4 of 5 comparisons show a difference
@@ -496,14 +495,24 @@ def clock_went_back(files):
     return ''
 
 
-def not_in_turns(before, after):
+def enough(rare):
+    """How many starts of each it takes at least for a chance that is so rare: with fewer, dealing
+    them out has too few ways."""
+    count = 1
+    while 2 > rare * math.comb(2 * count, count):
+        count += 1
+    return count
+
+
+def not_in_turns(before, after, rare):
     """Why these starts can have no verdict; empty: they can."""
     failed = 'When a start failed, leave out its partner too, or repeat it at once'
     if len(before) == len(after) == 1:
         return 'one start each, and two starts of one server can differ as much as two servers. ' \
-               'It takes %d of each, in turns' % ENOUGH
-    if min(len(before), len(after)) < ENOUGH:
-        return '%d and %d starts: take %d of each, in turns' % (len(before), len(after), ENOUGH)
+               'It takes %d of each, in turns' % enough(rare)
+    if min(len(before), len(after)) < enough(rare):
+        return '%d and %d starts: take %d of each, in turns' % (
+            len(before), len(after), enough(rare))
     if len(before) != len(after):
         return '%d and %d starts: take as many of each. %s' % (len(before), len(after), failed)
     seen = {}
@@ -649,10 +658,7 @@ def compared(first, second, rare=RARE, keep=None, names=SIDES):
         raise Unreadable('%d loads before, and %d after' % (len(before), len(after)))
     different = other_measure(first, second)
     no_verdict = ('it was not measured alike: ' + ', '.join(different) if different
-                  else not_in_turns(first, second))
-    if not no_verdict and 2 > rare * math.comb(len(first) + len(second), len(first)):
-        no_verdict = '%d starts of each are too few for a chance of 1 in %d' % (
-            len(first), round(1 / rare))
+                  else not_in_turns(first, second, rare))
     loads = [Load(one, other, no_verdict, names)
              for one, other in zip(before, after, strict=True)]
     for load in loads if keep else ():
