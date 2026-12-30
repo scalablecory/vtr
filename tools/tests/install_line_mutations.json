@@ -1,0 +1,37 @@
+[
+  {
+    "file": "tools/hyperv/install_line.py",
+    "from": "    return text.replace(\"'\", \"''\")",
+    "to": "    return text",
+    "cmd": "python3 tools/tests/test_install_line.py",
+    "why": "a name with a quote breaks the line"
+  },
+  {
+    "file": "tools/hyperv/install_line.py",
+    "from": "    if any(mark in text for mark in '\"\\u2018\\u2019\\u201a\\u201b'):",
+    "to": "    if '\"' in text:",
+    "cmd": "python3 tools/tests/test_install_line.py",
+    "why": "PowerShell takes a curly quote for a straight one: a name ends the command, and what follows runs elevated"
+  },
+  {
+    "file": "tools/hyperv/install_line.py",
+    "from": "'installer': digest(HERE / 'install.ps1'),",
+    "to": "'installer': digest(HERE / 'runner.ps1'),",
+    "cmd": "python3 tools/tests/test_install_line.py",
+    "why": "the installer that was read is refused"
+  },
+  {
+    "file": "tools/hyperv/install_line.py",
+    "from": "        shutil.copyfile(runner, here / name)",
+    "to": "        pass",
+    "cmd": "python3 tools/tests/test_install_line.py",
+    "why": "the installer looks for a runner that is not there"
+  },
+  {
+    "file": "tools/hyperv/install_line.py",
+    "from": "'-NoProfile -NonInteractive -ExecutionPolicy Bypass\"",
+    "to": "'-NoProfile -NoExit -ExecutionPolicy Bypass\"",
+    "cmd": "python3 tools/tests/test_install_line.py",
+    "why": "PowerShell loads a module of the user's for typing, with an administrator's rights"
+  }
+]

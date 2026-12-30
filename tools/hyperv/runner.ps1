@@ -1,23 +1,26 @@
 # Runs one image in one Hyper-V VM, then deletes the VM. It is installed twice, once for each
-# name in $machines, each in a folder of its own with an inbox of its own. Two scheduled tasks
-# start it elevated, which an unelevated process of the same user may do. So one VM of each
-# name can run at a time, beside the other.
+# name in $machines, each in a folder of its own. Two scheduled tasks run it as the system
+# itself, and one user may start them without a prompt. So one VM of each name can run at a
+# time, beside the other.
 #
-# The tasks give it no words. The request is INBOX\request.json; whatever is not listed in
-# read_request is refused. It touches only the VM that this folder's config.json names, and
-# only when that carries this script's mark, and only files under its own folder, which needs
-# administrator rights to change.
+# The tasks give it no words. The request is in\request.json; whatever is not listed in
+# read_request is refused. The folder "in" is the only one where that user can put a file, and
+# what is there is opened by open_put alone. It touches only the VM that this folder's
+# config.json names, and only when that is its own (ours), and only files under its own folder,
+# which needs administrator rights to change.
 [CmdletBinding()] # so that a word it does not know is refused, not dropped
 param(
   [switch]$CheckOnly, # reads and checks the request, and does nothing else
   [switch]$Ready,     # for install.ps1: whether this copy could run here; changes nothing
-  [switch]$Clear)     # for install.ps1: deletes this copy's VM if one was left, and its files
+  [switch]$Clear,     # for install.ps1: deletes this copy's VM if one was left, and its files
+  [string]$Machine)   # for install.ps1: its name, where config.json is not to be asked
 
+# Modules from the system's folder only: the user's own could be changed without elevation. The
+# folder by the system's call, not by a variable that the user's settings can replace. No
+# command stands before this line: PowerShell would look for its module in the user's folder.
+$env:PSModulePath = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\Modules"
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# Modules from the system's folder only: the user's own could be changed without elevation.
-# The folder by the system's call, not by a variable that the user's settings can replace.
-$env:PSModulePath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules'
 
 # What a request may ask of each machine. The databases' lives beside many runs of the other
 # and gets no events, and has a second disk for its data: blank, of a size that is not the
@@ -28,9 +31,8 @@ $machines = @{
 }
 $mark = 'made by vtr hyperv-runner; deleted after each run'
 $root = $PSScriptRoot
-$config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
-$inbox = $config.inbox
-$vm_name = $config.vm
+$vm_name = $Machine
+if (-not $vm_name) { $vm_name = (Get-Content -LiteralPath "$root\config.json" -Raw | ConvertFrom-Json).vm }
 if (@($machines.Keys) -cnotcontains $vm_name) { throw 'config.json names no machine of this script' }
 $limits = $machines[$vm_name]
 $work = Join-Path $root 'work'
@@ -57,13 +59,64 @@ function whole_number($value, $name, $least, $most) {
   return [int]$value
 }
 
-function read_request($path) {
-  $file = Get-Item -LiteralPath $path
-  if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'the request is a link' }
-  if ($file.Length -gt 64KB) { throw 'the request is too long' }
-  $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+# Windows' own calls, made in memory: Add-Type would start a compiler.
+$native = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'vtr'), 'Run').DefineDynamicModule('vtr').DefineType('Native', 'Public')
+foreach ($call in @(
+    @('CreateFileW', [IntPtr], @([string], [uint32], [uint32], [IntPtr], [uint32], [uint32], [IntPtr])),
+    @('GetFinalPathNameByHandleW', [uint32], @([IntPtr], [Text.StringBuilder], [uint32], [uint32])),
+    @('GetFileInformationByHandle', [bool], @([IntPtr], [byte[]])))) {
+  $native.DefinePInvokeMethod($call[0], 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', $call[1], $call[2], 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')
+}
+$native = $native.CreateType()
+
+# One file by its whole name, as a stream, and that name without any link. A link in the last
+# part is opened itself, not what it names. Nobody can write to the file until it is closed.
+function open_file($path) {
+  # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT
+  $handle = New-Object Microsoft.Win32.SafeHandles.SafeFileHandle ($native::CreateFileW($path, 2147483648L, 1, [IntPtr]::Zero, 3, 0x200000, [IntPtr]::Zero)), $true
+  if ($handle.IsInvalid) { throw "$(Split-Path $path -Leaf) cannot be opened" }
+  try {
+    $about = New-Object byte[] 52 # BY_HANDLE_FILE_INFORMATION
+    $name = New-Object Text.StringBuilder 1024
+    $raw = $handle.DangerousGetHandle()
+    if (-not $native::GetFileInformationByHandle($raw, $about)) { throw 'Windows says nothing of a file' }
+    $length = $native::GetFinalPathNameByHandleW($raw, $name, 1024, 0)
+    if ($length -eq 0 -or $length -ge 1024) { throw 'Windows says no name of a file' }
+    @{ stream = New-Object IO.FileStream $handle, 'Read'; name = $name.ToString()
+       attributes = [BitConverter]::ToUInt32($about, 0); links = [BitConverter]::ToUInt32($about, 40) }
+  } catch { $handle.Dispose(); throw }
+}
+
+# A file that the user put into "in", as a stream. This process may read more than they may, so
+# it is read by this one handle, once that is known to be a plain file, of one name, which lies
+# there and nowhere else. This script's own name says where "there" is.
+function open_put($name) {
+  $own = open_file "$root\runner.ps1"
+  $own.stream.Dispose()
+  $file = open_file "$root\in\$name"
+  try {
+    if ($file.attributes -band 0x410) { throw "$name is a link or a folder" }
+    if ($file.links -gt 1) { throw "$name has another name too" }
+    if ($file.name -ne ($own.name -replace 'runner\.ps1\z', "in\$name")) { throw "$name does not lie in this runner's folder" }
+    $file.stream
+  } catch { $file.stream.Dispose(); throw }
+}
+
+function read_text($name) {
+  $stream = open_put $name
+  try {
+    if ($stream.Length -gt 64KB) { throw "$name is too long" }
+    (New-Object IO.StreamReader $stream).ReadToEnd()
+  } finally { $stream.Dispose() }
+}
+
+function read_request {
+  $text = read_text 'request.json'
+  # The parser's own words have the text in them, and results are for more eyes than the file.
+  try { $raw = $text | ConvertFrom-Json } catch { throw 'the request is not JSON' }
+  if ($raw -isnot [Management.Automation.PSCustomObject]) { throw 'the request is not an object' }
   $request = @{ id = ''; image = ''; seconds = 30; memory_mb = 512; cores = 1; network = $false
-                console_closed = $false; until = @(); events = @() }
+                console_closed = $false; until = @(); events = @(); check = $false }
   foreach ($property in $raw.PSObject.Properties) {
     $value = $property.Value
     switch -CaseSensitive ($property.Name) {
@@ -103,18 +156,21 @@ function read_request($path) {
           @{ at = (whole_number $_.at 'at' 0 $limits.seconds); order = ($order++); do = [string]$_.do }
         } | Sort-Object { $_.at }, { $_.order })
       }
+      'check' { # no VM: whether one could be started, told as the end of a run is
+        if ($value -isnot [bool]) { throw 'check is not true or false' }
+        $request.check = $value
+      }
       default { throw 'unknown field in the request' }
     }
   }
-  if (-not $request.id -or -not $request.image) { throw 'id and image are needed' }
+  if (-not $request.id -or -not ($request.image -or $request.check)) { throw 'id and image are needed' }
   if (-not $limits.events -and ($request.events.Count -or $request.console_closed)) { throw 'this machine has no events' }
   return $request
 }
 
 # A copy that nobody but an administrator can change: checked, then used.
-function copy_image($from, $to) {
-  if ((Get-Item -LiteralPath $from).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'the image is a link' }
-  $source = [IO.File]::Open($from, 'Open', 'Read', 'Read')
+function copy_image($name, $to) {
+  $source = open_put $name
   try {
     if ($source.Length -gt $image_bytes_max) { throw 'the image is too large' }
     $magic = New-Object byte[] 8
@@ -123,17 +179,28 @@ function copy_image($from, $to) {
     $target = [IO.File]::Open($to, 'CreateNew', 'Write', 'None')
     try { $source.CopyTo($target) } finally { $target.Dispose() }
   } finally { $source.Dispose() }
-  # A differencing disk would name another file for the VM to read.
+  # A differencing disk would name another file for the VM to read. And all of this is what the
+  # image says of itself: one that is called fixed and has less in its file could grow.
   $disk = Hyper-V\Get-VHD -Path $to
   if ($disk.VhdType -ne 'Fixed' -or $disk.ParentPath) { throw 'the image is not a fixed disk' }
+  if ($disk.Size -gt $image_bytes_max -or $disk.Size -gt $disk.FileSize) { throw 'the image is larger than its file' }
 }
 
-# The VMs of this copy's name; another's is an error, and nothing is done to it.
+# The VMs of this copy's name; another's is an error, and nothing is done to it. One is ours by
+# its mark, or by its folder: a run can be cut off before it has set the mark. install.ps1
+# renames the folder of a copy that it replaces.
 function ours {
+  $base = $root -replace '\.(new|old)\z'
   foreach ($vm in @(Hyper-V\Get-VM | Where-Object { $_.Name -eq $vm_name })) {
-    if ($vm.Notes -cne $mark) { throw "there is a VM named $vm_name that is not this script's" }
+    $here = @('', '.new', '.old' | Where-Object { "$($vm.Path)\".StartsWith("$base$_\work\", [StringComparison]::OrdinalIgnoreCase) })
+    if ($vm.Notes -cne $mark -and -not $here.Count) { throw "there is a VM named $vm_name that is not this script's" }
     $vm
   }
+}
+
+function check_ready {
+  if (@(ours).Count) { throw "$vm_name exists: a run goes on, or one was cut off" }
+  if (-not (Hyper-V\Get-VMSwitch -Name 'Default Switch')) { throw 'Hyper-V has no Default Switch' }
 }
 
 function remove_ours {
@@ -267,12 +334,8 @@ function do_event($vm, $what) {
   }
 }
 
-if ($CheckOnly) { read_request (Join-Path $inbox 'request.json') | ConvertTo-Json -Depth 4; exit 0 }
-if ($Ready) {
-  if (@(ours).Count) { throw "$vm_name exists: a run goes on, or one was cut off" }
-  if (-not (Hyper-V\Get-VMSwitch -Name 'Default Switch')) { throw 'Hyper-V has no Default Switch' }
-  exit 0
-}
+if ($CheckOnly) { read_request | ConvertTo-Json -Depth 4; exit 0 }
+if ($Ready) { check_ready; exit 0 }
 if ($Clear) { remove_ours; exit 0 }
 
 $result = [ordered]@{ ok = $false; ended = ''; error = ''; seconds = 0; events = @() }
@@ -281,19 +344,22 @@ $pipe = $null
 $log = $null
 $began = Get-Date
 try {
-  $request = read_request (Join-Path $inbox 'request.json')
+  $request = read_request
   $out = Join-Path $out_root $request.id
   if (Test-Path -LiteralPath $out) { $out = $null; throw 'this id was used before' }
   Get-ChildItem -LiteralPath $out_root -Directory | Sort-Object LastWriteTime -Descending |
     Select-Object -Skip 99 | Remove-Item -Recurse -Force
   [void](New-Item -ItemType Directory -Path $out)
   remove_ours
+  if ($request.check) { check_ready; $result.ended = 'checked'; $result.ok = $true; return }
 
   $disk = Join-Path $work 'boot.vhdx'
-  copy_image (Join-Path $inbox $request.image) $disk
+  copy_image $request.image $disk
   $vm = Hyper-V\New-VM -Name $vm_name -Generation 2 -MemoryStartupBytes ($request.memory_mb * 1MB) -NoVHD -Path $work
-  # The mark first: whatever fails after it is still ours to delete.
-  Hyper-V\Set-VM -VM $vm -Notes $mark -StaticMemory -ProcessorCount $request.cores -CheckpointType Disabled `
+  # The mark first and alone, for a person who looks at the VM. Before it, its folder says whose
+  # it is.
+  Hyper-V\Set-VM -VM $vm -Notes $mark
+  Hyper-V\Set-VM -VM $vm -StaticMemory -ProcessorCount $request.cores -CheckpointType Disabled `
     -AutomaticStartAction Nothing -AutomaticStopAction TurnOff
   Hyper-V\Get-VMNetworkAdapter -VM $vm | Hyper-V\Remove-VMNetworkAdapter
   if ($request.network) { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }

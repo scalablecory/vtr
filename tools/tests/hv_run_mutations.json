@@ -1,6 +1,20 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "    if bool(args.image) == args.check:",
+    "to": "    if False:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a call without an image asks for a check that nobody named"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "        request = {'id': name, 'check': True}",
+    "to": "        request = {'id': name}",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the runner refuses a check as a request without an image"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "    if installed.get('vm', 'vtr-test') != args.machine:",
     "to": "    if False:",
     "cmd": "python3 tools/tests/test_hv_run.py",

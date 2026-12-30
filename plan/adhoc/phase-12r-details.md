@@ -578,7 +578,8 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
 3. The runner for two machines, its installer that keeps the old one until the new one is
    there, and the fakes for both (`tools/hyperv/runner_check.ps1` and
    `tools/hyperv/install_check.ps1`, which need Windows and no Hyper-V); a fresh reader
-   before the owner installs it, once.
+   before the owner installs it, once. Its first look (2026-12-30) had nine findings: the
+   runner is a task of the system's now, and reads its requests in a folder of its own.
 4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
    them.
 5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the

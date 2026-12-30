@@ -3,12 +3,14 @@
 
 The elevated half is runner.ps1, installed once by install.ps1 (tools/hyperv/README.md).
 This half copies the image to the runner's inbox, writes the request, starts the scheduled
-task and waits for its result. The inbox is the one the runner was installed with.
+task and waits for its result. The runner's config.json says where its inbox is.
 
 usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [--network]
                  [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--console-closed]
                  [--screens FOLDER] [--machine NAME] [--runner FOLDER]
+       hv_run.py --check [--machine NAME] [--runner FOLDER]
 --machine is vtr-test, or vtr-databases, which can run beside it.
+--check starts no VM: the runner only says whether it could.
 --screens writes the pictures that the action screenshot took to FOLDER, as PNG files.
 Exit status: 0 if the run ended as it should, every --expect was said and the bytes of every
 picture were understood, else 1.
@@ -51,7 +53,8 @@ def event(text):
 
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('image', type=pathlib.Path)
+    ap.add_argument('image', type=pathlib.Path, nargs='?')
+    ap.add_argument('--check', action='store_true')
     ap.add_argument('--seconds', type=int, default=30)
     ap.add_argument('--until', action='append', default=[])
     ap.add_argument('--expect', action='append', default=[])
@@ -66,6 +69,8 @@ def parse(argv):
     ap.add_argument('--machine', choices=MACHINES, default='vtr-test')
     ap.add_argument('--runner', type=pathlib.Path, help='its folder, where it is another one')
     args = ap.parse_args(argv)
+    if bool(args.image) == args.check:
+        ap.error('an image, or --check')
     args.runner = args.runner or MACHINES[args.machine][0]
     return args
 
@@ -144,11 +149,13 @@ def run(args, inbox, start):
     refused = out / 'result.json'  # a refused request has no folder of its own
     before = refused.stat().st_mtime_ns if refused.exists() else None
     try:
-        shutil.copyfile(args.image, image)
-        request = {
-            'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
-            'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
-            'events': args.event}
+        request = {'id': name, 'check': True}
+        if args.image:
+            shutil.copyfile(args.image, image)
+            request = {
+                'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
+                'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
+                'events': args.event}
         if args.console_closed:  # a runner that does not know the field refuses it
             request['console_closed'] = True
         (inbox / 'request.json').write_text(json.dumps(request))

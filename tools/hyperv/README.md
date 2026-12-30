@@ -76,15 +76,34 @@ length, says what it found, and copies a picture that it cannot explain as it is
 
 ## What the runner may do
 
-`runner.ps1` runs elevated, as a scheduled task for each of the two machines. The tasks
-give it no words: it reads one request from its inbox and refuses whatever it does not
-know. It touches the one VM of its folder, and only if that carries its mark. It boots a
-private copy of the image, which has to be a fixed VHDX with no parent. It and its results
-are in its folder in `C:\Program Files`, where only an administrator can change them.
+`runner.ps1` runs as the system itself, in a scheduled task for each of the two machines.
+The one user whom the installer names may start the tasks and read them, and not change
+them. The tasks give the runner no words: it reads one request from the folder `in` beside
+it, and refuses whatever it does not know. That folder is the only one where the user can
+put files, and the runner refuses a file there that is a link, or has a second name
+elsewhere. It touches the one VM of its folder, known by its mark or by where its files
+are. It boots a private copy of the image, which has to be a fixed VHDX with no parent and
+no larger than its file. It and its results are in its folder in `C:\Program Files`, where
+only an administrator can change them.
 
-So any program of that user can boot an image in each of the two VMs, on the Default
-Switch: the second for up to 12 hours, with 4 processors, 4 GiB of memory and 16 GiB of
-disk. That is the whole of what installing it gives away.
+What installing it gives away:
+
+- Any program of that user can boot any image in each of the two VMs, on the Default
+  Switch, without being asked: the second for up to 12 hours, with 4 processors, 4 GiB of
+  memory and 16 GiB of disk. One that asks again and again has a VM that is always there.
+  Its network traffic is this computer's.
+- That user and administrators can read the results, which have all that the VMs' consoles
+  said. Other users of this computer cannot.
+- The runner looks at the drive's free space once, before the VM starts. Something else
+  can fill the drive during a run, and the VM's disk grows by up to 16 GiB.
+- When the user signs out, a run goes on until its time is up. When its task is stopped or
+  the computer turns off in a run, nothing deletes the VM until the next run of that
+  machine, `hv_run.py --check`, or `-Remove`. The VM does not start by itself.
+
+It is no wall against a program of that user that wants an administrator's rights. While
+somebody says yes to Windows' question, whatever already runs as that user can meddle with
+what then starts, and Windows itself does not call that question a security boundary. What
+is kept is that nobody gets such rights by way of the runner, once it is installed.
 
 ## What the installed runner cannot do
 
@@ -112,31 +131,31 @@ line in the host's event log. Let it wait before each, and give the run a short
 
 ## Installing it
 
-Read `runner.ps1` and `install.ps1`, put copies in a folder on a Windows drive, and take
-the hash of the runner you read (`sha256sum`). Then, in an elevated PowerShell of the user
-who will run images:
+Read `runner.ps1` and `install.ps1`. Then, in WSL:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
-  -Inbox C:\path\to\inbox -Sha256 HASH
+```sh
+tools/hyperv/install_line.py
 ```
 
-The second machine's inbox is beside it, with `-databases` behind its name.
+It copies both to `%LOCALAPPDATA%\vtr-install` and prints one line. Paste that into a
+PowerShell window of the user who will run images, and say yes when Windows asks. A second
+window installs, says what it did, and stays open until Enter. The line has the sha256 of
+both files, so a copy that was changed meanwhile does not run.
 
-A new version is installed by the same command. It puts the new copies beside what is
-there, asks each whether it could run here, and only then lets them take the old ones'
-place. When a step fails, what was there before is back, and the message says so. Results
-are kept. Starting it again does no harm. It refuses while a run goes on.
+A new version is installed the same way. It puts the new copies beside what is there, asks
+each whether it could run here, and only then lets them take the old ones' place. Then it
+starts each task once with a request for an answer alone. When a step fails, what was
+there before is back; a step back that fails too is named. Results are kept. Starting it
+again does no harm. It refuses while a run goes on.
 
-`-Remove` alone, elevated, takes both tasks and both folders away, results included, and a
-VM of the runner's that a cut-off run left:
+Afterwards, as the user, `hv_run.py --check` and `hv_run.py --check --machine
+vtr-databases` ask the same and start no VM.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -Remove
-```
+`tools/hyperv/install_line.py --remove` prints the line that takes both tasks and both
+folders away, results included, and a VM of the runner's that a cut-off run left.
 
-The task starts the runner through `conhost.exe --headless`, so that no window opens. A task
-installed before 2026-12-24 flashes one at each run: install it again.
+An installation from before 2026-12-30 read its requests from a folder of the user's,
+which nothing reads any more and which can be deleted.
 
 ## Files
 
@@ -159,6 +178,8 @@ installed before 2026-12-24 flashes one at each run: install it again.
   fake console: the order of the events, the console's resets and stalls, the clean-up. It
   does not show whether the real Hyper-V accepts each command.
 - `install.ps1`: installs both copies of it or removes them.
+- `install_line.py`: prints the line that runs it. Tests:
+  `tools/tests/test_install_line.py`.
 - `install_check.ps1`: runs that unelevated on Windows, by hand, against a fake scheduler
   and a fake Hyper-V: over an older installation, after a cut-off one, and with steps that
   fail.
