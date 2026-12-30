@@ -5,7 +5,7 @@
   suite.py FOLDER --starts 1        # tries it, without a verdict
   suite.py FOLDER --division 1/2/4 --ways http1,https
                                     # processors of the server, the load tool and the databases;
-                                    # these two ways take about two hours, each more half an hour
+                                    # these two ways take about two hours, all five about four
   suite.py FOLDER --rows me,db,at-once
                                     # other requests than `browse`, each in FOLDER/ROW with a page
                                     # of its own; --help says which there are
