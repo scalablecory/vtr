@@ -141,7 +141,9 @@ class Shop:
             time.sleep(0.05)
         with open(path, encoding='utf-8', errors='replace') as f:
             said = f.read().strip().splitlines()[-1:]
-        who = [] if self.on_windows else [
+        who = ['nobody could look; beside.exe said of its UDP port: %s' % {
+            None: 'nothing yet', False: 'there is none', True: 'it is there'}[
+                self.server.http3]] if self.on_windows else [
             line for line in subprocess.run(['ss', '-Hanptu'], capture_output=True, text=True,
                                             check=False).stdout.splitlines()
             if any(':%d ' % port in line for port in ports)]
