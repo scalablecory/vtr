@@ -85,7 +85,7 @@ class Server:
 
 
 SERVERS = {
-    'vtr': Server(('http1', 'https'), lacks=('cached-queries', 'fortunes'), ours=True),
+    'vtr': Server(('http1', 'https', 'h2c', 'h2'), ours=True),
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
