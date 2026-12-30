@@ -26,8 +26,8 @@ After the runs of step 2 each start gets a load at half of the server's rate. Wh
 of that step has a clearly lower P99 there, settings.json has a note of it for the page.
 
 The same command goes on in a folder that was begun. Keep the computer quiet, as for suite.py.
---try says whether it works, on a busy computer too: two settings of each server, one start at the
-end, and loads of a second or two. What it finds means nothing.
+--try says whether it works, on a busy computer too: the fewest and the most connections of the list
+for each server, one start at the end, and loads of a second or two. What it finds means nothing.
 It ends with 0 when each server has its settings, and with 1 when one has none or other programs
 had the load tool's processors in a start. The same command then makes such starts again.
 """
@@ -116,9 +116,10 @@ class Sweep:
         return tried_last(name, len(self.base.division.server))
 
     def possible(self, name, counts):
-        """vtr's server has a connection for each processor at least."""
+        """vtr's server has a connection for each processor at least. A try has the ends alone."""
         least = len(self.base.division.server) if name == 'vtr' else 1
-        return [count for count in counts if count >= least]
+        out = [count for count in counts if count >= least]
+        return [*out[:1], *out[1:][-1:]] if self.short else out
 
     def minutes(self):
         """About, when nothing is there yet and the fewest connections are not the best."""
@@ -126,7 +127,7 @@ class Sweep:
         for name in self.names:
             first, later = (self.base.piece,) * 2 if self.short else map(
                 warming.took, WARM.get(name, (warming.SHORTEST,) * 2))
-            count = len(self.possible(name, COUNTS[name])[:2 if self.short else None])
+            count = len(self.possible(name, COUNTS[name]))
             count += 2 * (name == 'tokio' and not self.short)
             finals = 2 + (self.tried_last(name) != NOTHING)
             last = (START + later + self.runs * (self.seconds + 1) + self.settles + self.seconds
@@ -219,7 +220,7 @@ class Sweep:
     def by_count(self, name):
         """{how many connections: requests a second}, of those that are worth a start."""
         rates = {}
-        for count in self.possible(name, COUNTS[name])[:2 if self.short else None]:
+        for count in self.possible(name, COUNTS[name]):
             rates[count] = self.first(name, setting_of(name, count))
             if len(rates) > 2 and max(list(rates.values())[-2:]) < NEAR * max(rates.values()):
                 break

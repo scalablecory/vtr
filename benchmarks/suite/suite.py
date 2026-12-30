@@ -441,7 +441,7 @@ class Suite:
     settles = SHORT_WARM_UP
     trial = one_of_several = False
     contract = None  # the folder of suite_contract.py, whose notes are taken
-    at_most = 20  # seconds of a look for the rates
+    at_most, sought = 20, suite_page.SHARES  # seconds of a look for the rates, and of which shares
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None,
                  row=suite_rows.ROWS['browse'], shared=None):
@@ -748,7 +748,7 @@ class Suite:
                      str(min(5, self.at_most)),
                      # All starts use these rates, and an uneven server's need more looks.
                      '--seconds-at-most', str(self.at_most),
-                     '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
+                     '--server-cpu', ','.join(map(str, self.sought)), '--result', result)
         if not os.path.exists(result):
             raise Cannot('the rates of %s by %s were not found: %s' % (
                 name, suite_page.WAYS[way], last_line(text)))
@@ -908,6 +908,9 @@ class Suite:
             self.look()
             self.begin()
             print(self.division.text())
+            if self.has_a_verdict() and self.starts < suite_page.ENOUGH:
+                print('THE PAGE WILL NOT SAY WHO IS FASTER: that takes --starts %d or more.' %
+                      suite_page.ENOUGH, flush=True)
             with (lock.measuring('the baseline', max_load=2.0, wait=PATIENCE)
                   if self.has_a_verdict() else contextlib.nullcontext()):
                 names = [name for name in self.servers
@@ -949,10 +952,10 @@ class Suite:
 
 class Trial(Suite):
     """The same path from the start to the page with loads of a second, to see whether it works.
-    What takes minutes is left out, or done once: where `searches` is set the rates are looked for,
+    What takes minutes is left out, or done once: where `searches` is set one rate is looked for,
     by one way for each server, on a server that warmed up by the rule. What the contract says is
     asked when the folder of suite_contract.py is given, and this has not been asked."""
-    piece, settles, trial, at_most = 2, 0, True, 2
+    piece, settles, trial, at_most, sought = 2, 0, True, 2, (50,)
     held = {'25': 20, '50': 40, '75': 60}  # rates that each server holds, also at `login`
     most_pieces = 5  # one more than the rule needs at least
     searches = warms_by_the_rule = False
@@ -982,7 +985,7 @@ class Trial(Suite):
         way, note = spoken[self.servers.index(name) % len(spoken)], self.path(
             'found-%s.json' % name)
         if (found := read_json(note)) is None:
-            print('%s: at which rates does it use 25, 50 and 75 %% of its processors, by %s?' % (
+            print('%s: at which rate does it use 50 %% of its processors, by %s?' % (
                 suite_page.TITLES[name], suite_page.WAYS[way]), flush=True)
             for_all, self.cold, self.warms_by_the_rule = self.cold, self.cold_for(45), True
             try:

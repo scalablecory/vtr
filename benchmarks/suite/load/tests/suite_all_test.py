@@ -177,7 +177,7 @@ class AllTest(unittest.TestCase):
             settings = ['--settings', found] if os.path.exists(found) else []
             self.assertEqual(on[1:], [
                 os.path.join(self.folder, 'try-alone-' + alone), '--servers', 'vtr,tokio,aspnet',
-                '--division', '1/1/1', '--try', '--starts', '2', '--contract', contract[1],
+                '--division', '1/1/1', '--try', '--starts', '6', '--contract', contract[1],
                 '--ways', way, '--rows', row, *settings])
             write(found)
             if rows != 'all':  # what was tried with some rows is no trial of all

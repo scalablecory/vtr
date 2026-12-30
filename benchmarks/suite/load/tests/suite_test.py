@@ -124,8 +124,9 @@ class MadeUp(Warming, suite.Suite):
 
 
 class Looks(MadeUp):
-    """Its rates are looked for: none is found for 75 %, and `gone` is a way without an answer."""
-    rates_of, gone = suite.Suite.rates_of, ''
+    """Its rates are looked for: none is found for 75 %, nor for the server `slow`, and `gone` is a
+    way without an answer."""
+    rates_of, gone, slow = suite.Suite.rates_of, '', ''
 
     def begin_warming(self):
         super().begin_warming()
@@ -142,10 +143,12 @@ class Looks(MadeUp):
         its = compare_test.result(10, 1_000_000, rate=1000)
         its['shop'].update(began='1')
         its['began'] = '2027-01-05T00:00:00Z'
-        its['loads'] = [json.loads(json.dumps(its['loads'][0])) for _ in range(3)]
-        for load, share in zip(its['loads'], (25, 50, 75), strict=True):
+        shares = [int(each) for each in self.looked[-1][1].split(',')]
+        its['loads'] = [json.loads(json.dumps(its['loads'][0])) for _ in shares]
+        for load, share in zip(its['loads'], shares, strict=True):
             load['asked'].update(server_cpu=share, rate=share * (10 + len(way)))
-        its['loads'][2].update(runs=[], missing='too slow')
+            if share == 75 or name == self.slow:
+                load.update(runs=[], missing='too slow')
         suite.keep_json(options[options.index('--result') + 1], its)
         return 0
 
@@ -439,9 +442,15 @@ class SuiteTest(InAFolder):
         none, _ = self.run_it(MadeUp(self.folder + '-2', starts=1))
         self.assertNotIn('orders in the database', none)
 
-    def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
+    def test_five_starts_are_too_few_for_a_page_of_three_servers_and_six_are_enough(self):
+        told = 'THE PAGE WILL NOT SAY WHO IS FASTER: that takes --starts 6 or more.'
         page, _ = self.run_it(MadeUp(self.folder, starts=5))
-        self.assertIn('too few for a chance of 1 in 300', page.splitlines()[0])
+        self.assertEqual(page.splitlines()[0],
+                         'No verdict on these servers: 5 and 5 starts: take 6 of each, in turns.')
+        self.assertLess(self.said.index(told), self.said.index('starts, about'))
+        page, _ = self.run_it(MadeUp(self.folder + '-6', starts=6))
+        self.assertRegex(page.splitlines()[0], '^Tokio answers .* more requests a second than vtr')
+        self.assertNotIn(told, self.said)
 
     def test_what_is_there_is_not_measured_again(self):
         self.run_it(MadeUp(self.folder, starts=2))
@@ -989,12 +998,15 @@ class RowsTest(InAFolder):
         made = TrialThatLooks(self.folder, starts=1, ways=('http1', 'h2c'))
         # The second one still gets faster after four pieces, and after five it is enough.
         made.course = lambda name, start, way, number: 5000 + 1000 * number * (name == 'tokio')
+        made.slow = 'aspnet'
         page, whole = self.run_it(made)
         self.assertTrue(whole)
-        self.assertEqual(made.looked, [('http1', '25,50,75', '2', '2'),
-                                       ('h2c', '25,50,75', '2', '2'),
-                                       ('http1', '25,50,75', '2', '2')])
-        self.assertEqual(self.said.count('  25 %: 375, 50 %: 750, 75 %: no rate was found'), 2)
+        self.assertEqual(made.looked, [('http1', '50', '2', '2'), ('h2c', '50', '2', '2'),
+                                       ('http1', '50', '2', '2')])
+        for line in ('  50 %: 750\n', '  50 %: 650\n', '  50 %: no rate was found: too slow\n'):
+            self.assertEqual(self.said.count(line), 1, line)
+        self.assertEqual({rate for name, _, rate, _ in made.asked if name == 'aspnet'},
+                         {0, 20, 40, 60})
         # A start for the rates and one for the rows, in which one piece is enough.
         self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'] * 2)
         warmed = collections.Counter((name, start) for name, start, *_ in made.pieces)
@@ -1005,10 +1017,10 @@ class RowsTest(InAFolder):
                           if name == 'tokio' and rate], [
             ('tokio-01-common', 60), *(('tokio-01-share%d-%s' % (share, way), rate)
                                        for way, rates in (('http1', (20, 40, 60)),
-                                                          ('h2c', (325, 650, 60)))
+                                                          ('h2c', (20, 650, 60)))
                                        for share, rate in zip((25, 50, 75), rates, strict=True))])
         self.assertEqual(json.dumps(suite.read_json(made.path('found-vtr.json'))),
-                         '{"25": 375, "50": 750, "75": "no rate was found: too slow"}')
+                         '{"50": 750}')
         again = TrialThatLooks(self.folder, starts=1, ways=('http1', 'h2c'))
         again.rates_of('vtr')
         self.assertEqual(again.looked, [])

@@ -249,9 +249,11 @@ class Test(unittest.TestCase):
         with self.assertRaisesRegex(suite.Cannot, 'take a new folder'):
             self.run_it(by_table({}), division='2/2/4')
 
-    def test_a_try_has_two_settings_and_one_start_at_the_end(self):
+    def test_a_try_has_the_fewest_and_the_most_and_one_start_at_the_end(self):
         self.run_it(of_counts({4: 2000}), servers=('vtr',), short=True)
-        self.assertEqual(counts(self.sweep.started), [4, 8, 4, 8])
+        self.assertEqual(counts(self.sweep.started), [4, 100, 4, 100])
+        self.assertEqual([self.sweep.possible('vtr', those) for those in ((), (7,), (7, 9))],
+                         [[], [7], [7, 9]])
 
     def test_a_try_has_short_loads_and_a_busy_computer_is_no_fault_of_it(self):
         whole = self.folder

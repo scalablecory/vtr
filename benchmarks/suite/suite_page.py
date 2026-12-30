@@ -13,6 +13,7 @@ import database
 import warming
 
 PAIR_RARE = 1 / 300
+ENOUGH = compare.enough(PAIR_RARE)  # starts of each server for a verdict
 MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads waited in none of 12
 TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core', 'hyperv': 'vtr on Hyper-V',
           'machine': 'vtr in a machine'}

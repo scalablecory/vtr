@@ -18,19 +18,21 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 1. Ask the owner whether the packages of ["What it needs"](#what-it-needs) are installed.
    What is still missing, `build` names with its package.
 2. Give the command with `--try` at its end. It builds the programs first (the table says
-   how long), and then goes through the other steps in 12 minutes, with three rows and
-   loads of a second. "All steps ended well" at the end says that everything works here.
-   Its numbers mean nothing.
+   how long), and then goes through the other steps in about half an hour, with three rows
+   and loads of a second. It ends the last two steps in the middle once, as Ctrl+C does
+   it: "ended by you" in its output is that. "All steps ended well" at the end says that
+   everything works here. Its numbers mean nothing.
 3. Give the command as it stands above, on a quiet computer.
 
-It has five steps. One that fails ends it, says what to mend, and the same command goes on
-there. `--without STEP,STEP` leaves some out, `--only build,trial,check` is what may run
-while the computer is in use.
+It has six steps. One that fails ends it, says what to mend, and the same command goes on
+there. `--without STEP,STEP` leaves some out, `--only build,contract,trial,check` is what
+may run while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
 | `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool; ASP.NET Core's two are not timed with an SDK on Linux |
-| `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
+| `contract` | asks each server's two programs whether they do what the contract says, by each version of HTTP that a curl here speaks | 4 minutes on the PC, by all five ways |
+| `trial` | goes the whole path for each of 20 rows, with loads of a second, and looks for one rate of each program | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
 | `measure` | ten starts of each server in turns, `browse` by all five ways: HTTP/1.1, HTTPS, HTTP/2, HTTP/3, and h2c (HTTP/2 without TLS) | about four hours, by reckoning |
@@ -47,10 +49,11 @@ the one rate for all, and once at the beginning 45 to 55 to look for the rates.
 - **Several nights, one page:** stop it with Ctrl+C and give the same command the next
   night. It goes on with the start that was broken off, and nothing is lost.
 - **One way a night, a page for each:** add `--ways h2` to the same command, with the same
-  folder. The page is in `measure-h2`, and the first four steps are not made again. Each
+  folder. The page is in `measure-h2`, and the first five steps are not made again. Each
   way takes some two hours, so all five take ten, not four.
-- **One hour:** add `--only build,measure --ways http1 --starts 5`. That is one way, with
-  servers whose settings nobody looked for, and it shows only larger differences.
+- **A little over an hour:** add `--only build,measure --ways http1 --starts 6`. That is
+  one way, with servers whose settings nobody looked for, and it shows only larger
+  differences. With fewer starts the page does not say who is faster.
 
 **The division** is cores for the server, the load tool and the databases. `1/2/4` takes
 seven, and `lscpu` says how many there are; with four use `1/1/2`, with fewer the suite
@@ -120,6 +123,11 @@ Send its message; `--servers vtr,tokio` compares two meanwhile.
   its numbers say nothing, take a new folder: what is there is not measured again.
 - **A server fails in a start:** that turn is made once more at the end. When it fails
   again, the page has the reason in place of its numbers.
+- **A server does not do what the contract says:** `contract` ends the command, names the
+  case, and has the output of all cases in its folder. Send it. `measure` begins with the
+  same question for a shop that has other settings by then, a minute for each. One that
+  fails there has this reason on the page, in place of numbers, and the others are
+  measured.
 - **vtr by HTTP/3** has limits still. They stand on the page and in the check's table as
   what cannot be asked, and end no step.
 

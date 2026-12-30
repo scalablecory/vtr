@@ -342,7 +342,7 @@ TechEmpower's tests go to the two programs that follow its entries, and to vtr's
 `--try` goes the same way from the start to the page with loads of a second, one start of
 each server, two seconds of warm-up and low rates that every server holds: two minutes for
 each row by all five ways, or three quarters of an hour for `--rows all`. Once for each
-program it also warms the server up by the rule below and looks for the rates by one way.
+program it also warms the server up by the rule below and looks for one rate by one way.
 It says whether everything works, on a busy computer too, and its page says at the top
 that the numbers mean nothing.
 
@@ -414,13 +414,13 @@ page has it beside the one that was built.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
-It wants five starts of each server or more, each with a database of its own, measured in
-turns, as many of each; the files know their times and it looks. When a start failed,
-leave out its partner too, or repeat it at once. What the computer became slower or faster
-by from the first start to the last, as a straight line, is taken out. It names a
-difference when hardly another way to deal the starts out to two sides makes any line of
-the page as clear, 1 in 100 at most. So of 100 pages about two equal servers one names a
-difference, however many lines a page has.
+It wants five starts of each server or more, or six for a page of three servers, each with
+a database of its own, measured in turns, as many of each; the files know their times and
+it looks. When a start failed, leave out its partner too, or repeat it at once. What the
+computer became slower or faster by from the first start to the last, as a straight line,
+is taken out. It names a difference when hardly another way to deal the starts out to two
+sides makes any line of the page as clear, 1 in 100 at most. So of 100 pages about two
+equal servers one names a difference, however many lines a page has.
 
 **Choose the number of starts first.** Who looks after each and goes on until something
 shows finds a difference between two equal servers on 7 of 100 pages. `--planned` has the

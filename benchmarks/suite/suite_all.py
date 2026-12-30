@@ -5,7 +5,7 @@
   suite_all.py FOLDER --without check             # but this one; several with commas between them
   suite_all.py FOLDER --only build,trial          # these alone, on a computer that is in use
   suite_all.py FOLDER --try                       # all steps with three rows and loads of a second,
-                                                  # in 12 minutes: whether this command works here
+                                                  # in half an hour: whether this command works
 
   build        what is not there or not of these sources: the load tool, and a program for each
                server's shop and for its TechEmpower tests. What cannot be built here is told with
@@ -21,7 +21,7 @@
                that one way a night uses what the other steps found once
 
 With --try the last two steps are also ended in the middle, as Ctrl+C does it, and go on by the same
-command, and a measurement of one way alone, with two starts of each server, comes after them.
+command, and a measurement of one way alone, with six starts of each server, comes after them.
 
 A step that fails ends it, says what to look at, and what follows is not begun: a number of a
 suite that works in part is none. The same command goes on where it ended. A contract, a trial and a
@@ -277,10 +277,10 @@ class All:
         ways = [way for way in self.said.ways if way in row.ways]
         way = 'h2' if 'h2' in ways else ways[0]
         name = next(name for name, its in suite_rows.ROWS.items() if its is row)
-        print('\n--- one way alone, with two starts of each server', flush=True)
+        print('\n--- one way alone, with so many starts that the page has verdicts', flush=True)
         self.in_two('measure', 'suite.py', '-'.join(['try-alone', way, name]), 'page.txt',
-                    *self.divided(), '--try', '--starts', '2', *contract, '--ways', way,
-                    '--rows', name, *settings)
+                    *self.divided(), '--try', '--starts', str(suite_page.ENOUGH), *contract,
+                    '--ways', way, '--rows', name, *settings)
 
 
 def run_it(words, seen=None):
