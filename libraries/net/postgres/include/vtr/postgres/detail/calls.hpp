@@ -199,6 +199,24 @@ task<given<std::uint64_t, S>> ask_count(pool& from, loan in, statement_text said
   co_return got->touched;
 }
 
+// Ends the program when its task has gone and nobody has awaited it. Not while an exception takes
+// the task along.
+class has_to_be_awaited {
+public:
+  has_to_be_awaited() noexcept = default;
+  has_to_be_awaited(has_to_be_awaited&& from) noexcept
+      : waits_(std::exchange(from.waits_, false)) {}
+  has_to_be_awaited& operator=(has_to_be_awaited&&) = delete;
+  ~has_to_be_awaited() {
+    if (waits_ && std::uncaught_exceptions() == 0)
+      panic("postgres: commit() was called and not awaited, so nothing would be kept: write "
+            "co_await in front of it");
+  }
+  void is_awaited() noexcept { waits_ = false; }
+
+private:
+  bool waits_ = true;
+};
 inline task<void> commit(pool& of, loan in, has_to_be_awaited by) {
   by.is_awaited();
   co_await of.commit(*in.on(), in.number());

@@ -49,6 +49,9 @@ struct database_stats {
   std::uint64_t notices = 0;   // that the server sent, which nobody reads
   // Connections closed since a statement began or ended a transaction behind the library's back.
   std::uint64_t left_in_transaction = 0;
+  // Statements that were added to a batch and never sent, since it went without a run() that was
+  // awaited (batch.hpp). Those that an exception took along are not counted.
+  std::uint64_t unsent = 0;
 };
 
 } // namespace vtr::postgres

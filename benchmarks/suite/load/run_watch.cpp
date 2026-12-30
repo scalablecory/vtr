@@ -12,6 +12,8 @@
 namespace load {
 namespace {
 
+using namespace std::chrono_literals;
+namespace time = vtr::time;
 using clock = std::chrono::steady_clock; // the one of net::run's loops
 
 std::atomic<bool> wanted_to_end{false};
@@ -142,7 +144,12 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
   }
   const clock::time_point end = from + std::chrono::seconds(what.seconds);
   std::this_thread::sleep_until(end - asking);
+  const auto since = [&] { return time::nanoseconds((clock::now() - from) / 1ns); };
+  const time::duration asked = since();
   const auto after = on.until_now(what);
+  out.said_late = on.machine && !(before && after &&
+                                  in_the_run(time::seconds(what.seconds),
+                                             time::nanoseconds(asking / 1ns), asked, since()));
   std::this_thread::sleep_until(end);
   if (const auto now = databases_used(); databases_before && now && on.databases_processors != 0) {
     const server_work theirs = work_between(*databases_before, *now);
@@ -153,7 +160,7 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
     if (const auto last = on.process->holds())
       out.holds = held_at_the_end(out.its_course, *last);
   out.datagrams_lost = lost_between(lost_before, lost());
-  if (!before || !after)
+  if (!before || !after || out.said_late)
     return;
   out.work = work_between(*before, *after);
   out.share = out.work.processors / static_cast<double>(on.processors);
