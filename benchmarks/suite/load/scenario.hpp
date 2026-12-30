@@ -136,6 +136,7 @@ struct scenario_line {
   std::string_view name, what;
   std::uint32_t usual_count = 0; // 0: it takes no --count
   bool shop = false;             // it needs the shop's database, and signs in by itself
+  bool uses_database = shop;     // each request asks PostgreSQL, so what that computed is told
 };
 // All names, with a few words for each.
 [[nodiscard]] std::span<const scenario_line> scenarios() noexcept;

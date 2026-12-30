@@ -1,0 +1,216 @@
+#!/usr/bin/env python3
+"""../../suite_check.py with a server and a load tool that are made up: when a cell works, what is
+tried again after a server ended, and what the table says. No server and no database runs.
+
+Usage: suite_check_test.py
+"""
+import contextlib
+import os
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
+import compare_test  # noqa: E402
+import database  # noqa: E402
+import suite  # noqa: E402
+import suite_check  # noqa: E402
+
+LANE = [0, 2], [12, 14]
+
+
+def right():
+    """A file of the load tool with all that a cell needs."""
+    out = compare_test.result([500])
+    out['began'] = out['shop']['began'] = '2027-01-05T10:00:30Z'
+    for each in out['loads'][0]['runs']:
+        each.update(server_share=0.5, databases_share=0.1, server_memory=1000)
+    return out
+
+
+class MadeUp(suite_check.Part):
+    """`dies` has the calls, by their number, after which the server is gone; `refuses` the starts
+    that fail. `does` makes the call, or leaves the result out."""
+
+    def __init__(self, folder, name='tokio', dies=(), refuses=(), does=None):
+        super().__init__(folder, name, __file__, *LANE)
+        self.dies, self.refuses, self.does = dies, refuses, does
+        self.starts, self.calls = [], []
+        self.made.running, self.made.call_load = self.running, self.call_load
+
+    @contextlib.contextmanager
+    def running(self, _):
+        self.starts.append((self.made.division.server, len(self.calls)))
+        if len(self.starts) in self.refuses:
+            raise database.Missing('the port is taken\nby whom')
+        yield types.SimpleNamespace(server=types.SimpleNamespace(
+            pid=os.getpid(), poll=lambda: 1 if len(self.calls) in self.dies else None))
+
+    def call_load(self, _, way, said, options, patience):
+        self.calls.append((way, options[1]))
+        said.write('Warming up.\nload: 127.0.0.1:2000%d has no such page\nIt needs a server.\n' %
+                   len(self.calls))
+        if self.does:
+            self.does(options[-1])
+        else:
+            suite.keep_json(options[-1], right())
+
+
+class Test(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory(prefix='suite-check-test-')
+        self.addCleanup(folder.cleanup)
+        self.folder = folder.name
+        self.addCleanup(setattr, suite_check.processors, 'strays', suite_check.processors.strays)
+        self.away = []
+        suite_check.processors.strays = lambda pid, given: self.away
+
+    def fault(self, change, shares=False):
+        file = right()
+        change(file['loads'][0])
+        return suite_check.fault_of(file, shares)
+
+    def test_a_cell_needs_right_answers_times_processors_and_memory(self):
+        self.assertEqual(self.fault(lambda load: None), '')
+
+        def run(**what):
+            return self.fault(lambda load: load['runs'][0].update(what))
+        self.assertEqual(run(went_wrong=3), '3 requests went wrong')
+        self.assertEqual(run(right=0), 'no answer')
+        self.assertEqual(run(latency={'up_to_ns': [], 'counts': [], 'most_ns': 0}),
+                         'no P50, P90 and P99')
+        for what, said in (('server_share', 'server share'), ('server_memory', 'server memory'),
+                           ('databases_share', 'databases share')):
+            self.assertEqual(run(**{what: None}), 'the load tool does not say: ' + said)
+        file = right()
+        file['loads'][0]['runs'][0]['databases_share'] = None
+        self.assertEqual(suite_check.fault_of(file, False, stores=False), '')
+        self.assertEqual(self.fault(lambda load: load.update(runs=[])), 'no run ended')
+        self.assertEqual(self.fault(lambda load: load.update(missing='no such rate')),
+                         'no such rate')
+        self.assertEqual(self.fault(lambda load: load.update(ended='the server is gone')),
+                         'it ended: the server is gone')
+
+    def test_a_busy_computer_is_no_fault_and_a_broken_rule_is_one(self):
+        self.assertEqual(self.fault(lambda load: load.update(doubts=[
+            'the tool stood in line', 'not warmed up', 'rate not held'])), '')
+        for doubt in ('the server broke a rule', 'at most 1 at once on a connection',
+                      'connections ended with an error'):
+            self.assertEqual(self.fault(lambda load, doubt=doubt: load.update(
+                doubts=['the tool was late', doubt])), doubt)
+        self.assertEqual(self.fault(lambda load: load.update(
+            failed=True, doubts=['the database does not have the work'])),
+                         'the database does not have the work')
+
+    def test_the_shares_are_all_three(self):
+        file = right()
+        file['loads'] = [{**file['loads'][0], 'asked': {'server_cpu': share}}
+                         for share in (25, 50, 75)]
+        self.assertEqual(suite_check.fault_of(file, True), '')
+        file['loads'].pop()
+        self.assertEqual(suite_check.fault_of(file, True), 'not each share was measured')
+
+    def test_after_the_server_ended_a_new_one_gets_the_cells_that_are_left(self):
+        part = MadeUp(self.folder, dies=(2,))
+        part.run(['me', 'two'], ['http1', 'h2', 'h3'])
+        self.assertEqual([way for way, _ in part.calls], ['http1', 'h2', 'h3'] * 2)
+        self.assertEqual(part.starts, [([0], 0), ([0], 2), ([0, 2], 3)])
+        self.assertEqual(part.cells, {
+            'me http1': '', 'me h2': 'the server ended: after its last answer', 'me h3': '',
+            'two http1': '', 'two h2': '', 'two h3': ''})
+        self.assertEqual(suite.read_json(part.file), part.cells)
+
+    def test_a_server_that_does_not_start_is_the_reason_of_each_cell(self):
+        part = MadeUp(self.folder, refuses=(1,))
+        part.run(['me', 'two'], ['h2'])
+        self.assertEqual(part.cells, {'me h2': 'it did not start: the port is taken',
+                                      'two h2': ''})
+        part = MadeUp(self.folder, dies=(1,), refuses=(2,))
+        part.run(['me', 'buy'], ['h2'])
+        self.assertEqual(part.cells['buy h2'], 'it did not start: the port is taken')
+
+    def test_a_load_without_a_result_or_an_end_gives_its_reason(self):
+        part = MadeUp(self.folder, does=lambda file: None)
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells['me h2'], 'it has no such page')
+
+        part = MadeUp(self.folder, does=lambda file: suite.keep_json(file, {'format': '?'}))
+        part.run(['me'], ['h2'])
+        self.assertIn('tokio-me-h2.json', part.cells['me h2'])
+
+        def hang(file):
+            raise subprocess.TimeoutExpired('load', 1)
+        part = MadeUp(self.folder, does=hang)
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells['me h2'], 'the load tool did not end within 90 s')
+
+    def test_a_result_of_an_earlier_run_is_not_taken_for_this_one(self):
+        MadeUp(self.folder).run(['me'], ['h2'])
+        part = MadeUp(self.folder, does=lambda file: None)
+        self.assertEqual(part.cells, {'me h2': ''})
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells, {'me h2': 'it has no such page'})
+
+    def test_a_thread_outside_its_processors_is_told(self):
+        self.away = [7]
+        part = MadeUp(self.folder)
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells['me h2'], 'a thread of the server left its processors')
+
+    def test_the_table_has_a_place_for_each_cell_and_a_reason_once(self):
+        why = "vtr's shop does not speak h2c yet"
+        cells = {'vtr': {'me http1': '', 'me h2c': why, 'buy h2c': why},
+                 'tokio': {'me http1': '', 'me h2c': '', 'buy http1': '', 'buy h2c': 'no answer'}}
+        lines, good = suite_check.table_of(cells, ['vtr', 'tokio'], ['me', 'buy'],
+                                           ['http1', 'h2c'])
+        self.assertFalse(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 4 of 8 cells.'), lines[0])
+        first = next(i for i, line in enumerate(lines) if line.startswith('me '))
+        self.assertEqual([line.replace('|', '').split() for line in lines[first:]], [
+            ['me', 'ok', '1)', 'ok', 'ok'], ['buy', '?', '1)', 'ok', '2)'], [],
+            ['1)', 'vtr:', *why.split()], ['2)', 'Tokio:', 'no', 'answer']])
+        cells = {'tokio': {'me http1': ''}}
+        self.assertTrue(suite_check.table_of(cells, ['tokio'], ['me'], ['http1'])[1])
+        cells = {'tokio': {}}
+        self.assertFalse(suite_check.table_of(cells, ['tokio'], ['me'], ['http1'])[1])
+
+    def test_a_row_of_some_ways_has_no_cell_for_the_others(self):
+        part = MadeUp(self.folder)
+        part.run(['many'], ['http1', 'h2c', 'h2'])
+        self.assertEqual(part.cells, {'many http1': '', 'many h2': ''})
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'],
+                                           ['http1', 'h2c', 'h2'])
+        self.assertTrue(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 2 of 2 cells.'), lines[0])
+        self.assertTrue(lines[-1].endswith('ok     -    ok'), lines[-1])
+
+    def test_a_share_that_other_programs_were_in_the_way_of_is_tried_once_more(self):
+        def busy(file):
+            its = right()
+            load = its['loads'][0]
+            if len(part.calls) in waits:
+                load['missing'] = 'it was held up'
+            if row == 'shares':
+                its['loads'] = [{**load, 'asked': {**load['asked'], 'server_cpu': share}}
+                                for share in (25, 50, 75)]
+            suite.keep_json(file, its)
+        for row, waits, why, calls in (('shares', (1,), '', 2), ('shares', (), '', 1),
+                                       ('shares', (1, 2, 3), 'it was held up', 2),
+                                       ('me', (1,), 'it was held up', 1)):
+            part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=busy)
+            part.run([row], ['h2'])
+            self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
+
+    def test_each_lane_has_its_own_processors(self):
+        own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
+        self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
+        self.assertEqual(suite_check.lanes([0, 1, 2, 3]), ([[0, 1]], [2, 3]))
+        with self.assertRaises(suite.Cannot):
+            suite_check.lanes([0, 1, 2])
+
+
+if __name__ == '__main__':
+    unittest.main()
