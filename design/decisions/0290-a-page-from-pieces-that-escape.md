@@ -162,9 +162,9 @@ What the build added or did otherwise, and why:
   `if (!found) return missing(answer);`, takes the response over from its start, and the
   first writes nothing more. A panic there, as it was at first, would have come only when
   something was not found. The response counts who began its body
-  (`http::response::begin_body`), in the room that its buffer keeps for the head: a
-  member of the response, even one that made it no larger, cost programs without pages 30
-  bytes of code.
+  (`http::response::begin_body`). The count is a member, which costs programs without pages
+  some 30 bytes of code. In the room that a buffer keeps for the head it cost them nothing,
+  but HTTP/2 and HTTP/3 have no such room, and a page ended the server there.
 
 What a person writes wrongly, and what becomes of it:
 

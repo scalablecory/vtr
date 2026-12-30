@@ -354,8 +354,16 @@ class Accounts(Case):
                 ('GET', '/orders/1', None)):
             for value in (None, '', 'Bearer', 'Bearer ', 'Basic ' + good, good,
                           'Bearer ' + good[1:], 'Bearer ' + good + 'A', 'Bearer ' + expired):
-                self.refused(401, 'not_signed_in', method, path, body=body,
-                             head={} if value is None else {'Authorization': value})
+                head = {} if value is None else {'Authorization': value}
+                if value == 'Bearer ' and shop.way not in ('http1', 'https'):
+                    # From HTTP/2 on, a value that ends with a space is malformed, and a
+                    # server may end its stream (RFC 9113 8.2.1, RFC 9114 4.2 and 4.1.2).
+                    try:
+                        shop.ask(method, path, body=body, head=head)
+                    except asking.NoAnswer as why:
+                        self.assertIn('stream', str(why))
+                        continue
+                self.refused(401, 'not_signed_in', method, path, body=body, head=head)
 
     def test_other_paths_are_not_found_with_or_without_a_token(self):
         good = token_of(3)

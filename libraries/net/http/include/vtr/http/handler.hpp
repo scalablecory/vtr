@@ -424,22 +424,12 @@ public:
   // For what writes a whole body in steps while other code can do the same (a page, and the
   // error page of a function that it calls): drops the body, a forwarded one too, and gives
   // the caller its turn. Whose turn is not the last any more writes nothing and drops nothing.
-  // The last turn is kept in the room for the head, which is written after the handler: so a
-  // response that nobody asks for one has nothing of it. Its first value is what lay there.
   [[nodiscard]] std::uint32_t begin_body() noexcept {
-    VTR_ASSERT(buf_->headroom() >= sizeof(std::uint32_t));
     forwarded_ = {};
     clear_body();
-    const std::uint32_t turn = body_turn() + 1;
-    std::memcpy(buf_->bytes().data() - sizeof turn, &turn, sizeof turn);
-    return turn;
+    return ++body_turn_;
   }
-  // Only behind a begin_body.
-  [[nodiscard]] std::uint32_t body_turn() const noexcept {
-    std::uint32_t turn;
-    std::memcpy(&turn, buf_->bytes().data() - sizeof turn, sizeof turn);
-    return turn;
-  }
+  [[nodiscard]] std::uint32_t body_turn() const noexcept { return body_turn_; }
   // Sends a retained buffer as the whole body, without copying it (anything written
   // before is discarded). The budget is refunded once it has been sent.
   void forward(retained r) noexcept {
@@ -461,6 +451,7 @@ private:
   [[gnu::noinline, gnu::cold]] bool write_more(std::string_view s) noexcept;
   vtr::lease* buf_;
   retained forwarded_;
+  std::uint32_t body_turn_ = 0; // of who began the body last
 };
 
 template <class H>

@@ -107,7 +107,8 @@ What each test covers, the evidence behind the README's Verification.
 - `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in
   them at once, each answer with the finding of its own request (a finding shared between
   requests fails all three); over HTTP/1.1, 18 forms of a target, OPTIONS, a predicate, a
-  refused body that is itself a request, and `Expect: 100-continue` (7 cases).
+  refused body that is itself a request, and `Expect: 100-continue`; and a page over each
+  version, one that takes another's place too (9 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory

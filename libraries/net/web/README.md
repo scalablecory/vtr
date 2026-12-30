@@ -522,7 +522,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - An outcome's word, and refusals in the program's own form (4 cases of
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
-  HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
+  HTTP/1.1, HTTP/2 and HTTP/3, a page there too (9 cases of `web_filter_served_test`).
 - Pages: how a piece is read (26 cases of `web_page_pieces_test`), what is written for a
   value and what becomes of a page (16 cases of `web_page_test`), and in a real browser
   each attribute of HTML and 4,000 pages drawn at random, all with hostile values
