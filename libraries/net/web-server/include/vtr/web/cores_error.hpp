@@ -9,11 +9,12 @@ namespace vtr::web {
 
 // Each is an invalid_argument. The type of the object stands in a line on the console before it.
 enum class cores_error : std::uint8_t {
-  made_on_each, // an object that the handlers change is no argument of net::run_on_every_core
-  not_alike,    // the web::serve of another core at this port has other options
+  made_on_each,   // an object that the handlers change is no argument of net::run_on_every_core
+  not_alike,      // the web::serve of another core at this port has other options
+  h3_on_one_core, // web::h3 in a program on more than one core
 };
 
-constexpr error_list<cores_error, 2> errors_of(cores_error) noexcept {
+constexpr error_list<cores_error, 3> errors_of(cores_error) noexcept {
   using enum cores_error;
   return {"web server on every core",
           {{made_on_each,
@@ -23,7 +24,9 @@ constexpr error_list<cores_error, 2> errors_of(cores_error) noexcept {
            {not_alike, "the cores serve this port in different ways: web::https, its names and "
                        "web::password are the same on all. For another server there, end this one "
                        "with net.core().end_all(), let net::run_on_every_core return, and call it "
-                       "again"}}};
+                       "again"},
+           {h3_on_one_core, "web::h3 serves on one core so far. Leave it out, or call net::run in "
+                            "the place of net::run_on_every_core"}}};
 }
 
 } // namespace vtr::web

@@ -554,6 +554,21 @@ io::result<void> report_unreachable(native_socket socket, bool report, bool regi
       return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));
   return {};
 }
+
+// Who else may be bound to the port. With SO_EXCLUSIVEADDRUSE Windows would refuse the socket of
+// the next processor.
+io::result<void> share_port(native_socket socket, bool reuse_address,
+                            std::optional<std::uint16_t> processor) noexcept {
+  if (!processor)
+    return set_option(socket, SOL_SOCKET, reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE, on);
+  VTR_ASSERT(!reuse_address);
+  USHORT which = *processor;
+  DWORD none = 0;
+  if (::WSAIoctl(socket, SIO_CPU_AFFINITY, &which, sizeof which, nullptr, 0, &none, nullptr,
+                 nullptr) != 0)
+    return std::unexpected(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));
+  return {};
+}
 } // namespace
 
 io::result<bool> receive_message_base::submit(port& p, op_slot& s,
@@ -613,8 +628,7 @@ basic_udp_socket<E> basic_udp_socket<E>::bind(port& p, const E& ep, const option
   basic_udp_socket udp;
   udp.socket_ = new_socket(p, is_v6<E>, SOCK_DGRAM, o.registered_io);
   const native_socket socket = udp.socket_.socket();
-  raise_unless(
-      set_option(socket, SOL_SOCKET, o.reuse_address ? SO_REUSEADDR : SO_EXCLUSIVEADDRUSE, on));
+  raise_unless(share_port(socket, o.reuse_address, o.processor));
   if (ep.port() == 0) // Windows otherwise hands out ports in order
     raise_unless(set_option(socket, SOL_SOCKET, SO_RANDOMIZE_PORT, on));
   raise_unless(report_destinations(socket, is_v6<E>));
