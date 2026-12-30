@@ -119,6 +119,10 @@ seconds unless told, and a connection 10 seconds to open. A message before the e
 sign-in has 64 KiB at most, and a password's rounds 10,000,000; an answer has no limit but
 the memory. A single row can have 1 GiB, as in PostgreSQL.
 
+A connection that many share has 64 statements under way at most. All others wait in the
+pool, and are served in the order in which they came, transactions too. A single statement
+passes a transaction only while no connection can be lent to that one.
+
 A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
 before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
 for want of places the next try is a second later.
@@ -168,6 +172,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_database_test` (20 cases): the calls and their answers.
 - `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (21 cases): what a caller is told, against what was done.
+- `postgres_turn_test` (7 cases): who is served next when there are more than places.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
 - `postgres_memory_test` (1 case): each allocation refused in turn.

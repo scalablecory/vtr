@@ -180,8 +180,8 @@ bool line::take(char kind, std::span<const std::byte> body, std::size_t at) noex
       return !left;
     if (left)
       pool_->count_left();
-    else if (under_way() == 0 && !closing())
-      pool_->idle();
+    else if (!closing())
+      pool_->answered(under_way());
     return !left;
   }
   case session::event::notice:

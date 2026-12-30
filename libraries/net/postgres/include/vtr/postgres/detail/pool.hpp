@@ -3,10 +3,16 @@
 // A single statement goes to a connection that owes nothing, and never to one that a transaction
 // has. When there is none, one is opened for each who waits, up to the most, and whichever is
 // free first serves the first who waits: a slow statement holds up nobody whom a new connection
-// can serve. When no more can come, statements go behind others, where the fewest are. A
-// transaction gets a connection of its own by the same rules. One connection is never lent, so
-// that a program which asks for a single statement inside of its transaction does not wait for
-// itself; only a pool that can have no second connection lends its one.
+// can serve. When no more can come, statements go behind others, where the fewest are, and at most
+// `most_on_one` on a connection. A transaction gets a connection of its own by the same rules. One
+// connection is never lent, so that a program which asks for a single statement inside of its
+// transaction does not wait for itself; only a pool that can have no second connection lends its
+// one.
+//
+// All others wait here, and are served in the order in which they came, single statements and
+// transactions alike. What is on a connection already is not taken off it again: without the limit
+// thousands would stand on the one that is not lent, and whoever comes when another one is given
+// back would pass them.
 //
 // The first connection is opened alone, and so is the first one after a failure: when a server is
 // away, whoever asks meanwhile shares the try, and its failure. A connection on which nothing has
@@ -16,8 +22,8 @@
 //
 // Who waits, for what, and what ends it, all within the database's limit:
 //
-//   a single statement, for a connection that takes one   as many are woken as are free, and look
-//                                                         again; all, when no more can come
+//   a single statement, for a connection that takes one   as many are woken as have a place, and
+//                                                         look again; the places are kept for them
 //   a transaction, for a connection of its own            it is handed over
 //   both, when no connection can be opened                they fail with the reason
 #pragma once
@@ -166,9 +172,14 @@ public:
   // A line gave no sign of life. It ends, and so do the others that nobody has heard of for as
   // long: they lead to the same machine, and to ask one after the other takes a second each.
   void silent(line& which) noexcept;
-  // A line owes nothing any more.
-  void idle() noexcept {
-    if (!singles_.empty() || !transactions_.empty())
+  // The most statements under way on a connection that many share. More of them do not make a
+  // connection faster that has its server at work without a pause, and each is one that a younger
+  // statement on another connection may pass.
+  static constexpr std::size_t most_on_one = 64;
+  // A line has got an answer and owes `left` still. Those that wait are let on in lots, when half
+  // of the places are free: to look who comes next costs a walk over all lines.
+  void answered(std::size_t left) noexcept {
+    if ((left == 0 || left == most_on_one / 2) && !nobody_waits())
       settle();
   }
   bool cancel(line& on) noexcept { return net_.cancel(net_.net, on); }
@@ -183,12 +194,16 @@ public:
 private:
   // Somebody who waits for a connection, in the frame of wait().
   struct waiter : list_hook {
-    explicit waiter(pool& in) noexcept : of(&in), woken(*in.loop_) {}
+    waiter(pool& in, std::uint64_t place) noexcept : of(&in), turn(place), woken(*in.loop_) {}
     ~waiter();
+    // Gives back the place that is kept for it, if there is one.
+    void leave_place() noexcept;
     pool* of;
+    std::uint64_t turn; // the lowest is the next one, of singles_ and transactions_ together
     sync::event woken;
-    bool resumed = false; // behind its wait
-    line* got = nullptr;  // for a transaction: lent, and not taken yet
+    bool resumed = false;  // behind its wait
+    bool expected = false; // a single statement: woken, and counted in expected_
+    line* got = nullptr;   // for a transaction: lent, and not taken yet
     std::optional<opening_failure> failed;
   };
   using waiters = intrusive_list<waiter>;
@@ -200,6 +215,7 @@ private:
     line* best = nullptr;
     line* stale = nullptr;    // one that has to show first that it is alive
     std::uint32_t idle = 0;   // take a statement and owe nothing
+    std::uint32_t room = 0;   // statements that can go to them, up to most_on_one each
     std::uint32_t there = 0;  // not lent, and good for a statement, now or when they were asked
     std::uint32_t coming = 0; // being opened, or asked whether they are alive
   };
@@ -209,8 +225,15 @@ private:
   }
   // The line for a single statement; null: wait.
   line* choose() noexcept;
+  // How many more single statements can go to a line now, beside those that are expected.
+  std::uint32_t places() noexcept;
   // The line that can be lent now, or null.
   line* lendable() noexcept;
+  // Lends lines and gives places to those that wait, by their turn, as long as there are some.
+  void serve_in_turn() noexcept;
+  [[nodiscard]] bool nobody_waits() const noexcept {
+    return singles_.empty() && transactions_.empty();
+  }
   // How many wait, counted up to the most connections.
   [[nodiscard]] std::uint32_t waiting() const noexcept;
   [[nodiscard]] bool may_open() const noexcept;
@@ -218,8 +241,8 @@ private:
   void open_one() noexcept;
   // Closes the lines that nobody has used for minutes, and comes back for the next one.
   void close_idle() noexcept;
-  // `again`: it was woken, and there was none for it all the same.
-  task<line*> wait(waiters& among, time::instant end, io::cancel_token stop, bool again);
+  // Who comes a second time, since the place it was woken for has gone, keeps its `turn`.
+  task<line*> wait(waiters& among, std::uint64_t turn, time::instant end, io::cancel_token stop);
   static void fail_all(waiters& among, const opening_failure& why) noexcept;
   task<asked> ask_now(question what, io::cancel_token stop);
   static void look_at(line& in, std::uint32_t loan);
@@ -238,11 +261,12 @@ private:
   std::uint32_t opening_ = 0;     // of them, not signed in yet
   bool careful_ = true;           // none was opened since the last failure: one at a time
   time::instant refused_until_{}; // no more are opened beside those that there are
-  waiters singles_;
-  waiters transactions_;
-  std::size_t calls_ = 0;   // whose frames are there, waiting or not
-  exec::quiet_timer retry_; // at refused_until_, while somebody waits
-  exec::quiet_timer tidy_;  // close_idle(), from the first line on
+  waiters singles_;               // by their turns, as the next
+  waiters transactions_;          // whose turns are counted by stats_.waited
+  std::uint32_t expected_ = 0;    // single statements that were woken and have not run since
+  std::size_t calls_ = 0;         // whose frames are there, waiting or not
+  exec::quiet_timer retry_;       // at refused_until_, while somebody waits
+  exec::quiet_timer tidy_;        // close_idle(), from the first line on
   database_stats stats_;
 
   // The last words of the server, for who asks why something failed.
