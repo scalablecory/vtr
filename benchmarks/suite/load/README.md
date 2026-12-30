@@ -231,11 +231,12 @@ set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with
 requests at once. A table says which work, and why the others do not. A row at a share
 works when the server used that share within a tenth of it, and within 5 points
 (`share_may_move()` in `report.cpp`), and one at a set rate when the rate was held. Either
-is tried once more before it counts as a fault. A request that got its
-answer late is no fault, and one that never got it is. It takes ten minutes, or less
-with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
-nothing. Programs that are not built from the sources that are there are refused, with the
-command that builds them.
+is tried once more before it counts as a fault, a share with a server that was warmed up
+first and in a run of 4 seconds. A request that got its answer late is no fault, and one
+that never got it is. It takes a quarter of an hour or so, or less with `--servers`,
+`--ways` and `--rows`, and may run on a busy computer: its numbers mean nothing. Programs
+that are not built from the sources that are there are refused, with the command that
+builds them.
 
 ### On Windows
 
@@ -687,9 +688,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (20 cases): the search against made-up servers whose share goes with
+- `load_share_test` (21 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
-  rate beside it, and one that falls behind for three looks and comes back; what a
+  rate beside it, and one that falls behind for three looks and comes back; that it ends
+  at no rate beyond its longer looks; what a
   server's processes and threads used, also when one ends while it is read, and what this
   program itself used; the listening socket, and what it lost; and of a server's arguments
   what is kept, with a password in nine forms that is not.

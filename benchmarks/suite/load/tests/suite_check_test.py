@@ -36,13 +36,17 @@ def right():
 
 class MadeUp(suite_check.Part):
     """`dies` has the calls, by their number, after which the server is gone; `refuses` the starts
-    that fail. `does` makes the call, or leaves the result out."""
+    that fail. `does` makes the call, or leaves the result out. `warms` is the result of each piece
+    of a warm-up."""
+    warms = right()
 
     def __init__(self, folder, name='tokio', dies=(), refuses=(), does=None):
         super().__init__(folder, name, {}, *LANE)
         self.dies, self.refuses, self.does = dies, refuses, does
         self.starts, self.calls, self.programs = [], [], []
         self.made.running, self.made.call_load = self.running, self.call_load
+        self.warmed, self.rates = [], []  # of each piece of a warm-up: the call, and what it gave
+        self.made.until_warm = lambda piece: self.rates.extend(piece() for _ in range(2))
 
     @contextlib.contextmanager
     def running(self, _):
@@ -55,6 +59,10 @@ class MadeUp(suite_check.Part):
             pid=os.getpid(), poll=lambda: 1 if len(self.calls) in self.dies else None))
 
     def call_load(self, _, way, said, options, patience):
+        if options[options.index('--seconds') + 1] == '8':  # a piece of a warm-up
+            self.warmed.append((way, options))
+            suite.keep_json(options[-1], self.warms)
+            return
         self.calls.append((way, options[1]))
         said.write('Warming up.\nload: 127.0.0.1:2000%d has no such page\nIt needs a server.\n' %
                    len(self.calls))
@@ -245,8 +253,9 @@ class Test(unittest.TestCase):
         call = part.made.call_load
 
         def noted(shop, way, said, options, patience):
-            asked.append([int(share) for share in options[options.index('--server-cpu') + 1].split(
-                ',')] if '--server-cpu' in options else [])
+            if options[options.index('--seconds') + 1] != '8':
+                asked.append([int(share) for share in options[options.index(
+                    '--server-cpu') + 1].split(',')] if '--server-cpu' in options else [])
             call(shop, way, said, options, patience)
         part.made.call_load = noted
         part.run([row], ['h2'])
@@ -264,6 +273,48 @@ class Test(unittest.TestCase):
         self.assertEqual(both, '25 % was asked for and 30.0 % measured; 75 % was asked for and '
                                '100.0 % measured, 1,000 requests a second were asked for and 500 '
                                "answered, other programs ran on the load tool's processors")
+
+    def test_before_a_share_is_looked_for_again_the_server_is_warmed_up_and_it_lasts_longer(self):
+        seen = []
+
+        def misses(file):
+            its = right()
+            its['loads'] = [{**its['loads'][0], 'doubts': ['not the share asked for'],
+                             'asked': {**its['loads'][0]['asked'], 'server_cpu': share}}
+                            for share in (25, 50, 75)]
+            suite.keep_json(file, its)
+
+        def tried(row):
+            part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=misses)
+            call = part.made.call_load
+
+            def noted(shop, way, said, options, patience):
+                seen.append((options[options.index('--seconds') + 1], '--server-cpu' in options,
+                             len(part.warmed), patience))
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run([row], ['h2'])
+            return part
+        part = tried('shares')
+        # The search for one share again: 2 of two seconds at full load, 14 looks as long, 2 of
+        # eight, the run of 4, and two seconds from one to the next.
+        again = 2 * 2 + 3 * (14 * 2 + 2 * 8 + 4) + 2 * (2 + 3 * (14 + 2 + 1))
+        self.assertEqual(seen, [('1', True, 0, 177), ('8', False, 0, 90), ('8', False, 1, 90),
+                                ('4', True, 2, again)])
+        way, options = part.warmed[0]
+        self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
+        done = right()['loads'][0]['runs'][0]['done_in_time']
+        self.assertEqual(part.rates, [(done / 8, False)] * 2)
+        self.assertEqual([name for name in os.listdir(part.folder) if 'warm-up' in name],
+                         ['tokio-shares-h2-warm-up.txt'])
+        seen.clear()
+        self.assertEqual((tried('me').warmed, len(seen)), ([], 1))
+
+    def test_a_warm_up_without_a_run_leaves_the_first_reason(self):
+        self.addCleanup(setattr, MadeUp, 'warms', MadeUp.warms)
+        MadeUp.warms = {**right(), 'loads': [{**right()['loads'][0], 'runs': []}]}
+        self.assertEqual(self.missing_its_mark('shares', {75: [0.924, 'not the share asked for']}),
+                         ('75 % was asked for and 92.4 % measured', [[25, 50, 75]]))
 
     def test_a_rate_that_was_not_held_is_asked_once_more_and_else_a_fault(self):
         slow = [0.5, 'rate not held']
@@ -487,11 +538,12 @@ class Test(unittest.TestCase):
             call = part.call_load
 
             def noted(shop, way, said, options, patience, call=call, seen=seen):
-                seen.append((options[options.index('--threads') + 1], options[1], patience))
+                seen.append((options[options.index('--threads') + 1], options[1]))
                 call(shop, way, said, options, patience)
             part.made.call_load = noted
             part.run(['shares'], ['h2'])
-            self.assertEqual(set(seen), {(threads, scenario, 177)})
+            self.assertEqual(set(seen), {(threads, scenario)})
+            self.assertEqual(len(part.calls), 2)  # and one of them after a warm-up
             # And the databases that this scenario has.
             self.assertEqual([part.made.row.scenario, len(part.starts)], [scenario, 1])
 

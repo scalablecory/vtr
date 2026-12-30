@@ -2,7 +2,7 @@
 """Tries everything that the suite can measure once, for a second or two each, and says in one table
 what works. Its numbers mean nothing: it is for a busy computer, before anybody measures.
 
-  suite_check.py FOLDER                                  # all of it, in under ten minutes
+  suite_check.py FOLDER                                  # all of it, in a quarter of an hour or so
   suite_check.py FOLDER --servers tokio --ways h2,h3     # a part of it
   suite_check.py FOLDER --rows me,buy,connections        # some rows; --list says which there are
   suite_check.py FOLDER --windows                        # servers and load tool on Windows
@@ -16,9 +16,11 @@ answered, P50, P90 and P99 are there, and so are the server's and the databases'
 memory. A set rate was held, and a share of the server's processors is the one that was asked for,
 within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/report.cpp). What misses is
 tried once more, since other programs can be in the way, and its text says what was asked for and
-what was measured. A request that got its answer late is no fault, and one that never got it is: the
-load tool waits for them after the end, as long as answers come (load/README.md). What is there from
-an earlier run of the same folder stays in the table, until it is tried again.
+what was measured. Before a second look for a share the server gets full load until it no longer
+becomes faster, and then runs of 4 seconds: .NET compiles its code again for the first minute or
+two. A request that got its answer late is no fault, and one that never got it is: the load tool
+waits for them after the end, as long as answers come (load/README.md). What is there from an
+earlier run of the same folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
@@ -43,6 +45,7 @@ import readable
 import suite
 import suite_page
 import suite_rows
+import warming
 
 compare = suite_page.compare
 WAYS = suite_page.WAYS
@@ -58,7 +61,11 @@ COUNTED = (  # the difference is measured in servers/vtr/README.md
     'with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
-LOOKS = 14  # at most for a share, a second each; then two of four (most_looks in load/share.hpp)
+LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
+LONGEST_LOOK = 2  # seconds (look_seconds in load/main.cpp); shorter when the run is
+# The seconds of a run at a share that missed its mark. A runtime computes unevenly: ASP.NET Core,
+# warm and at one rate, was some 4 points off from one second to the next.
+SECOND_TRY = 4
 # Seconds from one look to the next: the connections are made anew. When the first packet of one is
 # lost, HTTP/3 has it after five.
 BETWEEN, BETWEEN_H3 = 2, 6
@@ -101,9 +108,20 @@ class Row:
         if not self.shares:
             return PATIENCE
         # At full load twice; for each share the short looks, two longer ones and the run.
-        looks = 2 + shares * (LOOKS + 2 + 1)
-        longer = shares * 2 * 3
-        return looks + longer + looks * (BETWEEN_H3 if way == 'h3' else BETWEEN)
+        look = min(self.seconds, LONGEST_LOOK)
+        loads = 2 + shares * (LOOKS + 2 + 1)
+        seconds = 2 * look + shares * (LOOKS * look + 2 * 4 * look + self.seconds)
+        return seconds + loads * (BETWEEN_H3 if way == 'h3' else BETWEEN)
+
+    def lasting(self, seconds):
+        """The same for so many seconds."""
+        return Row(self.asked, *self.more, on=self.on, ways=self.ways, seconds=seconds,
+                   connections=self.connections, fills=self.fills)
+
+    def full(self):
+        """Full load by the same calls, for a piece of a warm-up."""
+        return Row(self.asked, on=self.on, ways=self.ways, seconds=warming.PIECE,
+                   connections=self.connections, fills=self.fills)
 
 
 def rows_of(asked):
@@ -286,6 +304,8 @@ class Part:
             return first
         # Other programs can hide a rate, or change what the server does for a request. So a share
         # that is not right is looked for once more, and a rate that was not held is asked again.
+        # A server that still compiles its code is another one from look to look: for .NET the same
+        # rate took half as much after half a minute. So it is warmed up first, as suite.py does.
         right = {load['asked']['server_cpu']: load for load in file['loads']
                  if not fault_in(load, **look)}
         left = [share for share in suite_page.SHARES if share not in right]
@@ -293,6 +313,9 @@ class Part:
                                       for load in file['loads']):
             return first
         try:
+            if its.shares:
+                self.warm(shop, its, way, base + '-warm-up')
+                its = its.lasting(SECOND_TRY)
             again = self.ask(shop, its, way, base + '-again', left)
         except (Hung, readable.Unreadable, NoResult):
             return first
@@ -300,6 +323,21 @@ class Part:
             right.update((load['asked']['server_cpu'], load) for load in again['loads'])
             again['loads'] = [right[share] for share in sorted(right)]
         return fault_of(again, its.shares, **look)
+
+    def warm(self, shop, its, way, base):
+        """Full load until the server no longer gets faster (warming.py): 40 s, for .NET some 90 on
+        one processor. BASE.txt has the last piece."""
+        full = its.full()
+
+        def piece():
+            load = self.ask(shop, full, way, base, ())['loads'][0]
+            if not load['runs']:
+                raise NoResult('no run ended while it warmed up')
+            return (load['runs'][0]['done_in_time'] / full.seconds, TOOL_WAITED in load['doubts'])
+        try:
+            self.made.until_warm(piece)
+        finally:
+            suite.remove(base + '.json')
 
     def ask(self, shop, its, way, base, shares):
         """What the load tool found, of these shares alone in a row that has some. BASE.txt gets

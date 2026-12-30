@@ -170,6 +170,30 @@ TEST_CASE("load: longer looks that say nothing leave the rate as it was found") 
   CHECK(!after(0.27, true, 0.24, true));
 }
 
+TEST_CASE("load: two longer looks on one side of the share leave the rate at the nearer one") {
+  // The line through them would go to rates at which nobody looked.
+  const auto after = [](double high, double low) {
+    load::share_search it(0.25, 1000, 1.0);
+    while (!it.longer())
+      it.looked(0.2 + 0.8 * it.rate() / 1000, true);
+    std::vector<double> rates;
+    for (const double share : {high, low}) {
+      rates.push_back(it.rate());
+      it.looked(share, true);
+    }
+    CHECK(it.now() == state::found);
+    REQUIRE(rates[1] < rates[0]);
+    rates.push_back(it.rate());
+    return rates;
+  };
+  const std::vector<double> over = after(0.262, 0.255);
+  CHECK_EQ(over[2], over[1]);
+  const std::vector<double> under = after(0.245, 0.238);
+  CHECK_EQ(under[2], under[0]);
+  const std::vector<double> around = after(0.255, 0.245);
+  CHECK(std::abs(around[2] - (around[0] + around[1]) / 2) < 0.1);
+}
+
 TEST_CASE("load: a share that the server does not get to is told as such") {
   // A database lets it do 1,000 a second, at 30 %.
   const auto waits = [](double rate, int) { return 0.3 * rate / 1000; };
