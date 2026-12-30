@@ -315,8 +315,8 @@ def about(noted, known):
     `known` what judged.json says of it (README.md of load/, "Who says that it is fair")."""
     if noted['collector']:
         yield noted['collector']
-    yield 'started with ' + ' '.join([*('%s=%s' % each for each in noted['environment'].items()),
-                                      *noted['arguments']])
+    yield 'started with ' + (' '.join([*('%s=%s' % each for each in noted['environment'].items()),
+                                       *noted['arguments']]) or 'no settings of ours')
     if noted.get('note'):
         yield noted['note']
     same = known.get('sources') == noted['sources']
@@ -357,6 +357,7 @@ class Suite:
         self.starts, self.placed, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.judged = os.path.join(HERE, 'judged.json')
+        self.unfound = {}  # why there are no rates of a server, which the next run looks for again
         self.take(row, given)
 
     def take(self, row, given=None):
@@ -549,12 +550,16 @@ class Suite:
         """Puts full load on the server, by all these ways at once, until it no longer gets faster
         by it, and says how that went (warming.py). HTTPS runs code that HTTP/1.1 never ran, so
         each way needs it. BASE-warm-up-WAY.txt gets what the load tool says."""
+        # Thousands of connections by each way, made anew for each piece, would leave the server no
+        # time for its answers. The code is the same for a few.
+        fewer = ['--connections', str(CONNECTIONS)] if self.row.connections > CONNECTIONS else []
+
         def one(way):
             file, text = self.path('warming-%s.json' % way), '%s-warm-up-%s.txt' % (base, way)
             remove(file)
             with open(text, 'a', encoding='utf-8') as said:
                 self.ask(name, shop, way, said, '--warm-up', '0',
-                         '--seconds', str(warming.PIECE), '--result', file)
+                         '--seconds', str(warming.PIECE), '--result', file, *fewer)
             why = 'there was no result: ' + last_line(text)
             if os.path.exists(file):
                 load = readable.read(file)['loads'][0]
@@ -708,6 +713,8 @@ class Suite:
             its = read_json(self.conformance_note(name))
             if its and its['why']:
                 out.without[name, None] = its['why']
+            elif name in self.unfound:
+                out.without[name, None] = self.unfound[name]
             for share, rate in (read_json(self.path('rates-%s.json' % name)) or {}).items():
                 if not isinstance(rate, int):
                     out.without[name, suite_page.share_row(int(share))] = rate
@@ -748,7 +755,14 @@ class Suite:
                   else contextlib.nullcontext()):  # a trial has no verdict that others could spoil
                 names = [name for name in self.servers
                          if self.spoken(name) and not self.conforms(name)]
-                rates = {name: self.rates_of(name) for name in names}
+                rates = {}
+                for name in names:
+                    try:
+                        rates[name] = self.rates_of(name)
+                    except (Cannot, database.Missing) as why:  # the others are measured
+                        self.unfound[name] = str(why).splitlines()[0]
+                        print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
+                names = list(rates)
                 common = min((its['75'] for its in rates.values()
                               if isinstance(its.get('75'), int)), default=None)
                 self.cold = self.cold_of(names)

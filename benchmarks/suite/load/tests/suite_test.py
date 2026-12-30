@@ -691,6 +691,25 @@ class RowsTest(InAFolder):
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(suite.Rows(self.folder, {name: of(name) for name in rows.made}).run())
 
+    def test_a_warm_up_has_no_more_connections_than_usual(self):
+        for name, fewer in (('many', ('--connections', '64')), ('at-once', ())):
+            made = MadeUp(os.path.join(self.folder, name), starts=1, row=suite_rows.ROWS[name])
+            self.run_it(made)
+            self.assertEqual({options[6:] for *_, options in made.pieces}, {fewer})
+
+    def test_a_server_whose_rates_are_not_found_leaves_the_others(self):
+        class Gone(MadeUp):
+            def rates_of(self, name):
+                if name == 'vtr':
+                    raise suite.Cannot('it gave no answer\nand more')
+                return super().rates_of(name)
+        page, whole = self.run_it(made := Gone(self.folder, starts=1))
+        self.assertFalse(whole)
+        self.assertEqual(made.made, ['tokio', 'aspnet'])
+        self.assertIn('vtr is not in this comparison: it gave no answer.\n', page)
+        self.assertTrue(self.run_it(again := MadeUp(self.folder, starts=1))[1])
+        self.assertEqual(again.made, ['vtr'])
+
     def test_what_has_to_be_mended_is_said_before_the_first_row(self):
         made = {name: MadeUp(os.path.join(self.folder, name), starts=1) for name in ('me', 'db')}
 
