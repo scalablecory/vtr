@@ -1234,6 +1234,33 @@ TEST_CASE("quic paths: a client whose address changes before any 1-RTT packet of
   CHECK_EQ(h.server.statistics().migration_refused, 0u);
 }
 
+TEST_CASE(
+    "quic paths: from a new address, a 1-RTT packet behind a Handshake one in its datagram is "
+    "read (12.2)") {
+  established<> pair;
+  auto& net = pair.h;
+  const auto id = *net.client.open_stream(stream_kind::bidi);
+  const auto said = frames([&](writer& w) {
+    write_stream_header(w, id, 0, 2, false);
+    w.bytes(hex("0a0b"));
+  });
+  // A client repeats its last Handshake packet when it has not heard that the server has it.
+  packet_key shaking, running;
+  REQUIRE(shaking.install(pair.suite, net.ctls.secret(level::handshake, true)));
+  REQUIRE(running.install(pair.suite, net.ctls.secret(level::application, true)));
+  auto datagram =
+      seal_packet(shaking, packet_type::handshake, pair.server_cid, {}, 100, hex("01"), 0);
+  const auto second = seal_packet(running, packet_type::one_rtt, pair.server_cid, {}, pair.pn++,
+                                  said, 0, net.client.key_phase());
+  datagram.insert(datagram.end(), second.begin(), second.end());
+  const auto refused = net.server.statistics().migration_refused;
+  net.inject(dir::to_server, datagram, 1);
+  std::array<std::byte, 8> bytes{};
+  bool fin = false;
+  CHECK_EQ(net.server.read(id, bytes, fin).value_or(0), 2u);
+  CHECK_EQ(net.server.statistics().migration_refused, refused + 1); // the Handshake packet
+}
+
 TEST_CASE("quic paths: a client that repeats only NEW_CONNECTION_ID, a probing frame, is followed "
           "to its new address (9.1, RFC 9002 6.2.4)") {
   harness h;

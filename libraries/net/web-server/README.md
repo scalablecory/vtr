@@ -251,7 +251,7 @@ it: the network's `why_full(io::error, std::span<char>)`.
 With `web::h3` also `state_conflict` for a UDP port that is taken or not allowed, after a
 line that says so, `out_of_space` when there is no memory for its places, and on more than
 one core of a machine without an operating system `invalid_argument` with
-`cores_error::h3_on_one_core`.
+`cores_error::h3_port_too_high` for a port from 49152 on, also after a line.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
@@ -346,7 +346,8 @@ page that asks for the password takes another 5,344 from the pool while it is an
   card has been tried, only this machine to itself.
 - **On several cores, a server that ends on one core alone ends clients of others.** The
   system then divides those over HTTP/3 anew, and who comes to another core has to connect
-  again. `net.core().end_all()` ends all, without that.
+  again. `net.core().end_all()` ends all, without that. Without an operating system only
+  the clients of the core that ended connect again.
 - **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
   with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` the system chooses a
   free port of TCP, and the one of UDP with that number can be another program's: then the
@@ -386,7 +387,6 @@ page that asks for the password takes another 5,344 from the pool while it is an
 ## Not supported
 
 - TLS 1.2.
-- HTTP/3 on more than one core of a machine without an operating system.
 - Over HTTP/3 the program's `answer_refusal` for a head that is too large (431), for a
   body that is too large for a route that takes it whole (413), for a request that did not
   arrive in time (408), and for one without memory for its head or body (503): these come
@@ -487,20 +487,24 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
   `web_server_machine_cores_test` (4 cases): on four cores of one, who answers, what is
-  sold once, the lines, `web::h3` refused, the end when the machine is switched off. As an
-  image, over http and https: `ferry_qemu` in `examples/every-core`.
+  sold once, the lines, `web::h3` refused at a port that is too high, the end when the
+  machine is switched off. As an image, over http and https: `ferry_qemu` in
+  `examples/every-core`. `web_server_machine_h3_test` (4 cases): the same machine over
+  HTTP/3, whose clients are on another one: with frames lost, a crowd that stays and asks
+  again at once, a burst that the machine's rings do not hold, a core whose server ends.
 - `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
   answers, in both versions, each limit, each line, the key, the password, the name, a
   core that is late, one that throws, one whose program ends its server, what is refused.
   `web_server_together_test` (20 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
-- `web_server_refused_1` to `web_server_refused_26`: `web::h3` without `web::https`, an
-  object that no handler takes, one that each core made, a global one, a request's arena
-  or body that all cores would keep, one that a handler or filter would change though it
-  is const, an option that is there twice, a name for a server that others cannot reach, a
-  password that goes over http unsaid, an `answer_refusal` that nobody would call, and
-  `web::at` with a text that is no address and port or beside `web::port` or
-  `web::from_everywhere` do not compile. Mutations: `tests/mutations.json`.
+- `web_server_refused_1` to `web_server_refused_28`: `web::h3` without `web::https` or
+  over a network that lacks one of its calls, an object that no handler takes, one that
+  each core made, a global one, a request's arena or body that all cores would keep, one
+  that a handler or filter would change though it is const, an option that is there twice,
+  a name for a server that others cannot reach, a password that goes over http unsaid, an
+  `answer_refusal` that nobody would call, and `web::at` with a text that is no address
+  and port or beside `web::port` or `web::from_everywhere` do not compile. Mutations:
+  `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.

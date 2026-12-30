@@ -474,10 +474,9 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. A call to `--end-at` ends it.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
-  - [x] The same image on every core of its machine, over the four other ways:
-        `conformance.py` passes with 4 cores.
-    - [ ] HTTP/3 there, refused so far with a line ([what it
-          needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
+  - [x] The same image on every core of its machine, over all five ways: `conformance.py`
+        passes with 4 cores on KVM (HTTP/3: `web_server_machine_h3_test`).
+    - [ ] It has not run over HTTP/3 on several cores of a real Hyper-V.
   - [x] `shop_image_qemu` starts the image: the address line, the way to a database, and
         the end by a call, on 1 core and on 4.
     - [ ] Its wait of 60 s without an address has no test there.
@@ -485,8 +484,8 @@ for each core. For the owner: point it at any server and read the table.
         `load` takes a machine's share from it. A run that its two answers do not cover has
         no share and says why (`load_machine_share_test`).
     - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
-  - [ ] [A SYN that was sent again
-        once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
+  - [ ] Unexplained: [a SYN](adhoc/phase-12r-details.md#a-syn-that-was-sent-again), [a
+        second](adhoc/phase-12r-details.md#a-second-without-calls-on-4-cores).
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
 
 ### 6. A profile in one command
@@ -566,8 +565,8 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core and on every core of Linux and Windows, the shop too (decision
-          0289 items 27 to 29, 35 to 38).
+    - [x] On one core and on every core, the shop too (decision 0289 items 27 to 29,
+          35 to 39).
     - [ ] One Windows start in 100 failed, unexplained; a client that moves connects
           again; [both](adhoc/phase-12r-details.md#what-is-open-of-http3-on-every-core).
     - [ ] A fuzz target of `quic` for the endpoint: arrivals, closes, time and refused

@@ -143,11 +143,29 @@ it: at the end of `net::run` a line through the board's `tell` says when there i
 With `run_on_every_core` each core has a `machine` of its own, with all of the above for
 it alone; a connection, a listener and a socket belong to the core that made them. Core 0
 has the card, asks for the addresses and tells the others. What crosses between cores is
-copied: a frame lies in a ring of 256 for each core until that core has time, and is lost
-when the ring is full, as on a cable. A connection's core follows from a hash of its
-addresses and ports with a key from the board's entropy, and a core that does not listen
-there hands it on to the next. No core remembers anything of a stranger's frame for that.
-`between_cores()` counts the frames handed over, those that no core knew, and those lost.
+copied: a frame lies in a ring of 256 for each core until that core has time, and one to
+send in a ring of 256 that all others share. When a ring is full the frame is lost, as on
+a cable. A connection's core follows from a hash of its addresses and ports with a key
+from the board's entropy, and a core that does not listen there hands it on to the next.
+No core remembers anything of a stranger's frame for that. `between_cores()` counts the
+frames handed over, those that no core knew, and those lost, of which `unsent` were on
+their way out.
+
+Core 0 sends one frame of the others for each other core after each of its own. When the
+card refuses one of its own, the others wait until one of its goes, for 2 ms at most, and
+then have a turn. Frames for which core 0 has no free buffer wait too, and `no_buffer`
+counts how often.
+
+A UDP port is one core's, by `bind`, or all cores', by `bind_beside(listener)`: then each
+sender stays with the core that its address and port give. While that core has no socket
+there, the next one that has gets its datagrams, and no other sender moves. A datagram in
+fragments to such a port is lost, and its fragments count among those lost.
+
+With its first `bind_beside` each core but core 0 takes 1.6 MB until the program ends, a
+ring of 1,024 frames of its own to core 0: who sends over UDP does not hear of a loss
+there. Of the answers to 2,000 clients who called four cores at once over HTTP/3 (QEMU, an
+emulated Intel card) none was lost in five runs; with 512 frames for each it was 130 to
+771 in four of five.
 
 With a `watched_board` the program asks for a core's `busy` and `elapsed` time since its
 clock began, up to the moment of the question, from any core. Busy is all but the time in
@@ -204,7 +222,8 @@ allocated.
   and as much of its text as fits (`vtr/core/failure_note.hpp`). Besides,
   `invalid_argument` for no core at all, and what `machine`'s constructor and `start`
   throw, on any core. `bind` throws `state_conflict` (`address_in_use`) for a UDP port
-  that another core has.
+  that another core has, and `bind_beside` for one that a core has alone. On several cores
+  `bind_beside` throws `invalid_argument` for a port from 49152 on.
 - The constructors of the parts throw `state_conflict` (`address_in_use`) when the
   client's port is taken on this stack, by another address object for one, or, for
   `any_address6`, when somebody has the stack's `set_ipv6_events`; `out_of_space` when the
@@ -228,6 +247,10 @@ allocated.
 - 3 name servers (`name_server_list::most`): the DHCPv6 server's first, then the routers'.
   Of a DHCP server's list only the first, because `dhcp::lease_info` has one.
 - A host name has 63 characters at most.
+- On several cores 16 datagrams in fragments to a port of one core are put together at a
+  time, and 8 fragments may come before the first of theirs. Anybody can fill both with
+  fragments to such a port, and others' are lost then. Those to a port of all cores take
+  one place in all.
 - `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
   are of 4 KiB): 38,800 bytes, and 203 pages at rest, of which the card's receive ring of
   256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
@@ -330,17 +353,20 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (29 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (44 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
-another order; who else claims the address; a card that takes nothing for a while; another
-network; each way to end; and how long each core was busy (`watched_board`). In QEMU, on
-four processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test`
-(5 cases), with threads that do run at the same time, and under ThreadSanitizer: the
-frames between the cores, the news, who sleeps and is woken, one frame round cores without
-a timer, the ports, several failures at once.
+another order; a UDP port of all cores (`network`'s suite of one, senders from another
+machine, a core that comes late or leaves, fragments); who else claims the address; a card
+that takes nothing for a while or is always full, whose frames it takes in turn, and a
+core 0 without a free buffer; another network, and a cable that is out; each
+way to end; and how long each core was busy (`watched_board`). In QEMU, on four
+processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7
+cases), with threads that do run at the same time, and under ThreadSanitizer: the frames
+between the cores, the news, who sleeps and is woken, one frame round cores without a
+timer, the ports, several failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h3` on every core of a computer without an operating system. There a port from
+  49152 on is refused at the start with several cores (`cores_error::h3_port_too_high`, in
+  the place of `h3_on_one_core`). A network of several cores without `bind_beside` does not
+  compile, and says so.
+Usage guide unchanged: the call is the same.
 - `web::h3` over a network without `hold_datagrams` does not compile, and says so. It served
   before, and lost most clients of a crowd without a word.
 Usage guide unchanged: every network of vtr has the call.
