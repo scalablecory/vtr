@@ -53,8 +53,11 @@ the same day.
 
 - On Windows the suite once gave up on the shop after 30 s, whose log said that it served
   at all its ports. Seen once in 100 starts (2026-12-29); 92 of them one after another, 80
-  with busy processors, took under 1.5 s each. The message of `conformance.py` has to say
-  whether `beside.exe` had found no UDP port or had not answered yet.
+  with busy processors, took under 1.5 s each. A port that another program had in WSL gave
+  the same picture when it was planted: `beside.py` took its ports there late, and lost
+  the failure in a thread. It takes them first now and names the one that is taken;
+  whether that was the cause is not proven. The next time the message says what was asked
+  and what `beside.exe` had found.
 - A client whose address changes connects again, and a new one waits behind a core that
   computes. After the first baseline, if its counts for each core ask for it: the branch
   `http3-cores` (8986557ff) has names of connections that say their core, and a ring

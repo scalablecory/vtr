@@ -84,16 +84,17 @@ def run(program, args, processors, **options):
 class Server:
     """What conformance.py needs of subprocess.Popen, and the server's ports. `ports` are ours for
     {http}, {clear} and {safe} in its arguments; the last has a UDP port too. `environment` is
-    more for its own. `processors` are Windows' numbers; None: as many as this program has."""
+    more for its own. `processors` are Windows' numbers; None: as many as this program has. Raises
+    OSError, before it starts anything, when another program has one of `ports`."""
 
     def __init__(self, command, ports, log, environment, processors=None):
         self.ports, self.returncode = ports, None
         self.lock, self.lines, self.last = threading.Lock(), {}, 0
         # `http3` is None until every other port of the server is there.
         self.answers, self.ended, self.http3 = queue.SimpleQueue(), threading.Event(), None
-        self.listeners = []
         program, *args = command
         beside = starter(program)
+        self.listeners = self.take(ports)  # they listen once those of Windows are there
         # Which ones of Windows' this program has nobody here knows.
         given = processors or range(len(os.sched_getaffinity(0)))
         self.beside = subprocess.Popen(
@@ -174,15 +175,44 @@ class Server:
                 self.ended.set()
         self.ended.set()
 
+    @staticmethod
+    def take(ports):
+        """A socket for each, and at the end the one for the datagrams of the last."""
+        taken = []
+        for port, kind in (*((port, socket.SOCK_STREAM) for port in ports),
+                           (ports[-1], socket.SOCK_DGRAM)):
+            taken.append(socket.socket(type=kind))
+            try:
+                if kind == socket.SOCK_STREAM:  # an earlier server's connections may linger
+                    taken[-1].setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                taken[-1].bind(('127.0.0.1', port))
+            except OSError as why:
+                for each in taken:
+                    each.close()
+                raise OSError(why.errno, 'port %d of 127.0.0.1 in WSL, which stands for one of the'
+                              ' server on Windows: %s' % (port, why.strerror)) from why
+        return taken
+
     def listen(self):
-        for place, port in enumerate(self.ports):
-            listener = socket.create_server(('127.0.0.1', port), backlog=1024)
-            self.listeners.append(listener)
+        *listeners, datagrams = self.listeners
+        for place, listener in enumerate(listeners):
+            listener.listen(1024)
             asking.Relay.start(self.accept, listener, place)
-        datagrams = socket.socket(type=socket.SOCK_DGRAM)
-        datagrams.bind(('127.0.0.1', self.ports[-1]))
-        self.listeners.append(datagrams)
         asking.Relay.start(self.carry_datagrams, datagrams)
+
+    def heard(self):
+        """What beside.exe has said so far of the server's ports, for who waits in vain."""
+        if self.http3:
+            return 'all its ports were there'
+        try:
+            ports = self.there()[0]
+        except (queue.Empty, struct.error):
+            return 'beside.exe does not answer'
+        if self.http3 is False:
+            return ('nobody had UDP port %d of 127.0.0.1 of Windows, 2 s after its TCP ports were'
+                    ' there' % ports[-1])
+        return ('beside.exe has not found all of its TCP ports so far (127.0.0.1 of Windows, ports'
+                ' %d, %d and %d)' % tuple(ports))
 
     def line(self, carry, *args):
         """A new connection's number; what Windows answers on it goes to `carry`."""
