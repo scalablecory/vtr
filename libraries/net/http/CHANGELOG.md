@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `response::begin_body()` and `body_turn()`: two that write a whole body in steps into
+  one response (`web::page`) can tell whose it is.
+  Usage guide unchanged: a handler has no use for it.
 - A handler with `refusal_response(head, why, rs) noexcept` (`refusing_handler`) writes the
   body of what the HTTP/1.1 server refuses itself, a connection that finds no room too
   (`busy_reply(pool, handler)`).

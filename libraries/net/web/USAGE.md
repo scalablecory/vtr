@@ -404,6 +404,122 @@ connection can read the token: serve such routes over HTTPS alone.
 Link `vtr::web` and `vtr::crypto`, and `vtr::web-json` for the call that asks the router
 here without a network ([below](#testing-your-program)).
 
+## Show what others have written
+
+A guest book, a search, a list of orders: a page with texts in it that you did not write.
+Write the HTML as it is, with the name of a member in braces where its value belongs:
+
+<!-- example: examples/web_guest_book.cpp#page -->
+```cpp
+#include <string>
+#include <vector>
+#include <vtr/web/bind.hpp>
+#include <vtr/web/page.hpp>
+#include <vtr/web/router.hpp>
+
+namespace web = vtr::web;
+namespace http = vtr::http;
+
+struct entry {
+  int id;
+  std::string name, words;
+  bool today;
+};
+struct guest_book {
+  std::vector<entry> entries;
+};
+
+// What every page has around it; `inside` adds the rest.
+web::page in_our_layout(http::response& answer, std::string_view title, auto inside) {
+  struct head {
+    std::string_view title;
+  };
+  web::page out(answer);
+  out.add<"<!DOCTYPE html>\n<html lang=\"en\">\n<title>{title}</title>\n"
+          "<style>h1 {{ color: teal }}</style>\n<h1>{title}</h1>\n">(head{title});
+  inside(out);
+  out.add<"</html>\n">();
+  return out;
+}
+
+web::page show(guest_book& book, web::query<"from", std::string_view> from,
+               web::query<"today", bool> today, http::response& answer) {
+  struct search {
+    std::string_view from;
+    bool today;
+  };
+  return in_our_layout(answer, "Guests & friends", [&](web::page& out) {
+    out.add<"<form><input name=\"from\" value=\"{from}\">\n"
+            "<input type=\"checkbox\" name=\"today\" value=\"true\" checked=\"{today}\"></form>\n">(
+        search{from.value, today.value});
+    for (const entry& each : book.entries)
+      if (each.name.contains(from.value) && (each.today || !today.value))
+        out.add<"<p id=\"e{id}\"><a href=\"/?from={name}\">{name}</a>: {words}</p>\n">(each);
+  });
+}
+
+struct guest_book_site : web::routes<web::get<"/", show>> {};
+```
+
+Two requests, with what guests have left who tried to put HTML of their own on the page:
+
+<!-- output: examples/web_guest_book.out -->
+```text
+GET /: 200
+<!DOCTYPE html>
+<html lang="en">
+<title>Guests &amp; friends</title>
+<style>h1 { color: teal }</style>
+<h1>Guests &amp; friends</h1>
+<form><input name="from" value="">
+<input type="checkbox" name="today" value="true" ></form>
+<p id="e1"><a href="/?from=Ann">Ann</a>: What a lovely lamp!</p>
+<p id="e2"><a href="/?from=Tom%20%26%20Jerry">Tom &amp; Jerry</a>: &lt;script&gt;alert(&quot;boo&quot;)&lt;/script&gt;</p>
+<p id="e3"><a href="/?from=%22%20onclick%3D%22boo%28%29">&quot; onclick=&quot;boo()</a>: 1 &lt; 2, isn&#39;t it?</p>
+</html>
+GET /?from=%26&today=true: 200
+<!DOCTYPE html>
+<html lang="en">
+<title>Guests &amp; friends</title>
+<style>h1 { color: teal }</style>
+<h1>Guests &amp; friends</h1>
+<form><input name="from" value="&amp;">
+<input type="checkbox" name="today" value="true" checked=""></form>
+<p id="e2"><a href="/?from=Tom%20%26%20Jerry">Tom &amp; Jerry</a>: &lt;script&gt;alert(&quot;boo&quot;)&lt;/script&gt;</p>
+</html>
+```
+
+- Each value is escaped for the place where it stands: as text between tags and in quotes,
+  as one word of an address behind a `/`, a `?` or a `#`. You cannot forget it, and there
+  is no way to switch it off: HTML of your own is a piece, not a value.
+- A `bool` in `checked`, `disabled`, `hidden` and their like puts the attribute there or
+  leaves it out.
+- `href="tel:{phone}"` and `href="mailto:{email}"` take a number and one mailbox. What is
+  neither is left out: the link is there and does nothing.
+- In a drawing `fill="{color}"` takes a color. A value that asks for a file is `none`.
+- A piece begins and ends between tags. An element may begin in one piece and end in
+  another, as `<html>` does in the layout.
+- Where no text is safe, a value does not compile, and the message says what to write
+  instead: `href="{url}"`, where a stranger's address could be a script; `onclick="..."`
+  and `<script>`, which take a value from `data-value="{it}"`; a value without quotes;
+  words that a browser obeys, as in `rel`, `target`, `type` or a script's `nonce`; and
+  attributes that are not the standard's, as a library's `x-text`.
+- In a script on the page, write a space behind each `<`: `i < n`. A piece has 8 KB at
+  most; a longer script has a file of its own.
+- An error page can be returned at any time, `if (!found) return missing(answer);`: what
+  the first page had written is gone.
+- A browser drops a line end right behind the tag of a `pre` element. It is kept when the
+  value stands in the same piece as that tag.
+- A brace that belongs to the text, as in a style, is written twice.
+- Prices and other fractions: choose the places, `vtr::charconv::fixed(price, 2)`, and
+  give the text.
+
+The page is written straight into the answer. When there is no memory for all of it, the
+answer is a 500, never a page that stops in the middle.
+
+A text on a page can still do harm when a script of yours treats it as more than text:
+`element.innerHTML = element.dataset.value` undoes all of this.
+
 ## When it goes wrong
 
 The router answers what it can tell from the request and the table, before or instead
@@ -563,7 +679,7 @@ The routing is what a real program needs: typed captures and queries, refusals f
 table, groups and controllers, content negotiation, events, coroutine handlers, and an
 error page, all checked when the table compiles and none of it in a program that does
 not name it. What it lacks is around it: the program writes the whole of `http`'s server
-setup, a test needs another component's header, and text answers are built by hand.
+setup, a test needs another component's header, and plain text answers are built by hand.
 
 "Breaks 1" means the first of the five points, and what is in quotation marks is from the
 README.

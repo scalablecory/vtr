@@ -1,24 +1,28 @@
 # The shop on vtr
 
 The server that [the contract](../../contract.md) describes, on every processor that it is
-given, over HTTP/1.1, plain and by TLS. It passes `conformance.py` in both ways, without
-its cases for HTTP/2 and HTTP/3. It also has five of [TechEmpower's
-tests](../../techempower.md): `/plaintext`, `/json`, `/db`, `/queries` and `/updates`.
-Not done yet: `/fortunes` and `/cached-queries`, for which vtr needs a page from pieces
-that escape and a cache in the program; and a measurement.
+given, over HTTP/1.1 and HTTP/2, plain and by TLS. It also has the seven of [TechEmpower's
+tests](../../techempower.md). On Linux it passes both parts of `conformance.py` over
+HTTP/1.1 and HTTP/2, each plain and by TLS. Not done yet: HTTP/3, a run of
+`conformance.py` on Windows, and a measurement.
 
 ```sh
 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
-     --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem
+     --listen-tls 127.0.0.1:8443 --certificate fullchain.pem --key privkey.pem \
+     --listen-h2c 127.0.0.1:8081
 ```
+
+The rows that `/cached-queries` has read are kept once for all cores, 10,000 at most. That
+cache is the program's own, 50 lines in `cached.hpp`: vtr has no library for it yet
+(decision 0291), and the other two servers use one.
 
 Each core has its own clients, its share of the 100 connections to PostgreSQL (one at
 least, so more than 100 processors open more), a connection to memcached and one password
-at a time to check. They share nothing else, but for the counters: a session lies in
-memcached and PostgreSQL, so a customer may come in on one core and leave on another. This
-is vtr's choice, and it has a price. An order waits for a connection of its own core, and
-a login for its own core's turn, also while another core has one free; the other two share
-both over all threads. Where that costs time, P99 shows it.
+at a time to check. They share nothing else, but for the counters and those rows: a
+session lies in memcached and PostgreSQL, so a customer may come in on one core and leave
+on another. This is vtr's choice, and it has a price. An order waits for a connection of
+its own core, and a login for its own core's turn, also while another core has one free;
+the other two share both over all threads. Where that costs time, P99 shows it.
 
 Read `calls.hpp` first: what each call takes and gives stands in its signature, and the
 table of all calls is at the end of the file.
@@ -30,16 +34,18 @@ table of all calls is at the end of the file.
 | `answers.hpp` | the one form in which the shop says no |
 | `sessions.hpp` | tokens, and the filter that finds out who asks |
 | `store.hpp` | the statements for PostgreSQL |
-| `techempower.hpp` | the five tests of TechEmpower, with their statements |
+| `techempower.hpp` | the seven tests of TechEmpower, with their statements |
+| `cached.hpp` | the rows that `/cached-queries` keeps in memory |
 | `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
 | `tally.hpp` | what all cores have counted together |
-| `shop.hpp`, `main.cpp` | the server at its one or two addresses, and the command line |
+| `shop.hpp`, `main.cpp` | the server at its addresses, one to three, and the command line |
 
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
 and cache. Its cores take turns on one thread, so it does not show a race between them.
 For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered all
 calls at once on 8 processors, 48 clients for 40 s, and then `conformance.py`: no report.
 With a race planted in it, a counter that all cores wrote without a guard, there was one.
+That was before `/cached-queries` and HTTP/2.
 
 ## Beside the other two
 
@@ -51,14 +57,15 @@ Lines of source, without empty ones and those that hold a comment alone:
 | Models | 137 | 31 | 138 |
 | Sessions | 119 | 117 | 104 |
 | PostgreSQL | 170 | 210 | 434 |
-| Start, server, cache, passwords | 164 | 164 | 432 |
+| Start, server, cache, passwords | 182 | 164 | 432 |
 | The counters of all cores | 86 | none | none |
-| All | 790 | 604 | 1,307 |
+| All | 808 | 604 | 1,307 |
 
-The files with TechEmpower's calls, and Tokio's file for HTTP/3, are not counted. The same
-five calls take 110 lines here and 162 in Tokio's. The sums still do not compare like with
-like: both others serve HTTP/2 too, and their counters for the clients are their own code.
-The rows for the calls and the models have the same work in all three.
+The files with TechEmpower's calls (`cached.hpp` is one here), and Tokio's file for
+HTTP/3, are not counted. The five calls without `/fortunes` and `/cached-queries` take 110
+lines here and 162 on Tokio. The sums still do not compare like with like: the other two's
+counters for the clients are their own code. The rows for the calls and the models have
+the same work in all three.
 
 ## Where vtr made this shop write more
 
@@ -67,7 +74,7 @@ Each is a gap of a library, to be closed there.
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
 | A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
-| The command line is read by hand: options, their texts, a number | 41 | its configuration | 23, `clap`, with a help text |
+| The command line is read by hand: options, their texts, a number | 43 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
 | Each model says that it is JSON | 14 | 12, in one list | 16 |
