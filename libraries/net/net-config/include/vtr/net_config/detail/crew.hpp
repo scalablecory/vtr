@@ -111,8 +111,13 @@ struct passed_frame {
     std::memcpy(bytes.data(), all.data(), all.size());
   }
 };
-inline constexpr std::size_t crew_ring = 256; // frames
+inline constexpr std::size_t crew_ring = 256; // frames, to each core, and to the cable from all
 using frame_ring = sync::mpsc_ring<passed_frame, crew_ring>;
+// Frames on their way out of one core that has a socket at a UDP port of all (crew::widen): the
+// cores answer faster than one core sends, and who sends over UDP is not told of a loss. What it
+// has to hold was counted, with 2,000 clients who call four cores at once.
+inline constexpr std::size_t crew_wide = 1024;
+using wide_ring = sync::mpsc_ring<passed_frame, crew_wide>;
 
 // What core 0 knows of the network, for the others.
 struct network_news {
@@ -133,7 +138,12 @@ struct network_news {
 struct crew_counts {
   std::uint64_t passed = 0; // that another core got to look at
   std::uint64_t strays = 0; // that no core knew, and that each had a copy of: anybody can send them
-  std::uint64_t lost = 0;   // for want of room in a ring, or of a buffer
+  // For want of room in a ring, or of a buffer; and fragments to a port of all cores.
+  std::uint64_t lost = 0;
+  std::uint64_t unsent = 0;    // of the lost: those for the cable that the ring to core 0 had no
+                               // room for. What sent them may send again
+  std::uint64_t no_buffer = 0; // how often frames for the cable had to wait, for core 0 had no free
+                               // buffer: none is lost by that
   std::uint64_t too_large = 0; // over crew_mtu
 };
 
@@ -229,19 +239,36 @@ public:
     }
     return true;
   }
-  // A copy for the cable, from another core than 0. False when there is no room.
-  bool send(std::span<const std::byte> frame, std::uint32_t network) noexcept {
-    if (!put(outbox(), frame, [&](passed_frame& it) noexcept { it.network = network; }))
+  // From now on `core`, whose own call it is, has a larger ring to core 0, for itself alone, until
+  // the crew ends. Core 0 needs none. Throws: out_of_space (no_buffer_space).
+  void widen(std::size_t core) {
+    member& mine = members_[core];
+    if (core == 0 || mine.wide)
+      return;
+    mine.wide.emplace(1);
+    mine.way_out.store(&(*mine.wide)[0], std::memory_order_release);
+  }
+  // A copy for the cable, from `core`, which is not 0. False when there is no room.
+  bool send(std::size_t core, std::span<const std::byte> frame, std::uint32_t network) noexcept {
+    const auto rest = [&](passed_frame& it) noexcept { it.network = network; };
+    wide_ring* const own = members_[core].way_out.load(std::memory_order_relaxed);
+    if (!(own != nullptr ? put(*own, frame, rest) : put((*outbox_)[0], frame, rest))) {
+      if (frame.size() <= passed_frame::most)
+        unsent_.fetch_add(1, std::memory_order_relaxed);
       return false;
+    }
     wake(0);
     return true;
   }
   void count_stray() noexcept { strays_.fetch_add(1, std::memory_order_relaxed); }
   void count_lost() noexcept { lost_.fetch_add(1, std::memory_order_relaxed); }
+  void count_no_buffer() noexcept { no_buffer_.fetch_add(1, std::memory_order_relaxed); }
   [[nodiscard]] crew_counts counts() const noexcept {
     return {.passed = passed_.load(std::memory_order_relaxed),
             .strays = strays_.load(std::memory_order_relaxed),
             .lost = lost_.load(std::memory_order_relaxed),
+            .unsent = unsent_.load(std::memory_order_relaxed),
+            .no_buffer = no_buffer_.load(std::memory_order_relaxed),
             .too_large = too_large_.load(std::memory_order_relaxed)};
   }
 
@@ -258,17 +285,34 @@ public:
   [[nodiscard]] std::uint32_t news() const noexcept {
     return news_.load(std::memory_order_acquire);
   }
-  // The core's own calls. It takes from its inbox, and core 0 from the outbox: not with one core.
+  // The core's own calls: it takes from its inbox, and core 0 what is for the cable. Not with one
+  // core.
   [[nodiscard]] frame_ring& inbox(std::size_t core) noexcept { return (*members_[core].inbox)[0]; }
-  [[nodiscard]] frame_ring& outbox() noexcept { return (*outbox_)[0]; }
+  // One frame for the cable to use(passed_frame&&); false when there is none. In turns: one of the
+  // ring that all share, and one of each core's own.
+  bool take_out(auto&& use) noexcept {
+    for (std::size_t i = 0; i < cores(); ++i) {
+      const std::size_t from = turn_;
+      turn_ = (turn_ + 1) % cores();
+      if (from_ring(from, [&](auto& ring) noexcept { return ring.drain(use, 1) != 0; }))
+        return true;
+    }
+    return false;
+  }
+  [[nodiscard]] bool nothing_out() noexcept {
+    for (std::size_t from = 0; from < cores(); ++from)
+      if (from_ring(from, [](auto& ring) noexcept { return !ring.empty(); }))
+        return false;
+    return true;
+  }
   // Before it sleeps, having seen `seen` of the news: false when there is something after all.
-  // After true, awake(). `sends`: whether it takes from the outbox now, as core 0 does while the
-  // card has room.
+  // After true, awake(). `sends`: whether it takes frames for the cable now, as core 0 does while
+  // the card has room.
   [[nodiscard]] bool may_sleep(std::size_t core, std::uint32_t seen, bool sends) noexcept {
     if (cores() == 1)
       return news() == seen;
     members_[core].flag.prepare_sleep();
-    if (news() == seen && inbox(core).empty() && (!sends || outbox().empty()))
+    if (news() == seen && inbox(core).empty() && (!sends || nothing_out()))
       return true;
     awake(core);
     return false;
@@ -452,10 +496,34 @@ public:
   void give_udp(std::uint16_t number) noexcept {
     (*udp_)[number].store(0, std::memory_order_release);
   }
-  // Which core has it, at the moment.
+  // The same for a port at which each core has a socket of its own: false when a core has the port
+  // alone. Each core takes it once, and gives it back once.
+  [[nodiscard]] bool take_udp_beside(std::uint16_t number) noexcept {
+    std::atomic<std::uint8_t>& its = (*udp_)[number];
+    std::uint8_t now = its.load(std::memory_order_relaxed);
+    do {
+      if (now != 0 && now <= crew_most)
+        return false;
+    } while (!its.compare_exchange_weak(
+        now, static_cast<std::uint8_t>(now == 0 ? crew_most + 1 : now + 1),
+        std::memory_order_acq_rel, std::memory_order_relaxed));
+    return true;
+  }
+  void give_udp_beside(std::uint16_t number) noexcept {
+    std::atomic<std::uint8_t>& its = (*udp_)[number];
+    std::uint8_t now = its.load(std::memory_order_relaxed);
+    while (!its.compare_exchange_weak(now,
+                                      static_cast<std::uint8_t>(now == crew_most + 1 ? 0 : now - 1),
+                                      std::memory_order_acq_rel, std::memory_order_relaxed)) {
+    }
+  }
+  // Which core has it, at the moment; each_has_it for a port of take_udp_beside.
+  static constexpr std::size_t each_has_it = crew_most;
   [[nodiscard]] std::optional<std::size_t> udp_owner(std::uint16_t number) const noexcept {
     const std::uint8_t its = (*udp_)[number].load(std::memory_order_relaxed);
-    return its == 0 ? std::nullopt : std::optional<std::size_t>(its - 1u);
+    if (its == 0)
+      return std::nullopt;
+    return std::min<std::size_t>(its - 1u, each_has_it);
   }
 
 private:
@@ -463,6 +531,8 @@ private:
   // What others write of a core has cache lines apart from its neighbor's.
   struct alignas(sync::cache_line) member {
     std::optional<paged_array<frame_ring>> inbox{}; // none on a machine with one core
+    std::optional<paged_array<wide_ring>> wide{};   // widen()'s; core 0 reads way_out alone
+    std::atomic<wide_ring*> way_out{nullptr};       // to it, once it is there
     alignas(sync::cache_line) sync::wake_flag<> flag;
     std::atomic<bool> open{false};
     std::atomic<bool> left{false};
@@ -490,8 +560,8 @@ private:
     std::size_t next = 0;
   };
 
-  template <class Rest>
-  bool put(frame_ring& to, std::span<const std::byte> frame, Rest rest) noexcept {
+  template <class Ring, class Rest>
+  bool put(Ring& to, std::span<const std::byte> frame, Rest rest) noexcept {
     if (frame.size() > passed_frame::most) {
       too_large_.fetch_add(1, std::memory_order_relaxed);
       return false;
@@ -504,6 +574,14 @@ private:
       return false;
     }
     return true;
+  }
+  // look(ring) for what core `from` alone sends by, or for 0 the ring that all share. False when it
+  // has none.
+  bool from_ring(std::size_t from, auto look) noexcept {
+    if (from == 0)
+      return look((*outbox_)[0]);
+    wide_ring* const its = members_[from].way_out.load(std::memory_order_acquire);
+    return its != nullptr && look(*its);
   }
   void wake(std::size_t core) noexcept {
     if (members_[core].flag.should_ring())
@@ -525,7 +603,8 @@ private:
   }
 
   paged_array<member> members_;
-  std::optional<paged_array<frame_ring>> outbox_; // likewise
+  std::optional<paged_array<frame_ring>> outbox_; // likewise: of the cores that have no wide one
+  std::size_t turn_ = 0;                          // core 0's: where take_out looks next
   paged_array<port> ports_;
   flow_steering steering_;
   io::packet_capabilities card_{};
@@ -533,13 +612,15 @@ private:
   ring_core ring_;
   sync::guarded<network_news> network_;
   std::atomic<std::uint32_t> news_{0};
-  std::atomic<std::uint64_t> passed_{0}, strays_{0}, lost_{0}, too_large_{0};
+  std::atomic<std::uint64_t> passed_{0}, strays_{0}, lost_{0}, unsent_{0}, no_buffer_{0},
+      too_large_{0};
   std::atomic<bool> ending_{false}, by_key_{false}, mistake_told_{false};
   sync::guarded<failure_note> first_;
   sync::guarded<char> turns_, lines_;
   sync::guarded<char> guard_; // of what the ports say is under it
   sync::guarded<refusals> refusals_;
-  // With several cores: which has the UDP port, and 1 more than its number; 0 for none.
+  // With several cores, for each UDP port: 0 for nobody's, 1 more than the number of the core that
+  // has it alone, or crew_most and how many cores have a socket there beside each other.
   std::optional<paged_array<std::atomic<std::uint8_t>>> udp_;
   std::optional<paged_array<early_frames>> early_; // likewise; core 0's
 };

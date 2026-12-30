@@ -1,11 +1,11 @@
 """The suite with the servers and the load tool as programs of Windows (suite.py --windows).
 
-PostgreSQL and memcached stay in WSL, as does this script. The servers call them at WSL's own
-address (database.own_address), not at Windows' 127.0.0.1, whose way into WSL stands still when much
-goes both ways on one connection. Each server and the load tool run in a job object, on the
-processors that the division gives them, by Windows' numbers (servers/beside/Beside.cs). WSL is a
-virtual machine whose processors Windows puts where it likes, so the databases can be on any of
-them.
+This script stays in WSL, and so do PostgreSQL and memcached unless --databases gives them a machine
+of their own (machine/place.py). The servers call them at WSL's own address (database.own_address),
+not at Windows' 127.0.0.1, whose way into WSL stands still when much goes both ways on one
+connection. Each server and the load tool run in a job object, on the processors that the division
+gives them, by Windows' numbers (servers/beside/Beside.cs). WSL is a virtual machine whose
+processors Windows puts where it likes, so the databases can be on any of them.
 """
 import contextlib
 import fcntl

@@ -1,0 +1,13 @@
+[Unit]
+Description=Opens this machine to its suite, and ends it when nobody controls it
+
+[Service]
+ExecStart=/usr/local/sbin/machine
+StandardOutput=tty
+TTYPath=/dev/ttyS0
+StandardError=inherit
+# However it ends, the machine ends: without it nobody would.
+ExecStopPost=/usr/bin/systemctl --no-block poweroff
+
+[Install]
+WantedBy=multi-user.target

@@ -1,18 +1,23 @@
-# Counts hardware events of one program, with Windows' own kernel tracing. Started elevated by
-# the scheduled task \vtr\counters-runner, which an unelevated process of the same user may
-# start.
+# Counts hardware events of one program, with Windows' own kernel tracing. The scheduled task
+# \vtr\counters-runner runs it as the system itself, and one user may start that without a
+# prompt. tools/hyperv/install.ps1 installs it beside the Hyper-V runners.
 #
 # It starts no program: tools/perf/uprof.py runs the workload, unelevated, while this records
-# every thread switch with the processor's counters. It takes no command line. The request is
-# INBOX\request.json; whatever is not listed in read_request is refused. The trace covers the
-# whole machine, so it stays in a folder that only administrators can read, and is deleted
-# after each run; only the counts of the program asked for come out.
-param([switch]$CheckOnly) # reads and checks the request, and does nothing else
+# every thread switch with the processor's counters. The task gives it no words. The request is
+# in\request.json; whatever is not listed in read_request is refused. The folder "in" is the
+# only one where the user can put a file. The trace covers the whole machine, so it stays in a
+# folder that only administrators can read, and is deleted after each run; only the counts of
+# the program asked for come out.
+[CmdletBinding()] # so that a word it does not know is refused, not dropped
+param(
+  [switch]$CheckOnly, # reads and checks the request, and does nothing else
+  [switch]$Ready,     # for install.ps1: whether this copy could run here; changes nothing
+  [switch]$Clear)     # for install.ps1: ends a recording that was left, and deletes its files
 
+# As in tools/hyperv/runner.ps1: the system's modules only, and no command before this line.
+$env:PSModulePath = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\Modules"
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
-# Modules from the system's folder only: the user's own could be changed without elevation.
-$env:PSModulePath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules'
 
 $root = $PSScriptRoot
 $work = Join-Path $root 'work'
@@ -20,12 +25,64 @@ $out_root = Join-Path $root 'out'
 $session = 'vtr-counters'
 $trace_mb_max = 2048
 
-function read_request($path) {
-  $file = Get-Item -LiteralPath $path
-  if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'the request is a link' }
-  if ($file.Length -gt 64KB) { throw 'the request is too long' }
-  $raw = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
-  $request = @{ id = ''; program = ''; seconds = 0; counters = @() }
+# From here to read_request as in tools/hyperv/runner.ps1, which a test compares.
+# Windows' own calls, made in memory: Add-Type would start a compiler.
+$native = [AppDomain]::CurrentDomain.DefineDynamicAssembly((New-Object Reflection.AssemblyName 'vtr'), 'Run').DefineDynamicModule('vtr').DefineType('Native', 'Public')
+foreach ($call in @(
+    @('CreateFileW', [IntPtr], @([string], [uint32], [uint32], [IntPtr], [uint32], [uint32], [IntPtr])),
+    @('GetFinalPathNameByHandleW', [uint32], @([IntPtr], [Text.StringBuilder], [uint32], [uint32])),
+    @('GetFileInformationByHandle', [bool], @([IntPtr], [byte[]])))) {
+  $native.DefinePInvokeMethod($call[0], 'kernel32.dll', 'Public, Static, PinvokeImpl', 'Standard', $call[1], $call[2], 'Winapi', 'Unicode').SetImplementationFlags('PreserveSig')
+}
+$native = $native.CreateType()
+
+# One file by its whole name, as a stream, and that name without any link. A link in the last
+# part is opened itself, not what it names. Nobody can write to the file until it is closed.
+function open_file($path) {
+  # GENERIC_READ, FILE_SHARE_READ, OPEN_EXISTING, FILE_FLAG_OPEN_REPARSE_POINT
+  $handle = New-Object Microsoft.Win32.SafeHandles.SafeFileHandle ($native::CreateFileW($path, 2147483648L, 1, [IntPtr]::Zero, 3, 0x200000, [IntPtr]::Zero)), $true
+  if ($handle.IsInvalid) { throw "$(Split-Path $path -Leaf) cannot be opened" }
+  try {
+    $about = New-Object byte[] 52 # BY_HANDLE_FILE_INFORMATION
+    $name = New-Object Text.StringBuilder 1024
+    $raw = $handle.DangerousGetHandle()
+    if (-not $native::GetFileInformationByHandle($raw, $about)) { throw 'Windows says nothing of a file' }
+    $length = $native::GetFinalPathNameByHandleW($raw, $name, 1024, 0)
+    if ($length -eq 0 -or $length -ge 1024) { throw 'Windows says no name of a file' }
+    @{ stream = New-Object IO.FileStream $handle, 'Read'; name = $name.ToString()
+       attributes = [BitConverter]::ToUInt32($about, 0); links = [BitConverter]::ToUInt32($about, 40) }
+  } catch { $handle.Dispose(); throw }
+}
+
+# A file that the user put into "in", as a stream. This process may read more than they may, so
+# it is read by this one handle, once that is known to be a plain file, of one name, which lies
+# there and nowhere else. This script's own name says where "there" is.
+function open_put($name) {
+  $own = open_file "$root\runner.ps1"
+  $own.stream.Dispose()
+  $file = open_file "$root\in\$name"
+  try {
+    if ($file.attributes -band 0x410) { throw "$name is a link or a folder" }
+    if ($file.links -gt 1) { throw "$name has another name too" }
+    if ($file.name -ne ($own.name -replace 'runner\.ps1\z', "in\$name")) { throw "$name does not lie in this runner's folder" }
+    $file.stream
+  } catch { $file.stream.Dispose(); throw }
+}
+
+function read_text($name) {
+  $stream = open_put $name
+  try {
+    if ($stream.Length -gt 64KB) { throw "$name is too long" }
+    (New-Object IO.StreamReader $stream).ReadToEnd()
+  } finally { $stream.Dispose() }
+}
+
+function read_request {
+  $text = read_text 'request.json'
+  # The parser's own words have the text in them, and results are for more eyes than the file.
+  try { $raw = $text | ConvertFrom-Json } catch { throw 'the request is not JSON' }
+  if ($raw -isnot [Management.Automation.PSCustomObject]) { throw 'the request is not an object' }
+  $request = @{ id = ''; program = ''; seconds = 0; counters = @(); check = $false }
   foreach ($property in $raw.PSObject.Properties) {
     $value = $property.Value
     switch -CaseSensitive ($property.Name) {
@@ -48,9 +105,14 @@ function read_request($path) {
         })
         if ($request.counters.Count -lt 1 -or $request.counters.Count -gt 6) { throw 'not 1 to 6 counters' }
       }
+      'check' { # no recording: whether one could be made, told as the end of a run is
+        if ($value -isnot [bool]) { throw 'check is not true or false' }
+        $request.check = $value
+      }
       default { throw 'unknown field in the request' }
     }
   }
+  if ($request.check -and $request.id) { return $request }
   if (-not $request.id -or -not $request.program -or -not $request.seconds -or -not $request.counters) {
     throw 'id, program, seconds and counters are needed'
   }
@@ -271,16 +333,28 @@ public static class VtrTrace {
 }
 '@
 
-$config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
-$inbox = $config.inbox
-if ($CheckOnly) { read_request (Join-Path $inbox 'request.json') | ConvertTo-Json -Depth 4; exit 0 }
+# The compiler's files go where only an administrator can change them.
+function load_tracer {
+  $env:TEMP = $work
+  $env:TMP = $work
+  Add-Type -TypeDefinition $source
+}
+
+if ($CheckOnly) { read_request | ConvertTo-Json -Depth 4; exit 0 }
+if ($Ready) { exit 0 } # what could be missing, the first run says
+if ($Clear) {
+  load_tracer
+  [void][VtrTrace]::Stop($session)
+  Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
+  exit 0
+}
 
 $result = [ordered]@{ ok = $false; ended = ''; error = ''; counters = @(); threads = @() }
 $out = $null
 $running = $false
 $trace = Join-Path $work 'trace.etl'
 try {
-  $request = read_request (Join-Path $inbox 'request.json')
+  $request = read_request
   $out = Join-Path $out_root $request.id
   if (Test-Path -LiteralPath $out) { $out = $null; throw 'this id was used before' }
   Get-ChildItem -LiteralPath $out_root -Directory | Sort-Object LastWriteTime -Descending |
@@ -288,11 +362,9 @@ try {
   [void](New-Item -ItemType Directory -Path $out)
   Get-ChildItem -LiteralPath $work -Force | Remove-Item -Recurse -Force
 
-  # The compiler's files go where only an administrator can change them.
-  $env:TEMP = $work
-  $env:TMP = $work
-  Add-Type -TypeDefinition $source
+  load_tracer
   $known = [VtrTrace]::Sources()
+  if ($request.check) { $result.ended = 'checked'; $result.ok = $true; return }
   $ids = [int[]]@($request.counters | ForEach-Object {
     if (-not $known.ContainsKey($_)) { throw "this machine has no counter $_" }
     $known[$_]
@@ -304,7 +376,7 @@ try {
   $running = $true
   $clock = [Diagnostics.Stopwatch]::StartNew()
   'recording' | Set-Content -LiteralPath (Join-Path $out 'started') -Encoding ASCII
-  $stop = Join-Path $inbox "$($request.id).stop"
+  $stop = "$root\in\$($request.id).stop"
   while (-not $result.ended) {
     if (Test-Path -LiteralPath $stop) { $result.ended = 'stopped' }
     elseif ($clock.Elapsed.TotalSeconds -ge $request.seconds) { $result.ended = 'time was up' }

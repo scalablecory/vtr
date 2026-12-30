@@ -92,6 +92,7 @@ void tell_from_core(Network& net, Told& told, std::string_view text) noexcept {
 template <class Server>
 struct front_over_quic;
 line no_udp_port_line(serve_error why, std::uint16_t port) noexcept;
+line h3_port_too_high_line(std::uint16_t port) noexcept;
 
 // Where a server without web::at listens; this stands in the place of that option.
 struct usual_place {
@@ -255,13 +256,9 @@ private:
   // For the constructor: the UDP port with the number of the listener's.
   auto bind(Network& net, const Place& place) {
     constexpr bool for_all = requires { net.bind_beside(*listener_); };
-    if constexpr (on_many && !for_all) {
-      if (net.core().count() > 1) {
-        if (net.core().tells_mistake())
-          hears(this, "web::h3 serves on one core here so far, and this program runs on more");
-        raise<invalid_argument>(cores_error::h3_on_one_core);
-      }
-    }
+    static_assert(!on_many || for_all,
+                  "web::h3 on several cores needs the network's bind_beside(listener) "
+                  "(vtr/net/on_core.hpp); a class around a network passes the call on");
     try {
       if constexpr (for_all)
         return net.bind_beside(*listener_);
@@ -272,6 +269,12 @@ private:
         tell_no_listener(net, no_udp_port_line(*why, at_.port));
         raise<state_conflict>(*why);
       }
+      if constexpr (on_many)
+        if (below.code() == errc::invalid_argument) { // what bind_beside alone says
+          if (net.core().tells_mistake())
+            hears(this, h3_port_too_high_line(at_.port).view());
+          raise<invalid_argument>(cores_error::h3_port_too_high);
+        }
       throw;
     }
   }

@@ -55,6 +55,8 @@ http::prepared_view announce_h3(std::uint16_t port,
                                 std::span<char, announcement_size> room) noexcept;
 // "HTTP/3 takes UDP port 8443 beside the one of TCP, and it is in use: ..."
 line no_udp_port_line(serve_error why, std::uint16_t port) noexcept;
+// "HTTP/3 at port 50000 would have all its clients on one core: ..."
+line h3_port_too_high_line(std::uint16_t port) noexcept;
 // "HTTP/3 had no memory for more than 812 connections at once, and refused some"
 line no_memory_line(std::size_t places) noexcept;
 // How large the buffers are in which a handshake sends this chain: a power of two.

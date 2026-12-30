@@ -26,6 +26,13 @@ line no_udp_port_line(serve_error why, std::uint16_t port) noexcept {
   return out;
 }
 
+line h3_port_too_high_line(std::uint16_t port) noexcept {
+  line out;
+  out << "HTTP/3 at port " << std::uint64_t{port}
+      << " would have all its clients on one core: give it a port below 49152";
+  return out;
+}
+
 line no_memory_line(std::size_t places) noexcept {
   line out;
   out << "HTTP/3 had no memory for more than " << std::uint64_t{places}

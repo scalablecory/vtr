@@ -31,10 +31,12 @@ class HvRun(unittest.TestCase):
         self.request = None
         self.sent = None
 
-    def run_tool(self, *options, said='', ok=True, refuse=False):
-        def start():
+    def run_tool(self, *options, said='', ok=True, refuse=False, image=True):
+        def start(machine):
+            self.machine = machine
             self.request = json.loads((self.inbox / 'request.json').read_text())
-            self.sent = (self.inbox / self.request['image']).read_bytes()
+            if image:
+                self.sent = (self.inbox / self.request['image']).read_bytes()
             files = self.runner / 'out' / ('' if refuse else self.request['id'])
             files.mkdir(exist_ok=True)
             if not refuse:
@@ -48,8 +50,8 @@ class HvRun(unittest.TestCase):
         with mock.patch.object(hv_run, 'wsl_path', return_value=self.inbox), \
                 mock.patch.object(hv_run.time, 'sleep', later), \
                 contextlib.redirect_stdout(out):
-            status = hv_run.main([str(self.image), '--runner', str(self.runner), *options],
-                                 start)
+            status = hv_run.main([*[str(self.image)] * image, '--runner', str(self.runner),
+                                  *options], start)
         return status, out.getvalue()
 
     def test_a_windows_path_is_found_from_wsl(self):
@@ -67,6 +69,32 @@ class HvRun(unittest.TestCase):
             'image': name + '.vhdx', 'seconds': 7, 'until': ['x'], 'network': True,
             'memory_mb': 512, 'cores': 2, 'events': [{'at': 3, 'do': 'reset'}]})
         self.assertFalse((self.inbox / (name + '.vhdx')).exists())
+
+    def test_a_check_asks_for_an_answer_and_sends_no_image(self):
+        status, said = self.run_tool('--check', image=False)
+        self.assertEqual(status, 0)
+        self.assertEqual(self.request, {'id': self.request['id'], 'check': True})
+        self.assertIn('{"ok": true}', said)
+        for words in ([], ['a.vhdx', '--check']):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                hv_run.parse(words)
+
+    def test_each_machine_has_its_own_folder_and_task(self):
+        folders = [hv_run.parse(['a.vhdx', '--machine', name]).runner for name in hv_run.MACHINES]
+        self.assertEqual([path.name for path in folders], ['vtr-hyperv', 'vtr-hyperv-databases'])
+        for name, task in (('vtr-test', r'\vtr\hyperv-runner'),
+                           ('vtr-databases', r'\vtr\hyperv-databases')):
+            with mock.patch.object(hv_run.subprocess, 'run') as run:
+                hv_run.start_task(name)
+            self.assertEqual(run.call_args.args[0][-1], task)
+
+    def test_a_runner_for_the_other_machine_is_not_asked(self):
+        with self.assertRaisesRegex(SystemExit, 'is for None'):  # one from before there were two
+            self.run_tool('--machine', 'vtr-databases')
+        self.assertIsNone(self.request)
+        (self.runner / 'config.json').write_text('{"inbox": "C:\\\\in", "vm": "vtr-databases"}')
+        self.run_tool('--machine', 'vtr-databases')
+        self.assertEqual(self.machine, 'vtr-databases')
 
     def test_a_console_that_nobody_connects_is_asked_for(self):
         self.run_tool('--console-closed')

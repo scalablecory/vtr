@@ -160,7 +160,7 @@ its backoff (RFC 9002 6.2.2.1, 6.2.1).
 
 ## quic_paths_test
 
-36 cases, among them: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within
+37 cases, among them: PATH_CHALLENGE and PATH_RESPONSE datagrams of 1200 bytes, and within
 3x on an unvalidated address; the 9.4 reset on a new host and not on a new port; no
 migration before confirmation; probing-only and reordered packets that do not move the
 server; 9.3.3's validation of the previous path after a forwarded copy, and its twin;

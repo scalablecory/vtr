@@ -92,7 +92,7 @@ def ask(way, shop, method, path, head, body):
 class Relay:
     """Between a server and one of its databases. What that sends while `held` is not 0 arrives that
     many seconds later, so the time of a call tells how often it waited for an answer. `noted` is
-    all that the server sent.
+    all that the server sent. With databases in a machine of their own, wire.Wire has its place.
 
     Never under load: with 100 requests at once these threads kept some answers of memcached for
     more than a second, which the server then no longer waited for."""
@@ -158,6 +158,13 @@ class Relay:
             yield
         finally:
             self.held = 0
+
+    @contextlib.contextmanager
+    def noting(self):
+        """Gives a bytearray, which has all that the server sent meanwhile once this has ended."""
+        begun, sent = len(self.noted), bytearray()
+        yield sent
+        sent += self.noted[begun:]
 
     def close(self):
         with contextlib.suppress(OSError):

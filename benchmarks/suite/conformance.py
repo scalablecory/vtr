@@ -2,7 +2,7 @@
 """Whether a server of the shop does what contract.md says. One that does not is not measured.
 
   conformance.py [--part shop|techempower] [--over WAY,..] [--only TEXT]
-                 [--built-elsewhere] SERVER [ARG...]
+                 [--databases MACHINE] [--built-elsewhere] SERVER [ARG...]
 
 Starts PostgreSQL and memcached (database.py), then SERVER with the arguments that the contract
 names, asks every call, and stops all three. ARGs are for the server; without --connections among
@@ -24,7 +24,8 @@ exit status is then 3 and not 0. It is 3 too when a case was skipped. A run that
 say either keeps its output and the logs, and names the folder (kept_output.py).
 
 Put no load on the server that it starts: its relays before the databases make answers slow
-(asking.py). `database.py` starts both databases without them.
+(asking.py). `database.py` starts both databases without them. With --databases MACHINE both are in
+a virtual machine of their own (machine/README.md) and nothing is before them.
 
 A SERVER that ends in .exe is one for Windows and runs there (beside.py). What Windows does not show
 is skipped. The cases over one way take ports of that computer by the thousand, which it gives back
@@ -61,6 +62,10 @@ import processors
 import programs
 import techempower
 
+sys.path.insert(1, os.path.join(database.HERE, 'machine'))
+import place  # noqa: E402
+import wire  # noqa: E402
+
 LARGEST = 2**53 - 1
 ROUNDS = 3  # of password hashes, at most
 
@@ -69,7 +74,8 @@ without = ()  # what the server does not have, as --without names it
 
 
 class Shop:
-    """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
+    """The three programs. `way` is one of asking.WAYS. In WSL a relay is before each database;
+    those in a machine of their own are called by the server itself (wire.py)."""
     settings = ('--connections', '20')  # of a server whose command has no --connections
     environment = {}  # more for the server's own
     lacks_rows = False  # at the server's start, 50 of those that it may keep then
@@ -81,16 +87,17 @@ class Shop:
         """`settings` are PostgreSQL's, beside the suite's own."""
         # The statements as they arrive, with their names. No measured run logs them. And the log of
         # changes goes to the disk only when somebody waits for that, not five times a second.
-        self.data = database.Databases({**(settings or {}), 'log_statement': 'all',
-                                        'log_line_prefix': '%c|', 'wal_writer_delay': '10s'})
+        self.data = place.here({**(settings or {}), 'log_statement': 'all',
+                                'log_line_prefix': '%c|', 'wal_writer_delay': '10s'})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
         if self.on_windows:
             self.data.open_to_windows()
-        self.relay = asking.Relay(self.data.postgres, self.data.host)
-        self.cache_relay = asking.Relay(self.data.memcached, self.data.host)
-        self.relays = self.relay, self.cache_relay
+        its = place.of()
+        self.relay, self.cache_relay = self.relays = [
+            wire.Wire(its.way, port) if its else asking.Relay(port, self.data.host)
+            for port in (self.data.postgres, self.data.memcached)]
         self.port, self.safe_port = database.free_port(), database.free_port()
         self.clear_port = database.free_port()
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
@@ -667,8 +674,7 @@ class Database(Case):
             r'^-- (lock|take|place|\w+(?= \(call)).*\n((?:(?!--|commit;).*\n)+)', block, re.M)}
         self.assertEqual(len(named), 11)
         names = {text: name for name, text in named.items()}
-        log = os.path.join(shop.data.sockets, 'postgres.log')
-        begun = os.path.getsize(log)
+        begun = shop.data.log_size()
         token, _ = self.login(70)
         for _ in range(2):
             for path in ('/products?category=1', '/products/1', '/orders', '/orders/70'):
@@ -676,9 +682,7 @@ class Database(Case):
             self.assertEqual(self.place_one(), 201)
         shop.ask('GET', '/me', cold_token_of(70))
         shop.ask('POST', '/logout', token)
-        with open(log, encoding='utf-8') as f:
-            f.seek(begun)
-            text = f.read()
+        text = shop.data.log_from(begun)
         by_session = {}
         for session, how, sql in asking.statements(text):
             ends = re.match(r'(begin|commit)\b', sql, re.I)
@@ -771,21 +775,21 @@ class Database(Case):
 
     def test_a_burst_finds_its_tokens_in_memcached(self):
         """More requests at once than a small pool has connections."""
+        if (its := place.of()) and its.is_trial:
+            self.skipTest('QEMU takes one new connection after the other, and lets the rest wait '
+                          'for a second')
         customers = range(1000, 1250)
         for customer in customers:
             shop.memcached(b'set %s 0 300 %d\r\n%s\r\n' % self.cached_as(customer))
-        log = os.path.join(shop.data.sockets, 'postgres.log')
         for many in (50, 100, 150, 200, 250, 250):  # the relay is slow to open connections
-            begun = os.path.getsize(log)
+            begun = shop.data.log_size()
             with (shop.cache_relay.holding(0.2),
                   self.asking_many(customers[:many], b'GET', b'/me') as lines):
                 answers = [line.recv(4096) for line in lines]
             for customer, answer in zip(customers, answers):
                 self.assertTrue(answer.startswith(b'HTTP/1.1 200 '), answer)
                 self.assertIn(b'{"id":%d,' % customer, answer)
-        with open(log, encoding='utf-8') as f:
-            f.seek(begun)
-            asked = [sql for *_, sql in asking.statements(f.read())]
+        asked = [sql for *_, sql in asking.statements(shop.data.log_from(begun))]
         self.assertEqual(asked, [])
 
     @staticmethod
@@ -1054,7 +1058,8 @@ class Neighbors(Case):
     def test_1_a_memcached_that_hangs_is_waited_for_a_second(self):
         """For each command: a look-up that misses sends two. Eight at once, since a client can
         see the same hang in several ways. Before each call memcached is in use again."""
-        memcached = shop.data.running['memcached']
+        def tell(sig):
+            shop.data.send_signal('memcached', sig)
 
         def ask(call, customer):
             if call == '/login':
@@ -1063,15 +1068,12 @@ class Neighbors(Case):
                     'password': 'password-%d' % (customer % 10)}).status
             return shop.ask('GET' if call == '/me' else 'POST', call, token_of(customer)).status
         customers = range(830, 838)
-        log = os.path.join(shop.data.sockets, 'postgres.log')
 
         def warm():
             """Memcached answers for all of them, eight at once."""
-            begun = os.path.getsize(log)
+            begun = shop.data.log_size()
             list(pool.map(lambda customer: ask('/me', customer), customers))
-            with open(log, encoding='utf-8') as f:
-                f.seek(begun)
-                return not list(asking.statements(f.read()))
+            return not list(asking.statements(shop.data.log_from(begun)))
 
         @contextlib.contextmanager
         def deletes_held():
@@ -1103,16 +1105,16 @@ class Neighbors(Case):
                         with deletes_held():
                             asked = [pool.submit(ask, call, customer) for customer in customers]
                             self.until(10, deletes_wait)
-                            memcached.send_signal(signal.SIGSTOP)
+                            tell(signal.SIGSTOP)
                             start = time.monotonic()
                     else:
-                        memcached.send_signal(signal.SIGSTOP)
+                        tell(signal.SIGSTOP)
                         start = time.monotonic()
                         asked = [pool.submit(ask, call, customer) for customer in customers]
                     answers = [one.result() for one in asked]
                     took = time.monotonic() - start
                 finally:
-                    memcached.send_signal(signal.SIGCONT)
+                    tell(signal.SIGCONT)
                 self.assertEqual(answers, [wanted] * 8)
                 self.assertLess(took, commands + 1.5)
             # A second without an answer is what a full server sees too: a client that then calls
@@ -1197,8 +1199,7 @@ def passes(way, command, parts, only, output):
         ran = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
         return ran.wasSuccessful(), len(ran.skipped)
     except BaseException:
-        output.take(*(os.path.join(shop.data.sockets, name + '.log')
-                      for name in ('server', 'postgres', 'memcached')))
+        output.take(os.path.join(shop.data.sockets, 'server.log'), *shop.data.logs())
         raise
     finally:
         shop.stop()
@@ -1207,9 +1208,9 @@ def passes(way, command, parts, only, output):
 def main():
     global without
     ways, parts, only, command = None, PARTS, '', sys.argv[1:]
-    unknown = False
+    unknown, machine = False, None
     while len(command) > 1 and command[0] in ('--over', '--part', '--only', '--without',
-                                              '--built-elsewhere'):
+                                              '--databases', '--built-elsewhere'):
         if command[0] == '--built-elsewhere':
             unknown, command = True, command[1:]
             continue
@@ -1219,6 +1220,8 @@ def main():
             parts = [command[1]]
         elif command[0] == '--without':
             without = command[1].split(',')
+        elif command[0] == '--databases':
+            machine = command[1]
         else:
             only = command[1]
         command = command[2:]
@@ -1234,14 +1237,15 @@ def main():
     techempower.Asking.without = without
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     with kept_output.Output(database.folder()) as output:
-        return run(ways, command, parts, only, output)
+        return run(ways, command, parts, only, output, machine)
 
 
-def run(ways, command, parts, only, output):
+def run(ways, command, parts, only, output, machine):
     """The exit status."""
     passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     results = {}
     try:
+        place.take(machine, command[0].endswith('.exe'))
         for way in ways:
             if not asking.can(way):
                 results[way] = 'not run: no curl that speaks ' + asking.WAYS[way][3]

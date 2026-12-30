@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""What the suite's calls to the databases in their machine do: the connection (../control.py), the
+calls over it (../there.py) and who takes them there (../serve.py). No machine and no database runs.
+
+Usage: there_test.py
+"""
+import contextlib
+import io
+import json
+import os
+import pathlib
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest import mock
+
+MACHINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [MACHINE, os.path.dirname(MACHINE)]
+import control  # noqa: E402
+import database  # noqa: E402
+import in_hyperv  # noqa: E402
+import serve  # noqa: E402
+import there  # noqa: E402
+
+# An ssh whose master is a file. Like the real one it doesn't become a master where such a file is.
+SSH = '''#!/usr/bin/env python3
+import os, sys
+words = sys.argv[1:]
+master = words[words.index('-S') + 1]
+with open(os.path.join(os.path.dirname(__file__), 'calls'), 'a', encoding='utf-8') as calls:
+    calls.write(' '.join(words) + chr(10))
+def alive():
+    return os.path.exists(master) and open(master, encoding='utf-8').read() == 'alive'
+if '-M' in words and not os.path.exists(master):
+    open(master, 'w', encoding='utf-8').write('alive')
+elif '-M' not in words and not alive():
+    sys.exit(255)
+'''
+
+
+def folder_of(test):
+    return test.enterContext(tempfile.TemporaryDirectory(prefix='there-test-'))
+
+
+class Connection(unittest.TestCase):
+    def setUp(self):
+        folder = folder_of(self)
+        self.calls = pathlib.Path(folder, 'calls')
+        ssh = pathlib.Path(folder, 'ssh')
+        ssh.write_text(SSH, encoding='utf-8')
+        ssh.chmod(0o755)
+        self.enterContext(mock.patch.dict(
+            os.environ, PATH=folder + os.pathsep + os.environ['PATH']))
+        self.way = control.Control('key', 'ssh-ed25519 AAAA', ['-p', '7'])
+        self.addCleanup(self.way.close)
+
+    def masters(self):
+        """The calls that made a connection."""
+        return [line for line in self.calls.read_text(encoding='utf-8').splitlines()
+                if ' -M ' in line]
+
+    def test_one_that_was_killed_is_made_again_with_all_its_sockets(self):
+        self.way.forward('/here', '/there')
+        self.way.forward('/gone', '/there')
+        self.way.end_forward('/gone', '/there')
+        self.way.run('true')
+        self.assertEqual(len(self.masters()), 1)
+        pathlib.Path(self.way.path('master')).write_text('killed', encoding='utf-8')
+        self.way.run('true')
+        self.assertEqual(len(self.masters()), 2)
+        self.assertIn('-L /here:/there', self.masters()[1])
+        self.assertNotIn('/gone', self.masters()[1])
+
+    def test_a_proxy_that_keeps_its_errors_open_is_not_waited_for(self):
+        ssh = pathlib.Path(self.calls.parent, 'ssh')
+        ssh.write_text(SSH.replace("write('alive')\n", "write('alive')\n    import subprocess\n"
+                                   "    subprocess.Popen(['sleep', '15'])\n"), encoding='utf-8')
+        begun = time.monotonic()
+        self.way.connect()
+        self.assertLess(time.monotonic() - begun, 10)
+        self.assertEqual(len(self.masters()), 1)
+
+    def test_it_says_whether_the_machine_was_told_to_end(self):
+        self.assertTrue(self.way.close(turn_off=True))
+        calls = self.calls.read_text(encoding='utf-8')
+        self.assertTrue(self.way.close(turn_off=True))
+        self.assertEqual(self.calls.read_text(encoding='utf-8'), calls)
+        lost = control.Control('key', 'ssh-ed25519 AAAA', ['-p', '7'])
+        with mock.patch.object(lost, 'connect', side_effect=control.Lost):
+            self.assertFalse(lost.close(turn_off=True))
+
+
+# Stands for hv_run.py: a console in the runner's folder, then it runs until it is told.
+RUN = '''import os, sys, time
+folder = sys.argv[sys.argv.index('--runner') + 1] + '/out/r1-%d' % os.getpid()
+os.makedirs(folder)
+with open(folder + '/console.txt', 'w') as console:
+    console.write(sys.argv[1])
+while not os.path.exists(sys.argv[2]):
+    time.sleep(0.02)
+'''
+
+
+class OnHyperV(unittest.TestCase):
+    def test_ssh_gets_one_command_that_leads_to_the_relay(self):
+        """As ssh starts it: by a shell, with `exec` before it."""
+        folder = folder_of(self)
+        there_, relay = pathlib.Path(folder, 'a folder'), pathlib.Path(folder, 'the relay')
+        there_.mkdir()
+        relay.write_text('#!/bin/sh\npwd\necho "$@"\n', encoding='utf-8')
+        relay.chmod(0o755)
+        with mock.patch.object(in_hyperv.relay, 'WINDOWS', str(there_)):
+            way = in_hyperv.way_in(relay, 60, '172.20.0.9')
+        said = subprocess.run(['sh', '-c', 'exec ' + way], capture_output=True, text=True,
+                              check=False)
+        self.assertEqual((said.stdout, said.stderr), ('%s\n60 tcp 172.20.0.9 22\n' % there_, ''))
+
+    def leave(self, told, console='databases: address 172.20.0.9\n', why=None):
+        """What is said while the machine is left, and before it has ended."""
+        folder = folder_of(self)
+        gone = os.path.join(folder, 'gone')
+        its = object.__new__(in_hyperv.Machine)
+        its.runner, its.earlier, its.seconds = folder, set(), 3600
+        its.way = mock.Mock(**{'close.return_value': told})
+        its.log = open(os.path.join(folder, 'log'), 'wb')
+        its.process = subprocess.Popen([sys.executable, '-c', RUN, console, gone, '--runner',
+                                        folder])
+        self.addCleanup(its.process.wait)
+        self.addCleanup(its.process.kill)
+        while not its.console():
+            time.sleep(0.02)
+        said, waited = io.StringIO(), []
+
+        def wait(patience):
+            waited.append((patience, said.getvalue()))
+        with (mock.patch.object(its.process, 'wait', wait),
+              contextlib.redirect_stderr(said)):
+            its.__exit__(None, why, None)
+        return waited
+
+    def test_a_machine_that_was_told_to_end_is_waited_for_in_silence(self):
+        self.assertEqual(self.leave(True), [(in_hyperv.END, '')])
+
+    def test_a_lost_control_is_said_before_the_wait(self):
+        ((patience, said),) = self.leave(False, why=control.Lost('ssh is gone'))
+        self.assertEqual(patience, in_hyperv.ALONE)
+        self.assertIn('ssh is gone', said)
+        self.assertIn('ten minutes after its last connection', said)
+
+    def test_a_machine_that_went_by_itself_is_named(self):
+        ((_, said),) = self.leave(False, 'databases: ended: nobody controlled this machine\n')
+        self.assertIn('turned itself off: nobody controlled', said)
+
+
+class There(unittest.TestCase):
+    """there.Databases.call() over a socket that a thread answers."""
+
+    def ask(self, *answers):
+        """What a call gives when each connection gets the next of `answers`; and what was asked."""
+        its = object.__new__(there.Databases)
+        its.way, its.name = mock.Mock(), 'shop'
+        its.calls = os.path.join(folder_of(self), 'calls')
+        asked = []
+
+        def answer():
+            for each in answers:
+                line, _ = listener.accept()
+                with line, line.makefile('rw', encoding='utf-8') as file:
+                    asked.append(json.loads(file.readline()))
+                    file.write(each)
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(its.calls)
+            listener.listen()
+            listener.settimeout(10)
+            thread = threading.Thread(target=answer)
+            thread.start()
+            try:
+                return its.call('send_signal', name='memcached', sig=19), asked
+            finally:
+                thread.join()
+
+    def test_it_asks_again_while_nobody_answers_yet(self):
+        wanted = {'call': 'send_signal', 'name': 'memcached', 'sig': 19}
+        self.assertEqual(self.ask('', '{"gave": 7}\n'), (7, [wanted, wanted]))
+
+    def test_what_failed_there_fails_here_with_its_words(self):
+        with self.assertRaisesRegex(database.Missing, 'no room'):
+            self.ask('{"why": "no room"}\n')
+
+    def test_their_logs_come_here_unless_the_machine_is_gone(self):
+        its = object.__new__(there.Databases)
+        its.way, its.there, its.sockets = mock.Mock(), '/srv/shop', folder_of(self)
+        for name in ('postgres.log', 'memcached.log'):
+            with open(os.path.join(its.sockets, name), 'w', encoding='utf-8') as f:
+                f.write('an earlier run')
+
+        def run(*command):
+            if command != ('cat', '/srv/shop/run/postgres.log'):
+                raise control.Lost('gone')
+            return 'said there'
+        its.way.run = run
+        postgres, memcached = its.logs()
+        with open(postgres, encoding='utf-8') as f:
+            self.assertEqual(f.read(), 'said there')
+        self.assertFalse(os.path.exists(memcached))
+
+
+class Serve(unittest.TestCase):
+    def setUp(self):
+        self.made = self.enterContext(mock.patch.object(database, 'Databases'))
+        self.set = serve.Set('10.0.0.7', 25000, 26000)
+
+    def test_they_get_the_address_the_ports_and_the_settings(self):
+        self.set.answer('{"call": "start", "more": {"ssl": "off"}, "cold": 9}')
+        self.made.assert_called_once_with(more={'ssl': 'off'}, cold=9)
+        its = self.made.return_value
+        self.assertEqual((its.host, its.postgres, its.memcached), ('10.0.0.7', 25000, 26000))
+        its.start.assert_called_once_with()
+
+    def test_a_start_that_failed_leaves_nothing_running(self):
+        self.made.return_value.start.side_effect = database.Missing('no room')
+        with self.assertRaises(database.Missing):
+            self.set.answer('{"call": "start", "more": {}, "cold": 9}')
+        self.made.return_value.stop.assert_called_once_with()
+
+    def test_no_other_call_than_the_named_ones_is_made(self):
+        self.set.answer('{"call": "start", "more": {}, "cold": 9}')
+        with self.assertRaises(ValueError):
+            self.set.answer('{"call": "run", "name": "initdb"}')
+        self.made.return_value.run.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()
