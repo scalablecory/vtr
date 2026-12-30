@@ -306,8 +306,10 @@ def not_built(program):
         os.path.basename(tree), os.path.splitext(os.path.basename(program))[0])
     if not os.path.exists(os.path.join(ROOT, program)):
         return '%s is not there: %s' % (program, how)
+    # Linking an image's .elf makes its .img too, and ninja does not know that name.
+    known, end = os.path.splitext(os.path.relpath(program, tree))
     said = subprocess.run(['ninja', '-C', os.path.join(ROOT, tree), '-n',
-                           os.path.relpath(program, tree)],
+                           known + {'.img': '.elf'}.get(end, end)],
                           capture_output=True, text=True, check=False)
     return '' if 'no work to do' in said.stdout else (
         '%s is not of the sources that are there now: %s' % (program, how))

@@ -1,4 +1,6 @@
 [
+ {"file": "benchmarks/suite/suite.py", "from": "{'.img': '.elf'}.get(end, end)", "to": "end", "test": "suite_check_test", "why": "an image that was just built is refused as old", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/suite.py", "from": "if way != 'h3' or not command]", "to": "if way != 'h3' or command]", "test": "suite_check_test", "why": "the machine on Hyper-V is not asked over HTTP/3, and one in WSL is, in vain", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "set(self.runs(self.process.pid)) - self.earlier", "to": "set(self.runs(self.process.pid))", "test": "on_hyperv_test", "why": "the address of a machine that is gone gets the first secret", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "secrets = os.urandom(64).hex()", "to": "secrets = os.path.basename('7' * 128)", "test": "on_hyperv_test", "why": "the secrets are the same at each start", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_hyperv.py", "from": "            if word in files:", "to": "            if word in ():", "test": "on_hyperv_test", "why": "the image gets the name of the key's file, which it has not", "preset": "linux-gcc"},

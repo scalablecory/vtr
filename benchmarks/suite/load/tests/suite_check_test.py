@@ -378,6 +378,29 @@ class Test(unittest.TestCase):
                                             '--result', 'W:\\c\\not there.json'], [4]))
             self.assertEqual(len(waiting), left)
 
+    def test_a_program_or_an_image_of_older_sources_is_told(self):
+        self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)
+        suite.ROOT = self.folder
+        tree = os.path.join(self.folder, 'build/some-preset')
+        os.makedirs(tree)
+        # As vtr_uefi_image() makes one: the .img comes with the .elf, unknown to ninja.
+        with open(os.path.join(tree, 'build.ninja'), 'w', encoding='ascii') as f:
+            f.write('rule link\n command = cp $in $out && cp $in shop.img\n'
+                    'build shop.elf: link source\n')
+        source = os.path.join(tree, 'source')
+        with open(source, 'w', encoding='ascii') as f:
+            f.write('it')
+        self.assertEqual(
+            suite.not_built('build/some-preset/shop.img'), 'build/some-preset/shop.img is not '
+            'there: tools/check.py build -p some-preset shop')
+        subprocess.run(['ninja', '-C', tree], check=True, capture_output=True)
+        for name in ('shop.img', 'shop.elf'):
+            self.assertEqual(suite.not_built('build/some-preset/' + name), '')
+        later = os.stat(source).st_mtime + 60
+        os.utime(source, (later, later))
+        for name in ('shop.img', 'shop.elf'):
+            self.assertIn('not of the sources', suite.not_built('build/some-preset/' + name))
+
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
