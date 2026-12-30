@@ -95,7 +95,7 @@ class Test(unittest.TestCase):
         self.addCleanup(setattr, connections.readable, 'read', connections.readable.read)
         connections.readable.read = suite.read_json  # what is made up lacks the pieces of a run
         self.addCleanup(setattr, suite, 'wait_for_quiet', suite.wait_for_quiet)
-        suite.wait_for_quiet = lambda: ''
+        suite.wait_for_quiet = lambda patience: ''
         self.addCleanup(setattr, connections.lock, 'measuring', connections.lock.measuring)
         connections.lock.measuring = lambda *_, **__: contextlib.nullcontext()
 
@@ -252,6 +252,18 @@ class Test(unittest.TestCase):
     def test_a_try_has_two_settings_and_one_start_at_the_end(self):
         self.run_it(of_counts({4: 2000}), servers=('vtr',), short=True)
         self.assertEqual(counts(self.sweep.started), [4, 8, 4, 8])
+
+    def test_a_try_has_short_loads_and_a_busy_computer_is_no_fault_of_it(self):
+        whole = self.folder
+        for short, times in ((False, {('3', '6')}), (True, {('0', '1')})):
+            self.folder = os.path.join(whole, str(short))
+            well, _, said = self.run_it(by_table({}), short=short,
+                                        busy_at=[(connections.most(4, 1), 0)])
+            self.assertEqual({(options['--warm-up'], options['--seconds'])
+                              for _, options in self.sweep.asked}, times)
+            self.assertEqual((well, 'A TRIAL' in said), (short, short))
+        self.assertIsInstance(connections.asked_for([self.folder, '--try']).base, suite.Trial)
+        self.assertNotIsInstance(connections.asked_for([self.folder]).base, suite.Trial)
 
     def test_all_three_servers_take_less_than_three_quarters_of_an_hour(self):
         for division in ('1/2/4', '2/2/4'):
