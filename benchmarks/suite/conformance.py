@@ -448,7 +448,8 @@ class Cache(Case):
         self.assertLessEqual(max(times), 300)
 
     def test_what_another_server_put_there_is_good_until_its_time(self):
-        for left, status in ((100, 200), (-1, 401)):
+        # A machine of its own has its own clock: one in QEMU was 0.9 to 1.2 s behind this one.
+        for left, status in ((100, 200), (-5, 401)):
             token = made_token('of another server, %d' % left)
             value = b'7\n%d\nx@y\nA "B" \\ C' % (time.time() + left)
             shop.memcached(b'set %s 0 300 %d\r\n%s\r\n' % (key_of(token), len(value), value))

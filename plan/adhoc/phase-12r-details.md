@@ -44,6 +44,22 @@ Found by a reader on 2026-12-29, who ran the first; for step "places that grow" 
 - The key of the stateless resets is not wiped at the end.
 - Behind a port mapping `Alt-Svc` names the inner port.
 
+## HTTP/3 on every core of an image
+
+What a machine without an operating system needs beside what Linux and Windows do:
+
+- A UDP port at which each core has a socket: `core_machine::bind` gives a port to one.
+- Core 0 finds a datagram's core by the connection ID, in which the server writes the
+  core's number, and not by the addresses: a client may go on from another one.
+- The ring between two cores holds 256 frames. Whether a burst of datagrams fits is not
+  known: the socket of one core can hold more (`hold_datagrams`).
+
+## A SYN that was sent again
+
+Once in 20 quiet bursts against the image on KVM (run 16, 2026-12-29), with no drop in
+`tcp_syn_dropped`. Whether the card's receive ring, the tap or the machine's own stack lost
+it is not known.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.
