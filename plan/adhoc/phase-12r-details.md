@@ -562,6 +562,15 @@ small number for all would have let vtr win by that alone. So:
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
 
+## Two open cases of a batch
+
+- A server or pooler that gives no key for cancel requests: 500 long statements whose
+  caller has left keep their connection, since the line closes only when an answer came or
+  a cancel request has ended. The made-up server always gives a key, so no test can show
+  it yet.
+- A coroutine that is destroyed between adding to a `postgres::batch` and its `run()` ends
+  the program, as a forgotten `run()` does: the two look alike to `~batch`.
+
 ## Why the batches have their order
 
 ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the

@@ -409,6 +409,8 @@ for each core. For the owner: point it at any server and read the table.
         (`postgres_outage_test`).
   - [x] `when_all` over a list of tasks, in `coro` (`coro_when_all_range_test`), and
         `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [ ] Two open cases of a batch that nobody waits for, or never ran
+        ([details](adhoc/phase-12r-details.md#two-open-cases-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
