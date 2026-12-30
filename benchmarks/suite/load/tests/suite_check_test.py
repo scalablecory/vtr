@@ -250,7 +250,8 @@ class Test(unittest.TestCase):
                 used, *doubts = looks[len(asked) - 1].get(share) or [share / 100 or 0.5]
                 its['loads'].append({**load, 'doubts': ['the tool was late', *doubts],
                                      'asked': {**load['asked'], 'rate': 1000,
-                                               **({'server_cpu': share} if share else {})},
+                                               **({'server_cpu': share, 'seconds': 4}
+                                                  if share else {})},
                                      'runs': [{**load['runs'][0], 'server_share': used}]})
             suite.keep_json(file, its)
         part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=measure)
@@ -275,7 +276,7 @@ class Test(unittest.TestCase):
             25: [0.3, 'not the share asked for'],
             75: [1.0, 'rate not held', 'not the share asked for', 'the tool stood in line']})[0]
         self.assertEqual(both, '25 % was asked for and 30.0 % measured; 75 % was asked for and '
-                               '100.0 % measured, 1,000 requests a second were asked for and 500 '
+                               '100.0 % measured, 1,000 requests a second were asked for and 1,250 '
                                "answered, other programs ran on the load tool's processors")
 
     def test_before_a_share_is_looked_for_again_the_server_is_warmed_up_and_it_lasts_longer(self):
@@ -330,7 +331,7 @@ class Test(unittest.TestCase):
         self.assertEqual(self.missing_its_mark('me-rate', {0: slow}, {0: slow}), (
             '1,000 requests a second were asked for and 500 answered', [[], []]))
         self.assertEqual(self.missing_its_mark('shares', {50: slow}, {50: slow}), (
-            'at 50 % 1,000 requests a second were asked for and 500 answered',
+            'at 50 % 1,000 requests a second were asked for and 1,250 answered',
             [[25, 50, 75], [50]]))
 
     def test_the_page_says_how_long_the_second_run_at_a_share_was(self):
@@ -352,16 +353,19 @@ class Test(unittest.TestCase):
         part.run(['shares'], ['h2'])
         self.assertNotIn('for 17 s', str(suite.read_json(part.file)))
 
-    def test_a_share_missed_in_the_longest_run_is_told_with_how_often_chance_does_it(self):
+    def test_a_share_missed_in_a_longer_run_is_told_with_how_often_chance_does_it(self):
         load = right()['loads'][0]
-        load.update(doubts=['not the share asked for'],
-                    asked={**load['asked'], 'server_cpu': 25, 'seconds': 19})
-        plain = '25 % was asked for and 50.0 % measured'
-        self.assertEqual(suite_check.missed_by(load), plain)
-        load['asked']['seconds'] = 20
-        self.assertEqual(suite_check.missed_by(load), plain + (
-            ' (it moves so much by itself, from second to second, that at 25 % even a run of 20 s '
-            'misses by chance 4 to 12 times in 100)'))
+
+        def said(share, seconds):
+            load.update(doubts=['not the share asked for'],
+                        asked={**load['asked'], 'server_cpu': share, 'seconds': seconds})
+            return suite_check.missed_by(load).removeprefix(
+                '%d %% was asked for and 50.0 %% measured' % share)
+        self.assertEqual(said(25, 4), '')
+        chance = (' (its share moves by itself from second to second, so a run took %d s, and by '
+                  'chance alone still misses up to %d times in 100)')
+        self.assertEqual(said(25, 5), chance % (5, 12))
+        self.assertEqual(said(75, 20), chance % (20, 4))
 
     def test_a_fault_of_the_check_itself_ends_no_other_cell(self):
         def strange(file):

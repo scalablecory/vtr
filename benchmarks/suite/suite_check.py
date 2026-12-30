@@ -70,9 +70,10 @@ LONGEST_LOOK = 2  # seconds (look_seconds in load/main.cpp); shorter when the ru
 # from its looks how long the run has to be for that (load/steady_rate.hpp).
 SECOND_TRY, SECOND_TRY_AT_MOST = 4, 20
 MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_looks there)
-# By made-up servers whose share moves by 4.5 points (load_share_test.cpp: 4, 10 and 12).
-UNEVEN = (' (it moves so much by itself, from second to second, that at 25 %% even a run of %d s '
-          'misses by chance 4 to 12 times in 100)')
+# How often a second try misses by chance: by made-up servers whose share moves by 4.5 points from
+# second to second (load_share_test.cpp: at 25 % 4, 10 and 12 in 100, and else 1 to 4).
+UNEVEN = (' (its share moves by itself from second to second, so a run took %d s, and by chance '
+          'alone still misses %s times in 100)')
 AGAIN = '%s %s, looked for again'  # how long those runs were, beside the cell of the row and way
 # Seconds from one look to the next: the connections are made anew. When the first packet of one is
 # lost, HTTP/3 has it after five.
@@ -235,8 +236,9 @@ def missed_by(load):
     if suite_page.OFF_ITS_SHARE in doubts:
         out.append('%d %% was asked for and %s measured' % (
             asked['server_cpu'], compare.share_text(run['server_share'])))
-        if asked['seconds'] == SECOND_TRY_AT_MOST:
-            out[-1] += UNEVEN % asked['seconds']
+        if asked['seconds'] > SECOND_TRY:  # which the load tool chose
+            out[-1] += UNEVEN % (asked['seconds'],
+                                 'up to 12' if asked['server_cpu'] == 25 else 'up to 4')
     if suite_page.NOT_HELD in doubts:
         out.append('%s%s requests a second were asked for and %s answered' % (
             # The file leaves the share out when none was asked for.
