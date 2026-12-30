@@ -68,6 +68,55 @@ TEST_CASE("http3 arriving: a request that is whole, and a body that its handler 
   }
 }
 
+TEST_CASE("http3 arriving: a client that waits for 100 (Continue) has a body's whole time once it "
+          "has that, beside a stall deadline too") {
+  constexpr vtr::time::duration stall = vtr::time::seconds(5);
+  fixture fx;
+  REQUIRE(fx.start());
+  fx.handler = [&](stream_id id) { (void)fx.server->respond(id, 200, {}, {}); };
+  const auto sweep = [&](vtr::time::instant now) {
+    (void)fx.server->expire_stalled(now, stall);
+    return fx.server->expire_arriving(now, limits);
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  std::vector<h3::late_sweep> seen;
+  fx.send(id, fx.headers(id, {{":method", "POST"},
+                              {":scheme", "https"},
+                              {":authority", "x"},
+                              {":path", "/up"},
+                              {"expect", "100-continue"}}));
+  // Each turn of the server in which its 100 is not acknowledged yet, and those after it.
+  REQUIRE(fx.run([&] {
+    seen.push_back(sweep(start));
+    return fx.net.server.unacknowledged(id) != 0;
+  }));
+  fx.settle();
+  for (const h3::late_sweep& one : seen)
+    CHECK_EQ(one.expired, 0u);
+  CHECK(sweep(after(1)).next == after(31));
+  CHECK_EQ(sweep(after(30)).expired, 0u);
+  fx.send(id, frame(h3::frame_type::data, text("a body")), true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(fx.offered.size(), 1u);
+}
+
+TEST_CASE("http3 arriving: a request whose trailers came and whose end did not is late with its "
+          "body") {
+  fixture fx;
+  REQUIRE(fx.start());
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id, cat({post(fx, id), frame(h3::frame_type::data, text("a body"))}));
+  fx.settle();
+  CHECK(fx.server->expire_arriving(start, limits).next == after(30));
+  fx.send(id, fx.headers(id, {{"x-trailer", "came"}}));
+  fx.settle();
+  REQUIRE(fx.offered.empty());
+  CHECK(fx.server->expire_arriving(after(20), limits).next == after(30));
+  CHECK_EQ(fx.server->expire_arriving(after(30), limits).expired, 1u);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(fx.read_response(id).status, std::string("408"));
+}
+
 TEST_CASE("http3 arriving: the earliest deadline of several is told, and the others go on") {
   fixture fx;
   REQUIRE(fx.start());

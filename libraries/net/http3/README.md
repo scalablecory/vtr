@@ -248,7 +248,7 @@ What each test checks is in `tests/README.md`.
   back-pressure and its timeout, resets, stop, a lossy link.
 - `http3_server_alone_test` (6 cases, the same bench): each kind of answer, end and read
   of a handler seen by its client at once with nothing else happening at the server.
-- `http3_arriving_test` (4 cases, over quic's in-memory harness): the time of a head and
+- `http3_arriving_test` (6 cases, over quic's in-memory harness): the time of a head and
   of a body, what has none, several at once, and a head that waits on QPACK.
 - `http3_server_bounds_test` (16 cases, the same bench as `http3_server_test`): a handler
   with `request_times`, whose late request is answered and whose quiet client is asked; a

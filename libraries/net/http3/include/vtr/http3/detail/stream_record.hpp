@@ -60,8 +60,8 @@ struct server_connection::stream_record {
   // The stall deadline (expire_stalled): octets of `out` QUIC has taken (flush_out), their
   // count and QUIC's unacknowledged octets of the stream when the deadline last started,
   // and the deadline ({}: none running).
-  // The third has another use before there is a response: until when the part of the request that
-  // `timed` names has to arrive (expire_arriving).
+  // The third has another use while no deadline runs and there is no response: until when the part
+  // of the request that `timed` names has to arrive (expire_arriving).
   std::uint64_t out_taken = 0, stall_mark = 0;
   union {
     std::uint64_t stall_unacked = 0;
@@ -91,7 +91,8 @@ struct server_connection::stream_record {
   bool trailers_read = false;
   bool body_ready = false;
   bool regathered = false;
-  enum class arriving : std::uint8_t { untimed, head, body };
+  // Two octets: the constructor then clears it and the six flags in one store.
+  enum class arriving : std::uint16_t { untimed, head, body };
   arriving timed = arriving::untimed;
   std::byte* pull_out = nullptr;
   std::size_t pull_have = 0, pull_left = 0;

@@ -305,7 +305,8 @@ public:
   // The time for requests to arrive, asked in the same way: after each input, and by the deadline
   // returned. A request that is late is answered 408 without content and read no further; the
   // others on the connection go on. A pulled body is not timed here but for the head before it:
-  // whoever reads it knows how long to wait.
+  // whoever reads it knows how long to wait. Beside expire_stalled, which is asked first, a body's
+  // time begins when the client has acknowledged the 100 (Continue) that it asked for.
   late_sweep expire_arriving(time::instant now, const arrival_limits& limits) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected

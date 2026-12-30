@@ -11,8 +11,13 @@ late_sweep server_connection::expire_arriving(time::instant now,
     record* const next = s->next;
     const bool head = s->at == record::phase::headers;
     if (s->kind != record::role::request || s->gone || s->claimed || s->pulled ||
-        (!head && s->at != record::phase::body)) {
+        s->at >= record::phase::offered) {
       s = next; // whole, its handler's, or answered
+      continue;
+    }
+    if (s->stall_until != time::instant{}) { // the client has not acknowledged our 100 (Continue)
+      s->timed = record::arriving::untimed;  // expire_stalled has the field; the time begins then
+      s = next;
       continue;
     }
     const auto part = head ? record::arriving::head : record::arriving::body;
