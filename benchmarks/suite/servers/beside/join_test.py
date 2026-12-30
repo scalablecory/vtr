@@ -18,6 +18,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..'))
 import beside  # noqa: E402
+import database  # noqa: E402
 import on_hyperv  # noqa: E402
 
 OURS, THEIRS = os.urandom(32), os.urandom(32)
@@ -156,6 +157,54 @@ class Join(unittest.TestCase):
             for at in range(0, len(much), 1 << 16):
                 way[0].sendall(much[at:at + (1 << 16)])
                 self.assertTrue(read(way[1], 1 << 16) == much[at:at + (1 << 16)])
+
+    def each_way(self):
+        """each_way.py before the database; how the joiner is told of it."""
+        port = database.free_port()
+        program = subprocess.Popen(
+            [sys.executable, os.path.join(HERE, '../../each_way.py'), str(port),
+             str(port_of(self.database))], stdin=subprocess.DEVNULL)
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        until = time.monotonic() + SECONDS
+        while not database.Databases.listens(port) and time.monotonic() < until:
+            time.sleep(0.02)
+        return '127.0.0.1:%d/each-way' % port, program
+
+    def test_each_way_has_its_own_connection_when_it_is_told_so(self):
+        place, program = self.each_way()
+        self.start('p:1', 'm:1:' + place)
+        for _ in range(2):  # PostgreSQL's have one, as ever
+            taken, letter = self.parked()
+            taken.sendall(THEIRS)
+            there = self.called()
+            self.assertEqual(read(taken, 1), b'K')
+            if letter == b'm':
+                break
+        # Not both ways at once: this machine is in WSL too, and has one connection for both.
+        much = os.urandom(3 << 20)
+        for at in range(0, len(much), 1 << 16):
+            for one, other in ((taken, there), (there, taken)):
+                one.sendall(much[at:at + (1 << 16)])
+                self.assertTrue(read(other, 1 << 16) == much[at:at + (1 << 16)])
+        # Each end is passed on, by whichever side and way it comes.
+        reset(there)
+        self.assertTrue(ended(taken))
+        taken, there = self.joined()
+        reset(taken)
+        self.assertTrue(ended(there))
+        taken, there = self.joined()
+        program.kill()
+        self.assertTrue(ended(taken))
+        self.assertTrue(ended(there))
+
+    def test_each_way_without_the_database_is_an_end(self):
+        place, _ = self.each_way()
+        self.start('m:1:' + place)
+        self.database.close()
+        taken, _ = self.parked()
+        taken.sendall(THEIRS)
+        self.assertEqual(read(taken, 100), b'')  # no 'K': it knows
 
     def test_the_last_bytes_before_an_end_arrive(self):
         # Not what comes back after an end: through WSL's way from Windows to here nothing did.
