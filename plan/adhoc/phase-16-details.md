@@ -85,6 +85,30 @@ reading, and not proven: Windows counts 0 out of order, and the driver has one r
 keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
 second at most, that with 137 answered 43,486.
 
+## The shop's memcached
+
+`memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks for a key
+that it has just drawn, so that it may fill it: one command too many.
+
+An experiment: a second connection to memcached for each core of vtr's shop.
+
+| Server | Connections to memcached | Requests at a time on one |
+|---|---|---|
+| vtr | one for each core | all of the core's, one behind the other |
+| Tokio, ASP.NET Core | a pool, up to 1,000 | one |
+
+One connection means few packets and little work for the kernel. But a lost segment holds
+back every answer behind it, so all requests of the core stop until it is sent again; in a
+pool it stops one. On 2026-12-30, Windows against databases in WSL, 34 of 375 seconds had
+segments sent again. That counts the whole computer, so whether any was memcached's is not
+known.
+
+First the question whether that happens at all: are segments of this connection sent again
+in the same second in which `me` stops, while `/counters`, which asks no database, goes
+on? In the one stop of 2.00 s that was seen with 128 connections, `/counters` stood still
+too, so that one had another cause. Only if it happens is a second connection measured,
+for the length of a stop and for its cost at full load.
+
 ## A receive window that grows
 
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool

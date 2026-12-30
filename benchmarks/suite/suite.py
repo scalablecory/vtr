@@ -547,32 +547,45 @@ class Suite:
                 'seconds': [SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS],
                 **({MACHINE_OF_DATABASES: its.settings()} if (its := place.of()) else {})}
 
-    def begin(self):
-        """Refuses a folder of another measurement: a page never mixes two."""
-        now = {**self.settings(), 'the load tool': digest(self.load),
-               **{'the program of ' + name: digest(self.programs[name])
-                  for name in self.servers}}
-        kept = read_json(self.path('suite.json'))
+    def of_now(self):
+        """What all starts of a folder have to have in common."""
+        return {**self.settings(), 'the load tool': digest(self.load),
+                **{'the program of ' + name: digest(self.programs[name])
+                   for name in self.servers}}
+
+    def was_begun(self):
+        """Refuses a folder of another measurement: a page never mixes two. Writes nothing."""
+        now, kept = self.of_now(), read_json(self.path('suite.json'))
         if kept is None:
-            os.makedirs(self.folder, exist_ok=True)
-            if os.listdir(self.folder):
+            if os.path.isdir(self.folder) and os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            about_each = {name: {
-                'sources': '' if name in self.elsewhere else built.sources(self.of[name].sources),
-                'collector': collector_of(self.programs[name], len(self.division.server)),
-                **self.given[name], 'note': self.notes.get(name, ''),
-                'ours': SERVERS[name].ours} for name in self.servers}
-            keep_json(self.path('programs.json'), {
-                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
-                'normal priority': on_windows.beside.at_normal_priority})
-            keep_json(self.path('suite.json'), now)
-            return
+            return False
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
         if other:
             raise Cannot('%s was begun with another measure, and one page never mixes two. Not '
                          'the same: %s. Take a new folder, or the options that it was begun with' %
                          (self.folder, ', '.join(other)))
+        return True
+
+    def check_folder(self):
+        """Raises Cannot when run() would, for what is in the folder."""
+        if not self.whole():
+            self.was_begun()
+
+    def begin(self):
+        if self.was_begun():
+            return
+        os.makedirs(self.folder, exist_ok=True)
+        about_each = {name: {
+            'sources': '' if name in self.elsewhere else built.sources(self.of[name].sources),
+            'collector': collector_of(self.programs[name], len(self.division.server)),
+            **self.given[name], 'note': self.notes.get(name, ''),
+            'ours': SERVERS[name].ours} for name in self.servers}
+        keep_json(self.path('programs.json'), {
+            'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
+            'normal priority': on_windows.beside.at_normal_priority})
+        keep_json(self.path('suite.json'), self.of_now())
 
     def spoken(self, name):
         return [way for way in self.ways if not self.not_there(name, way)]
@@ -793,13 +806,33 @@ class Suite:
                 else 'no rate was found: ' + (load['missing'] or 'no run ended')
                 for load in readable.read(result)['loads']}
 
+    def connections_at(self, name, way, share):
+        """How many the server had when its rate for this share was found. A server that waits gets
+        more than the row has (load/share.hpp), and would wait again with fewer."""
+        found = self.path('found-%s-%s.json' % (name, way))
+        loads = readable.read(found)['loads'] if os.path.exists(found) else []
+        return next((load['asked']['connections'] for load in loads
+                     if load['asked']['server_cpu'] == int(share)),
+                    self.row.connections or CONNECTIONS)
+
+    def common(self, rates):
+        """The one rate for all and its connections, the same for all: as many as any of them had at
+        the highest share that was found for it. None without a rate."""
+        by, its = suite_page.rates_by(self.ways), self.of_the_main_way(rates)
+        if not (found := suite_page.common_of(its)):
+            return None
+        return found[0], max(
+            self.connections_at(name, by, max(shares, key=int)) for name, all_of_it in its.items()
+            if (shares := [share for share, rate in all_of_it.items() if isinstance(rate, int)]))
+
     def rows_of(self, name, rates, common):
-        """What a start of the server is asked: [(row, way, rate or None)]."""
+        """What a start of the server is asked: [(row, way, (rate, connections) or None)]."""
         by = suite_page.rates_by(self.spoken(name))
         rows = [(way, way, None) for way in self.spoken(name)]
         if common and by == suite_page.rates_by(self.ways):
             rows.append((suite_page.COMMON, by, common))
-        return rows + [(suite_page.share_row(int(share), way), way, rate)
+        return rows + [(suite_page.share_row(int(share), way), way,
+                        (rate, self.connections_at(name, way, share)))
                        for way, found in rates.items()
                        for share, rate in found.items() if isinstance(rate, int)]
 
@@ -835,11 +868,12 @@ class Suite:
         return RATE_SECONDS if rate else FULL_SECONDS
 
     def one_row(self, name, shop, file, way, rate):
-        """Why it failed; empty: it did not."""
+        """Why it failed; empty: it did not. `rate` is as in rows_of()."""
         with open(file + '.txt', 'w', encoding='utf-8') as said:
             self.ask(name, shop, way, said, '--warm-up', str(self.settles), '--seconds',
                      str(self.seconds_of(rate)),
-                     *(['--rate', str(rate)] if rate else []), '--result', file + '.json')
+                     *(['--rate', str(rate[0]), '--connections', str(rate[1])] if rate else []),
+                     '--result', file + '.json')
         if not os.path.exists(file + '.json'):
             return 'there was no result: ' + last_line(file + '.txt')
         return load_failed(readable.read(file + '.json'))
@@ -915,6 +949,17 @@ class Suite:
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
                                          judged.get(self.of[name].name, {})))
+        more = ['%s, %s %% by %s: %d' % (suite_page.TITLES[name], share, suite_page.WAYS[way], took)
+                for name in self.servers for way, found in rates[name].items()
+                for share, rate in found.items() if isinstance(rate, int)
+                and (took := self.connections_at(name, way, share)) > connections]
+        if more:
+            out.said.append(
+                'With %d connections a server waited for its next request before it used these '
+                'shares of its processors, so it had more there: %s.' % (
+                    connections, '; '.join(more)))
+        if (common := self.common(rates)) and common[1] > connections:
+            out.said.append('At the one rate for all each server had %d.' % common[1])
         if its := place.of():
             out.said.append(its.text())
         elif self.on_windows:
@@ -967,7 +1012,7 @@ class Suite:
                         self.unfound[name] = str(why).splitlines()[0]
                         print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
                 names = list(rates)
-                common, *_ = suite_page.common_of(self.of_the_main_way(rates)) or [None]
+                common = self.common(rates)
                 self.cold = self.cold_of(names)
                 print('%d starts, about %.1f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
@@ -1068,6 +1113,10 @@ class Rows:
 
     def __init__(self, folder, made):
         self.folder, self.made = folder, made
+
+    def check_folder(self):
+        for its in self.made.values():
+            its.check_folder()
 
     def run(self):
         """Whether each row has all its numbers. What keeps one from beginning is told, and the

@@ -276,6 +276,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   a test named in each cell; so does the first one that changes who gets the last of
   something, or who goes first. When turns, flags and pauses keep failing there, divide by
   count.
+- A check that failed falsely for a second cause is not repaired for that cause before you
+  have written what it measures, and whether something else says it directly. An order or a
+  count is never judged by a time.
+- A number that a rule will rest on is measured before the rule is written, on a computer
+  whose load is below the processors that we have.
+- A class with a subclass that overrides or lacks a member is run once as the subclass
+  before the commit.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first

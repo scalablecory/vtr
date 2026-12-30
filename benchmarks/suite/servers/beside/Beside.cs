@@ -247,15 +247,17 @@ async Task TellListening()
     Send(0, 'L', [0]);
 }
 
+// The server takes it a moment later. Until then no connection of another program gets it: Windows
+// gives them ports from 49152 up, and there a server once found its port in use.
 static int FreePort()
 {
     while (true)
     {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
+        var port = Random.Shared.Next(20000, 49152);
         try
         {
+            using var probe = new TcpListener(IPAddress.Loopback, port);
+            probe.Start();
             using var other = new UdpClient(new IPEndPoint(IPAddress.Loopback, port));
             return port;
         }

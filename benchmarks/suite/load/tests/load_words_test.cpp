@@ -886,6 +886,7 @@ TEST_CASE("load: several shares stand under each other, with what is wrong with 
        .share = 0.448,
        .busiest = 0.86,
        .seconds = 20, // so the rate is of these, not of the ten that were asked for
+       .connections = 256,
        .runs = {ten_seconds(24'000, 7_ms)},
        .flaws = {"12 went wrong", "rate not held"}},
       {.asked = 75, .missing = "full at 46 % of 4 processors", .runs = {}, .flaws = {}}};
@@ -896,7 +897,7 @@ TEST_CASE("load: several shares stand under each other, with what is wrong with 
            "     25 %    25.1 %                30.0 %                1,000      2.00 ms      "
            "2.00 ms      2.00 ms\n"
            "     50 %    44.8 %                86.0 %               12,000      7.00 ms      "
-           "7.00 ms      7.00 ms    12 went wrong, rate not held\n"
+           "7.00 ms      7.00 ms    with 256 connections, 12 went wrong, rate not held\n"
            "     75 %         -    full at 46 % of 4 processors\n"
            "Two servers at the same share do not answer as many requests a second. To compare "
            "their times, measure both at one --rate as well.\n");
