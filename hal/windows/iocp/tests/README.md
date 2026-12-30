@@ -22,12 +22,13 @@ clients and server are two programs has to see to it alone.
   4 KiB socket buffers.
 - `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
   with an accept in flight.
-- `iocp_port_test` (39 cases): the clock against Windows' counter, and its scale at seven
-  frequencies over 292 years; deadlines, slots, a refused connect with a deadline, a
-  cancel and an abandoned coroutine; a port destroyed before its socket, or while a
-  coroutine takes long; a machine without a free port, without IPv6 or without an IPv6
-  socket just now, and a Windows that does not let go (**by injection only**); addresses,
-  options, packet sources, error codes, and what the guard lets pass.
+- `iocp_port_test` (40 cases): Windows' own number in a refused bind; the clock against
+  Windows' counter, and its scale at seven frequencies over 292 years; deadlines, slots, a
+  refused connect with a deadline, a cancel and an abandoned coroutine; a port destroyed
+  before its socket, or while a coroutine takes long; a machine without a free port,
+  without IPv6 or without an IPv6 socket just now, and a Windows that does not let go
+  (**by injection only**); addresses, options, packet sources, error codes, and what the
+  guard lets pass.
 - `iocp_doorbell_test` (12 cases): rings before, during and after a wait and from other
   threads, cancellation, a doorbell destroyed with its packet at each stage, and a ringer
   that is there before its port and after it.
