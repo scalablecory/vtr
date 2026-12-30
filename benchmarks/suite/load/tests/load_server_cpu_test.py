@@ -11,10 +11,12 @@ import contextlib
 import json
 import os
 import re
+import subprocess
 import tempfile
+import time
 import unittest
 
-from running import found, greedy_on, load, main, number, on_processors, server
+from running import command, found, greedy_on, load, main, number, on_processors, server
 
 # Of a server that computes 400 us for a request, with what the system needs for it: a little under
 # 2,500 a second are the whole of its one working thread.
@@ -64,14 +66,33 @@ class ServersCpu(unittest.TestCase):
         if 'Its threads stood in line' in told or 'something held it up' in told:
             self.skipTest('other programs have the server\'s processor, as the tool says')
         self.assertEqual(done.returncode, 0, told)
-        # 32 can fill 65 % at most. 128 fill it, but a look without a warm-up begins with the wait
-        # for the first answers, and one that is hardly over the share is no proof.
-        took = [each['asked']['connections'] for each in loads]
-        self.assertIn(took, ([8, 128], [8, 512]), done.stdout)
+        # 32 can fill 65 % at most, and 128 fill it.
+        self.assertEqual([each['asked']['connections'] for each in loads], [8, 128], done.stdout)
         self.assertLess(abs(loads[1]['runs'][0]['server_share'] - 0.75), 0.07, done.stdout)
-        said = found(r'\n      5 % +[0-9.]+ %.* [um]s(?:    [^w].*)?\n'
-                     r'     75 % +[0-9.]+ %.* [um]s    with (\d+) connections', done.stdout)
-        self.assertEqual(int(said[1]), took[1])
+        found(r'\n      5 % +[0-9.]+ %.* [um]s(?:    [^w].*)?\n'
+              r'     75 % +[0-9.]+ %.* [um]s    with 128 connections', done.stdout)
+
+    def test_a_look_with_more_connections_does_not_count_their_first_second(self):
+        # There is no warm-up, and a look is measured for a second. While its connections open and
+        # wait for their first answers the server computes less, so 512 were taken where 128 do.
+        with server(20_000, -1, 0, 400) as (port, _), subprocess.Popen(
+                command(port, '--connections=8', '--server-cpu=75', '--server-processors=1'),
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as running:
+            told = ''
+            before = 0
+            try:
+                for line in running.stdout:
+                    told += line
+                    if 'With 32 connections' in line:
+                        break
+                    before = time.monotonic()
+                took = time.monotonic() - before
+            finally:
+                running.kill()
+        if 'With 32 connections' not in told:
+            found('tood in line|something held it up', told)
+            self.skipTest('other programs have the processors, as the tool says')
+        self.assertGreater(took, 1.95, told)
 
     def test_the_runs_length_is_chosen_by_how_much_the_share_moves(self):
         with server(0, -1, 0, 400) as (port, _), tempfile.TemporaryDirectory() as folder:

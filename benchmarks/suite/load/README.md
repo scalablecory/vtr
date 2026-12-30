@@ -643,7 +643,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 
 ## Files
 
-- `main.cpp`: the threads of a run, and their common start.
+- `main.cpp`: what has to be so before a load is made, and the file of `--result`.
+- `runs.hpp`, `runs.cpp`: the threads of a run and their common start, the warm-up, and all
+  runs of a load with their table.
+- `shares.hpp`, `shares.cpp`: the load at each share of `--server-cpu`: looks for its rate,
+  with more connections when the server only waits, and measures there.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
 - `patience.hpp`: how long that waits, without the time in which this program stood still.

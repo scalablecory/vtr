@@ -895,6 +895,9 @@ to 512, before it says that a server waited for something else (`more_connection
   there. In one pair of runs with 128 connections, not repeated in turns, vtr was at 97 %
   at the normal one and at 50 % at the low one, with a stop of 2 s in the second. Several
   servers beside each other stay low, and the page says so.
+- The first look at a number of connections is measured a second after its load began,
+  also with `--warm-up 0`, which `suite_check.py` uses for programs. From the start on it
+  told too little, and 512 were taken where 128 do.
 - Not run yet on Windows or Hyper-V with the real servers.
 
 Not built: that the load tool says on Windows when a server had work and no processor.

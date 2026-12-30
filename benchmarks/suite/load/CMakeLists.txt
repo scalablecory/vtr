@@ -14,8 +14,8 @@ else()
   set(load_system built_linux.cpp cold_linux.cpp computer_linux.cpp python_linux.cpp
     server_process_linux.cpp system_linux.cpp)
 endif()
-vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
-  secure.cpp server_process.cpp machine_times.cpp result.cpp kept_work.cpp ${load_scenarios}
+vtr_example(NAME load SOURCES main.cpp runs.cpp shares.cpp run_watch.cpp options.cpp report.cpp
+  course.cpp trend.cpp secure.cpp server_process.cpp machine_times.cpp result.cpp kept_work.cpp ${load_scenarios}
   ${load_system}
   DEPS ${load_deps} uri json ASKS_NAMES)
 # On Windows too these are the paths of WSL, where the build is made and the scripts run.
