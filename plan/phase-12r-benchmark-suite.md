@@ -56,6 +56,7 @@ owner is named.
 - "H2 and H3 are needed too, as well as HTTPS." (the owner, 2026-12-28, when told that the
   load tool speaks plain HTTP/1.1 only). Claude's reading: in the tool and in all three
   servers, as a part of what makes the suite finished ("Batches", the order).
+- "the 25, 50, 75% should be run over H1C and H2C as well" (the owner, 2026-12-29).
 - The application is a small shop, eight calls:
   [`benchmarks/suite/contract.md`](../benchmarks/suite/contract.md). The choices and what
   was turned down: [decision

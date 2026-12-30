@@ -64,7 +64,7 @@ class MadeUp(Warming, suite.Suite):
                          **more)
         self.load = __file__
         self.does, self.rates = does or (lambda *_: None), rates or RATES
-        self.made, self.asked, self.dice = [], [], random.Random(5)
+        self.made, self.asked, self.by, self.dice = [], [], [], random.Random(5)
         self.now = 0
         self.begin_warming()
 
@@ -82,7 +82,9 @@ class MadeUp(Warming, suite.Suite):
         yield types.SimpleNamespace(server=types.SimpleNamespace(pid=os.getpid()))
 
     def rates_of(self, name):
-        kept = dict(zip(('25', '50', '75'), FOUND[name], strict=True))
+        # h2c is made a tenth slower, so that a rate shows by which way it was found.
+        kept = {way: {share: rate * (9 if way == 'h2c' else 10) // 10 for share, rate in zip(
+            ('25', '50', '75'), FOUND[name], strict=True)} for way in self.spoken(name)}
         suite.keep_json(self.path('rates-%s.json' % name), kept)
         return kept
 
@@ -98,6 +100,7 @@ class MadeUp(Warming, suite.Suite):
         rate = float(options[options.index('--rate') + 1]) if '--rate' in options else 0
         seconds = int(options[options.index('--seconds') + 1])
         self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
+        self.by.append((os.path.basename(file)[:-5], way))
         self.now += 1
         its = compare_test.result(
             10, round(self.factor * (1_000_000 if name == 'tokio' else 2_000_000)),
@@ -160,10 +163,75 @@ class SuiteTest(InAFolder):
                                      'vtr', 'tokio', 'aspnet'])
         rows = [row for name, row, _, _ in made.asked if row.startswith('vtr-02')]
         self.assertEqual(sorted(rows), ['vtr-02-' + row for row in (
-            'common', 'http1', 'https', 'share25', 'share50', 'share75')])
+            'common', 'http1', 'https', 'share25-http1', 'share25-https', 'share50-http1',
+            'share50-https', 'share75-http1', 'share75-https')])
         self.assertEqual(rows[0], 'vtr-02-https')  # not the first row of the first start
         self.assertEqual({(rate, seconds) for _, row, rate, seconds in made.asked
-                          if row.endswith('http1')}, {(0, 12)})
+                          if row.endswith('-http1') and 'share' not in row}, {(0, 12)})
+
+    def test_the_shares_are_measured_by_each_way_at_the_rates_that_were_found_by_it(self):
+        page, whole = self.run_it(made := MadeUp(
+            self.folder, starts=1, servers=('vtr',), ways=tuple(suite.suite_page.WAYS)[:3]))
+        self.assertTrue(whole)
+        self.assertEqual({row[7:]: rate for _, row, rate, _ in made.asked if 'share' in row}, {
+            **{'share%d-%s' % (share, way): rate for way in ('http1', 'https') for share, rate in (
+                (25, 6000), (50, 12_000), (75, 18_000))},
+            'share25-h2c': 5400, 'share50-h2c': 10_800, 'share75-h2c': 16_200})
+        self.assertEqual({row.split('-')[-1] == way for row, way in made.by
+                          if not row.endswith('common')}, {True})
+        self.assertRegex(page, r'By HTTP/1\.1:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
+                               r'By HTTPS:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
+                               r'By h2c:\n.*\n  vtr, 25 % +5,400 .*\n')
+        # What is missing by one way is no row of the others.
+        rates = made.path('rates-vtr.json')
+        found = suite.read_json(rates)
+        found['h2c']['75'] = 'no rate was found: it was too slow'
+        suite.keep_json(rates, found)
+        os.remove(made.path('vtr-01-share25-http1.json'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(made.write_page())
+        with open(made.path('page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertEqual(page[page.index('Not measured:'):].split('\n\n')[0].splitlines()[1:], [
+            '  vtr, 25 % of its processors by HTTP/1.1: in 1 of 1 starts it was not run',
+            '  vtr, 75 % of its processors by h2c: no rate was found: it was too slow'])
+
+    def test_the_rates_are_looked_for_by_each_way_on_one_warm_server(self):
+        class Looks(MadeUp):
+            rates_of = suite.Suite.rates_of
+            looked = []
+
+            def ask(self, name, shop, way, said, *options):
+                if '--server-cpu' not in options:
+                    return super().ask(name, shop, way, said, *options)
+                self.looked.append((way, options[options.index('--server-cpu') + 1]))
+                if way == gone:
+                    said.write('load: it gave no answer\n')
+                    return 1
+                its = compare_test.result(10, 1_000_000, rate=1000)
+                its['shop'].update(began='1')
+                its['began'] = '2027-01-05T00:00:00Z'
+                its['loads'] = [json.loads(json.dumps(its['loads'][0])) for _ in range(3)]
+                for load, share in zip(its['loads'], (25, 50, 75), strict=True):
+                    load['asked'].update(server_cpu=share, rate=share * (10 + len(way)))
+                its['loads'][2].update(runs=[], missing='too slow')
+                suite.keep_json(options[options.index('--result') + 1], its)
+                return 0
+        gone = ''
+        made = Looks(self.folder, servers=('vtr',), ways=('http1', 'h2c'))
+        os.makedirs(self.folder)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(made.rates_of('vtr'), {
+                'http1': {'25': 375, '50': 750, '75': 'no rate was found: too slow'},
+                'h2c': {'25': 325, '50': 650, '75': 'no rate was found: too slow'}})
+            self.assertEqual(made.looked, [('http1', '25,50,75'), ('h2c', '25,50,75')])
+            self.assertEqual(made.made, ['vtr'])
+            made.rates_of('vtr')  # it is kept
+            self.assertEqual(len(made.looked), 2)
+            os.remove(made.path('rates-vtr.json'))
+            gone = 'h2c'
+            with self.assertRaisesRegex(suite.Cannot, 'of vtr by h2c were not found: .*no answer'):
+                made.rates_of('vtr')
 
     def test_the_common_rate_is_one_that_each_server_holds(self):
         made = MadeUp(self.folder, starts=1)
@@ -171,7 +239,13 @@ class SuiteTest(InAFolder):
         self.assertEqual({rate for _, row, rate, _ in made.asked if row.endswith('common')},
                          {12_000})
         self.assertEqual([rate for name, row, rate, _ in made.asked
-                          if row.startswith('tokio') and 'share' in row], [9000, 18_000, 27_000])
+                          if row.startswith('tokio-01-share') and row.endswith('https')],
+                         [9000, 18_000, 27_000])
+        # It is of the way that people are served by, whatever a server can do by another one.
+        made = MadeUp(self.folder + '-h2c', starts=1, ways=('h2c', 'https'))
+        self.run_it(made)
+        self.assertEqual({rate for _, row, rate, _ in made.asked if row.endswith('common')},
+                         {12_000})
 
     def test_the_page_says_first_who_answers_more(self):
         page, whole = self.run_it(MadeUp(self.folder))
@@ -240,17 +314,18 @@ class SuiteTest(InAFolder):
         self.assertFalse(whole)
         self.assertRegex(page, r'  ASP\.NET Core, 25 % +4,000 ')
         self.assertRegex(page, r'  ASP\.NET Core, 50 % +not measured\n')
-        self.assertIn('  ASP.NET Core, 50 % of its processors: it used 44.0 % of them in the mean '
-                      'of the starts, at the rate that was found for 50 %\n', page)
+        self.assertIn('  ASP.NET Core, 50 % of its processors by HTTP/1.1, 50 % of its processors '
+                      'by HTTPS: it used 44.0 % of them in the mean of the starts, at the rate '
+                      'that was found for 50 %\n', page)
 
     def test_the_time_that_is_announced_is_that_of_the_starts_and_their_warm_ups(self):
         made = MadeUp(self.folder)
         names = list(RATES)
         os.makedirs(self.folder)
         made.cold = 200_000
-        self.assertAlmostEqual(made.minutes(names), 77, delta=2)
+        self.assertAlmostEqual(made.minutes(names), 93.5, delta=2)
         suite.keep_json(made.path('warm-up-aspnet.json'), {'seconds': 120})
-        self.assertAlmostEqual(made.minutes(names), 94, delta=2)
+        self.assertAlmostEqual(made.minutes(names), 110.5, delta=2)
 
     def test_a_start_begins_with_a_warm_up_by_all_ways_until_it_brings_nothing(self):
         def course(name, start, way, number):
@@ -309,15 +384,15 @@ class SuiteTest(InAFolder):
         self.assertEqual(MadeUp(self.folder, division='2/2/4').cold, 2_160_000)
         made.warmth_of = {'vtr': {'seconds': 32, 'rates': [20_000, 40_000]}, 'tokio': None,
                           'aspnet': {'seconds': 104, 'rates': [2000, 8000]}}.get
-        # Two warm-ups, two rows of 17 s at full load and four of 12 s at half of it: 122 s.
-        self.assertEqual(made.cold_of(list(RATES)), 300_000)
+        # Two warm-ups, two rows of 17 s at full load and seven of 12 s at half of it: 140 s.
+        self.assertEqual(made.cold_of(list(RATES)), 340_000)
         self.assertEqual(made.cold_of(['aspnet']), 200_000)
         used = []
         made.one_start = lambda *_: used.append(made.cold)
         made.write_page = lambda: True
         with contextlib.redirect_stdout(io.StringIO()):
             made.run()
-        self.assertEqual(set(used), {300_000})
+        self.assertEqual(set(used), {340_000})
 
     def test_the_orders_that_a_faster_server_has_written_are_told(self):
         def writes(name, turn, row, its):
@@ -350,8 +425,15 @@ class SuiteTest(InAFolder):
         self.assertTrue(os.path.exists(os.path.join(self.folder, 'tokio-01-http1.json')))
         page, _ = self.run_it(again := MadeUp(self.folder, starts=1))
         self.assertEqual(again.made, ['tokio', 'aspnet'])
-        self.assertEqual(sum(row.startswith('tokio') for _, row, _, _ in again.asked), 6)
+        self.assertEqual(sum(row.startswith('tokio') for _, row, _, _ in again.asked), 9)
         self.assertNotIn('not measured', page)
+
+    def test_a_folder_with_shares_by_one_way_alone_is_refused(self):
+        self.run_it(made := MadeUp(self.folder, starts=1))
+        kept = suite.read_json(made.path('suite.json'))
+        suite.keep_json(made.path('suite.json'), {**kept, 'format': 'vtr suite 1'})
+        with self.assertRaisesRegex(suite.Cannot, 'Not the same: format'):
+            MadeUp(self.folder, starts=1).run()
 
     def test_a_folder_of_another_measure_is_refused(self):
         self.run_it(MadeUp(self.folder, starts=1))
@@ -585,9 +667,9 @@ class SuiteTest(InAFolder):
 
     def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
         for each, first in ((9, 'Tokio answers'),
-                            (10, 'THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in 20 of 180 runs')):
+                            (10, 'THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in 30 of 270 runs')):
             def waited(name, turn, row, its, many=each):
-                if name != 'aspnet' and row == 'http1' and turn < many:
+                if row == 'http1' and turn < many:
                     its['loads'][0]['doubts'] = ['the tool stood in line']
             made = MadeUp(os.path.join(self.folder, str(each)), does=waited)
             page, _ = self.run_it(made)

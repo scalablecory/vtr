@@ -10,16 +10,16 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 
 It has five steps. One that fails ends it, says what to mend, and the same command goes on
 there. `--without STEP,STEP` leaves some out, `--only build,trial,check` is what may run
-while the computer is in use. Give it `--try` first: that takes ten minutes for all steps,
+while the computer is in use. Give it `--try` first: that takes 12 minutes for all steps,
 with three rows and loads of a second, and says whether everything works there.
 
 | Step | What it does | How long |
 |---|---|---|
 | `build` | builds what is not there, and first names what it cannot build | not measured on a fresh checkout |
-| `trial` | goes the whole path for each of 20 rows, with loads of a second | about half an hour |
+| `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
-| `measure` | ten starts of each server in turns, `browse` by HTTP/1.1 and HTTPS | under two hours, by its own reckoning |
+| `measure` | ten starts of each server in turns, `browse` by HTTP/1.1, HTTPS and h2c (HTTP/2 without TLS) | about three hours, by reckoning: a first quarter of an hour or more looks for the rates |
 
 **Close what computes** before the last two: browsers, builds, other sessions. They wait
 two minutes for a quiet computer and then end.
@@ -86,8 +86,8 @@ by HTTPS, for what grows or slows down. With `--try` it takes a minute of each.
 2. **Requests a second at full load.** "NOT FULL" beside a number: something held the
    server up before its processor was used, so it is no limit of the server.
 3. **Times at one rate for all servers.** Compare the servers' times here.
-4. **Times at 25, 50 and 75 % of the server's processors.** The rates differ, so these say
-   how one server's times grow, not which server is faster.
+4. **Times at 25, 50 and 75 % of the server's processors,** by each of the ways. The rates
+   differ, so these say how one server's times grow, not which server is faster.
 5. **Which differences are the servers' own,** line by line, and what else was not alike.
 6. **Versions, settings,** who judged that Tokio's and ASP.NET Core's servers are fair (an
    AI, not those projects), and the commit.

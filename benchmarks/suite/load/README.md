@@ -223,10 +223,10 @@ python3 benchmarks/suite/suite_check.py FOLDER
 ```
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
-set rate, at 25, 50 and 75 % of a processor, with many connections and with many requests
-at once. A table says which work, and why the others do not. A server that still had
-requests to answer two seconds after the end works, and the table says how many. It takes
-ten minutes, or less with `--servers`, `--ways` and `--rows`, and may run on a busy
+set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with many
+requests at once. A table says which work, and why the others do not. A server that still
+had requests to answer two seconds after the end works, and the table says how many. It
+takes ten minutes, or less with `--servers`, `--ways` and `--rows`, and may run on a busy
 computer: its numbers mean nothing. Programs that are not built from the sources that are
 there are refused, with the command that builds them.
 
@@ -288,16 +288,17 @@ no other, and `--try` goes through all of them with three rows and loads of a se
 The measurement alone is
 
 ```sh
-python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https
+python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https,h2c
 ```
 
 This makes the baseline: ten starts of each server of the suite in turns, by each version
-of HTTP, and a page that begins with who answers more. It first asks each server whether
-it does what the contract says. The three numbers are the cores of the server, of this
-program and of the databases. The same command goes on in a folder that was begun, and
-`--starts 1` tries everything in a few minutes. Two servers are judged by `compare.py`,
-each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
-could not be measured stands there with its reason.
+of HTTP, at full load and at 25, 50 and 75 % of the server's processors, and a page that
+begins with who answers more. It first asks each server whether it does what the contract
+says. The three numbers are the cores of the server, of this program and of the databases.
+The same command goes on in a folder that was begun, and `--starts 1` tries everything in
+some 10 minutes for each server. Two servers are judged by `compare.py`, each pair at 1 in
+300, so that a page of three names a wrong difference in 1 of 100. What could not be
+measured stands there with its reason.
 
 Its requests are those of `browse`. `--rows me,db,at-once` measures others instead, each
 in a folder of its own with its own page, and FOLDER/page.txt has the first lines of all.
@@ -307,9 +308,10 @@ TechEmpower's tests go to the two programs that follow its entries, and to vtr's
 (`../programs.py`).
 
 `--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and rates that nobody looked for: a minute for each
-row, or half an hour for `--rows all`. It says whether everything works, on a busy computer too, and
-its page says at the top that the numbers mean nothing.
+each server, two seconds of warm-up and rates that nobody looked for: two minutes for each
+row by all five ways, or three quarters of an hour for `--rows all`. It says whether
+everything works, on a busy computer too, and its page says at the top that the numbers
+mean nothing.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is

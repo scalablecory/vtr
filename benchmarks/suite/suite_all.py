@@ -5,7 +5,7 @@
   suite_all.py FOLDER --without check             # but this one; several with commas between them
   suite_all.py FOLDER --only build,trial          # these alone, on a computer that is in use
   suite_all.py FOLDER --try                       # all steps with three rows and loads of a second,
-                                                  # in ten minutes: whether this command works here
+                                                  # in 12 minutes: whether this command works here
 
   build        what is not there or not of these sources: the load tool, and a program for each
                server's shop and for its TechEmpower tests. What cannot be built here is told with
@@ -247,7 +247,7 @@ def asked_for(words):
     which.add_argument('--only', metavar='STEP,..')
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--division', metavar='SERVER/TOOL/DATABASES')
-    parser.add_argument('--ways', default='http1,https')
+    parser.add_argument('--ways', default='http1,https,h2c')
     parser.add_argument('--rows', help='all, or some of these: ' + ', '.join(suite_rows.ROWS))
     parser.add_argument('--starts', type=int, default=10)
     said = parser.parse_args(words)
