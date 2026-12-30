@@ -190,10 +190,11 @@ and the logs (`kept_output.py`).
 
 ## Tokio stands still on Windows
 
-Windows does it, and not Tokio: the server or the load tool is ready to compute and gets
-no processor for 50 to 300 ms. Tokio's server and vtr's show it also since they call the
-databases without WSL's relay; the older files have it for ASP.NET Core's too. It was seen
-first in the whole table of 2026-12-30 (one processor, databases in WSL):
+Windows does it at our low priority, and not Tokio: the server or the load tool is ready
+to compute and gets no processor for 50 to 500 ms. Tokio's server and vtr's show it also
+since they call the databases without WSL's relay; the older files have it for ASP.NET
+Core's too. It was seen first in the whole table of 2026-12-30 (one processor, databases
+in WSL):
 
 | Row | Asked a second | Due | Answered in time | Longest answer |
 |---|---|---|---|---|
@@ -239,16 +240,31 @@ waited or were ready without a processor:
   ms (200 at most), ASP.NET Core's `me` 1,210 (146 at most). Tokio's `/plaintext`, which
   asks no database, had 32.
 
-How much WSL's relay added to it was not measured: the runs with it were not made again.
-`queries` was not tried again. ASP.NET Core at 5,000 a second, more than it could answer
-at first, had one run with 354 answers over 100 ms, 768 at most, that this does not
+**Our own low priority lets it happen; at normal priority no answer took 100 ms.** One
+start of Tokio's server, `me` by http1 at 6,000 and 9,000 a second, 4 s a run, the three
+ways in random turns, in two rounds on 2026-12-30 (load 2.5 to 10.7):
+
+| Server and load tool run at | Runs | Longest over 50 ms | Over 100 ms | The longest of all |
+|---|---|---|---|---|
+| low priority, as in all runs above | 31 | 9 | 3 | 545 ms |
+| normal priority, the same processors | 29 | 2 | 0 | 66 ms |
+| the same, databases on one processor of WSL, not two | 30 | 1 | 0 | 55 ms |
+
+In the run with 545 ms the server had no processor for 523 ms at a stretch. That the
+databases had less of WSL made no difference that so few runs could show. The 53, 55 and
+66 ms at normal priority are not explained. Only Tokio's server was tried so.
+
+`queries` at 200 a second by h2c, tried again at low priority without the relay: 45 ms at
+most in 20 runs of 4 s (load 6.2 to 10.1). How much the relay added was not measured: the
+runs with it were not made again. ASP.NET Core at 5,000 a second, more than it could
+answer at first, had one run with 354 answers over 100 ms, 768 at most, that this does not
 explain: neither the server nor the tool was without a processor for long.
 
-For who measures on Windows: one start with a standstill says nothing about its server,
-and a longest answer or a P99 of one run neither. Many starts by turns spread it over all
-three. The load tool cannot tell on Windows that a thread stood in line
-(`lines_are_told()`), so the page names no such run. Reading the threads' states needs no
-administrator, but what that costs on the tool's own processor is not known.
+For who measures on Windows: the server and the load tool of a measured load run at normal
+priority (`beside.at_normal_priority`), a trial and the check at the low one, where nobody
+judges a longest answer. The load tool cannot tell on Windows that a thread stood in line
+(`lines_are_told()`), so many starts by turns are still needed, and one longest answer
+says nothing about its server.
 
 ## Open in the check of every cell
 

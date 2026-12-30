@@ -145,7 +145,7 @@ for each core. For the owner: point it at any server and read the table.
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
     - [x] The standstill of some 190 ms at Tokio's server is
           [Windows'](adhoc/phase-12r-details.md#tokio-stands-still-on-windows).
-      - [ ] The page says so with these numbers (`PLACE` of `on_windows.py`).
+      - [ ] `suite.py` measures there at normal priority, and its page says so.
       - [ ] The load tool says there which run was hit.
       - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands

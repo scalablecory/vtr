@@ -41,7 +41,8 @@ class Test(unittest.TestCase):
             self.addCleanup(setattr, where, name, getattr(where, name))
         self.started, real = [], subprocess.Popen
 
-        def start(_, **options):
+        def start(words, **options):
+            self.words = words
             self.started.append(real([sys.executable, '-c', self.program],
                                      **{**options, 'cwd': None}))
             return self.started[-1]
@@ -91,6 +92,17 @@ class Test(unittest.TestCase):
         self.assertTrue(server.http3)
         for port in self.ports:
             socket.create_connection(('127.0.0.1', port), 5).close()
+
+    def test_the_priority_is_normal_for_who_asks_for_it_alone_server_and_tool(self):
+        self.assertFalse(beside.at_normal_priority)
+        self.addCleanup(setattr, beside, 'at_normal_priority', False)
+        for asked, says in ((False, '80'), (True, '80:normal')):
+            beside.at_normal_priority = asked
+            self.server(b'\1').kill()
+            self.assertEqual(self.words[1:3], ['serve', '4' + says[2:]])
+            self.program = 'pass'
+            beside.run('load.exe', [], [4, 6], timeout=20)
+            self.assertEqual(self.words[1:3], ['run', says])
 
 
 if __name__ == '__main__':
