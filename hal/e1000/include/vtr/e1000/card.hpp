@@ -163,6 +163,12 @@ public:
   // Throws: as nic_device's; `io_failure` when the card is gone, `state_conflict` (closed) when it
   // does not run.
   io::outcome<void> try_transmit(vtr::lease frame);
+  // For who shares the card out (net::many_core_board): how many frames it has places for, 0 while
+  // it does not run, and how many of them are taken as of now.
+  [[nodiscard]] std::size_t tx_places() const noexcept {
+    return dev_.ready() ? dev_.tx_ring_size() - 1u : 0;
+  }
+  [[nodiscard]] std::size_t tx_in_flight() noexcept { return dev_.look_in_flight(); }
   [[nodiscard]] io::mac_address mac() const noexcept { return dev_.mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return dev_.capabilities();

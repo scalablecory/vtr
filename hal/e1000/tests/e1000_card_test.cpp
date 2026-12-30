@@ -532,7 +532,29 @@ TEST_CASE("e1000 card: each error has words, a code and a kind") {
   CHECK(e1000::to_errc(init_error::no_mac) == errc::io_failure);
 }
 
+template <class Chip>
+task<void> counts_places(bench<Chip>& b) {
+  CHECK_EQ(b.card.tx_places(), 0u); // before the start
+  CHECK_EQ(b.card.tx_in_flight(), 0u);
+  CHECK_EQ(b.start().words, "");
+  const std::size_t places = b.card.tx_places();
+  CHECK_EQ(places, 255u);
+  b.pc.card(0).tx_paused = true;
+  for (std::size_t i = 0; i < places; ++i)
+    CHECK(!b.send().code);
+  CHECK_EQ(b.card.tx_in_flight(), places);
+  CHECK(b.send().code == errc::no_buffer_space);
+  b.pc.card(0).run_tx();
+  CHECK_EQ(b.card.tx_in_flight(), 0u); // without a poll or another send
+  CHECK_EQ(b.frames->available(), pool_size);
+  b.card.shutdown();
+  CHECK_EQ(b.card.tx_places(), 0u);
+  CHECK_EQ(b.card.tx_in_flight(), 0u);
+  co_return;
+}
+
 WITH_BOTH("it is found, started, sends and receives, and gives everything back", works)
+WITH_BOTH("it says how many frames it has places for, and how many it has", counts_places)
 WITH_BOTH("a start with nobody there", refuses)
 WITH_BOTH("one that has MSI alone is polled, and says so", has_no_msix, pci::interrupt_kind::msi)
 WITH_BOTH("one that sends no interrupts is polled", has_no_msix, pci::interrupt_kind::none)

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `packet_port::tx_places` and `tx_in_flight`, as the network cards have them that
+  the cores of a machine share.
+  Usage guide unchanged: a network under test calls them, no test does.
 - New: `datagram_socket::receive_waiting`, as the sockets of Linux have it
   (`io::waiting_datagram_socket`).
   Usage guide unchanged: a server under test calls it, no test does.

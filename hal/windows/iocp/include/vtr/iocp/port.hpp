@@ -29,6 +29,7 @@
 #include <cstdint>
 #include <span>
 #include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
@@ -51,6 +52,17 @@ static_assert(time::clock<monotonic_clock>);
 // The io::error for a Windows error code: a Winsock code (WSAECONNRESET) or the code of the
 // same failure as a completion reports it (ERROR_NETNAME_DELETED).
 io::error from_win32(std::uint32_t code) noexcept;
+
+// Windows' own number, which a failure to open, bind or set up a socket carries beside its
+// errc: `why.is(iocp::windows_code{10013})`; its detail() is the number, and its domain's name
+// "Windows". WSAEACCES (10013) is address_in_use here: another program has the port for itself, or
+// Windows keeps it back (`netsh int ipv4 show excludedportrange protocol=udp`).
+enum class windows_code : std::uint16_t {};
+errc to_errc(windows_code code) noexcept;
+// Says what to_errc does.
+const char* describe_windows_code(std::uint16_t code) noexcept;
+inline constexpr error_domain windows_domain{"Windows", &describe_windows_code};
+constexpr const error_domain& domain_of(windows_code) noexcept { return windows_domain; }
 
 // A SOCKET, and the value that is none.
 using native_socket = std::uintptr_t;

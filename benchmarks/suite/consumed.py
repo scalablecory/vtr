@@ -11,7 +11,7 @@ import subprocess
 import threading
 import time
 
-CLUSTER, LOG, RUN = 'tables', 'log of changes', 'files of the programs'  # the places of a run
+CLUSTER, LOG, RUN = PLACES = 'tables', 'log of changes', 'files of the programs'
 FOUND = ("the programs' own files grew", 'the server wrote files',
          'tables grew whose rows stay as many')
 EVERY = 10  # seconds from one look at the files to the next
@@ -55,21 +55,25 @@ def written_on_windows(process):
 
 
 class Watch:
-    """Looks from start() to stop(). `places` are {name: a function that says how many bytes},
-    `disks` {name: a folder on it}, `tables` gives TABLES' three numbers, `written` how many bytes
-    the server wrote so far or None, and `full` is called once when a disk has hardly any room
-    left."""
+    """Looks from start() to stop(). `takes` gives the bytes of PLACES, `disks` are {name: a folder
+    on it}, `tables` gives TABLES' three numbers, `written` how many bytes the server wrote so far
+    or None, and `full` is called once when a disk has hardly any room left."""
 
-    def __init__(self, places, disks, tables, written, full, every=EVERY):
-        self.places, self.disks, self.tables, self.full = places, disks, tables, full
+    def __init__(self, takes, disks, tables, written, full, every=EVERY):
+        self.takes, self.disks, self.tables, self.full = takes, disks, tables, full
         self.every, self.looks, self.counted, self.why = every, [], [], ''
         self.written, self.wrote = written, []
         self.ending, self.thread = threading.Event(), None
 
     def look(self):
         now = {'at': time.monotonic(),
-               'free': {name: shutil.disk_usage(its).free for name, its in self.disks.items()},
-               **{name: size() for name, size in self.places.items()}}
+               'free': {name: shutil.disk_usage(its).free for name, its in self.disks.items()}}
+        try:
+            now.update(zip(PLACES, self.takes(), strict=True))
+        except Exception:  # databases that have ended with their machine say nothing more
+            if not self.looks:
+                raise
+            now = {**self.looks[-1], **now}
         self.looks.append(now)
         low = [name for name, free in now['free'].items() if free < LEAST_FREE]
         if low and not self.why:

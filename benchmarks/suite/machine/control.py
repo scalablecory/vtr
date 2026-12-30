@@ -50,6 +50,7 @@ class Control:
         self.key, self.host_key, self.why = key, host_key, why
         self.folder = tempfile.mkdtemp(prefix='vtr-db-')  # short: a socket's name has 108 bytes
         self.forwards = []
+        self.master = None  # the ssh that has the connection
         self.closed = self.told = False
         known = os.path.join(self.folder, 'known')
         with open(known, 'w', encoding='ascii') as f:
@@ -78,20 +79,38 @@ class Control:
         # The socket of an ssh that was killed: a new one would run without its own.
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path('master'))
+        self.end_master()
         # Into a file: the ProxyCommand lives as long as the connection and keeps what it was given
         # as its errors, so a pipe would never end.
         with tempfile.TemporaryFile() as said:
+            # `cat` ends with its input, which this program alone holds: a suite that was killed
+            # leaves no connection behind, which would keep the machine up for hours. Not with -f,
+            # which lets go of us, and not by the end of a thread, as a parent's death signal does.
+            # In a session of its own: after Ctrl-C the suite needs it to turn the machine off.
+            self.master = subprocess.Popen(  # pylint: disable=consider-using-with
+                [*self.words, '-M', *self.way, *itertools.chain(*self.forwards), 'root@databases',
+                 'cat'], stdin=subprocess.PIPE, stdout=said, stderr=said, start_new_session=True)
+            end = time.monotonic() + PATIENCE + 10
+            while self.ssh('-O', 'check', 'databases').returncode != 0:
+                if self.master.poll() is not None:
+                    said.seek(0)
+                    raise self.lost('lets nobody in: %s' %
+                                    said.read().decode(errors='replace').strip())
+                if time.monotonic() > end:
+                    self.end_master()
+                    raise self.lost('did not answer in %d s' % (PATIENCE + 10))
+                time.sleep(0.05)
+
+    def end_master(self):
+        """The connection of before, if there was one, is over when this returns."""
+        if self.master:
+            self.master.stdin.close()
             try:
-                done = subprocess.run(
-                    [*self.words, '-M', '-N', '-f', *self.way, *itertools.chain(*self.forwards),
-                     'root@databases'], stdin=subprocess.DEVNULL, stdout=said, stderr=said,
-                    timeout=PATIENCE + 10, check=False)
+                self.master.wait(2)
             except subprocess.TimeoutExpired:
-                raise self.lost('did not answer in %d s' % (PATIENCE + 10)) from None
-            said.seek(0)
-            if done.returncode != 0:
-                raise self.lost('lets nobody in: %s' %
-                                said.read().decode(errors='replace').strip())
+                self.master.kill()
+                self.master.wait()
+            self.master = None
 
     def lost(self, what):
         """One line, since the suite keeps the first one alone."""
@@ -148,6 +167,7 @@ class Control:
                 self.run('systemctl', '--no-block', 'poweroff', check=False)
                 self.told = True
         self.ssh('-O', 'exit', 'databases')
+        self.end_master()
         shutil.rmtree(self.folder, ignore_errors=True)
         return self.told
 

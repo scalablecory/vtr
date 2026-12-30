@@ -55,9 +55,6 @@ the same day.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
-- No test fails when `quic`'s endpoint is not told that a handshake has proven its address
-  (entry 236 of `libraries/net/quic/tests/mutations.json` survives, 2026-12-30). It may
-  then end that handshake for another client.
 - Behind a port mapping `Alt-Svc` names the inner port.
 - When crowds of 700 come and go, the free places are given back and taken again with each
   (704, 192, 704). A reader measured no time lost by it.
@@ -73,6 +70,9 @@ the same day.
   and what `beside.exe` had found.
 - A new client waits behind a core that computes.
 - A client whose address changes connects again: the next section.
+- For each frame that core 0 sends for the others, `core_card::let_out` looks at the rings
+  of all cores. The work grows as the square of their number: fine at 8, to be measured
+  before a machine has many more.
 
 ## A client that moves between cores
 

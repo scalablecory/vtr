@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A listener at port 0 has a number that UDP has free too. Windows chose one that TCP has
+  free, and keeps blocks of a hundred numbers back for UDP: there `bind_beside` failed, on
+  one start after another.
+Usage guide unchanged: the call is the same.
 - On every core, a UDP socket for each at the port of a listener that all have
   (`bind_beside`, `cores_socket`). New hazard: "At a UDP port of all cores the network
   card divides the senders".

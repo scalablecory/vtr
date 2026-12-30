@@ -49,6 +49,9 @@ public:
   io::outcome<void> try_transmit(lease sent) {
     return plugged_ ? port_->try_transmit(std::move(sent)) : io::outcome<void>{};
   }
+  // Its places, for a machine with several cores (net::many_core_board).
+  [[nodiscard]] std::size_t tx_places() const noexcept { return port_->tx_places(); }
+  [[nodiscard]] std::size_t tx_in_flight() const noexcept { return port_->tx_in_flight(); }
   [[nodiscard]] io::mac_address mac() const noexcept { return port_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return port_->capabilities();

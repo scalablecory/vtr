@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `kept_adapter::tx_places()` and `tx_in_flight()`: for how many frames its ring always
+  has room, and how many are on their way, for a machine whose cores share the adapter.
+Usage guide unchanged: the network asks, and a program does not.
 - `machine::clock()`: the reference clock, which each processor of the machine may read.
 Usage guide unchanged: a program has its loop's clock.
 - `shutdown_requested` has 25 KB less code in an image (Clang 20, x86-64).

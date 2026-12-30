@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::retry_output`, for who knows that a device which was full has room: TCP's
+  blocked output goes at the next `poll()`, not after its pause.
+Usage guide unchanged: only a composition that shares its card among stacks calls it.
 - Added: `udp_socket::hold_datagrams` and `udp6_socket`'s: how many datagrams a socket
   holds while its program is busy, for a server that has one socket for all its clients.
   A new socket holds 8, as before; an HTTP/3 server lost the ninth of a burst, and clients

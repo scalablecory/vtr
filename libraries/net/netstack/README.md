@@ -368,7 +368,9 @@ Transmit frames come from a caller-supplied pool; reassembly buffers from anothe
 output finds the transmit pool empty or the device refusing frames, every connection's
 output waits for one retry (local backpressure, not loss): after 1 ms, doubling after each
 retry that is blocked again up to 64 ms, back to 1 ms once output flows
-(`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in `tcp_output_blocked`).
+(`detail::tx_retry_delay`, `tx_retry_max_delay`; counted in `tcp_output_blocked`). Who
+shares the device and knows that it may have room calls `retry_output()`: then the retry
+is at the next `poll()`.
 
 `receive_loop` never spins on its device: it ends when the device is closed (VirtIO
 after DEVICE_NEEDS_RESET), waits out other receive failures with the stack's device
@@ -740,7 +742,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
+- `netstack_test` (76 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
   `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
   features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each

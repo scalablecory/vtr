@@ -1,9 +1,11 @@
 // This system's network against what every system's has to pass, on the loopback interface,
 // and what only a Windows system does.
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vtr/io/testing/thrown.hpp>
+#include <vtr/net/system_cores.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
 #include <vtr/testing/much_faster.hpp>
@@ -135,6 +137,18 @@ TEST_CASE("net windows: a server's socket holds as many datagrams as asked, and 
   CHECK_EQ(held(), before);
   CHECK_EQ(system_network::hold_datagrams(socket, wanted, room), "");
   CHECK_EQ(held(), wanted);
+}
+
+TEST_CASE("net windows: a listener at any port has a number that UDP has free too") {
+  system_network net;
+  CHECK_EQ(
+      net::testing::without_udp(
+          net,
+          [&](auto at) { return std::make_unique<system_network::listener_type>(net.listen(at)); }),
+      0);
+  // The listener of all cores.
+  using door = net::detail::windows_cores::door;
+  CHECK_EQ(net::testing::without_udp(net, [](auto at) { return std::make_unique<door>(at); }), 0);
 }
 
 TEST_CASE("net windows: the unspecified address is this computer") {

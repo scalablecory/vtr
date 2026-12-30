@@ -357,7 +357,8 @@ private:
     tls_refuses_ = dice_.chance(0.03);
     const expectation want = plain_.expect(d, from, now_, *ep_, reset_of, tls_refuses_);
     const std::vector<std::byte> sent = d; // the connection opens it where it lies
-    const std::uint64_t moves = migrations(), put_off_before = ep_->statistics().put_off;
+    const std::uint64_t moves = migrations(), put_off_before = ep_->statistics().put_off,
+                        evicted_before = ep_->statistics().evicted;
     // The IDs of the closing connections, one of which may give up its place.
     std::vector<std::pair<const connection*, connection_id>> of_closing;
     if (want.from == expectation::place::closing)
@@ -408,7 +409,8 @@ private:
     case kind::refused:
       t_.must(got.conn == nullptr &&
                   (got.reply != 0 ||
-                   (want.may_be_silent && ep_->statistics().put_off == put_off_before + 1)),
+                   (want.may_be_silent && ep_->statistics().put_off == put_off_before + 1 &&
+                    ep_->statistics().evicted > evicted_before)),
               "who gets no place is told");
       tally_(tls_refuses_ ? seen::tls_refused : seen::refused);
       break;

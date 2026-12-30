@@ -117,7 +117,8 @@ inline constexpr time::duration datagram_joined_within = time::seconds(30);
 
 // Which core has the datagrams whose first part has come. When all places are taken, one whose
 // parts are lost anyhow makes room, and else the oldest: so who sends parts to a port of all cores
-// costs others one place, and who sends them to another port can still take all.
+// costs others one place here (not among the parts that come early, where each takes one), and who
+// sends them to another port can still take all.
 class datagram_ways {
 public:
   static constexpr std::size_t no_one_core = 64; // for a datagram whose parts are lost

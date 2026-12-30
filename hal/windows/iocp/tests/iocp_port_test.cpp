@@ -544,6 +544,27 @@ TEST_CASE("iocp: a port taken throws address_in_use and leaves no socket open") 
   CHECK(open_handles() < before + 25);
 }
 
+TEST_CASE("iocp: a refused bind carries Windows' own number") {
+  port p;
+  constexpr int unknown = 15'050; // no number that from_win32 knows
+  for (const int code :
+       std::initializer_list<int>{WSAEACCES, WSAEADDRNOTAVAIL, WSAEFAULT, WSAEMFILE, unknown}) {
+    refuse_binds(1, code);
+    unsigned number = 0;
+    try {
+      (void)iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+    } catch (const vtr::failure& why) {
+      REQUIRE(why.domain() != nullptr);
+      CHECK_EQ(std::string(why.domain()->name), std::string("Windows"));
+      CHECK_EQ(std::string(why.what()), std::string(vtr::errc_name(why.code())));
+      number = why.detail();
+      CHECK(code != WSAEACCES || why.is(iocp::windows_code{10013}));
+    }
+    CHECK_EQ(number, static_cast<unsigned>(code));
+    CHECK_EQ(refuse_binds(0, 0), 0);
+  }
+}
+
 TEST_CASE("iocp: UDP sockets share a port only when both ask for it") {
   port p;
   constexpr caught taken{thrown::state_conflict, vtr::errc::address_in_use};

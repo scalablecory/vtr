@@ -18,7 +18,7 @@ import database
 
 # What there.py may call, and what of its arguments a line can hold.
 CALLS = ('start', 'stop', 'start_postgres', 'stop_postgres', 'start_memcached', 'stop_memcached',
-         'send_signal')
+         'send_signal', 'takes')
 
 
 class Set:

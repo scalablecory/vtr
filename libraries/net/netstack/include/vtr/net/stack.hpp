@@ -406,6 +406,9 @@ public:
   // event_source
   bool poll() noexcept;
   [[nodiscard]] time::instant next_deadline() const noexcept;
+  // For who knows that a device which was full has room: the next poll() sends TCP's blocked
+  // output.
+  void retry_output() noexcept;
 
   // Interface addressing. Configuring sends a gratuitous ARP announcement. IPv4 connections end
   // (`connection_aborted`) when their address changes or goes (README, "Addresses that end").
