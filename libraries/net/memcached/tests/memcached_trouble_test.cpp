@@ -61,6 +61,9 @@ TEST_CASE("memcached: a silent server costs a wait only those who ask when it fa
     const auto first = co_await time_of(here, text, "a");
     CHECK_EQ(text, "none");
     CHECK(first == 1_s);
+    const time::instant from = here.now();
+    CHECK(!co_await drops(here.kept, "a"));
+    CHECK(here.now() == from);
     for (int i = 0; i < 100; ++i) { // ten seconds, with a new connection every three
       const auto later = co_await time_of(here, text, "a");
       CHECK_EQ(text, "none");
@@ -69,7 +72,7 @@ TEST_CASE("memcached: a silent server costs a wait only those who ask when it fa
     }
     CHECK(here.server.connections >= 3);
     CHECK(here.server.connections <= 5);
-    CHECK_EQ(here.kept.stats().unanswered, 101U);
+    CHECK_EQ(here.kept.stats().unanswered, 102U);
     CHECK(here.kept.stats().last_trouble == trouble::silent);
     CHECK(!here.kept.stats().connected);
 
@@ -542,7 +545,8 @@ TEST_CASE("memcached: a server that is still sending a value too large is not si
         co_await vtr::when_all(note(big, here.kept, "big"), note(behind, here.kept, "small"));
         CHECK_EQ(big, "none");
         CHECK_EQ(behind, "none"); // a second was over
-        (void)co_await here.wait(900_ms);
+        (void)co_await here.wait(100_ms);
+        CHECK(co_await drops(here.kept, "another"));
         CHECK_EQ(co_await text_of(here.kept, "small"), "s");
         CHECK_EQ(here.server.connections, 1U);
       },
