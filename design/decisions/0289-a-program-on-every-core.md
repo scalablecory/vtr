@@ -5,7 +5,8 @@
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
   `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/web-server/`,
-  `hal/linux/net-linux/`, `hal/windows/net-windows/`, `hal/windows/iocp/`
+  `libraries/net/netstack/`, `libraries/net/net-config/`, `hal/linux/net-linux/`,
+  `hal/windows/net-windows/`, `hal/windows/iocp/`
 
 ## Context
 

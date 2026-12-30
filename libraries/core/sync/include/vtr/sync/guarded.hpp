@@ -10,7 +10,8 @@
 //
 // A thread that finds another one in with() stands still until that has left, its loop too. So the
 // function is short, and waits for nothing: it is no coroutine. with() inside with() of the same
-// object would wait for itself, and panics.
+// object would wait for itself, and panics. In an image without an operating system the threads
+// are its cores.
 //
 // Between the tasks of one loop no lock is needed; across a co_await, sync::mutex
 // (vtr/sync/sync.hpp) keeps other tasks away.
@@ -22,8 +23,7 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/core/panic.hpp>
-#include <vtr/sync/detail/jobs.hpp>
-#include <vtr/sync/detail/threads.hpp>
+#include <vtr/sync/detail/sharing.hpp>
 
 namespace vtr::sync {
 
@@ -84,8 +84,14 @@ private:
         if (of_.inside_.load(std::memory_order_relaxed) == me)
           vtr::panic("sync::guarded: with() inside with() of the same object: this thread would "
                      "wait for itself. Do both in one, or hand the object on");
+#if __STDC_HOSTED__
         while (of_.state_.exchange(awaited, std::memory_order_acquire) != free)
           of_.state_.wait(awaited, std::memory_order_relaxed);
+#else // no system to sleep in: the other core is out in a moment
+        while (of_.state_.exchange(taken, std::memory_order_acquire) != free)
+          while (of_.state_.load(std::memory_order_relaxed) != free) {
+          }
+#endif
       }
       of_.inside_.store(me, std::memory_order_relaxed);
     }
@@ -93,8 +99,12 @@ private:
     turn& operator=(const turn&) = delete;
     ~turn() {
       of_.inside_.store(nullptr, std::memory_order_relaxed);
+#if __STDC_HOSTED__
       if (of_.state_.exchange(free, std::memory_order_release) == awaited)
         of_.state_.notify_one();
+#else
+      of_.state_.store(free, std::memory_order_release);
+#endif
     }
 
   private:

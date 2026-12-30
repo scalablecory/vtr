@@ -586,11 +586,10 @@ public:
   };
   tick_awaiter next_poll() noexcept { return tick_awaiter(this); }
 
-  // Resumes the caller after a delay, on the stack's own clock, for the device's receive
-  // loop, so neither a failing device nor an empty receive pool is spun on. After a device
-  // error (counted in `device_errors`) the delay is 1 ms, doubling on each error up to 1 s
-  // and back to 1 ms once a frame arrives (input()); for an empty pool it is the caller's
-  // `delay`. One waiter at a time (the stack serves one interface).
+  // Resumes the caller after a delay, on the stack's own clock, for the device's receive loop, so
+  // neither a failing device nor an empty receive pool is spun on. After a device error (counted in
+  // `device_errors`) the delay is 1 ms, doubling with each up to 1 s until a frame arrives; for an
+  // empty pool it is the caller's `delay`. One waiter at a time: the stack serves one interface.
   struct backoff_awaiter {
     stack* s;
     time::duration delay; // zero: a device error
@@ -635,6 +634,7 @@ private:
   friend class udp6_socket;
   friend class tcp6_stream;
   friend class tcp6_listener;
+  friend struct frame_finder;          // known_frame.cpp's
   friend struct testing::stack_access; // defined by the tests alone
 
   struct conn_slot {

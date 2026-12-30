@@ -20,7 +20,8 @@ the mailbox and the workers, which need a system with threads.
   answer or what it threw; with a token it is taken out of the line, and
   `run_with_copies` lets a time limit leave it behind.
 - `guarded<T>`: an object that several threads use, one at a time. `with(f)` is the only
-  way to it, and gives nothing out that would lead back in.
+  way to it, and gives nothing out that would lead back in. In an image its users are the
+  cores.
 - `spsc_ring<T, N>` and `mpsc_ring<T, N>`: bounded rings from one core, or from several,
   to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
   a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
@@ -52,6 +53,8 @@ Footprint gate: `sync_footprint`.
 - `include/vtr/sync/mailbox.hpp`: `mailbox`, values from other threads for a task.
 - `include/vtr/sync/workers.hpp`: `workers`, a call on another thread and its answer.
 - `include/vtr/sync/guarded.hpp`: `guarded`, an object for several threads.
+- `include/vtr/sync/detail/sharing.hpp`: which thread or core asks, and which values only
+  point to something.
 - `include/vtr/sync/detail/mail.hpp`: the block that a box shares with its senders.
 - `include/vtr/sync/detail/jobs.hpp`: what a job may be, take and give, and how it is
   asked to stop.

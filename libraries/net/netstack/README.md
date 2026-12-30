@@ -29,15 +29,16 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
 
 API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
 `tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
-`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp`
-(`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
-`ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`),
-`vtr/net/device.hpp` (`attach_device`, `receive_loop`, `steered_receive_loop`),
-`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/segmentation.hpp`
-(`segment_tcp_frame`, `complete_checksum`), `vtr/net/host_adapters.hpp`
-(`dhcp_host_adapter`, `dhcp6_host_adapter`, `link_local_host_adapter`),
-`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`),
-`vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`: what a connect or write waits on).
+`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp` (`stack_config`,
+`stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
+`vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
+(`attach_device`, `receive_loop`, `steered_receive_loop`), `vtr/net/steering.hpp`
+(`flow_steering`, `steer`), `vtr/net/known_frame.hpp` (`knows_frame`),
+`vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
+`vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
+`link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
+`vtr/net/legacy.hpp` (`net::legacy`), `vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`:
+what a connect or write waits on).
 
 Examples: `examples/netstack_first.cpp` (a page served over TCP to a laptop on a
 simulated cable), `examples/netstack_sensor.cpp` (two machines put together by hand, UDP
@@ -82,6 +83,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   option's ARP broadcast, decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
+- `include/vtr/net/known_frame.hpp`: `knows_frame`, whether a stack has a connection, a
+  listener or a socket for a frame, or would refuse it.
 - `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
   the reference for devices with offload.
 - `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`,
@@ -712,13 +715,14 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
-  `netstack_ipv4_test`,
-  `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
-  `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
-  (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer,
-  with loss, duplication, jitter and corruption; the stream and datagram contract suites;
-  ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the tables and connection
-  chunks, buffers leased and refused, owned writes, send marks, per-core steering.
+  `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
+  features off), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held
+  against what the stack then does with it) and `netstack_steering_test`: simulated hosts
+  on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven
+  from a raw peer, with loss, duplication, jitter and corruption; the stream and datagram
+  contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the
+  tables and connection chunks, buffers leased and refused, owned writes, send marks,
+  per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

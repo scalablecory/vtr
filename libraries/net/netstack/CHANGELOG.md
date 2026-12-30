@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `net::knows_frame` (`known_frame.hpp`): whether a stack has a connection, a
+  listener or a socket for a frame, or would refuse it. A machine whose cores each have a
+  stack at one address asks before a core refuses what another one has.
+Usage guide unchanged: only a composition of several stacks calls it.
+
 - Added: `stack::tcp_connect(to, token, watch)`, `tcp_stream::write(lease, token, option,
   watch)` (and `tcp6_stream`'s), `tcp_stream_source::connect(to, token, watch)` and
   `tcp_stream::send_wait()` (`tcp_waits.hpp`: `tcp_wait`, `tcp_watch`), which tell what a
