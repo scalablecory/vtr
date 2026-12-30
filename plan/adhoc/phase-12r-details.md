@@ -98,8 +98,8 @@ phase 16). The answers and the work in the databases stay the same for all.
 - Enyim, the memcached client that most programs on .NET use, starts five timers for each
   look-up and cancels none. The difference of `/me` and a call without a token shows what
   it costs, so the page is to have that call beside `/me`. After five time-outs within two
-  seconds it leaves memcached alone for ten. So the shop leaves it its own times, 10 s,
-  and stops waiting by itself after one.
+  seconds it leaves memcached alone for ten. So the shop gives it 10 s to connect, its
+  own time, and 9 to read, and stops waiting by itself after one.
 
 ## Open in the two servers
 
