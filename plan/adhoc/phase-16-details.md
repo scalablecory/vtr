@@ -240,6 +240,17 @@ The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
 - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
   pipelining.
 
+## A sent frame wakes core 0
+
+On every core of a machine core 0 looks each millisecond whether the others' waiting
+frames have places in the card again. An e1000e or igb card would need a vector for its
+send queue to wake it; Hyper-V's adapter wakes it already. In a model, with 256 places,
+core 0 asleep and nothing received, 92 % of a cable of 2.5 gigabit are used and 28 % of
+one of 10; with one frame received for each 2 to 64 sent, 99 to 100 % (2026-12-30).
+
+In QEMU the gain does not show: the shop's image on 4 cores sent 18,000 frames a second at
+most, by HTTP/3 with one answer in each, a tenth of what the limit lets through.
+
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
 The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its

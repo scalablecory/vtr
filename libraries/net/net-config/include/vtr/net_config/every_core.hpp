@@ -76,7 +76,8 @@ using core_part = void (*)(void* with, std::size_t core) noexcept;
 //
 // The board's card says besides, on core 0, where its places are divided between the cores:
 //
-//   tx_places()     how many frames it always has places for, 0 while it does not run
+//   tx_places()     how many frames it always has places for, 0 while it does not run. It may take
+//                   more, never fewer: with fewer the others fill it, and core 0 sends nothing
 //   tx_in_flight()  how many it has taken and not sent yet, as of now
 template <class B>
 concept many_core_board =

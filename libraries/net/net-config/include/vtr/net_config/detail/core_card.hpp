@@ -325,7 +325,7 @@ private:
   // What has left the card since the last look, and how the places are divided.
   void count_card() noexcept {
     shares_.has(card_->tx_in_flight());
-    places_ = card_->tx_places();
+    places_ = std::min<std::size_t>(card_->tx_places(), card_shares::most);
     others_most_ = card_shares::of_others(places_, all_->cores());
     places_ = std::max(places_, others_most_ + 1);
   }

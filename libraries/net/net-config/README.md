@@ -366,7 +366,7 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (56 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (58 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
@@ -375,7 +375,9 @@ another order; a UDP port of all cores (`network`'s suite of one, senders from a
 machine, a core that comes late or leaves, fragments); who else claims the address; a card
 that takes nothing for a while, or for good at the end, or is always full: then neither
 core 0 nor the others have less than half of an equal part, or are without a frame for
-over 2 ms, with a pass of 2 us to 1 ms; a core without a free buffer; another network, and
+over 2 ms, with passes of one length from 2 us to 1 ms (4 ms with mixed ones: the longest
+was 2.4 ms, and 3.2 ms at a card that tells of 64 sent frames at once); a core without a
+free buffer; another network, and
 a cable that is out; each way to end; and how long each core was busy (`watched_board`).
 In QEMU, on four processors, it is `every_core_qemu` (`examples/every-core`).
 `net_crew_threads_test` (7 cases), with threads that do run at the same time, and under

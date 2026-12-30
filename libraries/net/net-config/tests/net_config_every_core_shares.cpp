@@ -42,6 +42,8 @@ struct cable_board {
   time::duration on_cable = 12_us; // a frame: 1 gigabit a second
   std::size_t mixes = 1;           // it is done with any of so many first
   std::size_t room = 256;
+  std::size_t batch = 1;   // it tells of so many sent ones at once, or when it has none left
+  std::size_t untold = 0;  // sent, and not told
   std::deque<bool> ring{}; // whether each is core 0's own
   time::instant now{1'000'000}, sending_since = now;
   side own{}, others{};
@@ -56,6 +58,7 @@ struct cable_board {
           ring.begin() + static_cast<std::ptrdiff_t>((dice >> 16) % std::min(mixes, ring.size()));
       (*which ? own : others).sent(sending_since);
       ring.erase(which);
+      untold = ring.empty() || untold + 1 == batch ? 0 : untold + 1;
     }
     if (ring.empty())
       sending_since = now;
@@ -64,13 +67,13 @@ struct cable_board {
   struct card {
     cable_board* of;
     io::outcome<void> try_transmit(lease frame) {
-      if (of->ring.size() == of->room)
+      if (of->ring.size() + of->untold == of->room)
         return std::unexpected(io::error::no_buffer_space);
       of->ring.push_back(frame.size() == 100);
       return {};
     }
     [[nodiscard]] std::size_t tx_places() const noexcept { return of->promised; }
-    [[nodiscard]] std::size_t tx_in_flight() const noexcept { return of->ring.size(); }
+    [[nodiscard]] std::size_t tx_in_flight() const noexcept { return of->ring.size() + of->untold; }
     [[nodiscard]] io::mac_address mac() const noexcept { return {}; }
     [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
   };
@@ -137,14 +140,18 @@ struct shared_card {
 
 namespace {
 // Both sides always have more than the card takes, for `span`: neither has less than half of what
-// would be its equal part, nor is without a frame on the cable for over two milliseconds, and the
-// card is not idle.
-void runs_fairly(std::size_t cores, const cable_board& on, sends what, time::duration every,
-                 time::duration span) {
+// would be its equal part, nor is without a frame on the cable for longer than `gap`, and the card
+// is not idle. A pass of core 0's loop takes any of `passes`.
+void runs_fairly(std::size_t cores, const cable_board& on, sends what,
+                 std::span<const time::duration> passes, time::duration span,
+                 time::duration gap = 2_ms) {
   shared_card it(cores, on);
+  std::uint32_t dice = 3;
   const time::instant end = it.board.now + span;
-  while (it.board.now < end)
-    it.pass(every, what);
+  while (it.board.now < end) {
+    dice = dice * 1'664'525 + 1'013'904'223;
+    it.pass(passes[(dice >> 16) % passes.size()], what);
+  }
   const side &own = it.board.own, &others = it.board.others;
   const auto without = [&](const side& one) {
     return std::max(one.longest_gap, it.board.now - one.last);
@@ -152,14 +159,14 @@ void runs_fairly(std::size_t cores, const cable_board& on, sends what, time::dur
   const std::size_t sum = own.frames + others.frames,
                     all = static_cast<std::size_t>(span.ns / on.on_cable.ns);
   const bool fair = own.frames * cores * 2 >= sum &&
-                    others.frames * cores * 2 >= sum * (cores - 1) && without(own) <= 2_ms &&
-                    without(others) <= 2_ms && sum * 100 >= all * 95;
+                    others.frames * cores * 2 >= sum * (cores - 1) && without(own) <= gap &&
+                    without(others) <= gap && sum * 100 >= all * 95;
   CHECK(fair);
   if (!fair)
-    std::printf("%zu cores, %zu places told, %s, a pass of %lld us: %zu and %zu of %zu, without "
-                "one for %lld and %lld us\n",
-                cores, on.promised, what == sends::tcp ? "tcp" : "datagrams",
-                static_cast<long long>(every.ns / 1000), own.frames, others.frames, all,
+    std::printf("%zu cores, %zu places told, %s, %zu passes from %lld us: %zu and %zu of %zu, "
+                "without one for %lld and %lld us\n",
+                cores, on.promised, what == sends::tcp ? "tcp" : "datagrams", passes.size(),
+                static_cast<long long>(passes[0].ns / 1000), own.frames, others.frames, all,
                 static_cast<long long>(without(own).ns / 1000),
                 static_cast<long long>(without(others).ns / 1000));
 }
@@ -171,7 +178,29 @@ TEST_CASE("every core: neither the first core nor the others starve at a full ca
     for (const std::size_t promised : {std::size_t{256}, std::size_t{180}}) // it has 256
       for (const sends what : {sends::tcp, sends::datagrams})
         for (const time::duration every : {2_us, 12_us, 13_us, 15_us, 25_us, 100_us, 1_ms})
-          runs_fairly(cores, {.promised = promised}, what, every, 300_ms);
+          runs_fairly(cores, {.promised = promised}, what, {&every, 1}, 300_ms);
+}
+
+TEST_CASE(
+    "every core: neither starves while short and long passes take turns, or the card tells of "
+    "many sent frames at once") {
+  // A full card has work for 3 ms, so nobody can be sure of less.
+  static constexpr std::array around_100{50_us, 100_us, 150_us, 200_us};
+  static constexpr std::array any{2_us, 13_us, 100_us, 250_us, 1_ms};
+  for (const std::size_t cores : {std::size_t{2}, std::size_t{4}, std::size_t{8}})
+    for (const sends what : {sends::tcp, sends::datagrams})
+      for (const std::size_t batch : {std::size_t{1}, std::size_t{64}}) {
+        runs_fairly(cores, {.batch = batch}, what, around_100, 1_s, 4_ms);
+        runs_fairly(cores, {.batch = batch}, what, any, 1_s, 4_ms);
+      }
+}
+
+TEST_CASE("every core: neither starves at a card with more places than are counted") {
+  static constexpr std::array passes{100_us};
+  for (const std::size_t places : {card_shares::most, card_shares::most + 1, std::size_t{6000}})
+    for (const std::size_t cores : {std::size_t{2}, std::size_t{4}, std::size_t{8}})
+      runs_fairly(cores, {.promised = places, .on_cable = 1200_ns, .room = places},
+                  sends::datagrams, passes, 100_ms, 5_ms);
 }
 
 TEST_CASE("every core: neither starves at a card that sends all it has in a third of a "
@@ -179,14 +208,14 @@ TEST_CASE("every core: neither starves at a card that sends all it has in a thir
   for (const std::size_t cores : {std::size_t{2}, std::size_t{4}, std::size_t{8}})
     for (const sends what : {sends::tcp, sends::datagrams})
       for (const time::duration every : {2_us, 5_us, 15_us})
-        runs_fairly(cores, {.on_cable = 1200_ns}, what, every, 30_ms);
+        runs_fairly(cores, {.on_cable = 1200_ns}, what, {&every, 1}, 30_ms);
 }
 
 TEST_CASE("every core: neither starves at a card that is done with its frames in no order") {
   for (const std::size_t cores : {std::size_t{2}, std::size_t{4}, std::size_t{8}})
     for (const sends what : {sends::tcp, sends::datagrams})
       for (const time::duration every : {2_us, 13_us, 100_us})
-        runs_fairly(cores, {.mixes = 16}, what, every, 300_ms);
+        runs_fairly(cores, {.mixes = 16}, what, {&every, 1}, 300_ms);
 }
 
 TEST_CASE("every core: the first core has only its places while others wait, though the card has "

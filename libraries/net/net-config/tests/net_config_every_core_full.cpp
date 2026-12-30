@@ -64,6 +64,11 @@ struct sink {
       its.bytes += *got.status;
     }
   }
+  // Afterwards the card takes frames again, so that an end that waits for that comes too late.
+  static task<void> has_card_after(sink& its, time::duration span) {
+    if (co_await its.office.loop.sleep_for(span, its.closes.token()))
+      its.has_card(100, 1_ms);
+  }
   // So many frames at a time, each for so long.
   void has_card(std::uint32_t frames, time::duration each) {
     office.network.seg.config().tx_queue = frames;
@@ -156,7 +161,7 @@ TEST_CASE("every core: a card that takes no frame any more does not hold up the 
   sink at;
   const first_cores its{&at};
   const time::instant began = at.office.loop.now();
-  time::duration over{};
+  at.office.loop.spawn(sink::has_card_after(at, 60_s));
   net::run_on_every_core(
       at.board, {.hostname = "shop"},
       [](auto& net, const first_cores& other) -> task<void> {
@@ -167,7 +172,7 @@ TEST_CASE("every core: a card that takes no frame any more does not hold up the 
           co_await send_many(net, 60);
       },
       its);
-  over = at.office.loop.now() - began;
+  const time::duration over = at.office.loop.now() - began;
   CHECK(over > 20_s); // it waited
   CHECK(over < 23_s); // 11 s of the program and 10 s for the network
   CHECK_EQ(at.datagrams, 0u);
