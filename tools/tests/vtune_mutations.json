@@ -15,8 +15,8 @@
   },
   {
     "file": "tools/perf/vtune.py",
-    "from": "'-knob', 'sampling-mode=hw'",
-    "to": "'-knob', 'sampling-mode=sw'",
+    "from": "                     '-collect', 'hotspots', '-knob', 'sampling-mode=hw'",
+    "to": "                     '-collect', 'hotspots', '-knob', 'sampling-mode=sw'",
     "cmd": "python3 -m unittest -q -f tools/tests/test_vtune.py",
     "why": "hardware collection cannot silently become software sampling"
   },

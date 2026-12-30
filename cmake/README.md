@@ -20,6 +20,7 @@ takes one with `-p`; without it, it takes `linux-gcc`.
 |---|---|
 | `linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`, `linux-coverage`, `linux-fma`, `linux-aarch64` | Linux programs, the unit tests and the simulated twins |
 | `windows-clang` | Windows programs, from WSL2, for the components that support it |
+| `linux-clang-native`, `windows-clang-native` | the same with `-march=native`: vtr's server for the rows of TechEmpower's tests (`benchmarks/suite/techempower.md`), and nothing else. No tier runs them |
 | `kvm-x86_64`, `kvm-x86_64-1core`, `qemu-aarch64` | UEFI images, which run under QEMU |
 | `qemu-aarch64-kernel` | AArch64 kernel images for the board models |
 | `qemu-cortex-m`, `qemu-riscv32` | the constrained profile, which has no heap |

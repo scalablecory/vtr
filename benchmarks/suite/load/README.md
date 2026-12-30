@@ -301,6 +301,29 @@ still or ended. A server with a doubt runs once more at the end, on a fresh data
 the page says whether it came in both runs. Three servers take 72 minutes, and as much
 again when each has a doubt.
 
+### Where does a server spend its time?
+
+```sh
+python3 benchmarks/suite/suite_trace.py vtr --windows --counters core
+python3 benchmarks/suite/suite_trace.py vtr --rate 50% --scenario buy --way https
+```
+
+This starts fresh databases and one server, warms it up, finds the rate at which it uses
+half of its processors, and collects for ten seconds under that load. A folder below
+`build/suite-traces/` then has the functions with their time and, beside them, what this
+program measured meanwhile (`page.txt`). It takes one to three minutes, ASP.NET Core's
+five, and may run on a busy computer: where the time goes still shows, how fast the server
+is does not. While somebody holds the measurement lock it refuses to start.
+
+On Windows AMD's uProf names the functions, and `--counters` adds instructions, cycles and
+misses. On Linux it is Intel's VTune where that is installed; else the kernel itself says
+where each thread is (`tools/perf/sampling.py`), which needs nothing installed. With uProf
+and with the kernel's samples, all that the kernel does for the server is one line.
+ASP.NET Core is traced on Linux alone: uProf has no names for what .NET compiles while it
+runs.
+
+### How is the page kept fair?
+
 **Who says that it is fair.** The page names each server's versions and settings, and who
 judged that its own project would call it a fair implementation. `../judged.json` has what
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
@@ -590,16 +613,19 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (18 cases): the search against made-up servers whose share goes with
+- `load_share_test` (20 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
-  rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; the listening socket, and what it lost; and of a server's arguments what is
-  kept, with a password in nine forms that is not.
+  rate beside it, and one that falls behind for three looks and comes back; what a
+  server's processes and threads used, also when one ends while it is read, and what this
+  program itself used; the listening socket, and what it lost; and of a server's arguments
+  what is kept, with a password in nine forms that is not.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
-  the program's own instructions and processor time for a request (about 3,200 and 7,800
-  of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
-  each.
+  the program's own instructions for a request (about 3,400 and 6,900 of GCC's build, with
+  8 at once on 8 connections) and has a bound for them. For that the server answers each
+  connection's 8 in one piece, and the test sees no other processes: then the counts stay
+  within 2 %, also with five other programs on the same two processors. The processor time
+  (1.3 and 1.5 us) has a bound only where the processor does not count.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, and another program on this program's processor.

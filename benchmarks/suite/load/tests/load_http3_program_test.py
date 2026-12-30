@@ -10,7 +10,7 @@ import subprocess
 import threading
 import unittest
 
-from running import PROGRAMS, bound_work, main, ms, number, server
+from running import PROGRAMS, alone, bound_work, main, ms, number, server
 
 
 def load(told, *args):
@@ -70,4 +70,5 @@ class Http3(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    alone()
     main()

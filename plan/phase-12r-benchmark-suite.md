@@ -124,20 +124,7 @@ A thread here is one of the 32 processors that Windows counts, two for each core
 
 ## While it is developed on this PC
 
-The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
-(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
-for all our work together.
-
-- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
-  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
-  databases 8 to 14, since with fewer the databases are full first ([the
-  numbers](adhoc/phase-12r-details.md#who-gets-which-processors)). The result file has the
-  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
-- Its builds use 4 jobs, and it runs with `nice`.
-- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
-  has 2 cores, and what 16 would do it cannot say.
-- Claude's reading: a run by an agent on more than these waits for the owner's word, since
-  it can make the desktop lag.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How a run is placed on this PC
 
@@ -211,23 +198,29 @@ In benchmarks/suite/load: a program in C++ over `net::network`, one thread and o
 for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
-      table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
+      table has the holes. On 2026-12-29 all did but HTTP/3 on vtr, on both systems.
+  - [x] A table for Linux: 529 of its 570 cells worked; three more were held up.
   - [ ] vtr's shop by HTTP/3.
-  - [ ] TechEmpower's rows against the two programs that were made for them.
+  - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
-  - [x] A table for Windows (`--windows`). On 2026-12-29 531 of its 570 cells worked: all
-        of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
-        HTTPS.
-        `conformance.py` passes for vtr's shop there by the four ways that it speaks.
-    - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
-          2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
-    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
-          by two ways, and vtr's by four took 11.9 alone.
+  - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] vtr's search for a share by HTTPS fails in whole tables
+          ([this and the next](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
+    - [ ] The whole table takes more than its limit of ten minutes, on Linux too.
   - [ ] Columns for the shop as an image.
+    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+          `beside.exe join` calls both, and two secrets come before a database is called
+          (`join_test.py`, against a machine that is made up).
+    - [ ] The same with the image: it takes no parked connections yet.
+    - [ ] Without a test: `beside.exe join` ends a connection when nobody confirmed its
+          bytes for 10 s, and ends itself with a message after a fault of its own.
   - [ ] The long run, as one of a minute.
-  - [ ] `suite.py` measures each row that the check has, from one list of rows.
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
+        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
+    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
+          for few of its sessions (the same page). Not tried on a quiet computer.
+    - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
       ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
@@ -414,6 +407,8 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
+  - [ ] No test sees that all UDP sockets are open before the first request (tried by
+    hand).
 - [ ] Not explained, on Windows
   ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
   - [ ] a call beside the password hashes that took as long as they;
@@ -502,13 +497,22 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 6. A profile in one command
 
-- [ ] `suite trace vtr --rate 50% --with uprof`: starts everything, brings the load to its
-      rate, collects for ten seconds, and leaves the profile and the result side by side.
-      `uprof.py` and `vtune.py` run a program that ends by itself, on one processor: both
-      learn to watch one that serves, on several.
-  - [ ] Windows: uProf's functions, and its counters. Linux: VTune on the Linux lead's
-        machine; `perf` in WSL if it can be had (it is not installed, and its counters
-        there are not tried).
+- [ ] `benchmarks/suite/suite_trace.py vtr --windows --rate 50%` starts everything, brings
+      the load to its rate, collects for ten seconds, and leaves the profile and the
+      result side by side, for each of the three servers (`test_suite_trace.py`,
+      `test_perf_watch.py`).
+  - [x] Windows: uProf's functions of the running server, and its counters by the runner
+        that is installed.
+    - [ ] uProf's timer saw 0.4 to 0.8 s of 0.6 to 1.3 s of the servers' own code, and why
+          is not known. The page takes the seconds from Windows and only the shares from
+          uProf, so a function that it misses more often than others would look too small.
+    - [ ] ASP.NET Core is refused there: uProf has no names for what .NET compiles while
+          it runs. On Linux they are there.
+  - [x] Linux without an install, WSL too: the kernel's own samples
+        (`tools/perf/sampling.py`), of the program's code; the kernel's part is one line.
+  - [ ] VTune: `--with vtune` attaches to the server by `vtune.watch()`. It was run over a
+        stand-in alone (`test_perf_watch.py`): the first run on the Linux lead's machine
+        tells whether VTune takes these options with `-target-pid`.
   - [ ] An image without an operating system: each core's busy share and vtr's own
         counters.
 

@@ -114,8 +114,8 @@ std::optional<processor_set> allowed(int thread) {
   return out;
 }
 
-// These processes with their children and those of the children, but for this program: what starts
-// it may be the server itself.
+// These processes with their children and those of the children. What starts this program may be
+// the server itself, so it is none of a server's children: it counts when it is asked for, alone.
 std::map<int, process_line> family_of(const std::vector<int>& processes) {
   std::map<int, process_line> all;
   for (const int each : numbers_in("/proc"))
@@ -127,7 +127,9 @@ std::map<int, process_line> family_of(const std::vector<int>& processes) {
     const int one = next.back();
     next.pop_back();
     const auto line = all.find(one);
-    if (line == all.end() || one == ::getpid() || !out.insert(*line).second)
+    const bool own = one == ::getpid();
+    if (line == all.end() || (own && !std::ranges::contains(processes, one)) ||
+        !out.insert(*line).second || own)
       continue;
     for (const auto& [number, its] : all)
       if (its.parent == one)
@@ -146,6 +148,8 @@ bool all_run(const std::vector<int>& processes, const std::map<int, process_line
 }
 
 } // namespace
+
+bool lines_are_told() noexcept { return true; }
 
 std::string text_of(const std::string& path) {
   std::ifstream in(path);

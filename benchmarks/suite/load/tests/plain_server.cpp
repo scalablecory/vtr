@@ -11,8 +11,11 @@
 // process that is no child of it, "two" for one that listens on 127.0.0.2 as well, "h2" for one
 // that speaks HTTP/2 without TLS (RFC 9113) and nothing else, and "strays" for one that binds
 // itself to one processor and has a thread that may run on all; "late" for the same whose thread
-// comes with the eighth connection; and "cold" for one that computes five times as long in the
-// first 3 seconds after its first request. It ends when its input is closed.
+// comes with the eighth connection; "cold" for one that computes five times as long in the first 3
+// seconds after its first request; and "together" and "h2-together" for one that answers a
+// connection only when 8 requests of it have come, all in one piece, so that how many answers its
+// client reads at once does not depend on what else the computer does. It ends when its input is
+// closed.
 #include <algorithm>
 #include <cerrno>
 #include <cstdint>
@@ -25,6 +28,7 @@
 #include <string_view>
 #include <thread>
 #include <unordered_map>
+#include <vector>
 
 #include <netinet/in.h>
 #include <netinet/tcp.h>
@@ -65,7 +69,22 @@ struct answer {
 struct connection {
   std::uint64_t guest;
   std::string heard;
-  bool greeted = false; // its preface of HTTP/2 has come
+  bool greeted = false;                 // its preface of HTTP/2 has come
+  std::vector<std::uint32_t> kept = {}; // requests that wait for more of them, by their streams
+  bool answered = false;
+
+  // A request has come, on this stream. Calls `answer` for all that waited when they are `enough`.
+  // The first one of a connection waits for no other: it may be a client's question who is there.
+  template <class Answer>
+  void ask(std::uint32_t stream, std::size_t enough, Answer answer) {
+    kept.push_back(stream);
+    if (answered && kept.size() < enough)
+      return;
+    answered = true;
+    for (const std::uint32_t each : kept)
+      answer(each);
+    kept.clear();
+  }
 };
 
 // A frame of HTTP/2 (RFC 9113 4.1).
@@ -331,17 +350,19 @@ int main(int argc, char** argv) {
         first = now;
       connection& from = guests[fd];
       from.heard.append(room, static_cast<std::size_t>(got));
-      if (form == "h2") {
-        const std::string said = hear_http2(from, [&](std::uint32_t stream) {
-          due.push_back({now + delay, fd, from.guest, stream});
-        });
+      const auto asked = [&](std::uint32_t stream) {
+        from.ask(stream, form.ends_with("together") ? 8 : 1,
+                 [&](std::uint32_t each) { due.push_back({now + delay, fd, from.guest, each}); });
+      };
+      if (form.starts_with("h2")) {
+        const std::string said = hear_http2(from, asked);
         (void)::send(fd, said.data(), said.size(), MSG_NOSIGNAL);
         continue;
       }
       std::size_t used = 0;
       for (std::size_t end = 0; (end = from.heard.find("\r\n\r\n", used)) != std::string::npos;
            used = end + 4)
-        due.push_back({.due = now + delay, .to = fd, .guest = from.guest});
+        asked(0);
       from.heard.erase(0, used);
     }
   }

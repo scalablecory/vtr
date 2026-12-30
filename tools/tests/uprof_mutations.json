@@ -29,8 +29,8 @@
   },
   {
     "file": "tools/perf/uprof.py",
-    "from": "wanted = '\\\\' + program.lower() + ' (pid:'",
-    "to": "wanted = program.lower() + ' (pid:'",
+    "from": "else '\\\\' + program.lower() + ' (pid:'",
+    "to": "else program.lower() + ' (pid:'",
     "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
     "why": "a program whose name ends in this one's must not add its time"
   },
@@ -78,8 +78,8 @@
   },
   {
     "file": "tools/perf/uprof.py",
-    "from": "shutil.rmtree(stage, ignore_errors=True)",
-    "to": "pass",
+    "from": "manifest)\n        shutil.rmtree(stage, ignore_errors=True)",
+    "to": "manifest)",
     "cmd": "python3 -m unittest -q -f tools/tests/test_uprof.py",
     "why": "the copy on the Windows drive is removed"
   },

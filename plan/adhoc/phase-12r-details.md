@@ -110,6 +110,23 @@ with an older commit):
 The case of the two passwords compares measured work, so on a busy computer it may fail by
 itself. When it does so in a quiet hour, that is a finding about the server.
 
+## Open in the check of every cell
+
+**ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
+PC): in 2 of 2 runs of `suite.py --try` the load tool refused the row. In one the shop had
+asked memcached for 1,252 sessions and answered 28,794 requests that had one. Claude's
+reading, not tried: its memcached client gives up after a second (`Program.cs`) and the
+shop asks PostgreSQL. In the check's shorter load the row worked.
+
+**vtr's search for a share by HTTPS, on Windows:** at 75 % "it was held up, and is not
+full" in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
+Since then a server that was clearly full gets four looks, not two, before it counts as
+held up. No whole table has been made with that.
+
+**How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
+vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
+by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.
@@ -263,3 +280,20 @@ largest gap is every core, and it is different work on each:
 | Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
 | all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
 | HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |
+
+## While it is developed on this PC
+
+The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
+(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
+for all our work together.
+
+- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
+  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
+  databases 8 to 14, since with fewer the databases are full first ([the
+  numbers](phase-12r-details.md#who-gets-which-processors)). The result file has the
+  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
+- Its builds use 4 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
+  has 2 cores, and what 16 would do it cannot say.
+- Claude's reading: a run by an agent on more than these waits for the owner's word, since
+  it can make the desktop lag.

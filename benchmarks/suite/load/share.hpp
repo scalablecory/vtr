@@ -67,12 +67,14 @@ public:
     }
     ++looks_;
     if (!held && share < wanted_) {
-      // Once can be another program's doing: look at the same rate again.
-      if (std::exchange(fell_behind_, true) || looks_ == most_looks)
+      // Once can be another program's doing: look at the same rate again. A server that was
+      // clearly over the share can do it, so there more looks have to say otherwise.
+      const int believed = full_.share > wanted_ + 0.05 ? 4 : 2;
+      if (++fell_behind_ == believed || looks_ == most_looks)
         state_ = state::too_little;
       return;
     }
-    fell_behind_ = false;
+    fell_behind_ = 0;
     const point here{rate_, share};
     if (!nearest_ || std::abs(share - wanted_) <= std::abs(nearest_->share - wanted_))
       nearest_ = here;
@@ -202,9 +204,9 @@ private:
   std::optional<point> under_, over_; // the last look on each side of the share
   std::optional<point> nearest_;
   int looks_ = 0;
-  int on_one_side_ = 0;      // so many of the last looks, of those that count,
-  bool was_under_ = false;   // were on this side of the share
-  bool fell_behind_ = false; // the last look's rate was not held, at too small a share
+  int on_one_side_ = 0;    // so many of the last looks, of those that count,
+  bool was_under_ = false; // were on this side of the share
+  int fell_behind_ = 0;    // of the last looks, whose rate was not held, at too small a share
   state state_ = state::looking;
 };
 

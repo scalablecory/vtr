@@ -42,6 +42,9 @@ struct server_work {
   double in_line = 0;    // of the time in which its threads wanted a processor
   vtr::time::duration computed{};
 };
+// Whether this system tells how long a thread stood in line for a processor. Where it does not, as
+// on Windows, each `waited` and `in_line` is 0 and says nothing.
+[[nodiscard]] bool lines_are_told() noexcept;
 // Children that began and ended in between are in it once their parent has taken note.
 [[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
 

@@ -44,7 +44,9 @@ Close what computes: browsers, builds, other sessions. From one checkout:
 
 ```sh
 tools/check.py build -p linux-clang load,shop
+tools/check.py build -p linux-clang-native shop                  # for TechEmpower's rows
 python3 benchmarks/suite/servers/build.py tokio
+python3 benchmarks/suite/servers/build.py tokio-techempower      # for them too
 python3 -u benchmarks/suite/connections.py build/res/sweep --division 1/2/4
 python3 -u benchmarks/suite/suite.py build/res/baseline --division 1/2/4 \
     --ways http1,https --settings build/res/sweep/settings.json

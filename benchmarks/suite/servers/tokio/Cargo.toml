@@ -64,6 +64,8 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_
 [profile.release]
 codegen-units = 1
 lto = "fat"
+# Without these a profile on Windows (suite_trace.py) knows a few functions by name alone.
+debug = "line-tables-only"
 
 # Built in seconds after a change. Never measured.
 [profile.quick]
