@@ -58,6 +58,8 @@ vtr_fuzz(NAME netstack_segmentation_fuzz SOURCES fuzz/segmentation_fuzz.cpp DEPS
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-segmentation)
 vtr_fuzz(NAME netstack_steering_fuzz SOURCES fuzz/steering_fuzz.cpp DEPS netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-steering)
+vtr_fuzz(NAME netstack_known_frame_fuzz SOURCES fuzz/known_frame_fuzz.cpp DEPS netstack executor
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-known-frame)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack
   OUTPUT examples/netstack_example.out FOOTPRINT netstack)
 vtr_example(NAME netstack_first SOURCES examples/netstack_first.cpp

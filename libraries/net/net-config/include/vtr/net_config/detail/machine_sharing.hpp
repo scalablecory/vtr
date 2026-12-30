@@ -50,8 +50,8 @@ bool machine<Card>::meet_others() noexcept {
     if (stack_.interface().address != card_.told().interface.address)
       tell_others();
     progress |= card_.send_out(frames_, cable_ && !has_new_mac(), loop_->now());
-  } else if (progress) {
-    hear_of_network();
+  } else if (progress || (stack_.address_lost() && card_.told().interface.configured())) {
+    hear_of_network(); // an address that this stack alone gave up is still the machine's
   }
   return card_.take(stack_, frames_) || progress;
 }

@@ -21,12 +21,15 @@ up, over `net::run` or `web::client`, is tested with
   program is tested as it is, `net::run` included, until `switch_off()`.
 - `office_cores`: that machine with several processor cores, for a program on
   `net::run_on_every_core`. They take turns, in an order that the seed draws, so it does
-  not show what two cores do in the same instant.
+  not show what two cores do in the same instant. `with_cores<Board>` does it for the
+  simulated board of a hypervisor.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 
 API: `vtr/net_config/testing/office.hpp` (`net::testing::office`),
 `vtr/net_config/testing/office_board.hpp` (`net::testing::office_board`),
-`vtr/net_config/testing/office_cores.hpp` (`net::testing::office_cores`).
+`vtr/net_config/testing/office_cores.hpp` (`net::testing::office_cores`),
+`vtr/net_config/testing/with_cores.hpp` (`net::testing::with_cores`),
+`vtr/net_config/testing/core_contract.hpp` (`net::testing::core_contract`).
 
 Untrusted input: none
 Footprint gate: `net-config-testing_footprint`
@@ -40,8 +43,12 @@ Footprint gate: `net-config-testing_footprint`
   network card, whose cable can be out.
 - `include/vtr/net_config/testing/office_board.hpp`: `office_board`, a machine of the
   office for `net::machine`.
-- `include/vtr/net_config/testing/office_cores.hpp` and `src/office_cores.cpp`:
-  `office_cores`, the same with several processor cores.
+- `include/vtr/net_config/testing/office_cores.hpp`: `office_cores`, the same with several
+  processor cores.
+- `include/vtr/net_config/testing/with_cores.hpp` and `src/core_turns.cpp`: `with_cores`,
+  which gives any simulated board several cores, and whose turn it is.
+- `include/vtr/net_config/testing/core_contract.hpp`: `core_contract`, the contract of
+  `net::network` on the network of each core.
 
 ## Ownership, cancellation, allocation
 An `office` owns its network, its servers and its neighbors; the program's objects are

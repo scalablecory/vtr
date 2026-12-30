@@ -133,6 +133,7 @@ class machine {
 public:
   class resolver_type;
   class socket_type;
+  using card_type = Card;
   using stream_type = machine_stream;
   using listener_type = machine_listener;
   using endpoint_type = io::ipv6_endpoint;
@@ -332,6 +333,12 @@ private:
   time::instant next_name_question_{};
   time::duration name_pause_{};
 };
+namespace detail {
+// What a program on every core of a machine is given: a machine, and more.
+template <class Net>
+concept made_from_machine = std::derived_from<Net, machine<typename Net::card_type>>;
+} // namespace detail
+
 template <board Board>
 machine(Board&) -> machine<typename Board::card_type>;
 template <board Board>

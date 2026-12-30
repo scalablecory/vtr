@@ -41,7 +41,7 @@ API: `vtr/net_config/machine.hpp`, `vtr/net_config/every_core.hpp`,
 `vtr/net_config/reports.hpp`, `vtr/net_config/machine_name.hpp`,
 `vtr/net_config/service_browser.hpp`, `vtr/net_config/resolver.hpp`.
 
-Untrusted input: none (`dhcp`, `dhcp6`, `mdns`, `dns` and the stack parse; this reads their results).
+Untrusted input: frames, whose core `run_on_every_core` looks for (`net_config_received_frame_fuzz`); `dhcp`, `dhcp6`, `mdns`, `dns` and the stack parse the rest.
 Footprint gate: `net_config_footprint` (a program with one object links none of the others).
 Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.md`,
 `rfc8415.md`, `rfc6762.md`; the routers' name servers of RFC 8106 are row 47 of `rfc4861.md`.
@@ -62,6 +62,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
   between them, the ports in use, the news of the network and the end.
 - `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
   them, and how a frame finds its core.
+- `include/vtr/net_config/detail/received_frame.hpp`: what a frame says about its core.
 - `include/vtr/net_config/detail/core_network.hpp`: the network of one core.
 - `include/vtr/net_config/detail/machine_sharing.hpp`: what core 0's `machine` tells the
   others, and what they do with it.
@@ -277,6 +278,10 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
 - **One name on a stack.** Port 5353 can be bound once, so a `machine_name`, a
   `lone_service_browser` and the program's own `mdns::responder` exclude each other: the
   second throws `state_conflict`.
+- **On every core, one has the name and the browsers.** Several cores can each have a
+  `machine_name`, and none hears that another has the same name. An answer that a neighbor
+  sends to this machine alone goes to one of the cores that have port 5353, so a browser
+  on another one finds that neighbor a second later.
 - **The machine tells everybody about itself.** Name, services and address go to all who
   are on the network, unasked, and a browser tells what it looks for.
 
@@ -286,7 +291,8 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
 - A fixed address: `stack::configure` is one line.
 - Keeping a DHCP lease over a restart: `dhcp::client` with a store does.
 - More than one network card, and more than one queue of a card.
-- `run_on_every_core`: segments that the card cuts (TSO), and frames over 1,500 bytes.
+- `run_on_every_core`: segments that the card cuts (TSO), frames over 1,500 bytes, and TCP
+  in fragments, which is dropped.
 - A `machine` needs a board (`net::board`), and there is not yet a board that comes with
   the library: `examples/fridge/pc_board.hpp` is one to copy.
 - Names and services over IPv6 on the native stack, which takes no part in `ff02::fb`: a
@@ -312,12 +318,17 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (17 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (24 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors; `net::network`'s contract on all of them at once; connections out, by name
-and to the machine itself; ports that are shared, taken and free again; another network;
-and each way to end. In QEMU, on four processors, it is `every_core_qemu`
-(`examples/every-core`).
+and to the machine itself; ports that are shared, taken and free again, and a free one
+when nearly all are taken; datagrams of several frames, also in another order; who else
+claims the address; a card that takes nothing for a while; another network; and each way
+to end. In QEMU, on four processors, it is `every_core_qemu`
+(`examples/every-core`). `net_crew_threads_test` (4 cases), with threads that do run at
+the same time, and under ThreadSanitizer: the frames between the cores, the news, who
+sleeps and is woken, one frame round cores without a timer, the ports, several failures at
+once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

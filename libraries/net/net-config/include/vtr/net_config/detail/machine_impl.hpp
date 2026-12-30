@@ -92,7 +92,7 @@ bool machine<Card>::poll() noexcept {
   if constexpr (sharing_card<Card>) {
     progress |= meet_others();
     progress |= self_.deliver([this](std::span<const std::byte> frame) noexcept {
-      return card_.finds(stack_, frame, card_.core(), 0, true, true);
+      return card_.leads_own(stack_, frame, loop_->now());
     });
   } else {
     progress |= self_.deliver();
@@ -167,7 +167,8 @@ void machine<Card>::start() {
               sorting_receive_loop(
                   stack_, card_, frames_,
                   [this](std::span<const std::byte> frame, bool checksum_ok) noexcept {
-                    return !self_.forged(frame) && card_.leads(stack_, frame, checksum_ok);
+                    return !self_.forged(frame) &&
+                           card_.leads(stack_, frame, checksum_ok, loop_->now());
                   },
                   stop_receiving_->token()),
               "net::machine receives");

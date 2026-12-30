@@ -94,7 +94,7 @@ inline constexpr std::uint16_t crew_mtu = 1500;
 // A frame on its way to another core. Default-initialized: `bytes` is written up to `size`.
 struct passed_frame {
   static constexpr std::size_t most = 14 + 4 + crew_mtu; // Ethernet's header, a VLAN tag
-  static constexpr std::uint8_t for_all = 0xff;          // in `asked`: each core gets one
+  static constexpr std::uint8_t to_that_core = 0xff;     // in `asked`: it goes no further
 
   std::uint32_t network = 0; // to send: in which network it was written (network_news::network)
   std::uint16_t size = 0;
@@ -186,6 +186,8 @@ public:
     if (cores == 1) // nothing goes between cores
       return;
     outbox_.emplace(1);
+    early_.emplace(1);
+    udp_.emplace(65536);
     for (member& each : members_)
       each.inbox.emplace(1);
   }
@@ -260,17 +262,41 @@ public:
   [[nodiscard]] frame_ring& inbox(std::size_t core) noexcept { return (*members_[core].inbox)[0]; }
   [[nodiscard]] frame_ring& outbox() noexcept { return (*outbox_)[0]; }
   // Before it sleeps, having seen `seen` of the news: false when there is something after all.
-  // After true, awake().
-  [[nodiscard]] bool may_sleep(std::size_t core, std::uint32_t seen) noexcept {
+  // After true, awake(). `sends`: whether it takes from the outbox now, as core 0 does while the
+  // card has room.
+  [[nodiscard]] bool may_sleep(std::size_t core, std::uint32_t seen, bool sends) noexcept {
     if (cores() == 1)
       return news() == seen;
     members_[core].flag.prepare_sleep();
-    if (news() == seen && inbox(core).empty() && (core != 0 || outbox().empty()))
+    if (news() == seen && inbox(core).empty() && (!sends || outbox().empty()))
       return true;
     awake(core);
     return false;
   }
   void awake(std::size_t core) noexcept { members_[core].flag.awake(); }
+
+  // --- core 0, for the parts of a datagram that came before its first (core_card.hpp)
+
+  // Keeps a copy. There is room for a few, and the oldest is lost for another one.
+  void comes_early(std::span<const std::byte> frame, bool checksum_ok, time::instant now) noexcept {
+    if (frame.size() > passed_frame::most) {
+      too_large_.fetch_add(1, std::memory_order_relaxed);
+      return;
+    }
+    early_frames& all = (*early_)[0];
+    early_frame& place = all.at[all.next++ % all.at.size()];
+    if (std::exchange(place.used, true))
+      count_lost();
+    place.frame.put(frame);
+    place.frame.checksum_ok = checksum_ok;
+    place.came = now;
+  }
+  // Those for which done(frame, when it came) is true are kept no longer.
+  void each_early(auto&& done) noexcept {
+    for (early_frame& each : (*early_)[0].at)
+      if (each.used && done(std::as_const(each.frame), each.came))
+        each.used = false;
+  }
 
   // --- the end, as vtr/net/detail/doors.hpp has it for net::core_of_all
 
@@ -328,7 +354,7 @@ public:
   // number for another address; out_of_space (no_buffer_space) when there are too many ports.
   port& listen(const io::ipv6_endpoint& at, std::size_t nth, std::uint64_t chance) {
     const found mine = guard_.with([&](char&) {
-      port* unused = nullptr;
+      port *unused = nullptr, *last = nullptr;
       for (port& there : ports_) {
         if (there.listeners_ != 0 && there.asked_ == at && there.nth_ == nth) {
           ++there.listeners_;
@@ -336,10 +362,17 @@ public:
         }
         if (there.listeners_ != 0 && there.number_ == at.port())
           return found{nullptr, true};
-        if (unused == nullptr && there.listeners_ == 0 &&
-            there.open_.load(std::memory_order_acquire) == 0)
+        if (there.listeners_ != 0)
+          continue;
+        // The place that it had before, whose connections may still be open and count there, or one
+        // that nobody has.
+        if (at.port() != 0 && there.asked_ == at)
+          last = &there;
+        else if (unused == nullptr && there.open_.load(std::memory_order_acquire) == 0)
           unused = &there;
       }
+      if (last != nullptr)
+        unused = last;
       if (unused == nullptr)
         return found{nullptr};
       if (held_together* const theirs = std::exchange(unused->held_, nullptr))
@@ -409,13 +442,20 @@ public:
     });
   }
 
-  // A UDP port has one socket on the whole machine: false when some core has it.
-  [[nodiscard]] bool take_udp(std::uint16_t number) noexcept {
-    const std::uint32_t bit = std::uint32_t{1} << (number % 32);
-    return (udp_[number / 32].fetch_or(bit, std::memory_order_acq_rel) & bit) == 0;
+  // A UDP port has one socket on the whole machine: false when some core has it. With several
+  // cores.
+  [[nodiscard]] bool take_udp(std::uint16_t number, std::size_t core) noexcept {
+    std::uint8_t nobody = 0;
+    return (*udp_)[number].compare_exchange_strong(nobody, static_cast<std::uint8_t>(core + 1),
+                                                   std::memory_order_acq_rel);
   }
   void give_udp(std::uint16_t number) noexcept {
-    udp_[number / 32].fetch_and(~(std::uint32_t{1} << (number % 32)), std::memory_order_release);
+    (*udp_)[number].store(0, std::memory_order_release);
+  }
+  // Which core has it, at the moment.
+  [[nodiscard]] std::optional<std::size_t> udp_owner(std::uint16_t number) const noexcept {
+    const std::uint8_t its = (*udp_)[number].load(std::memory_order_relaxed);
+    return its == 0 ? std::nullopt : std::optional<std::size_t>(its - 1u);
   }
 
 private:
@@ -426,6 +466,15 @@ private:
     alignas(sync::cache_line) sync::wake_flag<> flag;
     std::atomic<bool> open{false};
     std::atomic<bool> left{false};
+  };
+  struct early_frame {
+    bool used = false;
+    time::instant came{};
+    passed_frame frame;
+  };
+  struct early_frames {
+    std::array<early_frame, 8> at; // a ring
+    std::size_t next = 0;
   };
   struct found {
     port* it;
@@ -490,7 +539,9 @@ private:
   sync::guarded<char> turns_, lines_;
   sync::guarded<char> guard_; // of what the ports say is under it
   sync::guarded<refusals> refusals_;
-  std::array<std::atomic<std::uint32_t>, 65536 / 32> udp_{};
+  // With several cores: which has the UDP port, and 1 more than its number; 0 for none.
+  std::optional<paged_array<std::atomic<std::uint8_t>>> udp_;
+  std::optional<paged_array<early_frames>> early_; // likewise; core 0's
 };
 
 } // namespace vtr::net::detail

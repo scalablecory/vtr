@@ -23,7 +23,10 @@
 //   - An exception of another core arrives as its like (vtr/core/failure_note.hpp).
 //
 // A UDP port has one socket on the whole machine. Who wants an answer from everywhere binds it on
-// one core.
+// one core. A datagram that is too long for a frame finds it too. TCP in fragments is dropped and
+// not refused: a peer that sends its segments so, which hardly any does, gets no connection.
+//
+// The first call on a board starts the cores. A later one has no more of them than that.
 #pragma once
 
 #include <algorithm>

@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: `net::knows_frame` (`known_frame.hpp`): whether a stack has a connection, a
   listener or a socket for a frame, or would refuse it. A machine whose cores each have a
-  stack at one address asks before a core refuses what another one has.
+  stack at one address asks before a core refuses what another one has. Fuzzed by
+  `netstack_known_frame_fuzz`.
 - Added: `net::sorting_receive_loop` (`device.hpp`): a receive loop that asks for each
   frame whether the stack gets it. `steered_receive_loop` is written over it.
 Usage guide unchanged: only a composition of several stacks calls them.

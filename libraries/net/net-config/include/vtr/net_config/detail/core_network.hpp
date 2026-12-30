@@ -196,14 +196,26 @@ public:
   socket_type bind(const io::ipv6_endpoint& at) {
     if (all_ == nullptr)
       return socket_type(below::bind(at), nullptr, 0);
-    if (at.port() == 0) { // this core's own share of the numbers
-      typename below::socket_type made = below::bind(at);
-      const std::uint16_t number = made.local_endpoint().port();
-      if (!all_->take_udp(number))
-        raise<state_conflict>(errc::address_in_use);
-      return socket_type(std::move(made), all_, number);
+    if (at.port() == 0) { // one of this core's own share, or the next there that nobody has
+      const std::size_t cores = all_->cores(), share = (65536 - steering_ephemeral_min) / cores;
+      const std::uint64_t chance = random::make_key(below::entropy()).k0;
+      const std::size_t lowest =
+          steering_ephemeral_min + (index_ + cores - steering_ephemeral_min % cores) % cores;
+      for (std::size_t i = 0; i < share; ++i) {
+        const auto number = static_cast<std::uint16_t>(lowest + (chance + i) % share * cores);
+        if (all_->take_udp(number, index_))
+          try {
+            return socket_type(below::bind({at.address(), number}), all_, number);
+          } catch (const state_conflict&) { // a socket of the stack's own has it
+            all_->give_udp(number);
+          } catch (...) {
+            all_->give_udp(number);
+            throw;
+          }
+      }
+      raise<state_conflict>(errc::address_in_use);
     }
-    if (!all_->take_udp(at.port()))
+    if (!all_->take_udp(at.port(), index_))
       raise<state_conflict>(errc::address_in_use);
     try {
       return socket_type(below::bind(at), all_, at.port());

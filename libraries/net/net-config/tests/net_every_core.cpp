@@ -17,6 +17,7 @@
 #include <vtr/net/testing/network_contract.hpp>
 #include <vtr/net/together.hpp>
 #include <vtr/net_config/every_core.hpp>
+#include <vtr/net_config/testing/core_contract.hpp>
 #include <vtr/net_config/testing/office.hpp>
 #include <vtr/net_config/testing/office_cores.hpp>
 #include <vtr/sync/guarded.hpp>
@@ -235,39 +236,8 @@ TEST_CASE("every core: a cable that is put into another network gives all of the
 // --- a whole network to each core
 // ----------------------------------------------------------------
 
-namespace {
-// Runs the contract when a core begins, before its program.
-struct contract {
-  explicit contract(auto& net) {
-    struct fixture {
-      decltype(net) on;
-      auto& network() noexcept { return on; }
-      io::ipv6_address own_address() noexcept { return *on.own_address(); }
-      std::uint16_t closed_port() noexcept { return 7; }
-      bool run(task<void> work) {
-        work.handle().resume();
-        const time::instant until = on.loop().now() + 60_s;
-        exec::event_loop(on.loop(), [&] { return work.done() || on.loop().now() > until; }, on);
-        return work.done();
-      }
-    } fixed{net};
-    CHECK(fixed.run([](auto& on) -> task<void> {
-      while (!on.own_address() || on.tcp_ip().ipv6_link_local().is_any())
-        (void)co_await on.loop().sleep_for(100_ms);
-    }(net)));
-    for (const char* name : net::testing::network_case_names) {
-      const auto report = net::testing::run_network_case(fixed, name);
-      if (!report.ok())
-        std::printf("core %zu: %s: line %d: %s\n", net.core().index(), name, report.line,
-                    report.expr);
-      held += report.ok() ? 1 : 0;
-    }
-  }
-  std::size_t held = 0;
-};
-} // namespace
-
 TEST_CASE("every core: each one's network keeps the contract of a network, at the same time") {
+  using contract = net::testing::core_contract;
   for (const std::size_t cores : {std::size_t{1}, std::size_t{4}}) {
     shop at(cores);
     std::atomic<std::size_t> held = 0;

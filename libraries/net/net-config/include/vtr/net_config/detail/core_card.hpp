@@ -28,36 +28,12 @@
 #include <vtr/net_config/address_state.hpp>
 #include <vtr/net_config/any_address6.hpp>
 #include <vtr/net_config/detail/crew.hpp>
+#include <vtr/net_config/detail/received_frame.hpp>
 #include <vtr/net_config/leased_address.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::net::detail {
-
-// Whether a frame from the cable is for a socket that any one of the cores may have, with nothing
-// in it that says which: a datagram to a group or to all, a question or a report about groups, the
-// answer to a ping. `steer` leaves these where they came.
-[[nodiscard]] inline bool is_for_all(std::span<const std::byte> frame) noexcept {
-  constexpr std::size_t ip = 14;
-  const auto at = [&](std::size_t place) { return std::to_integer<unsigned>(frame[place]); };
-  if (frame.size() < ip + 20)
-    return false;
-  const bool to_a_group = (at(0) & 1) != 0;
-  const unsigned type = at(12) << 8 | at(13);
-  if (type == 0x0800) {
-    const unsigned protocol = at(ip + 9);
-    const std::size_t icmp = ip + (at(ip) & 0xf) * 4u;
-    return (to_a_group && (protocol == 17 || protocol == 2)) ||
-           (protocol == 1 && frame.size() > icmp && at(icmp) == 0); // an echo reply
-  }
-  if (type == 0x86dd && frame.size() > ip + 40) {
-    const unsigned next =
-        at(ip + 6); // hop-by-hop options are what a question about groups begins with
-    return (to_a_group && (next == 17 || next == 0 || next == 44)) ||
-           (next == 58 && at(ip + 40) == 129);
-  }
-  return false;
-}
 
 template <class Real, class Config>
 class core_address; // below
@@ -151,20 +127,34 @@ public:
 
   // A frame from the cable, on core 0: whether `mine`, its stack, is to have it. The others have
   // their copies then, or the one whose it is has it.
-  bool leads(stack& mine, std::span<const std::byte> frame, bool checksum_ok) noexcept {
+  bool leads(stack& mine, std::span<const std::byte> frame, bool checksum_ok,
+             time::instant now) noexcept {
     if (all_->cores() == 1)
       return true;
     const steer_result where = steer(all_->steering(), frame);
     if (where.to == steer_to::drop)
       return false;
     if (where.to == steer_to::every_core || is_for_all(frame)) {
+      // Whether the address is still the machine's is one core's to judge, by one clock.
+      if (claims(frame, mine.interface().address))
+        return true;
       for (std::size_t core = 1; core < all_->cores(); ++core)
-        (void)all_->pass(core, frame, passed_frame::for_all, false, checksum_ok);
+        (void)all_->pass(core, frame, passed_frame::to_that_core, false, checksum_ok);
       return true;
     }
     if (where.to == steer_to::this_core)
       return true;
+    if (const auto part = part_of_datagram(frame))
+      return leads_part(frame, *part, false, checksum_ok, now);
     return finds(mine, frame, where.core, 0, false, checksum_ok);
+  }
+  // A frame that this machine sent to itself, on the core that did: whether this one has it.
+  bool leads_own(stack& mine, std::span<const std::byte> frame, time::instant now) noexcept {
+    if (all_->cores() == 1)
+      return true;
+    if (const auto part = part_of_datagram(frame))
+      return leads_part(frame, *part, true, true, now);
+    return finds(mine, frame, core_, 0, true, true);
   }
   // Goes on from `core`, the next to be asked for the frame, when `asked` cores did not know it.
   // Whether this core, which is asked too, is to have it. Who has it when nobody knows it answers
@@ -192,7 +182,7 @@ public:
     return all_->inbox(core_).drain(
                [&](passed_frame&& it) noexcept {
                  const std::span<const std::byte> frame = it.frame();
-                 if (it.asked != passed_frame::for_all &&
+                 if (it.asked != passed_frame::to_that_core &&
                      !finds(mine, frame, core_, it.asked, it.own, it.checksum_ok))
                    return;
                  if (lease copy = copied(frames, frame); !copy.empty())
@@ -255,10 +245,49 @@ public:
   void enters(const network_news& now) noexcept { told_ = now; }
   // What it has told the others last, or has heard.
   [[nodiscard]] const network_news& told() const noexcept { return told_; }
-  [[nodiscard]] bool may_sleep() noexcept { return all_->may_sleep(core_, seen_); }
+  // What waits to be sent while the card has no room is looked at again at next_deadline().
+  [[nodiscard]] bool may_sleep() noexcept {
+    return all_->may_sleep(core_, seen_, first() && !waits_);
+  }
   void awake() noexcept { all_->awake(core_); }
 
 private:
+  // A part of a datagram that is too long for a frame: whether this core is to have it. All parts
+  // go to the core with the socket, which the first one names by its port; one that comes before
+  // the first waits for it. Where a socket is that some code bound on a core's stack itself, none
+  // knows: a port of a core's own share is that core's, and another one the first core's, which
+  // asks for the machine's addresses. The core that gets the whole answers for the machine.
+  bool leads_part(std::span<const std::byte> frame, const datagram_part& part, bool own,
+                  bool checksum_ok, time::instant now) noexcept {
+    std::size_t to = core_;
+    if (part.port) {
+      if (const auto owner = all_->udp_owner(*part.port))
+        to = *owner;
+      else if (*part.port >= steering_ephemeral_min)
+        to = *part.port % all_->cores();
+      ways_.goes_to(part.of, to, now);
+      if (!own)
+        all_->each_early([&](const passed_frame& early, time::instant came) noexcept {
+          const auto its = part_of_datagram(early.frame());
+          if (!its || its->of != part.of)
+            return false;
+          if (now - came < datagram_joined_within)
+            (void)all_->pass(to, early.frame(), passed_frame::to_that_core, false,
+                             early.checksum_ok);
+          return true;
+        });
+    } else if (const auto known = ways_.core_of(part.of, now)) {
+      to = *known;
+    } else if (!own) { // its own come in order
+      all_->comes_early(frame, checksum_ok, now);
+      return false;
+    }
+    if (to == core_)
+      return true;
+    (void)all_->pass(to, frame, passed_frame::to_that_core, own, checksum_ok);
+    return false;
+  }
+
   // Gives the card where it stays: it may be unable to move.
   template <class Board>
   struct made_by {
@@ -285,6 +314,7 @@ private:
   std::uint32_t seen_ = 0;              // of crew::news
   std::optional<passed_frame> waits_{}; // core 0's: the card had no room for it
   time::instant look_again_{};          // for it
+  datagram_ways ways_;                  // of those from the cable on core 0, and of this core's own
 };
 
 // A machine's address on each core (the top of this file). `Real` is leased_address or

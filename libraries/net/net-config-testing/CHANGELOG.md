@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - `office_cores`: an `office_board` with several processor cores, for a program on
-  `net::run_on_every_core`.
+  `net::run_on_every_core`; `with_cores<Board>` gives them to any simulated board, and
+  `core_contract` holds each core's network to the contract of `net::network`.
 Usage guide unchanged: the board's guide program is for one core.
 - `office::add_name_server`: more name servers, each with a script and a delay of its own,
   so that they can disagree.
