@@ -88,6 +88,9 @@
 - [ ] **B68.** `check.py done` finds a Python tool's tests as the commit checks do, and
   doesn't say "passed" when it ran none (`benchmarks/suite/*.py`: at 050232000 it ran
   none). (12r TechEmpower self-review, 2026-12-29.)
+- [ ] **B69.** `check.py precheck` without a name takes the components that the branch
+  changed, as `done` does: a CHANGELOG line that `sync` lacked cost a whole `done`. (12r
+  every core of an image, self-review, 2026-12-29.)
 
 Done:
 

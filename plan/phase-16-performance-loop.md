@@ -162,11 +162,10 @@ costs that no trace asks for stay in 12k, 12j and 17.
       database, bounded logs and traces, a stop before the disk is short); a row for KVM;
       TechEmpower's scenarios on all three servers; the Linux computer's set-up. H3C: no
       standard has it (RFC 9001), so no row compares it, and MsQuic is not searched for it.
-- [ ] 12. The page that wakes the Linux lead: what to install, the one command, its time,
-      where results go. It is written when, on this PC, every row has run, Hyper-V on
-      every core among them, the sustained run has passed for each server, and item 1 is
-      done. A [draft](briefs/linux-baseline.md) is there; its last section has what it
-      waits for.
+- [ ] 12. [The page](briefs/linux-baseline.md) that wakes the Linux lead: what to install,
+      the one command, its time, where results go. It is sent when, on this PC, every row
+      has run, Hyper-V on every core among them, the sustained run has passed for each
+      server, and item 1 is done.
 - [ ] 13. What a reader of vtr's shop found (2026-12-29), to be measured before it is
       changed:
   - [ ] A login takes 19.7 ms of processor time on vtr, 16.0 on ASP.NET Core and 14.0 on
@@ -266,6 +265,8 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
       (MaxFields 100 refuses a request with 101 small headers today), the response's
       HPACK block (`response_room` 4096) encodes into a growing buffer, and
       `body_buffers` becomes configuration. The client's storage follows.
+  - [ ] vtr's shop held 3.4 to 3.7 GB with some 40,000 connections, by HTTP/1.1 and
+        HTTP/2 together (the suite's row `many`, 2026-12-29, a busy PC).
   - [ ] A response's field block is still bounded by `response_room` (4096 octets):
         past it the server answers 500 (`oversized_heads`), though since L4 (phase 11b)
         the field count itself has no limit. A block over it should go out as HEADERS

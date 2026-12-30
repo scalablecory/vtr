@@ -97,8 +97,9 @@ phase 16). The answers and the work in the databases stay the same for all.
   one.
 - Enyim, the memcached client that most programs on .NET use, starts five timers for each
   look-up and cancels none. The difference of `/me` and a call without a token shows what
-  it costs, so the page is to have that call beside `/me`. After one timeout it also
-  leaves memcached alone for some seconds, so that every token is asked of PostgreSQL.
+  it costs, so the page is to have that call beside `/me`. After five time-outs within two
+  seconds it leaves memcached alone for ten. So the shop gives it 10 s to connect, its
+  own time, and 9 to read, and stops waiting by itself after one.
 
 ## Open in the two servers
 
@@ -131,10 +132,18 @@ itself. When it does so in a quiet hour, that is a finding about the server.
 ## Open in the check of every cell
 
 **ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
-PC): in 2 of 2 runs of `suite.py --try` the load tool refused the row. In one the shop had
-asked memcached for 1,252 sessions and answered 28,794 requests that had one. Claude's
-reading, not tried: its memcached client gives up after a second (`Program.cs`) and the
-shop asks PostgreSQL. In the check's shorter load the row worked.
+PC, one processor for the server) was refused by the load tool, since the shop asked
+memcached for few of its sessions. The cause was ours: `Program.cs` gave Enyim one second
+to connect and to read. A full server needs longer, Enyim then called memcached dead, and
+its log said so for 10,322 look-ups of one run and 15,722 of another. With Enyim's own
+10 s, and a wait of one second in `Sessions.cs`, no run said it. By starts: 3 of 5 were
+refused before, 0 of 4 after. What is left:
+
+- The server answers fewer requests than before, about 1,100 a second and not 1,600, since
+  it now does the work that it left out. In a run some 12,000 look-ups still wait a second
+  for one of the 1,000 connections to memcached and then ask PostgreSQL.
+- Whether the one timer more for each look-up can be measured on `/me`: two starts of each
+  on a busy computer differed by more than that.
 
 **How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
 vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr

@@ -985,8 +985,7 @@ class Neighbors(Case):
 
     def test_1_a_memcached_that_hangs_is_waited_for_a_second(self):
         """For each command: a look-up that misses sends two. Eight at once, since a client can
-        see the same hang in several ways. Before each call memcached is in use again: a client
-        may leave it alone for a while."""
+        see the same hang in several ways. Before each call memcached is in use again."""
         memcached = shop.data.running['memcached']
 
         def ask(call, customer):
@@ -1048,7 +1047,9 @@ class Neighbors(Case):
                     memcached.send_signal(signal.SIGCONT)
                 self.assertEqual(answers, [wanted] * 8)
                 self.assertLess(took, commands + 1.5)
-            self.until(30, self.uses_memcached)
+            # A second without an answer is what a full server sees too: a client that then calls
+            # memcached dead for a while has PostgreSQL do its work.
+            self.until(5, self.uses_memcached)
 
     def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):
         token = token_of(81)

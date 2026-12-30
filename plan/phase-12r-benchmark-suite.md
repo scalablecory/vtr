@@ -175,12 +175,15 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
-  - [ ] The long run, as one of a minute.
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
-        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
-    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
-          for few of its sessions (the page with the times). Not tried on a quiet
-          computer.
+  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
+  - [x] One command from a fresh checkout to the page: `suite_all.py`
+        ([the page for the Linux computer](briefs/linux-baseline.md)).
+    - [ ] On a second computer, and its two measuring steps at their full length (on the
+          PC all five went through with `--try`).
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
+        whole way with each on Linux.
+    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
+          ([cause](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
@@ -581,7 +584,11 @@ for each core. For the owner: point it at any server and read the table.
         HTTPS) and with 8, and each seat is sold once.
     - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
           of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
+        `core_address` and the ports of `crew.hpp` go to headers of their own.
+  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
+        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
+        `VTR_CURL_H3`.
   - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
         5353, so a browser on another finds it a second later.
   - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
