@@ -55,6 +55,7 @@ been told to take others alone refuses the connection.
 | `--count N` | rows that a request of `queries`, `updates` or `cached-queries` wants, 1 to 500 | 20, 20 and 100 |
 | `--result FILE` | keeps all that was measured in a new file, for `benchmarks/suite/compare.py` | none |
 | `--elsewhere` | the server is on another computer, and you may load it | refused |
+| `--h3-to-machine` | with `--http3` on Windows: the server is a machine on Hyper-V's Default Switch, named by its IPv4 address, and Windows may ask about its firewall | refused |
 | `--built-elsewhere` | a server of the benchmark suite is measured though it was built from other sources than those that are there now; with `--scenario` also one of which nobody knows its sources, as one that `benchmarks/suite/servers/build.py` did not build | refused |
 
 To keep it, or the server, on some processors, start it with `taskset -c 0-3`.
@@ -260,8 +261,9 @@ column to the table for Windows. This program runs on Windows and asks the machi
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
 holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
-puts it on processors of its own choice. It is not asked over HTTP/3: for that a program
-on Windows opens a UDP port to another machine, and Windows may ask about its firewall.
+puts it on processors of its own choice. It is asked over HTTP/3 with `--h3-to-machine`
+alone: for that a program on Windows opens a UDP port to another machine, and Windows may
+ask about its firewall. So the person at the screen has to agree to it first.
 The column needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
@@ -668,6 +670,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
   with a child that computes and ends.
+- `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
+  over loopback, and which servers it refuses.
 - `on_hyperv_test`: `on_hyperv.py` with a runner, a joiner and an image that are made up:
   who learns the secrets, which run's address counts, how a start fails, and that the
   machine is told to end.

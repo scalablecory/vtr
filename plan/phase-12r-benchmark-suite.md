@@ -170,7 +170,9 @@ for each core. For the owner: point it at any server and read the table.
           http1, https, h2c and h2, with 2,000 connections, and 10,000 by http1.
       - [ ] 10,000 connections by h2 used up the machine's 1,024 MB, and it ended. It gets
             4,096 now, the most that `hv_run.py` gives; not tried again.
-      - [ ] HTTP/3 to it: Windows may ask about its firewall, which waits for the owner.
+      - [ ] HTTP/3 to it: `me` and `browse` worked in one run (`--h3-to-machine`), after
+            which no firewall rule named load.exe. The other rows wait for the owner's
+            yes, which was for that run.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.

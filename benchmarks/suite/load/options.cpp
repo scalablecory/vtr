@@ -366,6 +366,8 @@ std::string help_text() {
          "                   fingerprint. Without it, the authorities that this system trusts\n"
          "  --result FILE    keeps all of it in a new file, for benchmarks/suite/compare.py\n"
          "  --elsewhere      the server is on another computer, and you may load it\n"
+         "  --h3-to-machine  with --http3 on Windows: the server is a machine of Hyper-V here.\n"
+         "                   Windows may ask about its firewall\n"
          "  --built-elsewhere\n"
          "                   a server of the benchmark suite is measured though it was built from\n"
          "                   other sources than those that are there now, or nobody knows from "
