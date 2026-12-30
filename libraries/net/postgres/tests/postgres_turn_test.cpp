@@ -289,15 +289,15 @@ TEST_CASE("postgres: when the first in the line is destroyed, the next one gets 
           out = at.net.loop().now();
           co_await buy.commit();
         };
-        const auto goes = [&reads](place& at) -> task<void> {
+        const auto goes = [](place& at, const auto& read) -> task<void> {
           (void)co_await at.wait(100_ms);
-          held first = hold(reads(at));
+          held first = hold(read(at));
           (void)co_await at.wait(200_ms);
           first.destroy();
         };
         co_await exec::with_scope([&](exec::open_scope& scope) {
           start_slow(here, scope, slow);
-          scope.start(goes(here));
+          scope.start(goes(here, reads));
           scope.start(buys(here, lent));
         });
         REQUIRE(lent);
