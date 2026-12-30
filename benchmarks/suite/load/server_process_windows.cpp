@@ -29,14 +29,19 @@
 #include <set>
 #include <utility>
 
+// Of ntdll.dll, which no header has: the thread of a process that comes after `last`, or its first.
+// Under 0: there is no more. Unlike the lists of TlHelp32.h it looks at that process alone.
+extern "C" NTSTATUS NTAPI NtGetNextThread(HANDLE process, HANDLE last, ACCESS_MASK access,
+                                          ULONG attributes, ULONG flags, HANDLE* out);
+
 namespace load {
 namespace {
 
 using windows::handle;
 
+// As NtGetNextThread() has to be allowed to.
 handle look_into(int process) {
-  return windows::own(
-      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process)));
+  return windows::own(::OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, static_cast<DWORD>(process)));
 }
 bool runs(const handle& process) {
   DWORD status = 0;
@@ -74,28 +79,37 @@ std::vector<process_entry> all_processes() {
   return out;
 }
 
-// These processes with their children and those of the children. What starts this program may be
-// the server itself, so it is none of a server's children: it counts when it is asked for, alone.
-// The console that Windows gives a program is none of its work.
-// Windows gives a number again, so a child is younger than its parent.
-std::set<int> family_of(const std::vector<int>& processes) {
-  const std::vector<process_entry> all = all_processes();
+// These processes with their children and those of the children, and when each began. What starts
+// this program may be the server itself, so it is none of a server's children: it counts when it
+// is asked for, alone, and needs no list. The console that Windows gives a program is none of its
+// work. Windows gives a number again, so a child is younger than its parent.
+std::map<int, std::uint64_t> family_of(const std::vector<int>& processes) {
   const auto own = static_cast<int>(::GetCurrentProcessId());
-  std::set<int> out;
+  const std::vector<process_entry> all =
+      processes == std::vector{own} ? std::vector<process_entry>() : all_processes();
+  std::map<int, std::uint64_t> out;
   std::vector<int> next = processes;
   while (!next.empty()) {
     const int one = next.back();
     next.pop_back();
     const handle its = look_into(one);
-    if ((one == own && !std::ranges::contains(processes, one)) || !runs(its) ||
-        !out.insert(one).second || one == own)
-      continue;
     const std::uint64_t began = start_of(its);
+    if ((one == own && !std::ranges::contains(processes, one)) || !runs(its) ||
+        !out.try_emplace(one, began).second || one == own)
+      continue;
     for (const process_entry& each : all)
       if (each.parent == one && each.number != one && each.program != L"conhost.exe" &&
           start_of(look_into(each.number)) >= began)
         next.push_back(each.number);
   }
+  return out;
+}
+// Those of them that have not ended.
+std::set<int> still_there(const std::map<int, std::uint64_t>& family) {
+  std::set<int> out;
+  for (const auto& [number, began] : family)
+    if (const handle its = look_into(number); runs(its) && start_of(its) == began)
+      out.insert(number);
   return out;
 }
 bool all_run(const std::vector<int>& processes, const std::set<int>& family) {
@@ -111,23 +125,19 @@ struct thread_entry {
 // The threads of these processes, the first one of each process before its others.
 std::vector<thread_entry> threads_of(const std::set<int>& family) {
   std::vector<thread_entry> out;
-  const handle list = windows::own(::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
-  THREADENTRY32 each{};
-  each.dwSize = sizeof each;
-  for (BOOL more = list && ::Thread32First(list.get(), &each); more;
-       more = ::Thread32Next(list.get(), &each)) {
-    const auto process = static_cast<int>(each.th32OwnerProcessID);
-    if (!family.contains(process))
-      continue;
-    handle its =
-        windows::own(::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, each.th32ThreadID));
-    FILETIME began{};
-    FILETIME ended{};
-    FILETIME system{};
-    FILETIME own{};
-    if (its && ::GetThreadTimes(its.get(), &began, &ended, &system, &own))
+  for (const int process : family) {
+    const handle its = look_into(process);
+    HANDLE next = nullptr; // each is open until the one after it is found
+    while (its &&
+           ::NtGetNextThread(its.get(), next, THREAD_QUERY_LIMITED_INFORMATION, 0, 0, &next) >= 0) {
+      FILETIME began{};
+      FILETIME ended{};
+      FILETIME system{};
+      FILETIME own{};
+      ::GetThreadTimes(next, &began, &ended, &system, &own);
       out.push_back(
-          {static_cast<int>(each.th32ThreadID), process, std::move(its), number_of(began)});
+          {static_cast<int>(::GetThreadId(next)), process, windows::own(next), number_of(began)});
+    }
   }
   std::ranges::sort(out, [](const thread_entry& a, const thread_entry& b) {
     return std::pair(a.process, a.began) < std::pair(b.process, b.began);
@@ -255,7 +265,7 @@ std::expected<server_process, std::string> server_process::behind(const vtr::io:
     if (program == "wslrelay.exe")
       return std::unexpected("the server on port " + port +
                              " runs in WSL, so nobody here knows how much it computes");
-    if (program.empty())
+    if (program.empty() || !look_into(each))
       ++out.hidden_;
     else
       out.processes_.push_back(each);
@@ -357,14 +367,25 @@ std::string server_process::start() const {
 }
 
 void server_process::call_it_by_its_processes() {
-  const std::size_t all = std::max(family_of(processes_).size(), processes_.size());
+  look_up();
+  const std::size_t all = std::max(family_.size(), processes_.size());
   name_ = file_name(windows::program_of(processes_.front())) +
           (all == 1 ? " (process " + std::to_string(processes_.front()) + ")"
                     : " (" + std::to_string(all) + " processes)");
 }
 
+bool server_process::look_up() const {
+  if (in_wsl_)
+    return false;
+  const auto before = std::exchange(family_, family_of(processes_));
+  return std::ranges::any_of(family_, [&](const auto& each) {
+    const auto old = before.find(each.first);
+    return old == before.end() || old->second != each.second;
+  });
+}
+
 std::vector<int> server_process::numbers() const {
-  const std::set<int> family = family_of(processes_);
+  const std::set<int> family = still_there(family_);
   return {family.begin(), family.end()};
 }
 
@@ -373,7 +394,7 @@ std::optional<server_times> server_process::until_now() const {
     auto seen = look_there(*in_wsl_);
     return seen ? std::optional(std::move(seen->times)) : std::nullopt;
   }
-  const std::set<int> family = family_of(processes_);
+  const std::set<int> family = still_there(family_);
   if (!all_run(processes_, family))
     return std::nullopt;
   server_times all;
@@ -396,7 +417,7 @@ std::optional<holding> server_process::holds() const {
     const auto seen = look_there(*in_wsl_);
     return seen ? std::optional(seen->holds) : std::nullopt;
   }
-  const std::set<int> family = family_of(processes_);
+  const std::set<int> family = still_there(family_);
   if (!all_run(processes_, family))
     return std::nullopt;
   holding out;
@@ -416,6 +437,7 @@ std::optional<holding> server_process::holds() const {
 
 void server_process::join(const server_process& other) {
   processes_.insert(processes_.end(), other.processes_.begin(), other.processes_.end());
+  family_.insert(other.family_.begin(), other.family_.end());
 }
 
 allowance server_process::processors() const {
@@ -426,7 +448,7 @@ allowance server_process::processors() const {
   std::vector<processor_set> first;
   std::vector<processor_set> others;
   int last = 0;
-  for (const thread_entry& each : threads_of(family_of(processes_)))
+  for (const thread_entry& each : threads_of(still_there(family_)))
     (std::exchange(last, each.process) != each.process ? first : others).push_back(allowed(each));
   return allowance_of(first, others);
 }

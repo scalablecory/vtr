@@ -222,6 +222,11 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
            own + ".\n";
     if (in.tool_late)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
+    if (const auto longest = all.lateness.most().time;
+        longest > all.latency.within(990).time && longest * 2 > all.latency.most().time)
+      out += "At least once the tool itself stood still, for " + time_text(all.lateness.most()) +
+             ", which is longer than the P99 above: the longest times are its own, and in a short "
+             "run the P99 can be too.\n";
     return;
   }
   if (in.tool_late)

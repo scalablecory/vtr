@@ -1040,6 +1040,30 @@ cause.
 tcpdump missed packets with its own settings, once a trip of `/updates` among them. The
 count now fails when either side says that it has more than the capture shows.
 
+## The load tool stood still on Windows
+
+For 15 to 18 ms at the start or end of the measured time: there it asked Windows for a
+list of all processes and one of all threads, on the processor that makes the load. With
+32 connections some 30 requests were sent late by it, which is more than one in a hundred
+of a run of 1 s at 3,000 a second or less, and its waves made P99 worse at higher rates
+too. Ten runs of 1 s each on 2026-12-30, vtr's `GET /me` at 12,000 a second on one
+processor, with other work on the computer:
+
+| The tool | Runs with a request over 5 ms late | The latest | P99 |
+|---|---|---|---|
+| as it was, on one processor | 10 of 10 | 15.5 to 16.5 ms | 8.29 to 10.09 ms |
+| as it was, on two | 2 of 10 | 0.7 to 10.6 ms | 0.77 to 6.65 ms |
+| that looks for processes before a run and after it | 0 of 10 | 1.4 to 1.8 ms | 1.06 to 2.92 ms |
+
+So a P99 of a short run on Windows from before that day is the tool's. A run of 10 s had
+it once as well: its P99 was 1.07 to 2.18 ms before. On Linux, where a look reads `/proc`,
+the same runs had 13 to 24 requests over 1 ms late and none over 5 ms (the latest 2.9 ms),
+too few to reach P99.
+
+The threads are still found at each look, from the server's processes alone
+(`NtGetNextThread`). A process that the server starts in the run is found after it, and
+then the run has no share of the CPU, and says why.
+
 ## A statement's first use
 
 `POST /orders` on a connection that has not seen the shop's statements yet, counted on the

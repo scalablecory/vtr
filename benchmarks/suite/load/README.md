@@ -733,7 +733,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (49 cases): what is typed, the first look, and every line of the
+- `load_words_test` (50 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
@@ -813,7 +813,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   it ran on the processors of its shell, the server, this program and the databases apart.
   The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
-  over loopback, and which servers it refuses.
+  over loopback, and which servers it refuses. `load_look_windows_test` (3 cases,
+  Windows): a look at a server while the load runs computes less than a fourth of what a
+  list of the computer's threads takes, and sees a new thread's work; a new process is
+  found by the look after the run.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
   words the image gets, which run's address counts, how a start fails, and that the
   machine is told to end.
