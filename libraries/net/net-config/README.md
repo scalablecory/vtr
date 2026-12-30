@@ -152,9 +152,12 @@ frames handed over, those that no core knew, and those lost, of which `unsent` w
 their way out.
 
 Core 0 sends one frame of the others for each other core after each of its own. When the
-card refuses one of its own, the others wait until one of its goes, for 2 ms at most, and
-then have a turn. Frames for which core 0 has no free buffer wait too, and `no_buffer`
-counts how often.
+card refuses one of its own, its TCP tries again at the next turn of its loop, and the
+others wait until one of its goes, for 2 ms at most, and then have a turn. Frames for
+which a core has no free buffer wait in their ring too, those that it receives as those
+that core 0 sends for others, and `no_buffer` counts how often. At the end core 0 waits
+until the last frames of the others are out, within the ten seconds that a network has to
+leave.
 
 A UDP port is one core's, by `bind`, or all cores', by `bind_beside(listener)`: then each
 sender stays with the core that its address and port give. While that core has no socket
@@ -249,8 +252,10 @@ allocated.
 - A host name has 63 characters at most.
 - On several cores 16 datagrams in fragments to a port of one core are put together at a
   time, and 8 fragments may come before the first of theirs. Anybody can fill both with
-  fragments to such a port, and others' are lost then. Those to a port of all cores take
-  one place in all.
+  fragments to such a port, and others' are lost then. Datagrams to a port of all cores
+  take one of the 16 places in all. The 8 are for each fragment whose first one is not
+  known, whatever port it is for: also for the last ones of a datagram that has lost its
+  place among the 16.
 - `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
   are of 4 KiB): 38,800 bytes, and 203 pages at rest, of which the card's receive ring of
   256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
@@ -353,20 +358,21 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (44 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (47 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; a UDP port of all cores (`network`'s suite of one, senders from another
 machine, a core that comes late or leaves, fragments); who else claims the address; a card
-that takes nothing for a while or is always full, whose frames it takes in turn, and a
-core 0 without a free buffer; another network, and a cable that is out; each
-way to end; and how long each core was busy (`watched_board`). In QEMU, on four
-processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7
-cases), with threads that do run at the same time, and under ThreadSanitizer: the frames
-between the cores, the news, who sleeps and is woken, one frame round cores without a
-timer, the ports, several failures at once.
+that takes nothing for a while or is always full, also beside a connection of core 0's and
+at the end, whose frames it takes in turn, and a core without a free buffer; another
+network, and a cable that is out; each way to end; and how long each core was busy
+(`watched_board`). In QEMU, on four processors, it is `every_core_qemu`
+(`examples/every-core`). `net_crew_threads_test` (7 cases), with threads that do run at
+the same time, and under ThreadSanitizer: the frames between the cores, the news, who
+sleeps and is woken, one frame round cores without a timer, the ports, several failures at
+once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

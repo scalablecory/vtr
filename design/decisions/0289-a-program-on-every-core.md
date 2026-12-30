@@ -185,7 +185,8 @@ On a computer without an operating system:
   a TCP/IP stack of its own, and frames go between the cores as copies in rings of fixed
   size; a full one loses frames, as a cable does, and counts them. After each frame of its
   own core 0 sends one for each other core. A full card gives its next place to core 0,
-  and then the others have a turn.
+  whose TCP is told to try again then, and after 2 ms at most the others have a turn. The
+  end waits for what the others have sent, within the time that a network has to leave.
 - **32.** `net::steer` names the core for a frame by a keyed hash, or by the port for what
   a core opened itself. A core that does not know the frame passes it on, and the last one
   answers for the machine. So there is no table of connections that a stranger could fill,

@@ -129,6 +129,8 @@ public:
   }
   [[nodiscard]] time::instant next_deadline() const noexcept {
     time::instant next = stands_ ? look_again_ : time::instant::max();
+    if (take_again_ != time::instant{})
+      next = std::min(next, take_again_);
     if constexpr (requires { card_->next_deadline(); })
       if (first())
         next = std::min(next, card_->next_deadline());
@@ -187,20 +189,36 @@ public:
     all_->count_stray();
     return true;
   }
-  // The frames that the others have passed here. Whether there were any.
-  bool take(stack& mine, buffer_pool& frames) noexcept {
-    if (all_->cores() == 1)
+  // The frames that the others have passed here. Whether there were any. Without a free buffer they
+  // stay where they are, and are looked at again a millisecond later.
+  bool take(stack& mine, buffer_pool& frames, time::instant now) noexcept {
+    if (all_->cores() == 1 || now < take_again_)
       return false;
-    return all_->inbox(core_).drain(
-               [&](passed_frame&& it) noexcept {
-                 const std::span<const std::byte> frame = it.frame();
-                 if (it.asked != passed_frame::to_that_core &&
-                     !finds(mine, frame, core_, it.asked, it.own, it.checksum_ok))
-                   return;
-                 if (lease copy = copied(frames, frame); !copy.empty())
-                   mine.input(std::move(copy), it.checksum_ok);
-               },
-               at_a_time) != 0;
+    take_again_ = {};
+    frame_ring& inbox = all_->inbox(core_);
+    bool any = false;
+    lease copy;
+    for (std::size_t i = 0; i < at_a_time && !inbox.empty(); ++i) {
+      if (copy.empty()) // else the last frame was not for this core
+        copy = frames.try_acquire();
+      if (copy.empty()) {
+        all_->count_no_buffer();
+        take_again_ = now + time::milliseconds(1);
+        break;
+      }
+      any = true;
+      (void)inbox.drain(
+          [&](passed_frame&& it) noexcept {
+            const std::span<const std::byte> frame = it.frame();
+            if (it.asked != passed_frame::to_that_core &&
+                !finds(mine, frame, core_, it.asked, it.own, it.checksum_ok))
+              return;
+            fill(copy, frame);
+            mine.input(std::move(copy), it.checksum_ok);
+          },
+          1);
+    }
+    return any;
   }
   // Core 0 puts the others' frames on the cable, if it is `in` and they are of this network. While
   // the card has no room or there is no buffer, they wait.
@@ -208,8 +226,9 @@ public:
   // The places that a card frees between two turns all fall to this call. So when the card had none
   // for a frame of core 0's own, the others stand back until one of its goes, but not for longer
   // than `for_the_first`, and not twice before they had a turn: what was refused may be tried no
-  // more, or be too large for the places that ever get free.
-  bool send_out(buffer_pool& frames, bool in, time::instant now) noexcept {
+  // more, or be too large for the places that ever get free. try_again() has core 0's stack send in
+  // this same turn: by its own clock it might only do so when the others have filled the card.
+  bool send_out(buffer_pool& frames, bool in, time::instant now, auto&& try_again) noexcept {
     if (all_->cores() == 1)
       return false;
     lets_out_ = &frames;
@@ -217,6 +236,7 @@ public:
     if (std::exchange(refused_, false) && !stood_back_) {
       stood_back_ = stands_ = true;
       look_again_ = now + for_the_first;
+      try_again();
     }
     if (stands_ && now < look_again_)
       return false;
@@ -237,9 +257,13 @@ public:
   void enters(const network_news& now) noexcept { told_ = now; }
   // What it has told the others last, or has heard.
   [[nodiscard]] const network_news& told() const noexcept { return told_; }
-  // What waits to be sent while the card has no room is looked at again at next_deadline().
+  // What waits for room on the card or for a buffer is looked at again at next_deadline().
   [[nodiscard]] bool may_sleep() noexcept {
-    return all_->may_sleep(core_, seen_, first() && !stands_);
+    return all_->may_sleep(core_, seen_, take_again_ == time::instant{}, first() && !stands_);
+  }
+  // Whether frames of the others have not reached the card yet, on core 0.
+  [[nodiscard]] bool has_to_send() noexcept {
+    return first() && all_->cores() != 1 && (waits_ || !all_->nothing_out());
   }
   void awake() noexcept { all_->awake(core_); }
 
@@ -338,20 +362,12 @@ private:
     buffer_pool* frames;
     operator Card() const { return board->make_card(*frames); }
   };
-  // Empty when there is no buffer, which loses the frame.
-  lease copied(buffer_pool& frames, std::span<const std::byte> frame) noexcept {
-    lease copy = frames.try_acquire();
-    if (copy.empty())
-      all_->count_lost();
-    else
-      fill(copy, frame);
-    return copy;
-  }
   static void fill(lease& copy, std::span<const std::byte> frame) noexcept {
     copy.clear();
     std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
   }
-  // Over the first of the stack's own pauses after a refusal (tx_retry_delay).
+  // Over the pause of the stack's TCP after try_again() (tx_retry_delay), and of who sends over
+  // UDP.
   static constexpr time::duration for_the_first = time::milliseconds(2);
 
   crew* all_;
@@ -366,7 +382,8 @@ private:
   // they have waited for such a one since their last turn.
   bool stands_ = false, refused_ = false, stood_back_ = false;
   time::instant look_again_{};
-  datagram_ways ways_; // of those from the cable on core 0, and of this core's own
+  time::instant take_again_{}; // the inbox, which waits for a buffer until then; else the start
+  datagram_ways ways_;         // of those from the cable on core 0, and of this core's own
 };
 
 // A machine's address on each core (the top of this file). `Real` is leased_address or

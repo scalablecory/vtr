@@ -155,6 +155,8 @@ public:
   }
   // For who runs the program, before it begins.
   void lends(detail::lent_arguments these) noexcept { mine::given_ = these; }
+  // For the same, at the end: whether frames of the others still wait for the card, on core 0.
+  [[nodiscard]] bool has_to_send() noexcept { return below::card().has_to_send(); }
   // The frames between the cores, of all of them.
   [[nodiscard]] detail::crew_counts between_cores() noexcept {
     return below::card().all().counts();

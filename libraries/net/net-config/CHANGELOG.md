@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- On every core of a machine: core 0's connections have their part of a card that the
+  other cores keep full (a waiting one tried again when the card was full anew, and got
+  one place in a thousand). Frames that a core receives wait for a free buffer, and are
+  not lost. The last frames of the other cores go out before the end also on a slow card.
+Usage guide unchanged: nothing is called for it.
 - On every core of a machine, core 0 sends one frame for each other core after each of its
   own, and has the next place of a full card. Without a free buffer the others' frames
   wait; they were lost, and not counted as on their way out. A core with a socket at a UDP

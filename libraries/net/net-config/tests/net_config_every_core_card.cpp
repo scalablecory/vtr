@@ -10,6 +10,7 @@
 #include <span>
 #include <utility>
 #include <vector>
+#include <vtr/net/testing/sim_network.hpp>
 #include <vtr/net_config/detail/core_card.hpp>
 #include <vtr/net_config/detail/received_frame.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -63,11 +64,39 @@ struct first_core {
     (void)frame.append(own_size);
     return card.try_transmit(std::move(frame)).has_value();
   }
+  // What the TCP of core 0's stack does with `left` frames in a turn: after a refusal it waits, and
+  // twice as long after each further one (stack::retry_blocked_output).
+  void tcp_sends(std::size_t& left) {
+    if (tcp_waits_until != time::instant::max()) {
+      if (now < tcp_waits_until)
+        return;
+      tcp_waits = std::min(tcp_waits * 2, net::detail::tx_retry_max_delay);
+    }
+    tcp_waits_until = time::instant::max();
+    while (left != 0) {
+      if (!sends()) {
+        tcp_waits_until = now + tcp_waits;
+        return;
+      }
+      --left;
+    }
+    tcp_waits = net::detail::tx_retry_delay;
+  }
+  time::instant tcp_waits_until = time::instant::max();
+  time::duration tcp_waits = net::detail::tx_retry_delay;
   bool other_sends(std::size_t core, std::size_t size = 60, std::uint32_t network = 0) {
     static constexpr std::array<std::byte, own_size> bytes{};
     return all.send(core, std::span(bytes).first(size), network);
   }
-  bool turn(bool cable = true) { return card.send_out(frames, cable, now); }
+  bool turn(bool cable = true) { return turn(cable, frames); }
+  bool turn(bool cable, buffer_pool& from) {
+    return card.send_out(from, cable, now, [this] { // stack::retry_output
+      if (tcp_waits_until == time::instant::max())
+        return;
+      tcp_waits_until = now;
+      tcp_waits = net::detail::tx_retry_delay / 2;
+    });
+  }
 };
 
 } // namespace
@@ -127,22 +156,23 @@ TEST_CASE("every core: the last place of the card is the first core's, and what 
 }
 
 TEST_CASE("every core: the first core gets its part of a card that is always full") {
-  first_core it(4, 0);
-  std::size_t left = 1'000, passes = 0;
-  while (left != 0 && ++passes < 1'000) {
-    it.board.room = 64; // the card sends on, while the others have more than it takes
-    for (std::size_t i = 0; i < 100; ++i)
-      (void)it.other_sends(1 + i % 3);
-    (void)it.turn();
-    while (left != 0 && it.sends())
-      --left;
-    it.now = it.now + 100_us;
+  for (const time::duration pass : {100_us, 700_us, 3_ms}) {
+    first_core it(4, 0);
+    std::size_t left = 1'000, passes = 0;
+    while (left != 0 && ++passes < 1'000) {
+      it.board.room = 64; // the card sends on, while the others have more than it takes
+      for (std::size_t i = 0; i < 100; ++i)
+        (void)it.other_sends(1 + i % 3);
+      (void)it.turn();
+      it.tcp_sends(left);
+      it.now = it.now + pass;
+    }
+    CHECK_EQ(left, 0u);
+    const std::size_t own = it.board.own(), others = it.board.sizes.size() - own;
+    CHECK_EQ(own, 1'000u);
+    CHECK(others > 2 * own); // three cores
+    CHECK(others < 5 * own);
   }
-  CHECK_EQ(left, 0u);
-  const std::size_t own = it.board.own(), others = it.board.sizes.size() - own;
-  CHECK_EQ(own, 1'000u);
-  CHECK(others > 2 * own); // three cores
-  CHECK(others < 5 * own);
 }
 
 TEST_CASE("every core: the others stand back for the first core for two milliseconds, and then "
@@ -172,7 +202,7 @@ TEST_CASE("every core: without a free buffer the others' frames wait, and none i
   fixed_buffer_pool<2048, 1> one;
   lease held = one.try_acquire(); // all there are
   REQUIRE(!held.empty());
-  CHECK(!it.card.send_out(one, true, it.now));
+  CHECK(!it.turn(true, one));
   CHECK(it.card.may_sleep());
   it.card.awake();
   CHECK(it.card.next_deadline() == it.now + 1_ms);
@@ -180,11 +210,45 @@ TEST_CASE("every core: without a free buffer the others' frames wait, and none i
   CHECK_EQ(it.all.counts().no_buffer, 1u);
   held = {};
   it.now = it.now + 1_ms;
-  CHECK(it.card.send_out(one, true, it.now)); // the card gives each back at once
+  CHECK(it.turn(true, one)); // the card gives each back at once
   std::vector<std::size_t> in_order;
   for (std::size_t i = 0; i < 50; ++i)
     in_order.push_back(40 + i);
   CHECK(it.board.sizes == in_order);
+  CHECK_EQ(it.all.counts().lost, 0u);
+  CHECK_EQ(it.all.counts().no_buffer, 1u);
+}
+
+TEST_CASE("every core: without a free buffer the frames for a core wait, and none is lost") {
+  first_core it(2, plenty);
+  net::testing::sim_network office(1);
+  net::stack& mine = office.add_host(1).net;
+  net::detail::core_card<small_board::card> other(it.all, 1);
+  it.all.open(1, true);
+  const std::array<std::byte, 60> frame{};
+  for (std::size_t i = 0; i < 100; ++i) // more than it takes in a turn
+    REQUIRE(it.all.pass(1, frame, net::detail::passed_frame::to_that_core, false, true));
+  fixed_buffer_pool<2048, 1> one;
+  lease held = one.try_acquire(); // all there are
+  REQUIRE(!held.empty());
+  (void)other.has_news();
+  CHECK(!other.take(mine, one, it.now));
+  CHECK_EQ(mine.stats().rx_frames, 0u);
+  CHECK(other.may_sleep()); // and does not turn round and round meanwhile
+  other.awake();
+  CHECK(other.next_deadline() == it.now + 1_ms);
+  held = {};
+  it.now = it.now + 1_ms;
+  CHECK(!other.take(mine, one, it.now - 1_us));
+  CHECK(other.take(mine, one, it.now)); // the stack gives each back at once
+  CHECK_EQ(mine.stats().rx_frames, 64u);
+  CHECK(!other.may_sleep());
+  CHECK(other.next_deadline() == time::instant::max());
+  CHECK(other.take(mine, one, it.now));
+  CHECK_EQ(mine.stats().rx_frames, 100u);
+  CHECK(other.may_sleep());
+  other.awake();
+  CHECK(!other.take(mine, one, it.now));
   CHECK_EQ(it.all.counts().lost, 0u);
   CHECK_EQ(it.all.counts().no_buffer, 1u);
 }

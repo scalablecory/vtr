@@ -191,7 +191,8 @@ std::exception_ptr run_part(Network& net, crew& all, bool& failed_first, const P
   return failure;
 }
 
-// The network leaves, and has a while for coroutines that nobody waits for, as net::run.
+// The network leaves, and has a while for coroutines that nobody waits for, as net::run, and for
+// the last frames of the other cores, while the card has no room for them.
 template <class Network>
 void end_part(Network& net) noexcept {
   exec::executor& loop = net.loop();
@@ -200,7 +201,9 @@ void end_part(Network& net) noexcept {
   {
     io::cancel_source late;
     const exec::executor::deadline limit(loop, late, until);
-    exec::event_loop(loop, [&] { return late.requested() || !still_busy(loop, 1); }, net);
+    exec::event_loop(
+        loop, [&] { return late.requested() || (!still_busy(loop, 1) && !net.has_to_send()); },
+        net);
   }
   tell_of_sleepers(net);
 }

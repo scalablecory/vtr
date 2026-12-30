@@ -138,12 +138,13 @@ struct network_news {
 struct crew_counts {
   std::uint64_t passed = 0; // that another core got to look at
   std::uint64_t strays = 0; // that no core knew, and that each had a copy of: anybody can send them
-  // For want of room in a ring, or of a buffer; and fragments to a port of all cores.
+  // For want of room in a ring, or among the parts that came early; and fragments to a port of all
+  // cores.
   std::uint64_t lost = 0;
   std::uint64_t unsent = 0;    // of the lost: those for the cable that the ring to core 0 had no
                                // room for. What sent them may send again
-  std::uint64_t no_buffer = 0; // how often frames for the cable had to wait, for core 0 had no free
-                               // buffer: none is lost by that
+  std::uint64_t no_buffer = 0; // how often frames had to wait in a ring, for the core that takes
+                               // them out had no free buffer: none is lost while the ring has room
   std::uint64_t too_large = 0; // over crew_mtu
 };
 
@@ -306,13 +307,14 @@ public:
     return true;
   }
   // Before it sleeps, having seen `seen` of the news: false when there is something after all.
-  // After true, awake(). `sends`: whether it takes frames for the cable now, as core 0 does while
-  // the card has room.
-  [[nodiscard]] bool may_sleep(std::size_t core, std::uint32_t seen, bool sends) noexcept {
+  // After true, awake(). `takes`: whether it takes from its inbox now, as it does while it has free
+  // buffers. `sends`: the same of frames for the cable, on core 0 while the card has room.
+  [[nodiscard]] bool may_sleep(std::size_t core, std::uint32_t seen, bool takes,
+                               bool sends) noexcept {
     if (cores() == 1)
       return news() == seen;
     members_[core].flag.prepare_sleep();
-    if (news() == seen && inbox(core).empty() && (!sends || nothing_out()))
+    if (news() == seen && (!takes || inbox(core).empty()) && (!sends || nothing_out()))
       return true;
     awake(core);
     return false;
