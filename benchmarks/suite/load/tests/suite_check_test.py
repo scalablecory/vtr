@@ -253,22 +253,28 @@ class Test(unittest.TestCase):
             'two h3': "vtr's shop speaks HTTP/3 on 1 processor at most so far, and has 2 here"})
         self.assertEqual(len(part.calls), 2)
 
-    def test_requests_under_way_at_the_end_are_said_in_a_cell_that_works(self):
-        def late(file):
-            its = right()
-            its['loads'][0]['runs'][0].update(unanswered=8620, asked=20_000)
-            suite.keep_json(file, its)
-        part = MadeUp(self.folder, does=late)
-        part.run(['many'], ['http1'])
-        why = 'answers, but 8,620 of 20,000 requests under way at the end'
-        self.assertEqual(part.cells, {'many http1': why})
-        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
-        self.assertTrue(good)
-        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
-        self.assertEqual((lines[-3].split()[-1], lines[-1]), ('ok1)', '1) Tokio: ' + why))
-        self.away = [7]  # and a fault still counts
-        part.run(['many'], ['http1'])
-        self.assertEqual(part.cells, {'many http1': 'a thread of the server left its processors'})
+    def test_a_request_that_never_had_its_answer_is_a_fault_and_a_late_one_is_not(self):
+        def ends(**how):
+            def does(file):
+                its = right()
+                its['loads'][0]['runs'][0].update(**how)
+                suite.keep_json(file, its)
+            part = MadeUp(self.folder, does=does)
+            part.run(['many'], ['http1'])
+            return suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
+        lines, good = ends(unanswered=21, asked=20_000)
+        self.assertFalse(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 0 of 1 cells.'), lines[0])
+        self.assertEqual((lines[-3].split()[-1], lines[-1]),
+                         ('1)', '1) Tokio: 21 of 20,000 requests never had an answer'))
+        self.assertTrue(ends(rest_seconds=12.5)[1])
+        # As report.cpp says it (add_silent): one that takes only so many looks like a slow one.
+        self.assertEqual(self.fault(lambda load: load.update(
+            runs=[{**load['runs'][0], 'unanswered': 8620}],
+            report='P50\n6,027 of the 10,000 connections never had an answer: the')),
+                         '6,027 of the 10,000 connections never had an answer')
+        self.away = [7]
+        self.assertTrue(ends()[0][-1].endswith('a thread of the server left its processors'))
 
     def test_each_row_of_the_suite_is_tried(self):
         asked = {**suite_rows.ROWS, 'more': suite_rows.Row('more', 'buy', connections=30_000)}
@@ -332,21 +338,15 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
+        one = suite_check.YET + "vtr on Hyper-V's shop speaks HTTP/3 on 1 processor at most so " \
+                                'far, and has 2 here'
         self.assertEqual(part.cells, {
-            'me http1': '',
-            'me h3': suite_check.YET + 'Windows may ask about its firewall when a program there '
-                                       'speaks HTTP/3 to another machine'})
+            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': one, 'two-rate http1': '',
+            'two-rate h3': one})
         shop = suite.AsMachine(None, types.SimpleNamespace(databases=[0], server=[0]), None, [])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
         self.assertEqual(shop.address('h2c'), ['http://at--listen-h2c', '--http2', '--elsewhere'])
-        self.assertNotIn('--h3-to-machine', shop.address('h3'))
-        # Once somebody has allowed it, and in the words of HTTP/3 alone.
-        self.assertEqual(suite.take_machine(h3=True), 'hyperv')
-        allowed = MadeUp(self.folder, 'hyperv', does=unseen)
-        allowed.made.strayed = lambda shop: False
-        allowed.run(['me', 'browse'], ['h3'])
-        self.assertEqual((allowed.cells['me h3'], allowed.cells['browse h3']), ('', ''))
-        self.assertEqual(len(allowed.starts), 1)
+        # The load tool's guard lets no datagram to a machine without this word.
         self.assertIn('--h3-to-machine', shop.address('h3'))
         self.assertNotIn('--h3-to-machine', shop.address('h2') + shop.address('http1'))
         self.assertEqual(suite.take_machine(['a', 'command']), 'machine')
@@ -364,8 +364,8 @@ class Test(unittest.TestCase):
             lines, good = suite_check.tables_of(self.folder, True, 'hyperv')
             self.assertFalse(good)  # most cells were not tried
             self.assertNotIn('ON LINUX', lines)
-            self.assertIn('Hyper-V chooses the processors of its machine, which has 1 core: no '
-                          'number of it is to be compared.', lines)
+            self.assertIn('Hyper-V chooses the processors of its machine: no number of it is to be '
+                          'compared.', lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         # Beside the others once one of these was tried, and in their own table too.
@@ -373,7 +373,10 @@ class Test(unittest.TestCase):
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
         lines, _ = suite_check.tables_of(self.folder, True)
         two = next(line for line in lines if line.startswith('browse, 2 processors'))
-        self.assertEqual(two.replace('|', '').split()[3:], ['?'] * 15 + ['-'] * 5)
+        self.assertEqual(two.replace('|', '').split()[3:],
+                         ['?'] * 15 + ['ok', '?', '?', '?', '-1)'])
+        shares = next(line for line in lines if line.startswith('me at '))
+        self.assertEqual(shares.split()[-5:], ['-'] * 5)
         # A program must still say what it computed.
         part = MadeUp(self.folder, 'tokio', does=unseen)
         part.made.strayed = lambda shop: False
@@ -453,16 +456,6 @@ class Test(unittest.TestCase):
             on_windows.beside.run = lambda *_, **__: types.SimpleNamespace(
                 returncode=left.pop(0)[0])
             self.assertEqual(on_windows.call_load('load', [4], [], said, 5), 1)
-        left = [(1, wsl), (0, '')]
-
-        def lost(*_, stdout, **__):
-            stdout.write(wsl)
-            stdout.flush()
-            return types.SimpleNamespace(returncode=left.pop(0)[0])
-        on_windows.beside.run = lost
-        with open(os.path.join(self.folder, 'said'), 'w', encoding='ascii') as said:
-            self.assertEqual(on_windows.call_load('load', [4], ['--h3-to-machine'], said, 5), 1)
-        self.assertEqual(len(left), 1)
 
     def test_a_program_or_an_image_of_older_sources_is_told(self):
         self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)

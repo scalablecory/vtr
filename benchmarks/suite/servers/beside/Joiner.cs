@@ -2,20 +2,21 @@
 // The machine cannot reach them, and Windows lets nothing of the machine's in. So this program
 // calls both.
 //
-//   beside.exe join PROCESSORS MACHINE:PORT KIND:COUNT:ADDRESS:PORT...
-//   ... join 5 172.20.1.2:5900 p:100:127.0.0.1:5432 m:2:127.0.0.1:11211
+//   beside.exe join PROCESSORS MACHINE:PORT[-LAST] KIND:COUNT:ADDRESS:PORT...
+//   ... join 5 172.20.1.2:49152-49153 p:50:127.0.0.1:5432 m:2:127.0.0.1:11211
 //   beside.exe through PROCESSORS ADDRESS:PORT...     for a server on Windows (Listen, below)
 //
 // The first line of our input has two secrets of 32 bytes in hex digits, new for each start of the
 // machine. The end of our input ends us: who started the machine ends it when the machine ends. We
-// print one line when COUNT connections of every kind have been parked once.
+// print one line when COUNT connections of every kind have been parked once at each port from PORT to
+// LAST: a machine of several cores has one for each.
 //
 // What goes over one connection to the machine (the shop's image has the other side):
 //   we       the first secret and the letter of the KIND: now it is parked
 //   machine  the second secret, when its program wants a connection of this kind
 //   we       'K' once the database is there; else we close
 //   both     what the database and the program say, until one of them ends
-// When our input ends, the first secret and 'e' tell the machine to end.
+// When our input ends, the first secret and 'e' at PORT tell the machine to end, all its cores.
 //
 // Who listens where the machine was gets the first secret alone, and so no database. Who can stand
 // between us and the machine could pass both on: accepted, since the switch is this computer's own,
@@ -25,7 +26,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 
-sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] theirs)
+sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
 {
     const byte Connected = (byte)'K', End = (byte)'e';
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
@@ -47,12 +48,13 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
         // Never in a message, a wrong one neither.
         if (Convert.FromHexString(Console.In.ReadLine() ?? "", secrets, out _, out var digits)
                 != OperationStatus.Done || digits != secrets.Length || words.Length < 2
-            || !IPEndPoint.TryParse(words[0], out var machine)
-            || machine.AddressFamily != AddressFamily.InterNetwork)
+            || PlacesOf(words[0]) is not { } places)
         {
-            Console.Error.WriteLine("join: two secrets of 32 bytes, and MACHINE:PORT");
+            Console.Error.WriteLine("join: two secrets of 32 bytes, and MACHINE:PORT or "
+                + "MACHINE:PORT-LAST, of 64 ports at most");
             return 2;
         }
+        var machine = places[0];
         IPAddress? from = null;
         if (!IsHere(machine)
             && (from = Switch.WayTo(machine.Address, Switch.AdaptersHere(), out var why)) is null)
@@ -60,7 +62,8 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
             Console.Error.WriteLine($"join: {why}");
             return 2;
         }
-        var joiner = new Joiner(machine, from, secrets[..32], secrets[32..]);
+        var joiner = new Joiner(words[0], from, secrets[..32], secrets[32..]);
+        var kinds = new List<(Kind Kind, int Count)>();
         foreach (var word in words[1..])
         {
             var parts = word.Split(':', 3);
@@ -71,24 +74,41 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
                 Console.Error.WriteLine($"join: not KIND:COUNT:127.0.0.1:PORT: {word}");
                 return 2;
             }
-            joiner.unparked += count;
-            var kind = new Kind((byte)parts[0][0], database);
-            for (var i = 0; i < count; i++)
-                Watch(joiner.KeepOneParked(kind));
+            kinds.Add((new Kind((byte)parts[0][0], database), count));
         }
+        joiner.unparked = places.Length * kinds.Sum(one => one.Count);
+        foreach (var place in places)
+            foreach (var (kind, count) in kinds)
+                for (var i = 0; i < count; i++)
+                    Watch(joiner.KeepOneParked(kind, place));
         var status = await UntilOurInputEnds();
-        await joiner.EndTheMachine();
+        await joiner.EndTheMachine(machine);
         return status;
     }
 
+    /// <summary>The ports of the machine's cores; null when the word is none of ours.</summary>
+    static IPEndPoint[]? PlacesOf(string word)
+    {
+        var parts = word.Split('-');
+        if (parts.Length > 2 || !IPEndPoint.TryParse(parts[0], out var first)
+            || first.AddressFamily != AddressFamily.InterNetwork)
+            return null;
+        var last = first.Port;
+        if (parts.Length == 2 && !int.TryParse(parts[1], out last)
+            || last < first.Port || last > IPEndPoint.MaxPort || last - first.Port >= 64)
+            return null;
+        return [.. Enumerable.Range(first.Port, last - first.Port + 1)
+            .Select(port => new IPEndPoint(first.Address, port))];
+    }
+
     /// <summary>It sees that we are gone too, but only waits for others then.</summary>
-    async Task EndTheMachine()
+    async Task EndTheMachine(IPEndPoint machine)
     {
         using var last = NewSocket();
         using var late = new CancellationTokenSource(Patience);
         try
         {
-            await CallTheMachine(last, End, late.Token);
+            await CallTheMachine(last, machine, End, late.Token);
             last.Shutdown(SocketShutdown.Send);
         }
         catch (Exception why) when (IsAnEnd(why)) // it has gone already
@@ -96,11 +116,11 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
         }
     }
 
-    async Task CallTheMachine(Socket socket, byte letter, CancellationToken stop)
+    async Task CallTheMachine(Socket socket, IPEndPoint place, byte letter, CancellationToken stop)
     {
         if (from is not null)
             socket.Bind(new IPEndPoint(from, 0));
-        await socket.ConnectAsync(machine, stop);
+        await socket.ConnectAsync(place, stop);
         await SendAll(socket, (byte[])[.. ours, letter], stop);
     }
 
@@ -173,7 +193,7 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
     }
 
     /// <summary>Calls the machine again whenever the last connection was taken or lost.</summary>
-    async Task KeepOneParked(Kind kind)
+    async Task KeepOneParked(Kind kind, IPEndPoint place)
     {
         var first = true;
         while (true)
@@ -194,7 +214,7 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
             try
             {
                 using (var late = new CancellationTokenSource(Patience))
-                    await CallTheMachine(socket, kind.Letter, late.Token);
+                    await CallTheMachine(socket, place, kind.Letter, late.Token);
                 if (first && Interlocked.Decrement(ref unparked) == 0)
                     Console.WriteLine($"join: all are parked at {machine} by {Environment.ProcessId}");
                 first = false;

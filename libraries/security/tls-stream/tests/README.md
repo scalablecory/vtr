@@ -47,6 +47,12 @@ an `io::abortable_stream`. Then:
 - a record read through a small lease, and a KeyUpdate request answered by the reading
   side.
 
+## tls_stream_refused_test
+
+One case: a handshake, a message each way and the shutdown, once for each frame that they
+ask of the default pool, with that frame refused. Both ends come to their end each time,
+and the one whose frame it was is told `out_of_space` (`no_space`).
+
 ## tls_record_test (tls)
 
 `tls/alert.hpp`'s domain: every alert's `to_errc`, the kind `raise_alert` throws with

@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import socket
 import sys
 import tempfile
 import time
@@ -105,13 +106,13 @@ class Test(unittest.TestCase):
         self.assertEqual(image, 'IMAGE')
         self.assertEqual(words, [
             '--listen', '0.0.0.0:80', '--listen-h2c', '0.0.0.0:8080', '--listen-tls',
-            '0.0.0.0:443', '--parked', '0.0.0.0:5900', '--parked-secrets', secrets, '--key',
+            '0.0.0.0:443', '--parked', '0.0.0.0:49152', '--parked-secrets', secrets, '--key',
             'KEY\n', '--connections', '20'])
-        self.assertEqual(joined, ['join', '5', '172.20.1.9:5900', 'p:100:127.0.0.1:5001',
+        # It got two processors, 0 and 2: a core for each, and connections that wait at each.
+        self.assertEqual(joined, ['join', '5', '172.20.1.9:49152-49153', 'p:50:127.0.0.1:5001',
                                   'm:2:127.0.0.1:5002'])
         self.assertIn('--network', options)
-        # As many as the page says.
-        self.assertIn('has %s core:' % options[options.index('--cores') + 1], on_hyperv.PLACED)
+        self.assertEqual(options[options.index('--cores') + 1], '2')
         self.assertEqual(options[options.index('--until') + 1], 'shop: ended')
         self.assertNotIn(secrets, ' '.join(options) + self.read('log'))
         self.assertEqual(sorted(os.listdir(self.folder)), [
@@ -124,6 +125,24 @@ class Test(unittest.TestCase):
         self.assertNotEqual(json.loads(self.read('joined'))[1].strip(), secrets)
         again.kill()
         again.wait()
+
+    def test_each_core_has_a_port_and_its_part_of_the_connections(self):
+        self.assertEqual([on_hyperv.parked(cores)['p'] for cores in (1, 2, 3, 8)],
+                         [100, 50, 34, 13])
+        here = on_hyperv.Here(['program'])
+        here.take(8)
+        self.assertEqual((here.cores, len(here.ports)), (['--cores', '8'], 4))
+        # The shop takes them there alone.
+        self.assertGreaterEqual(here.ports[-1], 49152)
+        self.assertLessEqual(here.ports[-1] + 7, 65535)
+        here.take(1)
+        self.assertEqual(here.cores, [])
+        first = on_hyperv.ports_in_a_row(1)
+        with socket.create_server(('127.0.0.1', first)):
+            drawn = iter([first - 1, first + 1])
+            self.put(on_hyperv.random.__dict__, 'randrange', lambda *_: next(drawn))
+            # Of the first two that are drawn one is taken.
+            self.assertEqual(on_hyperv.ports_in_a_row(2), first + 1)
 
     def machine_after_an_end(self):
         os.remove(self.path('stop'))

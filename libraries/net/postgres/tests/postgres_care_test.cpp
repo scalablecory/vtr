@@ -4,7 +4,6 @@
 #include "world.hpp"
 
 #include <array>
-#include <coroutine>
 #include <cstddef>
 #include <map>
 #include <optional>
@@ -12,7 +11,6 @@
 #include <utility>
 #include <vector>
 #include <vtr/arena/arena.hpp>
-#include <vtr/coro/async_frame.hpp>
 #include <vtr/sim/search.hpp>
 #include <vtr/sim/trial.hpp>
 #include <vtr/testing/panics.hpp>
@@ -20,37 +18,6 @@
 namespace {
 
 using namespace world;
-
-// A frame that a test can destroy while it is suspended, as a server does with a request whose
-// client has gone.
-class held {
-public:
-  struct promise_type : async_frame {
-    held get_return_object() {
-      return held(std::coroutine_handle<promise_type>::from_promise(*this));
-    }
-    std::suspend_never initial_suspend() noexcept { return {}; }
-    std::suspend_always final_suspend() noexcept { return {}; }
-    void return_void() noexcept {}
-    void unhandled_exception() { throw; }
-  };
-  explicit held(std::coroutine_handle<promise_type> frame) noexcept : frame_(frame) {}
-  held(held&& from) noexcept : frame_(std::exchange(from.frame_, {})) {}
-  held& operator=(held&& from) noexcept {
-    std::swap(frame_, from.frame_);
-    return *this;
-  }
-  ~held() { destroy(); }
-  void destroy() noexcept {
-    if (frame_)
-      std::exchange(frame_, {}).destroy();
-  }
-  [[nodiscard]] bool done() const noexcept { return !frame_ || frame_.done(); }
-
-private:
-  std::coroutine_handle<promise_type> frame_;
-};
-held hold(task<void> what) { co_await std::move(what); }
 
 task<void> buy_and_wait(place& here, time::duration time) {
   auto buy = co_await here.shop.begin();
@@ -389,6 +356,32 @@ TEST_CASE("postgres: who waits is not forgotten when the server has room again")
         CHECK(read.over && !read.failure);
       },
       {.places = 1});
+}
+
+TEST_CASE("postgres: callers that are destroyed in the moment of their turn keep no place") {
+  run(
+      [](place& here) -> task<void> {
+        const auto asks = [](place& at) -> task<void> {
+          (void)co_await at.shop.one<std::int64_t>(count_products);
+        };
+        const auto goes = [](held& caller) -> task<void> {
+          CHECK(!caller.done());
+          caller.destroy();
+          co_return;
+        };
+        for (int round = 0; round < 100; ++round) { // more than there are places
+          auto buy = co_await here.shop.begin();
+          (void)co_await buy.execute(take_one, std::int64_t{1});
+          held caller = hold(asks(here));
+          (void)co_await here.wait(10_ms);
+          // The commit gives the connection back and wakes the caller, which goes before it runs.
+          co_await vtr::when_all(buy.commit(), goes(caller));
+        }
+        CHECK_EQ(times(here, count_products), 0u);
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        CHECK_EQ(times(here, count_products), 1u);
+      },
+      {.connections = 1, .within = 5_s});
 }
 
 TEST_CASE("postgres: of two busy connections the one whose statement has just begun is taken") {

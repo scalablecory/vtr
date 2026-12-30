@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A shop of Linux that behaves as vtr's shop in a machine of its own does toward the suite: it
 reaches no database and takes the connections that wait at its port --parked (Joiner.cs has the
-words). So all but the machine itself can be tried (on_hyperv.Here):
+words), or with --cores N at the N from there on, here one set for all cores. So all but the machine
+itself can be tried (on_hyperv.Here):
 
   suite_check.py FOLDER --machine "benchmarks/suite/load/tests/made_up_machine.py SHOP"
 
@@ -50,11 +51,12 @@ def go(work, *args):
 class Parked:
     """The connections that wait, by the letter of the database."""
 
-    def __init__(self, port, secrets):
+    def __init__(self, port, cores, secrets):
         self.ours, self.theirs = secrets[:32], secrets[32:]
         self.waiting = {b'p': queue.SimpleQueue(), b'm': queue.SimpleQueue()}
         self.ended = threading.Event()
-        go(self.accept, socket.create_server(('127.0.0.1', port), backlog=256))
+        for each in range(port, port + cores):
+            go(self.accept, socket.create_server(('127.0.0.1', each), backlog=256))
 
     def accept(self, listener):
         while True:
@@ -140,7 +142,8 @@ def main():
     threading.stack_size(1 << 18)
     shop, *words = sys.argv[1:]
     said = dict(zip(words[::2], words[1::2]))
-    parked = Parked(int(said.pop('--parked').rpartition(':')[2]),
+    cores = int(said.pop('--cores', 1))
+    parked = Parked(int(said.pop('--parked').rpartition(':')[2]), cores,
                     bytes.fromhex(said.pop('--parked-secrets')))
     said['--postgres'], said['--memcached'] = parked.stand_for(b'p'), parked.stand_for(b'm')
     # Windows does not reach the ports of vtr's shop in WSL, which are IPv6's with an IPv4 address.
@@ -159,6 +162,7 @@ def main():
                 host, _, port = door.partition(':')
                 go(lead, socket.create_server((host, int(port)), backlog=1024),
                    int(said[name].rpartition(':')[2]))
+            print('cores %d' % cores)
             print('address 10.0.2.15 at %d ms since power-on' % (
                 (time.monotonic() - began) * 1000), flush=True)
         while server.poll() is None and not parked.ended.wait(0.2):

@@ -119,12 +119,16 @@ seconds unless told, and a connection 10 seconds to open. A message before the e
 sign-in has 64 KiB at most, and a password's rounds 10,000,000; an answer has no limit but
 the memory. A single row can have 1 GiB, as in PostgreSQL.
 
+A connection that many share has 64 statements under way at most. All others wait in the
+pool, and are served in the order in which they came, transactions too. A single statement
+passes a transaction only while no connection can be lent to that one.
+
 A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
 before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
 for want of places the next try is a second later.
 
 All memory is the default pool's. A call takes its request, 352 bytes, and two frames: of
-216 and 936 bytes with Clang, 432 and 632 with GCC, and one of 440 or 504 while it waits
+216 and 960 bytes with Clang, 432 and 648 with GCC, and one of 456 or 528 while it waits
 for a connection. Its statement and values go into the connection's buffer. A connection
 at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a frame of
 12 to 15 KiB for the names and the tries beside it. (`tools/frames/frames.py list` on
@@ -167,7 +171,9 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   layers without I/O, each length and order that a server can get wrong.
 - `postgres_database_test` (20 cases): the calls and their answers.
 - `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
-- `postgres_care_test` (21 cases): what a caller is told, against what was done.
+- `postgres_care_test` (22 cases): what a caller is told, against what was done.
+- `postgres_turn_test` (13 cases): who is served next when there are more than places, and
+  that nobody waits for ever, whatever happens to callers and connections by chance.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
 - `postgres_memory_test` (1 case): each allocation refused in turn.
@@ -191,3 +197,7 @@ system's are in each number, and PostgreSQL's own work is in none:
 | one row, one statement after the other | 13,054 |
 | one row, 64 statements at once on 2 connections | 1,672 |
 | 1,000 rows | 245,627 |
+
+How many statements share a connection was counted in instructions (`tools/perf/insn.py`),
+with 2,000 at once on 2 connections: 12,381 for each with at most 64 on one, 12,506 with
+32, 12,415 with 128. One after the other it is 14,986.

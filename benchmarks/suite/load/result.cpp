@@ -119,6 +119,7 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
             .idle_lost = its.idle_lost,
             .unanswered = its.unanswered,
             .new_connections = its.connected_in_time,
+            .rest_seconds = static_cast<double>(its.rest.ns) / 1e9,
             .server_share = std::nullopt,
             .server_busiest_thread = std::nullopt,
             .new_sessions = std::nullopt,

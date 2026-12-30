@@ -13,6 +13,10 @@ Usage guide unchanged: a program sees no difference.
 - `database_stats::behind`: statements that were sent while their connection still owed an
   answer to somebody else; those of one transaction do not count behind each other.
 Usage guide unchanged: it does not show the counts.
+- Whoever waits for a connection is served in the order of coming. Thousands of statements
+  could stand on the one connection that is never lent, while those that came later got
+  the others. A connection has 64 at most now, and the rest wait in the pool.
+Usage guide unchanged: a program calls it as before.
 - `vtr/postgres/session.hpp`, `startup.hpp`, `sign_in.hpp` and `message.hpp`: the protocol
   without I/O, and SCRAM-SHA-256.
 - `vtr/postgres/testing/`: a made-up server, and `beside`, which runs a program next to
