@@ -78,7 +78,7 @@ IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
-LONGEST_LOOK = 2  # seconds (look_seconds in load/main.cpp); shorter when the run is
+LONGEST_LOOK = 2  # seconds (look_seconds in load/shares.cpp); shorter when the run is
 # The seconds of a run at a share that missed its mark. A runtime computes unevenly: ASP.NET Core,
 # warm and at one rate, was some 4 points off from one second to the next. The load tool reckons
 # from its looks how long the run has to be for that (load/steady_rate.hpp).
