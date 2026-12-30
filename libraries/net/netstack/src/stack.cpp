@@ -129,13 +129,22 @@ bool stack::poll() noexcept {
     service_timers(now);
     progress = true;
   }
-  // Resume everything queued so far; wakeups queued while resuming wait for the next poll.
+  // Those queued while others are resumed wait for the next poll, and so do those that are left
+  // when the turn is over: meanwhile the device is read.
+  turn_began_ = now;
   intrusive_list<wait_node, wake_hook> batch;
-  while (auto* w = wake_list_.pop_front())
-    batch.push_back(*w);
+  for (std::size_t left = most_in_a_turn; left != 0 && !wake_list_.empty(); --left)
+    batch.push_back(*wake_list_.pop_front());
   while (auto* w = batch.pop_front()) {
     progress = true;
     w->handle.resume();
+    if (!batch.empty() && clock_.now() - turn_began_ >= longest_turn)
+      break;
+  }
+  while (!batch.empty()) { // in their order, before who came since
+    wait_node& last = batch.back();
+    batch.erase(last);
+    wake_list_.push_front(last);
   }
   return progress;
 }

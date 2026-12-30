@@ -11,10 +11,10 @@
 //
 // The stack is an io::event_source with no dependency on the executor: socket operations
 // suspend on intrusive waiters, protocol processing (which runs inside device completions)
-// only queues wakeups, and poll() resumes them and services timers. next_deadline() tells
-// the run loop when poll() must run again. Frames enter through input() (see
-// receive_loop() in device.hpp) and leave through the transmit function the composition
-// root attaches (attach_device() there).
+// only queues wakeups, and poll() services timers and resumes who was woken, in turns of a
+// millisecond (detail::longest_turn). next_deadline() tells the run loop when it must run again.
+// Frames enter through input() (receive_loop() in device.hpp) and leave through the transmit
+// function the composition root attaches (attach_device() there).
 #pragma once
 
 #include <array>
@@ -1049,8 +1049,7 @@ private:
   void service_timers(time::instant now) noexcept;
   void service_connections(time::instant now) noexcept; // due TCP timers
   void recompute_deadline() noexcept;                   // exact, by scanning every timer source
-  // Lowers next_deadline_ to `t` (O(1)); a deadline that is canceled later only causes an
-  // early service_timers(), which recomputes.
+  // Lowers next_deadline_ to `t`; one that is canceled later only causes an early service_timers().
   void note_deadline(time::instant t) noexcept {
     if (t < next_deadline_)
       next_deadline_ = t;
@@ -1238,7 +1237,8 @@ private:
   time::instant announce_at_ = time::instant::max(); // the second announcement (RFC 5227 2.3)
   void (*lost_hook_)(void*) noexcept = nullptr;
   void* lost_ctx_ = nullptr;
-  intrusive_list<wait_node, wake_hook> wake_list_;
+  intrusive_list<wait_node, wake_hook> wake_list_; // who poll() resumes, in this order
+  time::instant turn_began_{};                     // the last poll(), for detail::longest_turn
   tcp_pools tcp_pools_; // the connections' buffers (alloc_conn leases, release_conn returns)
   time::instant next_deadline_ = time::instant::max();
   // While set, TCP output waits for this retry instead of taking segments it may not be

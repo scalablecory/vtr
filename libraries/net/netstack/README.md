@@ -305,6 +305,12 @@ Single core. The stack is an `io::event_source`; `poll()` resumes queued wakeups
 timers, `next_deadline()` bounds the run loop's sleep. Protocol processing never resumes
 a coroutine.
 
+While `poll()` resumes, nobody reads the device, and what its ring has no room for is
+lost. So it resumes in turns: 64 at most, and none after the first millisecond; who is
+left keeps the place in line, and `next_deadline()` is then now. An `accept()` goes on at
+once with the next client while the turn lasts, and else goes to the end of that line. One
+coroutine that computes for longer makes the turn that long: it has to pause by itself.
+
 Several cores: one stack per core, each over its own queue pair of a multiqueue device,
 all with the same MAC and addresses (decision 0029). `vtr/net/steering.hpp` decides which
 core a received frame belongs to (`net::steer`: a keyed hash of a service flow's addresses
@@ -721,14 +727,15 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
-  `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
-  features off), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held
-  against what the stack then does with it) and `netstack_steering_test`: simulated hosts
-  on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven
-  from a raw peer, with loss, duplication, jitter and corruption; the stream and datagram
-  contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the
-  tables and connection chunks, buffers leased and refused, owned writes, send marks,
-  per-core steering.
+  `netstack_turns_test` (7: thousands ready at once), `netstack_ipv4_test`,
+  `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
+  `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held against what the
+  stack then does with it) and `netstack_steering_test`: simulated hosts on a shared
+  segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw
+  peer, with loss, duplication, jitter and corruption; the stream and datagram contract
+  suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the tables and
+  connection chunks, buffers leased and refused, owned writes, send marks, per-core
+  steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

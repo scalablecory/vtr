@@ -161,8 +161,9 @@ for each core. For the owner: point it at any server and read the table.
           (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [ ] 10,000 connections by h2 fail there: connections end without a word, and 1,215
-            never had an answer. Under KVM all have theirs. The cause is not known
-            ([counts](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
+            never had an answer. Under KVM all have theirs. The cause is not shown yet
+            ([counts, and what it is
+            not](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.

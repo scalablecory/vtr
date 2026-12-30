@@ -186,13 +186,33 @@ The shop's image on one core, `browse`, 12 s, one run each on 2026-12-29:
 The machine said once that memcached says nothing, and then that it answers again. At its
 end 13 handlers still waited for PostgreSQL. Under KVM no request was lost in five runs at
 1,813 to 2,788 a second. A server that is only slow must not lose anything, so this is a
-fault, and its cause is not known. To tell apart, by counts:
+fault, and its cause is not shown yet.
 
-- the core works for so long without giving way that the time of a call to memcached or
-  PostgreSQL runs out although its answer is there;
-- the network card's ring or a pool of buffers is empty, segments get lost, and TCP gives
-  the connections up;
-- a time limit of ours ends connections that only wait for their turn.
+A run with counters on Hyper-V: 386 requests a second, 5,338 connections without an
+answer. The loop came back late seven times, by 50 to 135 ms. The card counted no lost
+frame, but 1,948 segments came out of order, 2,786 were sent again, 86 time-outs ran out,
+and the clients reset 7,084 connections. 653 questions to memcached waited up to 2.8 s,
+then it was called silent. The joiner had 16,353 bytes under way, of the 16,384 that our
+receive window lets it have.
+
+What is known, and what each is worth:
+
+- **memcached was given up though it answered late.** Its patience began when the question
+  was asked, whatever came meanwhile. Repaired in `memcached`: a server that answers is
+  not silent, and a program that was away reads before it judges.
+- **Long passes of `stack::poll()`.** They are bounded now (`netstack_turns_test`), but
+  they are not the cause of the lost frames under KVM. Three runs each, by turns, h2 with
+  10,000: 20,549, 17,585 and 34,527 frames lost at the tap before, and 22,398, 34,264 and
+  21,120 after, with 3,516 to 4,526 and 3,414 to 3,967 requests a second. There the frames
+  go when 10,000 clients begin at once, on 1,256 places, and at the end. TCP repairs all.
+- **Passes up to 0.7 s under KVM were the host's,** which gives a guest its memory page by
+  page and does not count that as stolen time. Give QEMU `-mem-prealloc` for a trial. What
+  was ours was an accept loop: 33 to 39 ms at a time.
+- **Frames that Windows drops before our card's count** are not looked at yet. The receive
+  buffer of 1 MiB (`adapter_options::receive_pages`) holds some 500, and 10,000 clients
+  begin at once. Windows counts them, for each adapter of a machine: `typeperf.exe -si 1`
+  with `\Hyper-V Virtual Network Adapter(*)\Dropped Packets Outgoing/sec`, and `Incoming`.
+- **The joiner's window**: [phase 16](phase-16-details.md#a-receive-window-that-grows).
 
 ## What the first page looks like
 

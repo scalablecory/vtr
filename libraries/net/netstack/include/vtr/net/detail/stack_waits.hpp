@@ -47,6 +47,13 @@ inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
 // An empty receive pool is retried after 1 ms, doubling to 64 ms (receive_loop).
 inline constexpr time::duration rx_pool_max_delay = time::milliseconds(64);
 
+// How long one poll() resumes who waits; the last one may begin just before that is over. Until
+// poll() returns nobody reads the device, and a card with room for 256 frames is full after 3 ms
+// of full frames at 1 Gbit/s, sooner when they are small.
+inline constexpr time::duration longest_turn = time::milliseconds(1);
+// The most that one poll() resumes, however little each of them does.
+inline constexpr std::size_t most_in_a_turn = 64;
+
 // A socket's slot: its 32-bit number and the generation it was taken in.
 struct handle_id {
   std::uint32_t index = 0xffffffff;

@@ -37,3 +37,35 @@ their time by h2 on Hyper-V, and for 98 % by HTTP/1.1, so the machine is what is
 The trace to take: the image's own profile with 10,000 connections by h2c and by HTTP/1.1,
 in turn, for the same number of answers; then the instructions of an answer beside the
 cache misses, since 10,000 HTTP/2 connections hold more memory than 32.
+
+## A receive window that grows
+
+Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
+(`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
+`net-config` does not offer the setting. The shop's few connections to its databases carry
+everybody's answers, and the sender of one stood with 16,353 bytes under way, so at a
+round trip of 53 to 93 ms it gets some 300 KB a second at most. 64 KiB for all is no
+answer: 10,000 connections would take 640 MB.
+
+Wanted: a window that grows while the reader keeps up and the window is what limits the
+sender, up to a bound, and goes back when the memory is wanted. The smaller step is a size
+for each listener and each connect. First a trial with a larger size for the whole stack,
+to see what it is worth.
+
+## Who else lets everybody go on at once
+
+`stack::poll()` and `accept()` go in turns of a millisecond. The others, by reading and by
+the trial image's counts with 10,000 connections:
+
+| Who | Bound | |
+|---|---|---|
+| netstack's TCP timers due at once | none | 17 to 20 ms for some 82 due, on a computer in use; not shown alone |
+| Output that waited for the card | none | each one that still finds no room is cheap |
+| The executor's queue | 64, not by time | 16 to 25 ms seen in one pass |
+| The executor's timers | none | what is due only goes into the queue |
+| Semaphore, event, mailbox | the queue's 64 | they post, and resume nobody themselves |
+| `postgres` and `memcached` after an answer | the queue's 64 | they set events |
+| io_uring, IOCP, RIO | none | the kernel reads the card there |
+
+The executor's pass by time as well as by count costs a clock read for some resumptions,
+and it is not shown yet that a program needs it.
