@@ -22,12 +22,13 @@
 // (<vtr/web/test_services.hpp>: discard and chargen; without the right to listen on ports 9 and 19
 // run returns 1). web::link_local is accepted and needs nothing here (the OS owns the addresses,
 // link-local ones included), and web::zoned_display too (the process has no display).
-// web::connection_limit sets the connections served at once over
-// every port (web_host::default_connection_limit without it); the kernel owns the TCP tables.
+// web::connection_limit sets the connections served at once over every port; without it as many
+// are as the process may have descriptors for (served_connections). The kernel owns the TCP tables.
 #pragma once
 
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <span>
 #include <tuple>
 #include <type_traits>
@@ -144,6 +145,21 @@ constexpr unsigned long long descriptors_needed(unsigned connections) noexcept {
 // web::connection_limit) when the limit cannot hold descriptors_needed(connections), so the
 // connection limit's 503 answers before accept could fail.
 void reserve_descriptors(unsigned connections) noexcept;
+// Descriptors that a host without a connection limit keeps free besides descriptor_reserve:
+// a connection past those it can hold is accepted on one of them, told 503 and closed.
+inline constexpr unsigned refusal_descriptors = 64;
+// The connections that RLIMIT_NOFILE (raised as reserve_descriptors does) has room for; exits
+// the process (status 2, with a message) when that is none.
+unsigned connections_by_descriptors() noexcept;
+// The connections a host with these options serves at once: web::connection_limit's, or
+// without one as many as it has descriptors for. Nothing is reserved for them in advance.
+template <class... Options>
+unsigned served_connections(std::tuple<const Options&...> options) noexcept {
+  if constexpr (web_host::has_option<connection_limit, Options...>)
+    return web_host::connection_limit_of(options);
+  else
+    return connections_by_descriptors();
+}
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
 // unblocked, so they end the process the default way.
 vtr::task<void> watch_signals(uring::ring& ring, io::cancel_source& stop);
@@ -263,7 +279,8 @@ using served_listener_type =
 template <bool V6>
 io::result<served_listener_type<V6>> listen_on(uring::ring& ring, std::uint16_t port,
                                                std::uint32_t limit) {
-  constexpr int backlog = 128;
+  // The system's most (net.core.somaxconn cuts it): a client past it waits a second.
+  constexpr int backlog = std::numeric_limits<int>::max();
   const uring::tcp_options options{.nodelay = true};
   return io::legacy_open([&] {
     if constexpr (V6)
@@ -293,7 +310,7 @@ struct plain_server {
   // The options are none but the event log, which the run serves, and the limit.
   template <class... Options>
   explicit plain_server(std::tuple<const Options&...> options) noexcept
-      : connections_(web_host::connection_limit_of(options)) {}
+      : connections_(served_connections(options)) {}
   // Nothing more to open.
   bool open(uring::ring&) noexcept { return true; }
   // Nothing of the ring's to give back.
@@ -314,7 +331,7 @@ struct plain_server {
   [[nodiscard]] const http::server_stats& server_stats() const noexcept { return stats_; }
 
 private:
-  unsigned connections_;       // served at once (web::connection_limit, or the default)
+  unsigned connections_;       // served at once (served_connections)
   http::server_stats stats_{}; // the server's, while serve runs
 };
 
@@ -500,6 +517,12 @@ inline constexpr bool live_in = false;
 template <class... Options>
 inline constexpr bool live_in<std::tuple<const Options&...>> =
     web_host::has_option<live_log, Options...>;
+// Whether `Options` (as stable_in's) has web::connection_limit.
+template <class Options>
+inline constexpr bool limited_in = false;
+template <class... Options>
+inline constexpr bool limited_in<std::tuple<const Options&...>> =
+    web_host::has_option<connection_limit, Options...>;
 
 // What every run shares: the ring, the executor, the HTTP listener on settings.port (dual-stack
 // with web::ipv6: `V6`), the fetcher's parts when the table takes one, the NTP part with web::ntp
@@ -532,13 +555,18 @@ int run_with(Server& server, const Options& options, State&&... state) {
   using served_type = web_host::served_handler<
       typename application_type::router_type,
       web_host::served_events_for<metered_in<Options>, typename log_type::events_type>>;
-  reserve_descriptors(web_host::connection_limit_of(options));
+  const unsigned limit = served_connections(options);
+  // The completion queue for a connection limit: a receive and a send each at most, and the
+  // listeners' and services' few (init clamps it to the kernel's largest). Without one it has
+  // the usual size, and the kernel keeps what does not fit (uring::ring::init).
+  unsigned operations = uring::ring::default_operations;
+  if constexpr (limited_in<Options>) {
+    reserve_descriptors(limit);
+    operations = (limit < uring::ring::max_completions ? 2 * limit : limit) + 64;
+  }
   install_signals();
-  // The completion queue for the connection limit: a receive and a send each at most, and
-  // the listeners' and services' few (init clamps it to the kernel's largest).
-  const unsigned limit = web_host::connection_limit_of(options);
   uring::ring ring;
-  if (!ring.init(256, (limit < uring::ring::max_completions ? 2 * limit : limit) + 64)) {
+  if (!ring.init(256, operations)) {
     std::fprintf(stderr, "io_uring is not available\n");
     return 1;
   }
