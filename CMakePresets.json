@@ -103,6 +103,12 @@
       }
     },
     {
+      "name": "linux-clang-native",
+      "inherits": "linux-clang",
+      "displayName": "linux-clang for the processor that builds it, for benchmarks/suite/techempower.md alone",
+      "cacheVariables": { "CMAKE_CXX_FLAGS": "-march=native" }
+    },
+    {
       "name": "linux-aarch64",
       "inherits": ["base", "async-frames"],
       "displayName": "Linux AArch64, Clang 20 cross, tests under qemu-aarch64",
@@ -160,6 +166,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
     },
     {
+      "name": "windows-clang-native",
+      "inherits": "windows-clang",
+      "displayName": "windows-clang for the processor that builds it, for benchmarks/suite/techempower.md alone",
+      "environment": { "CXXFLAGS": "-march=native" }
+    },
+    {
       "name": "wasm",
       "inherits": "base",
       "displayName": "WebAssembly modules for a browser (wasm32, freestanding, Clang 20), tested in a headless one",
@@ -175,6 +187,7 @@
     { "name": "linux-fuzz", "configurePreset": "linux-fuzz" },
     { "name": "linux-coverage", "configurePreset": "linux-coverage" },
     { "name": "linux-fma", "configurePreset": "linux-fma" },
+    { "name": "linux-clang-native", "configurePreset": "linux-clang-native" },
     { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" },
     { "name": "kvm-x86_64-1core", "configurePreset": "kvm-x86_64-1core" },
@@ -183,6 +196,7 @@
     { "name": "qemu-riscv32", "configurePreset": "qemu-riscv32" },
     { "name": "qemu-aarch64-kernel", "configurePreset": "qemu-aarch64-kernel" },
     { "name": "windows-clang", "configurePreset": "windows-clang" },
+    { "name": "windows-clang-native", "configurePreset": "windows-clang-native" },
     { "name": "wasm", "configurePreset": "wasm" }
   ],
   "testPresets": [
