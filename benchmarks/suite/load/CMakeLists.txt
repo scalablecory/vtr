@@ -42,7 +42,8 @@ if(WIN32)
   vtr_test(NAME load_look_windows_test SOURCES tests/load_look_windows_test.cpp server_process.cpp
     server_process_windows.cpp windows_calls.cpp DEPS async-io time)
   if(TARGET load_look_windows_test)
-    target_link_libraries(load_look_windows_test PRIVATE iphlpapi ntdll shell32 ws2_32)
+    target_link_libraries(load_look_windows_test PRIVATE iphlpapi ntdll shell32 ws2_32
+      advapi32)
   endif()
 endif()
 if(NOT WIN32)

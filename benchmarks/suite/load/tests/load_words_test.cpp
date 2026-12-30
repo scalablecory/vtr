@@ -492,20 +492,43 @@ TEST_CASE("load: a page that changes is said to, and what alone was checked") {
   CHECK(has(told(what, {seen}), "\nThe page changes: "));
 }
 
-TEST_CASE("load: a tool that stood still for longer than the P99 says so") {
-  const load::options what = *typed({"localhost", "--rate", "1000"});
-  const auto with = [&](time::duration late, time::duration longest) {
-    load::tally seen = ten_seconds(1000, 1_ms);
-    seen.lateness.add(late);
-    seen.latency.add(longest);
-    return told(what, {seen});
+TEST_CASE("load: a tool that stood still for as long as the P99 needs says so, by any load") {
+  using flaws = std::vector<std::string>;
+  // Of 10 s, `times` standstills so long, and a server that takes `each` for a request.
+  const auto with = [](int times, time::duration late, time::duration each) {
+    load::tally seen = ten_seconds(1000, each);
+    for (int i = 0; i < times; ++i)
+      seen.stands.add(late);
+    return seen;
   };
-  CHECK(has(with(16_ms, 17_ms),
-            "\nAt least once the tool itself stood still, for 16.0 ms, which is longer than the "
-            "P99 above: the longest times are its own, and in a short run the P99 can be too.\n"));
-  CHECK(!has(with(1_ms - 100_us, 1_ms), "stood still")); // within the P99
-  CHECK(!has(with(8_ms, 17_ms), "stood still"));         // the longest time is another's
-  CHECK(has(with(9_ms, 17_ms), "stood still"));
+  for (const load::options& what :
+       {*typed({"localhost"}), *typed({"localhost", "--rate", "1000"})}) {
+    const load::tally seen = with(10, 16_ms, 1_ms);
+    CHECK(has(told(what, {seen}),
+              "\nFor 1.6 % of the time the tool itself stood still, at most 16.0 ms at once: what "
+              "waited meanwhile is among the slowest answers, so the P99 is the tool's as much as "
+              "the server's.\n"));
+    CHECK(load::flaws(what, 1, {&seen, 1}, {}) == flaws{"the tool stood still"});
+    CHECK(!has(told(what, {with(6, 16_ms, 1_ms)}), "stood still"));   // under one in a hundred
+    CHECK(!has(told(what, {with(10, 16_ms, 40_ms)}), "stood still")); // the server's own time
+    CHECK(has(told(what, {with(10, 16_ms, 30_ms)}), "stood still"));
+    CHECK(!has(told(what, {seen, ten_seconds(1000, 1_ms)}), "stood still")); // half of the time
+    CHECK(!has(load::report(what, 2, true, {{seen}}, {}), "stood still"));   // of one of two
+  }
+}
+
+TEST_CASE("load: a thread stood still when it was 2 ms late, and of several the longest is told") {
+  load::stand_stills one;
+  one.add(2_ms - 1_us);
+  CHECK_EQ(one.together.ns, 0);
+  one.add(2_ms);
+  one.add(5_ms);
+  one.add(3_ms);
+  load::stand_stills other;
+  other.add(4_ms);
+  other.add(one);
+  CHECK_EQ(other.together.ns, (14_ms).ns);
+  CHECK_EQ(other.longest.ns, (5_ms).ns);
 }
 
 TEST_CASE("load: a rate that was not held, and what went wrong, stand under the table") {

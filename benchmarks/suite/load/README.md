@@ -741,7 +741,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (50 cases): what is typed, the first look, and every line of the
+- `load_words_test` (51 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
@@ -784,7 +784,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   connection's 8 in one piece, and the test sees no other processes: then the counts stay
   within 2 %, also with five other programs on the same two processors. The processor time
   (1.3 and 1.5 us) has a bound only where the processor does not count.
-- `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
+- `load_warm_up_test`: the program against a server that becomes faster after 3 seconds;
+  and that it says so when it stood still itself, with and without a rate.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, another program on this program's processor, the length
   of a run that the looks chose, and the connections that a server took that waits for 20
@@ -821,10 +822,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   it ran on the processors of its shell, the server, this program and the databases apart.
   The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
-  over loopback, and which servers it refuses. `load_look_windows_test` (4 cases,
+  over loopback, and which servers it refuses. `load_look_windows_test` (6 cases,
   Windows): a look at a server while the load runs computes less than a fourth of what a
-  list of the computer's threads takes, and sees a new thread's work; a new process is
-  found by the look after the run; and the first look does not wait for the clock's pace.
+  list of the computer's threads takes, and with 100 threads less than a millisecond, and
+  sees a new thread's work; a process that began or ended is found by the look after the
+  run; of a server with a process that is hidden nothing is told; and the first look does
+  not wait for the clock's pace.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
   words the image gets, which run's address counts, how a start fails, and that the
   machine is told to end.

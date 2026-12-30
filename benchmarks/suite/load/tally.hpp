@@ -52,10 +52,28 @@ struct piece_tally {
 inline constexpr vtr::time::duration quiet_ends = vtr::time::seconds(5);
 inline constexpr vtr::time::duration waits_at_most = vtr::time::seconds(30);
 
+// How long a thread that makes the load did not get to its work, though it wanted to: it had no
+// processor, or too much to do at once.
+struct stand_stills {
+  static constexpr vtr::time::duration least = vtr::time::milliseconds(2); // less does not count
+  vtr::time::duration together{}, longest{};
+  void add(vtr::time::duration late) noexcept {
+    if (late < least)
+      return;
+    together = together + late;
+    longest = std::max(longest, late);
+  }
+  void add(const stand_stills& other) noexcept {
+    together = together + other.together;
+    longest = std::max(longest, other.longest);
+  }
+};
+
 // What one thread saw, or several together.
 struct tally {
-  histogram latency;  // of the right answers, and the waits of the unanswered
-  histogram lateness; // of the tool: from when a request could go out until it did
+  histogram latency;   // of the right answers, and the waits of the unanswered
+  histogram lateness;  // of the tool: from when a request could go out until it did
+  stand_stills stands; // of the tool too, from the measured time's beginning to the last answer
   // The requests that count (the top of worker.hpp): asked is the sum of the nine below it.
   std::uint64_t asked = 0;
   std::uint64_t right = 0;
@@ -167,6 +185,7 @@ struct tally {
     cold_right += other.cold_right;
     latency.add(other.latency);
     lateness.add(other.lateness);
+    stands.add(other.stands);
     asked += other.asked;
     right += other.right;
     wrong_status += other.wrong_status;

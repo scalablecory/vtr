@@ -171,6 +171,7 @@ struct doubts {
   double share = 0;   // the median, when it is known
   double busiest = 0; // of all runs
   bool rate_not_held = false, tool_late = false;
+  double tool_stood = 0; // the part of the time, when that is long enough to be the P99
   bool share_moved = false;
   bool one_thread_full = false; // while the server's processors are not
   bool server_in_line = false;
@@ -216,6 +217,11 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
   const tally& all = in.all;
   const std::string own =
       "P50 " + time_text(all.lateness.within(500)) + ", P99 " + time_text(all.lateness.within(990));
+  if (in.tool_stood > 0)
+    out += "For " + percent(in.tool_stood) + " of the time the tool itself stood still, at most " +
+           time_text({all.stands.longest, false}) +
+           " at once: what waited meanwhile is among the slowest answers, so the P99 is the "
+           "tool's as much as the server's.\n";
   if (what.rate > 0) {
     const std::uint64_t all_seconds = std::uint64_t{what.seconds} * runs;
     if (in.rate_not_held)
@@ -227,11 +233,6 @@ void add_whose_times(std::string& out, const options& what, std::size_t runs, co
            own + ".\n";
     if (in.tool_late)
       out += "That is over a tenth: these times are the tool's as much as the server's.\n";
-    if (const auto longest = all.lateness.most().time;
-        longest > all.latency.within(990).time && longest * 2 > all.latency.most().time)
-      out += "At least once the tool itself stood still, for " + time_text(all.lateness.most()) +
-             ", which is longer than the P99 above: the longest times are its own, and in a short "
-             "run the P99 can be too.\n";
     return;
   }
   if (in.tool_late)
@@ -305,6 +306,12 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
   out.rate_not_held = what.rate > 0 && !held(all);
   out.tool_late = all.lateness.within(500).time * 10 > all.latency.within(500).time ||
                   all.lateness.within(990).time * 10 > all.latency.within(990).time;
+  // Then one request in a hundred waited for it. A P99 of twice its length has another reason. In
+  // runs that were like others these parts were under 0.8 %, on a busy Windows too.
+  const double stood = static_cast<double>(all.stands.together.ns) /
+                       (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
+  if (stood >= 0.01 && all.stands.longest * 2 > all.latency.within(990).time)
+    out.tool_stood = stood;
   if (!server.shares.empty()) {
     out.share = median(server.shares);
     if (!server.busiest.empty())
@@ -524,6 +531,8 @@ std::vector<std::string> flaws(const options& what, std::size_t threads,
     out.push_back("the tool was busy");
   if (in.tool_late)
     out.push_back("the tool was late");
+  if (in.tool_stood > 0)
+    out.push_back("the tool stood still");
   if (in.all.datagrams_lost != 0)
     out.push_back("the tool lost datagrams");
   for (std::size_t i = 0; i < runs.size(); ++i)

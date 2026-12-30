@@ -229,8 +229,11 @@ int measure(const load::options& what) {
       return 2;
     }
     on.processors = what.server_processors != 0 ? what.server_processors : its.given;
-    if (its.all != 0) // else it has ended since
+    if (its.all != 0)
       on.process = std::move(*process);
+    else
+      complain(process->name() + " has ended, or this program may not look into all of it: so " +
+               "nobody tells how much it computes");
   } else if (const auto its = mix != nullptr && what.server_pid.empty()
                                   ? load::machine_times(what, on.whom, on.server.at)
                                   : std::nullopt) {

@@ -212,6 +212,7 @@ private:
     }
     (void)co_await loop_->sleep_until(from_);
     counting_ = true; // from now on every request that ends counts
+    scope.start(note_stands(scope.token()));
     seen_.asked += under_way_;
     const thread_use before = until_now();
     if (what_.enough != nullptr)
@@ -235,6 +236,16 @@ private:
     while (what_.looked != nullptr && !what_.looked->load() && loop_->now() < end_ + what_.patience)
       (void)co_await loop_->sleep_for(tick);
     scope.cancel();
+  }
+  // Wants to be woken every `tick`, and notes how much later than that it was: as late were all
+  // answers that came meanwhile, and all requests that were to go out.
+  vtr::task<void> note_stands(vtr::io::cancel_token stop) {
+    for (instant next = loop_->now();; next = loop_->now() + tick) {
+      const auto slept = co_await loop_->sleep_until(next, stop);
+      if (!slept)
+        co_return;
+      seen_.stands.add(loop_->now() - next);
+    }
   }
   [[nodiscard]] thread_use until_now() const {
     return what_.thread_until_now != nullptr ? what_.thread_until_now() : thread_use{};
