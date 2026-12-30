@@ -59,7 +59,9 @@ def run(program, args, processors, **options):
     try:
         return subprocess.run(
             [starter(program), 'run', mask(processors), path(program), *args], stdin=ours,
-            cwd='/mnt/c', check=False, **options)
+            cwd='/mnt/c', check=False,
+            # For what it asks of database.py, here in WSL again.
+            env={**os.environ, 'WSLENV': 'VTR_BENCH'}, **options)
     finally:
         os.close(ours)
         os.close(theirs)

@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
 import database  # noqa: E402
+import on_windows  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
 
@@ -64,9 +65,9 @@ class Test(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix='suite-check-test-')
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        self.addCleanup(setattr, suite_check.processors, 'strays', suite_check.processors.strays)
+        self.addCleanup(setattr, suite.processors, 'strays', suite.processors.strays)
         self.away = []
-        suite_check.processors.strays = lambda pid, given: self.away
+        suite.processors.strays = lambda pid, given: self.away
 
     def fault(self, change, shares=False):
         file = right()
@@ -203,6 +204,37 @@ class Test(unittest.TestCase):
             part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=busy)
             part.run([row], ['h2'])
             self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
+
+    def test_on_windows_the_page_says_what_is_not_told_and_linux_keeps_its_cells(self):
+        def without_the_databases(file):
+            its = right()
+            its['loads'][0]['runs'][0]['databases_share'] = None
+            suite.keep_json(file, its)
+        linux = MadeUp(self.folder, does=without_the_databases)
+        linux.run(['me'], ['h2'])
+        self.assertEqual(linux.cells['me h2'], 'the load tool does not say: databases share')
+
+        kept = {name: its.program for name, its in suite.SERVERS.items()}
+        many = suite_check.ROWS['many']
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        self.addCleanup(setattr, many, 'options', many.options)
+        for name, program in kept.items():
+            self.addCleanup(setattr, suite.SERVERS[name], 'program', program)
+        self.addCleanup(setattr, on_windows, 'programs', on_windows.programs)
+        on_windows.programs = lambda: {name: name + '.exe' for name in kept}
+        suite_check.take_windows()
+        self.assertIn('10000', many.options)
+        self.assertTrue(all(its.program.endswith('.exe') for its in suite.SERVERS.values()))
+        part = MadeUp(self.folder, does=without_the_databases)
+        self.assertEqual(part.cells, {})
+        part.made.strayed = lambda shop: False
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells, {'me h2': ''})
+        self.assertEqual(suite.read_json(linux.file), linux.cells)
+        lines, _ = suite_check.tables_of(self.folder, windows=True)
+        self.assertEqual(sum(line.startswith('WHAT WORKS') for line in lines), 2)
+        self.assertTrue(any(line.startswith('ON WINDOWS. ' + on_windows.NOT_TOLD)
+                            for line in lines))
 
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])

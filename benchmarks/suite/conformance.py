@@ -67,6 +67,7 @@ class Shop:
     settings = ('--connections', '20')  # of a server whose command has no --connections
     environment = {}  # more for the server's own
     lacks_rows = False  # at the server's start, 50 of those that it may keep then
+    processors_there = None  # on Windows, by its numbers; None: as many as this program has
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
@@ -112,10 +113,11 @@ class Shop:
                        *(() if '--connections' in self.command else self.settings),
                        '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
-            if self.clear_port in ports:
+            if 'h2c' not in without:
                 command += ['--listen-h2c', clear]
             if self.on_windows:
-                self.server = beside.Server(command, ports, log, environment)
+                self.server = beside.Server(command, ports, log, environment,
+                                            self.processors_there)
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
