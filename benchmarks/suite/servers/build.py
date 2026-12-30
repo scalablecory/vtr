@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Builds a server of the shop and prints where its program is.
 
-  build.py aspnet     # with the .NET SDK of Windows, from WSL; nothing of .NET is needed in WSL
+  build.py aspnet     # with the .NET SDK of Windows, from WSL, which needs nothing of .NET then;
+                      # where there is none, with the `dotnet` on the PATH (dotnet_sdk.py), and
+                      # its packages go into database.py's folder
   build.py tokio      # with Rust from database.py's folder, which keeps the crates too
   build.py tokio-quick   # the same, hardly optimized, for a test after each change: never measured
   build.py aspnet-windows, build.py tokio-windows
@@ -29,6 +31,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import built  # noqa: E402
 import database  # noqa: E402
+import dotnet_sdk  # noqa: E402
 
 RUST = '1.101.0'
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), 'build/suite')
@@ -70,23 +73,51 @@ def on_windows(command, program, more):
     os.chmod(program, 0o755)  # Windows writes it, without the right to run
 
 
-def dotnet(start, project, system, out, *more):
+def here(command, program, more):
+    """The same as on_windows with a program of this system, and as many processors."""
+    built.forget(program)
+    two = ','.join(map(str, sorted(os.sched_getaffinity(0))[:2]))
+    subprocess.run(['nice', 'taskset', '-c', two, *command], cwd=HERE, stdin=subprocess.DEVNULL,
+                   env={**os.environ, **more}, check=True)
+
+
+def publish(project, system, *more):
+    """The words behind `dotnet`; `project` is a path as that system has it."""
+    return ['publish', project, '-c', 'Release', '-r', system, '-m:2', '--disable-build-servers',
+            '-v:quiet', *more]
+
+
+def published(project, system, out):
     name = os.path.basename(project).removesuffix('.csproj')
-    program = os.path.join(out, 'publish', name, 'release_' + system,
-                           name + ('.exe' if system == 'win-x64' else ''))
-    on_windows([*start, DOTNET, 'publish', path(os.path.join(HERE, project)), '-c', 'Release',
-                '-r', system, '-m:2', '--disable-build-servers', '-v:quiet', *more],
+    return os.path.join(out, 'publish', name, 'release_' + system,
+                        name + ('.exe' if system == 'win-x64' else ''))
+
+
+def dotnet(start, project, system, out, *more):
+    program = published(project, system, out)
+    on_windows([*start, DOTNET, *publish(path(os.path.join(HERE, project)), system, *more)],
                program, QUIET)
     return program
 
 
 def aspnet(project='aspnet/shop.csproj'):
-    program = dotnet([beside(), 'build', '3'], project, 'linux-x64',
-                     os.path.join(OUT, os.path.dirname(project)), '--self-contained',
-                     '-p:RestoreLockedMode=true')
-    # The runtime looks for MsQuic beside its own libraries first.
-    shutil.copy(os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'),
-                os.path.dirname(program))
+    if why := dotnet_sdk.why_not():
+        raise OSError(why)
+    quic = os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2')
+    if not os.path.exists(quic):
+        raise OSError('%s is not there, which HTTP/3 takes' % quic)
+    out = os.path.join(OUT, os.path.dirname(project))
+    options = 'linux-x64', '--self-contained', '-p:RestoreLockedMode=true'
+    if dotnet_sdk.is_of_windows():
+        program = dotnet([beside(), 'build', '3'], project, options[0], out, *options[1:])
+    else:
+        program = published(project, options[0], out)
+        # What it would leave in the user's folder goes where the crates are too.
+        kept = os.path.join(database.folder(), 'dotnet')
+        here(['dotnet', *publish(os.path.join(HERE, project), *options)], program,
+             {**QUIET, 'DOTNET_CLI_HOME': kept, 'NUGET_PACKAGES': os.path.join(kept, 'packages'),
+              'NUGET_HTTP_CACHE_PATH': os.path.join(kept, 'http-cache')})
+    shutil.copy(quic, os.path.dirname(program))  # the runtime looks beside its libraries first
     return program
 
 
