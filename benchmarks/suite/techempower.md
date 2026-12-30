@@ -157,6 +157,8 @@ its time, the same for every server.
 | `/db`, `/queries`, `/fortunes` | 1 |
 | `/updates` | 2 |
 
+Also when four ask for 500 rows at once, each of them.
+
 ## What is asked for
 
 | Test | Connections | `queries` or `count` |

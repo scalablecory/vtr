@@ -23,6 +23,10 @@ import asking
 HEAD = struct.Struct('<IcI')  # of a frame: the connection, what it is, how many bytes follow
 LARGEST = 65536
 OURS = '/vtr-suite/'  # the folder of servers/build.py on Windows
+# Whether the programs there run at Windows' normal priority. Low, they don't disturb who uses the
+# computer, but may get no processor for some 100 ms: so a measured load, whose longest answers
+# are judged, sets this for its server and its load tool (plan/adhoc/phase-12r-details.md).
+at_normal_priority = False  # pylint: disable=invalid-name
 
 
 def path(name):
@@ -61,9 +65,10 @@ def of_ours():
     return build.beside()
 
 
-def mask(processors):
-    """As Windows wants it: those of these numbers."""
-    return str(sum(1 << each for each in processors))
+def allowed(processors):
+    """What beside.exe is told of them, by their numbers, and of the priority."""
+    return (str(sum(1 << each for each in processors))
+            + (':normal' if at_normal_priority else ''))
 
 
 def run(program, args, processors, **options):
@@ -72,7 +77,7 @@ def run(program, args, processors, **options):
     ours, theirs = os.pipe()
     try:
         return subprocess.run(
-            [starter(program), 'run', mask(processors), path(program), *args], stdin=ours,
+            [starter(program), 'run', allowed(processors), path(program), *args], stdin=ours,
             cwd='/mnt/c', check=False,
             # For what it asks of database.py, here in WSL again.
             env={**os.environ, 'WSLENV': 'VTR_BENCH'}, **options)
@@ -98,7 +103,7 @@ class Server:
         # Which ones of Windows' this program has nobody here knows.
         given = processors or range(len(os.sched_getaffinity(0)))
         self.beside = subprocess.Popen(
-            [beside, 'serve', mask(given), path(program), *args],
+            [beside, 'serve', allowed(given), path(program), *args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c',
             # Windows gets those alone that WSLENV names.
             env={**os.environ, **environment, 'WSLENV': ':'.join(environment)})

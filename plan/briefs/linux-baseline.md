@@ -57,12 +57,6 @@ seven, and `lscpu` says how many there are; with four use `1/1/2`, with fewer th
 refuses. To compare with the PC's page, take the PC's division. `--rows me,db,at-once`
 measures other requests, each row as long as `browse`, in `measure-me-db-at-once`.
 
-**Not yet, for vtr: TechEmpower's rows** (`db`, `queries`, `updates`, `fortunes` and the
-others in a `--rows` of your own). vtr's shop waits for PostgreSQL three times where the
-contract allows one, with 500 rows, and `measure` refuses it there. The repair is being built
-(2026-12-30) and takes this paragraph away. The command above measures `browse`, which is
-not touched by it.
-
 ## What it needs
 
 **All of it comes from the package manager** (the owner, 2026-12-30: "the linux lead will

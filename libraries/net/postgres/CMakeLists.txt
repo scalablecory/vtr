@@ -4,7 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME postgres KIND portable
   DEPS core members crypto timebase time allocators arena coro executor sync async-io network
-  SOURCES src/error.cpp src/line.cpp src/message.cpp src/pool.cpp src/row_type.cpp
+  SOURCES src/batch.cpp src/error.cpp src/line.cpp src/message.cpp src/pool.cpp src/row_type.cpp
     src/session.cpp src/sign_in.cpp src/startup.cpp)
 vtr_test(NAME postgres_message_test SOURCES tests/postgres_message_test.cpp DEPS postgres)
 vtr_test(NAME postgres_statement_test SOURCES tests/postgres_statement_test.cpp DEPS postgres)
@@ -12,8 +12,8 @@ vtr_test(NAME postgres_value_test SOURCES tests/postgres_value_test.cpp DEPS pos
 vtr_test(NAME postgres_sign_in_test SOURCES tests/postgres_sign_in_test.cpp DEPS postgres)
 vtr_test(NAME postgres_startup_test SOURCES tests/postgres_startup_test.cpp DEPS postgres)
 vtr_test(NAME postgres_session_test SOURCES tests/postgres_session_test.cpp DEPS postgres)
-foreach(t postgres_care_test postgres_database_test postgres_random_test postgres_trouble_test
-    postgres_turn_test)
+foreach(t postgres_batch_test postgres_care_test postgres_database_test postgres_random_test
+    postgres_trouble_test postgres_turn_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS postgres network-testing simulation)
 endforeach()
 vtr_test(NAME postgres_memory_test SOURCES tests/postgres_memory_test.cpp

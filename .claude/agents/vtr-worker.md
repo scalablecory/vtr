@@ -190,9 +190,13 @@ On the Windows PC (`uname -r` says `microsoft`):
 - The owner uses this computer while you work. A Windows program that opens connections
   uses up the ports of their browser: each closed one keeps its port for two minutes, of
   16,384. Clients in tests and probes end with a reset (`SO_LINGER` on, 0 s) or keep their
-  connection; count `TIME_WAIT` in `NETSTAT.EXE -an -p tcp` before a run and wait above
-  3,000. Start such programs through `check.py`, or with all three standard handles on
-  files, and write the time and name of each start into a log.
+  connection. Work out how many connections a script will make before you start it, and
+  count `TIME_WAIT` in `NETSTAT.EXE -an -p tcp` inside its loop, waiting above 3,000. Start
+  such programs through `check.py`, or with all three standard handles on files, and write
+  the time and name of each start into a log.
+- Programs run there at low priority while we develop. A longest answer or a P99 taken so
+  says something about us, not about the server: what judges one runs at normal priority
+  (`beside.at_normal_priority`), still on its few processors.
 - 32 threads, shared by several workers: `nice`, and 2 to 4 jobs. Unset `DEBUGINFOD_URLS`
   before gates and `ci.sh deps` (74 s, not 15 minutes). QEMU is in
   `~/.local/opt/qemu-11.1.4/bin`.

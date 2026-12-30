@@ -170,16 +170,6 @@ impl Store {
         }))
     }
 
-    pub async fn sign_in(
-        &self,
-        token_hash: &[u8],
-        customer: i64,
-        expires: DateTime<Utc>,
-    ) -> Result<(), Failure> {
-        self.write(SIGN_IN, &[&token_hash, &customer, &expires])
-            .await
-    }
-
     pub async fn session(&self, token_hash: &[u8]) -> Result<Option<Session>, Failure> {
         let on = self.shared()?;
         let row = on.client.query_opt(&on.session, &[&token_hash]).await;
@@ -192,10 +182,6 @@ impl Store {
             },
             expires: row.get(3),
         }))
-    }
-
-    pub async fn sign_out(&self, token_hash: &[u8]) -> Result<(), Failure> {
-        self.write(SIGN_OUT, &[&token_hash]).await
     }
 
     pub async fn products(&self, category: i32, after: i64) -> Result<ProductPage, Failure> {
@@ -280,24 +266,7 @@ impl Store {
         let (ids, quantities): (Vec<_>, Vec<_>) = wanted.into_iter().unzip();
 
         let lent = self.lend().await?;
-        // A task of its own, which goes on when the request's client has gone. PostgreSQL would
-        // go on with the statement anyway, and closing its connection would let the pool open
-        // another beside it, above the limit.
-        tokio::spawn(transact(lent, customer, ids, quantities))
-            .await
-            .expect("an order does not panic")
-    }
-
-    /// One statement that is a transaction by itself.
-    pub async fn write(
-        &self,
-        statement: &str,
-        values: &[&(dyn ToSql + Sync)],
-    ) -> Result<(), Failure> {
-        let lent = self.lend().await?;
-        let statement = lent.prepare_cached(statement).await?;
-        lent.execute(&statement, values).await?;
-        Ok(())
+        to_its_end(transact(lent, customer, ids, quantities)).await
     }
 
     /// A connection for one statement, each in turn.
@@ -312,7 +281,9 @@ impl Store {
         Ok(InUse(Some(connected)))
     }
 
-    async fn lend(&self) -> Result<Lent, Failure> {
+    /// A connection for who writes, which goes back when it is dropped. For [`to_its_end`], and
+    /// taken before that: a client who goes while it waits here waits no longer.
+    pub async fn lend(&self) -> Result<Lent, Failure> {
         let mut lent = pin!(self.lent.get());
         if let Poll::Ready(lent) = poll!(lent.as_mut()) {
             return Ok(lent?);
@@ -324,6 +295,38 @@ impl Store {
             .fetch_add(since.elapsed().as_nanos() as u64, Relaxed);
         Ok(lent?)
     }
+}
+
+/// Work that writes, in a task of its own, which goes on when the request's client has gone.
+/// PostgreSQL would go on with the statement anyway. Its connection, back in the pool before the
+/// answer, would let the next one who writes wait behind it; closed, it would let the pool open
+/// another beside it, above the limit.
+pub async fn to_its_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
+    tokio::spawn(work).await.expect("what writes does not panic")
+}
+
+pub async fn sign_in(
+    lent: Lent,
+    token_hash: &[u8],
+    customer: i64,
+    expires: DateTime<Utc>,
+) -> Result<(), Failure> {
+    write(lent, SIGN_IN, &[&token_hash, &customer, &expires]).await
+}
+
+pub async fn sign_out(lent: Lent, token_hash: &[u8]) -> Result<(), Failure> {
+    write(lent, SIGN_OUT, &[&token_hash]).await
+}
+
+/// One statement that is a transaction by itself.
+pub async fn write(
+    lent: Lent,
+    statement: &str,
+    values: &[&(dyn ToSql + Sync)],
+) -> Result<(), Failure> {
+    let statement = lent.prepare_cached(statement).await?;
+    lent.execute(&statement, values).await?;
+    Ok(())
 }
 
 /// An order, whose ids are sorted.
