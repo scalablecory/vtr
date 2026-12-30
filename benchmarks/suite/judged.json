@@ -13,8 +13,8 @@
   }
  },
  "aspnet": {
-  "sources": "ea4d81879a4e4c67e8b6796ee6e44ca50885bc80a879940781a2edebe0525793",
-  "settings": "Kestrel and the thread pool with their own numbers of threads; Npgsql 11.0.0, which prepares up to 20 statements by itself; EnyimMemcachedCore 3.5.2 with at most 1000 connections; /fortunes is a Razor component, the platform's own way, which is slower than the package RazorSlices of TechEmpower's entry",
+  "sources": "a1b6d2e1caaa3cab42cb43e707bf321c5d4dee672582627ae0e9e96eab44a2d8",
+  "settings": "Kestrel and the thread pool with their own numbers of threads; Npgsql 11.0.0, which prepares up to 20 statements by itself; EnyimMemcachedCore 3.5.2 with at most 1000 connections, its own 10 s to connect and 9 s to read, while a call stops waiting for it after a second; /fortunes is a Razor component, the platform's own way, which is slower than the package RazorSlices of TechEmpower's entry",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
    "on": "2026-12-29",

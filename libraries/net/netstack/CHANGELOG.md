@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `net::knows_frame` (`known_frame.hpp`): whether a stack has a connection, a
+  listener or a socket for a frame, or would refuse it. A machine whose cores each have a
+  stack at one address asks before a core refuses what another one has. Fuzzed by
+  `netstack_known_frame_fuzz`.
+- Added: `net::sorting_receive_loop` (`device.hpp`): a receive loop that asks for each
+  frame whether the stack gets it. `steered_receive_loop` is written over it.
+Usage guide unchanged: only a composition of several stacks calls them.
+- Fixed: a `ping` without data copied nothing from a null address, which C++ leaves
+  undefined.
 - Changed: as many connections as the stack has (`stack_limits::connections`) wait at a
   listener to be accepted. It was 8, and a further client's SYN was dropped, so it waited
   a second or longer for its next try. A connection that its peer resets before anybody

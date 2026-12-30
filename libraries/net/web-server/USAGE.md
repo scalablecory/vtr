@@ -976,6 +976,9 @@ What the compiler does not see is a global variable that a handler changes, or a
 in a `const` object. [net-linux's
 guide](../../../hal/linux/net-linux/USAGE.md#use-every-core) has the whole list.
 
+A PC with nothing else on it, not even a system, sells the seats on all its cores too:
+[`examples/every-core`](../../../examples/every-core/README.md) is this ferry as an image.
+
 ## When it goes wrong
 
 Before it serves, `web::serve` throws, with a text for people as you saw above:
@@ -1069,7 +1072,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full
   machine can end the server. Wanted: that connection is closed, as over http.
-- "Every core on a board." breaks 4: there one core is all that it uses. Wanted:
-  `net::run_on_every_core` in an image.
 - "News from one core to the event streams of the others." breaks 4: a page that waits for
   news hears those of its own core alone. Wanted: a signal that all cores hear.

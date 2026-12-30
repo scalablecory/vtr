@@ -144,7 +144,8 @@ def ctest_jobs():
 
 NUMERIC = ('^(fmath|linalg|color|wide|stability|timebase|robust|estimation|servo|clocksim'
            '|gpsdo)_test$')
-TSAN = '^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux)_test(_[0-9]+)?$'
+TSAN = ('^(allocator_family|sync_rings|core_cache|executor|uring|topology_linux'
+        '|net_crew_threads)_test(_[0-9]+)?$')
 # (preset, ctest selection). The order is the priority: what catches the most per second
 # first. Tests labelled "long" (the simulated week) run optimized only (linux-clang).
 # Tests labelled "quiet" measure accuracy in real time against a reference (the chrony

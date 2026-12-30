@@ -18,7 +18,9 @@ seconds after the end, the cell works and says how many. What is there from an e
 same folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
-one of database.py, made once). It ends with 0 when every cell works.
+one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
+server is known not to have (suite.py, SERVERS) is no cell, and stands below the table with its
+reason.
 """
 import argparse
 import concurrent.futures
@@ -44,6 +46,7 @@ WAYS = suite_page.WAYS
 SHARES = ','.join(map(str, suite_page.SHARES))
 CONNECTIONS = 32
 BUT = 'answers, but '  # the beginning of what is said of a cell that works
+YET = 'cannot be asked: '  # and of one that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
@@ -251,7 +254,7 @@ class Part:
                 if way not in ROWS[row].ways:
                     continue
                 if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
-                    self.note(row, way, why)
+                    self.note(row, way, YET + why)
                 else:
                     asked.setdefault((ROWS[row].on, ROWS[row].asked.part), []).append((row, way))
         for (on, _), left in asked.items():
@@ -279,11 +282,12 @@ def table_of(cells, servers, rows, ways):
             return '?' if why is None else 'ok'
         if (name, why) not in whys:
             whys.append((name, why))
-        return '%s%d)' % ('ok' if works(why) else '', whys.index((name, why)) + 1)
+        mark = '-' if why.startswith(YET) else 'ok' if works(why) else ''
+        return '%s%d)' % (mark, whys.index((name, why)) + 1)
 
     lines = [[ROWS[row].title, *(text(name, row, way) for name in servers for way in ways)]
              for row in rows]
-    each = [cell for line in lines for cell in line[1:] if cell != '-']
+    each = [cell for line in lines for cell in line[1:] if not cell.startswith('-')]
     wide = max(len(line[0]) for line in lines)
     column = max(5, *map(len, ways)) + 1
     group = len(ways) * column
@@ -309,18 +313,19 @@ def table_of(cells, servers, rows, ways):
 def stale_of(servers, rows, elsewhere=()):
     """What has to be built anew before these rows of these servers are tried."""
     windows = suite.LOAD == suite.on_windows.LOAD
-    needed = {(name, its.program): its for name in servers if name not in elsewhere
+    needed = {(name, its.program): its for name in servers
               if name != suite.MACHINES[1]  # its command brings the image
               for its in (suite.program_of(name, ROWS[row].asked.scenario, windows)
-                          for row in rows)}
+                          for row in rows) if its.name not in elsewhere}
     return [why for why in [suite.not_built(suite.LOAD), *(
         suite.stale(name, its) for (name, _), its in needed.items())] if why]
 
 
-def tables_of(folder, windows, machine=None):
+def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
     """A table for each system that the folder has or was asked for now, and whether all works in
-    that one; with the name of a `machine`, whether all does in its column. A machine has one in
-    Windows' table when it was tried, and is alone there when nothing else was."""
+    that one, of these servers, rows and ways alone when they are given; with the name of a
+    `machine`, whether all does in its column. A machine has one in Windows' table when it was
+    tried, and is alone there when nothing else was."""
     out, good = [], False
     programs = [name for name in suite.SERVERS if name not in suite.MACHINES]
     for there in (False, True):
@@ -334,7 +339,8 @@ def tables_of(folder, windows, machine=None):
         out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
         out += table_of(cells, servers, list(ROWS), list(WAYS))[0]
         if there == windows:
-            good = table_of(cells, [machine] if machine else programs, list(ROWS), list(WAYS))[1]
+            asked = names or ([machine] if machine else programs)
+            good = table_of(cells, asked, rows or list(ROWS), ways or list(WAYS))[1]
     return out, good
 
 
@@ -404,8 +410,7 @@ def main():
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)))
-    placed = {name: os.path.abspath(path)
-              for name, _, path in (each.partition('=') for each in said.program)}
+    placed = suite.placed_by(said.program)
     if said.part:
         Part(said.folder, said.part, placed, own[said.lane], stores).run(rows, ways)
         return 0
@@ -416,7 +421,7 @@ def main():
     os.makedirs(said.folder, exist_ok=True)
     began = time.monotonic()
     whole = run_parts(said, servers, len(own))
-    lines, good = tables_of(said.folder, said.windows, machine)
+    lines, good = tables_of(said.folder, said.windows, machine, servers, rows, ways)
     text = '\n'.join([*lines, '', 'This run took %.1f minutes.' % (
         (time.monotonic() - began) / 60)]) + '\n'
     with open(os.path.join(said.folder, 'page.txt'), 'w', encoding='utf-8') as f:

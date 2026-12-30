@@ -14,6 +14,9 @@ namespace Shop;
 /// <summary>Who a token stands for: from memcached, else from PostgreSQL.</summary>
 public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessions> log)
 {
+    /// <summary>How long a call waits for memcached.</summary>
+    public static readonly TimeSpan Patience = TimeSpan.FromSeconds(1);
+
     // For each value another number between them, so that sessions which came together do not end
     // together.
     const int LeastCacheSeconds = 150, MostCacheSeconds = 300;
@@ -33,9 +36,7 @@ public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessio
     {
         var hash = Hash(token);
         var key = Key(hash);
-        // The client answers "no" when memcached is away.
-        var cached = await cache.GetAsync<string>(key);
-        if (cached.Success && Parse(cached.Value) is { } known && known.Expires > DateTime.UtcNow)
+        if (await Look(key) is { } known && known.Expires > DateTime.UtcNow)
             return known.Customer;
 
         if (await store.FindSession(hash) is not { } session)
@@ -64,13 +65,26 @@ public sealed class Sessions(IMemcachedClient cache, Store store, ILogger<Sessio
             left));
     }
 
-    /// <summary>What PostgreSQL has is what counts: a memcached that hangs fails no call. The
-    /// client answers "no" to a look-up then, and throws for the others.</summary>
+    /// <summary>The client answers "no" when memcached is away.</summary>
+    async Task<Session?> Look(string key)
+    {
+        try
+        {
+            var cached = await cache.GetAsync<string>(key).WaitAsync(Patience);
+            return cached.Success ? Parse(cached.Value) : null;
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What PostgreSQL has is what counts: a memcached that hangs fails no call.</summary>
     async Task Try(Task<bool> change)
     {
         try
         {
-            await change;
+            await change.WaitAsync(Patience);
         }
         catch (Exception why)
         {

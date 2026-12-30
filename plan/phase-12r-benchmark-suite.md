@@ -163,17 +163,27 @@ for each core. For the owner: point it at any server and read the table.
           (`join_test.py`, against a machine that is made up).
     - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2
       processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
-          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
+          and the whole way works with it under KVM: the load tool and `beside.exe` on
+          Windows.
+    - [ ] The same on Hyper-V: nothing has run there yet, and the image's path in
+          `on_hyperv.py` is a guess until it is built.
+    - [ ] `--machine` with `image.py` loses connections that come at once: QEMU's own
+          network lets one wait at a port. 28 of its 142 cells failed so, most of them by
+          h2c or with 2,000 connections. Over a cable (`beside_the_image.py`) no request
+          went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
-  - [ ] The long run, as one of a minute.
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
-        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
-    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
-          for few of its sessions (the page with the times). Not tried on a quiet
-          computer.
+  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
+  - [x] One command from a fresh checkout to the page: `suite_all.py`
+        ([the page for the Linux computer](briefs/linux-baseline.md)).
+    - [ ] On a second computer, and its two measuring steps at their full length (on the
+          PC all five went through with `--try`).
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
+        whole way with each on Linux.
+    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
+          ([cause](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
@@ -420,7 +430,9 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
-    - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
+    - [x] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share:
+          no report, and 209 without the guard (2026-12-29, by hand).
+    - [ ] The same over HTTP/2.
   - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
         processor (2026-12-29; on Windows on three too, without HTTP/3).
   - [ ] HTTP/3 on several processors.
@@ -446,10 +458,20 @@ for each core. For the owner: point it at any server and read the table.
 ### 5. Hyper-V without an operating system, on one core
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
-      of Windows. It turns itself off when nobody asks it anything for 10 seconds.
-  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run
-        16, 2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the
-        card's receive ring, the tap or the machine's own stack lost it is not known.
+      of Windows. It ends 10 seconds after its joiner has gone.
+  - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
+        over all five ways on KVM, through `beside_the_image.py`.
+  - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
+        stranger at the joiner's port, and each way to end.
+    - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
+          joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
+        measured with the baseline.
+  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
+        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
+        receive ring, the tap or the machine's own stack lost it is not known.
+  - [ ] That `conformance.py` sees when a machine listens (its ports are not this
+        computer's) has no test but its own runs.
 
 ### 6. A profile in one command
 
@@ -554,7 +576,17 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 10. Hyper-V on every core
 
-- [ ] On every core with one channel, its core handing frames to their owners.
+- [x] On every core with one channel, its core handing frames to their owners (0289, items
+      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
+  - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
+        processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
+        HTTPS) and with 8, and each seat is sold once.
+    - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
+          of connections.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
+        5353, so a browser on another finds it a second later.
+  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
 - [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
       then on the real one. Begun only if a page shows that the one channel was the limit.
 

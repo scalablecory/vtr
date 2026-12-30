@@ -48,6 +48,8 @@ Footprint gate: `core_footprint`.
   (`io_failure`, `connection_failure`, `protocol_failure`, `malformed_data`,
   `authentication_failure`, `state_conflict`, `invalid_argument`, `out_of_space`), the
   `failure_kind` concept and `raise`.
+- `include/vtr/core/failure_note.hpp`: `failure_note`, what is kept of an exception to
+  throw its like on another core.
 - `include/vtr/core/detail/enumerators.hpp`: which values of an enum have a name, for
   `list_errors`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `auto_unlink_hook`, `intrusive_list`,
@@ -148,6 +150,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
   text, and `is()` between two libraries. `tests/core_failure_refused.cpp`: what does not
   compile.
+- `tests/core_failure_note_test.cpp`: 4 cases: every kind through a note, a `bad_alloc`,
+  the words of another exception and where they are cut.
 - `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and
   back, in each size and order, and what does not compile.
 - `tests/core_output_test.cpp`: `end_of_output` with a full disk, a reader that has gone,

@@ -22,6 +22,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/random/entropy.hpp>
+#include <vtr/sync/guarded.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/kept_file.hpp>
 #include <vtr/web/detail/many_cores.hpp>
@@ -366,7 +367,7 @@ public:
   // What the servers of all cores have together (detail/many_cores.hpp).
   struct for_all {
     made_once<kept_password> password;
-    shared_by_cores<wrong_passwords> wrong;
+    sync::guarded<wrong_passwords> wrong;
   };
   // As `begin`, where the first core that comes finds it out or makes it, for all. False when the
   // stop came before.

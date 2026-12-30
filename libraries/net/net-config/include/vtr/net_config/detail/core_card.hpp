@@ -1,0 +1,369 @@
+// The network card as each core of a machine has it (crew.hpp): on core 0 the card itself, and on
+// the others the way to core 0. One type for all of them, so that net::machine<core_card<Card>> is
+// one type too, and a program that every core runs is compiled once.
+//
+// And a machine's address as each core has it: on core 0 the object that asks for it, on the others
+// what core 0 has told.
+#pragma once
+
+#include <algorithm>
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <optional>
+#include <span>
+#include <type_traits>
+#include <utility>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/net/known_frame.hpp>
+#include <vtr/net/stack.hpp>
+#include <vtr/net/steering.hpp>
+#include <vtr/net_config/address_state.hpp>
+#include <vtr/net_config/any_address6.hpp>
+#include <vtr/net_config/detail/crew.hpp>
+#include <vtr/net_config/detail/received_frame.hpp>
+#include <vtr/net_config/leased_address.hpp>
+#include <vtr/pools/buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::net::detail {
+
+template <class Real, class Config>
+class core_address; // below
+
+// See the top of this file. It belongs to its core.
+template <class Card>
+class core_card {
+  static constexpr std::size_t at_a_time = 64; // frames, between two looks at the timers
+
+public:
+  // net::machine's addresses on such a card (machine.hpp, sharing_card).
+  using shared_ipv4 = core_address<leased_address, leased_address_config>;
+  using shared_ipv6 = core_address<any_address6, any_address6_config>;
+  // As the card's own (machine.hpp: changing_card, knowing_card).
+  static constexpr bool mac_may_change = [] {
+    if constexpr (requires { Card::mac_may_change; })
+      return Card::mac_may_change;
+    else
+      return false;
+  }();
+  [[nodiscard]] static auto crypto_features() noexcept
+    requires requires { Card::crypto_features(); }
+  {
+    return Card::crypto_features();
+  }
+
+  // Core 0's, from its board. Throws: what that does.
+  template <class Board>
+  core_card(crew& all, Board& board, buffer_pool& frames)
+      : all_(&all), card_(std::in_place, made_by<Board>{&board, &frames}) {}
+  // Another core's.
+  core_card(crew& all, std::size_t core) noexcept
+      : all_(&all), core_(core), told_{.mac = all.told().mac} {}
+  core_card(const core_card&) = delete;
+  core_card& operator=(const core_card&) = delete;
+
+  [[nodiscard]] crew& all() const noexcept { return *all_; }
+  [[nodiscard]] std::size_t core() const noexcept { return core_; }
+  // Whether this core has the card, and so what the network is asked.
+  [[nodiscard]] bool first() const noexcept { return core_ == 0; }
+  [[nodiscard]] Card& itself() noexcept { return *card_; } // on core 0 alone
+
+  // --- io::packet_device and net::machine_card. A frame to send is copied on the other cores, and
+  // refused with no_buffer_space when there is no room; they receive none here.
+  auto receive(lease into, io::cancel_token stop = {}) {
+    return card_->receive(std::move(into), stop);
+  }
+  io::outcome<void> try_transmit(lease frame) {
+    if (first())
+      return card_->try_transmit(std::move(frame));
+    if (!all_->send(frame.bytes(), told_.network))
+      return std::unexpected(io::error::no_buffer_space);
+    return {};
+  }
+  [[nodiscard]] io::mac_address mac() const noexcept { return first() ? card_->mac() : told_.mac; }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    return all_->capabilities();
+  }
+  // What all cores have of a card's: a frame that is copied has no segments for a card to make.
+  [[nodiscard]] static io::packet_capabilities shared(io::packet_capabilities its) noexcept {
+    its.mtu = its.mtu < crew_mtu ? its.mtu : crew_mtu;
+    its.tso_max_frame = 0;
+    return its;
+  }
+  [[nodiscard]] bool rx_checksum_ok() const noexcept
+    requires requires(const Card& card) { card.rx_checksum_ok(); }
+  {
+    return card_->rx_checksum_ok();
+  }
+  // Core 0's machine alone looks at the cable.
+  [[nodiscard]] bool link_up() const noexcept { return first() && card_->link_up(); }
+  std::optional<bool> link_changed() {
+    return first() ? std::optional<bool>(card_->link_changed()) : std::nullopt;
+  }
+  [[nodiscard]] bool ready() const noexcept { return first() && card_->ready(); }
+  bool poll() noexcept {
+    if constexpr (requires { card_->poll(); })
+      return first() && card_->poll();
+    else
+      return false;
+  }
+  [[nodiscard]] time::instant next_deadline() const noexcept {
+    time::instant next = waits_ ? look_again_ : time::instant::max();
+    if constexpr (requires { card_->next_deadline(); })
+      if (first())
+        next = std::min(next, card_->next_deadline());
+    return next;
+  }
+
+  // --- received frames
+
+  // A frame from the cable, on core 0: whether `mine`, its stack, is to have it. The others have
+  // their copies then, or the one whose it is has it.
+  bool leads(stack& mine, std::span<const std::byte> frame, bool checksum_ok,
+             time::instant now) noexcept {
+    if (all_->cores() == 1)
+      return true;
+    const steer_result where = steer(all_->steering(), frame);
+    if (where.to == steer_to::drop)
+      return false;
+    if (where.to == steer_to::every_core || is_for_all(frame)) {
+      // Whether the address is still the machine's is one core's to judge, by one clock.
+      if (claims(frame, mine.interface().address))
+        return true;
+      for (std::size_t core = 1; core < all_->cores(); ++core)
+        (void)all_->pass(core, frame, passed_frame::to_that_core, false, checksum_ok);
+      return true;
+    }
+    if (where.to == steer_to::this_core)
+      return true;
+    if (const auto part = part_of_datagram(frame))
+      return leads_part(frame, *part, false, checksum_ok, now);
+    return finds(mine, frame, where.core, 0, false, checksum_ok);
+  }
+  // A frame that this machine sent to itself, on the core that did: whether this one has it.
+  bool leads_own(stack& mine, std::span<const std::byte> frame, time::instant now) noexcept {
+    if (all_->cores() == 1)
+      return true;
+    if (const auto part = part_of_datagram(frame))
+      return leads_part(frame, *part, true, true, now);
+    return finds(mine, frame, core_, 0, true, true);
+  }
+  // Goes on from `core`, the next to be asked for the frame, when `asked` cores did not know it.
+  // Whether this core, which is asked too, is to have it. Who has it when nobody knows it answers
+  // for the machine, as one with a single core does: with a reset, or port unreachable.
+  bool finds(stack& mine, std::span<const std::byte> frame, std::size_t core, std::uint8_t asked,
+             bool own, bool checksum_ok) noexcept {
+    const std::size_t cores = all_->cores();
+    if (cores == 1)
+      return true;
+    for (; asked < cores; ++asked, core = (core + 1) % cores) {
+      if (core == core_) {
+        if (knows_frame(mine, frame))
+          return true;
+      } else if (all_->pass(core, frame, asked, own, checksum_ok)) {
+        return false;
+      }
+    }
+    all_->count_stray();
+    return true;
+  }
+  // The frames that the others have passed here. Whether there were any.
+  bool take(stack& mine, buffer_pool& frames) noexcept {
+    if (all_->cores() == 1)
+      return false;
+    return all_->inbox(core_).drain(
+               [&](passed_frame&& it) noexcept {
+                 const std::span<const std::byte> frame = it.frame();
+                 if (it.asked != passed_frame::to_that_core &&
+                     !finds(mine, frame, core_, it.asked, it.own, it.checksum_ok))
+                   return;
+                 if (lease copy = copied(frames, frame); !copy.empty())
+                   mine.input(std::move(copy), it.checksum_ok);
+               },
+               at_a_time) != 0;
+  }
+  // Core 0 puts the others' frames on the cable, if it is `in` and they are of this network. While
+  // the card has no room, the first waits, and the rest in the outbox.
+  bool send_out(buffer_pool& frames, bool in, time::instant now) noexcept {
+    if (all_->cores() == 1)
+      return false;
+    const auto goes = [&](const passed_frame& it) noexcept {
+      if (!in || it.network != told_.network)
+        return true; // lost, as on a cable
+      lease copy = copied(frames, it.frame());
+      if (copy.empty())
+        return true;
+      try {
+        const auto sent = card_->try_transmit(std::move(copy));
+        return sent.has_value() || sent.error() != io::error::no_buffer_space;
+      } catch (const failure&) { // the card's own: it is counted there, and machine::watch sees it
+        return true;
+      }
+    };
+    if (waits_) {
+      if (now < look_again_)
+        return false;
+      if (!goes(*waits_)) {
+        look_again_ = now + time::milliseconds(1);
+        return false;
+      }
+      waits_.reset();
+    }
+    bool any = false;
+    for (std::size_t i = 0; i < at_a_time && !waits_; ++i) {
+      if (all_->outbox().drain(
+              [&](passed_frame&& it) noexcept {
+                if (!goes(it)) {
+                  waits_.emplace().put(it.frame());
+                  waits_->network = it.network;
+                  look_again_ = now + time::milliseconds(1);
+                }
+              },
+              1) == 0)
+        break;
+      any = true;
+    }
+    return any;
+  }
+
+  // --- the news
+
+  // Whether some came since the last look.
+  [[nodiscard]] bool has_news() noexcept {
+    const std::uint32_t now = all_->news();
+    return std::exchange(seen_, now) != now;
+  }
+  // The machine is in this network from now on: what it sends is.
+  void enters(const network_news& now) noexcept { told_ = now; }
+  // What it has told the others last, or has heard.
+  [[nodiscard]] const network_news& told() const noexcept { return told_; }
+  // What waits to be sent while the card has no room is looked at again at next_deadline().
+  [[nodiscard]] bool may_sleep() noexcept {
+    return all_->may_sleep(core_, seen_, first() && !waits_);
+  }
+  void awake() noexcept { all_->awake(core_); }
+
+private:
+  // A part of a datagram that is too long for a frame: whether this core is to have it. All parts
+  // go to the core with the socket, which the first one names by its port; one that comes before
+  // the first waits for it. Where a socket is that some code bound on a core's stack itself, none
+  // knows: a port of a core's own share is that core's, and another one the first core's, which
+  // asks for the machine's addresses. The core that gets the whole answers for the machine.
+  bool leads_part(std::span<const std::byte> frame, const datagram_part& part, bool own,
+                  bool checksum_ok, time::instant now) noexcept {
+    std::size_t to = core_;
+    if (part.port) {
+      if (const auto owner = all_->udp_owner(*part.port))
+        to = *owner;
+      else if (*part.port >= steering_ephemeral_min)
+        to = *part.port % all_->cores();
+      ways_.goes_to(part.of, to, now);
+      if (!own)
+        all_->each_early([&](const passed_frame& early, time::instant came) noexcept {
+          const auto its = part_of_datagram(early.frame());
+          if (!its || its->of != part.of)
+            return false;
+          if (now - came < datagram_joined_within)
+            (void)all_->pass(to, early.frame(), passed_frame::to_that_core, false,
+                             early.checksum_ok);
+          return true;
+        });
+    } else if (const auto known = ways_.core_of(part.of, now)) {
+      to = *known;
+    } else if (!own) { // its own come in order
+      all_->comes_early(frame, checksum_ok, now);
+      return false;
+    }
+    if (to == core_)
+      return true;
+    (void)all_->pass(to, frame, passed_frame::to_that_core, own, checksum_ok);
+    return false;
+  }
+
+  // Gives the card where it stays: it may be unable to move.
+  template <class Board>
+  struct made_by {
+    Board* board;
+    buffer_pool* frames;
+    operator Card() const { return board->make_card(*frames); }
+  };
+  // Empty when there is no buffer, which loses the frame.
+  lease copied(buffer_pool& frames, std::span<const std::byte> frame) noexcept {
+    lease copy = frames.try_acquire();
+    if (copy.empty()) {
+      all_->count_lost();
+      return copy;
+    }
+    copy.clear();
+    std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
+    return copy;
+  }
+
+  crew* all_;
+  std::size_t core_ = 0;
+  std::optional<Card> card_; // core 0's
+  network_news told_{};
+  std::uint32_t seen_ = 0;              // of crew::news
+  std::optional<passed_frame> waits_{}; // core 0's: the card had no room for it
+  time::instant look_again_{};          // for it
+  datagram_ways ways_;                  // of those from the cable on core 0, and of this core's own
+};
+
+// A machine's address on each core (the top of this file). `Real` is leased_address or
+// any_address6.
+template <class Real, class Config>
+class core_address {
+public:
+  using state = std::remove_cvref_t<decltype(std::declval<const Real&>().now())>;
+
+  // As Real's. Core 0's stack has the first share of the ports.
+  core_address(stack& on, exec::executor& loop, const Config& config) : stack_(&on) {
+    if (on.flow_share() == 0)
+      real_.emplace(on, loop, config);
+  }
+  // An IPv6 address of the machine's is one here once this core's stack has checked it, too.
+  [[nodiscard]] state now() const noexcept {
+    if (real_)
+      return real_->now();
+    state known = told_;
+    if constexpr (std::same_as<typename state::address_type, io::ipv6_address>)
+      if (!known.address.is_any()) {
+        const auto* const here = stack_->find_ipv6_address(known.address);
+        if (here == nullptr || !here->usable()) {
+          known.address = {};
+          known.from_server = false;
+          known.trouble = address_trouble::pending;
+        }
+      }
+    return known;
+  }
+  // On the other cores.
+  void told(const state& now) noexcept { told_ = now; }
+  [[nodiscard]] const state& last_told() const noexcept { return told_; }
+
+  // On core 0 alone, as Real's.
+  task<void> run(io::cancel_token stop) { return real_->run(stop); }
+  void cable_in() noexcept { real_->cable_in(); }
+  void cable_back() noexcept { real_->cable_back(); }
+  void new_mac(io::mac_address mac) noexcept { real_->new_mac(mac); }
+  [[nodiscard]] std::uint32_t leases() const noexcept
+    requires requires(const Real& real) { real.leases(); }
+  {
+    return real_->leases();
+  }
+
+private:
+  stack* stack_;
+  std::optional<Real> real_;
+  state told_{};
+};
+
+} // namespace vtr::net::detail

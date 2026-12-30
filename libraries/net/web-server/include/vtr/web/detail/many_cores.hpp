@@ -17,13 +17,12 @@
 #include <type_traits>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/failure_note.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/http/handler.hpp>
 #include <vtr/io/cancel.hpp>
-#if __STDC_HOSTED__
 #include <vtr/sync/guarded.hpp>
-#endif
 #include <vtr/time/time.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/detail/wiped.hpp>
@@ -39,24 +38,24 @@ concept has_cores = requires(Network& net, const void* object) {
   { net.core().is_argument(object) } -> std::convertible_to<bool>;
 };
 
-// An object of all cores, which one of them uses at a time. An image has no sync::guarded, and
-// `server` refuses a network of several cores there: nothing is locked, and nobody calls it.
-#if __STDC_HOSTED__
-inline constexpr bool cores_can_share = true;
-template <class T>
-using shared_by_cores = sync::guarded<T>;
-#else
-inline constexpr bool cores_can_share = false;
-template <class T>
-class shared_by_cores {
+// A stop of one server that is also requested when all cores end, `of_all`. For a network without
+// ctrl_c(), which returns then. It stays where it is.
+class stop_with_all : io::cancel_registration {
 public:
-  auto with(auto&& use) { return use(value_); }
-  auto with(auto&& use) const { return use(value_); }
+  stop_with_all(io::cancel_token stop, io::cancel_token of_all) noexcept : either_(stop) {
+    if (of_all.requested())
+      either_.source().request_cancel();
+    else
+      of_all.register_callback(*this, [](io::cancel_registration* self) noexcept {
+        static_cast<stop_with_all*>(self)->either_.source().request_cancel();
+      });
+  }
+  ~stop_with_all() { unregister(); }
+  [[nodiscard]] io::cancel_token token() noexcept { return either_.token(); }
 
 private:
-  T value_;
+  io::linked_cancel_source either_;
 };
-#endif
 
 // Who takes a line for the program's user: `hears(server, text)`.
 struct teller {
@@ -108,7 +107,7 @@ private:
 
   const std::size_t cores_;
   std::atomic<unsigned> running_{0};
-  shared_by_cores<state> state_;
+  sync::guarded<state> state_;
 };
 
 // One core's part in them, from before it serves until its last connection has gone.
@@ -130,10 +129,14 @@ public:
   void tell(std::string_view text) noexcept;
 
   // It serves. "`where`, on 3 cores" is told by the last that is ready. True for the one that has
-  // to call `late` when it has waited for the others for a second.
+  // to call `late` when it has waited for the others for a second. An empty `where` is not known
+  // yet, and nothing is told.
   bool ready(const line& where) noexcept;
   // "`where`, on 2 of 3 cores", unless all were ready meanwhile.
   void late(const line& where) noexcept;
+  // It serves at another place, or the first is known now. All cores say so, and one of them tells
+  // it. False, and to be tried again, while cores still start.
+  bool moved(const line& where) noexcept;
 
   // A handler failed. Its line is told, or kept: with a time, the caller calls failed_later then,
   // or cannot_wait if it has no memory for that.
@@ -177,7 +180,8 @@ template <class Secret>
 class made_once {
 public:
   // Whoever comes first calls `make(secret)`, a task. True once it is there; false when `stop` or
-  // `stop_of_all` came before. Throws, on each core: what `make` throws.
+  // `stop_of_all` came before. Throws, on each core: the like of what `make` throws
+  // (vtr/core/failure_note.hpp).
   template <class Make>
   task<bool> get(exec::executor& loop, io::cancel_token stop, io::cancel_token stop_of_all,
                  Make make) {
@@ -186,7 +190,7 @@ public:
       if (seen == is::there)
         co_return true;
       if (seen == is::failed)
-        std::rethrow_exception(why_);
+        why_.raise();
       if (seen == is::nowhere && is_.compare_exchange_strong(seen, is::made_now))
         break;
       if (stop.requested() || stop_of_all.requested())
@@ -203,14 +207,14 @@ public:
     try {
       co_await make(secret_.value);
     } catch (...) {
-      why_ = std::current_exception();
+      why_ = failure_note::of_current();
       is_.store(is::failed, std::memory_order_release);
     }
     if (why_) {
       // This object goes with the last core that has it. One that begins a moment later would try
       // again what has failed, and tell its lines again.
       (void)co_await loop.sleep_for(time::milliseconds(5), stop);
-      std::rethrow_exception(why_);
+      why_.raise();
     }
     is_.store(is::there, std::memory_order_release);
     co_return true;
@@ -221,8 +225,8 @@ public:
 private:
   enum class is : std::uint8_t { nowhere, made_now, there, failed };
   std::atomic<is> is_{is::nowhere};
-  wiped<Secret> secret_;   // of who makes it, then constant
-  std::exception_ptr why_; // likewise
+  wiped<Secret> secret_; // of who makes it, then constant
+  failure_note why_;     // likewise
 };
 
 inline constexpr refusal too_many{503, too_many_requests};

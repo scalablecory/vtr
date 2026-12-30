@@ -1,140 +1,100 @@
 # The baseline on the Linux computer
 
-**A draft** (2026-12-29): phase 16's item 12. It is sent when that item's conditions are
-met. What is marked **[window]** waits for the first comparison on a quiet PC; what is
-marked **[not tried]** has been done on the PC alone, or not at all.
-
 You compare three servers of one small shop, on vtr, on Tokio and on ASP.NET Core: how
-many requests a second each answers, and how long they take. The answer is one page of
-text. The PC has made its own; yours is the second, on another computer.
+many requests a second each answers, and how long they take. This is phase 16's item 12.
+One command does it, from a fresh checkout to a page of text:
 
-## Before the day
+```sh
+python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
+```
 
-**The owner's yes comes first.** The installs below need it for this computer, and nobody
-has it yet (phase 16, "The owner's part"). All of them go into one folder,
-`~/.local/opt/vtr-bench`, without root, a service or a new package source. To be rid of
-them, delete the folder. It has 2.5 GB on the PC.
+It has five steps. One that fails ends it, says what to mend, and the same command goes on
+there. `--without STEP,STEP` leaves some out, `--only build,trial,check` is what may run
+while the computer is in use. Give it `--try` first: that takes ten minutes for all steps,
+with three rows and loads of a second, and says whether everything works there.
+
+| Step | What it does | How long |
+|---|---|---|
+| `build` | builds what is not there, and first names what it cannot build | not measured on a fresh checkout |
+| `trial` | goes the whole path for each of 20 rows, with loads of a second | about half an hour |
+| `check` | tries each row by each version of HTTP | 10 to 15 minutes |
+| `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
+| `measure` | ten starts of each server in turns, `browse` by HTTP/1.1 and HTTPS | under two hours, by its own reckoning |
+
+**Close what computes** before the last two: browsers, builds, other sessions. They wait
+two minutes for a quiet computer and then end.
+
+**The division** is cores for the server, the load tool and the databases. `1/2/4` takes
+seven, and `lscpu` says how many there are; with four use `1/1/2`, with fewer the suite
+refuses. To compare with the PC's page, take the PC's division. `--rows me,db,at-once`
+measures other requests, each row as long as `browse`.
+
+## What it needs
+
+**The owner's yes comes first** for this computer: nobody has it yet (phase 16, "The
+owner's part"). All goes into one folder, `~/.local/opt/vtr-bench` (2.5 GB on the PC),
+without root, a service or a new package source. Deleting the folder removes it.
 
 | What | How | For |
 |---|---|---|
 | PostgreSQL 16.16, memcached 1.6.24, `libpq`, `libevent` | Ubuntu 24.04's packages, each taken apart with `dpkg-deb -x FILE ~/.local/opt/vtr-bench/debs` | all three |
-| Rust 1.101.0 | `rustup-init`, with `RUSTUP_HOME` and `CARGO_HOME` set to `rustup` and `cargo` in that folder, and `--no-modify-path` | Tokio |
-| the crates that `servers/tokio/Cargo.lock` names | `build.py tokio` fetches them once | Tokio |
-| curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder; found there by itself | the check of HTTP/3 |
-| MsQuic 2.6.0 | Microsoft's package, taken apart into `debs` too | ASP.NET Core by HTTP/3 |
+| Rust 1.101.0 | `rustup-init`, with `RUSTUP_HOME` and `CARGO_HOME` set to `rustup` and `cargo` in that folder, and `--no-modify-path`; the first build fetches the crates | Tokio |
+| curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder | `--ways h3` alone |
 
-The names of the files, their sources and their SHA-256 are in [the record of the PC's
-installs](../done/phase-12r-benchmark-suite.md#for-the-owner-alone). Compare each sum
-before you take a file apart. **[not tried]** on a second computer: a library that the
-packages take from the system may be missing, and `ldd` on `postgres`, `memcached` and
-`libmsquic.so.2` says which (MsQuic takes `libnuma`).
+Their files, sources and SHA-256 are in [the record of the PC's
+installs](../done/phase-12r-benchmark-suite.md#for-the-owner-alone): compare each sum
+before you take a file apart. When a library of the system is missing, `build` names it.
 
-**ASP.NET Core's server cannot be built there yet.** `build.py aspnet` runs the .NET SDK
-of Windows. Two ways, neither tried:
-
-- Copy the PC's folder `build/suite/aspnet/publish/shop/release_linux-x64` (116 MB, with
-  its own runtime) and name it: `--program aspnet=/that/folder/shop`. The page then says
-  that it was built elsewhere. Claude's proposal, since it installs nothing.
-- A .NET SDK for Linux in the same folder, which needs a yes of its own, and a few lines
-  in `build.py`.
-
-## On the day
-
-Close what computes: browsers, builds, other sessions. From one checkout:
+**ASP.NET Core's two programs come from the PC,** since they are built with Windows' .NET
+SDK. They bring their runtime and MsQuic. With the same commit checked out on both:
 
 ```sh
-tools/check.py build -p linux-clang load,shop
-tools/check.py build -p linux-clang-native shop                  # for TechEmpower's rows
-python3 benchmarks/suite/servers/build.py tokio
-python3 benchmarks/suite/servers/build.py tokio-techempower      # for them too
-python3 -u benchmarks/suite/connections.py build/res/sweep --division 1/2/4
-python3 -u benchmarks/suite/suite.py build/res/baseline --division 1/2/4 \
-    --ways http1,https --settings build/res/sweep/settings.json
+# on the PC
+python3 benchmarks/suite/servers/build.py aspnet
+python3 benchmarks/suite/servers/build.py aspnet-techempower
+tar -C build/suite -czf dotnet-shops.tar.gz aspnet/publish/shop/release_linux-x64 \
+    aspnet-techempower/publish/techempower/release_linux-x64
+# here
+mkdir -p build/suite && tar -C build/suite -xzf dotnet-shops.tar.gz
 ```
 
-Before the last two, see that everything works there, on a computer that need not be
-quiet:
-
-```sh
-python3 -u benchmarks/suite/suite.py build/res/try --try --rows all --division 1/2/4
-```
-
-It takes some half an hour for three servers and goes the whole way for each row with loads
-of a second. Its page says that it is a trial; its numbers mean nothing. A row that says
-`FAILED`, or a server that is left out, is mended before you measure.
-
-With ASP.NET Core's server from the PC, each command of `suite.py` and `connections.py`
-gets `--program aspnet=...`. With two servers alone, both get `--servers vtr,tokio`.
-
-| Step | Time on the PC |
-|---|---|
-| the builds | not measured on a fresh checkout |
-| `connections.py`: which number of connections suits each server | about 40 minutes, by its own reckoning **[window]** |
-| `suite.py`: ten starts of each server, in turns | under two hours: 15 minutes for the checks and the search for the rates, then the starts **[window]** |
-
-**The division** is cores for the server, the load tool and the databases, one thread of
-each core. `1/2/4` takes seven cores. `lscpu` says how many there are. With four the only
-one is `1/1/2` **[not tried]**; with fewer the suite refuses. The settings hold for the
-division that they were found with, so give both commands the same one. To compare with
-the PC's page, take the PC's division.
+A note beside each says from which sources it was built, and `build` refuses other ones.
+Without them, `--servers vtr,tokio` compares two.
 
 ## When something comes between
 
-- **You stop it** (Ctrl+C), or the terminal closes: the servers and databases end with it.
-  Give the same command again. It keeps each start that was finished and makes a broken
-  one again.
-- **The computer is busy at the beginning:** `suite.py` waits for two minutes, says who
-  computes, and ends with 2. A build just before is such a case, since the load average
-  needs a minute or two to sink.
-- **It becomes busy later:** each start waits for up to two minutes, then goes on, and the
-  page names the programs. When the load tool had to wait for a processor in over a tenth
-  of the runs, the page's first line says that its numbers say nothing. Take a new folder
-  then, not the same one: what is there is not measured again.
+- **You stop it** (Ctrl+C): the servers and databases end with it, and the same command
+  goes on. It keeps each start that was finished and makes a broken one again.
+- **It became busy meanwhile:** the page names the programs. When its first line says that
+  its numbers say nothing, take a new folder: what is there is not measured again.
 - **A server fails in a start:** that turn is made once more at the end. When it fails
   again, the page has the reason in place of its numbers.
-- **"this has to be mended first":** a program is not built from the sources that are
-  there. The message has the command.
+- **vtr by HTTP/3** has limits still. They stand on the page and in the check's table as
+  what cannot be asked, and end no step.
 
-`suite.py` ends with 0 when each row has a number, 1 when one has none, 2 when it could
-not begin.
+`python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 --settings
+build/res/baseline/connections/settings.json` is not part of it: 20 minutes of each server
+by HTTPS, for what grows or slows down. With `--try` it takes a minute of each.
 
 ## How to read the page
 
-`build/res/baseline/page.txt`, from the top:
+`build/res/baseline/measure/page.txt`, from the top:
 
 1. **Who answers more,** by HTTP/1.1 at full load, each two servers in a sentence. "No
    difference shown" comes with the difference that would probably have shown. "No
    verdict" has its reason, and is not "equal".
-2. **"NOT with their best settings"** stands there when `--settings` was forgotten.
-3. **Requests a second at full load.** "NOT FULL" beside a number: something held the
-   server up before its processor was used, so it is no limit of the server, and there is
-   no verdict on it. The line below says what was used.
-4. **Times at one rate for all servers.** Compare the servers' times here.
-5. **Times at 25, 50 and 75 % of the server's processors.** The rates differ, so these say
+2. **Requests a second at full load.** "NOT FULL" beside a number: something held the
+   server up before its processor was used, so it is no limit of the server.
+3. **Times at one rate for all servers.** Compare the servers' times here.
+4. **Times at 25, 50 and 75 % of the server's processors.** The rates differ, so these say
    how one server's times grow, not which server is faster.
-6. **Which differences are the servers' own,** line by line. What else was not alike
-   stands below.
-7. **Versions, settings,** who judged that Tokio's and ASP.NET Core's servers are fair (an
+5. **Which differences are the servers' own,** line by line, and what else was not alike.
+6. **Versions, settings,** who judged that Tokio's and ASP.NET Core's servers are fair (an
    AI, not those projects), and the commit.
 
-One server processor says nothing of many. Do not set your numbers beside the PC's as if
-the servers had changed: another processor and another system stand between them. Compare
-which server leads, and by how much.
+One server processor says nothing of many. Another processor and another system stand
+between your numbers and the PC's: compare which server leads, and by how much.
 
-## Where the results go
-
-Claude's proposal: the folder stays in `build/`, which git ignores, and `page.txt` is
-committed word for word, with the date and the computer's processor and without its name,
-beside the PC's page. **[window]**: the PC's page is the first, and its place is chosen
-with it. Traces of the same rows come after it (phase 16, item 3).
-
-## What waits before this page is sent
-
-- [ ] The window on the PC: the real times above, a page to point at, and what a reader of
-      it did not understand.
-- [ ] ASP.NET Core's server for a computer without Windows: one of the two ways, tried.
-- [ ] The number of cores of the Linux computer, and the division that follows.
-- [ ] The owner's yes to the installs.
-- [ ] vtr by HTTP/3 on more than one core, and the
-      commands for more cores and for the 20 minutes of each server
-      (`benchmarks/suite/suite_long.py`).
+Claude's proposal for the result: the folder stays in `build/`, which git ignores, and
+`page.txt` is committed word for word, with the date and the processor and without the
+computer's name.

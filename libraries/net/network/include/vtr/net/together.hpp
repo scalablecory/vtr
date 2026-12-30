@@ -12,6 +12,10 @@
 #pragma once
 
 #include <cstddef>
+#if !__STDC_HOSTED__
+#include <new>
+#include <vtr/allocators/pages.hpp>
+#endif
 
 namespace vtr::net {
 
@@ -27,6 +31,16 @@ template <class T>
 struct held_as : held_together {
   static inline char tag = 0; // not const: a linker may make one of two that say the same
   explicit held_as(std::size_t cores) : held_together{.type = &tag}, it(cores) {}
+#if !__STDC_HOSTED__ // an image has no operator new for everything, and few of these
+  static void* operator new(std::size_t size) {
+    if (void* const room = alloc::pages::allocate(size, alignof(held_as)))
+      return room;
+    throw std::bad_alloc(); // as the other one: `hold` turns it into out_of_space
+  }
+  static void operator delete(void* room, std::size_t size) noexcept {
+    alloc::pages::deallocate(room, size, alignof(held_as));
+  }
+#endif
   T it;
 };
 // Lets one go: whether that was the last.

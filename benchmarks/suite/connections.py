@@ -26,7 +26,8 @@ After the runs of step 2 each start gets a load at half of the server's rate. Wh
 of that step has a clearly lower P99 there, settings.json has a note of it for the page.
 
 The same command goes on in a folder that was begun. Keep the computer quiet, as for suite.py.
---try is for this program itself: two settings of each server and one start at the end.
+--try says whether it works, on a busy computer too: two settings of each server, one start at the
+end, and loads of a second or two. What it finds means nothing.
 It ends with 0 when each server has its settings, and with 1 when one has none or other programs
 had the load tool's processors in a start. The same command then makes such starts again.
 """
@@ -105,10 +106,11 @@ class Sweep:
 
     def __init__(self, base, short=False):
         self.base, self.names, self.short = base, base.servers, short
-        self.starts = 1 if short else STARTS
+        self.starts, self.runs, self.settles, self.seconds = (
+            (1, 1, 0, 1) if short else (STARTS, RUNS, SHORT_WARM_UP, SECONDS))
         self.done, self.busy = 0, []  # starts, and the files of those on a busy computer
         # For twice the shortest warm-up; a server that needs longer is not one of the fastest.
-        base.cold = base.cold_for(2 * warming.SHORTEST + RUNS * SECONDS)
+        base.cold = base.cold_for(2 * warming.SHORTEST + self.runs * self.seconds)
 
     def tried_last(self, name):
         return tried_last(name, len(self.base.division.server))
@@ -122,11 +124,13 @@ class Sweep:
         """About, when nothing is there yet and the fewest connections are not the best."""
         seconds = 0
         for name in self.names:
-            first, later = map(warming.took, WARM.get(name, (warming.SHORTEST,) * 2))
+            first, later = (self.base.piece,) * 2 if self.short else map(
+                warming.took, WARM.get(name, (warming.SHORTEST,) * 2))
             count = len(self.possible(name, COUNTS[name])[:2 if self.short else None])
             count += 2 * (name == 'tokio' and not self.short)
             finals = 2 + (self.tried_last(name) != NOTHING)
-            last = START + later + RUNS * (SECONDS + 1) + SHORT_WARM_UP + SECONDS + 3
+            last = (START + later + self.runs * (self.seconds + 1) + self.settles + self.seconds
+                    + 3)
             seconds += count * (START + first) + finals * self.starts * last
         return seconds / 60
 
@@ -156,7 +160,7 @@ class Sweep:
                 for file, options in zip(files, loads, strict=True):
                     with open(file + '.txt', 'w', encoding='utf-8') as said:
                         self.base.ask(name, shop, 'http1', said, *options, '--seconds',
-                                      str(SECONDS), '--result', file + '.json')
+                                      str(self.seconds), '--result', file + '.json')
                     self.check(name, setting, file)
         found = [self.check(name, setting, file) for file in files]
         self.done += 1
@@ -206,8 +210,8 @@ class Sweep:
     def last(self, name, setting, which, half):
         """Requests a second of some runs, and the P99 at the rate `half`."""
         full, calm = self.results(name, setting, which, [
-            ['--warm-up', str(SHORT_WARM_UP), '--runs', str(RUNS)],
-            ['--warm-up', str(SHORT_WARM_UP), '--rate', str(half)]])
+            ['--warm-up', str(self.settles), '--runs', str(self.runs)],
+            ['--warm-up', str(self.settles), '--rate', str(half)]])
         found, (late, _) = rates_of(full), compare.within(calm['runs'][0]['latency'], 990)
         self.tell(name, setting, found, '   P99 %s at %d/s' % (compare.time_text(late), half))
         return found, late
@@ -260,7 +264,7 @@ class Sweep:
         measure = {'programs': {name: suite.digest(self.base.programs[name])
                                 for name in self.names},
                    'load tool': suite.digest(self.base.load), 'division': division,
-                   'warm-up': warming.RULE, 'seconds': [SHORT_WARM_UP, SECONDS],
+                   'warm-up': warming.RULE, 'seconds': [self.settles, self.seconds],
                    'short': self.short}
         kept = suite.read_json(self.base.path('sweep.json'))
         if kept not in (None, measure):
@@ -273,7 +277,7 @@ class Sweep:
         chosen, failed = {}, False
         with (contextlib.nullcontext() if self.short else
               lock.measuring('the settings of the servers', max_load=2.0, wait=suite.PATIENCE)):
-            if busy := suite.wait_for_quiet():
+            if busy := suite.wait_for_quiet(0 if self.short else suite.PATIENCE):
                 print('NOT QUIET:', busy)
             for name in self.names:
                 try:
@@ -288,11 +292,13 @@ class Sweep:
             if its['note']:
                 print('       ', its['note'])
         print('%.0f minutes' % ((time.monotonic() - began) / 60))
-        if self.busy:
+        if self.short:
+            print('A TRIAL (--try), to see whether it works: these settings mean nothing.')
+        elif self.busy:
             suite.remove(*(file for files in self.busy for file in files))
             print('THE COMPUTER WAS BUSY in %d of %d starts, so the settings may be wrong ones. '
                   'The same command makes these starts again.' % (len(self.busy), self.done))
-        return not failed and not self.busy
+        return not failed and (self.short or not self.busy)
 
 
 def rates_of(load):
@@ -305,7 +311,8 @@ def asked_for(words):
     said = parser.parse_args(words)
     if said.settings:
         raise suite.Cannot('--settings is what this program looks for')
-    return Sweep(suite.Suite(ways=['http1'], starts=1, **suite.made_of(said)), said.short)
+    kind = suite.Trial if said.short else suite.Suite
+    return Sweep(kind(ways=['http1'], starts=1, **suite.made_of(said)), said.short)
 
 
 if __name__ == '__main__':

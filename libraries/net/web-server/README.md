@@ -366,7 +366,6 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate is read once, at the start.
 - A certificate whose key is not on P-256, such as RSA, and a key file that a group may
   read.
-- Every core on a board.
 - News from one core to the event streams of the others.
 
 ## Verification
@@ -445,10 +444,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
+  `web_server_machine_cores_test` (3 cases): on four cores of one, who answers, what is
+  sold once, the lines, the end when the machine is switched off. As an image, over http
+  and https: `ferry_qemu` in `examples/every-core`.
 - `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
   answers, in both versions, each limit, each line, the key, the password, the name, a
   core that is late, one that throws, one whose program ends its server, what is refused.
-  `web_server_together_test` (18 cases): the same counts and lines step by step.
+  `web_server_together_test` (20 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
 - `web_server_refused_1` to `web_server_refused_26`: `web::h3` without `web::https`, an
   object that no handler takes, one that each core made, a global one, a request's arena

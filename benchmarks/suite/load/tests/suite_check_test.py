@@ -187,6 +187,14 @@ class Test(unittest.TestCase):
         cells = {'tokio': {}}
         self.assertFalse(suite_check.table_of(cells, ['tokio'], ['me'], ['http1'])[1])
 
+    def test_what_a_server_is_known_not_to_have_is_told_and_is_no_fault(self):
+        why = suite_check.YET + "vtr's shop does not speak h2c yet"
+        cells = {'vtr': {'me http1': '', 'me h2c': why}}
+        lines, good = suite_check.table_of(cells, ['vtr'], ['me'], ['http1', 'h2c'])
+        self.assertTrue(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
+        self.assertEqual((lines[-3].split()[-2:], lines[-1]), (['ok', '-1)'], '1) vtr: ' + why))
+
     def test_a_row_of_some_ways_has_no_cell_for_the_others(self):
         part = MadeUp(self.folder)
         part.run(['many'], ['http1', 'h2c', 'h2'])
@@ -228,13 +236,15 @@ class Test(unittest.TestCase):
         suite.SERVERS['vtr'].lacks = ('json',)
         part.run(['json', 'json-rate', 'db'], ['http1'])
         self.assertEqual(part.cells, dict.fromkeys(
-            ('json http1', 'json-rate http1'), "vtr's shop has no /json yet") | {'db http1': ''})
+            ('json http1', 'json-rate http1'),
+            suite_check.YET + "vtr's shop has no /json yet") | {'db http1': ''})
         self.assertEqual(len(part.calls), 1)
 
     def test_a_row_past_a_ways_limit_is_said_and_not_tried(self):
         part = MadeUp(self.folder, 'vtr')
         part.run(['browse', 'connections', 'two'], ['h3'])
-        self.assertEqual(part.cells, {
+        self.assertEqual({cell: why.removeprefix(suite_check.YET)
+                          for cell, why in part.cells.items()}, {
             'browse h3': '',
             'connections h3': '',
             'two h3': "vtr's shop speaks HTTP/3 on 1 processor at most so far, and has 2 here"})
@@ -274,6 +284,8 @@ class Test(unittest.TestCase):
         self.assertEqual(suite_check.stale_of(['tokio', 'aspnet'], ['me', 'db', 'json']),
                          ['tokio', 'tokio-techempower', 'aspnet-techempower'])
         self.assertEqual(suite_check.stale_of(['tokio', 'aspnet'], ['me'], {'tokio': 'x'}), [])
+        self.assertEqual(suite_check.stale_of(['tokio'], ['me', 'db'], {'tokio': 'x'}),
+                         ['tokio-techempower'])
         suite.not_built = lambda program: 'build the load tool'
         self.assertEqual(suite_check.stale_of(['aspnet'], ['me']), ['build the load tool'])
 
@@ -318,7 +330,8 @@ class Test(unittest.TestCase):
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
         self.assertEqual(part.cells, {
-            'me http1': '', 'me h3': "vtr on Hyper-V's shop does not speak HTTP/3 yet"})
+            'me http1': '',
+            'me h3': suite_check.YET + "vtr on Hyper-V's shop does not speak HTTP/3 yet"})
         self.assertEqual(len(part.starts), 1)
 
         def titles():
@@ -338,6 +351,17 @@ class Test(unittest.TestCase):
         part.made.strayed = lambda shop: False
         part.run(['me'], ['h2'])
         self.assertEqual(part.cells['me h2'], 'the load tool does not say: server share')
+
+    def test_what_was_not_asked_for_is_no_fault(self):
+        suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
+                        {'me h2': '', 'buy h2': 'broken'})
+
+        def good(names, rows, ways):
+            return suite_check.tables_of(self.folder, False, None, names, rows, ways)[1]
+        self.assertTrue(good(['tokio'], ['me'], ['h2']))
+        self.assertFalse(good(['tokio'], ['me', 'buy'], ['h2']))
+        self.assertFalse(good(['tokio'], ['me'], ['h2', 'h3']))
+        self.assertFalse(good(['tokio', 'vtr'], ['me'], ['h2']))
 
     def test_only_the_asked_column_has_to_work_for_a_machine(self):
         cells = {'%s %s' % (row, way): '' for row in suite_check.ROWS for way in suite_check.WAYS}

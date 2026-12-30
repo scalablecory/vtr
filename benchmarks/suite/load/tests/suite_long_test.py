@@ -49,6 +49,10 @@ class MadeUpLong(suite_test.MadeUp, suite_long.Long):
             load.update(ended='it was gone after 300 s', runs=[], failed=True)
 
 
+class MadeUpTrial(MadeUpLong, suite_long.LongTrial):
+    pass
+
+
 class LongTest(suite_test.InAFolder):
     def test_a_server_without_a_doubt_runs_once(self):
         page, good = self.run_it(made := MadeUpLong(self.folder))
@@ -160,6 +164,26 @@ class LongTest(suite_test.InAFolder):
     def test_a_run_without_a_course_is_refused(self):
         with self.assertRaisesRegex(suite.Cannot, '--seconds takes 20 or more'):
             suite_long.asked_for([self.folder, '--seconds', '19'])
+
+    def test_a_trial_is_one_run_of_a_minute_whose_doubts_are_no_fault(self):
+        for words, seconds in (([], 60), (['--seconds', '30'], 30)):
+            its = suite_long.asked_for([self.folder, '--try', *words])
+            self.assertEqual((type(its), its.seconds), (suite_long.LongTrial, seconds))
+        self.assertEqual(suite_long.asked_for([self.folder]).seconds, 1200)
+        made = MadeUpTrial(self.folder, {('vtr', 1): [SLOWER]}, seconds=60)
+        page, good = self.run_it(made)
+        self.assertTrue(good)
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])
+        self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
+        self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
+        self.assertIn('\nvtr: it ran to the end. Of so short a run these mean nothing: the answers '
+                      'became slower.\nTokio: it ran to the end.\n', page)
+        self.assertNotIn('Each start began with full load', page)
+
+    def test_a_trial_in_which_a_server_ended_has_failed(self):
+        page, good = self.run_it(MadeUpTrial(self.folder, ends=[('tokio', 1)], seconds=60))
+        self.assertFalse(good)
+        self.assertIn('\nTokio: it FAILED: it ended: it was gone after 300 s\n', page)
 
 
 if __name__ == '__main__':

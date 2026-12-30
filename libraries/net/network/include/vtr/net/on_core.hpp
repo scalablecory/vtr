@@ -30,6 +30,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/net/core_parts.hpp> // IWYU pragma: export
 #include <vtr/net/detail/doors.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
@@ -39,64 +40,10 @@ namespace vtr::net {
 template <class System>
 class on_core;
 
-// One connection of a core: the system's stream, which tells when it has ended, so that the next
-// one goes to the core with the fewest. It ends on its core's thread, before its network. It is no
-// system's stream to others: one that was moved into that would be open and in no count.
+// Of a system's network. When one has ended, the next goes to the core with the fewest.
 template <class System>
-class core_stream : private System::network::stream_type {
-  using below = typename System::network::stream_type;
-  using seat_type = typename detail::doors<System>::seat_type;
-
-public:
-  using endpoint_type = io::ipv6_endpoint;
-  using below::local_endpoint;
-  using below::peer_endpoint;
-  using below::read;
-  using below::shutdown_write;
-  using below::write;
-  using below::write_gather;
-  using below::write_owned;
-
-  // One that this machine opened; it is in no count.
-  explicit core_stream(below&& made) noexcept : below(std::move(made)) {}
-  // One that was accepted. `counted`: null for one that is in no count.
-  core_stream(below&& made, seat_type* counted, bool one_too_many) noexcept
-      : below(std::move(made)), counted_(counted), one_too_many_(one_too_many) {}
-  core_stream(core_stream&& other) noexcept
-      : below(static_cast<below&&>(other)), counted_(std::exchange(other.counted_, nullptr)),
-        one_too_many_(other.one_too_many_) {}
-  core_stream& operator=(core_stream&& other) noexcept {
-    if (this != &other) {
-      ended();
-      below::operator=(static_cast<below&&>(other));
-      counted_ = std::exchange(other.counted_, nullptr);
-      one_too_many_ = other.one_too_many_;
-    }
-    return *this;
-  }
-  ~core_stream() { ended(); }
-
-  void close() noexcept {
-    below::close();
-    ended();
-  }
-  void abort() noexcept
-    requires io::abortable_stream<below>
-  {
-    below::abort();
-    ended();
-  }
-  // It came when the port had as many as its listener's `most` allows: to be told so and closed.
-  [[nodiscard]] bool one_too_many() const noexcept { return one_too_many_; }
-
-private:
-  void ended() noexcept {
-    if (seat_type* const of = std::exchange(counted_, nullptr))
-      of->ended();
-  }
-  seat_type* counted_ = nullptr; // the run's; null once it has ended
-  bool one_too_many_ = false;
-};
+using core_stream = counted_stream<typename System::network::stream_type,
+                                   typename detail::doors<System>::seat_type>;
 
 namespace detail {
 
@@ -327,87 +274,16 @@ private:
 
 namespace detail {
 
-// The arguments of the program on one core, for the question whether an object is one of them.
-struct lent_arguments {
-  const void* of = nullptr; // null when nobody said which there are
-  bool (*has)(const void* of, const void* object) noexcept = nullptr;
-};
-
 // What the network of a core has beside its system's. That one goes first, and coroutines that
 // nobody counts end meanwhile, which may have a listener or the stop.
 template <class System>
-struct beside_network {
-  doors<System>* all_; // the run's; null on one core
-  std::size_t index_;
-  std::size_t free_ports_ = 0; // listens with port 0
-  bool not_the_first_ = false; // what `listen` threw last was another core's failure before
-  bool by_key_ = false;        // Ctrl-C ended a program on one core
-  lent_arguments given_{};
-  io::cancel_source ending_{}; // the stop of all, seen here
-  io::cancel_source quiet_{};  // ends `bell_`
+struct beside_network : one_of_all<doors<System>> {
+  io::cancel_source quiet_{}; // ends `bell_`
   std::list<core_door<System>> doors_{};
   std::optional<task<void>> bell_{};
 };
 
 } // namespace detail
-
-// What a core knows of all of them. Of its network, which outlives it.
-template <class System>
-class core_of_all {
-public:
-  explicit core_of_all(detail::beside_network<System>& own) noexcept : own_(&own) {}
-  [[nodiscard]] std::size_t index() const noexcept { return own_->index_; }
-  [[nodiscard]] std::size_t count() const noexcept {
-    return own_->all_ == nullptr ? 1 : own_->all_->cores();
-  }
-  // One of them, for a letter that is to be sent once.
-  [[nodiscard]] bool first() const noexcept { return index() == 0; }
-  // This core's part of what the program may have: the parts of all make `whole`, but each has
-  // one at least.
-  [[nodiscard]] std::size_t share_of(std::size_t whole) const noexcept {
-    return std::max<std::size_t>(1, whole / count() + (index() < whole % count() ? 1 : 0));
-  }
-  // Every core's stop: ctrl_c() is true, and stop() requested, on this core when it returns.
-  void end_all() noexcept {
-    if (own_->all_ != nullptr)
-      own_->all_->end_all();
-    own_->ending_.request_cancel();
-  }
-  // Once end_all was called, somebody pressed Ctrl-C and a core heard of it, or a core's program
-  // has thrown.
-  [[nodiscard]] io::cancel_token stop() const noexcept { return own_->ending_.token(); }
-
-  // --- for a server on all cores, as web::serve is one
-
-  // Whether Ctrl-C was why the stop came, and not the program.
-  [[nodiscard]] bool stopped_by_key() const noexcept {
-    return own_->all_ == nullptr ? own_->by_key_ : own_->all_->by_key();
-  }
-  // Whether what listen() threw here last is what another core heard before, which says so to the
-  // person at the console.
-  [[nodiscard]] bool failed_elsewhere() const noexcept { return own_->not_the_first_; }
-  // Whether the object lies in one of the program's arguments, as net::run_on_every_core gave them.
-  // One that does not was made by the program: the other cores have others.
-  [[nodiscard]] bool is_argument(const void* object) const noexcept {
-    return own_->given_.of == nullptr || own_->given_.has(own_->given_.of, object);
-  }
-  // True for the first who asks, on all cores: for a mistake of the program's that each core finds
-  // when it starts, and that is told to the person at the console once.
-  [[nodiscard]] bool tells_mistake() const noexcept {
-    return own_->all_ == nullptr || own_->all_->tells_mistake();
-  }
-  // Calls `use()`, which is short and does not throw, while no other core is in such a call: for
-  // the one person at the console, whom servers at several ports tell something.
-  void in_turn(auto&& use) const noexcept {
-    if (own_->all_ == nullptr)
-      use();
-    else
-      own_->all_->in_turn(use);
-  }
-
-private:
-  detail::beside_network<System>* own_;
-};
 
 // See the top of this file. It belongs to its core's thread. A function that is given one takes it
 // as `auto&` or as net::core_network&: as the system's network it would listen for itself.
@@ -435,7 +311,7 @@ public:
   // `all` is null for a program on one core. Throws: as the system's network.
   template <class... Below>
   explicit on_core(shared* all, std::size_t index, Below&&... args)
-      : beside{.all_ = all, .index_ = index}, below(std::forward<Below>(args)...) {
+      : beside{{.all_ = all, .index_ = index}}, below(std::forward<Below>(args)...) {
     if (all_ != nullptr) {
       bell_.emplace(hear(*this));
       bell_->handle().resume();
@@ -451,7 +327,7 @@ public:
     exec::event_loop(this->loop(), [&] { return bell_->done(); }, static_cast<below&>(*this));
   }
 
-  [[nodiscard]] core_of_all<System> core() noexcept { return core_of_all<System>(*this); }
+  [[nodiscard]] core_of_all<shared> core() noexcept { return core_of_all<shared>(*this); }
   // For who runs the program (vtr/net/every_core.hpp), before it begins.
   void lends(detail::lent_arguments these) noexcept { given_ = these; }
 

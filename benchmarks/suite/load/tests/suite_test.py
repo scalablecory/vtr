@@ -25,6 +25,7 @@ import suite  # noqa: E402
 import suite_page  # noqa: E402
 import suite_rows  # noqa: E402
 
+PROGRAMS = (*suite.SERVERS, 'tokio-techempower', 'aspnet-techempower')
 RATES = {'vtr': 27_000, 'tokio': 38_000, 'aspnet': 17_000}
 FOUND = {'vtr': (6000, 12_000, 18_000), 'tokio': (9000, 18_000, 27_000),
          'aspnet': (4000, 8000, 12_000)}
@@ -59,7 +60,7 @@ class MadeUp(Warming, suite.Suite):
     def __init__(self, folder, starts=10, servers=('vtr', 'tokio', 'aspnet'),
                  ways=('http1', 'https'), division='1/2/4', does=None, rates=None, **more):
         super().__init__(folder, suite.Division(division, list(range(0, 16, 2))), list(servers),
-                         list(ways), starts, {name: __file__ for name in suite.SERVERS}, [],
+                         list(ways), starts, dict.fromkeys(PROGRAMS, __file__), [],
                          **more)
         self.load = __file__
         self.does, self.rates = does or (lambda *_: None), rates or RATES
@@ -614,6 +615,20 @@ class SuiteTest(InAFolder):
 class RowsTest(InAFolder):
     """The rows of suite_rows.py: what each asks, of which program, and into which folder."""
 
+    def test_a_program_from_elsewhere_answers_the_rows_that_it_is_for(self):
+        shop, tests = (os.path.join(self.temporary.name, name) for name in ('shop', 'tests'))
+        for file in (shop, tests):
+            with open(file, 'w', encoding='utf-8'):
+                pass
+        words = [self.folder, '--rows', 'me,db', '--servers', 'aspnet']
+        one, both = ('--program', 'aspnet=' + shop), ('--program', 'aspnet-techempower=' + tests)
+        for more, me, db in ((one, shop, None), (both, None, tests), (one + both, shop, tests)):
+            made = suite.asked_for([*words, *more]).made
+            for name, its in (('me', me), ('db', db)):
+                self.assertEqual(made[name].elsewhere, ['aspnet'] if its else [])
+                self.assertEqual(made[name].programs['aspnet'], its or os.path.join(
+                    suite.ROOT, made[name].of['aspnet'].program))
+
     def test_each_row_asks_its_own_requests_of_its_own_program_in_its_own_folder(self):
         file = os.path.join(self.temporary.name, 'settings.json')
         given = {'arguments': ['--connections', '7'], 'environment': {'A': 'b'}}
@@ -761,6 +776,14 @@ class RowsTest(InAFolder):
             self.assertNotIn('Each start began with full load', page)
             self.assertEqual('the database does not have the work' in page, not works)
         self.assertTrue(suite.Trial.conforms(made, 'vtr') == '')
+
+    def test_what_a_server_is_known_not_to_have_is_no_fault_of_a_trial(self):
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'speaks', suite.SERVERS['vtr'].speaks)
+        suite.SERVERS['vtr'].speaks = ('http1',)
+        for name, ways in (('one', ('http1', 'h2')), ('none', ('h2',))):
+            page, whole = self.run_it(MadeUpTrial(os.path.join(self.folder, name), 1, ways=ways))
+            self.assertTrue(whole)
+            self.assertIn("vtr's shop does not speak HTTP/2 yet", page)
 
     def test_the_next_trial_makes_a_start_again_that_failed(self):
         def fails(name, turn, row, its):

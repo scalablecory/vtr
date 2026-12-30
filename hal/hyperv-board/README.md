@@ -16,6 +16,8 @@ adds no protocol of its own. x86-64 only. How to use it: [USAGE.md](USAGE.md).
   the machine is told why there is no network and what cures it.
 - "Shut Down" in Hyper-V Manager is a token, `off()`, as each board has one for the
   program of a device.
+- With `platform::multicore<hv::board>`, a program on all of the machine's processors, at
+  one address (`net::run_on_every_core`).
 - A simulated board, on a simulated host in a simulated office, for tests.
 
 API: `vtr/hyperv_board/board.hpp` (`board`), `vtr/hyperv_board/network_adapter.hpp`
@@ -41,6 +43,8 @@ Footprint gate: `hyperv_footprint`, which this shares.
 - `include/vtr/hyperv_board/board.hpp`: the board of an image.
 - `include/vtr/hyperv_board/network_adapter.hpp`: the card that it makes, a handle that
   can be moved.
+- `include/vtr/hyperv_board/other_core.hpp`: what each further processor has: a loop that
+  sleeps on that processor's own timer of the host.
 - `include/vtr/hyperv_board/detail/time_on_bus.hpp`: joining and leaving the bus, for both
   boards.
 - `include/vtr/hyperv_board/detail/power_button.hpp`: what `off()` listens with.
@@ -138,7 +142,8 @@ The objects on x86-64 with Clang 20: `board` 3,392 bytes, `network_adapter` 32, 
 ## Not supported
 
 - More than one network adapter: the first that the host offers.
-- Several processors: the network and the devices belong to the first.
+- More than one channel of the adapter: with several processors the first takes the frames
+  from it and hands them on. The bus and the devices are the first one's too.
 - Hyper-V on Arm.
 
 ## Verification
@@ -159,6 +164,12 @@ them, without memory, and in a program that ends by itself; what the board says 
 adapter. `hyperv_board_memory_test` (3 cases): each block of memory that a join or `off()`
 asks for, refused in its turn. `clipboard_day_runs`: the clipboard by its name, across a
 change of the adapter.
+
+`hyperv_board_cores_test` (3 cases), four processors on the simulated host: the network's
+contract on each, guests at each before and after another adapter, and "Shut Down". What
+one of them sleeps on is tested in QEMU, `every_core_hyperv_qemu` and
+`every_core_hyperv_old_apic_qemu` of `examples/every-core`. Its `ferry_hyperv_uefi`
+has served on every core of a real Hyper-V with 4 and with 8 processors, 2026-12-29.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,

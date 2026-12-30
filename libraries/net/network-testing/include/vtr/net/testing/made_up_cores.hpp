@@ -36,6 +36,7 @@
 #include <vtr/io/error.hpp>
 #include <vtr/net/every_core.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/net/run_cores.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>

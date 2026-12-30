@@ -20,6 +20,8 @@ var memcached = Endpoint("memcached");
 using var certificate = settings["listen-tls"] is null ? null : Certificate();
 
 builder.Logging.SetMinimumLevel(LogLevel.Warning);
+// On a full server it calls each look-up that found no free connection an error.
+builder.Logging.AddFilter("Enyim", LogLevel.Critical);
 // Windows takes more than 200 only by winsock's SOMAXCONN_HINT, which is the negative number.
 builder.WebHost.UseSockets(sockets => sockets.Backlog = OperatingSystem.IsWindows() ? -4096 : 4096);
 builder.WebHost.UseQuic(quic => quic.Backlog = 4096);
@@ -75,14 +77,17 @@ builder.Services.AddSingleton<ITranscoder, TextTranscoder>();
 builder.Services.AddEnyimMemcached(options =>
 {
     options.AddServer(memcached.Address.ToString(), memcached.Port);
-    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss.
-    var patience = TimeSpan.FromSeconds(1);
+    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss. The time to
+    // connect stays its own, 10 s: after a few that run out it leaves memcached alone for
+    // seconds, and on a full server they would. Sessions waits for less.
+    // The time to read is a little shorter, since the time to connect bounds the whole answer
+    // too: if that ran out first, a connection that still owes an answer would go back to the
+    // pool, and the next one to read could get another customer's session.
     options.SocketPool = new()
     {
         MaxPoolSize = 1000,
-        QueueTimeout = patience,
-        ConnectionTimeout = patience,
-        ReceiveTimeout = patience,
+        QueueTimeout = Sessions.Patience,
+        ReceiveTimeout = TimeSpan.FromSeconds(9),
     };
 });
 builder.Services.AddSingleton<Sessions>();
