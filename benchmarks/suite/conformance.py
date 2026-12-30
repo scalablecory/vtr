@@ -20,7 +20,8 @@ It does so over each version of HTTP, with fresh data for each: http1, https (HT
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
 not depend on the version, as what the server does when a database is away, is asked over http1
 alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
-exit status is then 3 and not 0. It is 3 too when a case was skipped.
+exit status is then 3 and not 0. It is 3 too when a case was skipped. A run that ends before it can
+say either keeps its output and the logs, and names the folder (kept_output.py).
 
 Put no load on the server that it starts: its relays before the databases make answers slow
 (asking.py). `database.py` starts both databases without them.
@@ -53,6 +54,7 @@ import asking
 import beside
 import built
 import database
+import kept_output
 import processors
 import programs
 import techempower
@@ -1089,8 +1091,9 @@ class Neighbors(Case):
 PARTS = ('shop', 'techempower')
 
 
-def passes(way, command, parts, only):
-    """Whether all cases over it do, and how many were skipped."""
+def passes(way, command, parts, only, output):
+    """Whether all cases over it do, and how many were skipped. `output` gets the logs of a run
+    that does not come to that."""
     global shop
     once = way == 'http1'
     kinds = []
@@ -1116,6 +1119,10 @@ def passes(way, command, parts, only):
         shop.start()
         ran = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
         return ran.wasSuccessful(), len(ran.skipped)
+    except BaseException:
+        output.take(*(os.path.join(shop.data.sockets, name + '.log')
+                      for name in ('server', 'postgres', 'memcached')))
+        raise
     finally:
         shop.stop()
 
@@ -1148,8 +1155,14 @@ def main():
         print('conformance:', why, file=sys.stderr)
         return 1
     techempower.Asking.without = without
-    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    with kept_output.Output(database.folder()) as output:
+        return run(ways, command, parts, only, output)
+
+
+def run(ways, command, parts, only, output):
+    """The exit status."""
+    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     results = {}
     try:
         for way in ways:
@@ -1157,13 +1170,15 @@ def main():
                 results[way] = 'not run: no curl that speaks ' + asking.WAYS[way][3]
                 continue
             print('== over', way, flush=True)
-            does, skipped = passes(way, command, parts, only)
+            does, skipped = passes(way, command, parts, only, output)
             results[way] = passed + ', but for %d skipped' % skipped * bool(skipped)
             if not does:
                 results[way] = 'FAILED'
     except database.Missing as why:
+        output.tell()
         print('conformance:', why, file=sys.stderr)
         return 1
+    output.has_verdict()
     print('\n'.join('%-5s %s' % one for one in results.items()))
     if 'FAILED' in results.values():
         return 1
