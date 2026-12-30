@@ -42,8 +42,10 @@ table of all calls is at the end of the file.
 | `for_all_cores.hpp` | a value that all cores change, one after the other |
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
-| `image.cpp`, `image.py` | the program without an operating system, and what starts it in QEMU |
+| `image_shop.hpp` | the program without an operating system, but for what differs between machines |
+| `image.cpp`, `image.py` | the same for a PC with an Intel network card, and what starts it in QEMU |
 | `image_hyperv.cpp`, `hyperv.cmake` | the same as a virtual machine of Hyper-V, which `../../on_hyperv.py` starts |
+| `joined_network.hpp` | the databases of a machine that cannot call them: another program brings the connections |
 | `beside_the_image.py` | a network without rights, in which a test or a load tool reaches the image |
 
 ## Without an operating system
@@ -66,6 +68,13 @@ arrays.
 `../../suite_check.py --hyperv` starts it. `shop_hyperv_qemu` boots it on the bus that
 QEMU has of Hyper-V, where both are missing: it shows that the image reads its words and
 says why it ends.
+
+A machine on Hyper-V can be called by its computer, and cannot call back: the computer's
+firewall stops that. For such a machine the image takes `--parked ADDRESS:PORT
+--parked-secrets HEX` in the place of the two databases. `beside.exe join` then calls it,
+shows its secret, and leaves connections there that lead to PostgreSQL and memcached.
+Whoever does not know the secret is hung up on after a second at most. The secrets are
+drawn anew for each start, and the machine ends 10 s after the last such connection.
 
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
 and cache. Its cores take turns on one thread, so it does not show a race between them.

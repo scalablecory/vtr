@@ -33,12 +33,13 @@ def sh(line):
 
 
 def lead_to_the_machine(port):
-    """What this side asks of 127.0.0.1:`port` goes to the machine from now on."""
-    rule = 'OUTPUT -d 127.0.0.1 -p tcp --dport %d -j DNAT --to %s' % (port, MACHINE)
-    known = subprocess.run(['iptables', '-t', 'nat', '-C', *rule.split()], check=False,
-                           stderr=subprocess.DEVNULL)
-    if known.returncode:
-        sh('iptables -t nat -A ' + rule)
+    """What this side asks of 127.0.0.1:`port`, by TCP or UDP, goes to the machine from now on."""
+    for protocol in ('tcp', 'udp'):
+        rule = 'OUTPUT -d 127.0.0.1 -p %s --dport %d -j DNAT --to %s' % (protocol, port, MACHINE)
+        known = subprocess.run(['iptables', '-t', 'nat', '-C', *rule.split()], check=False,
+                               stderr=subprocess.DEVNULL)
+        if known.returncode:
+            sh('iptables -t nat -A ' + rule)
 
 
 def lay_the_cable():

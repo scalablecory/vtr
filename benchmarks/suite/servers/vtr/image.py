@@ -56,7 +56,8 @@ def network(ports):
         for port in ports:
             beside_the_image.lead_to_the_machine(port)
         return 'tap,id=n0,ifname=%s,script=no,downscript=no' % beside_the_image.CABLE
-    return 'user,id=n0' + ''.join(',hostfwd=tcp:127.0.0.1:%d-:%d' % (p, p) for p in ports)
+    return 'user,id=n0' + ''.join(',hostfwd=%s:127.0.0.1:%d-:%d' % (protocol, port, port)
+                                  for port in ports for protocol in ('tcp', 'udp'))
 
 
 def written_into(image, words):

@@ -161,8 +161,11 @@ for each core. For the owner: point it at any server and read the table.
           `beside.exe join` calls both, and two secrets come before a database is called
           (`join_test.py`, against a machine that is made up).
     - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2 processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
-          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
+          and the whole way works with it under KVM: the load tool and `beside.exe` on
+          Windows.
+    - [ ] The same on Hyper-V: nothing has run there yet, and the image's path in
+          `on_hyperv.py` is a guess until it is built.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
@@ -438,7 +441,12 @@ for each core. For the owner: point it at any server and read the table.
 ### 5. Hyper-V without an operating system, on one core
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
-      of Windows. It turns itself off when nobody asks it anything for 10 seconds.
+      of Windows. It ends 10 seconds after its joiner has gone.
+  - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
+        over all five ways on KVM, through `beside_the_image.py`.
+  - [ ] No test of the tree starts the image: each run was by hand.
+  - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
+        measured with the baseline.
   - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
         2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
         receive ring, the tap or the machine's own stack lost it is not known.
