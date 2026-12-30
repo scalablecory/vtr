@@ -68,6 +68,7 @@ class MadeUp(Warming, suite.Suite):
         self.load = __file__
         self.does, self.rates = does or (lambda *_: None), rates or RATES
         self.made, self.asked, self.by, self.dice = [], [], [], random.Random(5)
+        self.had = {}  # by row, the connections of a load at a rate
         self.now = 0
         self.begin_warming()
 
@@ -104,6 +105,8 @@ class MadeUp(Warming, suite.Suite):
         seconds = int(options[options.index('--seconds') + 1])
         self.asked.append((name, os.path.basename(file)[:-5], rate, seconds))
         self.by.append((os.path.basename(file)[:-5], way))
+        if rate:
+            self.had[os.path.basename(file)[:-5]] = options[options.index('--connections') + 1]
         self.now += 1
         its = compare_test.result(
             10, round(self.factor * (1_000_000 if name == 'tokio' else 2_000_000)),
@@ -302,6 +305,38 @@ class SuiteTest(InAFolder):
         self.run_it(made)
         self.assertEqual({rate for _, row, rate, _ in made.asked if row.endswith('common')},
                          {12_000})
+
+    def test_a_share_is_measured_with_as_many_connections_as_its_rate_was_found_with(self):
+        def measured(folder, took):
+            made = MadeUp(folder, starts=1, servers=('vtr', 'tokio'), ways=('https',))
+            rates_of = made.rates_of
+
+            def found(name):
+                its = compare_test.result(10, 1_000_000, rate=1000)
+                its['shop'].update(began='1')
+                its['began'] = '2027-01-05T00:00:00Z'
+                its['loads'] = [{**its['loads'][0], 'asked': {
+                    **its['loads'][0]['asked'], 'server_cpu': share, 'connections': many}}
+                    for share, many in zip((25, 50, 75), took[name], strict=True)]
+                suite.keep_json(made.path('found-%s-https.json' % name), its)
+                return rates_of(name)
+            if took:
+                made.rates_of = found
+            return made, self.run_it(made)[0]
+        # The common rate is vtr's, and Tokio needs more than vtr to hold its own.
+        made, page = measured(self.folder + '-more', {'vtr': (64, 64, 64),
+                                                      'tokio': (64, 128, 512)})
+        self.assertEqual(made.had, {
+            'vtr-01-common': '512', 'tokio-01-common': '512',
+            **{'vtr-01-share%d-https' % share: '64' for share in (25, 50, 75)},
+            'tokio-01-share25-https': '64', 'tokio-01-share50-https': '128',
+            'tokio-01-share75-https': '512'})
+        self.assertIn('so it had more there: Tokio, 50 % by HTTPS: 128; Tokio, 75 % by HTTPS: '
+                      '512.\nAt the one rate for all each server had 512.\n', page)
+        made, page = measured(self.folder + '-usual', {})
+        self.assertEqual(set(made.had.values()), {'64'})
+        self.assertNotIn('so it had more there', page)
+        self.assertNotIn('At the one rate for all each server had', page)
 
     def test_the_page_says_first_who_answers_more(self):
         page, whole = self.run_it(MadeUp(self.folder))

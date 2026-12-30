@@ -29,15 +29,20 @@ class NoShare(unittest.TestCase):
         self.assertRegex(named.stdout, r"\nserver's CPU +\d+\.\d %\n")
 
     def test_a_share_that_the_server_does_not_get_to(self):
-        with server(20000) as (port, _):
-            # It waits, and computes next to nothing.
-            done = load(port, '--connections=4', '--server-cpu=50,60', '--server-processors=1')
+        with server(300_000) as (port, _):
+            # It waits, and computes next to nothing, however many ask it.
+            done = load(port, '--connections=32', '--server-cpu=50,60', '--server-processors=1')
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(done.stderr, r'^load: the server does not stay at 50 %\. The most was '
-                                      r'\d+\.\d % of 1 processor\. It waited for something else')
+                                      r'\d+\.\d % of 1 processor\. With up to 512 connections it '
+                                      r'waited for something else')
         self.assertNotIn('latency', done.stdout)
-        rows = re.findall(r'\n +\d0 % +- +at most \d+\.\d % of 1 processor: it waited', done.stdout)
+        rows = re.findall(r'\n +\d0 % +- +at most \d+\.\d % of 1 processor, with up to 512 '
+                          r'connections: it waited', done.stdout)
         self.assertEqual(len(rows), 2, done.stdout)
+        # The second share does not try them all again.
+        self.assertEqual(re.findall(r'\n  The server waited\. With (\d+) conn', done.stdout),
+                         ['128', '512'], done.stdout)
 
     def test_a_server_whose_processor_is_taken_by_another_program(self):
         # Both on one processor: the server gets half of it, and stands in line as long.

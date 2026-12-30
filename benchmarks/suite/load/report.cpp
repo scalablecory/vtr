@@ -767,6 +767,10 @@ std::string summary(const options& what, std::string_view server, std::size_t pr
                      .cells.front(),
                  width);
     std::string_view between = "    ";
+    if (each.connections != 0) {
+      out += std::string(between) + "with " + with_commas(each.connections) + " connections";
+      between = ", ";
+    }
     for (const std::string& flaw : each.flaws) {
       out += std::string(between) + flaw;
       between = ", ";

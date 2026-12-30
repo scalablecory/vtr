@@ -211,6 +211,20 @@ TEST_CASE("load: a share that the server does not get to is told as such") {
             .end == state::too_much);
 }
 
+TEST_CASE("load: a server that waits is tried with four times the connections, up to 512") {
+  const auto steps = [](std::size_t from) {
+    std::vector<std::size_t> out;
+    for (std::optional<std::size_t> next = from; (next = load::more_connections(*next));)
+      out.push_back(*next);
+    return out;
+  };
+  CHECK(steps(1) == std::vector<std::size_t>{4, 16, 64, 256, 512});
+  CHECK(steps(32) == std::vector<std::size_t>{128, 512});
+  CHECK(steps(511) == std::vector<std::size_t>{512});
+  CHECK(steps(512).empty());
+  CHECK(steps(20'000).empty());
+}
+
 TEST_CASE("load: one look at a full server with too small a share is not believed, two are") {
   load::share_search it(0.75, 1000, 0.4); // another program had the processors
   CHECK(it.now() == state::full_again);

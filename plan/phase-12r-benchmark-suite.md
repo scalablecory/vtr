@@ -143,11 +143,14 @@ for each core. For the owner: point it at any server and read the table.
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
+    - [x] A server that only waits gets [more
+          connections](adhoc/phase-12r-details.md#a-share-that-takes-more-connections).
+      - [ ] The load tool does not see there that a server stood in line.
     - [x] The standstill of some 190 ms at Tokio's server is
           [Windows'](adhoc/phase-12r-details.md#tokio-stands-still-on-windows).
       - [ ] `suite.py` measures there at normal priority, and its page says so.
       - [ ] The load tool says there which run was hit.
-      - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
+      - [ ] Unexplained: a run of ASP.NET Core with an answer of 768 ms.
     - [x] The load tool no longer calls a server silent when it stood still itself.
       - [ ] That this was the one start by HTTP/3 without an answer is
             [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
