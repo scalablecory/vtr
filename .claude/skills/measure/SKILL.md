@@ -106,6 +106,10 @@ what the count names; try a change only when the bound is over the item's thresh
 no bound is possible (a compiler's option), try it once: two numbers, then stop. Which rows
 decide, and how (the median of all), is written down before the first run.
 
+Nothing of ours stands between two programs that are measured (the owner, 2026-12-30: "i
+don't want a proxy"). When they do not reach each other, try the direct way first and
+write down why it does not go; then ask.
+
 When an output says that a part of it was left out, read its file before you write a
 sentence about the run, in a message too.
 

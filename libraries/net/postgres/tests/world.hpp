@@ -194,8 +194,8 @@ inline task<void> stop_after(place& here, time::duration time, io::cancel_source
   stop.request_cancel();
 }
 
-// A frame that a test can destroy while it is suspended, as a server does with a request whose
-// client has gone.
+// A frame that a test can destroy while it is suspended, as a program may with a task that it owns.
+// No server of the tree does it to a handler: a request's token is asked, and its end waited for.
 class held {
 public:
   struct promise_type : async_frame {

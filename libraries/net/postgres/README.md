@@ -85,12 +85,12 @@ The last one to let go gives a block back, so one row that is kept keeps 16 KiB.
 
 A batch copies its values, texts too, into the caller's arena, and its answers lie there:
 they are good for as long as the arena keeps them, and a batch that ends before may go.
-The arena has to outlive the task of `run()` too. A batch with statements that no `run()`
-has sent ends the program when it goes, unless an exception takes it along. One that is
-stopped or destroyed leaves the connection as a call does: the server is not asked to
-cancel while answers still come. But when more than 64 statements are left and nobody
-waits for any on that connection, it is closed after a second, since nothing could go
-behind them.
+The arena has to outlive the task of `run()` too. When a batch goes with statements that
+no `run()` has sent, `database_stats::unsent` counts them, unless an exception takes it
+along. One that is stopped or destroyed leaves the connection as a call does: the server
+is not asked to cancel while answers still come. But when more than 64 statements are left
+and nobody waits for any on that connection, it is closed after a second, since nothing
+could go behind them.
 
 A call that is stopped, comes too late or is destroyed leaves its statement on the
 connection. When everything on the connection is given up, and for a second nothing came,

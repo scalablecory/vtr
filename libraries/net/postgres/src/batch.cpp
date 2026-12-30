@@ -124,9 +124,8 @@ void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotte
   forgotten = forgotten || again;
 }
 
-task<bool> pool::ask_many(batched* first, alloc::arena& into, io::cancel_token stop,
-                          has_to_be_awaited by) {
-  by.is_awaited();
+task<bool> pool::ask_many(unsent_ones all, alloc::arena& into, io::cancel_token stop) {
+  batched* const first = all.taken();
   const inside here(calls_);
   for (batched* each = first; each != nullptr; each = each->next) {
     if (each->said.wrong == nullptr)

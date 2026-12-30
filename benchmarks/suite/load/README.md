@@ -241,6 +241,18 @@ never tried. It takes a quarter of an hour or so, or less with `--servers`,
 that are not built from the sources that are there are refused, with the command that
 builds them.
 
+### Is anything left when a run ends?
+
+```sh
+python3 benchmarks/suite/suite_ends.py              # and with --windows
+```
+
+This starts the suite with real programs, ends it during a load and during the look at the
+contract in each way that there is (Ctrl+C, a closed terminal, `kill -9`, a crash of the
+server or of this program), and names what is still there 10 seconds later. It also says
+when something ran on processors that the shell did not have, or when the server, this
+program and the databases were not apart.
+
 ### On Windows
 
 ```sh
@@ -295,7 +307,9 @@ leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V: `../servers/vtr/image.py shop_uefi.img` is the image in QEMU, which calls
 the databases itself too. QEMU's own network lets one connection wait at a port, so in a
-burst of new ones some of the 32 connections get no answer there.
+burst of new ones some of the 32 connections get no answer at first, and Windows asks for
+them again a second later. Each cell of such a machine begins with a warm-up of 2 s, so
+that this second is not the one that is measured.
 
 ### All servers in one command
 
@@ -551,6 +565,9 @@ it says "at least so much longer", or nothing.
   listens at the address and a `--scenario` is named: at the start, and at both ends of
   each run on a connection of its own. Its cores then stand where a program has threads.
   What the hypervisor computes for the machine, as to carry its packets, is not in it.
+  When less than a tenth of the run lies between its two answers, or the last one comes
+  after the load's end, the run has no share and the program says why. A look for a rate
+  is then made again, twice at most.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -652,7 +669,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
   starts the last two and the program. `little_shop.hpp` answers the shop's calls, and
-  `little_databases.py` stands in for its databases.
+  `little_databases.py` stands in for its databases. `little_suite.py` is the real suite
+  over programs that only wait.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 - `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
@@ -735,8 +753,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
-  whose process the program cannot see, and a server that says nothing of cores.
-  `load_machine_times_test` (2 cases): which answers of a machine are believed.
+  whose process the program cannot see, answers that come too late, and a server that says
+  nothing of cores. `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that
@@ -755,6 +773,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
   with a child that computes and ends.
+- `suite_ends_test`: however a run of `suite.py`, `suite_all.py`, `suite_check.py` or
+  `suite_trace.py` ends, `kill -9` among them, nothing that it started is left, and all of
+  it ran on the processors of its shell, the server, this program and the databases apart.
+  The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
   over loopback, and which servers it refuses.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which
