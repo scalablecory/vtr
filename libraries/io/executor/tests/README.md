@@ -34,6 +34,9 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   its owner goes between the two; the executor that goes first panics; `run(launch)` ends
   beside one, in simulated time and on this machine; ten thousand sleepers beside one.
   `network_test` has it with `net::run`, and `coro_exceptions_qemu` in an image.
+- `executor_core_use_test.cpp` (4 cases): `core_use.hpp`'s count after an hour asleep and
+  an hour of computing, around waits, when the core changes after the clock was read, and
+  read by another thread while it changes, where a torn half would show.
 - `executor_race_test.cpp`: the two races and `exec::when_all` over calls. Each way that a
   task can end against each call (a value, a no, an exception, a stop from outside);
   results of one type, of several and none; a race in a limit; each form with its frames

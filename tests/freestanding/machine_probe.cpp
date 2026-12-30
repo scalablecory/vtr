@@ -13,6 +13,7 @@
 #include <vtr/net/run.hpp>
 #include <vtr/net_config/machine.hpp>
 #include <vtr/net_config/name_on_machine.hpp>
+#include <vtr/net_config/watched_board.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/found_as.hpp>
@@ -75,6 +76,14 @@ void machine_serve_probe(machine_freestanding::machine_type& net, machine_freest
 void machine_serve_probe(machine_freestanding::machine_type& net,
                          machine_freestanding::lamp& home) {
   vtr::net::run(net, [&](auto& on) { return machine_freestanding::serve(on, home); });
+}
+
+vtr::exec::core_use watched_probe(vtr::exec::executor& loop);
+vtr::exec::core_use watched_probe(vtr::exec::executor& loop) {
+  vtr::net::watched_board<machine_freestanding::bare_board> board(
+      machine_freestanding::bare_board{&loop, {}});
+  board.wait(loop.now());
+  return board.use_of(0);
 }
 
 bool machine_probe(machine_freestanding::bare_board& board);

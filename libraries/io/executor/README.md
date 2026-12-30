@@ -63,6 +63,9 @@ Footprint gate: `executor_footprint`
   profile uses atomics; `basic_interrupt_source`, whose `wait` opens the line on a machine
   that shuts lines (decision 0237); `interrupt_sink`, the part of both that a handler
   needs.
+- `include/vtr/exec/core_use.hpp`: `core_use` and `core_watch`, how long a core without an
+  operating system was busy, counted where it goes to sleep, and what counts as that;
+  `shared_core_watch` for one that other cores ask too.
 - `include/vtr/exec/on_line.hpp`: `on_line`, a device with the line that it holds until it
   is served, as one source for the loop (decision 0246).
 
@@ -220,9 +223,11 @@ Deterministic tests under `simulation` of the queue, the timers, spawning, drain
 scopes and races, `run` with results and with simulated and real sources, when a wait
 opens its interrupt line, a threaded interrupt test under TSan, and the ways an exception
 leaves a task, with the panics' names. A sweep refuses each coroutine frame of `run`,
-`spawn`, scopes and races in turn, and each program ends. The timer ownership checks have
-a binary of their own, built with `VTR_DEBUG_CHECKS`. The examples' outputs are tests too.
-What each file covers and where its mutations are is in `tests/README.md`.
+`spawn`, scopes and races in turn, and each program ends. A core's busy time is asked
+while it sleeps, while it computes and, under TSan too, from another thread. The timer
+ownership checks have a binary of their own, built with `VTR_DEBUG_CHECKS`. The examples'
+outputs are tests too. What each file covers and where its mutations are is in
+`tests/README.md`.
 
 ## Benchmarks
 

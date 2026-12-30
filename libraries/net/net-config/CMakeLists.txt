@@ -19,6 +19,7 @@ vtr_test(NAME net_config_test
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_every_core_test
   SOURCES tests/net_config_every_core.cpp tests/net_config_every_core_places.cpp
+          tests/net_config_watched_board.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_crew_threads_test SOURCES tests/net_config_crew_threads.cpp
   DEPS net-config random TIMEOUT 60)

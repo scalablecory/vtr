@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `watched_board`, around a program's own board: how long each core was busy, for a
+  program that shares out work or says how full its machine is.
+Usage guide unchanged: its programs do not ask.
 - `every_core.hpp`: `net::run_on_every_core` on a computer without an operating system,
   whose cores have one card and one address (decision 0289). A `machine` on one core is as
   it was. `machine_name`, `service_browser` and `find_services` take the network of a core
