@@ -19,15 +19,29 @@ with three rows and loads of a second, and says whether everything works there.
 | `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
-| `measure` | ten starts of each server in turns, `browse` by HTTP/1.1, HTTPS and h2c (HTTP/2 without TLS) | about three hours, by reckoning: a first quarter of an hour or more looks for the rates |
+| `measure` | ten starts of each server in turns, `browse` by all five ways: HTTP/1.1, HTTPS, HTTP/2, HTTP/3, and h2c (HTTP/2 without TLS) | about four hours, by reckoning |
 
 **Close what computes** before the last two: browsers, builds, other sessions. They wait
 two minutes for a quiet computer and then end.
 
+**Where the four hours go,** reckoned: 80 minutes for the times at 25, 50 and 75 % by each
+way, 40 for full load, 35 for fresh servers and databases, 35 for warming them up, 5 for
+the one rate for all, and once at the beginning 30 to 40 to look for the rates.
+
+**With less time at once:**
+
+- **Several nights, one page:** stop it with Ctrl+C and give the same command the next
+  night. It goes on with the start that was broken off, and nothing is lost.
+- **One way a night, a page for each:** add `--ways h2` to the same command, with the same
+  folder. The page is in `measure-h2`, and the first four steps are not made again. Each
+  way takes some two hours, so all five take ten, not four.
+- **One hour:** add `--only build,measure --ways http1 --starts 5`. That is one way, with
+  servers whose settings nobody looked for, and it shows only larger differences.
+
 **The division** is cores for the server, the load tool and the databases. `1/2/4` takes
 seven, and `lscpu` says how many there are; with four use `1/1/2`, with fewer the suite
 refuses. To compare with the PC's page, take the PC's division. `--rows me,db,at-once`
-measures other requests, each row as long as `browse`.
+measures other requests, each row as long as `browse`, in `measure-me-db-at-once`.
 
 ## What it needs
 
@@ -39,7 +53,7 @@ without root, a service or a new package source. Deleting the folder removes it.
 |---|---|---|
 | PostgreSQL 16.16, memcached 1.6.24, `libpq`, `libevent` | Ubuntu 24.04's packages, each taken apart with `dpkg-deb -x FILE ~/.local/opt/vtr-bench/debs` | all three |
 | Rust 1.101.0 | `rustup-init`, with `RUSTUP_HOME` and `CARGO_HOME` set to `rustup` and `cargo` in that folder, and `--no-modify-path`; the first build fetches the crates | Tokio |
-| curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder | `--ways h3` alone |
+| curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder | the check of HTTP/3 |
 
 Their files, sources and SHA-256 are in [the record of the PC's
 installs](../done/phase-12r-benchmark-suite.md#for-the-owner-alone): compare each sum

@@ -288,7 +288,7 @@ no other, and `--try` goes through all of them with three rows and loads of a se
 The measurement alone is
 
 ```sh
-python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https,h2c
+python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https,h2c,h2,h3
 ```
 
 This makes the baseline: ten starts of each server of the suite in turns, by each version
