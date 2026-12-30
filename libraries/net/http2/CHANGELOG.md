@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - A connection looks only at the places up to the last one that a stream is in, not at all
   100 for each frame and each turn; a server's connection has 8 bytes more for that.
+  hello_web has 1,408 bytes of code less on x86-64 and 2,048 less on AArch64.
 - Usage guide: its size of a connection's state, 108,392 bytes, is measured again.
 - Fix: a connection that got no memory for a later frame ended while its handlers still
   ran on what it held. They are stopped and awaited now, and the client's connection
