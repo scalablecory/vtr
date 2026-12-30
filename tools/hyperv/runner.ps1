@@ -175,6 +175,14 @@ function copy_image($name, $to) {
     if ($source.Length -gt $image_bytes_max) { throw 'the image is too large' }
     $magic = New-Object byte[] 8
     if ($source.Read($magic, 0, 8) -ne 8 -or [Text.Encoding]::ASCII.GetString($magic) -cne 'vhdxfile') { throw 'the image is not a VHDX' }
+    # A log in it would be played into the file when the VM opens it, after what is asked of
+    # Get-VHD below. Each of the two headers names one, or none by 16 zeros.
+    $named = New-Object byte[] 16
+    foreach ($header in 64KB, 128KB) {
+      $source.Position = $header + 48
+      if ($source.Read($named, 0, 16) -ne 16) { throw 'the image ends in its headers' }
+      if (@($named -ne 0).Count) { throw 'the image has a log that was not played' }
+    }
     $source.Position = 0
     $target = [IO.File]::Open($to, 'CreateNew', 'Write', 'None')
     try { $source.CopyTo($target) } finally { $target.Dispose() }
@@ -187,13 +195,10 @@ function copy_image($name, $to) {
 }
 
 # The VMs of this copy's name; another's is an error, and nothing is done to it. One is ours by
-# its mark, or by its folder: a run can be cut off before it has set the mark. install.ps1
-# renames the folder of a copy that it replaces.
+# its mark, or by its folder: a run can be cut off before it has set the mark.
 function ours {
-  $base = $root -replace '\.(new|old)\z'
   foreach ($vm in @(Hyper-V\Get-VM | Where-Object { $_.Name -eq $vm_name })) {
-    $here = @('', '.new', '.old' | Where-Object { "$($vm.Path)\".StartsWith("$base$_\work\", [StringComparison]::OrdinalIgnoreCase) })
-    if ($vm.Notes -cne $mark -and -not $here.Count) { throw "there is a VM named $vm_name that is not this script's" }
+    if ($vm.Notes -cne $mark -and -not "$($vm.Path)\".StartsWith("$work\", [StringComparison]::OrdinalIgnoreCase)) { throw "there is a VM named $vm_name that is not this script's" }
     $vm
   }
 }
@@ -251,7 +256,7 @@ function save_screen($vm) {
 }
 
 # The VM's console, not connected yet. Whoever serves the pipe may learn who this is, and not
-# act as it: this process is elevated, and the pipe's name is anyone's to take.
+# act as it: this process is the system's, and the pipe's name is anyone's to take.
 function new_console {
   New-Object IO.Pipes.NamedPipeClientStream('.', $vm_name, [IO.Pipes.PipeDirection]::InOut, [IO.Pipes.PipeOptions]::Asynchronous, [Security.Principal.TokenImpersonationLevel]::Identification)
 }

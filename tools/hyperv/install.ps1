@@ -6,15 +6,16 @@
 # folder "in", and no more. So nothing of theirs (a variable, a module, a link) is followed by
 # what runs with more rights than they have.
 #
-# What was installed before stays until the new runners are there and could run. Each is then
-# started once by its task with a request that asks for nothing but an answer. When a step
-# fails, what was there before is put back. Results are kept. Starting this again does no harm.
+# It begins by deleting every task and folder that has one of these names, whoever made it, and
+# the results of earlier runs with them. Then it installs, and starts each runner once by its
+# task with a request that asks for nothing but an answer. When a step fails, all is deleted
+# again. So whatever it finds, it ends with these runners or with none, and may be started again.
 param(
-  [Parameter(Mandatory, ParameterSetName = 'install')][string]$User,  # DOMAIN\name, who may start them
-  [Parameter(Mandatory, ParameterSetName = 'install')][string]$HyperV, # the sha256 of tools/hyperv/runner.ps1, as it was reviewed
-  [Parameter(Mandatory, ParameterSetName = 'install')][string]$Counters, # that of tools/perf/counters/runner.ps1
-  [Parameter(ParameterSetName = 'install')][string]$From = $PSScriptRoot, # has them as runner.ps1 and counters-runner.ps1
-  [Parameter(Mandatory, ParameterSetName = 'remove')][switch]$Remove, # results too
+  [Parameter(Mandatory)][string]$User,     # DOMAIN\name, who may start them
+  [Parameter(Mandatory)][string]$HyperV,   # the sha256 of tools/hyperv/runner.ps1, as it was reviewed
+  [Parameter(Mandatory)][string]$Counters, # that of tools/perf/counters/runner.ps1
+  [Parameter(Mandatory)][string]$From,     # has them as runner.ps1 and counters-runner.ps1
+  [switch]$Remove, # no more than the beginning
   [string]$Into # another place than C:\Program Files, for install_check.ps1 alone
 )
 # Before any command, as in runner.ps1.
@@ -23,6 +24,7 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if (-not $Into) { $Into = [Environment]::GetFolderPath('ProgramFiles') }
 $powershell = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe"
+$seconds_max = 60 # that a task may take to stop, and to answer
 
 # minutes: the longest run that the runner allows, and time to clean up. work: who may read that
 # folder beside administrators: the machines of Hyper-V, whose disks lie there. A trace of
@@ -36,62 +38,87 @@ $copies = @(
   @{ name = 'vtr-counters'; file = 'counters-runner.ps1'; words = @{}; root = "$Into\vtr-counters"; task = 'counters-runner'; minutes = 20; work = ''
      does = 'Counts hardware events of one vtr program with Windows tracing. On demand only.' }
 )
-foreach ($copy in $copies) { $copy.before = $null; $copy.placed = $false; $copy.aside = $false }
 
 # The scheduler itself, since its cmdlets cannot say who may start a task.
 $scheduler = New-Object -ComObject Schedule.Service
 $scheduler.Connect()
-$tasks = $null # its folder \vtr
-try { $tasks = $scheduler.GetFolder('\vtr') } catch { } # not there yet
-
-$administrators = '(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
-function delete($folder) { if (Test-Path -LiteralPath $folder) { Remove-Item -LiteralPath $folder -Recurse -Force } }
-function task_of($copy) { if ($tasks) { try { $tasks.GetTask($copy.task) } catch { } } }
+# Nothing when it is not there. Any other error is told: something may be there.
+function or_nothing($ask) {
+  try { & $ask } catch { if ($_.Exception.GetBaseException() -isnot [IO.FileNotFoundException]) { throw } }
+}
+function folder_of_tasks { or_nothing { $scheduler.GetFolder('\vtr') } }
+function task_of($copy) { if ($folder = folder_of_tasks) { or_nothing { $folder.GetTask($copy.task) } } }
 
 # Its state would not say so: a disabled task has the state "disabled" while it runs.
-function goes_on($copy) { (task_of $copy).GetInstances(0).Count -gt 0 }
+function wait_for_end($copy) {
+  $waited = [Diagnostics.Stopwatch]::StartNew()
+  while (($task = task_of $copy) -and $task.GetInstances(0).Count) {
+    if ($waited.Elapsed.TotalSeconds -gt $seconds_max) { throw "it still runs after $seconds_max s" }
+    Start-Sleep -Milliseconds 200
+  }
+}
 
+# Deletes every task and folder of these names. What a cut-off run left, a VM or a recording,
+# is ended by the reviewed runner in the old one's place, which nobody can start any more. Each
+# step by itself: one that fails is no reason to leave out the others. Throws what is left.
+function take_out {
+  $left = @()
+  foreach ($copy in $copies) {
+    $root = $copy.root
+    $words = $copy.words
+    foreach ($step in @(
+        @("the task \vtr\$($copy.task)", { task_of $copy }, {
+            $task = task_of $copy
+            $task.Enabled = $false
+            $task.Stop(0)
+            wait_for_end $copy
+            (folder_of_tasks).DeleteTask($copy.task, 0)
+          }),
+        @("what a run of $($copy.name) may have left", { Test-Path -LiteralPath $root }, {
+            [void][IO.Directory]::CreateDirectory("$root\work")
+            [IO.File]::WriteAllBytes("$root\runner.ps1", $texts[$copy.file])
+            & "$root\runner.ps1" -Clear @words
+          }),
+        @($root, { Test-Path -LiteralPath $root }, { Remove-Item -LiteralPath $root -Recurse -Force }))) {
+      try { if (& $step[1]) { & $step[2]; "  deleted $($step[0])" } } catch { $left += "$($step[0]) ($($_.Exception.Message))" }
+    }
+  }
+  if ($left.Count) { throw "NOT deleted: $($left -join '; ')" }
+}
+function drop_folder { if (folder_of_tasks) { try { $scheduler.GetFolder('\').DeleteFolder('vtr', 0) } catch { } } } # it stays while it has tasks of others
+
+$task_rights = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'
+$administrators = '(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)'
 function make_folder($path, $rights) {
   $security = New-Object Security.AccessControl.DirectorySecurity
   $security.SetSecurityDescriptorSddlForm("O:BAG:BAD:PAI$administrators$rights")
   [void][IO.Directory]::CreateDirectory($path, $security)
 }
 
-# The user may add files to "in", and change those that they added. One file there is not
-# theirs: while a folder has one, Windows lets nobody turn it into a link to another place.
-function make_root($root, $copy, $text) {
+# "in" is closed to the user, and so is the task, until let_in: nothing that they do meanwhile
+# is in the way of the tries, or leads what these write to another place. One file there is
+# never theirs: while a folder has one, Windows lets nobody turn it into a link.
+function make_root($copy) {
+  $root = $copy.root
   make_folder $root "(A;OICI;0x1200a9;;;$sid)"
   make_folder "$root\out" "(A;OICI;0x1200a9;;;$sid)"
   make_folder "$root\work" $copy.work
-  make_folder "$root\in" "(A;;0x1200ab;;;$sid)(A;OIIO;0x1301bf;;;$sid)"
+  make_folder "$root\in" ''
   $security = New-Object Security.AccessControl.FileSecurity
   $security.SetSecurityDescriptorSddlForm("O:BAG:BAD:PAI(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$sid)")
   (New-Object IO.FileStream "$root\in\keep", 'CreateNew', 'Write', 'None', 4096, 'None', $security).Dispose()
-  [IO.File]::WriteAllBytes("$root\runner.ps1", $text)
+  [IO.File]::WriteAllBytes("$root\runner.ps1", $texts[$copy.file])
   # Where the half in WSL looks for the folder.
-  @{ inbox = "$($copy.root)\in"; vm = $copy.name } | ConvertTo-Json | Set-Content -LiteralPath "$root\config.json" -Encoding UTF8
+  @{ inbox = "$root\in"; vm = $copy.name } | ConvertTo-Json | Set-Content -LiteralPath "$root\config.json" -Encoding UTF8
 }
 
-# The results of an earlier installation, next to those that are there already.
-function keep_results($from, $to) {
-  if (-not (Test-Path -LiteralPath "$from\out")) { return }
-  $kept = @(Get-ChildItem -LiteralPath "$from\out" -Force | Where-Object { -not (Test-Path -LiteralPath "$to\out\$($_.Name)") })
-  $kept | ForEach-Object { Move-Item -LiteralPath $_.FullName -Destination "$to\out\$($_.Name)" }
-  if ($kept.Count) { "  kept $($kept.Count) earlier results in $to\out" }
-}
-
-# What an installation that was cut off left: ROOT.new is not in use, ROOT.old was in use.
-function tidy($copy) {
-  $root = $copy.root
-  delete "$root.new"
-  if (-not (Test-Path -LiteralPath "$root.old")) { return }
-  if (Test-Path -LiteralPath $root) {
-    keep_results "$root.old" $root
-    delete "$root.old"
-  } else {
-    Move-Item -LiteralPath "$root.old" -Destination $root
-    "  put back $root, which an earlier start left aside"
-  }
+# From here on the user may start the task, add files to "in", and change those that they added.
+function let_in($copy) {
+  (task_of $copy).SetSecurityDescriptor("$task_rights(A;;0x1200a9;;;$sid)", 0)
+  verify $copy
+  $security = New-Object Security.AccessControl.DirectorySecurity
+  $security.SetSecurityDescriptorSddlForm("D:PAI$administrators(A;;0x1200ab;;;$sid)(A;OIIO;0x1301bf;;;$sid)", 'Access')
+  (New-Object IO.DirectoryInfo "$($copy.root)\in").SetAccessControl($security)
 }
 
 function xml_of($copy) {
@@ -118,13 +145,6 @@ function xml_of($copy) {
 "@
 }
 
-# Registers a task that is not there, with its rights in the same step. 2: it is an error if it
-# is there. 5: an account of the system's; 3: the user who is logged on.
-function register($copy, $xml, $rights) {
-  $logon = $(if ($xml -match '<UserId>S-1-5-18</UserId>') { 5 } else { 3 })
-  [void]$tasks.RegisterTask($copy.task, $xml, 2, $(if ($logon -eq 5) { 'SYSTEM' }), $null, $logon, $rights)
-}
-
 # Throws unless the scheduler has the task as it was asked for: another may have been first.
 function verify($copy) {
   $task = task_of $copy
@@ -142,7 +162,7 @@ function verify($copy) {
   }
 }
 
-# One start by the task, as the user will do it, with a request for an answer alone.
+# One start by the task, with a request for an answer alone.
 function try_it($copy) {
   $id = "install-$([DateTime]::UtcNow.Ticks)"
   @{ id = $id; check = $true } | ConvertTo-Json | Set-Content -LiteralPath "$($copy.root)\in\request.json" -Encoding UTF8
@@ -150,51 +170,19 @@ function try_it($copy) {
   $waited = [Diagnostics.Stopwatch]::StartNew()
   $answers = "$($copy.root)\out\$id\result.json", "$($copy.root)\out\result.json" # the second when it was refused
   while (-not ($answer = @($answers | Where-Object { Test-Path -LiteralPath $_ })).Count) {
-    if ($waited.Elapsed.TotalSeconds -gt 90) { throw "$($copy.name): its task gave no answer in 90 s" }
+    if ($waited.Elapsed.TotalSeconds -gt $seconds_max) { throw "$($copy.name): its task gave no answer in $seconds_max s" }
     Start-Sleep -Milliseconds 200
   }
+  wait_for_end $copy # its last step is the answer
   $said = Get-Content -LiteralPath $answer[0] -Raw | ConvertFrom-Json
   if (-not $said.ok -or $said.ended -ne 'checked') { throw "$($copy.name): its task answered: $($said.error)" }
-  # Its last step is the answer, and then it ends.
-  while ((goes_on $copy) -and $waited.Elapsed.TotalSeconds -le 90) { Start-Sleep -Milliseconds 200 }
   Remove-Item -LiteralPath "$($copy.root)\in\request.json" -Force
 }
 
-if ($Remove) {
-  $failed = 0
-  foreach ($copy in $copies) {
-    try {
-      if ($task = task_of $copy) {
-        $task.Enabled = $false
-        $task.Stop(0)
-        $tasks.DeleteTask($copy.task, 0)
-        "removed the task \vtr\$($copy.task)"
-      }
-      $runner = "$($copy.root)\runner.ps1"
-      if (Test-Path -LiteralPath $runner) {
-        # Its VM or its recording, if a run was cut off. A runner of an earlier kind does not
-        # know the words, and would start a run: PowerShell does not refuse a word that such a
-        # script does not name.
-        $known = (Get-Command -Name $runner).Parameters
-        $words = $copy.words
-        if (@(@('Clear') + @($words.Keys) | Where-Object { -not $known.ContainsKey($_) }).Count) { "  $($copy.name): what a run may have left was not looked for: this runner is an older one" }
-        else { & $runner -Clear @words }
-      }
-      foreach ($folder in $copy.root, "$($copy.root).new", "$($copy.root).old") {
-        if (Test-Path -LiteralPath $folder) { delete $folder; "removed $folder" }
-      }
-    } catch { ++$failed; "NOT removed: $($copy.name): $($_.Exception.Message)" }
-  }
-  if ($tasks) { try { $scheduler.GetFolder('\').DeleteFolder('vtr', 0) } catch { } } # it stays while it has tasks of others
-  # No exit: it would close the window in which somebody reads this.
-  if ($failed) { throw "$failed of $($copies.Count) were not removed" }
-  'nothing of the runners is left'
-  return
-}
-
-# 1. What can be known before anything is changed.
+# What can be known before anything is changed.
 $sid = (New-Object Security.Principal.NTAccount $User).Translate([Security.Principal.SecurityIdentifier]).Value
-# An account of this computer, of a domain, or of the cloud: never a group like Everyone.
+# An account of this computer, of a domain, or of the cloud, and none of Windows' own groups,
+# like Everyone. A group that somebody made there would pass: install_line.py names a person.
 if ($sid -notmatch '\AS-1-(5-21|12-1)-') { throw "$User is not a person's account" }
 $texts = @{}
 foreach ($pair in @('runner.ps1', $HyperV), @('counters-runner.ps1', $Counters)) {
@@ -203,75 +191,37 @@ foreach ($pair in @('runner.ps1', $HyperV), @('counters-runner.ps1', $Counters))
   if ($hash -ne $pair[1]) { throw "$($pair[0]) is not the file that was reviewed. Nothing was changed." }
 }
 
-# 2. From here on nobody starts a run. One that goes on is not disturbed.
-foreach ($copy in $copies) {
-  if ($task = task_of $copy) { $copy.before = @{ xml = $task.Xml; rights = $task.GetSecurityDescriptor(4); enabled = $task.Enabled } }
-}
-function let_go {
-  foreach ($copy in $copies) { if ($copy.before -and ($task = task_of $copy)) { $task.Enabled = $copy.before.enabled } }
+if ($Remove) {
+  take_out
+  drop_folder
+  'nothing of the runners is left'
+  return
 }
 try {
-  foreach ($copy in $copies) { if ($copy.before) { (task_of $copy).Enabled = $false } }
+  # Everybody may put tasks into a folder of the scheduler's that has no rights of its own. So
+  # this comes first: what is deleted then cannot be made again by them.
+  $rights = "$task_rights(A;;0x1200a9;;;AU)"
+  if ($folder = folder_of_tasks) { $folder.SetSecurityDescriptor($rights, 0) } else { $folder = $scheduler.GetFolder('\').CreateFolder('vtr', $rights) }
+  'what is there already goes first'
+  take_out
   foreach ($copy in $copies) {
-    if ($copy.before -and (goes_on $copy)) { throw "a run of $($copy.name) goes on: start this again when it has ended" }
-  }
-
-  # 3. The new runners beside the old ones, and whether they could run.
-  foreach ($copy in $copies) { tidy $copy }
-  foreach ($copy in $copies) {
-    $new = "$($copy.root).new"
-    make_root $new $copy $texts[$copy.file]
+    make_root $copy
     $words = $copy.words
-    & "$new\runner.ps1" -Clear @words # what a run left, since none goes on
-    & "$new\runner.ps1" -Ready @words
-  }
-} catch {
-  $why = $_.Exception.Message
-  foreach ($copy in $copies) { try { delete "$($copy.root).new" } catch { "  $($copy.root).new is still there" } }
-  let_go
-  throw "$why. What was installed before is as it was."
-}
-'the new runners are there, and could run'
-
-# 4. They take the old ones' place, and are tried. Whatever fails puts these back.
-try {
-  # Everybody may put tasks into a folder of the scheduler's that has no rights of its own.
-  $rights = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;AU)'
-  if ($tasks) { $tasks.SetSecurityDescriptor($rights, 0) } else { $tasks = $scheduler.GetFolder('\').CreateFolder('vtr', $rights) }
-  foreach ($copy in $copies) {
-    if (Test-Path -LiteralPath $copy.root) { Move-Item -LiteralPath $copy.root -Destination "$($copy.root).old"; $copy.aside = $true }
-    Move-Item -LiteralPath "$($copy.root).new" -Destination $copy.root
-    $copy.placed = $true
-    if (task_of $copy) { $tasks.DeleteTask($copy.task, 0) } # also one that somebody else made
-    register $copy (xml_of $copy) "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$sid)"
+    & "$($copy.root)\runner.ps1" -Clear @words # a VM with our mark, whose folder is gone
+    & "$($copy.root)\runner.ps1" -Ready @words
+    # With its rights in the same step. 2: it is an error if it is there. 5: the system's account.
+    [void]$folder.RegisterTask($copy.task, (xml_of $copy), 2, 'SYSTEM', $null, 5, $task_rights)
     verify $copy
   }
   foreach ($copy in $copies) { try_it $copy }
+  foreach ($copy in $copies) { let_in $copy }
 } catch {
   $why = $_.Exception.Message
-  $left = @()
-  foreach ($copy in $copies) {
-    $root = $copy.root
-    # Each step by itself: one that fails is no reason to leave out the others.
-    foreach ($step in @(
-        @("the new task $($copy.task) is still there", { if ($copy.placed -and ($task = task_of $copy)) { $task.Enabled = $false; $task.Stop(0); $tasks.DeleteTask($copy.task, 0) } }),
-        @("$root is still the new one", { if ($copy.placed) { delete $root } }),
-        @("the old one is in $root.old", { if ($copy.aside) { Move-Item -LiteralPath "$root.old" -Destination $root } }),
-        @("$root.new is still there", { delete "$root.new" }),
-        @("the old task $($copy.task) is not back", {
-            if ($copy.before -and -not (task_of $copy)) { register $copy $copy.before.xml $copy.before.rights }
-          }))) {
-      try { & $step[1] } catch { $left += "$($step[0]) ($($_.Exception.Message))" }
-    }
-  }
-  try { let_go } catch { $left += "a task is still disabled ($($_.Exception.Message))" }
-  if ($left.Count) { throw "$why. NOT all that was installed before is back: $($left -join '; '). Starting this again tidies it." }
-  throw "$why. What was installed before is back."
+  "it failed: $why"
+  'so all of it goes again'
+  $left = ''
+  try { take_out; drop_folder } catch { $left = "`n$($_.Exception.Message)" }
+  throw "$why$left`n$(if ($left) { 'The runners are not installed, and not all of them is gone.' } else { 'Nothing is installed.' }) Tell Claude all that this window says. The same line may be pasted again."
 }
-
-# 5. The old results go to the new one. This is not worth a way back: the runner works already.
-foreach ($copy in $copies) {
-  "$($copy.name): installed in $($copy.root), started by \vtr\$($copy.task), at most $($copy.minutes) minutes a run"
-  try { tidy $copy } catch { "  $($copy.root).old is still there ($($_.Exception.Message)); starting this again tidies it" }
-}
+foreach ($copy in $copies) { "$($copy.name): installed in $($copy.root), started by \vtr\$($copy.task), at most $($copy.minutes) minutes a run" }
 'done: all three were started by their tasks, and answered'

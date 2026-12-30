@@ -33,5 +33,6 @@
     "to": "'-NoProfile -NoExit -ExecutionPolicy Bypass\"",
     "cmd": "python3 tools/tests/test_install_line.py",
     "why": "PowerShell loads a module of the user's for typing, with an administrator's rights"
-  }
+  },
+ {"file": "tools/hyperv/install_line.py", "from": "['-Remove'] * remove)", "to": "['-Remove'] * (remove and False))", "cmd": "python3 tools/tests/test_install_line.py", "why": "the line that should take the runners away installs them"}
 ]

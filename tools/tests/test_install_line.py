@@ -63,10 +63,10 @@ class Line(unittest.TestCase):
                                      "pc\\an o'user"])
         self.assertEqual(words[4:6], ['-HyperV', hashlib.sha256(
             (HYPERV / 'runner.ps1').read_bytes()).hexdigest()])
-        asked = re.findall(r'^  \[Parameter\(Mandatory[^)]*\'install\'\)\]\[string\]\$(\w+)',
-                           installer.decode(), re.M)
+        asked = re.findall(r'^  \[Parameter\(Mandatory\)\]\[string\]\$(\w+)', installer.decode(),
+                           re.M)
         self.assertTrue(asked)
-        self.assertLessEqual({'-' + name for name in asked}, set(words))
+        self.assertEqual({'-' + name for name in asked}, set(words[::2]))
 
     def test_both_runners_open_what_the_user_put_there_in_one_way(self):
         shared = re.compile(r"^# Windows' own calls.*?(?=^function read_request)", re.M | re.S)
@@ -85,9 +85,11 @@ class Line(unittest.TestCase):
         self.assertRegex(first, r"^\$env:PSModulePath=\[Environment\]::SystemDirectory\+'[^']*'$")
         self.assertTrue(second.startswith('try {$b=[IO.File]'), second)
 
-    def test_the_other_line_removes(self):
-        _, words = self.inner(self.line('--remove'))
-        self.assertEqual(words, ['-Remove'])
+    def test_the_other_line_removes_with_the_reviewed_runners(self):
+        _, installs = self.inner(self.line())
+        _, removes = self.inner(self.line('--remove'))
+        self.assertNotIn('-Remove', installs)
+        self.assertEqual(removes, installs + ['-Remove'])
 
     def test_a_name_that_would_end_the_command_is_refused(self):
         for mark in '"\u2019':

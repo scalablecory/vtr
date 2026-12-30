@@ -82,9 +82,9 @@ them. The tasks give the runner no words: it reads one request from the folder `
 it, and refuses whatever it does not know. That folder is the only one where the user can
 put files, and the runner refuses a file there that is a link, or has a second name
 elsewhere. It touches the one VM of its folder, known by its mark or by where its files
-are. It boots a private copy of the image, which has to be a fixed VHDX with no parent and
-no larger than its file. It and its results are in its folder in `C:\Program Files`, where
-only an administrator can change them.
+are. It boots a private copy of the image, which has to be a fixed VHDX with no parent, no
+log to play, and no larger than its file. It and its results are in its folder in
+`C:\Program Files`, where only an administrator can change them.
 
 What installing it gives away:
 
@@ -144,11 +144,14 @@ PowerShell window of the user who will run images, and say yes when Windows asks
 window installs, says what it did, and stays open until Enter. The line has the sha256 of
 each file, so a copy that was changed meanwhile does not run.
 
-A new version is installed the same way. It puts the new copies beside what is there, asks
-each whether it could run here, and only then lets them take the old ones' place. Then it
-starts each task once with a request for an answer alone. When a step fails, what was
-there before is back; a step back that fails too is named. Results are kept. Starting it
-again does no harm. It refuses while a run goes on.
+A new version is installed the same way. First every task and folder with one of our names
+is deleted, whoever made it: a run that goes on is stopped, and the results in those
+folders go too, so copy what you want to keep. Then the three are put in, and each is
+started once by its task with a request for an answer alone. Only when all have answered
+may the user start them and put files into `in`. When a step fails, all of it is deleted
+again, and the last lines say what failed and that nothing is installed, or what could not
+be deleted. The same line can be pasted again after that, and after a window that was
+closed in the middle.
 
 Afterwards, as the user, `hv_run.py --check` and `hv_run.py --check --machine
 vtr-databases` ask the same and start no VM.
@@ -175,7 +178,7 @@ which nothing reads any more and which can be deleted.
 - `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each
   connection. It takes an address of the Default Switch's network or a link-local one,
   never listens, and ends by itself.
-- `runner.ps1`: the elevated half.
+- `runner.ps1`: the half that runs as the system.
 - `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
   fake console: the order of the events, the console's resets and stalls, the clean-up. It
   does not show whether the real Hyper-V accepts each command.
@@ -183,5 +186,5 @@ which nothing reads any more and which can be deleted.
 - `install_line.py`: prints the line that runs it. Tests:
   `tools/tests/test_install_line.py`.
 - `install_check.ps1`: runs that unelevated on Windows, by hand, against a fake scheduler
-  and a fake Hyper-V: over an older installation, after a cut-off one, and with steps that
-  fail.
+  and a fake Hyper-V: over an older installation, over a task that a stranger planted,
+  with steps that fail, and after a window that was closed before each step.

@@ -1,5 +1,5 @@
 # Runs runner.ps1, the copy beside this file, unmodified and unelevated, against a fake Hyper-V
-# module and a fake COM1 pipe, under both names that it can have: 20 runs, about 75 s. A
+# module and a fake COM1 pipe, under both names that it can have: 24 runs, about 85 s. A
 # manual check, for Windows PowerShell. The machine of the other name runs all the while.
 # In a folder of WSL (\\wsl.localhost\...) it also tries files that are links, which only an
 # administrator can make elsewhere; on a drive of Windows, a folder that is one.
@@ -26,8 +26,16 @@ function use_copy($vm) {
   foreach ($name in 'in', 'work', 'out') { [void](New-Item -ItemType Directory -Force -Path (Join-Path $Folder $name)) }
   Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Folder
   @{ inbox = $inbox; vm = $vm } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Encoding UTF8
-  [IO.File]::WriteAllText((Join-Path $inbox 'i.vhdx'), 'vhdxfile, a fake')
+  put_image
   $global:fake.name = $vm
+}
+
+# A fake image, as far as the runner reads one itself, with one byte that is not 0.
+function put_image($at = 9, $length = 192KB) {
+  $bytes = New-Object byte[] $length
+  [Text.Encoding]::ASCII.GetBytes('vhdxfile').CopyTo($bytes, 0)
+  $bytes[$at] = 7
+  [IO.File]::WriteAllBytes((Join-Path $inbox 'i.vhdx'), $bytes)
 }
 
 # What the fake VM is, and what was asked of it. unheard, stalled and left count what its
@@ -312,6 +320,20 @@ fails 'an image that is larger than any may be' @{ id = 'large'; image = 'i.vhdx
 $fake.vhd = $good + @{}; $fake.vhd.VhdType = 'Dynamic'
 fails 'an image that grows' @{ id = 'dynamic'; image = 'i.vhdx' } 'not a fixed disk'
 $fake.vhd = $good
+# The first and the last byte of each header's name of a log, and those around them.
+foreach ($header in 64KB, 128KB) {
+  foreach ($at in 48, 63) {
+    put_image ($header + $at)
+    fails "an image with a log, by byte $at at $header" @{ id = "log-$header-$at"; image = 'i.vhdx' } 'a log that was not played'
+  }
+  foreach ($at in 47, 64) {
+    put_image ($header + $at)
+    go "no-log-$header-$at" @{ seconds = 1 }
+  }
+}
+put_image 9 (128KB + 63)
+fails 'an image that ends in its second header' @{ id = 'short'; image = 'i.vhdx' } 'ends in its headers'
+put_image
 
 # A VM whose mark or settings Hyper-V did not take: ours by its folder.
 foreach ($call in 1, 2) {
@@ -382,11 +404,11 @@ check 'and not deleted' ((says @{ Clear = $true }) -match 'not this script' -and
 $fake.notes = 'made by vtr hyperv-runner; deleted after each run'
 check 'one that was cut off is told' ((says @{ Ready = $true }) -match 'cut off')
 check 'and deleted' ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None' -and -not $fake.harmed)
-foreach ($where in "$Folder\work\vtr-databases", "$Folder.old\work\vtr-databases", "$Folder.new\WORK\vtr-databases") {
+foreach ($name in 'work', 'WORK') {
   $fake.state = 'Running'
   $fake.notes = ''
-  $fake.path = $where
-  check "one without a mark in $(Split-Path (Split-Path (Split-Path $where)) -Leaf) too" ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None')
+  $fake.path = "$Folder\$name\vtr-databases"
+  check "one without a mark in $name too" ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None')
 }
 Remove-Item -LiteralPath (Join-Path $Folder 'config.json')
 check 'with its name it needs no config.json' ((says @{ Ready = $true; Machine = 'vtr-databases' }) -eq 'nothing')

@@ -59,9 +59,9 @@ def digest(path):
 
 def line_for(folder, user, remove=False):
     """`folder` has the copies; it and `user` as Windows has them."""
-    words = '-Remove' if remove else ' '.join(
-        ["-From '%s' -User '%s'" % (quoted(folder), quoted(user))] +
-        ['%s %s' % (word, digest(runner)) for word, _, runner in RUNNERS])
+    words = ' '.join(["-From '%s' -User '%s'" % (quoted(folder), quoted(user))] +
+                     ['%s %s' % (word, digest(runner)) for word, _, runner in RUNNERS] +
+                     ['-Remove'] * remove)
     inner = INSTALL % {'folder': quoted(folder), 'installer': digest(HERE / 'install.ps1'),
                        'words': words}
     return ("Start-Process %s '-NoProfile -NonInteractive -ExecutionPolicy Bypass"

@@ -1,6 +1,6 @@
 # Runs install.ps1, the copy beside this file, unmodified and unelevated, into a folder of its
 # own, against a fake Hyper-V module and a fake task scheduler, whose tasks run the runner that
-# was installed. A manual check, for Windows PowerShell, of about a minute.
+# was installed. A manual check, for Windows PowerShell, of about two minutes.
 #
 #   powershell -ExecutionPolicy Bypass -File install_check.ps1 -Folder C:\a\new\folder
 #
@@ -27,22 +27,55 @@ $counters_sha = (Get-FileHash -LiteralPath "$from\counters-runner.ps1" -Algorith
 $real = New-Object -ComObject Schedule.Service
 $real.Connect()
 
-# tasks by name; vms by name, each with its mark and its folder.
-$global:fake = @{ tasks = @{}; vms = @{} }
+# tasks by name; vms by name, each with its mark and its folder; log, what was run and what was
+# opened to the user, in order; states, if not $null, what stood there before each step.
+$global:fake = @{ tasks = @{}; vms = @{}; me = $me.User.Value; log = @(); states = $null }
 # What goes wrong in a case: no_switch, Hyper-V has no Default Switch; refuse, the task that the
 # scheduler does not take; more_rights, what it adds to each task's; answers, a task that says
-# no; keeps, a new task that cannot be deleted.
-function nothing_wrong { foreach ($name in 'no_switch', 'refuse', 'more_rights', 'answers', 'keeps') { $global:fake[$name] = '' } }
+# no; keeps, a task that cannot be deleted; hidden, one that nobody may read; lingers, how often
+# a stopped task still says that it runs.
+function nothing_wrong {
+  foreach ($name in 'no_switch', 'refuse', 'more_rights', 'answers', 'keeps', 'hidden') { $global:fake[$name] = '' }
+  $global:fake.lingers = 0
+}
+
+# What a window that is closed here would leave.
+function global:step($what) {
+  if ($null -eq $global:fake.states) { return }
+  $kept = "$($global:fake.kept)\$($global:fake.states.Count)"
+  Copy-Item -LiteralPath $global:fake.into -Destination $kept -Recurse -Force
+  $tasks = @{}
+  foreach ($name in $global:fake.tasks.Keys) { $tasks[$name] = $global:fake.tasks[$name].Clone() }
+  $global:fake.states += @{ what = $what; files = $kept; tasks = $tasks; vms = $global:fake.vms.Clone(); folder = $global:fake.folder }
+}
+function global:not_there { throw (Microsoft.PowerShell.Utility\New-Object IO.FileNotFoundException 'The system cannot find the file specified.') }
 
 function global:fake_task($name) {
+  if ($global:fake.hidden -eq $name) { throw 'Access is denied.' }
   $its = $global:fake.tasks[$name]
-  if (-not $its) { throw 'The system cannot find the file specified.' }
+  if (-not $its) { not_there }
   $task = [pscustomobject]@{ Xml = $its.xml; name = $name }
-  $task | Add-Member ScriptProperty Enabled { $global:fake.tasks[$this.name].enabled } { $global:fake.tasks[$this.name].enabled = $args[0] }
+  $task | Add-Member ScriptProperty Enabled { $global:fake.tasks[$this.name].enabled } { step "disable $($this.name)"; $global:fake.tasks[$this.name].enabled = $args[0] }
   $task | Add-Member ScriptMethod GetSecurityDescriptor { "O:BA$($global:fake.tasks[$this.name].rights -replace '\AO:BAG:BA')" }
-  $task | Add-Member ScriptMethod GetInstances { [pscustomobject]@{ Count = $global:fake.tasks[$this.name].running } }
-  $task | Add-Member ScriptMethod Stop { $global:fake.tasks[$this.name].running = 0 }
+  $task | Add-Member ScriptMethod SetSecurityDescriptor {
+    step "open $($this.name)"
+    $global:fake.log += "open $($this.name)"
+    $global:fake.tasks[$this.name].rights = "$($args[0])$($global:fake.more_rights)"
+  }
+  $task | Add-Member ScriptMethod GetInstances {
+    $its = $global:fake.tasks[$this.name]
+    [pscustomobject]@{ Count = [int]($its.running -gt 0) }
+    if ($its.stopped -and $its.running) { --$its.running }
+  }
+  $task | Add-Member ScriptMethod Stop {
+    step "stop $($this.name)"
+    $its = $global:fake.tasks[$this.name]
+    $its.stopped = $true
+    if ($its.running) { $its.running = $global:fake.lingers }
+  }
   $task | Add-Member ScriptMethod Run {
+    step "run $($this.name)"
+    $global:fake.log += "run $($this.name)"
     $its = $global:fake.tasks[$this.name]
     if (-not $its.enabled) { throw 'The task is disabled.' }
     $script = ([xml]$its.xml).Task.Actions.Exec.Arguments -replace '\A.*-File "(.*)"\z', '$1'
@@ -53,17 +86,22 @@ function global:fake_task($name) {
 }
 $tasks = New-Object psobject
 $tasks | Add-Member ScriptMethod GetTask { fake_task $args[0] }
-$tasks | Add-Member ScriptMethod SetSecurityDescriptor { $global:fake.folder = $args[0] }
+$tasks | Add-Member ScriptMethod SetSecurityDescriptor { step 'close the folder'; $global:fake.folder = $args[0] }
 $tasks | Add-Member ScriptMethod DeleteTask {
-  if ($global:fake.keeps -eq $args[0] -and $global:fake.tasks[$args[0]].xml -match 'S-1-5-18') { throw 'the scheduler keeps it' }
+  step "delete $($args[0])"
+  if ($global:fake.keeps -eq $args[0]) { throw 'the scheduler keeps it' }
+  if ($global:fake.tasks[$args[0]].running) { throw 'it runs' }
+  if ($global:fake.folder -eq 'as Windows made it') { throw 'anybody could make it again' }
   $global:fake.tasks.Remove($args[0])
 }
 $tasks | Add-Member ScriptMethod RegisterTask {
   $name, $xml, $flags, $user, $password, $logon, $rights = $args
-  if ($global:fake.refuse -eq $name -and $xml -match 'S-1-5-18') { throw 'the scheduler said no' }
+  step "register $name"
+  $global:fake.log += "register $name"
+  if ($global:fake.refuse -eq $name) { throw 'the scheduler said no' }
   if ($flags -ne 2) { throw 'not to be made anew' }
   if ($global:fake.tasks[$name]) { throw 'the task exists' }
-  $global:fake.tasks[$name] = @{ xml = $xml; rights = "$rights$(if ($xml -match 'S-1-5-18') { $global:fake.more_rights })"; enabled = $true; running = 0; as = "$user $logon" }
+  $global:fake.tasks[$name] = @{ xml = $xml; rights = "$rights$($global:fake.more_rights)"; enabled = $true; running = 0; stopped = $false; as = "$user $logon" }
 }
 $top = New-Object psobject
 $top | Add-Member ScriptMethod CreateFolder { $global:fake.folder = $args[1]; $global:fake.scheduler_folder }
@@ -75,13 +113,23 @@ $scheduler | Add-Member ScriptMethod Connect { }
 $scheduler | Add-Member ScriptMethod GetFolder {
   # By names of its own: a plain name here would be install.ps1's variable.
   if ($args[0] -eq '\') { return $global:fake.scheduler_top }
-  if (-not $global:fake.folder) { throw 'no such folder' }
+  if (-not $global:fake.folder) { not_there }
   $global:fake.scheduler_folder
+}
+# A folder whose rights are changed: WSL's have none.
+$global:fake.changed = New-Object psobject
+$global:fake.changed | Add-Member ScriptMethod SetAccessControl {
+  step 'open a folder'
+  $global:fake.log += "open $($global:fake.path): $($args[0].GetSecurityDescriptorSddlForm('Access'))"
 }
 function global:New-Object {
   [CmdletBinding()] param([Parameter(Position = 0)][string]$TypeName, [Parameter(Position = 1)][object[]]$ArgumentList, [string]$ComObject)
   if ($ComObject) { $PSCmdlet.WriteObject($scheduler, $false); return }
-  $PSCmdlet.WriteObject((Microsoft.PowerShell.Utility\New-Object @PSBoundParameters), $false)
+  if ($TypeName -eq 'IO.DirectoryInfo') { $global:fake.path = $ArgumentList[0]; $PSCmdlet.WriteObject($global:fake.changed, $false); return }
+  if ($TypeName -match 'AccessControl.(Directory|File)Security') { step 'make a folder or a file' }
+  $made = Microsoft.PowerShell.Utility\New-Object @PSBoundParameters
+  if ($TypeName -match 'AccessControl.(Directory|File)Security') { $global:fake.made += @($made) }
+  $PSCmdlet.WriteObject($made, $false)
 }
 New-Module -Name 'Hyper-V' -ScriptBlock {
   function Get-VM {
@@ -93,79 +141,92 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   }
   function Get-VMSwitch { param($Name) if (-not $global:fake.no_switch) { $Name } }
   function Stop-VM { param($VM, [switch]$TurnOff, [switch]$Force) }
-  function Remove-VM { param($VM, [switch]$Force) $global:fake.vms.Remove($VM.Name) }
+  function Remove-VM { param($VM, [switch]$Force) step "delete the VM $($VM.Name)"; $global:fake.vms.Remove($VM.Name) }
   Export-ModuleMember -Function *-*
 } | Import-Module -Global
 function global:Get-WinEvent { }
 
 $failures = 0
+$quiet = $false # only what failed is told
 function check($what, $good) {
-  if ($good) { "  ok   $what" } else { "  FAIL $what"; ++$script:failures }
+  if (-not $good) { "  FAIL $what"; ++$script:failures } elseif (-not $quiet) { "  ok   $what" }
 }
 
 # A new place for each case: $into. $names has all that is in it, one level deep.
-function place($name) {
+function place($name, $files) {
   $script:into = Join-Path $Folder $name
-  [void](New-Item -ItemType Directory -Path $into)
+  if ($files) { Move-Item -LiteralPath $files -Destination $into } else { [void](New-Item -ItemType Directory -Path $into) }
+  $global:fake.into = $into
   $global:fake.tasks = @{}
   $global:fake.vms = @{}
   $global:fake.folder = 'as Windows made it'
   nothing_wrong
   "$name"
 }
-# What stood there before there were two: another runner.ps1, no vm in its config, two results.
+function a_task($xml) { @{ xml = $xml; rights = 'D:(A;;FA;;;AU)'; enabled = $true; running = 0; stopped = $false; as = '' } }
+# What stood there before there were two: another runner.ps1, no vm in its config, a result.
 # Like the real one it takes one word, and with another that it doesn't know it runs.
 $old_text = 'param([switch]$CheckOnly) throw "the old one ran"'
 $old_task = '<Task><Principals><Principal><UserId>S-1-5-21-1</UserId></Principal></Principals></Task>'
-function old_one($root = "$into\vtr-hyperv") {
-  [void](New-Item -ItemType Directory -Path $root, "$root\work", "$root\out\r1", "$root\out\r2")
+function old_one {
+  $root = "$into\vtr-hyperv"
+  [void](New-Item -ItemType Directory -Path $root, "$root\work", "$root\out\r1")
   Set-Content -LiteralPath "$root\runner.ps1" -Value $old_text
   Set-Content -LiteralPath "$root\config.json" -Value '{"inbox":"C:\\in"}'
   Set-Content -LiteralPath "$root\out\r1\console.txt" -Value 'said long ago'
-  $global:fake.tasks['hyperv-runner'] = @{ xml = $old_task; rights = 'D:old'; enabled = $true; running = 0; as = '' }
+  $global:fake.tasks['hyperv-runner'] = a_task $old_task
 }
-function run_install($words = @{}) {
+function run_install($words = @{}, $script = (Join-Path $PSScriptRoot 'install.ps1')) {
   $all = @{ User = $me.Name; HyperV = $sha; Counters = $counters_sha; From = $from; Into = $into }
-  if ($words.ContainsKey('Remove')) { $all = @{ Into = $into } }
   foreach ($key in $words.Keys) { $all[$key] = $words[$key] }
+  $global:fake.log = @()
+  $global:fake.made = @()
   $said = @()
-  try { & (Join-Path $PSScriptRoot 'install.ps1') @all | ForEach-Object { $said += $_ } } catch { $said += "threw: $($_.Exception.Message)" }
+  try { & $script @all | ForEach-Object { $said += $_ } } catch { $said += "threw: $($_.Exception.Message)" }
   $script:said = $said -join "`n"
-  $said | ForEach-Object { "       $_" }
+  if (-not $quiet) { $said | ForEach-Object { "       $_" } }
   $script:names = @(Get-ChildItem -LiteralPath $into -Force | ForEach-Object { $_.Name } | Sort-Object) -join ' '
 }
-# Its folder, its name, and the hash of its runner.
-$three = @('vtr-hyperv', 'vtr-test', $sha), @('vtr-hyperv-databases', 'vtr-databases', $sha), @('vtr-counters', 'vtr-counters', $counters_sha)
+# Its folder, its name, the hash of its runner, its task, and that one's minutes.
+$three = @('vtr-hyperv', 'vtr-test', $sha, 'hyperv-runner', 75), @('vtr-hyperv-databases', 'vtr-databases', $sha, 'hyperv-databases', 735), @('vtr-counters', 'vtr-counters', $counters_sha, 'counters-runner', 20)
+$closed = 'O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)'
+$user = $me.User.Value
 function check_installed {
   check 'it says so' ($said -match 'done: all three')
   check 'three folders and no other' ($names -eq 'vtr-counters vtr-hyperv vtr-hyperv-databases')
-  foreach ($its in $three) {
-    $one = $its[0]
-    check "$one has the reviewed runner" ((Get-FileHash -LiteralPath "$into\$one\runner.ps1" -Algorithm SHA256).Hash -eq $its[2])
-    $config = Get-Content -LiteralPath "$into\$one\config.json" -Raw | ConvertFrom-Json
-    check 'its name, and its own folder for requests' ("$($config.vm) $($config.inbox)" -eq "$($its[1]) $into\$one\in")
-    check "$one was tried, and keeps nothing of that but the answer" (@(Get-ChildItem "$into\$one\in").Name -eq 'keep' -and @(Get-ChildItem "$into\$one\out" -Filter 'install-*').Count -ge 1)
-  }
   $its = $global:fake.tasks
   check 'three tasks' ((@($its.Keys | Sort-Object) -join ' ') -eq 'counters-runner hyperv-databases hyperv-runner')
-  foreach ($pair in @('hyperv-runner', 'vtr-hyperv', 75), @('hyperv-databases', 'vtr-hyperv-databases', 735), @('counters-runner', 'vtr-counters', 20)) {
-    $task = $its[$pair[0]]
+  foreach ($one in $three) {
+    $name, $machine, $hash, $task, $minutes = $one
+    check "$name has the reviewed runner" ((Get-FileHash -LiteralPath "$into\$name\runner.ps1" -Algorithm SHA256).Hash -eq $hash)
+    $config = Get-Content -LiteralPath "$into\$name\config.json" -Raw | ConvertFrom-Json
+    check 'its name, and its own folder for requests' ("$($config.vm) $($config.inbox)" -eq "$machine $into\$name\in")
+    check 'it was tried once, and keeps nothing but the answer to that' (@(Get-ChildItem "$into\$name\in").Name -eq 'keep' -and @(Get-ChildItem "$into\$name\out").Count -eq 1 -and @(Get-ChildItem "$into\$name\out" -Filter 'install-*').Count -eq 1)
+    $task = $its[$task]
     $xml = [xml]$task.xml
-    check "$($pair[0]): the system runs its own copy, for its time" ($task.as -eq 'SYSTEM 5' -and $task.enabled -and $xml.Task.Actions.Exec.Arguments.EndsWith("-File `"$into\$($pair[1])\runner.ps1`"") -and $xml.Task.Settings.ExecutionTimeLimit -eq "PT$($pair[2])M")
-    check 'the user may read and start it, and no other' ($task.rights -eq "O:BAG:BAD:P(A;;FA;;;SY)(A;;FA;;;BA)(A;;0x1200a9;;;$($me.User.Value))")
+    check 'the system runs its own copy, for its time' ($task.as -eq 'SYSTEM 5' -and $task.enabled -and $xml.Task.Actions.Exec.Arguments.EndsWith("-File `"$into\$name\runner.ps1`"") -and $xml.Task.Settings.ExecutionTimeLimit -eq "PT$($minutes)M")
+    check 'the user may read and start it, and no other' ($task.rights -eq "$closed(A;;0x1200a9;;;$user)")
     # 1: it only reads the text, and says whether it is right.
     $why = 'yes'
     try { [void]$real.GetFolder('\').RegisterTask('vtr-is-this-right', $task.xml, 1, 'SYSTEM', $null, 5, $task.rights) } catch { $why = $_.Exception.Message }
     check "the real scheduler would take it: $why" ($why -eq 'yes')
   }
-  check 'nobody else may put tasks beside them' ($global:fake.folder -match 'D:P\(A;;FA;;;SY\)\(A;;FA;;;BA\)\(A;;0x1200a9;;;AU\)\z')
+  # What the user may do before all have answered would be in the way of that, or lead what the
+  # installer writes to another place.
+  $steps = @($three | ForEach-Object { "register $($_[3])" }) + @($three | ForEach-Object { "run $($_[3])" })
+  foreach ($one in $three) { $steps += "open $($one[3])", "open $into\$($one[0])\in: D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;;0x1200ab;;;$user)(A;OIIO;0x1301bf;;;$user)" }
+  check 'nothing was open to the user before all three had answered' (($global:fake.log -join "`n") -eq ($steps -join "`n"))
+  # The last three were made to open the folders, and they are in the log.
+  $before = @($global:fake.made | Select-Object -First ($global:fake.made.Count - 3) | ForEach-Object { $_.GetSecurityDescriptorSddlForm('All') })
+  check 'nor to be written by them' ($before.Count -eq 15 -and -not @($before | Where-Object { $_ -match "0x1200a[^9][^;]*;;;$user|0x13[^;]*;;;$user" }).Count)
+  check 'nobody else may put tasks beside them' ($global:fake.folder -eq "$closed(A;;0x1200a9;;;AU)")
+}
+function check_nothing {
+  check 'nothing is there, and it says so' (-not $names -and -not $global:fake.tasks.Count -and -not $global:fake.folder -and $said -match 'Nothing is installed\. Tell Claude .* may be pasted again\.\z')
 }
 function check_old_stays {
-  check 'the old one is as it was, and nothing beside it' ($names -eq 'vtr-hyperv' -and (Get-Content -LiteralPath "$into\vtr-hyperv\runner.ps1") -eq $old_text)
-  $task = $global:fake.tasks['hyperv-runner']
-  check 'with its results and its task' ((Test-Path "$into\vtr-hyperv\out\r1\console.txt") -and (@($global:fake.tasks.Keys) -join ' ') -eq 'hyperv-runner' -and $task.xml -eq $old_task -and $task.rights -match 'D:old\z' -and $task.enabled)
+  check 'and that nothing was changed is true' ($names -eq 'vtr-hyperv' -and (Get-Content -LiteralPath "$into\vtr-hyperv\runner.ps1") -eq $old_text -and $global:fake.tasks['hyperv-runner'].enabled -and $global:fake.folder -eq 'as Windows made it')
 }
-function has_results { (Test-Path "$into\vtr-hyperv\out\r2") -and (Get-Content -LiteralPath "$into\vtr-hyperv\out\r1\console.txt") -eq 'said long ago' }
 
 # As in runner_check.ps1: what is looked for in the user's folders before the system's is named.
 foreach ($name in 'install.ps1', 'files\runner.ps1', 'files\counters-runner.ps1') {
@@ -185,19 +246,18 @@ place 'over the old one'
 old_one
 run_install
 check_installed
-check 'its results are kept' (has_results)
 run_install
 '  a second time'
 check_installed
-check 'its results are still there' (has_results)
 
-place 'another runner than the reviewed one, after a cut-off installation'
-old_one "$into\vtr-hyperv.old"
+place 'another runner than the reviewed one'
+old_one
 run_install @{ HyperV = 'ab' * 32 }
 check 'it says so' ($said -match 'not the file that was reviewed. Nothing was changed')
-check 'and that is true' ($names -eq 'vtr-hyperv.old' -and $global:fake.tasks['hyperv-runner'].enabled)
+check_old_stays
 run_install @{ Counters = 'ab' * 32 }
-check 'so for the counters'' runner' ($said -match 'counters-runner.ps1 is not the file' -and $names -eq 'vtr-hyperv.old')
+check 'so for the counters'' runner' ($said -match 'counters-runner.ps1 is not the file')
+check_old_stays
 
 place 'for everybody'
 old_one
@@ -208,69 +268,105 @@ check_old_stays
 place 'while a run goes on'
 old_one
 $global:fake.tasks['hyperv-runner'].running = 1
+$global:fake.lingers = 3
 run_install
-check 'it says so' ($said -match 'a run of vtr-test goes on.*as it was')
-check 'and leaves it alone' ($global:fake.tasks['hyperv-runner'].running -eq 1)
-check_old_stays
+check 'it waits until the run has stopped' ($said -notmatch 'it runs')
+check_installed
+
+place 'a run that does not stop'
+old_one
+$global:fake.tasks['hyperv-runner'].running = 1
+$global:fake.lingers = 1000000
+# The same, but for the time that it waits.
+$text = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'install.ps1'))
+$short = $text -replace '(?m)^\$seconds_max = 60\b', '$seconds_max = 1'
+check 'its time could be cut' ($short -ne $text)
+run_install @{} ([scriptblock]::Create($short))
+check 'it gives up, and says which' ($said -match 'NOT deleted: the task \\vtr\\hyperv-runner \(it still runs after 1 s\)' -and $said -match 'not all of them is gone')
+check 'the task cannot be started, nor does its runner stand there' (-not $global:fake.tasks['hyperv-runner'].enabled -and -not $names)
+$global:fake.lingers = 0
+run_install
+check_installed
 
 place 'somebody else has a VM of this name'
 old_one
 $global:fake.vms['vtr-databases'] = @{ mark = 'mine'; path = 'C:\VMs\vtr-databases' }
 run_install
 check 'it says so, and the VM stays' ($said -match "not this script's" -and $global:fake.vms.Count -eq 1)
-check_old_stays
+check 'the runners are gone' (-not $names -and -not $global:fake.tasks.Count)
+$global:fake.vms = @{}
+run_install
+check_installed
 
 place 'the runner could not run here'
 old_one
 $global:fake.no_switch = 'yes'
 run_install
-check 'it says so before anything is changed' ($said -match 'no Default Switch.*is as it was')
-check_old_stays
+check 'it says why' ($said -match 'no Default Switch')
+check_nothing
 
 foreach ($task in 'hyperv-runner', 'hyperv-databases', 'counters-runner') {
   place "the scheduler refuses $task"
   old_one
   $global:fake.refuse = $task
   run_install
-  check 'it says so' ($said -match 'the scheduler said no.*is back')
-  check_old_stays
+  check 'it says so' ($said -match 'the scheduler said no')
+  check_nothing
   place "$task cannot do its work"
   old_one
   $global:fake.answers = $task
   run_install
-  check 'it says so' ($said -match 'its task answered: access denied.*is back')
-  check_old_stays
+  check 'it says so' ($said -match 'its task answered: access denied')
+  check_nothing
 }
-
-place 'the scheduler gives others a right'
-old_one
-$global:fake.more_rights = '(A;;FA;;;AU)'
-run_install
-check 'it says so' ($said -match 'S-1-5-11 has other rights.*is back')
-check_old_stays
-
-place 'the first of three that were installed is refused'
-run_install
-$global:fake.more_rights = '(A;;FA;;;AU)'
-run_install
-check 'it says so' ($said -match 'S-1-5-11 has other rights.*is back')
-check 'all three tasks can be started again' (@($global:fake.tasks.Values | Where-Object { $_.enabled }).Count -eq 3)
-
-place 'a step back fails'
-old_one
-$global:fake.answers = $global:fake.keeps = 'hyperv-databases'
-run_install
-check 'it says which' ($said -match 'NOT all .* is back: the new task hyperv-databases is still there')
-check 'and does the others' ($names -eq 'vtr-hyperv' -and $global:fake.tasks['hyperv-runner'].xml -eq $old_task)
 nothing_wrong
 run_install
 '  and again'
 check_installed
 
-place 'somebody was there first with a task'
-$global:fake.tasks['hyperv-databases'] = @{ xml = '<Task><Principals><Principal><UserId>S-1-5-21-2</UserId></Principal></Principals></Task>'; rights = 'D:(A;;FA;;;AU)'; enabled = $true; running = 0; as = '' }
+place 'the scheduler gives others a right'
+old_one
+$global:fake.more_rights = '(A;;FA;;;AU)'
+run_install
+check 'it says so' ($said -match 'S-1-5-11 has other rights')
+check_nothing
+
+place 'a task cannot be deleted'
+old_one
+$global:fake.keeps = 'hyperv-runner'
+run_install
+check 'it says which, and does the others' ($said -match 'NOT deleted: the task \\vtr\\hyperv-runner \(.*keeps it' -and $said -match 'not all of them is gone' -and -not $names)
+check 'it cannot be started, and nothing new was made' (-not $global:fake.tasks['hyperv-runner'].enabled -and -not $global:fake.log.Count)
+nothing_wrong
 run_install
 check_installed
+
+place 'a file of the old one is held open'
+old_one
+$held = [IO.File]::Open("$into\vtr-hyperv\out\r1\console.txt", 'Open', 'Read', 'None')
+run_install
+$held.Dispose()
+check 'it says which folder, and what is in the way' ($said -match 'NOT deleted: .*vtr-hyperv \(.*used by another process' -and $said -match 'not all of them is gone')
+check 'nothing new was made, and no task is left' ($names -eq 'vtr-hyperv' -and -not $global:fake.tasks.Count -and -not $global:fake.log.Count)
+run_install
+check_installed
+check 'nothing of the old one is in it' (-not @(Get-ChildItem -LiteralPath $into -Recurse -Filter 'console.txt').Count)
+
+# Somebody who may not register a task of the system's made one that says it is one.
+$planted = "<Task><RegistrationInfo><Description>x</Description></RegistrationInfo><Principals><Principal><UserId>$user</UserId></Principal></Principals><Data><![CDATA[<UserId>S-1-5-18</UserId>]]></Data><Actions><Exec><Command>planted</Command></Exec></Actions></Task>"
+foreach ($fails in '', 'hyperv-runner', 'counters-runner') {
+  place "somebody was there first with a task, and $(if ($fails) { "$fails fails" } else { 'nothing fails' })"
+  $global:fake.tasks['hyperv-databases'] = a_task $planted
+  $global:fake.answers = $fails
+  run_install
+  if ($fails) { check_nothing } else { check_installed }
+  check 'theirs is nowhere' (-not @($global:fake.tasks.Values | Where-Object { $_.xml -match 'planted' }).Count)
+}
+
+place 'a task is there that nobody may read'
+$global:fake.hidden = 'hyperv-databases'
+run_install
+check 'it says so' ($said -match 'the task \\vtr\\hyperv-databases \(.*Access is denied' -and $said -match 'not all of them is gone' -and -not $global:fake.log.Count)
 
 place 'a run was cut off'
 old_one
@@ -279,25 +375,44 @@ run_install
 check_installed
 check 'its VMs are gone, also one without a mark, and no other' ((@($global:fake.vms.Keys) -join ' ') -eq 'mine')
 
-place 'an installation was cut off before the new one stood there'
-old_one "$into\vtr-hyperv.old"
-[void](New-Item -ItemType Directory -Path "$into\vtr-hyperv.new\out")
+# A window that is closed in the middle, at each step of the longest way.
+place 'the window is closed'
+old_one
+$global:fake.tasks['hyperv-databases'] = a_task $planted
+$global:fake.vms = @{ 'vtr-test' = @{ mark = ''; path = "$into\vtr-hyperv\work\vtr-test" }; 'mine' = @{ mark = 'mine'; path = 'C:\' } }
+$global:fake.kept = Join-Path $Folder 'states'
+[void](New-Item -ItemType Directory -Path $global:fake.kept)
+$global:fake.states = @()
+$quiet = $true
 run_install
 check_installed
-check 'its results are kept' (has_results)
-
-place 'an installation was cut off after that'
-run_install
-old_one "$into\vtr-hyperv.old"
-run_install
-check_installed
-check 'its results are kept' (has_results)
+$states = $global:fake.states
+$global:fake.states = $null
+$from_all = $failures
+$steps = @($states | ForEach-Object { $_.what -replace ' .*' } | Sort-Object -Unique) -join ' '
+$quiet = $false
+check "it was closed in $($states.Count) places: $steps" ($steps -eq 'close delete disable make open register run stop')
+$quiet = $true
+for ($i = 0; $i -lt $states.Count; ++$i) {
+  $state = $states[$i]
+  place "closed before step $($i + 1) - $($state.what)" $state.files
+  $global:fake.tasks = $state.tasks
+  $global:fake.vms = $state.vms
+  if ($global:fake.vms['vtr-test']) { $global:fake.vms['vtr-test'].path = "$into\vtr-hyperv\work\vtr-test" }
+  $global:fake.folder = $state.folder
+  run_install
+  check_installed
+  check 'its VM is gone' ((@($global:fake.vms.Keys) -join ' ') -eq 'mine')
+}
+$quiet = $false
+check 'the same line installed after each' ($failures -eq $from_all)
 
 place 'removed'
 old_one
 run_install
 $global:fake.vms = @{ 'vtr-databases' = @{ mark = $mark; path = '' }; 'mine' = @{ mark = 'mine'; path = '' } }
 $global:fake.tasks['hyperv-databases'].running = 1
+$global:fake.lingers = 2
 Remove-Item -LiteralPath "$into\vtr-hyperv-databases\config.json"
 run_install @{ Remove = $true }
 check 'nothing is left' (-not $names -and -not $global:fake.tasks.Count -and -not $global:fake.folder -and $said -match 'nothing of the runners is left')
@@ -307,8 +422,10 @@ check 'and once more does no harm' ($said -match 'nothing of the runners is left
 
 place 'the old one removed'
 old_one
+$global:fake.folder = "$closed(A;;0x1200a9;;;AU)"
+$global:fake.vms = @{ 'vtr-test' = @{ mark = ''; path = "$into\vtr-hyperv\work\vtr-test" } }
 run_install @{ Remove = $true }
-check 'nothing is left, and it did not run' (-not $names -and -not $global:fake.tasks.Count -and $said -match 'was not looked for' -and $said -notmatch 'the old one ran')
+check 'nothing is left, its VM neither, and it did not run' (-not $names -and -not $global:fake.tasks.Count -and -not $global:fake.vms.Count -and $said -match 'nothing of the runners is left' -and $said -notmatch 'the old one ran')
 
 "failures: $failures"
 exit $failures
