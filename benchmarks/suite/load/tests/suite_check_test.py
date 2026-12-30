@@ -367,7 +367,7 @@ class Test(unittest.TestCase):
             self.assertFalse(good)  # most cells were not tried
             self.assertNotIn('ON LINUX', lines)
             self.assertIn('Hyper-V chooses the processors of its machine: no number of it is to be '
-                          'compared.', lines)
+                          'compared. The machine is an image', '\n'.join(lines))
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         # Beside the others once one of these was tried, and in their own table too.

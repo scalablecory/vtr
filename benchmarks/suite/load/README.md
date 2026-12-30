@@ -5,12 +5,16 @@ One program that puts a load on any server of HTTP/1.1, HTTP/2 or HTTP/3 and mea
 of it.
 
 ```sh
-tools/check.py build -p linux-clang load
-build/linux-clang/vtr/load/load http://localhost:8080/
-build/linux-clang/vtr/load/load http://localhost:8080/ --rate 10000
-build/linux-clang/vtr/load/load http://localhost:8080/ --server-cpu 25,50,75
-build/linux-clang/vtr/load/load --help
+tools/check.py build -p linux-clang-shipped load
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/ --rate 10000
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/ --server-cpu 25,50,75
+build/linux-clang-shipped/vtr/load/load --help
 ```
+
+That preset is vtr as somebody gets it who builds it alone. The development presets keep
+track of each coroutine, which takes time at every step, so neither this tool nor vtr's
+server is measured with them.
 
 The first command gives the server its next request as soon as it has answered one, so it
 shows how much the server can do. The second asks for 10,000 requests a second, whatever
@@ -322,8 +326,9 @@ Each start gets as many sessions that no cache has as the fastest of the servers
 the same number for all. When they run out in a run, the start has failed, with that
 reason. A faster server also writes more orders; the page says how many.
 
-`--settings FILE` starts the servers with other arguments than `--connections 20`, and the
-page names them. Such a file, with what is fastest for each server, comes from
+A server of the shop starts with `--connections 20`, and vtr's on more than ten processors
+with two for each. `--settings FILE` starts them with other arguments, and the page names
+them. Such a file, with what is fastest for each server, comes from
 `python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 40 minutes: it
 tries each server with several numbers of connections to PostgreSQL, still fewer when the
 fewest were the best, and the best two again in turns. A file that was made with another
@@ -374,7 +379,9 @@ judged that its own project would call it a fair implementation. `../judged.json
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
 and `says`, and `sources`, the files that this is about, as `built.sources(NAME)` of
 `../built.py` counts them. When a file of the server changes, the page says that nobody
-has judged it as it is.
+has judged it as it is. `warts` are what a reader of its numbers has to know, a line each.
+vtr's libraries are not in that count: its `commit` is the one that was judged, and the
+page has it beside the one that was built.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.

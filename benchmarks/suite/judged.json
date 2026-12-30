@@ -1,7 +1,36 @@
 {
  "vtr": {
-  "sources": "c386e18b5037d804afa4739abbd05cccaaedab69afc51b47bb1f45c986c0ecf8",
-  "settings": "one server, over HTTP/1.1 and HTTP/2, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
+  "sources": "9ba90188fc3c73b2f7dd93e6135508b88c3cc2ba35a80b55e53cd383354f4a80",
+  "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
+  "judged": {
+   "by": "Claude, an AI, from the project's own guidance",
+   "on": "2026-12-29",
+   "commit": "0d79fa63a",
+   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found.",
+   "warts": [
+    "Its processor cores share no connection to PostgreSQL and no turn for a password: an order or a sign-in can wait while another core is free, and P99 shows it.",
+    "With fewer than two connections to PostgreSQL for each core, an open transaction holds up all other statements of that core.",
+    "A sign-in asks memcached once more than those of the other two servers do.",
+    "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
+    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
+    "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all."
+   ]
+  }
+ },
+ "vtr-techempower": {
+  "sources": "9ba90188fc3c73b2f7dd93e6135508b88c3cc2ba35a80b55e53cd383354f4a80",
+  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
+  "judged": {
+   "by": "Claude, an AI, from the project's own guidance",
+   "on": "2026-12-29",
+   "commit": "0d79fa63a",
+   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library.",
+   "warts": [
+    "Its processor cores share no connection to PostgreSQL, so a request can wait while another core is free, and P99 shows it.",
+    "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
+    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count."
+   ]
+  }
  },
  "tokio": {
   "sources": "1ecdda716c84c25e1b4786af92872d77278596ac75acfe0451bb2f93872d443b",
@@ -36,7 +65,7 @@
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
    "on": "2026-12-29",
-   "says": "Yes: the code of the project's own Minimal entry; but its 18 connections went with multiplexing, which is off here, so its number has to be looked for."
+   "says": "Yes: the code of the project's own Minimal entry; but its 18 connections went with multiplexing, which is off here, so how many it needs has to be found by trying."
   }
  }
 }
