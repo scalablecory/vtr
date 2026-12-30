@@ -15,8 +15,6 @@ vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned
   tests/netstack_watch_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
   DEPS netstack executor simulation)
-vtr_test(NAME netstack_turns_test SOURCES tests/netstack_turns_test.cpp
-  DEPS netstack executor simulation)
 vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
   tests/netstack_unpinged6_test.cpp DEPS netstack executor simulation)
 set(netstack_ipv4_test_sources tests/ipv4_test_udp.cpp tests/ipv4_test_icmp.cpp

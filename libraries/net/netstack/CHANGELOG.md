@@ -11,11 +11,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Added: `net::sorting_receive_loop` (`device.hpp`): a receive loop that asks for each
   frame whether the stack gets it. `steered_receive_loop` is written over it.
 Usage guide unchanged: only a composition of several stacks calls them.
-- Changed: `stack::poll()` resumes in turns of a millisecond, and 64 at most. It resumed
-  everybody who was ready, and nobody read the network card meanwhile: with 10,000 clients
-  in line one accept loop took 39 ms. `accept()` lets others in after a millisecond too,
-  though clients wait.
-Usage guide unchanged: a program calls neither differently.
 - Fixed: a `ping` without data copied nothing from a null address, which C++ leaves
   undefined.
 - Changed: as many connections as the stack has (`stack_limits::connections`) wait at a
