@@ -85,35 +85,48 @@ private:
 // finds its registers mapped, which is nothing to this machine's own.
 using mmio_again = mmio;
 
+namespace detail {
+// What another core has below its network. Made on that core. The board's clock is platform::clock.
+class core_below {
+public:
+  core_below(auto& board, std::size_t /*core*/) noexcept : loop_(time::clock_ref(board.loop())) {
+    set_interrupt_sink(&interrupts_);
+  }
+  ~core_below() { set_interrupt_sink(nullptr); }
+  core_below(const core_below&) = delete;
+  core_below& operator=(const core_below&) = delete;
+
+  [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
+  [[nodiscard]] platform::entropy& entropy() noexcept { return entropy_; }
+  bool poll() noexcept { return interrupts_.poll(); }
+  void wait(time::instant deadline) noexcept { idle_.wait(deadline); }
+
+private:
+  exec::executor loop_;
+  exec::interrupt_source interrupts_{loop_};
+  idle_source idle_;
+  platform::entropy entropy_;
+};
+template <class Board>
+struct core_of {
+  using type = core_below;
+};
+template <class Board>
+  requires requires { typename Board::other_core; }
+struct core_of<Board> {
+  using type = typename Board::other_core;
+};
+} // namespace detail
+
 // See the top of this file. `Board` is a net::board whose interrupts go to a sink that its poll()
-// asks, as platform::set_interrupt_sink has it, and that maps registers with `mmio_again`. One for
-// a program at a time.
+// asks, as platform::set_interrupt_sink has it, and that maps registers with `mmio_again`. One
+// with another clock than platform::clock names its `other_core`, which sleeps by that clock. One
+// for a program at a time.
 template <class Board>
 class multicore : public Board {
 public:
   using Board::Board;
-
-  // What another core has below its network. Made on that core.
-  class core_type {
-  public:
-    core_type(multicore& on, std::size_t /*core*/) noexcept : loop_(time::clock_ref(on.loop())) {
-      set_interrupt_sink(&interrupts_);
-    }
-    ~core_type() { set_interrupt_sink(nullptr); }
-    core_type(const core_type&) = delete;
-    core_type& operator=(const core_type&) = delete;
-
-    [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
-    [[nodiscard]] platform::entropy& entropy() noexcept { return entropy_; }
-    bool poll() noexcept { return interrupts_.poll(); }
-    void wait(time::instant deadline) noexcept { idle_.wait(deadline); }
-
-  private:
-    exec::executor loop_; // on the board's clock
-    exec::interrupt_source interrupts_{loop_};
-    idle_source idle_;
-    platform::entropy entropy_;
-  };
+  using core_type = typename detail::core_of<Board>::type;
 
   [[nodiscard]] static std::size_t cores() noexcept { return platform::cores(); }
   static std::size_t start_cores(std::size_t most) noexcept { return core_crew::start(most); }

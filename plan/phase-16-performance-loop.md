@@ -238,6 +238,16 @@ costs that no trace asks for stay in 12k, 12j and 17.
         its slot until its handler has ended. So the budget may come back with time, some
         100 a second, and is left against the cost of the frames alone. To be measured
         first: what one request that is taken back at once costs.
+- [ ] A program on every core of an image (0289):
+  - [ ] A frame that no core knows goes round all of them: 100 SYNs to a closed port made
+        458 passes between 4 cores. Where all cores listen at the port, the first one
+        asked could answer.
+  - [ ] About 5,000 ACKs a second without a connection nearly stop an image, one with a
+        single core too (0 to 22 visitors a second); with a bad checksum they don't. So it
+        is the resets, or QEMU's user network. First: the same over a tap.
+  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
+        5353, so a browser on another finds it a second later.
+  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

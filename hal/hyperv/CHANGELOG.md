@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `machine::clock()`: the reference clock, which each processor of the machine may read.
+Usage guide unchanged: a program has its loop's clock.
 - `shutdown_requested` has 25 KB less code in an image (Clang 20, x86-64).
 - The frames that a withdrawn network adapter was sending go to the bus when the host does
   not answer, and are released when the machine leaves; before, they were lost.

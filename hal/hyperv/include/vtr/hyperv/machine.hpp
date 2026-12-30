@@ -63,6 +63,8 @@ public:
   [[nodiscard]] const features& offers() const noexcept { return offered_; }
   // The core's interrupt lines, for a device of the program's own.
   [[nodiscard]] exec::interrupt_source& lines() noexcept { return arrivals_; }
+  // The partition's clock, which has one place for all processors: for the loops of the others.
+  [[nodiscard]] const reference_clock& clock() const noexcept { return clock_; }
 
 private:
   bool poll_events() noexcept override { return arrivals_.poll(); }

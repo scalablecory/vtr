@@ -582,7 +582,11 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 10. Hyper-V on every core
 
-- [ ] On every core with one channel, its core handing frames to their owners.
+- [x] On every core with one channel, its core handing frames to their owners (0289, items
+      27 to 31; `ferry_qemu`, `hyperv_board_cores_test`).
+  - [ ] `ferry_hyperv_uefi` on a real Hyper-V with 4 processors: every core answers,
+        HTTPS, "Shut Down".
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
 - [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
       then on the real one. Begun only if a page shows that the one channel was the limit.
 

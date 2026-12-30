@@ -5,8 +5,9 @@
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
   `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/web-server/`,
-  `libraries/net/netstack/`, `libraries/net/net-config/`, `hal/linux/net-linux/`,
-  `hal/windows/net-windows/`, `hal/windows/iocp/`, `platforms/x86_64-uefi/`,
+  `libraries/net/netstack/`, `libraries/net/net-config/`,
+  `libraries/net/net-config-testing/`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
+  `hal/windows/iocp/`, `hal/hyperv-board/`, `platforms/x86_64-uefi/`,
   `platforms/aarch64-uefi/`, `examples/every-core/`
 
 ## Context
@@ -159,6 +160,26 @@ HTTP/2 on it, with the option `web::h2`:
   reads and writes, so that a client which takes its answer a byte at a time cannot hold
   the server.
 
+On a computer without an operating system:
+
+- **27.** The call has the board and the machine's settings in front, as `net::machine`
+  has them for one core, and the program is the same. To the network the computer is one
+  machine: one card, one lease, one address. `platform::multicore<Board>` makes a board
+  for all cores out of one for a single core. One core alone costs what it did before.
+- **28.** Core 0 has the card and all that is about the address: DHCP, the check that
+  nobody else has it, the look at the cable. The others take what it tells. Each core has
+  a TCP/IP stack of its own, and frames go between the cores as copies in rings of fixed
+  size; a full one loses frames, as a cable does, and counts them.
+- **29.** `net::steer` names the core for a frame by a keyed hash, or by the port for what
+  a core opened itself. A core that does not know the frame passes it on, and the last one
+  answers for the machine. So there is no table of connections that a stranger could fill,
+  and a listener need not be on every core.
+- **30.** A UDP port has one socket on the whole machine, whose core is noted. The parts
+  of a datagram that is too long for a frame all go to it, by the port in the first part.
+  The alternative, every part to every core, joined a stranger's fragments on each.
+- **31.** A failure crosses cores as its kind, code, domain and a bounded text, and is
+  thrown anew: an exception cannot leave its core there.
+
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
@@ -203,8 +224,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   whether its core is free or computes, and nobody else can have that client then. More
   than 64 processors, which Windows puts into groups, are counted by its documents' words:
   no machine here has them.
-- Hyper-V has no listener to share. There frames are led to their core by a hash, as in
-  `multiqueue-http`. The programs stay as they are; no portable part names a thread.
+- Without an operating system (items 27 to 31) a connection is not dealt to the core that
+  has the fewest, and one waits while its core computes. A program that computes on core 0
+  stops everybody's frames; a queue of the card for each core would end that, and is not
+  built.
 
 ## Evidence
 
@@ -222,6 +245,12 @@ What of decision 0029 is amended, for hosted programs that run this way:
   versions, clients that go, take requests back or stop in the middle of the first bytes
   or of a head, no memory, and the end. In `http2`, `http2_refused_frame_test` refuses
   the frames of a connection one after another.
+- `libraries/net/net-config`, for items 27 to 31: `net_every_core_test` on simulated cores
+  that take turns, the contract of a network on each; `net_crew_threads_test` with real
+  threads, under ThreadSanitizer too. In QEMU on four processors `every_core_qemu` and
+  `ferry_qemu` (`examples/every-core`), the second with `web::serve` over HTTP and HTTPS.
+  `hal/hyperv-board`: `hyperv_board_cores_test` on the simulated host. No real Hyper-V
+  yet.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical
