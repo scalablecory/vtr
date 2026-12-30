@@ -17,6 +17,10 @@
 #include <vtr/uefi/rtc.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
+namespace vtr::uefi {
+struct memory_map; // vtr/uefi/memory_map.hpp
+}
+
 namespace vtr::platform {
 
 // --- the machine (hal/x86_64) ---------------------------------------------------------------
@@ -155,6 +159,8 @@ struct boot_info {
   std::uint64_t conventional_bytes = 0;
   unsigned memory_regions = 0;
   unsigned memory_map_allocations = 0; // pool buffers taken for the firmware memory map
+  // The firmware's memory map, validated, as it was when boot services ended.
+  const uefi::memory_map* memory_map = nullptr;
   // TSC values at each stage.
   std::uint64_t tsc_entry = 0, tsc_calibrated = 0, tsc_exit_boot = 0, tsc_ready = 0;
 };

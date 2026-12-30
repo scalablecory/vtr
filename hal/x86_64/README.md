@@ -106,7 +106,9 @@ to about 3.9 GiB). That GiB is uncached from the start, and `map_ram` makes writ
 what the composition says is RAM: whole 2 MiB pages as they are, and 4 KiB pages where RAM
 ends inside one, so no device lies under a write-back page. These splits stop when half of
 the pool is taken; RAM in further such pages stays uncached: correct, and some fifty to a
-hundred times slower. Above 4 GiB each GiB up to the end of RAM is write-back whole, holes
+hundred times slower. `map_ram` returns how many pages that are, and `x86_64-uefi` prints
+it; ranges that meet are to be joined first (`uefi::each_ram_range`), as each edge can
+take a table. Above 4 GiB each GiB up to the end of RAM is write-back whole, holes
 included, and a device there is uncached from its `map_mmio` on; in a GiB past RAM it is
 uncached whole.
 
@@ -201,7 +203,9 @@ MCFG's other windows), power management.
   write and early), `x86_64_hypervisor_test` (the leaf search on a scripted CPUID, the
   bounds on a published frequency), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
   through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
-  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI).
+  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI),
+  `x86_64_page_tables_test` (4 cases: the entries for 3 to 4 GiB against a plain list of
+  the RAM, over 200 random layouts; the tables that run out; devices mapped late).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff, a deadline that moves later, then nearer, a wake with no timer due, a
   shot delivered early, deadlines already past), `entropy_contract_qemu`,

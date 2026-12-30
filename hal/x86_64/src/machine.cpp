@@ -180,6 +180,10 @@ alignas(4096) std::uint64_t pml4[512];
 alignas(4096) std::uint64_t table_pool[table_pool_size][512];
 unsigned tables_used = 0;
 
+// x86_64_page_tables_test has its own.
+[[gnu::weak]] void forget_translation(std::uint64_t addr) noexcept {
+  asm volatile("invlpg (%0)" ::"r"(addr) : "memory");
+}
 std::uint64_t* pdpt_for(std::uint64_t gib) noexcept {
   const unsigned i4 = static_cast<unsigned>(gib >> 9);
   VTR_ASSERT(i4 < 256);
@@ -199,7 +203,7 @@ void map_gib(std::uint64_t gib, bool uncached) noexcept {
   // are mapped in 4 KiB pages of their own by setup_paging.
   e = (gib << 30) | pte_present | pte_write | pte_huge | pte_nx |
       (uncached ? pte_pcd | pte_pwt : 0);
-  asm volatile("invlpg (%0)" ::"r"(gib << 30) : "memory");
+  forget_translation(gib << 30);
 }
 
 // Replaces a huge entry by a table of 512 entries covering the same range with the same
@@ -235,7 +239,7 @@ std::uint64_t& entry_4k(std::uint64_t addr) noexcept {
 void unmap_page(std::uint64_t addr) noexcept {
   VTR_ASSERT(!other_cores_started);
   entry_4k(addr) = 0;
-  asm volatile("invlpg (%0)" ::"r"(addr) : "memory");
+  forget_translation(addr);
 }
 
 // The stack the image runs on after ExitBootServices (the firmware's is boot-services
@@ -374,6 +378,7 @@ namespace vtr::x86_64 {
 // The default (local_apic.hpp): this HAL's only timer is the TSC-deadline one.
 extern "C" [[gnu::weak]] void vtr_local_apic_fallback(detail::core_block&,
                                                       std::uint32_t cpuid1_ecx) noexcept {
+  print("\nvtr: an image for Hyper-V needs the idle_source of hal/hyperv: no other can wake it\n");
   panic(cpuid1_ecx & cpuid1_x2apic ? "CPU lacks the TSC-deadline timer" : "CPU lacks x2APIC");
 }
 
@@ -395,13 +400,14 @@ void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept {
 unsigned this_core() noexcept { return detail::this_core_block()->index; }
 std::uint32_t this_apic_id() noexcept { return detail::this_core_block()->apic_id; }
 
-void map_ram(std::uint64_t start, std::uint64_t pages) noexcept {
+std::uint64_t map_ram(std::uint64_t start, std::uint64_t pages) noexcept {
   constexpr std::uint64_t from = detail::device_gib << 30, to = (detail::device_gib + 1) << 30;
   constexpr std::uint64_t big_page = 2ull << 20;
   const std::uint64_t lo = std::max(start, from);
   const std::uint64_t hi = std::min(start + (pages << 12), to);
+  std::uint64_t uncached = 0;
   if (lo >= hi)
-    return;
+    return uncached;
   VTR_ASSERT(!detail::other_cores_started);
   std::uint64_t* const pd =
       detail::split(detail::pdpt_for(detail::device_gib)[detail::device_gib], big_page);
@@ -410,17 +416,20 @@ void map_ram(std::uint64_t start, std::uint64_t pages) noexcept {
     const std::uint64_t next = std::min((a | (big_page - 1)) + 1, hi);
     if ((big & detail::pte_huge) && next - a == big_page) {
       big &= ~detail::pte_uncached;
-      asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+      detail::forget_translation(a);
     } else if (!(big & detail::pte_huge) || detail::tables_used < detail::table_pool_size / 2) {
       // Part of a big page: the rest of it may be a device's.
       std::uint64_t* const pt = detail::split(big, 4096);
       for (std::uint64_t page = a; page < next; page += 4096) {
         pt[(page >> 12) & 511] &= ~detail::pte_uncached;
-        asm volatile("invlpg (%0)" ::"r"(page) : "memory");
+        detail::forget_translation(page);
       }
+    } else {
+      uncached += (next - a) >> 12;
     }
     a = next;
   }
+  return uncached;
 }
 
 // Firmware runtime services stay callable (ResetSystem on hardware without the QEMU exit
@@ -447,7 +456,7 @@ void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept {
   for (std::uint64_t i = 0; i < pages; ++i) {
     const std::uint64_t a = start + (i << 12);
     detail::entry_4k(a) &= ~detail::pte_nx;
-    asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+    detail::forget_translation(a);
   }
 }
 
@@ -599,11 +608,18 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
         a = (a | 0x1fffff) + 1; // uncached already, as devices beside RAM are (map_ram)
         continue;
       }
+      if (!(big & detail::pte_huge)) {
+        const std::uint64_t page = detail::split(big, 4096)[(a >> 12) & 511];
+        if ((page & detail::pte_present) && (page & detail::pte_pcd)) {
+          a += 4096; // the same, in a 2 MiB page that holds the end of the RAM
+          continue;
+        }
+      }
       // Changes present pages: only while no other core runs (no TLB shootdown).
       VTR_ASSERT(!detail::other_cores_started);
       if ((a & 0x1fffff) == 0 && hi - a >= (2ull << 20) && (big & detail::pte_huge)) {
         big |= detail::pte_pcd | detail::pte_pwt; // a whole 2 MiB page: no table
-        asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+        detail::forget_translation(a);
         a += 2ull << 20;
         continue;
       }
@@ -611,7 +627,7 @@ volatile void* map_mmio(phys_addr at, std::uint64_t size) noexcept {
       if (!(p & detail::pte_present))
         p = a | detail::pte_present | detail::pte_write | detail::pte_nx;
       p |= detail::pte_pcd | detail::pte_pwt;
-      asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+      detail::forget_translation(a);
       a += 4096;
     }
   }
@@ -678,7 +694,7 @@ volatile void* map_write_combining(phys_addr at, std::uint64_t size) noexcept {
       std::uint64_t& big = pd[(a >> 21) & 511];
       if ((a & 0x1fffff) == 0 && hi - a >= (2ull << 20) && (big & detail::pte_huge)) {
         big = (big & ~(detail::pte_pcd | detail::pte_pwt)) | detail::pte_pat_huge;
-        asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+        detail::forget_translation(a);
         a += 2ull << 20;
         continue;
       }
@@ -686,7 +702,7 @@ volatile void* map_write_combining(phys_addr at, std::uint64_t size) noexcept {
       if (!(p & detail::pte_present))
         p = a | detail::pte_present | detail::pte_write | detail::pte_nx;
       p = (p & ~(detail::pte_pcd | detail::pte_pwt)) | detail::pte_pat_4k;
-      asm volatile("invlpg (%0)" ::"r"(a) : "memory");
+      detail::forget_translation(a);
       a += 4096;
     }
   }

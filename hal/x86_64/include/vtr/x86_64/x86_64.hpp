@@ -148,9 +148,11 @@ inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{8} << 40;
 // Says that [start, start + pages * 4 KiB) is RAM: the part from 3 to 4 GiB becomes write-back.
 // A PC has its devices there, and may have RAM beside them; RAM that nobody names here works,
 // some fifty to a hundred times slower. After setup_cpu, before other cores start, for each RAM
-// range of a memory map that was validated. Each 2 MiB page that is RAM only in part takes a
-// table from the pool while half of it is free; after that the RAM in such pages stays uncached.
-void map_ram(std::uint64_t start, std::uint64_t pages) noexcept;
+// range of a memory map that was validated. Each 2 MiB page that a range covers only in part takes
+// a table from the pool while half of it is free, so join neighbours first (hal/uefi's
+// each_ram_range); after that the RAM in such pages stays uncached. Returns how many pages of the
+// range do.
+std::uint64_t map_ram(std::uint64_t start, std::uint64_t pages) noexcept;
 // Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code). The range
 // must be mapped (map_firmware).
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;

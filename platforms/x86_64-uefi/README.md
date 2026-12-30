@@ -76,9 +76,10 @@ takes about 11 ms.
   named by function (`guides_panic_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
-- `demo/cached_ram_demo.cpp`: every page of RAM that the platform gives out is write-back
-  in the page tables, on every core, and the devices beside it are not; it prints how long
-  a load takes in each 256 MiB (`cached_ram_qemu`, and a real Hyper-V).
+- `demo/cached_ram_demo.cpp`: every page of RAM in the firmware's map is write-back in the
+  page tables, on every core, and from 3 to 4 GiB nothing else is; it prints how long a
+  load takes in each 256 MiB (`cached_ram_qemu`, `cached_ram_edges_qemu`, and with
+  `hal/hyperv`'s timer `hyperv_cached_ram_qemu`).
 - `demo/hyperv_timer_demo.cpp`: when `hal/hyperv`'s idle source writes its timer, and what
   a write costs (`hyperv_timer_*_qemu`, and a real Hyper-V); `demo/timer_cases.hpp`, the
   cases it shares with `tick_demo`.
@@ -186,7 +187,8 @@ would not fit their pool (`unmappable`).
   back), `gheap_single_core_footprint` (on kvm-x86_64-1core that heap has no atomic
   instruction), `mmio_qemu` (an MMIO range in a write-back GiB gets uncached pages, its
   neighbours stay cached; RAM among the devices below 4 GiB the other way round),
-  `cached_ram_qemu` (`pc` with 3500 MiB and four cores: no page of RAM is uncached),
+  `cached_ram_qemu` (`pc` with 3500 MiB and four cores: no page of RAM is uncached) and
+  `cached_ram_edges_qemu` (3300 MiB, 16 cores, nine network cards: nor with many ranges),
   `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP
   takes `xres`/`yres`; the framebuffer is write-combining and the screendump equals
   `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no

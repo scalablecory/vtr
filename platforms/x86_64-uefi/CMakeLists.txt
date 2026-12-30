@@ -210,6 +210,15 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME cached_ram_qemu IMAGE cached_ram_demo TIMEOUT 60
     EXPECT "below 4 GiB up to d[0-9a-f]+, 0 pages uncached" "cached ram demo ok"
     ARGS --machine pc --memory 3500 --smp 4)
+  # Many cores and network cards make a map of many small ranges, which cost more page tables than
+  # there are for them unless neighbours are joined: 380 pages of RAM would stay uncached.
+  set(nine_cards "")
+  foreach(card RANGE 1 9)
+    list(APPEND nine_cards --device virtio-net-pci)
+  endforeach()
+  vtr_qemu_test(NAME cached_ram_edges_qemu IMAGE cached_ram_demo TIMEOUT 60
+    EXPECT "pages of RAM, 0 of them uncached" "cached ram demo ok"
+    ARGS --forbid "are not cached" --machine pc --memory 3300 --smp 16 ${nine_cards})
   # PCI configuration through the MCFG's ECAM window (q35), and through the ports alone
   # where there is none (i440FX).
   vtr_uefi_image(NAME pci_config_demo SOURCES demo/pci_config_demo.cpp DEPS x86_64-uefi)

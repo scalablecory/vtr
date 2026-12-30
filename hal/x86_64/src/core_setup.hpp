@@ -55,6 +55,11 @@ void send_ipi(std::uint32_t apic_id, std::uint32_t command) noexcept;
 extern std::uint64_t pml4[512];
 std::uint64_t& entry_4k(std::uint64_t addr) noexcept;
 void unmap_page(std::uint64_t addr) noexcept;
+// Maps a GiB with one entry, unless it is mapped already.
+void map_gib(std::uint64_t gib, bool uncached) noexcept;
+// Drops this core's translation of `addr`, whose entry was changed. Weak in machine.cpp: a test
+// in a host process, where the instruction faults, has its own.
+void forget_translation(std::uint64_t addr) noexcept;
 // Set once a second core runs: from then on, changing a present page-table entry would
 // need a TLB shootdown the machine does not do, so those changes assert it is clear.
 extern bool other_cores_started;

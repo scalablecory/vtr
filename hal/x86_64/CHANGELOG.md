@@ -6,8 +6,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - Fixed: RAM between 3 and 4 GiB was mapped uncached, as if only devices were there: a
   load from it took 83 to 88 ns where the cache takes 1. `map_ram` makes it write-back; a
-  composition calls it for each RAM range after `setup_cpu`. `map_mmio` of a device beside
-  that RAM takes no page table.
+  composition calls it for each RAM range after `setup_cpu`, and is told how many pages stay
+  uncached for want of page tables. `map_mmio` of a device beside that RAM takes no page
+  table, and works after other cores run, as its pages are uncached already.
+- The panic on a CPU without the x2APIC or the TSC-deadline timer says what an image for
+  Hyper-V needs.
   Usage guide unchanged: `x86_64-uefi` calls it, not a reader.
 - `interrupt_sink()`: the sink that is set, for who replaces it for a while.
   Usage guide unchanged: `hyperv::machine` calls it, not a reader.

@@ -130,6 +130,13 @@ target_compile_definitions(hyperv_reset_demo PRIVATE VTR_DEMO_HYPERV)
 vtr_qemu_test(NAME hyperv_reset_qemu IMAGE hyperv_reset_demo TIMEOUT 60
   ARGS --cpu ${hv},-x2apic --expect-status 0 --forbid "finished with status"
   EXPECT "reset demo: resetting")
+# cached_ram_demo for such a host, which puts RAM up to just below 4 GiB.
+vtr_uefi_image(NAME hyperv_cached_ram_demo SOURCES demo/cached_ram_demo.cpp
+  DEPS x86_64-uefi hyperv)
+target_compile_definitions(hyperv_cached_ram_demo PRIVATE VTR_DEMO_HYPERV)
+vtr_qemu_test(NAME hyperv_cached_ram_qemu IMAGE hyperv_cached_ram_demo TIMEOUT 60
+  ARGS --machine pc --memory 3500 --cpu ${hv},${no_apic_features}
+  EXPECT "pages of RAM, 0 of them uncached" "cached ram demo ok")
 
 if(VTR_MAX_CORES GREATER 1)
   vtr_uefi_image(NAME hyperv_smp_demo SOURCES demo/hyperv_smp_demo.cpp DEPS x86_64-uefi hyperv)

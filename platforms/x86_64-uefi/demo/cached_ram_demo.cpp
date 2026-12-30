@@ -1,4 +1,5 @@
-// All memory that the platform gives out goes through the processor's caches, on every core.
+// All RAM goes through the processor's caches, on every core, and no device does. VTR_DEMO_HYPERV:
+// the image links hal/hyperv's timer, without which it does not start there.
 // Firmware may put RAM up to just below 4 GiB, into the GiB where a PC has its devices: Hyper-V
 // does, and QEMU's `pc` machine with enough memory. What fails the demo is a page of RAM that the
 // page tables call uncached, or a core with other tables or settings; the times are printed for
@@ -10,10 +11,21 @@
 #include <cstdint>
 #include <span>
 #include <vtr/platform/platform.hpp>
+#include <vtr/uefi/memory_map.hpp>
+#ifdef VTR_DEMO_HYPERV
+#include <vtr/hyperv/features.hpp>
+#include <vtr/hyperv/reference_time.hpp>
+#include <vtr/hyperv/synic.hpp>
+#include <vtr/hyperv/timer.hpp>
+#endif
 
 using namespace vtr;
 
 namespace {
+
+#ifdef VTR_DEMO_HYPERV
+hyperv::page reference_page, message_page, event_page;
+#endif
 
 using platform::print;
 using platform::detail::page_uncached;
@@ -129,9 +141,43 @@ bool every_core_caches(unsigned running, std::span<std::byte* const> chunks) noe
   return good;
 }
 
+// Each page of the firmware's map, not only of what the platform gives out: RAM is cached, and in
+// the GiB of the devices nothing else is. The pages are counted, not the ranges that the platform
+// made of them.
+bool every_page_right() noexcept {
+  constexpr std::uint64_t from = 3ull << 30, to = 4ull << 30;
+  std::uint64_t ram = 0, slow = 0, ram_there = 0, cached_there = 0;
+  unsigned descriptors = 0;
+  platform::info().memory_map->each([&](const uefi::memory_descriptor& d) {
+    ++descriptors;
+    const std::uint64_t end = d.physical_start + (d.pages << 12);
+    if (!uefi::ram_type(d.type) || end > x86_64::max_mapped_ram)
+      return;
+    ram += d.pages;
+    for (std::uint64_t at = d.physical_start; at < end; at += 4096) {
+      slow += page_uncached(at);
+      ram_there += at >= from && at < to;
+    }
+  });
+  for (std::uint64_t at = from; at < to; at += 4096)
+    cached_there += !page_uncached(at);
+  print("cached ram demo: %u ranges, %llu pages of RAM, %llu of them uncached\n", descriptors,
+        number(ram), number(slow));
+  print("cached ram demo: from 3 to 4 GiB %llu pages of RAM, %llu pages cached\n",
+        number(ram_there), number(cached_there));
+  return ram != 0 && slow == 0 && ram_there == cached_there;
+}
+
 } // namespace
 
 int vtr::platform::app_main() noexcept {
+#ifdef VTR_DEMO_HYPERV
+  const hyperv::features offered = hyperv::require_hyperv();
+  const hyperv::reference_clock clock{offered, reference_page};
+  hyperv::synic synic{offered, message_page, event_page};
+  const hyperv::idle_source idle{offered, clock, synic};
+#endif
+  const bool pages_right = every_page_right(); // before the devices of a program are mapped
   print_memory_types();
   // Before all memory is taken: the cores' stacks need some.
   const unsigned running = platform::start_cores(platform::cores(), &core_work);
@@ -189,7 +235,8 @@ int vtr::platform::app_main() noexcept {
         chunks, chunk >> 10, number(highest_low), uncached);
   print("cached ram demo: %u of %u cores, the image %s, the devices %s\n", running,
         platform::cores(), own ? "UNCACHED" : "cached", devices ? "uncached" : "CACHED");
-  const bool good = uncached == 0 && cores_good && !own && devices && running == platform::cores();
+  const bool good =
+      pages_right && uncached == 0 && cores_good && !own && devices && running == platform::cores();
   print(good ? "cached ram demo ok\n" : "cached ram demo FAILED\n");
   return good ? 0 : 1;
 }
