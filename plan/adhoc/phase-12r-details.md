@@ -789,8 +789,13 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    databases' place, cores, memory and kernel. On 2026-12-30, as `vtr-test`, the contract
    passed for the three servers on Windows over all five ways, both parts, each with one
    skip. A whole table of `suite_check.py` there, and vtr on Hyper-V beside it, are open.
+   `vtr-test` has no disk for the data, which lie in its memory: with 2 GB the whole table
+   ended there with "No space left on device" once two servers had their databases in it
+   (2026-12-30). It needs 4 GB and one server at a time; `vtr-databases` has a disk.
 6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
-   and the text on forwarding.
+   and the text on forwarding. With it, one function makes the environment of every
+   program that the suite starts (Windows' were not told where the databases are, and no
+   test on Linux can see that), and `hv_run.py` itself takes the lock of a machine's name.
 
 Open: with the machine in QEMU, 4 of 7 whole http1 contracts of ASP.NET Core failed on
 2026-12-30, in the cases that count round trips to PostgreSQL (two where one is allowed).
