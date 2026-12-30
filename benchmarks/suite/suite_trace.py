@@ -250,7 +250,8 @@ class Trace:
                 else:
                     subprocess.run([os.path.join(suite.ROOT, suite.LOAD),
                                     *shop.address(said.way), *words], stdout=out, stderr=out,
-                                   stdin=subprocess.DEVNULL, check=False, timeout=seconds + 120)
+                                   stdin=subprocess.DEVNULL, check=False, timeout=seconds + 120,
+                                   preexec_fn=database.ends_with_us(signal.SIGKILL))
             except subprocess.TimeoutExpired:
                 raise suite.Cannot('the load tool did not end (%s)' % out.name) from None
         if not os.path.exists(result):

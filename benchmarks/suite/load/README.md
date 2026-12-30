@@ -241,6 +241,18 @@ never tried. It takes a quarter of an hour or so, or less with `--servers`,
 that are not built from the sources that are there are refused, with the command that
 builds them.
 
+### Is anything left when a run ends?
+
+```sh
+python3 benchmarks/suite/suite_ends.py              # and with --windows
+```
+
+This starts the suite with real programs, ends it during a load and during the look at the
+contract in each way that there is (Ctrl+C, a closed terminal, `kill -9`, a crash of the
+server or of this program), and names what is still there 10 seconds later. It also says
+when something ran on processors that the shell did not have, or when the server, this
+program and the databases were not apart.
+
 ### On Windows
 
 ```sh
@@ -657,7 +669,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
   starts the last two and the program. `little_shop.hpp` answers the shop's calls, and
-  `little_databases.py` stands in for its databases.
+  `little_databases.py` stands in for its databases. `little_suite.py` is the real suite
+  over programs that only wait.
 - `fuzz/answers_fuzz.cpp`, `fuzz/http2_fuzz.cpp`, `fuzz/http3_fuzz.cpp`: what a server
   says is judged the same in one piece and in three.
 - `fuzz/http3_wire_fuzz.cpp`: whatever a server of HTTP/3 says on which stream and in
@@ -760,6 +773,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
   with a child that computes and ends.
+- `suite_ends_test`: however a run of `suite.py`, `suite_all.py`, `suite_check.py` or
+  `suite_trace.py` ends, `kill -9` among them, nothing that it started is left, and all of
+  it ran on the processors of its shell, the server, this program and the databases apart.
+  The programs are made up (`little_suite.py`).
 - `load_machine_test` (2 cases, Windows): the connected UDP sockets of `--h3-to-machine`
   over loopback, and which servers it refuses.
 - `on_hyperv_test`: `on_hyperv.py` with a runner and an image that are made up: which

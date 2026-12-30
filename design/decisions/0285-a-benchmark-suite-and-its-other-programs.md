@@ -185,7 +185,11 @@ turned away from it in version 11, so the suite measures which is better here (i
   processor quota, the memory limit and no swap as asked; its program saw 2 processors; a
   child in a session of its own was gone after the unit's end; a time limit of 2 s ended a
   longer program. The limits were read back, not loaded. The user's systemd had all 32
-  processors while the shell had 4. The job object is not tried.
+  processors while the shell had 4.
+- Item 12 as built, 2026-12-30: no unit. The kernel ends each program when the one that
+  started it has gone, and a job object does so on Windows. `kill -9` and each other end
+  that was tried left nothing
+  ([cells](../../plan/adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)).
 - Item 13: [`tokio-postgres`](https://docs.rs/tokio-postgres/latest/tokio_postgres/),
   "Pipelining happens automatically when futures are polled concurrently";
   [Npgsql 11](https://www.npgsql.org/doc/release-notes/11.0.html), "The experimental
