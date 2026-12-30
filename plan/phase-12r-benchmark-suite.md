@@ -583,7 +583,11 @@ for each core. For the owner: point it at any server and read the table.
         HTTPS) and with 8, and each seat is sold once.
     - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
           of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
+        `core_address` and the ports of `crew.hpp` go to headers of their own.
+  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
+        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
+        `VTR_CURL_H3`.
   - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
         5353, so a browser on another finds it a second later.
   - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
