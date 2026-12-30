@@ -111,8 +111,9 @@ endpoint::place endpoint::place_for(const connection& c, place now) noexcept {
     return place::open;
   case conn_state::closing:
   case conn_state::draining:
-    // One that was open is proven, also when its client had just moved to a new address.
-    return now == place::unvalidated && !c.address_validated() ? now : place::closing;
+    // One that was open is proven, also when its client had just moved to a new address; a proof
+    // brings the connection there at once.
+    return now == place::unvalidated ? now : place::closing;
   }
   return place::open;
 }
