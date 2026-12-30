@@ -38,6 +38,19 @@ inline tcp_stream::write_awaiter tcp_stream::write_gather(vtr::lease lease, io::
   return {s_, id_, std::move(lease), t, false, o, true};
 }
 
+template <alloc::allocator A>
+bool udp_socket::hold_datagrams(std::size_t most, A source) noexcept {
+  auto* const slot = s_ != nullptr ? s_->udp(id_) : nullptr;
+  if (slot == nullptr)
+    return false;
+  if (slot->more == nullptr && most > detail::udp_queue)
+    slot->more = detail::paged_queue<A>::make(source);
+  if (slot->more == nullptr)
+    return most <= detail::udp_queue;
+  slot->more->most = most > detail::udp_queue ? most - detail::udp_queue : 0;
+  return true;
+}
+
 template <class F>
 void stack::for_each_connection(F&& fn) const {
   for (const auto& c : conns_)

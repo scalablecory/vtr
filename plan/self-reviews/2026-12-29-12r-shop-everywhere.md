@@ -64,6 +64,14 @@
   other worker that the word works before that entry had run. It did work.
 - **A run from a checkout that `mutate.py` was changing,** once: `image.py` was a mutant
   for some seconds of a run over all rows.
+- **A load that was too weak for a machine.** The row of shares took the 32 connections
+  and the one thread of the other rows, and on Hyper-V no way came to 75 %. The lead found
+  it in the first real run. The tool's own "at most N %, it waited for something else" in
+  a trial under KVM (68 %) had said it before, and I had called that the network of QEMU.
+- **A cause that I had almost named.** 169 segments sent twice, and a fault in how our TCP
+  counts duplicate ACKs, fitted each other well. One more run showed connections with one
+  duplicate ACK and one recovery, which that fault cannot do. All runs are read before the
+  first sentence about a cause.
 
 ## The work product
 

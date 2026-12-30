@@ -271,23 +271,12 @@ void stack::on_udp(vtr::lease& frame, const ip::parsed& pk) noexcept {
     return;
   }
   if (udp_slot* sp = find_udp(u->h.destination_port, {pk.h.source, u->h.source_port})) {
-    auto& s = *sp;
-    if (s.count == udp_queue) {
-      ++stats_.udp_queue_drops;
-      return;
-    }
-    auto& q = s.queue[(s.head + s.count) % udp_queue];
     // Keep the received frame; trim its active region to the UDP payload.
     const auto start = static_cast<std::uint32_t>(u->payload.data() - frame.bytes().data());
     const auto len = static_cast<std::uint32_t>(u->payload.size());
-    q.frame = std::move(frame);
-    q.frame.trim_front(start);
-    q.frame.trim_back(q.frame.size() - len);
-    q.source = {pk.h.source, u->h.source_port};
-    q.destination = pk.h.destination;
-    q.v6 = false;
-    ++s.count;
-    wake(s.reader);
+    frame.trim_front(start);
+    frame.trim_back(frame.size() - len);
+    keep(*sp, {std::move(frame), {pk.h.source, u->h.source_port}, pk.h.destination});
     return;
   }
   // No socket: port unreachable for unicast datagrams (RFC 1122 4.1.3.1); send_icmp_error

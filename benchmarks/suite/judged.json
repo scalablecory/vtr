@@ -1,6 +1,6 @@
 {
  "vtr": {
-  "sources": "9ba90188fc3c73b2f7dd93e6135508b88c3cc2ba35a80b55e53cd383354f4a80",
+  "sources": "45501218480d683ee0af11f958bc0cbaee27fdba746ddc73e621f9dfc831535a",
   "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
@@ -13,12 +13,13 @@
     "A sign-in asks memcached once more than those of the other two servers do.",
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
     "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
-    "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all."
+    "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all.",
+    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
    ]
   }
  },
  "vtr-techempower": {
-  "sources": "9ba90188fc3c73b2f7dd93e6135508b88c3cc2ba35a80b55e53cd383354f4a80",
+  "sources": "45501218480d683ee0af11f958bc0cbaee27fdba746ddc73e621f9dfc831535a",
   "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
@@ -28,7 +29,8 @@
    "warts": [
     "Its processor cores share no connection to PostgreSQL, so a request can wait while another core is free, and P99 shows it.",
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
-    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count."
+    "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
+    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
    ]
   }
  },
