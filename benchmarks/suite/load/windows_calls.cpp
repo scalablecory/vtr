@@ -54,6 +54,8 @@ struct pace {
               static_cast<double>(ticks.QuadPart) / static_cast<double>(last - first);
   }
 };
+// Measured when the program begins: the first who asks may be the thread that makes the load.
+const pace of_the_clock;
 
 } // namespace
 
@@ -194,7 +196,6 @@ script_answer ask_wsl(const std::vector<std::string>& command) {
 }
 
 vtr::time::duration time_of(unsigned long long cycles) noexcept {
-  static const pace of_the_clock;
   return vtr::time::nanoseconds(
       static_cast<std::int64_t>(static_cast<double>(cycles) * of_the_clock.ns_each));
 }

@@ -492,6 +492,22 @@ TEST_CASE("load: a page that changes is said to, and what alone was checked") {
   CHECK(has(told(what, {seen}), "\nThe page changes: "));
 }
 
+TEST_CASE("load: a tool that stood still for longer than the P99 says so") {
+  const load::options what = *typed({"localhost", "--rate", "1000"});
+  const auto with = [&](time::duration late, time::duration longest) {
+    load::tally seen = ten_seconds(1000, 1_ms);
+    seen.lateness.add(late);
+    seen.latency.add(longest);
+    return told(what, {seen});
+  };
+  CHECK(has(with(16_ms, 17_ms),
+            "\nAt least once the tool itself stood still, for 16.0 ms, which is longer than the "
+            "P99 above: the longest times are its own, and in a short run the P99 can be too.\n"));
+  CHECK(!has(with(1_ms - 100_us, 1_ms), "stood still")); // within the P99
+  CHECK(!has(with(8_ms, 17_ms), "stood still"));         // the longest time is another's
+  CHECK(has(with(9_ms, 17_ms), "stood still"));
+}
+
 TEST_CASE("load: a rate that was not held, and what went wrong, stand under the table") {
   const load::options what = *typed({"localhost", "--rate", "1000"});
   const std::string held = told(what, {ten_seconds(1000, 1_ms)});

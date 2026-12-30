@@ -175,10 +175,17 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
     }
   }
   outcome all;
+  if (on.process)
+    on.process->look_up();
+  if (on.databases)
+    on.databases->look_up();
   all.seen = together(what, on, parts, [&](std::int64_t start) {
     watch(what, on, start + time::seconds(settles).ns, threads, all);
     threads.looked.store(true);
   });
+  all.more_processes = on.process && on.process->look_up();
+  if (on.databases && on.databases->look_up())
+    all.databases_share.reset(); // of not all of them
   if (!all.broken_off.empty()) {
     all.seen.pieces.resize(all.looked_at);
     return all;
@@ -331,6 +338,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     }
     if (one.said_late)
       use.unknown = load::said_late_text(what.seconds);
+    if (one.more_processes)
+      use.unknown = "it started another process in the run, whose work this program did not see";
     if (use.unknown.empty()) // a thread may have come with the load
       use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);

@@ -123,7 +123,13 @@ public:
   // How many sockets that listen there belong to processes of other users, whose work is missing.
   [[nodiscard]] std::size_t hidden() const noexcept { return hidden_; }
 
-  // Nothing when one of its processes has ended. Which children there are is looked up each time.
+  // Finds the children of its processes. On Windows that is a list of all that runs there, which
+  // takes a processor for some 10 ms and may stop a thread that makes a load: so it is asked for
+  // before a run and after it, and what is asked of this object meanwhile is of those that were
+  // found. Linux finds them each time. Whether there are more than before.
+  bool look_up() const; // NOLINT(modernize-use-nodiscard): before a run nobody asks
+
+  // Nothing when one of its processes has ended. All threads of now are in it, and their work.
   [[nodiscard]] std::optional<server_times> until_now() const;
 
   // What they hold now, as until_now().
@@ -132,7 +138,7 @@ public:
   // Takes the processes of the other one in, for what is asked of both together.
   void join(const server_process& other);
 
-  // The numbers of its processes and of their children, of now.
+  // The numbers of its processes and of their children, as look_up() finds them.
   [[nodiscard]] std::vector<int> numbers() const;
 
   // On how many processors it may run, by its threads of now.
@@ -150,6 +156,9 @@ private:
   void call_it_by_its_processes();
 
   std::vector<int> processes_; // without their children
+  // On Windows alone: with them, as look_up() found them, and when each began (a number is given
+  // again).
+  mutable std::map<int, std::uint64_t> family_;
   std::string name_;
   std::size_t hidden_ = 0;
   std::shared_ptr<windows::wsl_script> in_wsl_; // who looks at them there; on Windows alone
