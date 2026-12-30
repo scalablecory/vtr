@@ -293,10 +293,13 @@ std::uint32_t pool::places() noexcept {
 }
 line* pool::lendable() noexcept {
   const survey now = look_around();
-  // The last one is kept for single statements. While another can come, that is the other one: a
-  // transaction does not wait for a sign-in beside a line that has nothing to do.
-  if (more_can_come(now))
-    return now.idle != 0 ? now.best : nullptr;
+  // The last one is kept for single statements. The first transaction gets it nevertheless while
+  // another can come, so that it does not wait for a sign-in beside a line that has nothing to do.
+  // Not a second one: the server may refuse the other, and then both can wait for themselves.
+  if (more_can_come(now)) {
+    const bool first = std::ranges::none_of(lines_, [](const line& one) { return one.lent(); });
+    return now.idle != 0 && (now.there >= 2 || first) ? now.best : nullptr;
+  }
   // Where it is the only one and will be, it is lent.
   return now.there >= 2 || count_ == 1 ? now.best : nullptr;
 }

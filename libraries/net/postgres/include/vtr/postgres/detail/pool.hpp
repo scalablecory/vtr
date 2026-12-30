@@ -5,13 +5,14 @@
 // free first serves the first who waits: a slow statement holds up nobody whom a new connection
 // can serve. When no more can come, statements go behind others, where the fewest are, and at most
 // `most_on_one` on a connection. A transaction gets a connection of its own by the same rules. One
-// connection is never lent, so that a program which asks for a single statement inside of its
-// transaction does not wait for itself; only a pool that can have no second connection lends its
-// one.
+// connection is kept for single statements, so that a program which asks for one inside of its
+// transaction does not wait for itself. The first transaction gets the last one nevertheless when
+// it is idle and another can come, which is opened then; and a pool that can have no second
+// connection lends its one.
 //
 // All others wait here, and are served in the order in which they came, single statements and
 // transactions alike. What is on a connection already is not taken off it again: without the limit
-// thousands would stand on the one that is not lent, and whoever comes when another one is given
+// thousands would stand on the one that is kept, and whoever comes when another one is given
 // back would pass them.
 //
 // The first connection is opened alone, and so is the first one after a failure: when a server is

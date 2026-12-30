@@ -252,18 +252,102 @@ TEST_CASE("postgres: a transaction that waited for its connection leaves one for
     CHECK_EQ(here.server.connections, 2u);
     co_await buy.commit();
   });
-  // One that is on its way for somebody else is enough.
+}
+
+// A transaction in which its task asks for a single statement, after `time`.
+static task<void> sale_with_a_single(place& here, time::duration time) {
+  auto buy = co_await here.shop.begin();
+  (void)co_await buy.execute(take_one, std::int64_t{1});
+  (void)co_await here.wait(time);
+  (void)co_await here.shop.one<std::int64_t>(count_products);
+  co_await buy.commit();
+}
+
+TEST_CASE("postgres: one connection that is on its way is enough beside a transaction") {
+  static time::duration way; // there and back
   run([](place& here) -> task<void> {
-    outcome single;
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    const auto from = here.net.loop().now();
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    way = here.net.loop().now() - from;
+  });
+  run([](place& here) -> task<void> {
+    // Somebody asks while the first connection signs in, so a second one is begun.
+    const auto late = [](place& at) -> task<void> {
+      (void)co_await at.wait(way * 3);
+      (void)co_await at.shop.one<std::int64_t>(count_products);
+    };
     const auto sale = [](place& at) -> task<void> {
+      (void)co_await at.shop.one<std::int64_t>(count_products);
+      const auto from = at.net.loop().now();
       auto buy = co_await at.shop.begin();
+      CHECK(at.net.loop().now() == from);
+      CHECK_EQ(at.shop.stats().connections, 1u); // the second one is still on its way
       (void)co_await at.wait(1_s);
       co_await buy.commit();
     };
-    co_await vtr::when_all(sale(here), note(single, here.shop.one<std::int64_t>(count_products)));
-    CHECK(single.over && !single.failure);
+    co_await vtr::when_all(late(here), sale(here));
     CHECK_EQ(here.server.connections, 2u);
   });
+}
+
+TEST_CASE("postgres: a server that has fewer places than was thought still serves single ones") {
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.one<std::int64_t>(count_products);
+        for (int round = 0; round != 4; ++round) {
+          outcome one, other, beside;
+          const auto unrelated = [](place& at) -> task<void> {
+            (void)co_await at.wait(500_ms);
+            const auto from = at.net.loop().now();
+            (void)co_await at.shop.one<std::int64_t>(count_products);
+            CHECK(at.net.loop().now() - from < 200_ms);
+          };
+          co_await vtr::when_all(note(one, sale_with_a_single(here, 1_s)),
+                                 note(other, sale_with_a_single(here, 1_s)),
+                                 note(beside, unrelated(here)));
+          CHECK(one.over && !one.failure);
+          CHECK(other.over && !other.failure);
+          CHECK(beside.over && !beside.failure);
+        }
+        CHECK_EQ(here.server.connections, 2u);
+        CHECK(here.server.refused >= 1); // the program thought that it could have more
+      },
+      {.connections = 4, .within = 5_s, .places = 2});
+}
+
+TEST_CASE("postgres: a server with one place is not asked for another by each transaction") {
+  run(
+      [](place& here) -> task<void> {
+        const auto from = here.net.loop().now();
+        int sales = 0;
+        for (; here.net.loop().now() - from < 10_s; ++sales) {
+          auto buy = co_await here.shop.begin();
+          (void)co_await buy.execute(take_one, std::int64_t{1});
+          co_await buy.commit();
+        }
+        CHECK(sales > 100);
+        CHECK(here.server.refused >= 1 && here.server.refused <= 11); // one a second
+      },
+      {.connections = 4, .places = 1});
+}
+
+TEST_CASE("postgres: a program can end while the connection behind a transaction is opened") {
+  // At once, and in the middle of a sign-in that the server does not go on with.
+  for (const act ends : {act([](place&) -> task<void> { co_return; }), act([](place& here) {
+                           here.server.silent = true;
+                           return
+                               [](place& at) -> task<void> { (void)co_await at.wait(1_s); }(here);
+                         })}) {
+    static act end;
+    end = ends;
+    run([](place& here) -> task<void> {
+      (void)co_await here.shop.one<std::int64_t>(count_products);
+      const auto buy = co_await here.shop.begin();
+      co_await end(here);
+      CHECK_EQ(here.shop.stats().connections, 1u); // the other one is on its way
+    });
+  }
 }
 
 TEST_CASE("postgres: transactions that wait inside of each other are told what they wait for") {
