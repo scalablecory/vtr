@@ -1,0 +1,129 @@
+// The connections of a server with web::h3: a place for each, which is memory taken when clients
+// come and given back when many have gone, and who gets one. As many as there is memory for, or
+// web::limits::connections together with those over TCP.
+//
+// Who is counted under that limit, and who gives way:
+//
+//   | a connection                       | counts | gives way                                |
+//   |------------------------------------|--------|------------------------------------------|
+//   | whose client proved its address    | yes    | to nobody                                |
+//   | that closed before such a proof    | yes    | at the limit, first of all and at once   |
+//   | in a handshake that proved nothing | yes    | at the limit: to a client over TCP, and  |
+//   |                                    |        | after endpoint::unproven_for to one over |
+//   |                                    |        | QUIC that has proven its address. Its    |
+//   |                                    |        | client is told (CONNECTION_REFUSED)      |
+//   | proven, in its closing period      | no     | it ends by itself; those beyond as many  |
+//   |                                    |        | as the limit count                       |
+//
+// So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven
+// connections that proved nothing, closed or not, each new client is asked to prove its address
+// first (Retry), so they take no more memory than that many places.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/quic/connection.hpp>
+#include <vtr/quic/connection_memory.hpp>
+#include <vtr/quic/endpoint.hpp>
+#include <vtr/quic/tls_adapter.hpp>
+#include <vtr/tls/provider.hpp>
+#include <vtr/web/detail/own_identity.hpp>
+#include <vtr/web/detail/serving.hpp>
+
+namespace vtr::web::detail {
+
+class quic_places {
+public:
+  // What the peer may open: requests, and its control stream, QPACK's two and one to spare; ours
+  // are those three.
+  static constexpr unsigned most_requests = 100; // RFC 9114 6.1: no fewer
+  static constexpr unsigned one_way = 4, ours = 3;
+  using session = quic::tls_server_session<tls::default_provider, own_identity::signer, 4096,
+                                           16384>; // a chain of web::from_files, whole
+  // Handshakes at the same time that proved nothing, before each client has to.
+  static constexpr std::size_t most_unproven = 256;
+  // Free places are added so many at a time, before the last ones are taken: when there is no
+  // memory for a moment, the clients of that moment still find some.
+  static constexpr std::size_t at_a_time = 8, few = 4;
+  // Free places that stay, beside a quarter of those in use; the others go back as clients come.
+  static constexpr std::size_t kept_free = 32;
+
+  // `most`: web::limits::connections. All arguments but that outlive it. Throws: out_of_space, when
+  // there is not even memory for one place.
+  quic_places(const session::config& tls, quic::connection_pools& pools, const serving& all,
+              unsigned most);
+  quic_places(const quic_places&) = delete;
+  quic_places& operator=(const quic_places&) = delete;
+  // After the endpoint.
+  ~quic_places();
+
+  // For the endpoint, which `serves` names before its first datagram.
+  [[nodiscard]] std::span<quic::connection* const> slots() const noexcept {
+    return {table_.connections, used_};
+  }
+  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done}; }
+  void serves(quic::endpoint& ep) noexcept { ep_ = &ep; }
+
+  // Its connections that count (this header's comment).
+  [[nodiscard]] std::size_t open() const noexcept;
+  // Those of open() that give way, and quic::endpoint's end of one of them.
+  [[nodiscard]] std::size_t unproven() const noexcept {
+    return ep_ == nullptr ? 0 : ep_->unproven();
+  }
+  quic::endpoint::gave_way drop_unproven(time::instant now,
+                                         std::span<std::byte> farewell) noexcept {
+    return ep_->drop_unproven(now, farewell);
+  }
+  // How many connections there were when a client was refused since there was no memory for one
+  // more, at the time when they were most; else 0.
+  [[nodiscard]] std::size_t short_at() const noexcept;
+
+private:
+  using storage = quic::lean_connection_storage<most_requests + one_way + ours, 64>;
+  struct place {
+    place(quic::connection_pools& pools, lease in) noexcept
+        : conn(kept.memory(pools)), room(static_cast<lease&&>(in)) {}
+    storage kept;
+    quic::connection conn;
+    lease tls;  // its session, while the handshake lasts
+    lease room; // this object's own memory
+  };
+  // By number: the places, null where there is none, and the numbers under used_ that have none.
+  struct table {
+    quic::connection** connections = nullptr;
+    place** places = nullptr;
+    std::uint32_t* holes = nullptr;
+    std::size_t room = 0;
+  };
+
+  // For the endpoint: a session for the connection at `index`, which is free until then. Null: the
+  // limit is reached or there is no memory.
+  static quic::tls_session* make(void* self, std::size_t index) noexcept;
+  static void done(void* self, std::size_t index) noexcept;
+  bool enlarge_table() noexcept;
+  static void give(const table& old) noexcept;
+  bool add_place() noexcept;
+  static void end(place& one) noexcept;
+  // One client more is about to have a place: the free ones that it leaves are enough and not many.
+  // False when it would have the last one, since there is no memory. That one is given to
+  // nobody: without a free slot the endpoint asks for no session, and nothing here would run and
+  // find that there is memory again.
+  bool adjust() noexcept;
+
+  const session::config* tls_;
+  quic::connection_pools* pools_;
+  const serving* all_;
+  unsigned most_;
+  paged_buffer_pool<> rooms_, sessions_;
+  table table_;
+  std::size_t used_ = 0, holes_ = 0;
+  quic::endpoint* ep_ = nullptr;
+  std::size_t peak_ = 0;
+  std::size_t short_ = 0; // connections when there was no memory here for one more, the most
+  bool was_full_ = false; // a client came at the limit
+};
+
+} // namespace vtr::web::detail

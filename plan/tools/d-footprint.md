@@ -110,7 +110,9 @@
   the `raise` hook (hello-web's images, an example's), set from its measured `.text` plus
   a margin. (From the 12d error-handler self-review, 2026-12-14; needs the images built.)
 - [ ] **D29.** `footprint.py targets [-p PRESET]`: the image and program names `diff`
-  accepts. (From the M5 HTTP-versions self-review, 2026-12-23.)
+  accepts, and `diff` refuses any other before it builds, with the names nearest to it.
+  (From the M5 HTTP-versions self-review, 2026-12-23; also 12r every core of an image,
+  2026-12-29.)
 
 Done:
 

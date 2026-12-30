@@ -58,8 +58,11 @@ the lead's messages are lost with it. This file stays.
   build, and the tool tests that name a changed tool.
   Repair what it finds, commit, and give the same command again: it takes the failed test
   first and repeats nothing that passed. When it says `NOT FINISHED`, give it once more,
-  and no third time. The report has its last lines, and by how much the feature went over:
-  that is a fault of the choice, which somebody looks at. A tick that names a cause says
+  and no third time. When it fails with less time left than it needs, repair, run the part
+  that failed alone (`precheck` with the names it lists, or the one test), and say so. A
+  skip that `tools/known_skips.json` expects is no result: look whether what it wants is
+  installed before you report it. The report has `done`'s last lines, and by how much the
+  feature went over: that is a fault of the choice, which somebody looks at. A tick that names a cause says
   whether the fault was seen again. Before `done`, list each repair of the batch, the small
   ones too, with its test or a line in the plan that it has none.
 - **A program after somebody else's design** starts as their code unchanged and runs once
@@ -133,6 +136,12 @@ the lead's messages are lost with it. This file stays.
   linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
+- **A tool of several programs** gets the command that runs them all first, with a shortest
+  setting, and it runs after each part that is added. One that can do a part of its work
+  (`--rows`, `--only`) has a test of its exit status when that part passes and the rest was
+  never tried.
+- **Before a library's time-out is changed**, read what the library does after several of
+  them have run out.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
   find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no

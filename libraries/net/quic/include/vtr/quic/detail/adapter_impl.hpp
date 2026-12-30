@@ -153,7 +153,9 @@ vtr::task<void> driver<Socket, Timers, Frames>::serve(endpoint& ep, Handler& han
         for (std::size_t i = 0; i < o.reply; ++i)
           spare[i] = reply_buf[i];
         out.commit(static_cast<std::uint32_t>(o.reply));
-        (void)co_await sending(*this, std::move(out), from, stop);
+        const endpoint_type to =
+            o.evicted.host_len == 0 ? from : from_path<endpoint_type>(o.evicted);
+        (void)co_await sending(*this, std::move(out), to, stop);
       }
     }
     if constexpr (requires { handler.no_turn(); })

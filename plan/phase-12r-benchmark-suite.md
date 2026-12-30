@@ -121,20 +121,10 @@ merge, half of it for readers, repairs and gates.
 | 9 | the rest of the two clients | 3,000 | 3 | 7, 8 |
 | 10 | Hyper-V on every core | 4,000 | 5, 7 | 8, 9 |
 
-ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the
-contract. Tokio's is a second look at the same. Their page tries the tool, the contract
-and the search for a share of the CPU before vtr's clients rest on them.
-
-**The order** (proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and
-HTTP/3, and accepted by the lead that day): 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10. The
-lead's condition: Hyper-V on every core (10) is one of the owner's three platforms by
-name, so each page has its row, as "not measured", until it is. The numbers stay as they
-are, since other texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in
-this order, before its result file, `compare` and its Windows build. In batch 2 ASP.NET
-Core and Tokio have all of them from the start, where their platform does. vtr's HTTP/2
-and HTTP/3 (batch 8) come before the profiles (batch 6), and with them batch 7, which
-changes the same files. The alternative was profiles first: they would help to make
-HTTP/1.1 faster while the suite could not yet compare what most people's browsers speak.
+The order is 1, 2, 3, 4, 7, 8, then 5, 6, 9 and 10; why, in
+[plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md). Hyper-V on every core (10)
+is one of the owner's three platforms by name, so each page has its row, as "not
+measured", until it is.
 
 ### 1. The load tool
 
@@ -147,7 +137,7 @@ for each core. For the owner: point it at any server and read the table.
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
         vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [ ] vtr by HTTP/3 on several processors.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -554,10 +544,9 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
-          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
-    - [ ] Places that grow, with 10,000 quiet connections.
-    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
+    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
+    - [ ] A quiet one holds some 110 KiB; four smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and
@@ -588,7 +577,11 @@ for each core. For the owner: point it at any server and read the table.
         HTTPS) and with 8, and each seat is sold once.
     - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
           of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
+        `core_address` and the ports of `crew.hpp` go to headers of their own.
+  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
+        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
+        `VTR_CURL_H3`.
   - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
         5353, so a browser on another finds it a second later.
   - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.

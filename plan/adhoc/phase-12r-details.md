@@ -34,15 +34,20 @@ name could lead to an address.
 
 ## What is open of HTTP/3 on one core
 
-Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
+The first is the author's count of 2026-12-29 (sizes of GCC); a reader found the others on
+the same day.
 
-- Handshakes that have not proved their address count against the places that TCP has too,
-  under a common `web::limits::connections`: four forged datagrams close a limit of 4 for
-  some ten seconds, about 26 a second one of 256.
+- A quiet connection holds a place of some 110 KiB, so 10,000 of them 1.1 GB. Nearly all
+  of it is the slots of 107 streams (688 bytes each) and the records of sent packets (280
+  bytes each), of which a quiet one uses a few. Proposal: some 12 slots and 16 records in
+  the connection, and a block with all of them from a pool while it needs more. It must
+  cost hello_web nothing.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
 - Behind a port mapping `Alt-Svc` names the inner port.
+- When crowds of 700 come and go, the free places are given back and taken again with each
+  (704, 192, 704). A reader measured no time lost by it.
 
 ## Not tried on every core
 
@@ -380,6 +385,21 @@ small number for all would have let vtr win by that alone. So:
   look like a miss: its pool is made as large as the load.
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
+
+## Why the batches have their order
+
+ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the
+contract. Tokio's is a second look at the same. Their page tries the tool, the contract
+and the search for a share of the CPU before vtr's clients rest on them.
+
+The order was proposed on 2026-12-28, after the owner's words on HTTPS, HTTP/2 and HTTP/3,
+and accepted by the lead that day. The batches' numbers stay as they are, since other
+texts name them. In batch 1 the tool learns HTTPS, HTTP/2 and HTTP/3, in this order,
+before its result file, `compare` and its Windows build. In batch 2 ASP.NET Core and Tokio
+have all of them from the start, where their platform does. vtr's HTTP/2 and HTTP/3 (batch
+8) come before the profiles (batch 6), and with them batch 7, which changes the same
+files. The alternative was profiles first: they would help to make HTTP/1.1 faster while
+the suite could not yet compare what most people's browsers speak.
 
 ## What is never claimed from one machine
 

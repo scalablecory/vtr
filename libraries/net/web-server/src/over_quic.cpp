@@ -26,10 +26,10 @@ line no_udp_port_line(serve_error why, std::uint16_t port) noexcept {
   return out;
 }
 
-line no_places_line(std::uint64_t refused, std::size_t places) noexcept {
+line no_memory_line(std::size_t places) noexcept {
   line out;
-  out << "HTTP/3 had all the " << std::uint64_t{places}
-      << " connections that it can have at once, and refused " << refused;
+  out << "HTTP/3 had no memory for more than " << std::uint64_t{places}
+      << " connections at once, and refused some";
   return out;
 }
 
