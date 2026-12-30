@@ -249,6 +249,7 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] About 5,000 ACKs a second without a connection nearly stop an image, on one core
         too (0 to 22 visitors a second), but not with a bad checksum: the resets, or
         QEMU's user network. First: the same over a tap.
+- [ ] 20. Link-time optimization of vtr's shop, measured by itself: Tokio's has it.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 

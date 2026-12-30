@@ -112,7 +112,7 @@ def asked_for(words):
 def stale(row):
     """Why the program is not of the sources that are there; empty: it is."""
     path = os.path.join(suite.ROOT, row.program)
-    if row.name != 'vtr':
+    if row.sources != 'vtr':
         why = suite.built.why_not(path)
         return '%s: %s' % (why, row.target) if why else ''
     if os.path.exists(path):
@@ -219,7 +219,8 @@ class Trace:
         try:
             shop = suite.Measured([self.program], self.said.way, self.division, self.cold(),
                                   self.row.postgres)
-            shop.settings, shop.environment = self.row.arguments, dict(self.row.environment)
+            shop.settings = self.row.starts_with(len(self.division.server))
+            shop.environment = dict(self.row.environment)
             if self.said.server == 'aspnet' and self.by == 'samples':
                 # Else what .NET compiles while it runs has no names.
                 shop.environment['DOTNET_PerfMapEnabled'] = '1'
@@ -333,7 +334,8 @@ class Trace:
         return {'server': self.said.server, 'scenario': self.said.scenario, 'way': self.said.way,
                 'system': 'Windows' if self.said.windows else 'Linux', 'profiler': self.by,
                 'program': self.row.program, 'sha256': digest(self.program),
-                'arguments': self.row.arguments, 'tree': suite.built.checked_out(),
+                'arguments': self.row.starts_with(len(self.division.server)),
+                'tree': suite.built.checked_out(),
                 'processors of the server': self.division.server,
                 'processors of the load tool': self.division.tool,
                 'processors of the databases': self.division.databases,

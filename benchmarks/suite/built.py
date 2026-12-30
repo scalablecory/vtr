@@ -56,7 +56,8 @@ def compilers(program):
                 for each in told.get('includedFrameworks') or told.get('frameworks') or
                 [told[key] for key in ('framework',) if key in told]]
     with open(program, 'rb') as f:
-        found = set(re.findall(rb'rustc version [ -~]+', f.read()))
+        # One of them stands in brackets of its own.
+        found = set(re.findall(rb'rustc version [!-~]+(?: \([ -\'*-~]+\))?', f.read()))
     return sorted(each.decode() for each in found)
 
 
