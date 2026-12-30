@@ -5,12 +5,18 @@ what the page says of a doubt that came once or twice. No server, no database an
 Usage: suite_long_test.py
 """
 import os
+import subprocess
 import sys
+import tempfile
+import time
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
+import consumed  # noqa: E402
 import suite  # noqa: E402
 import suite_long  # noqa: E402
 import suite_test  # noqa: E402
@@ -20,11 +26,26 @@ MEMORY = "the server's memory still grew: run 1"
 BUSY = 'the computer was busy: run 1'
 
 
-class MadeUpLong(suite_test.MadeUp, suite_long.Long):
-    """`doubts` has those of (server, run), and `ends` the runs in which the server ended."""
+TABLES = [[0, 100, 300, 200_000], [600, 200, 402, 200_500], [1200, 300, 504, 201_000]]
 
-    def __init__(self, folder, doubts=None, ends=(), seconds=1200):
+
+def disk(tables=None, files=0, wrote=1000, why=''):
+    """What consumed.Watch says of a run whose programs' files grew by so many bytes."""
+    return {'why': why, 'written': [0, wrote],
+            'tables': [[at, own * 10**6, every * 10**6, last] for at, own, every, last in
+                       tables or TABLES],
+            'looks': [{'at': at, 'free': {'a disk': 50 * 10**9 - at}, consumed.CLUSTER: 0,
+                       consumed.LOG: 10**9, consumed.RUN: 5000 + files * at // 1200}
+                      for at in (0, 600, 1200)]}
+
+
+class MadeUpLong(suite_test.MadeUp, suite_long.Long):
+    """`doubts` has those of (server, run), and `ends` the runs in which the server ended. `faults`
+    are functions that change a run's numbers, or what disk() says of it, by (server, run)."""
+
+    def __init__(self, folder, doubts=None, ends=(), seconds=1200, faults=None, disks=None):
         self.doubts, self.ends = doubts or {}, ends
+        self.faults, self.disks = faults or {}, disks or {}
         suite_long.Long.__init__(
             self, 'https', seconds, folder=folder,
             division=suite.Division('1/2/4', list(range(0, 16, 2))),
@@ -43,10 +64,16 @@ class MadeUpLong(suite_test.MadeUp, suite_long.Long):
         load['doubts'] = self.doubts.get((name, turn + 1), [])
         load['runs'][0]['course'] = [
             {**compare_test.PIECE, 'done': load['runs'][0]['done_in_time'] // 2,
-             'server_memory': memory, 'server_files': files}
+             'server_memory': memory, 'server_files': files, 'databases_memory': 400_000_000}
             for memory, files in ((50_000_000, 70), (64_000_000, 71))]
         if (name, turn + 1) in self.ends:
             load.update(ended='it was gone after 300 s', runs=[], failed=True)
+        if change := self.faults.get((name, turn + 1)):
+            change(load, load['runs'][0])
+
+    def watch_of(self, shop):
+        its = self.disks.get((self.made[-1], self.made.count(self.made[-1])), disk())
+        return types.SimpleNamespace(start=lambda seconds: None, stop=lambda: its)
 
 
 class MadeUpTrial(MadeUpLong, suite_long.LongTrial):
@@ -62,7 +89,8 @@ class LongTest(suite_test.InAFolder):
         self.assertTrue(page.startswith(
             'vtr: nothing was found against it.\nTokio: nothing was found against it.\n'), page)
         self.assertIn('\nNOT with their best settings: ', page)
-        self.assertRegex(page, r'\n  Tokio, run 1 +3[78],\d+ +.*50\.0 MB to 64\.0 MB +70 to 71\n')
+        self.assertRegex(page, r'\n  Tokio, run 1 +3[78],\d+ +.*50\.0 MB to 64\.0 MB +70 to 71 +'
+                               r'400 MB to 400 MB\n')
         self.assertIn('(`browse` by HTTPS at full load, 64 connections, 20 minutes of each run, ',
                       page)
         # The same command needs only the page.
@@ -139,6 +167,112 @@ class LongTest(suite_test.InAFolder):
         for doubt in suite_long.DOUBTS:
             self.assertIn('"' + doubt, source)
 
+        with open(os.path.join(HERE, '../report.cpp'), encoding='utf-8') as f:
+            source = f.read()
+        for noted in suite_long.NOTED:
+            self.assertIn('out.push_back("' + noted, source)
+
+    def twice(self, faults=None, disks=None, doubts=None):
+        """What the page says of Tokio when both of its runs had this, and of vtr whose first one
+        had it."""
+        runs = ('tokio', 1), ('tokio', 2), ('vtr', 1)
+        folder = tempfile.mkdtemp(dir=self.temporary.name)
+        page, good = self.run_it(MadeUpLong(folder, doubts and dict.fromkeys(runs, doubts),
+                                            faults=faults and dict.fromkeys(runs, faults),
+                                            disks=disks and dict.fromkeys(runs, disks)))
+        self.assertFalse(good)
+        self.assertIn('ASP.NET Core: nothing was found against it.\n', page)
+        return page
+
+    def is_doubted(self, doubt, **what):
+        page = self.twice(**what)
+        self.assertIn('\nTokio: %s, IN BOTH RUNS.' % doubt, page)
+        self.assertIn('vtr: %s, once in two runs: the other one did not show it.\n' % doubt, page)
+
+    def test_a_wrong_answer_is_a_failure(self):
+        page = self.twice(lambda load, run: run.update(went_wrong=1))
+        self.assertRegex(page, r'\nTokio: it FAILED: .*, IN BOTH RUNS\.')
+        self.assertRegex(page, r'vtr: it FAILED: .*, once in two runs')
+
+    def test_a_server_that_was_started_again_is_told(self):
+        for faults in (lambda _, run: run.update(server_share=None),
+                       lambda _, run: run['course'][1].update(server_memory=None)):
+            self.is_doubted(suite_long.LOST, faults=faults)
+
+    def test_one_answer_that_came_late_is_told(self):
+        def late(ns):
+            def change(_, run):
+                its = run['latency']
+                its.update(up_to_ns=[1_000_000, 4_000_000_000], counts=[its['counts'][0] - 1, 1],
+                           most_ns=ns)
+            return change
+        self.is_doubted('answers came after more than a second', faults=late(1_000_000_001))
+        _, good = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): late(1_000_000_000)}))
+        self.assertTrue(good)
+
+    def test_the_memory_of_the_databases_is_the_servers_too(self):
+        def grew(by):
+            def change(_, run):
+                first, last = run['course']
+                run['course'] = [{**first, 'databases_memory': 100_000_000}, {**first, 'done': 0},
+                                 {**last, 'databases_memory': 400_000_000 + by}]
+            return change
+        self.is_doubted("the databases' memory still grew", faults=grew(300_000_001))
+        page, good = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): grew(300_000_000)}))
+        self.assertTrue(good)
+        self.assertRegex(page, r'\n  vtr, run 1 .* 71   100 MB to 700 MB\n')
+
+    def test_a_disk_without_room_for_the_longest_run_is_refused_before_it(self):
+        made = MadeUpLong(self.folder)
+        # 3 GB are left, 5 GB fixed, 3,870,000 sessions, and 3,600,000 orders of 280 bytes.
+        self.assertAlmostEqual(made.room() / 1e9, 9.6, delta=0.01)
+        room = types.SimpleNamespace(free=made.room())
+        with (mock.patch('shutil.disk_usage', lambda _: room),
+              mock.patch('suite.Suite.look'),
+              mock.patch('suite.database.folder', lambda: self.temporary.name)):
+            suite_long.Long.look(made)
+            room.free -= 1
+            with self.assertRaisesRegex(suite.Cannot, 'can take 6.60 GB of the disk and has to '
+                                                      'leave 3.00 GB, and .* has 9.60 GB'):
+                suite_long.Long.look(made)
+
+    def test_a_doubt_that_this_program_does_not_know_is_one(self):
+        self.is_doubted('requests: unanswered', doubts=['1,200 unanswered'])
+        self.is_doubted('the server broke a rule', doubts=['the server broke a rule'])
+
+    def test_what_the_load_tool_says_of_itself_is_told_and_is_no_doubt(self):
+        page, good = self.run_it(made := MadeUpLong(self.folder, {
+            ('vtr', 1): ['the tool was busy', 'a thread of the server was full']}))
+        self.assertTrue(good)
+        self.assertEqual(len(made.made), 3)
+        self.assertIn('\nvtr, run 1, which says nothing against the server: the tool was busy; a '
+                      'thread of the server was full.\n', page)
+
+    def test_files_that_grow_are_told(self):
+        self.is_doubted("the programs' own files grew", disks=disk(files=5_000_001))
+        self.is_doubted('the server wrote files', disks=disk(wrote=5_000_001))
+        self.is_doubted('tables grew whose rows stay as many', disks=disk(
+            [[0, 100, 300, 0], [600, 200, 402, 0], [1200, 300, 553, 0]]))
+        _, good = self.run_it(MadeUpLong(self.folder, disks={
+            ('vtr', 1): disk(files=5_000_000, wrote=5_000_000),
+            ('tokio', 1): disk([[0, 100, 300, 0], [600, 200, 402, 0], [1200, 300, 552, 0]]),
+            ('aspnet', 1): disk(wrote=None) | {'written': [0, None]}}))
+        self.assertTrue(good)
+
+    def test_the_page_says_what_a_run_took_of_the_disks(self):
+        page, _ = self.run_it(MadeUpLong(self.folder))
+        self.assertIn(
+            "\nTokio, run 1: in 1200 s the tables grew by 204 MB, 200000 bytes for each of 1,000 "
+            "orders; PostgreSQL's log of changes took 1.00 GB of the disk at most, and the files "
+            'of the programs grew by 0.00 KB; the server itself wrote 1.00 KB. Free: a disk '
+            '50.0 GB, before that 50.0 GB.\n', page)
+
+    def test_a_disk_that_is_nearly_full_ends_the_run(self):
+        why = "the run was ended, since Windows' disk had less than 3 GB of room left"
+        page, good = self.run_it(MadeUpLong(self.folder, disks={('vtr', 1): disk(why=why)}))
+        self.assertFalse(good)
+        self.assertIn('vtr: it FAILED: %s, once in two runs' % why, page)
+
     def test_there_are_sessions_enough_for_the_whole_run(self):
         # 60,000 requests a second, of which 1 in 20 takes a new one, and a minute and a half for
         # the warm-up.
@@ -184,6 +318,84 @@ class LongTest(suite_test.InAFolder):
         page, good = self.run_it(MadeUpTrial(self.folder, ends=[('tokio', 1)], seconds=60))
         self.assertFalse(good)
         self.assertIn('\nTokio: it FAILED: it ended: it was gone after 300 s\n', page)
+
+
+class WatchTest(unittest.TestCase):
+    """consumed.Watch on real files, with tables that are made up."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory(prefix='suite-long-')
+        self.addCleanup(temporary.cleanup)
+        self.folder = temporary.name
+        self.log = os.path.join(self.folder, 'log')
+        os.mkdir(self.log)
+        self.tables, self.ended = [[1, 10, 1], [2, 11, 2], [3, 12, 3]], []
+
+    def write(self, name, size):
+        with open(os.path.join(self.folder, name), 'wb') as f:
+            f.write(b'x' * size)
+
+    def watch(self, written=lambda: 0):
+        return consumed.Watch(
+            {consumed.CLUSTER: lambda: consumed.size_of(self.folder, but=(self.log,)),
+             consumed.LOG: lambda: consumed.size_of(self.log),
+             consumed.RUN: lambda: consumed.size_of(self.folder)}, {'a disk': self.folder},
+            lambda: self.tables.pop(0), written, lambda: self.ended.append(1), every=0.01)
+
+    def look_until(self, its, there):
+        end = time.monotonic() + 10
+        while not there():
+            self.assertLess(time.monotonic(), end)
+            time.sleep(0.01)
+        return its.stop()
+
+    def test_it_sees_what_grows_and_asks_the_tables_three_times(self):
+        its = self.watch(written=iter((5, 25)).__next__)
+        its.start(0.1)
+        self.write('table', 1_000_000)
+        self.write('log/changes', 300_000)
+        kept = self.look_until(its, lambda: len(its.counted) == 2)
+        self.assertAlmostEqual(consumed.grown(kept, consumed.CLUSTER), 1_000_000, delta=20_000)
+        self.assertAlmostEqual(consumed.grown(kept, consumed.LOG), 300_000, delta=20_000)
+        self.assertEqual([its[1:] for its in kept['tables']], [[1, 10, 1], [2, 11, 2], [3, 12, 3]])
+        self.assertGreaterEqual(kept['tables'][1][0], 0)
+        self.assertEqual(consumed.written(kept), 20)
+        self.assertEqual((kept['why'], self.ended), ('', []))
+
+    def test_databases_that_have_ended_do_not_hide_the_run(self):
+        self.tables = self.tables[:1]
+        its = self.watch()
+        its.start(1000)
+        kept = its.stop()
+        self.assertEqual(len(kept['tables']), 1)
+        self.assertEqual(consumed.found_in(kept), [])
+
+    def test_a_disk_without_room_ends_the_run_once(self):
+        room = types.SimpleNamespace(free=consumed.LEAST_FREE)
+        with mock.patch('shutil.disk_usage', lambda _: room):
+            its = self.watch()
+            its.start(1000)
+            self.assertEqual(self.ended, [])
+            room.free -= 1
+            kept = self.look_until(its, lambda: len(its.looks) > 5 and self.ended)
+        self.assertEqual(self.ended, [1])
+        self.assertEqual(kept['why'], 'the run was ended, since a disk had less than 3 GB of room '
+                                      'left')
+
+    def test_what_a_process_writes_is_known(self):
+        name = os.path.join(self.folder, 'its')
+        with subprocess.Popen(
+                [sys.executable, '-c', 'import sys\nsys.stdin.readline()\n'
+                 'open(%r, "wb").write(b"x" * 3_000_000)\nprint("done", flush=True)\n'
+                 'sys.stdin.readline()' % name], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                text=True) as child:
+            before = consumed.written_by(child.pid)
+            child.stdin.write('\n')
+            child.stdin.flush()
+            self.assertEqual(child.stdout.readline(), 'done\n')
+            self.assertGreaterEqual(consumed.written_by(child.pid) - before, 3_000_000)
+            child.stdin.close()
+        self.assertIsNone(consumed.written_by(child.pid))
 
 
 if __name__ == '__main__':

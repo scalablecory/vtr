@@ -301,9 +301,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
-  - [ ] Two tests fail on a busy computer, run with `nice` (2026-12-30, load 6 to 37):
-        `load_no_share_test` 6 of 12, its server without a processor for 74 to 97 % of the
-        time, as the tool says rightly; `load_machine_share_test` 0 of 12, before that 3.
+  - [ ] `load_machine_share_test` can fail on a busy computer (it did 3 times, then 0 of
+        12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
+        6 of 12, passed 12 of 12 at a load of 10 to 28.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
