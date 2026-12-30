@@ -85,6 +85,9 @@
   new seeds: `simulation_story_test` and `simulation_pizza_runs` break their rule on
   purpose, so with other seeds they always "fail", and every change to `simulation` ends
   FAILED. (Phase 16, a QUIC server's one socket, 2026-12-29.)
+- [ ] **B68.** `check.py done` finds a Python tool's tests as the commit checks do, and
+  doesn't say "passed" when it ran none (`benchmarks/suite/*.py`: at 050232000 it ran
+  none). (12r TechEmpower self-review, 2026-12-29.)
 
 Done:
 

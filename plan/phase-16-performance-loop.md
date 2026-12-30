@@ -384,10 +384,11 @@ and the last round's hardware are not in what was read. The first item settles t
         but HTTP/3.
   - [ ] vtr's shop on Windows: `/cached-queries`, `/fortunes` and HTTP/2, which came to
         main later; its other five rows work there by HTTP/1.1 and HTTPS.
-  - [ ] vtr's build with `-march=native` for these rows, a measured run before
-        `database.TECHEMPOWER`, and the rows on the page.
-  - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
-        programs go, now that the two others pass.
+  - [x] vtr's build with `-march=native` for these rows: the presets `linux-clang-native`
+        and `windows-clang-native` (`programs.py`).
+  - [ ] A measured run before `database.TECHEMPOWER`, and the rows on the page.
+  - [x] Closed without the change: the shop's own seven calls of these tests in Tokio's
+        and ASP.NET Core's shop programs stay (the lead, 2026-12-29).
   - [ ] vtr's and ASP.NET Core's number of connections in these rows, by the search of
         `benchmarks/suite/connections.py` over the database calls of these tests and not
         over `browse`. Until then the shop's, and the entry's 18, which goes with the

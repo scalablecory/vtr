@@ -36,17 +36,20 @@ install modules, or run the workload as root as part of profiling.
    increase iterations, not the sampling frequency. `--runs 1` is a smoke check only.
    A zero/multiple-match filter fails before collection. Labels cannot be reused.
 4. For another Linux workload use `run LABEL --cpu N -- WORKLOAD ARG...`. The workload
-   must be self-contained and terminate: include its deterministic client driver if it
-   is a server. Each warmup/repetition executes the same argv. Use an executable path
-   to the application, not a shell/interpreter wrapper, when possible: reports filter
-   by that executable's process name. Multi-process applications with other process
-   names need a separate analysis; this tool's default report excludes them.
-   Declare input files with repeated `--input FILE`, environment controls with
-   `--env KEY=VALUE`, working directory with `--cwd DIR`, and build metadata with
-   `--build-dir DIR`. Relative workload executable/input paths resolve from the caller;
-   the workload runs in `--cwd` (repository root by default). Profiling inherits other
-   environment variables; the manifest records selected controls, not a full replay
-   environment. Do not put secrets in argv or `--env`: both are saved.
+   must be self-contained and terminate: include its deterministic client driver if it is
+   a server. For the servers of the benchmark suite, vtr's among them,
+   `benchmarks/suite/suite_trace.py vtr --with vtune` starts the load and attaches to the
+   server; without VTune, `--with samples` names the functions too. Each warmup/repetition
+   executes the same argv. Use an executable path to the application, not a
+   shell/interpreter wrapper, when possible: reports filter by that executable's process
+   name. Multi-process applications with other process names need a separate analysis;
+   this tool's default report excludes them. Declare input files with repeated
+   `--input FILE`, environment controls with `--env KEY=VALUE`, working directory with
+   `--cwd DIR`, and build metadata with `--build-dir DIR`. Relative workload
+   executable/input paths resolve from the caller; the workload runs in `--cwd`
+   (repository root by default). Profiling inherits other environment variables; the
+   manifest records selected controls, not a full replay environment. Do not put secrets
+   in argv or `--env`: both are saved.
 5. Read the compact console summary or `show build/vtune/LABEL --top 10`. It displays
    metrics for every repetition and top functions for the first. Only inspect named
    artifacts/ranges when investigating a question. Do not cat raw logs or entire CSVs.

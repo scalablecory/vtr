@@ -4,6 +4,9 @@
 
 *8 done: [in full](../done/tools.md).*
 
+- [ ] **H66.** `suite_trace.py` divides the kernel's line (by system call, or by what the
+  kernel names without rights): it was 60 to 86 % of the time in the first traces. Before
+  the first optimization that rests on a trace. (12r TechEmpower self-review, 2026-12-29.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

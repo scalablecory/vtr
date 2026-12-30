@@ -281,3 +281,20 @@ largest gap is every core, and it is different work on each:
 | Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
 | all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
 | HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |
+
+## While it is developed on this PC
+
+The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
+(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
+for all our work together.
+
+- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
+  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
+  databases 8 to 14, since with fewer the databases are full first ([the
+  numbers](phase-12r-details.md#who-gets-which-processors)). The result file has the
+  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
+- Its builds use 4 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
+  has 2 cores, and what 16 would do it cannot say.
+- Claude's reading: a run by an agent on more than these waits for the owner's word, since
+  it can make the desktop lag.

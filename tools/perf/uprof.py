@@ -88,8 +88,13 @@ def show(directory, top):
 def sections(path):
     """{title: [row, ...]} of the report's tables, each row by its column's name."""
     found, title, header = {}, None, None
-    with path.open(newline='', encoding='utf-8-sig', errors='replace') as stream:
-        for row in csv.reader(stream):
+
+    def escaped(line):
+        # uProf does not double a quote within a name: x<fixed_string<2>{"id"}>.
+        return re.sub(r'^"(.*)"(?=,\d[\d.]*(,|\s*$))',
+                      lambda name: '"' + name[1].replace('"', '""') + '"', line)
+    with path.open(encoding='utf-8-sig', errors='replace') as stream:
+        for row in csv.reader(map(escaped, stream)):
             if not row:
                 title = header = None
             elif title is None:
@@ -110,12 +115,13 @@ def seconds(row):
     return value
 
 
-def read_report(path, program):
-    """The process's time, and [(function, seconds, module)] with the longest first."""
+def read_report(path, program, pid=''):
+    """The process's time, and [(function, seconds, module)] with the longest first. uProf cuts
+    a long path of a program, so `pid` finds one whose number is known."""
     tables = sections(path)
     if PROCESSES not in tables or FUNCTIONS not in tables:
         raise ValueError('no timer samples in the report; inspect the collection log')
-    wanted = '\\' + program.lower() + ' (pid:'
+    wanted = f' (pid:{pid})' if pid else '\\' + program.lower() + ' (pid:'
     times = [seconds(row) for row in tables[PROCESSES] if wanted in row['PROCESS'].lower()]
     if not times or sum(times) <= 0:
         raise ValueError('no samples of ' + program + '; increase the fixed workload')
@@ -133,6 +139,66 @@ def save_hotspots(path, functions):
         out = csv.writer(stream)
         out.writerow(['Function', 'CPU Time', 'Module'])
         out.writerows((name, f'{time:.4f}', module) for name, time, module in functions)
+
+
+def processor_time(pid):
+    """Seconds of a running program of this user in its own code and in the kernel."""
+    said = subprocess.run(
+        [POWERSHELL, '-NoProfile', '-NonInteractive', '-Command',
+         f'$p = Get-Process -Id {int(pid)}; [string]$p.UserProcessorTime.Ticks + " " + '
+         '[string]$p.PrivilegedProcessorTime.Ticks'],
+        cwd='/mnt/c', stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+    ticks = re.fullmatch(r'(\d+) (\d+)', said.stdout.strip())  # of 100 ns
+    if not ticks:
+        raise ValueError(f'no program {pid} runs on Windows, or it is not of this user')
+    return tuple(int(each) / 1e7 for each in ticks.groups())
+
+
+def by_name(functions):
+    """The same with one line for all that has no name in a module: uProf gives one for each
+    address."""
+    found = {}
+    for name, time_, module in functions:
+        if '!0x' in name:
+            name = '[no name in ' + module.rpartition('\\')[2] + ']'
+        found[name, module] = found.get((name, module), 0) + time_
+    return sorted(((name, time_, module) for (name, module), time_ in found.items()),
+                  key=lambda f: -f[1])
+
+
+def watch(uprof, pid, program, seconds, directory, stage, over=lambda: None):
+    """({'seconds': of processor time}, [(function, seconds, module)] with the longest first) of
+    a running program, whatever processors it has. `program` is its file's name, `directory` gets
+    the report and the raw session, `stage` is a folder on a Windows drive, and `over` is called
+    when nothing more is collected.
+
+    uProf's timer sees the program's own code alone, and under a server's load only a part of
+    its time (0.8 s of 1.3 s once; why is not known). So the seconds are those that Windows
+    keeps, and uProf's samples say how the program's own are shared out."""
+    stage = Path(stage) / f'watch-{pid}-{os.getpid()}'
+    stage.mkdir(parents=True)
+    env, where = environment([]), windows_path(stage) + '\\session'
+
+    def step(name, *argv):
+        done = support.execute([uprof, *argv], directory, name, seconds + 120, env, stage)
+        if done['returncode']:
+            raise ValueError(f'uProf: {name} exited {done["returncode"]}; see {directory}')
+    try:
+        before, began = processor_time(pid), time.monotonic()
+        step('collection', 'collect', '--config', 'tbp', '-p', str(pid), '-d', str(seconds),
+             '-o', where)
+        over()
+        part = seconds / max(time.monotonic() - began, seconds)  # it starts and ends meanwhile
+        user, kernel = (part * (now - then) for now, then in zip(processor_time(pid), before))
+        step('report', 'report', '-i', where, '--detail', '--cutoff', '1000')
+        shutil.copytree(stage / 'session', directory / 'session')
+        shutil.copyfile(stage / 'session/report.csv', directory / 'report.csv')
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+    total, functions = read_report(directory / 'report.csv', program, pid)
+    own = [(name, user * time_ / total, module) for name, time_, module in by_name(functions)]
+    return {'seconds': user + kernel, 'seconds that uProf saw': total}, sorted(
+        [*own, ('[the kernel]', kernel, '[the kernel]')], key=lambda f: -f[1])
 
 
 def staged(source, folder):

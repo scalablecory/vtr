@@ -287,6 +287,29 @@ still or ended. A server with a doubt runs once more at the end, on a fresh data
 the page says whether it came in both runs. Three servers take 72 minutes, and as much
 again when each has a doubt.
 
+### Where does a server spend its time?
+
+```sh
+python3 benchmarks/suite/suite_trace.py vtr --windows --counters core
+python3 benchmarks/suite/suite_trace.py vtr --rate 50% --scenario buy --way https
+```
+
+This starts fresh databases and one server, warms it up, finds the rate at which it uses
+half of its processors, and collects for ten seconds under that load. A folder below
+`build/suite-traces/` then has the functions with their time and, beside them, what this
+program measured meanwhile (`page.txt`). It takes one to three minutes, ASP.NET Core's
+five, and may run on a busy computer: where the time goes still shows, how fast the server
+is does not. While somebody holds the measurement lock it refuses to start.
+
+On Windows AMD's uProf names the functions, and `--counters` adds instructions, cycles and
+misses. On Linux it is Intel's VTune where that is installed; else the kernel itself says
+where each thread is (`tools/perf/sampling.py`), which needs nothing installed. With uProf
+and with the kernel's samples, all that the kernel does for the server is one line.
+ASP.NET Core is traced on Linux alone: uProf has no names for what .NET compiles while it
+runs.
+
+### How is the page kept fair?
+
 **Who says that it is fair.** The page names each server's versions and settings, and who
 judged that its own project would call it a fair implementation. `../judged.json` has what
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
