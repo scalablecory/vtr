@@ -281,8 +281,8 @@ io::testing::report run_shared_port_case(const Run& run, std::string_view name) 
     try {
       run(program, seen);
       result.expr = seen.with([](shared_port_cases::facts& it) { return it; }).wrong;
-    } catch (const vtr::failure&) {
-      result.expr = "an operation threw a vtr::failure the case did not expect";
+    } catch (const vtr::failure& why) {
+      result.unexpected(why);
     }
   };
   tries(shared_port_cases::keeps_its_senders{});

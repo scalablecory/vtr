@@ -90,11 +90,14 @@ them.
   `state_conflict` (`address_in_use`) when the port it found was last used with this peer
   moments ago, and `io_failure`. Values: the stream, `canceled`, `no_buffer_space`.
 - `listen` and `bind` throw `state_conflict` (`address_in_use`), `invalid_argument`
-  (`address_unavailable`), `out_of_space` and `io_failure`, the socket closed first.
-  Windows now and then refuses a bind to any port with thousands free (2 of 12,000
-  measured), so such a bind, `connect`'s too, is tried up to 8 times. Refused every time,
-  it throws `out_of_space` (`no_buffer_space`), whichever code Windows gave: the machine
-  has no port left. Connections that ended keep theirs for minutes.
+  (`address_unavailable`), `out_of_space` and `io_failure`, the socket closed first. Each
+  has Windows' own number in `detail()`, with the domain "Windows" (`windows_code`): 10013
+  for a port that another program has for itself or that Windows keeps back. Windows now
+  and then refuses a bind to any port with thousands free (2 of 12,000 measured), so such
+  a bind, `connect`'s too, is tried up to 8 times. Refused every time, it throws
+  `out_of_space` (`no_buffer_space`), whichever code Windows gave, and without a number
+  after the one for "in use": the machine has no port left. Connections that ended keep
+  theirs for minutes.
 - `accept`'s values are the stream and `io::is_accept_outcome`'s codes: `closed` for the
   listener's end, a connection lost before it was taken, `no_descriptors`.
 - An `unattached_listener` throws as `listen`, and `invalid_argument` for `registered_io`;

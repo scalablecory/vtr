@@ -365,6 +365,7 @@ TEST_CASE("async-io: the packet suite fails a case whose device throws where it 
   REQUIRE(!result.ok());
   CHECK_EQ(std::string_view(result.expr),
            std::string_view("an operation threw a vtr::failure the case did not expect"));
+  CHECK_EQ(std::string_view(result.what), std::string_view("I/O failure"));
   CHECK_EQ(fixture.pool.available(), 8u);
 }
 
