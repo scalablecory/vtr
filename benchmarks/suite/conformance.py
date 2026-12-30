@@ -1150,7 +1150,7 @@ def main():
     try:
         for way in ways:
             if not asking.can(way):
-                results[way] = 'NOT RUN: %s does not speak it' % (asking.curl() or 'no curl, which')
+                results[way] = 'not run: no curl that speaks ' + asking.WAYS[way][3]
                 continue
             print('== over', way, flush=True)
             does, skipped = passes(way, command, parts, only)

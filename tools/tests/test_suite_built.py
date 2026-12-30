@@ -190,7 +190,8 @@ class WithTheSdkOfThisSystem(unittest.TestCase):
         for name in ('bin', 'bench/debs/usr/lib/x86_64-linux-gnu', 'other'):
             (self.base / name).mkdir(parents=True)
         self.quic = self.base / 'bench/debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'
-        self.quic.write_text('MsQuic')
+        (self.quic.parent / 'libmsquic.so.2.6.0').write_text('MsQuic')
+        self.quic.symlink_to('libmsquic.so.2.6.0')
         self.dotnet = self.base / 'bin/dotnet'
         self.dotnet.write_text(DOTNET)
         self.dotnet.chmod(0o755)
@@ -228,7 +229,7 @@ class WithTheSdkOfThisSystem(unittest.TestCase):
             self.assertEqual((status, said), (0, str(its)))
             self.assertIsNone(build.built.why_not(said))
             note = json.loads((its.parent / (program + '.sources')).read_text())
-            self.assertEqual(note['compilers'], ['Microsoft.NETCore.App 10.0.99'])
+            self.assertEqual(note['compilers'], ['Microsoft.NETCore.App 10.0.99', 'MsQuic 2.6.0'])
             self.assertEqual((its.parent / 'libmsquic.so.2').read_text(), 'MsQuic')
 
     def test_it_is_asked_with_the_options_that_the_sdk_of_windows_gets(self):
@@ -283,9 +284,58 @@ class WithTheSdkOfThisSystem(unittest.TestCase):
 
     def test_without_msquic_nothing_is_built(self):
         self.quic.unlink()
-        self.assertEqual(self.build(), (1, 'build: %s is not there, which HTTP/3 takes'
-                                        % self.quic))
+        self.assertEqual(self.build(), (1, 'build: MsQuic is not there (libmsquic.so.2), which '
+                                           'HTTP/3 takes'))
         self.assertFalse((self.base / 'asked').exists())
+
+    def with_the_systems(self):
+        """What the packages of the system bring is there, and nothing in the suite's folder."""
+        shutil.rmtree(self.base / 'bench/debs')
+        library = str(self.base / 'libmsquic.so.2.6.5')
+        self.patch(mock.patch.object(build.installed.Installed, 'quic', lambda _: library))
+        self.patch(mock.patch.object(build.installed, 'has_rust', lambda: self.rust))
+        self.rust = True
+
+    def test_msquic_of_the_system_is_not_copied_and_an_old_copy_goes(self):
+        _, program = self.build()
+        copy = Path(program).parent / 'libmsquic.so.2'
+        self.assertTrue(copy.exists())
+        self.with_the_systems()
+        for _ in range(2):
+            self.assertEqual(self.build(), (0, program))
+            self.assertFalse(copy.exists())
+        with open(program + '.sources', encoding='utf-8') as f:
+            self.assertIn('MsQuic 2.6.5', json.load(f)['compilers'])
+
+    def test_rust_is_that_of_the_system_or_of_the_suites_folder(self):
+        cargo = self.base / 'bin/cargo'
+        cargo.write_text('''#!%s
+import json, os, sys
+with open(%r, 'w') as out:
+    json.dump([sys.argv, os.environ.get('RUSTUP_HOME'), os.environ.get('CARGO_HOME')], out)
+os.makedirs(os.environ['CARGO_TARGET_DIR'] + '/release', exist_ok=True)
+with open(os.environ['CARGO_TARGET_DIR'] + '/release/shop', 'w') as out:
+    out.write('a program')
+''' % (sys.executable, str(self.base / 'asked')))
+        cargo.chmod(0o755)
+        words = ['+1.101.0', 'build', '--profile', 'release', '--locked', '--jobs', '1', '--quiet',
+                 '--bin', 'shop']
+        own = self.base / 'bench/cargo/bin/cargo'
+        self.assertEqual(self.build('tokio'), (1, 'build: Rust 1.101.0 is not there, by rustup'))
+        own.parent.mkdir(parents=True)
+        shutil.copy(cargo, own)
+        program = str(self.base / 'out/tokio/release/shop')
+        self.assertEqual(self.build('tokio'), (0, program))
+        self.assertEqual(self.asked(), [[str(own), *words], str(self.base / 'bench/rustup'),
+                                        str(self.base / 'bench/cargo')])
+        self.with_the_systems()
+        with mock.patch.dict(os.environ):
+            for name in ('RUSTUP_HOME', 'CARGO_HOME'):
+                os.environ.pop(name, None)
+            self.assertEqual(self.build('tokio'), (0, program))
+        self.assertEqual(self.asked(), [[str(cargo), *words], None, None])
+        self.rust = False
+        self.assertEqual(self.build('tokio')[0], 1)
 
     def test_a_build_that_fails_leaves_no_program_that_passes(self):
         _, program = self.build()

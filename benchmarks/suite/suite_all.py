@@ -38,6 +38,7 @@ import subprocess
 import sys
 
 import dotnet_sdk
+import installed
 import suite
 import suite_page
 import suite_rows
@@ -52,14 +53,7 @@ STEPS = {
     'measure': 'The measurement',
 }
 TRIED = 'me,db,connections'  # a call of the shop, one of TechEmpower's tests, and many connections
-LIBRARIES = 'debs/usr/lib/x86_64-linux-gnu'
 INSTALLS = 'plan/briefs/linux-baseline.md, "What it needs"'
-# What a computer without a .NET SDK that builds them does for the shops on .NET.
-COPY = '''install a newer SDK, or copy both shops from the PC, where the same commit is checked
-      out and benchmarks/suite/servers/build.py aspnet and aspnet-techempower have built them:
-        there: tar -C build/suite -czf dotnet-shops.tar.gz %s
-        here:  mkdir -p build/suite && tar -C build/suite -xzf dotnet-shops.tar.gz
-      or leave the server out with --servers vtr,tokio'''
 
 
 def programs_for(servers):
@@ -68,48 +62,49 @@ def programs_for(servers):
             for scenario in ('browse', 'json')]
 
 
-def lacking(program, libraries):
-    """The shared libraries that nobody has here."""
+def lacking(program, more):
+    """The shared libraries that nobody has here, with `more` in the program's environment."""
     said = subprocess.run(['ldd', program], capture_output=True, text=True, check=False,
-                          env={**os.environ, 'LD_LIBRARY_PATH': libraries})
+                          env={**os.environ, **more})
     return [line.split()[0] for line in said.stdout.splitlines() if 'not found' in line]
 
 
-def how_to_copy():
-    folders = [os.path.dirname(its.program).removeprefix('build/suite/')
-               for _, its in programs_for(['aspnet'])]
-    return COPY % ' '.join(folders)
-
-
-def missing(servers, ways, todo):
+def missing(servers, todo):
     """What this command cannot make, each with the way to get it. `todo` is what is to be built."""
-    bench = suite.database.folder()
-    libraries = os.path.join(bench, LIBRARIES)
+    here = installed.Installed(suite.database.folder())
     out = []
 
-    def needs(what, *paths):
-        for path in paths:
-            if not os.path.exists(path):
-                out.append('%s: %s is not there: %s' % (what, path, INSTALLS))
-            elif lacks := lacking(path, libraries):
-                out.append('%s: %s needs %s, which is not there: %s' % (
-                    what, path, ', '.join(lacks), INSTALLS))
-    needs('the databases', os.path.join(bench, 'debs/usr/lib/postgresql/16/bin/postgres'),
-          os.path.join(bench, 'debs/usr/bin/memcached'))
-    if 'h3' in ways and not suite.conformance.asking.can('h3'):
-        out.append('the check of HTTP/3: a curl that speaks it is not there: ' + INSTALLS)
+    def needs(what, name, path, how):
+        if path is None:
+            why = name + ' is not there'
+        elif lacks := lacking(path, here.environment()):
+            why = '%s needs %s, which is not there' % (path, ', '.join(lacks))
+        else:
+            return
+        if here.is_own:
+            how = 'nothing of the system is taken while %s/debs is there' % here.folder
+        out.append('%s: %s: %s' % (what, why, how))
+    needs('the databases', 'PostgreSQL %d or newer' % installed.POSTGRES, here.postgres,
+          'sudo apt install postgresql-16')
+    needs('the databases', 'memcached', here.memcached, 'sudo apt install memcached')
     names = {its.name for its, _ in todo}
     if any(name.startswith('tokio') for name in names):
-        needs("Tokio's server", os.path.join(bench, 'cargo/bin/cargo'))
-    if any(name.startswith('aspnet') for name in names):
-        if why := dotnet_sdk.why_not():
-            out.append('%s: %s' % (why, how_to_copy()))
-        else:  # which build.py puts beside the program
-            needs("ASP.NET Core's server by HTTP/3", os.path.join(libraries, 'libmsquic.so.2'))
-    elif 'aspnet' in servers and not names & {'aspnet', 'aspnet-techempower'}:
+        cargo, _ = here.cargo()
+        needs("Tokio's server", 'Rust ' + installed.RUST, cargo[0] if cargo else None,
+              'sudo apt install rustup && rustup toolchain install ' + installed.RUST)
+    if 'aspnet' in servers:
+        if any(name.startswith('aspnet') for name in names) and (why := dotnet_sdk.why_not()):
+            out.append(why + ': sudo apt install dotnet-sdk-10.0')
+        found = set()
         for _, its in programs_for(['aspnet']):
-            quic = os.path.join(ROOT, os.path.dirname(its.program), 'libmsquic.so.2')
-            needs("ASP.NET Core's server by HTTP/3", quic)
+            built = its.name not in names
+            # One that was built with the suite's folder has it beside itself.
+            path = built and installed.there(
+                os.path.join(ROOT, os.path.dirname(its.program), installed.QUIC))
+            found.add(path or (None if built and here.is_own else here.quic()))
+        for path in found:
+            needs("ASP.NET Core's server by HTTP/3", 'MsQuic (%s)' % installed.QUIC, path,
+                  "sudo apt install libmsquic, from Microsoft's own package source")
     return out
 
 
@@ -191,8 +186,11 @@ class All:
 
     def build(self):
         todo = to_build(self.said.servers)
-        if out := missing(self.said.servers, self.said.ways, todo):
-            raise Stopped(2, '\n  '.join(['this is missing:', *out]))
+        if out := missing(self.said.servers, todo):
+            raise Stopped(2, '\n  '.join(['this is missing:', *out, 'See ' + INSTALLS]))
+        if 'h3' in self.said.ways and not suite.conformance.asking.can('h3'):
+            print("The contract's cases by HTTP/3 are not run: no curl that speaks HTTP/3. The "
+                  'load tool measures and checks it all the same.')
         load = suite.not_built(suite.LOAD)
         preset = suite.programs_of.SHIPPED
         commands = (['tools/check.py build -p %s load' % preset] if load else []) + [
