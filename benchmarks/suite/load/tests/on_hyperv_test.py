@@ -10,6 +10,7 @@ import io
 import json
 import os
 import socket
+import subprocess
 import sys
 import tempfile
 import time
@@ -22,9 +23,11 @@ import database  # noqa: E402
 import on_hyperv  # noqa: E402
 
 # hv_run.py's part: a folder of its own with the console, until the machine ends. ../says has the
-# console's text, and ../stop is what the made-up joiner tells the machine by.
+# console's text, and ../stop is what the made-up joiner tells the machine by. It ends with the
+# program that started it too: a case that ends deletes the folder, and ../stop perhaps unseen.
 RUN = '''
 import json, os, sys, time
+parent = os.getppid()
 base = os.path.dirname(os.path.abspath(__file__))
 with open(sys.argv[1], encoding='utf-8') as disk, open(base + '/given', 'w') as out:
     json.dump([sys.argv[2:], json.load(disk)], out)
@@ -32,7 +35,7 @@ own = '%s/out/r9-%d' % (base, os.getpid())
 os.makedirs(own)
 with open(base + '/says') as says, open(own + '/console.txt', 'w') as console:
     console.write(says.read())
-while not os.path.exists(base + '/stop'):
+while not os.path.exists(base + '/stop') and os.getppid() == parent:
     time.sleep(0.02)
 '''
 JOIN = '''#!%s
@@ -190,6 +193,31 @@ class Test(unittest.TestCase):
         # Nobody told it, so it got the time after which it ends by itself.
         self.assertGreater(time.monotonic() - began, 1.1)
         self.assertIn('did not end', said.getvalue())
+
+    def test_the_made_up_machine_ends_with_the_program_that_started_it(self):
+        self.write('disk', '{}')
+        # It stays while its starter is there, and nobody writes the word by which it is stopped.
+        starter = ('import os, subprocess, sys, time\n'
+                   'its = subprocess.Popen(sys.argv[1:], stdout=subprocess.DEVNULL)\n'
+                   'while not os.path.exists(%r):\n    time.sleep(0.01)\n'
+                   'time.sleep(0.2)\n'
+                   'print(its.pid, its.poll(), flush=True)\n' % self.path('out'))
+        said = subprocess.run([sys.executable, '-c', starter, sys.executable, self.path('run.py'),
+                               self.path('disk')], stdout=subprocess.PIPE, text=True, timeout=10,
+                              check=True).stdout.split()
+        self.assertEqual(said[1], 'None')
+
+        def runs():
+            """One that has ended is a zombie (Z) until whoever adopted it collects it."""
+            try:
+                with open('/proc/%s/stat' % said[0], encoding='utf-8') as stat:
+                    return stat.read().rpartition(') ')[2][0] != 'Z'
+            except (FileNotFoundError, ProcessLookupError):
+                return False
+        until = time.monotonic() + 5
+        while runs() and time.monotonic() < until:
+            time.sleep(0.02)
+        self.assertFalse(runs())
 
     def test_without_its_joiner_the_machine_counts_as_ended(self):
         machine = self.machine()

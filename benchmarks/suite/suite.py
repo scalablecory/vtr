@@ -437,7 +437,7 @@ class Suite:
     several rows."""
     piece, until_warm = warming.PIECE, staticmethod(warming.until_steady)  # of the warm-up
     settles = SHORT_WARM_UP
-    trial = False
+    trial = one_of_several = False
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None,
                  row=suite_rows.ROWS['browse'], shared=None):
@@ -712,9 +712,10 @@ class Suite:
         result, text = (self.path('found-%s-%s.%s' % (name, way, end)) for end in ('json', 'txt'))
         remove(result, text)
         with open(text, 'w', encoding='utf-8') as said:
-            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
-                     '5', '--server-cpu', ','.join(map(str, suite_page.SHARES)),
-                     '--result', result)
+            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds', '5',
+                     # All starts use these rates, and an uneven server's need more looks.
+                     '--seconds-at-most', '20',
+                     '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
         if not os.path.exists(result):
             raise Cannot('the rates of %s by %s were not found: %s' % (
                 name, suite_page.WAYS[way], last_line(text)))
@@ -890,7 +891,7 @@ class Suite:
                 common = min((its['75'] for its in found if isinstance(its.get('75'), int)),
                              default=None)
                 self.cold = self.cold_of(names)
-                print('%d starts, about %.0f minutes when none is there yet' % (
+                print('%d starts, about %.1f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
                 self.measure({name: self.rows_of(name, rates[name], common) for name in names})
         return self.write_page()
@@ -900,10 +901,13 @@ class Suite:
         text = '\n'.join(suite_page.page(kept)) + '\n'
         with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
             f.write(text)
-        print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
         rows = [*self.ways, suite_page.COMMON, *suite_page.share_rows(self.ways)]
-        return not any(kept.why_not(name, row) for name in self.servers for row in rows
-                       if not self.excused(name, row))
+        whole = not any(kept.why_not(name, row) for name in self.servers for row in rows
+                        if not self.excused(name, row))
+        # Among several rows only one with a fault is printed whole.
+        print('%sThe page is in %s.' % (
+            '' if whole and self.one_of_several else '\n%s\n' % text, self.path('page.txt')))
+        return whole
 
     def excused(self, name, row):
         """Whether the exit status leaves a row out that has no number."""
@@ -938,7 +942,7 @@ class Trial(Suite):
         return 12 if self.row.connections >= 10_000 else 1
 
     def minutes(self, names):
-        many = len(self.ways) + len(self.held) + 1
+        many = len(self.ways) + 1 + len(suite_page.share_rows(self.ways))
         return len(names) * (10 + many * (1 + self.seconds_of(0))) / 60
 
     def measure(self, rows):
@@ -963,6 +967,7 @@ class Rows:
         os.makedirs(self.folder, exist_ok=True)
         whole, out = True, []
         for name, its in self.made.items():
+            its.one_of_several = len(self.made) > 1
             print('== %s' % its.row.title, flush=True)
             try:
                 whole = its.run() and whole

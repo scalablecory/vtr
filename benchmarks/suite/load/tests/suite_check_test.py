@@ -690,6 +690,21 @@ class Test(unittest.TestCase):
         self.assertFalse(good(['tokio'], ['me'], ['h2', 'h3']))
         self.assertFalse(good(['tokio', 'vtr'], ['me'], ['h2']))
 
+    def test_the_table_has_the_rows_that_were_asked_for_or_tried_before(self):
+        suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
+                        {'me h2': '', 'buy h2': 'broken'})
+
+        def table(rows):
+            lines, _ = suite_check.tables_of(self.folder, False, None, ['tokio'], rows, ['h2'])
+            return ([line.split(' |')[0].rstrip() for line in lines if ' |' in line][2:],
+                    [line for line in lines if 'nobody asked for' in line])
+        self.assertEqual(table(['me', 'db']), (['me', 'buy', 'db'], [
+            'There are %d more rows, which nobody asked for: --list names all.' % (
+                len(suite_check.ROWS) - 3)]))
+        titles = [suite_check.row_of('vtr', row).title for row in suite_check.ROWS]
+        self.assertEqual(table([]), (titles, []))
+        self.assertEqual(table(list(suite_check.ROWS)), (titles, []))
+
     def test_only_the_asked_column_has_to_work_for_a_machine(self):
         cells = {'%s %s' % (row, way): '' for row in suite_check.ROWS for way in suite_check.WAYS}
         suite.keep_json(suite_check.cells_file(self.folder, 'hyperv', True), cells)

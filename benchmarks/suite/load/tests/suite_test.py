@@ -205,7 +205,8 @@ class SuiteTest(InAFolder):
             def ask(self, name, shop, way, said, *options):
                 if '--server-cpu' not in options:
                     return super().ask(name, shop, way, said, *options)
-                self.looked.append((way, options[options.index('--server-cpu') + 1]))
+                self.looked.append((way, *(options[options.index(each) + 1] for each in (
+                    '--server-cpu', '--seconds', '--seconds-at-most'))))
                 if way == gone:
                     said.write('load: it gave no answer\n')
                     return 1
@@ -225,7 +226,8 @@ class SuiteTest(InAFolder):
             self.assertEqual(made.rates_of('vtr'), {
                 'http1': {'25': 375, '50': 750, '75': 'no rate was found: too slow'},
                 'h2c': {'25': 325, '50': 650, '75': 'no rate was found: too slow'}})
-            self.assertEqual(made.looked, [('http1', '25,50,75'), ('h2c', '25,50,75')])
+            self.assertEqual(made.looked, [('http1', '25,50,75', '5', '20'),
+                                           ('h2c', '25,50,75', '5', '20')])
             self.assertEqual(made.made, ['vtr'])
             made.rates_of('vtr')  # it is kept
             self.assertEqual(len(made.looked), 2)
@@ -905,6 +907,30 @@ class RowsTest(InAFolder):
         shutil.rmtree(os.path.join(self.folder, 'me'))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(suite.Rows(self.folder, {name: of(name) for name in rows.made}).run())
+
+    def test_among_several_rows_only_one_with_a_fault_is_printed_whole(self):
+        def fails(name, turn, row, its):
+            if name == 'tokio' and row == 'h2':
+                its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
+
+        def of(name, folder, does=None):
+            return MadeUpTrial(os.path.join(self.folder, folder, name), 1, does=does,
+                               ways=('http1', 'h2'), row=suite_rows.ROWS[name])
+
+        def printed(folder, made):
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                suite.Rows(os.path.join(self.folder, folder), made).run()
+            for its in made.values():
+                self.assertIn('The page is in %s.\n' % its.path('page.txt'), said.getvalue())
+            return said.getvalue().count('\nWhat was measured\n')
+        self.assertEqual(printed('a', {name: of(name, 'a') for name in ('me', 'db')}), 0)
+        self.assertEqual(printed('b', {'me': of('me', 'b', fails), 'db': of('db', 'b')}), 1)
+        self.assertEqual(printed('c', {'me': of('me', 'c')}), 1)
+
+    def test_a_trial_counts_the_shares_by_each_way_in_its_time(self):
+        made = MadeUpTrial(self.folder, 1, ways=tuple(suite_page.WAYS))
+        # Three starts took 148 s on a busy PC: 10 s to begin, and 5 + 1 + 3 * 5 loads each.
+        self.assertAlmostEqual(made.minutes(made.servers), 2.6, delta=0.01)
 
     def test_a_trial_goes_the_whole_path_with_loads_of_a_second(self):
         def busy(name, turn, row, its):

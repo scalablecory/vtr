@@ -8,14 +8,23 @@ One command does it, from a fresh checkout to a page of text:
 python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 ```
 
+**In this order:**
+
+1. Install what ["What it needs"](#what-it-needs) names, and copy ASP.NET Core's two
+   programs from the PC, as it says there.
+2. Give the command with `--try` at its end. It builds the programs first (the table says
+   how long), and then goes through the other steps in 12 minutes, with three rows and
+   loads of a second. "All steps ended well" at the end says that everything works here.
+   Its numbers mean nothing.
+3. Give the command as it stands above, on a quiet computer.
+
 It has five steps. One that fails ends it, says what to mend, and the same command goes on
 there. `--without STEP,STEP` leaves some out, `--only build,trial,check` is what may run
-while the computer is in use. Give it `--try` first: that takes 12 minutes for all steps,
-with three rows and loads of a second, and says whether everything works there.
+while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
-| `build` | builds what is not there, and first names what it cannot build | not measured on a fresh checkout |
+| `build` | builds what is not there, and first names what it cannot build | Tokio's two programs took 8 minutes on the PC with three jobs; vtr's and the load tool's time is not measured yet |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
@@ -26,7 +35,7 @@ two minutes for a quiet computer and then end.
 
 **Where the four hours go,** reckoned: 80 minutes for the times at 25, 50 and 75 % by each
 way, 40 for full load, 35 for fresh servers and databases, 35 for warming them up, 5 for
-the one rate for all, and once at the beginning 30 to 40 to look for the rates.
+the one rate for all, and once at the beginning 45 to 55 to look for the rates.
 
 **With less time at once:**
 
@@ -83,6 +92,8 @@ Without them, `--servers vtr,tokio` compares two.
 
 - **You stop it** (Ctrl+C): the servers and databases end with it, and the same command
   goes on. It keeps each start that was finished and makes a broken one again.
+- **You take a newer commit:** its programs are others, so take a new folder too, also
+  between `--try` and the measurement. The old one is refused.
 - **It became busy meanwhile:** the page names the programs. When its first line says that
   its numbers say nothing, take a new folder: what is there is not measured again.
 - **A server fails in a start:** that turn is made once more at the end. When it fails

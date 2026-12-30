@@ -500,9 +500,10 @@ def stale_of(servers, rows, elsewhere=()):
 
 def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
     """A table for each system that the folder has or was asked for now, and whether all works in
-    that one, of these servers, rows and ways alone when they are given; with the name of a
-    `machine`, whether all does in its column. A machine has one in Windows' table when it was
-    tried, and is alone there when nothing else was."""
+    that one, of these servers, rows and ways alone when they are given (a row that was neither
+    asked for nor tried before has no line then); with the name of a `machine`, whether all does in
+    its column. A machine has one in Windows' table when it was tried, and is alone there when
+    nothing else was."""
     out, good = [], False
     programs = [name for name in suite.SERVERS if name not in suite.MACHINES]
     for there in (False, True):
@@ -514,7 +515,12 @@ def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
         if there != windows and not any(cells.values()):
             continue
         out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
-        out += table_of(cells, servers, list(ROWS), list(WAYS))[0]
+        shown = [row for row in ROWS if not rows or row in rows or any(
+            '%s %s' % (row, way) in cells[name] for name in servers for way in WAYS)]
+        out += table_of(cells, servers, shown, list(WAYS))[0]
+        if len(shown) < len(ROWS):
+            out += ['', 'There are %d more rows, which nobody asked for: --list names all.' % (
+                len(ROWS) - len(shown))]
         if there == windows:
             asked = names or ([machine] if machine else programs)
             good = table_of(cells, asked, rows or list(ROWS), ways or list(WAYS))[1]
