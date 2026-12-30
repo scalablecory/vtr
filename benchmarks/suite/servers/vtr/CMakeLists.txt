@@ -12,6 +12,13 @@ if(VTR_FREESTANDING)
     DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools json)
   target_include_directories(shop_uefi PRIVATE ${VTR_ROOT}/examples/fridge)
   include(${CMAKE_CURRENT_LIST_DIR}/hyperv.cmake)
+  if(VTR_BUILD_TESTS)
+    add_test(NAME shop_image_qemu COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/shop_image_test.py
+      $<TARGET_FILE_DIR:shop_uefi>/shop_uefi.img)
+    set_tests_properties(shop_image_qemu PROPERTIES
+      LABELS "qemu;build-target:shop_uefi" TIMEOUT 200)
+  endif()
   return()
 endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)

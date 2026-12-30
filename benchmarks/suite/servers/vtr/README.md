@@ -76,12 +76,16 @@ shows its secret, and leaves connections there that lead to PostgreSQL and memca
 Whoever does not know the secret is hung up on after a second at most. The secrets are
 drawn anew for each start, and the machine ends 10 s after the last such connection.
 
-`shop_test` is its twin: the whole server on a made-up network, with a made-up database
-and cache. Its cores take turns on one thread, so it does not show a race between them.
-For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered all
-calls at once on 8 processors, 48 clients for 40 s, and then `conformance.py`: no report.
-With a race planted in it, a counter that all cores wrote without a guard, there was one.
-That was before `/cached-queries` and HTTP/2.
+`shop_image_qemu` starts the image and plays the databases' side, and
+`joined_network_test` tries `--parked` against callers of every kind.
+
+`shop_test` is the shop's twin: the whole server on a made-up network, with a made-up
+database and cache. Its cores take turns on one thread, so it does not show a race between
+them. For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered
+all calls at once on 8 processors, 48 clients for 40 s, and then `conformance.py`: no
+report. With a race planted in it, a counter that all cores wrote without a guard, there
+was one. The same later for `/cached-queries`, 95,800 answers over HTTP/1.1: no report,
+and 209 without the guard of its rows. HTTP/2 has not been tried so.
 
 ## Beside the other two
 
