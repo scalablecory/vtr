@@ -1692,5 +1692,6 @@
  {"file": "benchmarks/suite/warmed.py", "from": "            if opened and not left and by_session == before:", "to": "            if opened:", "test": "databases_test", "why": "a round trip is counted that prepares a statement"},
  {"file": "benchmarks/suite/warmed.py", "from": "        for kind in [kind for kind in kinds if kind & its]:", "to": "        for kind in kinds[:]:", "test": "databases_test", "why": "a server with connections for orders alone is never ready"},
  {"file": "benchmarks/suite/warmed.py", "from": "            if not by_session.get(session) or", "to": "            if", "test": "databases_test", "why": "a connection that nobody has used yet counts as ready"},
- {"file": "benchmarks/suite/warmed.py", "from": " and how != 'execute <unnamed>':", "to": ":", "test": "databases_test", "why": "a statement that is not prepared yet counts as prepared"}
+ {"file": "benchmarks/suite/warmed.py", "from": " and how != 'execute <unnamed>':", "to": ":", "test": "databases_test", "why": "a statement that is not prepared yet counts as prepared"},
+ {"file": "benchmarks/suite/beside.py", "from": "    ours = of_ours()\n    before, there, after = program.partition(OURS)", "to": "    before, there, after = program.partition(OURS)\n    ours = None if there else of_ours()", "test": "beside_test", "preset": "linux-gcc", "why": "after a change of Beside.cs a run on Windows stops: beside.exe is to be made anew while the server runs from it"}
 ]
