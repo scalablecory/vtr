@@ -426,7 +426,9 @@ def stale(name, its):
     """Why a server's program (programs.py) is not of the sources that are there; empty: it is."""
     if SERVERS[name].ours:
         return not_built(its.program)
-    why = built.why_not(os.path.join(ROOT, its.program))
+    program = os.path.join(ROOT, its.program)
+    # Its note can still be there when the program is not.
+    why = built.why_not(program) or ('' if os.path.exists(program) else program + ' is not there')
     return '%s: %s' % (why, its.target) if why else ''
 
 

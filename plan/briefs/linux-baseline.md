@@ -24,7 +24,7 @@ while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
-| `build` | builds what is not there, and first names what it cannot build | Tokio's two programs took 8 minutes on the PC with three jobs; vtr's and the load tool's time is not measured yet |
+| `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |

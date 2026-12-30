@@ -856,6 +856,21 @@ class RowsTest(InAFolder):
             tree = os.path.join(self.folder, *its.program.split('/')[:2])
             self.assertEqual(asked, [['ninja', '-C', tree, '-n', 'vtr/shop/shop']])
 
+    def test_a_program_that_is_gone_is_built_though_its_note_is_there(self):
+        self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)
+        suite.ROOT = self.folder
+        for name in ('tokio', 'aspnet'):
+            its = suite.program_of(name, 'browse', False)
+            program = os.path.join(self.folder, its.program)
+            os.makedirs(os.path.dirname(program))
+            with open(program, 'w', encoding='utf-8'):
+                pass
+            suite.built.note(program, name, suite.built.sources(name))
+            self.assertEqual(suite.stale(name, its), '')
+            os.remove(program)
+            self.assertEqual(suite.stale(name, its),
+                             '%s is not there: %s' % (program, its.target))
+
     def test_there_is_a_session_for_each_request_that_takes_one(self):
         def cold(name):
             return MadeUp(self.folder, row=suite_rows.ROWS[name]).cold
