@@ -321,14 +321,13 @@
   "expect": "survives",
   "why": "the time for a new connection is in no request's time; only for a request that the writing side had not taken yet when the connection ended, and on the made-up network it always has"
  },
- {
-  "file": "benchmarks/suite/load/share.hpp",
-  "from": "      if (std::exchange(fell_behind_, true) || looks_ == most_looks)",
-  "to": "      if (std::exchange(fell_behind_, true) || looks_ != 0)",
-  "test": "load_share_test",
-  "filter": "one look at which the server fell behind",
-  "why": "another program that computes for a second ends the search"
- },
+ {"file": "benchmarks/suite/load/share.hpp", "from": "      if (++fell_behind_ == believed || looks_ == most_looks)", "to": "      if (++fell_behind_ == believed || looks_ != 0)", "test": "load_share_test", "filter": "one look at which the server fell behind", "why": "another program that computes for a second ends the search", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/share.hpp", "from": "full_.share > wanted_ + 0.05 ? 4 : 2;", "to": "full_.share > wanted_ + 0.05 ? 2 : 2;", "test": "load_share_test", "filter": "clearly over the share", "why": "two seconds of another program's work leave a row of the table empty", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/server_process_linux.cpp", "from": "(own && !std::ranges::contains(processes, one))", "to": "own", "test": "load_share_test", "filter": "this program's own work", "why": "the tool never learns that it stood in line itself", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/server_process_linux.cpp", "from": "        !out.insert(*line).second || own)", "to": "        !out.insert(*line).second)", "test": "load_share_test", "filter": "this program's own work", "why": "what the tool starts is told as its own work", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/server_process_linux.cpp", "from": "(own && !std::ranges::contains(processes, one))", "to": "(own && false && !std::ranges::contains(processes, one))", "test": "load_share_test", "filter": "this program's own work", "why": "the tool's work is the server's, when the server started the tool", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/result.cpp", "from": "      if (its.lines) {", "to": "      if (its.lines || true) {", "test": "load_kept_work_test", "filter": "stood in line", "why": "a system that does not tell the line is written as one without any", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/load/course_watch.hpp", "from": "    seen_.lines = tools && lines_are_told();", "to": "    seen_.lines = tools && lines_are_told() && false;", "test": "load_course_test", "filter": "stood in line", "why": "the line is never in a result", "preset": "linux-gcc"},
  {
   "file": "benchmarks/suite/load/share.hpp",
   "from": "    state_ = full_share < wanted_ - near_enough(wanted_) ?",

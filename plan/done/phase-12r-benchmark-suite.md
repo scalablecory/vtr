@@ -116,6 +116,11 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
           closed first on this side waits two minutes. The tool counts what is free before
           a load and ends its connections by a reset; the check has one load of a thousand
           connections or more at a time.
+- Under "Every server, way and call works once":
+  - [x] A table for Windows (`--windows`). On 2026-12-29 531 of its 570 cells worked: all
+        of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
+        HTTPS.
+        `conformance.py` passes for vtr's shop there by the four ways that it speaks.
 
 ## 2. The contract, the database and the first two servers
 

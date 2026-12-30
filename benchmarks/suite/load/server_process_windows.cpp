@@ -74,8 +74,9 @@ std::vector<process_entry> all_processes() {
   return out;
 }
 
-// These processes with their children and those of the children, but for this program: what starts
-// it may be the server itself. The console that Windows gives a program is none of its work.
+// These processes with their children and those of the children. What starts this program may be
+// the server itself, so it is none of a server's children: it counts when it is asked for, alone.
+// The console that Windows gives a program is none of its work.
 // Windows gives a number again, so a child is younger than its parent.
 std::set<int> family_of(const std::vector<int>& processes) {
   const std::vector<process_entry> all = all_processes();
@@ -86,7 +87,8 @@ std::set<int> family_of(const std::vector<int>& processes) {
     const int one = next.back();
     next.pop_back();
     const handle its = look_into(one);
-    if (one == own || !runs(its) || !out.insert(one).second)
+    if ((one == own && !std::ranges::contains(processes, one)) || !runs(its) ||
+        !out.insert(one).second || one == own)
       continue;
     const std::uint64_t began = start_of(its);
     for (const process_entry& each : all)
@@ -242,6 +244,7 @@ std::string text_of(const std::string& path) {
 }
 
 datagram_losses losses_until_now(std::uint16_t) { return {}; }
+bool lines_are_told() noexcept { return false; }
 
 std::expected<server_process, std::string> server_process::behind(const vtr::io::ipv6_endpoint& at,
                                                                   port_kind kind) {

@@ -217,15 +217,18 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] TechEmpower's rows against the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
-  - [x] A table for Windows (`--windows`). On 2026-12-29 531 of its 570 cells worked: all
-        of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
-        HTTPS.
-        `conformance.py` passes for vtr's shop there by the four ways that it speaks.
+  - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
           2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
+          Since then a server that was clearly full gets four looks, not two, before it
+          counts as held up. No whole table has been made with that.
     - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
           by two ways, and vtr's by four took 11.9 alone.
   - [ ] Columns for the shop as an image.
+    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+          `beside.exe join` calls both, and two secrets come before a database is called
+          (`join_test.py`, against a machine that is made up).
+    - [ ] The same with the image: it takes no parked connections yet.
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
