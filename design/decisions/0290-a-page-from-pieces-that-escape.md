@@ -101,6 +101,72 @@ template.
   `web::html` is. A page that is cut off is never sent as a whole one.
 - **9. A header of its own** (`web/page.hpp`): a program without it has none of it.
 
+What the build added or did otherwise, and why:
+
+- **Item 5 otherwise.** A segment that is `..`, `.` or empty is written as `.`, the folder
+  that it stands in, and not left out: with an empty first word `/{a}/{b}` would be `//b`,
+  whose `b` is a site. Two values, or a value and dots alone, in one segment do not
+  compile, since together they can be `..`.
+  What a visitor sees: the link is there, and the browser shortens its path before it
+  asks: `/./b` is `/b`, and `/users/.` is `/users/`. So it leads to the folder, or to
+  whatever page has the shorter path, often a 404; never to another site, nor above the
+  folder. The compiler cannot refuse it, since the value is known only when the page is
+  made. An empty `href` was the other choice, and is worse: it leads to the page that the
+  visitor is on, so nothing seems to happen, and the literal part of the address would be
+  gone too. A program that can have such names leaves the link out by a piece of its own.
+- **Items 3 and 4, every attribute has a kind** (`detail/page_words.hpp`). HTML's index
+  was read name by name, 146 attributes on 2026-12-29, and a test holds the same table, so
+  that one which is not named was not forgotten. Besides the addresses, the booleans and
+  the scripts there are orders: what a frame, a script or a form may do and to whom it
+  tells what (`sandbox`, `allow`, `integrity`, `nonce`, `rel`, `target`, `type`, `method`
+  and their like). A stranger's word there is no text but a permission, so a value does
+  not compile. Nor does it in the `content` of a `<meta>`, unless its name is one that
+  others read (`description`, `og:title`) and no browser obeys. The price: a page cannot
+  give its scripts a `nonce` made for each answer. A name in no list takes no value
+  either: libraries run what stands in attributes of their own (`x-text`, `hx-on`).
+  `data-...` and `aria-...` do, but for `data-hx-...`, which htmx runs.
+- **In a drawing** `fill`, `stroke`, `stop-color`, `flood-color` and `lighting-color` take
+  a color. They would take `url(https://...)` too, and the browser asks that site, so a
+  value whose `(` does not belong to a color is written as `none`. `mask`, `clip-path`,
+  `filter`, `cursor` and `marker...` take a value only as a name on the page, in
+  `url(#{name})`.
+- **An address** may be relative, `http:`, `https:`, `tel:{phone}` or `mailto:{email}`.
+  One mailbox and one number: `a@b,c@d`, `a@b?bcc=...` and the control codes of a phone
+  (`*#06#`) are left out, and the link does nothing. In `mailto:{name}@shop.example` the
+  site is the program's, so a value with an `@` is left out too. With a value in it, an
+  address has no space, no `\`, no unfinished `%`, and no `&` before its `?`: a browser
+  reads such an address otherwise than it stands.
+- **Item 4, the space before it stays.** An attribute that is not there leaves the space
+  that stood before it, or `value=x checked="{done}"/>` would become `value=x/>`. For the
+  same reason a space, a `/` or the tag's end follows each value in quotes, or the piece
+  does not compile.
+- **A carriage return** is written as `&#13;`, or a browser reads it as a line feed.
+- **Item 6, more.** A `<title>` and a `<textarea>` begin and end in one piece. HTML that a
+  browser would mend does not compile. A tag with `http-equiv`, or an SVG animation, takes
+  no value: a browser takes orders from it.
+- **Where two browsers, or two places, read the same HTML otherwise.** The pieces drawn at
+  random for a real browser found two such places. A browser that runs scripts takes what
+  is in a `<noscript>` for text and ends it at the first `</noscript`; one that runs none
+  reads tags there. So a value may stand in it, as between tags, and a piece where the two
+  would find different ends does not compile. A `<script>` or `<style>` in an `<svg>` or a
+  `<math>` is read as tags, and the `<svg>` may stand in an earlier piece. So wherever a
+  script or a style stands, a `<` in it that a letter, `/`, `!` or `?` follows does not
+  compile, but for its own end tag. The price is a space: `i < n`, not `i<n`.
+- **A piece has 8 KB at most**, which Clang can read however dense its tags are.
+- **A piece that ends in `&` or `&amp`** does not compile: the next one would go on with
+  it.
+- **Fractions** do not compile; the program chooses the places (`charconv::fixed`).
+- **A page that is not returned** is taken out of the response, so a handler can begin one
+  and still answer 404. `finish()` ends one where nothing is returned, as in an error
+  handler. A page that begins while another is being made, as in
+  `if (!found) return missing(answer);`, takes the response over from its start, and the
+  first writes nothing more. A panic there, as it was at first, would have come only when
+  something was not found. The response counts who began its body
+  (`http::response::begin_body`). The count is a member, which costs a program without
+  pages 64 bytes of code (`hello_web` on x86-64; none on AArch64). In the room that a
+  buffer keeps for the head it cost them nothing, but HTTP/2 and HTTP/3 have no such room,
+  and a page ended the server there.
+
 What a person writes wrongly, and what becomes of it:
 
 | Written | What happens |

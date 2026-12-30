@@ -4,7 +4,8 @@
 // for different times, so what they found for one is held while the others' run. Each answer
 // says whom the path named, whom the first filter found and what the second added: a finding
 // that reached another request shows as numbers that differ. Then what may come before a
-// filter over HTTP/1.1: other forms of a target, OPTIONS, a predicate, a body.
+// filter over HTTP/1.1: other forms of a target, OPTIONS, a predicate, a body. And a page
+// (page.hpp) behind each of the three.
 #include <algorithm>
 #include <charconv>
 #include <cstdint>
@@ -27,6 +28,7 @@
 #include <vtr/sim/devices.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/page.hpp>
 #include <vtr/web/router.hpp>
 
 #include "text_body.hpp"
@@ -112,8 +114,34 @@ std::string_view secret(app& a) {
 }
 std::string_view open_page() { return "open\n"; }
 
+struct shown {
+  std::string_view name;
+};
+web::page missing(http::response& answer) {
+  web::page out(answer);
+  answer.status = 404;
+  out.add<"<p>nobody</p>">();
+  return out;
+}
+// Behind each protocol's server, whose responses begin differently.
+web::page page_of(std::string_view name, http::response& answer) {
+  web::page out(answer);
+  out.add<"<h1>{name}</h1>">(shown{name});
+  if (name == "none")
+    return missing(answer);
+  for (int i = 0; i < 100; ++i)
+    out.add<"<p title=\"{name}\">&amp;</p>">(shown{name});
+  return out;
+}
+std::string whole_page() {
+  std::string all = "<h1>a&lt;b</h1>";
+  for (int i = 0; i < 100; ++i)
+    all += "<p title=\"a&lt;b\">&amp;</p>";
+  return all;
+}
+
 struct api
-    : web::routes<web::get<"/open", open_page>,
+    : web::routes<web::get<"/open", open_page>, web::get<"/page/{name}", page_of>,
                   web::group<"/me", web::filter<who>, web::get<"/secret", secret>,
                              web::get<"/typed", secret, web::accepts<"text/plain">>,
                              web::post<"/notes", note>,
@@ -369,6 +397,11 @@ TEST_CASE("web filter over http/3: the streams of one connection each get their 
     x.fields = {{"authorization", bearer(i)}};
     client.requests.push_back(std::move(x));
   }
+  for (const char* path : {"/page/a%3Cb", "/page/none"}) { // a page comes whole here too
+    http3::testing::exchange x;
+    x.path = path;
+    client.requests.push_back(std::move(x));
+  }
   rig.ex.spawn(ask(rig, near, datagrams, asking, quic::to_path(at), client, done));
   REQUIRE(rig.run_until([&] { return done; }, seconds(120)));
   for (unsigned i = 1; i <= 2 * visitors; ++i) {
@@ -376,8 +409,57 @@ TEST_CASE("web filter over http/3: the streams of one connection each get their 
     if (i % 5 != 0)
       CHECK_EQ(client.requests[i - 1].response_body, expected(i));
   }
+  const http3::testing::exchange& page = client.requests[std::size_t{2} * visitors];
+  const http3::testing::exchange& none = client.requests[std::size_t{2} * visitors + 1];
+  CHECK_EQ(page.status, 200);
+  CHECK(page.response_body == whole_page());
+  CHECK_EQ(none.status, 404);
+  CHECK_EQ(none.response_body, "<p>nobody</p>");
   CHECK_EQ(rig.state.asked, 2 * visitors);
   CHECK_EQ(rig.state.most, 16u); // the connection's streams, all behind the filter at once
+}
+
+TEST_CASE("web page over http/1.1: it comes whole, and one takes another's place") {
+  fixture f;
+  const std::string good = said(f, "GET /page/a%3Cb HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(good.starts_with("HTTP/1.1 200 "));
+  CHECK(good.ends_with("\r\n\r\n" + whole_page()));
+  const std::string none = said(f, "GET /page/none HTTP/1.1\r\nHost: a\r\n\r\n");
+  CHECK(none.starts_with("HTTP/1.1 404 "));
+  CHECK(none.ends_with("\r\n\r\n<p>nobody</p>"));
+}
+
+TEST_CASE("web page over http/2: it comes whole, and one takes another's place") {
+  fixture rig;
+  http2::server_config cfg;
+  http2::server_stats stats;
+  http2::client_config ccfg;
+  http2::client_stats cstats;
+  auto [near, far] = vtr::sim::legacy::make_stream_pair(rig.backend);
+  rig.ex.spawn(http2::serve_connection(std::move(far), rig.ex, rig.conn_pool, rig.resp_pool,
+                                       rig.router, cfg, stats, rig.stop.token(), *rig.arenas));
+  http2::client<stream_t, ex_t> client(near, rig.ex, rig.client_pool, ccfg, cstats);
+  const ends_first tasks{rig};
+  std::vector<http2::client_request> rq{{.authority = "a", .path = "/page/a%3Cb"},
+                                        {.authority = "a", .path = "/page/none"}};
+  std::vector<http2::client_response> rs(rq.size());
+  std::vector<std::vector<std::byte>> bodies(rq.size(), std::vector<std::byte>(8192));
+  vtr::alloc::arena heads(*rig.arenas);
+  for (std::size_t i = 0; i < rs.size(); ++i) {
+    rs[i].body_storage = bodies[i];
+    rs[i].arena = &heads;
+  }
+  bool ok = false;
+  REQUIRE(rig.run(exchange(client, rq, rs, ok)));
+  REQUIRE(ok);
+  const auto body = [&](std::size_t i) {
+    return std::string(reinterpret_cast<const char*>(bodies[i].data()), rs[i].body_size);
+  };
+  CHECK_EQ(rs[0].status, 200);
+  CHECK(body(0) == whole_page());
+  CHECK_EQ(rs[1].status, 404);
+  CHECK_EQ(body(1), "<p>nobody</p>");
+  REQUIRE(rig.run(close(client)));
 }
 
 TEST_CASE("web filter over http/1.1: no form of a target goes past the filter") {

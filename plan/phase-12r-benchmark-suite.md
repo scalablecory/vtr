@@ -467,6 +467,11 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
+    - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
+  - [x] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`
+        (exit code 3: all four ways passed, without HTTP/3).
+  - [ ] On Windows: the same run with `beside.py`.
+  - [ ] HTTP/3.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.

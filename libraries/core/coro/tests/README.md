@@ -27,16 +27,16 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   looks at its task's variable and assigns to it, as the task is assigned over and as the
   variable goes; and a result aligned to 64 bytes, given by a task that waits for another,
   thrown past, and never made.
-- `coro_when_all_range_test.cpp` (21 cases): `when_all` of a vector, with results in every
+- `coro_when_all_range_test.cpp` (22 cases): `when_all` of a vector, with results in every
   order of ending; tasks that end at once, none, and a thousand; two failures, of which
   the first in time is thrown; each frame refused in turn, and the room for the results;
   the parent destroyed with every set of the tasks ended before, one task that ends
   another as it goes, and a result that would; a permit given by value, for which another
-  task of the vector waits; results from the memory that the tasks' vector uses; a span,
-  whose places are empty afterwards, whose tasks can still be run when a frame is refused,
-  and in whose place of an ended task another may lie; the walk from inside a task to the
-  parent; and the panics: a task that is empty or has ended, one given up or moved away in
-  the wait, and a second await.
+  task of the vector waits, and that has gone itself when the parent goes on; results from
+  the memory that the tasks' vector uses; a span, whose places are empty afterwards, whose
+  tasks can still be run when a frame is refused, and in whose place of an ended task
+  another may lie; the walk from inside a task to the parent; and the panics: a task that
+  is empty or has ended, one given up or moved away in the wait, and a second await.
 - `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the
@@ -104,6 +104,13 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   the macro undefined (29 cases), so the path without the full tier keeps running on
   Linux. `coro_off_frames` checks its frames against the keys without `-async`, and
   `coro_off_none` that none of the full tier's symbols (`vtr_async_`) is in it.
+
+A false report: `tools/probe.py FILE --cxx gcc "--flags=-fsanitize=address,undefined"` may
+say "store to null pointer" at `async_enter_left` or `async_leave`. The store is right.
+GCC 14 tests the flags of the `add` that gives the thread-local's address, and GNU ld
+makes that a `lea`, which sets none. Clang's UBSan reports nothing. GCC seems to know it as PR
+112947, "Contradictory indications of extern __thread address NULL or not with UBSAN", a
+duplicate of PR 95656: by its title, not read.
 
 ## Measurements
 

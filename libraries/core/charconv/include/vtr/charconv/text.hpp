@@ -31,6 +31,8 @@ class text {
 public:
   static constexpr std::size_t capacity = N;
 
+  // An empty one, for a member that gets its number later.
+  constexpr text() noexcept : text([](std::span<char, N>) { return std::size_t{0}; }) {}
   // For a library with a kind of number of its own: `write` gets room for N characters and
   // returns how many it wrote.
   template <class Write>
