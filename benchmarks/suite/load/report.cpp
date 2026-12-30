@@ -385,6 +385,11 @@ std::string too_little_text() {
          "process does its work. Name that one with --server-pid";
 }
 
+std::string said_late_text(std::uint32_t seconds) {
+  return "the machine tells it itself, and its answers came too late for a run of " +
+         std::to_string(seconds) + " s. A longer run or a warm-up before it helps";
+}
+
 std::string odd_processors_text(std::string_view server, std::size_t given, std::size_t all) {
   return std::string(server) + " was started on " + processors_text(given) +
          ", and its threads may run on " + std::to_string(all) +

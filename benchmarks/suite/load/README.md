@@ -295,7 +295,9 @@ leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V: `../servers/vtr/image.py shop_uefi.img` is the image in QEMU, which calls
 the databases itself too. QEMU's own network lets one connection wait at a port, so in a
-burst of new ones some of the 32 connections get no answer there.
+burst of new ones some of the 32 connections get no answer at first, and Windows asks for
+them again a second later. Each cell of such a machine begins with a warm-up of 2 s, so
+that this second is not the one that is measured.
 
 ### All servers in one command
 
@@ -539,6 +541,9 @@ it says "at least so much longer", or nothing.
   listens at the address and a `--scenario` is named: at the start, and at both ends of
   each run on a connection of its own. Its cores then stand where a program has threads.
   What the hypervisor computes for the machine, as to carry its packets, is not in it.
+  When less than a tenth of the run lies between its two answers, or the last one comes
+  after the load's end, the run has no share and the program says why. A look for a rate
+  is then made again, twice at most.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -723,8 +728,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
-  whose process the program cannot see, and a server that says nothing of cores.
-  `load_machine_times_test` (2 cases): which answers of a machine are believed.
+  whose process the program cannot see, answers that come too late, and a server that says
+  nothing of cores. `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

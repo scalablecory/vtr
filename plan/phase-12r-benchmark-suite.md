@@ -467,7 +467,8 @@ for each core. For the owner: point it at any server and read the table.
         the end by a call, on 1 core and on 4.
     - [ ] Its wait of 60 s without an address has no test there.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
-        `load` takes a machine's share from it.
+        `load` takes a machine's share from it. A run that its two answers do not cover has
+        no share and says why (`load_machine_share_test`).
     - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
   - [ ] [A SYN that was sent again
         once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
