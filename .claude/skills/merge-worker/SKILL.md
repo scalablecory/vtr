@@ -367,6 +367,8 @@ must preserve the production operation and completion rules it claims to model.
   (`hal/x86_64/README.md`: RAM is mapped 1:1 for DMA). It asks for a table of request size
   against the state of the source before the code: that shows what an oversize request gets
   from an empty pool. "Not slower" names the paths that count, fast or slow.
+- A branch that waits for an act of the owner (an install) holds only what needs that act:
+  the rest goes to main at once, as a branch of its own.
 - A branch kept off main (the `io-prototype` branch): merging main into it is expected,
   and only the self-review is cherry-picked to main. After reviewing its complete
   report and bringing it up to checked main, give the same worker an explicit off-main
