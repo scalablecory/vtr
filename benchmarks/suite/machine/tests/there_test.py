@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import pathlib
+import signal
 import socket
 import subprocess
 import sys
@@ -38,9 +39,36 @@ def alive():
     return os.path.exists(master) and open(master, encoding='utf-8').read() == 'alive'
 if '-M' in words and not os.path.exists(master):
     open(master, 'w', encoding='utf-8').write('alive')
+    sys.stdin.read()  # it ends with its command, `cat`
 elif '-M' not in words and not alive():
     sys.exit(255)
 '''
+
+
+# Connects by a thread, says who has the connection, and waits to be killed.
+KILLED = '''import sys, threading, time
+sys.path[:0] = [%r]
+import control
+way = control.Control('key', 'ssh-ed25519 AAAA', ['-p', '7'])
+each = threading.Thread(target=way.connect)
+each.start()
+each.join()
+print(way.master.pid, flush=True)
+time.sleep(20)
+'''
+
+
+def lives(pid):
+    """A program that has ended may still be a zombie, which no process here collects."""
+    try:
+        return pathlib.Path('/proc/%d/stat' % pid).read_text('ascii').rpartition(')')[2][1] != 'Z'
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def end_by_force(pid):
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGKILL)
 
 
 def folder_of(test):
@@ -84,6 +112,24 @@ class Connection(unittest.TestCase):
         self.way.connect()
         self.assertLess(time.monotonic() - begun, 10)
         self.assertEqual(len(self.masters()), 1)
+
+    def test_a_program_that_is_killed_leaves_no_connection(self):
+        """It would keep the machine up: that ends only without any."""
+        program = subprocess.Popen(
+            [sys.executable, '-c', KILLED % MACHINE], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(program.stdout.close)
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        master = int(program.stdout.readline())
+        self.addCleanup(end_by_force, master)
+        time.sleep(0.3)  # the thread that made it has ended: the connection is the program's
+        self.assertTrue(lives(master))
+        self.assertNotEqual(os.getsid(master), os.getsid(program.pid), 'Ctrl-C would reach it')
+        program.kill()
+        end = time.monotonic() + 5
+        while lives(master) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(lives(master))
 
     def test_it_says_whether_the_machine_was_told_to_end(self):
         self.assertTrue(self.way.close(turn_off=True))

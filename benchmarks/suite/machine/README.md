@@ -83,10 +83,10 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases), `databases_there_test` (14 cases) and
+`databases_machine_test` (10 cases), `databases_there_test` (15 cases) and
 `databases_place_test` (26 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
-that a lost control is said before anybody waits for the machine, which calls are taken,
-which reason is told first, how a capture is read, that a start with a delay or a capture
-is refused, and that two programs do not start one machine at once. `tests/mutations.json`
-has the faults they were seen to find.
+that a killed program's ssh ends, that a lost control is said before anybody waits for the
+machine, which calls are taken, which reason is told first, how a capture is read, that a
+start with a delay or a capture is refused, and that two programs do not start one machine
+at once. `tests/mutations.json` has the faults they were seen to find.
