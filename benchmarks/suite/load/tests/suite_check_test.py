@@ -123,6 +123,11 @@ class Test(unittest.TestCase):
             'two http1': '', 'two h2': '', 'two h3': ''})
         self.assertEqual(suite.read_json(part.file), part.cells)
 
+    def test_the_most_connections_come_last_whatever_was_typed(self):
+        part = MadeUp(self.folder)
+        part.run(['many', 'me'], ['http1'])
+        self.assertEqual([scenario for _, scenario in part.calls], ['me', 'browse'])
+
     def test_a_server_that_does_not_start_is_the_reason_of_each_cell(self):
         part = MadeUp(self.folder, refuses=(1,))
         part.run(['me', 'two'], ['h2'])
