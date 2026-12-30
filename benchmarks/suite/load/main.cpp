@@ -211,6 +211,15 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
   return all;
 }
 
+// The same, to look for a rate: up to three times, until a machine tells its work in time.
+outcome one_look(const load::options& look, const bench& on, std::uint64_t seed,
+                 std::uint32_t settles) {
+  outcome out = one_run(look, on, seed, settles);
+  for (int more = 2; out.said_late && more != 0; --more)
+    out = one_run(look, on, seed, settles);
+  return out;
+}
+
 // Puts the load on the server until it is steady (warm_up.hpp). Throws: as together().
 load::warmth warm(const load::options& what, const bench& on) {
   if (what.warm_up == 0)
@@ -351,6 +360,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
       if (!believable(what, one))
         use.unknown = load::too_little_text();
     }
+    if (one.said_late)
+      use.unknown = load::said_late_text(what.seconds);
     if (use.unknown.empty()) // a thread may have come with the load
       use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);
@@ -520,7 +531,7 @@ void steady(finding& found, std::uint32_t wanted, const load::options& what, loa
       std::move(looks), wanted / 100.0, *found.rate, what.seconds, what.seconds_at_most,
       [&](std::vector<load::share_look>& all, bool longer) {
         look.seconds = usual * (longer ? 4 : 1);
-        const outcome last = one_run(look, on, seed++, std::min(1U, what.warm_up));
+        const outcome last = one_look(look, on, seed++, std::min(1U, what.warm_up));
         if (!last.share)
           return false; // it has ended, which the run will tell
         say_look(look, last);
@@ -546,7 +557,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   using state = load::share_search::state;
   if (search.now() == state::full_again) {
     if (!std::exchange(full.twice, true)) {
-      outcome again = one_run(full.look, on, 1000, load::settles(on.before, what.warm_up));
+      outcome again = one_look(full.look, on, 1000, load::settles(on.before, what.warm_up));
       if (again.share && again.seen.done_in_time != 0 && *again.share > *full.best.share)
         full.best = std::move(again);
       say_full(full, on);
@@ -560,10 +571,10 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   for (std::uint64_t seed = 1001; search.now() == state::looking; ++seed) {
     look.rate = search.rate();
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
-    last = one_run(look, on, seed, std::min(1U, what.warm_up));
+    last = one_look(look, on, seed, std::min(1U, what.warm_up));
     if (!last.share) {
       const std::string why =
-          on.machine ? "the machine did not say how much it computed" : "the server has ended";
+          on.machine ? load::said_late_text(look.seconds) : "the server has ended";
       complain(why);
       return {std::nullopt, "", why, false};
     }
@@ -607,9 +618,11 @@ int measure_shares(const load::options& what, const bench& on) {
   say("Looking for the rates. The server is " + on.name() + ", and a share is of the " +
       load::processors_text(on.processors) +
       (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
-  full.best = one_run(full.look, on, 1000, load::settles(on.before, what.warm_up));
+  full.best = one_look(full.look, on, 1000, load::settles(on.before, what.warm_up));
   if (full.best.seen.done_in_time == 0 || !full.best.share) {
-    complain("no right answer came, so there is no rate to find");
+    complain(full.best.seen.done_in_time != 0 && full.best.said_late
+                 ? load::said_late_text(full.look.seconds)
+                 : "no right answer came, so there is no rate to find");
     return 1;
   }
   if (const std::string odd = odd_processors(what, on); !odd.empty()) {

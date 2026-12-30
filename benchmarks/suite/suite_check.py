@@ -373,12 +373,15 @@ class Part:
         suite.remove(base + '.json')
         patience = its.patience(way, len(shares))
         threads = len(self.made.division.tool) if its.fills else 1
+        # QEMU's network lets one connection wait at a port. The others come a second later, when
+        # Windows asks again: that second is not to be the one that is measured.
+        settles = 2 if self.name == suite.MACHINES[1] else 0
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
                 self.made.call_load(shop, way, said, [
                     *(','.join(map(str, shares)) if word == SHARES else word
                       for word in its.options),
-                    '--runs', '1', '--threads', str(threads), '--warm-up', '0',
+                    '--runs', '1', '--threads', str(threads), '--warm-up', str(settles),
                     '--seconds', str(its.seconds), '--built-elsewhere',
                     '--result', base + '.json'], patience)
             except subprocess.TimeoutExpired:
@@ -553,7 +556,8 @@ def run_parts(said, servers, many):
                 began = time.monotonic()
                 code = subprocess.run(
                     words_of(said, name, i), stdout=out, stderr=out, stdin=subprocess.DEVNULL,
-                    env={**os.environ, 'VTR_BENCH': bench_of(name)}, check=False).returncode
+                    env={**os.environ, 'VTR_BENCH': bench_of(name)}, check=False,
+                    preexec_fn=database.ends_with_us(signal.SIGTERM)).returncode
             print('%s: %.0f s%s' % (
                 suite_page.TITLES[name], time.monotonic() - began, '' if code == 0 else
                 ', and it broke off: ' + suite.last_line(out.name)), flush=True)

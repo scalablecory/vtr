@@ -169,10 +169,10 @@ def contract_version():
 
 def ends_with_us(sig):
     """For a child, before it becomes its program: it gets `sig` when the parent has gone."""
-    parent = os.getpid()
+    parent, libc = os.getpid(), ctypes.CDLL(None)  # not in the child of a program with threads
 
     def before():
-        ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, sig)
+        libc.prctl(PR_SET_PDEATHSIG, sig)
         if os.getppid() != parent:
             os._exit(1)
     return before

@@ -50,7 +50,7 @@ struct server_use {
   // for each run, where there are shares.
   std::vector<double> busiest = {};
   std::size_t hidden = 0; // sockets that listen beside its own, of processes of other users
-  // Why there are no shares, though the program is seen: too_little_text() or
+  // Why there are no shares, though the program is seen: too_little_text(), said_late_text() or
   // odd_processors_text(). Else empty.
   std::string unknown = {};
   warmth before = {};   // how its warm-up went, which came before the first run
@@ -131,6 +131,9 @@ enum class full_one : std::uint8_t {
 [[nodiscard]] std::string rough_rate(double rate_of_a_point);
 // It computed less than so many requests can need: somebody else did.
 [[nodiscard]] std::string too_little_text();
+// A machine without an operating system told its work too late for a run of so many seconds
+// (in_the_run() in machine_times.hpp).
+[[nodiscard]] std::string said_late_text(std::uint32_t seconds);
 // It was given so many processors at first or by its first thread, and its threads may run on
 // others too.
 [[nodiscard]] std::string odd_processors_text(std::string_view server, std::size_t given,
