@@ -7,9 +7,10 @@ WSL's own address too for a suite whose servers run on Windows or are a machine.
   database.py --techempower        # PostgreSQL as TechEmpower has it, for its tests alone
   database.py --counts             # what the ones that run now hold, for the load tool
 
-Neither is installed: both are in ~/.local/opt/vtr-bench, or in the folder that VTR_BENCH names
-(phase 12r, "For the owner alone", has the files and their checksums). The data are made once and
-kept there, in a folder named after what they were made from. Each start has a fresh copy.
+Both are the system's, or those in the suite's folder (installed.py). The services that the system's
+packages bring are not used and not touched. The folder is ~/.local/opt/vtr-bench, or the one that
+VTR_BENCH names. The data are made once and kept there, in a folder named after what they were made
+from. Each start has a fresh copy.
 
 Both end with this process, however it ends: the kernel tells them. They run on the processors that
 this process may use.
@@ -31,6 +32,8 @@ import subprocess
 import sys
 import tempfile
 import time
+
+import installed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = 'bench'  # who made the cluster, let in over the socket of this user's own folder alone
@@ -184,16 +187,17 @@ class Databases:
         root = folder()
         self.more = more or {}
         self.cold = cold
-        self.libraries = os.path.join(root, 'debs/usr/lib/x86_64-linux-gnu')
-        self.programs = os.path.join(root, 'debs/usr/lib/postgresql/16/bin')
-        self.share = os.path.join(root, 'debs/usr/share/postgresql/16')
-        self.memcached_program = os.path.join(root, 'debs/usr/bin/memcached')
-        for program in (os.path.join(self.programs, 'postgres'), self.memcached_program):
-            if not os.path.exists(program):
-                raise Missing('%s is not there' % program)
+        self.its = installed.Installed(root)
+        for name, program in (('PostgreSQL 16 or newer', self.its.postgres),
+                              ('memcached', self.its.memcached)):
+            if program is None:
+                raise Missing('%s is not there' % name)
+        self.programs = os.path.dirname(self.its.postgres)
         self.sources = schema()
         self.made_from = hashlib.sha256(self.sources.encode()).hexdigest()[:12]
-        self.cluster = os.path.join(root, 'shop-' + self.made_from)
+        # Another PostgreSQL does not read what 16 made.
+        self.cluster = os.path.join(root, 'shop-' + self.made_from + (
+            '' if self.its.version == 16 else '-%d' % self.its.version))
         self.sockets = os.path.join(root, 'run')
         self.postgres, self.memcached = free_port(), free_port()
         self.host, self.fixed = LOCAL, False  # where a server finds them; ports that others chose
@@ -231,7 +235,7 @@ class Databases:
         return done.stdout
 
     def environment(self):
-        return {**os.environ, 'LD_LIBRARY_PATH': self.libraries, 'PGTZ': 'UTC', 'LC_ALL': 'C'}
+        return {**os.environ, **self.its.environment(), 'PGTZ': 'UTC', 'LC_ALL': 'C'}
 
     def sql(self, text, database=NAME):
         """Runs it as the one who may do all; the rows, a line for each, fields apart by '|'."""
@@ -281,7 +285,7 @@ class Databases:
         new = tempfile.mkdtemp(prefix='making-', dir=folder())
         whole, self.cluster = self.cluster, new
         try:
-            self.run('initdb', '-D', new, '-L', self.share, '-U', OWN, '--auth-local=trust',
+            self.run('initdb', '-D', new, '-L', self.its.share, '-U', OWN, '--auth-local=trust',
                      '--auth-host=scram-sha-256', '--no-locale', '-E', 'UTF8', '--set', 'jit=off')
             self.start_postgres()
             self.sql("create role %s login password '%s';\n" % (NAME, PASSWORD) +
@@ -396,7 +400,7 @@ class Databases:
         return LOCAL if self.host == LOCAL else '%s,%s' % (LOCAL, self.host)
 
     def start_memcached(self):
-        self.spawn('memcached', [self.memcached_program, '-l', self.addresses(), '-p',
+        self.spawn('memcached', [self.its.memcached, '-l', self.addresses(), '-p',
                                  str(self.memcached), '-U', '0', '-t', '2', '-m', '256', '-c',
                                  '1024'], signal.SIGTERM)
         self.wait_for('memcached', lambda: self.listens(self.memcached))

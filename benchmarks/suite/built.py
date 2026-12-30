@@ -61,12 +61,12 @@ def compilers(program):
     return sorted(each.decode() for each in found)
 
 
-def note(program, server, made_from):
+def note(program, server, made_from, *more):
     """`made_from` is sources() from before the build: what changes meanwhile is not in it. The
-    rest is for a result (load/result.hpp, origin: change both)."""
+    rest is for a result (load/result.hpp, origin: change both), with `more` that it runs with."""
     with open(program + '.sources', 'w', encoding='utf-8') as f:
         json.dump({'server': server, 'sources': made_from, **checked_out(),
-                   'compilers': compilers(program)}, f)
+                   'compilers': [*compilers(program), *more]}, f)
 
 
 def note_tool(program, compiler):

@@ -10,8 +10,8 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 
 **In this order:**
 
-1. Install what ["What it needs"](#what-it-needs) names. `dotnet --list-sdks` has to name
-   an SDK of .NET 10 or newer; without one, see [there](#without-such-an-sdk).
+1. Ask the owner whether the packages of ["What it needs"](#what-it-needs) are installed.
+   What is still missing, `build` names with its package.
 2. Give the command with `--try` at its end. It builds the programs first (the table says
    how long), and then goes through the other steps in 12 minutes, with three rows and
    loads of a second. "All steps ended well" at the end says that everything works here.
@@ -52,57 +52,58 @@ seven, and `lscpu` says how many there are; with four use `1/1/2`, with fewer th
 refuses. To compare with the PC's page, take the PC's division. `--rows me,db,at-once`
 measures other requests, each row as long as `browse`, in `measure-me-db-at-once`.
 
+**Not yet, for vtr: TechEmpower's rows** (`db`, `queries`, `updates`, `fortunes` and the
+others in a `--rows` of your own). vtr's shop waits for PostgreSQL three times where the
+contract allows one, with 500 rows, and `measure` refuses it there. The repair is being built
+(2026-12-30) and takes this paragraph away. The command above measures `browse`, which is
+not touched by it.
+
 ## What it needs
 
-**The owner's yes comes first** for this computer: nobody has it yet (phase 16, "The
-owner's part"). All goes into one folder, `~/.local/opt/vtr-bench` (2.5 GB on the PC),
-without root, a service or a new package source. Deleting the folder removes it. What of it
-the computer has already is not used, .NET's SDK excepted, so that the versions are the PC's.
-
-| What | How | For |
-|---|---|---|
-| PostgreSQL 16.16, memcached 1.6.24, `libpq`, `libevent` | Ubuntu 24.04's packages, each taken apart with `dpkg-deb -x FILE ~/.local/opt/vtr-bench/debs` | all three |
-| Rust 1.101.0 | `rustup-init`, with `RUSTUP_HOME` and `CARGO_HOME` set to `rustup` and `cargo` in that folder, and `--no-modify-path`; the first build fetches the crates | Tokio |
-| an SDK of .NET 10 or newer | the `dotnet` that is on the PATH already; the first build fetches the packages of the lock files and the runtime into `dotnet` in that folder | ASP.NET Core |
-| MsQuic 2.6.0 | `libmsquic_2.6.0_amd64.deb`, named in Microsoft's index `https://packages.microsoft.com/ubuntu/24.04/prod/dists/noble/main/binary-amd64/Packages.gz`, SHA-256 `f4f035c674bc36deb43714fdfc26619b7e3c9bad886d36793ecac215d474bcf9`; taken apart into `debs` like the others | ASP.NET Core's HTTP/3; without it `build` stops and names it |
-| curl 8.24.0 with HTTP/3 | one static file, to `curl-8.24.0/curl` in that folder | the check of HTTP/3 |
-
-Their files, sources and SHA-256 are in [the record of the PC's
-installs](../done/phase-12r-benchmark-suite.md#for-the-owner-alone): compare each sum
-before you take a file apart. When a library of the system is missing, `build` names it.
-A build may be stopped at any time and given again. Keep the folder where nothing cleans
-up: cargo does not see that an unpacked crate has lost files (in Windows' folder for
-temporary files it happened, and Tokio's program did not link). If Tokio's build names
-missing files, delete `cargo/registry/src` in it, and cargo unpacks the crates again.
-
-**ASP.NET Core's two programs are built here, and you are the first to try it.** The PC
-builds them with Windows' SDK, and its Linux has none, so there the command was tried only
-with a made-up `dotnet`. The options are the same: the program brings its own runtime, and
-its packages are those of the lock files. Two things can differ:
-
-- **The runtime** is the newest 10.0.x that the SDK knows; the PC's is 10.0.16. The page
-  of results names the one that ran, under "ASP.NET Core". With another one, say so when
-  you compare the pages.
-- **The build** can stop where a newer SDK warns of more, or finds other packages than the
-  lock files have (NU1004). Send its message, and take the way below meanwhile.
-
-### Without such an SDK
-
-`build` says which SDKs there are, and installs none. Then the two programs come from the
-PC, with their runtime and MsQuic. With the same commit checked out on both:
+**All of it comes from the package manager** (the owner, 2026-12-30: "the linux lead will
+have things installed through package management, you won't be installing anything manually
+with a script"). The owner installs it; the lead installs nothing. For Ubuntu 24.04:
 
 ```sh
-# on the PC
-python3 benchmarks/suite/servers/build.py aspnet
-python3 benchmarks/suite/servers/build.py aspnet-techempower
-tar -C build/suite -czf dotnet-shops.tar.gz aspnet/publish/shop/release_linux-x64 \
-    aspnet-techempower/publish/techempower/release_linux-x64
-# here
-mkdir -p build/suite && tar -C build/suite -xzf dotnet-shops.tar.gz
+sudo apt update
+sudo apt install postgresql-16 memcached rustup dotnet-sdk-10.0
+
+# MsQuic, which ASP.NET Core needs for HTTP/3, from Microsoft's own package source
+curl -sSLO https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+sudo apt install ./packages-microsoft-prod.deb
+sudo apt update
+sudo apt install libmsquic
+
+# apt starts both databases as services; the suite starts its own, on its own ports. Leave
+# this out where something else on the computer uses them.
+sudo systemctl disable --now postgresql memcached
+
+# without sudo: apt's own Rust (1.75) is too old for Tokio's server
+rustup toolchain install 1.101.0
 ```
 
-A note beside each says from which sources it was built, and `build` refuses other ones.
-Without them, `--servers vtr,tokio` compares two.
+These packages are in the sources (looked up on 2026-12-30); nobody has installed them
+this way yet. A curl with HTTP/3 has no package and is not needed: the load tool measures
+and checks HTTP/3, and `build` says once that the contract's cases by HTTP/3 are not run.
+
+What vtr itself is built with is not in the list, since this computer builds vtr already.
+Tokio's build takes its `cc`.
+
+**The suite takes what the packages bring,** as long as there is no
+`~/.local/opt/vtr-bench/debs`, which only the PC has. It starts PostgreSQL and memcached
+itself, with its own data, and leaves the services alone. The data and the packages of
+.NET go into `~/.local/opt/vtr-bench`, the crates where cargo has them. A build may be
+stopped at any time and given again.
+
+**The versions may differ from the PC's,** which has PostgreSQL 16.16, memcached 1.6.24,
+Rust 1.101.0, .NET 10.0.16 and MsQuic 2.6.0. The page of results names those that ran: say
+so when one differs. It has MsQuic's version from the time of the build, so after an
+update of `libmsquic` build ASP.NET Core's two programs again.
+
+**You are the first to build ASP.NET Core's two programs on Linux.** The PC builds them
+with Windows' SDK, and tried this way only with a made-up `dotnet`. The build can stop
+where an SDK warns of more, or finds other packages than the lock files have (NU1004).
+Send its message; `--servers vtr,tokio` compares two meanwhile.
 
 ## When something comes between
 
