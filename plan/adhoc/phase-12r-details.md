@@ -42,6 +42,16 @@ the same day.
   bytes each), of which a quiet one uses a few. Proposal: some 12 slots and 16 records in
   the connection, and a block with all of them from a pool while it needs more. It must
   cost hello_web nothing.
+- The shop's image, 10,000 connections at once over HTTP/3 (`/plaintext`, 12 s, one run
+  each, KVM, a computer in use, 2026-12-30). With 4,096 MB all are served: on 4 cores the
+  pages in use rose to 1,750 MiB (179 KiB for each connection) and P99 was 8.0 s, on 1
+  core 1,596 MiB (163 KiB) and 11.2 s. With 1,024 MB on 4 cores two runs served 4,649 and
+  4,018 of them, the others never had an answer, and up to 45 % of the requests ended
+  without a whole one.
+- What a crowd held stays with the server while nobody comes: after the refusals 649 MiB a
+  minute later, after the 10,000 that were served 1,331 and 1,367 MiB. New clients bring
+  it back: 255 MiB when 3,000 came after the refused crowd, who were all served, as 3,000
+  were before it. Meanwhile TCP and the program cannot have it.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
@@ -152,6 +162,8 @@ ran side by side, four machines at once on 8 processors:
 | 6 programs that compute, at low priority; the machines not | 40 | 0 | 38 | 0 |
 | the same, the machines at low priority too | 60 | 0 | 60 | 0 |
 | 8 programs that compute; the machines at low priority | 34 | 0 | 34 | 0 |
+
+The test itself passed 20 times of 20 with the second image, beside builds.
 
 Slow is over 150 ms in the first row and over 100 ms in the others, where the longest was
 81 ms. The four came within 48 s, in three of the four loops, and none lasted a second:

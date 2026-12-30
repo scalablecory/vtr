@@ -219,6 +219,19 @@ of the others in and out, beside its own quarter of the clients. Which of that t
 time is not known; a trace of the image on several cores is to show it first. A queue of
 the card for each core would take the frames from core 0 (decision 0289, Consequences).
 
+`/plaintext` with 10,000 connections at once, 12 s, 4,096 MB of memory, one run each on
+the same day: all were served, but slowly.
+
+| Cores | Requests a second | P50 | P90 | P99 | Longest | Busy, each core |
+|---|---|---|---|---|---|---|
+| 4 | 9,794 | 579 ms | 2.07 s | 8.02 s | 24.1 s | 63.9, 16.8, 16.4, 16.6 % |
+| 1 | 9,225 | 461 ms | 2.53 s | 11.2 s | 24.0 s | 71.6 % |
+
+The shares are over the run and the 13 s after it in which the last answers came. With 100
+connections right after, 2 s: 95.4, 6.7, 6.8 and 5.8 % on 4 cores, 97.1 % on 1. The load
+tool shared the 8 processors and waited for one for 23 % (4 cores) and 53 % (1 core) of
+its time.
+
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),

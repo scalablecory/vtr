@@ -81,8 +81,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] QUIC's driver asks for room before it makes a datagram. Who sends over UDP hears
         "sent" of what the card refused, on one core too
         ([counts](adhoc/phase-16-details.md#a-datagram-that-the-card-refuses)).
-  - [ ] An image on 4 cores is full when core 0 is: 88 % busy there, 8 % on the others. A
-        trace of it comes first
+  - [ ] An image on 4 cores is full when core 0 is: 88 % busy there, 8 % on the others. With
+        10,000 connections over HTTP/3 P99 is 8 to 11 s. A trace of it comes first
         ([numbers](adhoc/phase-16-details.md#core-0-of-an-image-on-several-cores)).
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.

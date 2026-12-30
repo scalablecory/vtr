@@ -5,7 +5,7 @@ Usage: image.py shop_uefi.img [--cores N] [--memory MB] --listen 127.0.0.1:8080
        --postgres 127.0.0.1:5432 ...
 
 The machine has one processor, or N, and 1,024 MB of memory, or MB. By HTTP/3 1,024 MB are for some
-4,500 connections that come at once: 10,000 of them took 1.8 GB (2026-12-30), and with too little
+4,000 connections that come at once: 10,000 of them took 1.8 GB (2026-12-30), and with too little
 memory the rest are refused. With --end-at 127.0.0.1:PORT the first connection to that port ends it.
 
 The other words are those of the shop on Linux, and the addresses too: a connection to them goes
