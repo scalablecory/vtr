@@ -609,7 +609,7 @@ TEST_CASE("load: a server of HTTP/2 that refuses is asked ever more slowly, unti
   CHECK_EQ(never.refused_requests, 8u);
   CHECK_EQ(never.unanswered, 8u);
   CHECK(never.refused > 8 * 15);
-  CHECK(never.refused < 8 * 55);
+  CHECK(never.refused < 8 * 85); // each 100 ms at most, for 2 s and the 5 after them
 
   // The first one is answered after 300 ms, when the second is refused for the 20th time and
   // rests: it goes out at once.
@@ -650,7 +650,8 @@ TEST_CASE(
   const load::tally told = run(what, how, seen, 400);
   CHECK_EQ(told.least_at_once, 2u);
   // 200 a second is what two at once do: the rest waits for the server, and not for the tool.
-  CHECK(told.unanswered > 0);
+  CHECK_EQ(told.right, told.asked);
+  CHECK(told.rest > 1_s);
   CHECK_EQ(told.lateness.most().time.ns, 0);
 
   const std::vector<const char*> typed{"http://localhost/", "--http2", "--at-once=8"};

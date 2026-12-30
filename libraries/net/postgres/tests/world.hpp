@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -10,6 +11,7 @@
 #include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/async_frame.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/exec/with_scope.hpp>
@@ -191,5 +193,36 @@ inline task<void> stop_after(place& here, time::duration time, io::cancel_source
   (void)co_await here.wait(time);
   stop.request_cancel();
 }
+
+// A frame that a test can destroy while it is suspended, as a server does with a request whose
+// client has gone.
+class held {
+public:
+  struct promise_type : async_frame {
+    held get_return_object() {
+      return held(std::coroutine_handle<promise_type>::from_promise(*this));
+    }
+    std::suspend_never initial_suspend() noexcept { return {}; }
+    std::suspend_always final_suspend() noexcept { return {}; }
+    void return_void() noexcept {}
+    void unhandled_exception() { throw; }
+  };
+  explicit held(std::coroutine_handle<promise_type> frame) noexcept : frame_(frame) {}
+  held(held&& from) noexcept : frame_(std::exchange(from.frame_, {})) {}
+  held& operator=(held&& from) noexcept {
+    std::swap(frame_, from.frame_);
+    return *this;
+  }
+  ~held() { destroy(); }
+  void destroy() noexcept {
+    if (frame_)
+      std::exchange(frame_, {}).destroy();
+  }
+  [[nodiscard]] bool done() const noexcept { return !frame_ || frame_.done(); }
+
+private:
+  std::coroutine_handle<promise_type> frame_;
+};
+inline held hold(task<void> what) { co_await std::move(what); }
 
 } // namespace world

@@ -134,8 +134,20 @@ void add_failures(std::string& out, const tally& all, bool mix) {
       "that change something got lost with a connection that ended just after it had been idle for "
       "100 ms or longer, and do not count as done. The server ends such connections by itself, or "
       "it dropped the request: this program cannot tell, and does not send such a request twice.");
-  line(all.unanswered, "had no answer 2 seconds after the end. The wait so far is in the times "
-                       "above.");
+  const auto seconds = [](vtr::time::duration time) {
+    return std::to_string(time.ns / vtr::time::seconds(1).ns) + " seconds";
+  };
+  line(all.unanswered, all.rest_went_on
+                           ? "had no answer " + seconds(waits_at_most) +
+                                 " after the end, while others still got theirs. The wait so far "
+                                 "is in the times above."
+                           : "never had an answer: after the end this program waited until none "
+                             "had come for " +
+                                 seconds(quiet_ends) + ". The wait so far is in the times above.");
+  if (all.rest >= vtr::time::seconds(1))
+    out += "The last answer came " + time_text({all.rest, false}) +
+           " after the end. What came after the end is in the times above, and not in the "
+           "requests a second.\n";
   line(all.never_sent, "of these never got a stream: the server took no more at once on their "
                        "connection.");
   if (all.datagrams_lost != 0)
@@ -679,6 +691,10 @@ std::string report(const options& what, std::size_t threads, bool same_content,
                                         : ", on which it may run.") +
            " Its busiest thread is told of one processor: near 100 % its requests wait for that "
            "thread, however idle the other processors are.\n";
+  if (server.machine)
+    out += "It has no operating system, and says itself how long each of its cores computed: a "
+           "core is what is called a thread here. What the hypervisor does for it, as to pass on "
+           "its packets, nobody tells, and how much memory it has in use neither.\n";
   if (server.hidden != 0)
     out += "Beside it " + with_commas(server.hidden) +
            " more sockets listen there, of processes of another user, whose work is not in it.\n";

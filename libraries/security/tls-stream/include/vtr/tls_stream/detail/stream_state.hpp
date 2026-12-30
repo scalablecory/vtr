@@ -47,6 +47,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::run_handshake(io::cancel_token tok
     ensure_pump();
   }
   while (!conn_->connected()) {
+    if (in_error_) // lose_output(): the peer waits for what was never sent
+      co_return std::unexpected(*in_error_);
     switch (advance()) {
     case next::progressed:
     case next::data:
@@ -369,7 +371,25 @@ auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
   if (q_len_ == 0 && plain_len_ == 0 && !(shutdown_wanted_ && !transport_shut_))
     return;
   pump_running_ = true;
-  vtr::start_detached(pump());
+  bool started = false;
+  try {
+    started = vtr::start_detached(pump());
+  } catch (const vtr::failure&) { // NOLINT(bugprone-empty-catch): its frame was refused
+  }
+  if (!started) [[unlikely]]
+    lose_output();
+}
+
+// No memory for the pump: what is queued is never sent, so both directions end. Nobody waits
+// for the pump, which did not run.
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+auto stream_state<Conn, Inner, Frames, Hook>::lose_output() noexcept -> void {
+  pump_running_ = alert_pending_ = false;
+  q_len_ = plain_len_ = 0;
+  if (!out_error_)
+    out_error_ = io::error::no_space;
+  if (!in_error_)
+    in_error_ = out_error_;
 }
 
 // Seals held plaintext into `out` (leaving `reserve`), then close_notify when asked

@@ -56,6 +56,7 @@ owner is named.
 - "H2 and H3 are needed too, as well as HTTPS." (the owner, 2026-12-28, when told that the
   load tool speaks plain HTTP/1.1 only). Claude's reading: in the tool and in all three
   servers, as a part of what makes the suite finished ("Batches", the order).
+- "the 25, 50, 75% should be run over H1C and H2C as well" (the owner, 2026-12-29).
 - The application is a small shop, eight calls:
   [`benchmarks/suite/contract.md`](../benchmarks/suite/contract.md). The choices and what
   was turned down: [decision
@@ -136,8 +137,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
-        vtr's by HTTP/3, of which 35 worked later.
-  - [x] vtr by HTTP/3 on several processors: `browse` on two, on Linux and on Windows.
+        vtr's by HTTP/3: 35 worked later, and `browse` on two processors, on Windows too.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -156,12 +156,12 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
-      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
-            now, the most that `hv_run.py` gives; not tried again.
-      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
-            rule named load.exe after it. The owner's yes was for that run; the other rows
-            wait for another.
+    - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
+          (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
+    - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
+      - [ ] 10,000 connections by h2 fail there: connections end without a word, and 1,215
+            never had an answer. Under KVM all have theirs. The cause is not known
+            ([counts](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
@@ -454,17 +454,22 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. It ends 10 seconds after its joiner has gone.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
+  - [x] The same image on every core of its machine, over the four other ways:
+        `conformance.py` passes with 4 cores, and each core has a port for the joiner.
+    - [ ] HTTP/3 there, refused so far with a line ([what it
+          needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
   - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
-        stranger at the joiner's port, and each way to end.
+        stranger at the joiner's port, each way to end, and all that with 4 cores.
     - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
           joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
+        `load` takes a machine's share from it.
+    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
-  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
-        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
-        receive ring, the tap or the machine's own stack lost it is not known.
-  - [ ] That `conformance.py` sees when a machine listens (its ports are not this
-        computer's) has no test but its own runs.
+  - [ ] [A SYN that was sent again
+        once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
+  - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
 
 ### 6. A profile in one command
 
@@ -543,21 +548,17 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On every core of Linux and Windows (decision 0289 items 35 to 38;
-          `web_server_h3_cores_test`).
+    - [x] On one core and on every core of Linux and Windows, the shop too (decision
+          0289 items 27 to 29, 35 to 38).
     - [ ] One Windows start in 100 failed, unexplained; a client that moves connects
           again; [both](adhoc/phase-12r-details.md#what-is-open-of-http3-on-every-core).
-    - [ ] On every core of an image: refused so far, with a line.
     - [ ] A fuzz target of `quic` for the endpoint: arrivals, closes, time and refused
           memory, over `consistent()`. With the next change of the endpoint.
-    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
-    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
     - [ ] A quiet one holds some 110 KiB; four smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and
           HTTP/2.
-  - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 
 ### 9. The rest of the two clients

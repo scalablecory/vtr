@@ -5,13 +5,16 @@ reaches that machine, and WSL does not; the machine reaches neither PostgreSQL n
 stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), and the load tool
 runs on Windows too.
 
-What cannot be seen from outside is how much the machine computes and how much memory it uses. And
-Windows puts its processors where it likes: hv_run.py has no way to bind them.
+The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
+And Windows puts its processors where it likes: hv_run.py has no way to bind them.
 """
+import contextlib
 import glob
 import os
+import random
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -24,17 +27,32 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
-MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 used up 1,024
-CORES = 1  # vtr's shop is for one
-PLACED = 'Hyper-V chooses the processors of its machine, which has %d core%s: no number of it is ' \
-         'to be compared.' % (CORES, 's' if CORES > 1 else '')
+MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 take 2,500
+PLACED = 'Hyper-V chooses the processors of its machine: no number of it is to be compared.'
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
 FAILED = re.compile(r'^shop: (?!ended)(.*)', re.M)
 ENDED = 'shop: ended'
-PARKED = {'p': 100, 'm': 2}  # connections that wait at the machine: PostgreSQL's, memcached's
+# A machine of several cores has a port for each, where the connections of that core wait, one after
+# the other from --parked on. The shop takes no port below this one for that, nor more than 8 cores.
+FIRST_PARKED = 49152
 NAMES = ('--listen', '--listen-h2c', '--listen-tls', '--parked')
+
+
+def parked(cores):
+    """How many connections wait at each core, by the joiner's letter: PostgreSQL's, memcached's."""
+    return {'p': -(-100 // cores), 'm': 2}
+
+
+def ports_in_a_row(count):
+    """The first of so many that nobody has now. Linux gives a connection none from 61000 on."""
+    while True:
+        first = random.randrange(61000, 65537 - count)
+        with contextlib.suppress(OSError), contextlib.ExitStack() as held:
+            for port in range(first, first + count):
+                held.enter_context(socket.socket()).bind(('127.0.0.1', port))
+            return first
 
 
 def said_in(name):
@@ -45,7 +63,10 @@ def said_in(name):
 
 class HyperV:
     """A start of the image on Hyper-V. `command` begins with what hv_run.py is started by."""
-    ports = (80, 8080, 443, 5900)  # in the order of NAMES
+    ports = (80, 8080, 443, FIRST_PARKED)  # in the order of NAMES
+
+    def take(self, cores):
+        self.cores = cores
 
     def __init__(self, image, command=None, runner=RUNNER):
         self.image, self.runner = image, runner
@@ -73,7 +94,7 @@ class HyperV:
                 f.write(mkvhdx.fixed_vhdx(mkvhdx.gpt_disk(esp)))
             self.process = subprocess.Popen(
                 [*self.command, '/proc/self/fd/%d' % disk, '--network', '--memory', str(MEMORY),
-                 '--cores', str(CORES), '--seconds', str(LONGEST), '--until', ENDED],
+                 '--cores', str(self.cores), '--seconds', str(LONGEST), '--until', ENDED],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[disk],
                 # Not ended with us by a signal: it deletes the copy of the image. The joiner's
                 # end ends the machine, and so hv_run.py too.
@@ -108,12 +129,16 @@ class Here:
 
     def __init__(self, command):
         self.command = command
-        self.ports = tuple(database.free_port() for _ in NAMES)
+
+    def take(self, cores):
+        """On one core it is started as before there were more."""
+        self.cores = ['--cores', str(cores)] if cores > 1 else []
+        self.ports = (*(database.free_port() for _ in NAMES[1:]), ports_in_a_row(cores))
 
     def start(self, words, _, log):
         self.log = log.name
         self.process = subprocess.Popen(
-            [*self.command, *words], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+            [*self.command, *self.cores, *words], stdin=subprocess.DEVNULL, stdout=log, stderr=log,
             preexec_fn=database.ends_with_us(signal.SIGTERM))
 
     def console(self):
@@ -130,10 +155,12 @@ class Here:
 
 class Machine:
     """A machine that runs, with the program that joins it to the databases: what the suite asks of
-    beside.Server. `stores` are the databases, `files` their certificate and key."""
+    beside.Server. `stores` are the databases, `files` their certificate and key. It gets a core for
+    each of the `processors`, on which the joiner runs."""
 
     def __init__(self, start, stores, files, settings, processors, log):
         self.machine, self.log, self.joiner = start, log, None
+        start.take(len(processors))
         # The image's address comes when its port of UDP listens too. WSL's relay has TCP alone.
         self.http3 = isinstance(start, HyperV)
         # New for each start: whoever knows them gets a connection to the databases.
@@ -166,10 +193,11 @@ class Machine:
 
     def join(self, secrets, stores, processors):
         places = ['%s:%d:127.0.0.1:%d' % (kind, count, port) for (kind, count), port in zip(
-            PARKED.items(), (stores.postgres, stores.memcached))]
+            parked(len(processors)).items(), (stores.postgres, stores.memcached))]
+        first = self.machine.ports[-1]
         self.joiner = subprocess.Popen(
             [beside.of_ours(), 'join', beside.mask(processors),
-             '%s:%d' % (self.machine.host(), self.machine.ports[-1]), *places],
+             '%s:%d-%d' % (self.machine.host(), first, first + len(processors) - 1), *places],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, cwd=WINDOWS)
         self.joiner.stdin.write(secrets.encode() + b'\n')
         self.joiner.stdin.flush()

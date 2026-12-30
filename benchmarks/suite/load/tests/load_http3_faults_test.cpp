@@ -189,7 +189,7 @@ TEST_CASE("load: a server that refuses every time is asked ever more slowly, and
   const load::tally told = run_http3(http3_part(), how, seen);
   CHECK_EQ(seen.connections, 1u);
   CHECK(told.refused > 15); // each 101 ms in 2 seconds
-  CHECK(told.refused < 45); // and in the two after them
+  CHECK(told.refused < 75); // and in the five after them
   CHECK_EQ(told.asked, 1u);
   CHECK_EQ(told.refused_requests, 1u);
   CHECK_EQ(told.unanswered, 1u);

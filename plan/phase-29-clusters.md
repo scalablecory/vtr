@@ -6,8 +6,9 @@ each usable alone. No code exists yet; the first item is the design.
 
 **Reached when** somebody who has never built a cluster writes, from the guide, a service of
 three nodes that loses any one of them under load, its leader included, goes on, and gives
-no wrong answer; the same program runs on Linux, Windows, KVM and Hyper-V, with members of all four in
-one cluster; and the suite has its numbers.
+no wrong answer; the same program runs on Linux, Windows, KVM and Hyper-V, with members of
+all four in one cluster; a member as small as a Raspberry Pi carries its share beside large
+ones, and load moves between them; and the suite has its numbers.
 
 ## The owner's request
 
@@ -30,6 +31,12 @@ The owner, 2026-12-28, whole:
 >
 > This comes after M8
 
+The owner, 2026-12-29, whole:
+
+> Phase 29 Clusters needs to support nodes understanding each-others' health and capacity, so that a heterogenous set of members can all join as executors or object graph participants and have their load sized appropriately. A Raspberry Pi would be able to connect with an Opteron and contribute. There also needs to be support for migrating executors/objects across the cluster to balance load. (this is not yet defined in p29 yet, add it)
+>
+> Some components needed for this might be usable in your monitoring of Hyper-V's CPU/etc.
+
 ## What holds for every item
 
 Claude's reading, all of it; item 1 may change it with a reason.
@@ -48,6 +55,9 @@ Claude's reading, all of it; item 1 may change it with a reason.
   input, and its parsers are fuzzed.
 - **Scale:** no work for one message, timer, join or loss grows with all members or all
   addresses ("tens of thousands", `plan/rules.md`).
+- **Members are unequal.** Processors, memory, disk, link and architecture differ from node to
+  node, and nothing on the wire or in a placement rule supposes otherwise. A small node is
+  a full member: it gets a small share, and does not slow the others down.
 - **Tested on simulated time:** every protocol runs in the deterministic network with seeds:
   partitions (one-sided ones too), lost, late and doubled messages, crashes, restarts with
   and without their disk, slow nodes, clocks that jump. The recorded history is checked
@@ -63,7 +73,10 @@ Claude's reading, all of it; item 1 may change it with a reason.
         check-quorum, learners and changes of membership; Multi-Paxos and its flexible
         quorums; EPaxos); placement (consistent and rendezvous hashing, a DHT, a directory);
         how Orleans, Akka Cluster, Service Fabric, etcd, Consul and FoundationDB fail, by
-        their own reports and by Jepsen's.
+        their own reports and by Jepsen's; load balance over unequal nodes (weighted
+        rendezvous hashing, two random choices, Orleans' resource-optimized placement and
+        its rebalancing of activations, Service Fabric's balancer), and how each one keeps
+        from moving things back and forth.
   - [ ] What each layer promises, and at how many members: a small group that agrees beside a
         large one that only knows of each other is the likely shape, to be shown or refuted.
   - [ ] The split into components, and which of them is useful to somebody with no cluster.
@@ -106,16 +119,46 @@ Claude's reading, all of it; item 1 may change it with a reason.
   - [ ] Storage behind one interface: memory for tests, PostgreSQL by the client of phase 12r,
         then the store of [phase 12e](phase-12e-transactional-store.md) when it exists.
   - [ ] Usable without executors, and executors without it.
-- [ ] 8. **REST for both**: executor and object functions as routes of `web`, with their
+- [ ] 8. **Health, capacity and balance** (the owner, 2026-12-29; the sub-items are Claude's
+      reading). A Raspberry Pi and a large server are in one cluster, and each carries what it
+      can.
+  - [ ] What a node can give and how loaded it is, as a component that is useful without a
+        cluster: processors and how busy they are, memory, storage, on Linux, on Windows and in
+        an image. It begins with what [phase 12r](phase-12r-benchmark-suite.md) builds to see
+        how busy an image is on Hyper-V.
+  - [ ] Processors that differ are made comparable by work that was done, not by counting
+        cores or megahertz; the design says how.
+  - [ ] Health is more than here or gone: a node that is slow, short of memory, throttled by
+        heat or about to stop says so or is noticed, and gets less before it gets nothing.
+  - [ ] Each member knows these of the others cheaply and somewhat late: what a decision on
+        old numbers costs is bounded (a herd that all goes to the node that was idle a second
+        ago). A member's word about itself is a claim: one that boasts can't draw all calls.
+  - [ ] A new executor or object goes to a node by capacity and load; its author can say
+        what it needs (memory, a device, a place near its data), and a node can say what it
+        never takes. One that fits nowhere is refused with the reason.
+  - [ ] Executors and objects move while they are used, to balance load, to empty a node before
+        it stops, and onto a node that has just joined. Calls under way end at the old node or
+        go on at the new one, never in both; a caller sees a delay and no error; state goes
+        along or is read again, between architectures too.
+  - [ ] Moving costs, so it is worth it or does not happen: a bound on moves at once, no
+        moving back and forth, one very busy address that no move helps is named to the
+        operator.
+  - [ ] What an operator sees and may do: each node's share and why, the last moves, a node
+        drained by hand, a weight set by hand.
+  - [ ] Shown on simulated time with nodes 1 : 50 apart: each one's load is near its share,
+        the tail of the latency is not the small node's, and a node that slows down or leaves
+        does not topple the next. Then a Pi 3B under QEMU beside the PC.
+- [ ] 9. **REST for both**: executor and object functions as routes of `web`, with their
       addresses in the path, typed bodies, errors as the web layer's own (a node lost, maybe
       done, a version that changed), and a guard for each function. Nothing is reachable from
       outside unless its author says so.
-- [ ] 9. **On every host**: members on Linux, Windows, KVM and Hyper-V in one cluster; an hour
+- [ ] 10. **On every host**: members on Linux, Windows, KVM and Hyper-V in one cluster; an hour
       with nodes killed at random, memory level.
-- [ ] 10. **Numbers**: calls a second and latency for an address on this node and on another,
+- [ ] 11. **Numbers**: calls a second and latency for an address on this node and on another,
       the time without a leader after a loss, traffic of an idle cluster at 3, 100 and 1,000
-      members (simulated); beside Orleans for calls, by the suite's rules.
-- [ ] 11. **Shown**: a guide for each product and one showcase in which a node is pulled while
+      members (simulated), how long a call waits for an executor that moves, and how soon a
+      new node carries its share; beside Orleans for calls, by the suite's rules.
+- [ ] 12. **Shown**: a guide for each product and one showcase in which a node is pulled while
       visitors watch.
 
 ## The owner's part

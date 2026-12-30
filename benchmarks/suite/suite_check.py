@@ -8,14 +8,15 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER --windows                        # servers and load tool on Windows
   suite_check.py FOLDER --hyperv                         # vtr's shop as a machine on Hyper-V
 
---hyperv adds a column to the table for Windows. How much such a machine computes and holds cannot
-be seen from outside, so its cells do not ask for that, and it has none for a share of processors.
+--hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
+How much memory it uses cannot be seen from outside, so its cells do not ask for that.
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
-memory. Whether other programs were in the way is not asked. When requests were still under way two
-seconds after the end, the cell works and says how many. What is there from an earlier run of the
-same folder stays in the table, until it is tried again.
+memory. Whether other programs were in the way is not asked. A request that got its answer late is
+no fault, and one that never got it is: the load tool waits for them after the end, as long as
+answers come (load/README.md). What is there from an earlier run of the same folder stays in the
+table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
@@ -45,8 +46,7 @@ compare = suite_page.compare
 WAYS = suite_page.WAYS
 SHARES = ','.join(map(str, suite_page.SHARES))
 CONNECTIONS = 32
-BUT = 'answers, but '  # the beginning of what is said of a cell that works
-YET = 'cannot be asked: '  # and of one that the server is known not to have; it is no fault
+YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
@@ -77,9 +77,8 @@ def rows_of(asked):
         **{name + '-rate': Row(its, '--rate', '200', title='%s, 200 a second')
            for name, its in asked.items() if name == its.scenario and name != 'login'},
         # `me` asks the databases least: three servers share theirs here, and could not get to
-        # 75 %. The search takes half a minute, so it is made once for each version of HTTP.
-        'shares': Row(asked['me'], '--server-cpu', SHARES, title='%s at ' + SHARES + ' %',
-                      ways=('https', 'h2', 'h3')),
+        # 75 %. The search takes half a minute for each way.
+        'shares': Row(asked['me'], '--server-cpu', SHARES, title='%s at ' + SHARES + ' %'),
         # The most connections are the last of their start: a server may still answer them when the
         # load has gone.
         **dict(sorted(((name, its) for name, its in alone.items() if name != its.asked.scenario),
@@ -102,21 +101,15 @@ def take_windows():
 
 NOT_CROSSED = textwrap.wrap(
     'Not tried together, since that would take hours: a share of the processors with other calls '
-    'than `me`, or without TLS; many connections, many requests at once, or 2 processors with '
+    'than `me`; many connections, many requests at once, or 2 processors with '
     'other calls than `browse`.', 96)
-
-
-def has_cell(name, row):
-    """Of a machine nobody outside sees how full its processor is, and it has one."""
-    return name not in suite.MACHINES or (
-        ROWS[row].on == 1 and '--server-cpu' not in ROWS[row].options)
 
 
 def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
     are. `stores`: its requests ask PostgreSQL. `seen`: the server is a program that the load tool
-    can look at."""
-    needed = [*(['server_share', 'server_memory'] if seen else []),
+    can look at. A machine says itself how much it computed, and nothing of its memory."""
+    needed = ['server_share', *(['server_memory'] if seen else []),
               *(['databases_share'] if stores else [])]
     loads = file['loads']
     if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):
@@ -137,19 +130,12 @@ def fault_of(file, shares, stores=True, seen=True):
             for what in needed:
                 if run.get(what) is None:
                     return 'the load tool does not say: ' + what.replace('_', ' ')
+            if run['unanswered']:  # a limit of the server's when whole connections had none
+                silent = re.search(r'^[\d,]+ of the [\d,]+ connections never had an answer',
+                                   load.get('report', ''), re.MULTILINE)
+                return silent.group() if silent else '%s of %s requests never had an answer' % (
+                    '{:,}'.format(run['unanswered']), '{:,}'.format(run['asked']))
     return ''
-
-
-def left_over(file):
-    """What is said of a cell that works when requests had no answer at the end; else empty."""
-    runs = [run for load in file['loads'] for run in load['runs']]
-    many = sum(run['unanswered'] for run in runs)
-    return '%s%s of %s requests under way at the end' % (
-        BUT, '{:,}'.format(many), '{:,}'.format(sum(run['asked'] for run in runs))) if many else ''
-
-
-def works(why):
-    return why == '' or (why or '').startswith(BUT)
 
 
 def why_none(name):
@@ -208,7 +194,7 @@ class Part:
         suite.keep_json(self.file, self.cells)
 
     def cell(self, shop, row, way):
-        """Why it does not work, or what is to be said of it all the same (BUT); empty: it does."""
+        """Why it does not work; empty: it does."""
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
@@ -225,7 +211,7 @@ class Part:
         try:
             file = readable.read(base + '.json')
             return fault_of(file, '--server-cpu' in ROWS[row].options, ROWS[row].asked.stores,
-                            seen=self.name not in suite.MACHINES) or left_over(file)
+                            seen=self.name not in suite.MACHINES)
         except readable.Unreadable as why:
             return str(why)
 
@@ -237,20 +223,20 @@ class Part:
             while cells:
                 row, way = cells.pop(0)
                 why = self.cell(shop, row, way)
-                if not works(why) and '--server-cpu' in ROWS[row].options and (
+                if why and '--server-cpu' in ROWS[row].options and (
                         shop.server.poll() is None):
                     why = self.cell(shop, row, way)  # other programs can hide the rate
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if works(why) and self.made.strayed(shop):
+                if not why and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
     def run(self, rows, ways):
         asked = {}  # what one start can answer: the same program on as many processors
         for row in ROWS:
-            for way in ways if row in rows and has_cell(self.name, row) else ():
+            for way in ways if row in rows else ():
                 if way not in ROWS[row].ways:
                     continue
                 if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
@@ -275,15 +261,14 @@ def table_of(cells, servers, rows, ways):
     whys = []
 
     def text(name, row, way):
-        if way not in ROWS[row].ways or not has_cell(name, row):
+        if way not in ROWS[row].ways:
             return '-'
         why = cells[name].get('%s %s' % (row, way))
         if not why:
             return '?' if why is None else 'ok'
         if (name, why) not in whys:
             whys.append((name, why))
-        mark = '-' if why.startswith(YET) else 'ok' if works(why) else ''
-        return '%s%d)' % (mark, whys.index((name, why)) + 1)
+        return '%s%d)' % ('-' if why.startswith(YET) else '', whys.index((name, why)) + 1)
 
     lines = [[ROWS[row].title, *(text(name, row, way) for name in servers for way in ways)]
              for row in rows]
@@ -352,7 +337,6 @@ def words_of(said, name, i):
             str(i), '--ways', said.ways, '--rows', said.rows,
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
-            *(['--h3-to-machine'] if said.h3_to_machine else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -391,27 +375,23 @@ def main():
                         help='the servers and the load tool are programs of Windows')
     machines = parser.add_mutually_exclusive_group()
     machines.add_argument('--hyperv', action='store_true',
-                          help="vtr's shop as a machine on Hyper-V, and the load tool on Windows")
+                          help="vtr's shop as a machine on Hyper-V, and the load tool on Windows, "
+                               'which may ask about its firewall when it comes to HTTP/3 '
+                               '(leave h3 out of --ways, and it has no reason to)')
     machines.add_argument('--machine', metavar='COMMAND',
                           help='the same with a machine that this command starts in WSL, as '
                                'servers/vtr/image.py does')
-    parser.add_argument('--h3-to-machine', action='store_true',
-                        help='with --hyperv: asks it over HTTP/3 too. Windows may ask about its '
-                             'firewall then, so the person at the screen has to have said yes')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     said = parser.parse_args()
     machine = None
-    if said.h3_to_machine and not said.hyperv:
-        raise suite.Cannot('--h3-to-machine goes with --hyperv')
     if said.windows or said.hyperv or said.machine:
         said.windows = True
         take_windows()
     if said.hyperv or said.machine:
-        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''),
-                                                    said.h3_to_machine)
+        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
     if said.list:
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0

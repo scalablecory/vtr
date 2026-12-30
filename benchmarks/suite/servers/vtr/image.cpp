@@ -1,11 +1,13 @@
-// The shop as a program that needs no operating system: an image for a PC with one processor and an
-// Intel network card. image.py starts it in QEMU, with the words that the shop on Linux is given.
+// The shop as a program that needs no operating system: an image for a PC with an Intel network
+// card. image.py starts it in QEMU, with the words that the shop on Linux is given.
 #include <cstdint>
 #include <exception>
 #include <string_view>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/net_config/watched_board.hpp>
+#include <vtr/platform/multicore_board.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/time/time.hpp>
 
@@ -61,7 +63,8 @@ void print_line(std::string_view line) {
 } // namespace
 
 int vtr::platform::app_main() noexcept try {
-  static pc_board<e1000::e1000e_chip> pc;
+  using board = pc_board<e1000::e1000e_chip, platform::mmio_again>;
+  static net::watched_board<platform::multicore<board>> pc;
   static pc_clock clock(pc.loop());
   return shop::run_image(pc, clock, &print_line);
 } catch (const std::exception& e) {

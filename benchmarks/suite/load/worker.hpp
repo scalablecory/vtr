@@ -16,7 +16,8 @@
 // comes since the run's start is seen. In the closed loop a request is due when its place is free:
 // one that the server lets wait for a stream has that wait in its time. Each ends as exactly one of
 // the ways that tally.hpp counts. What the server gets done in a second is counted by the moment
-// of the answer.
+// of the answer, so what comes after the measured time is in the times alone: it is waited for as
+// long as answers come (quiet_ends).
 //
 // What the requests speak is the `Wire`: http1, http2 or http3 (the files of these names). Several
 // at once on a connection are a pipeline with the first and streams with the others. What is sent
@@ -77,7 +78,7 @@ struct part {
   std::size_t thread = 0;
   vtr::time::duration settles{};                        // before the measured time; may be none
   vtr::time::duration measured = vtr::time::seconds(1); // more than none
-  vtr::time::duration patience = vtr::time::seconds(2); // for late answers after the measured time
+  vtr::time::duration patience = quiet_ends;            // after the last answer, when all is over
   thread_use (*thread_until_now)() = nullptr;           // what this thread has used so far
   std::size_t pieces = 0; // of the measured time, each with a tally of its own (tally::pieces)
   bool warms = false;     // this run warms the server up (scenario::next)
@@ -202,9 +203,13 @@ private:
     (void)co_await loop_->sleep_until(end_);
     const thread_use after = until_now();
     seen_.used = {after.computed - before.computed, after.in_line - before.in_line};
-    while (!all_ended() && loop_->now() < end_ + what_.patience)
+    answered_ = end_;
+    while (!all_ended() && loop_->now() < answered_ + what_.patience &&
+           loop_->now() < end_ + waits_at_most)
       (void)co_await loop_->sleep_for(tick);
     stopped_ = loop_->now();
+    seen_.rest = answered_ - end_;
+    seen_.rest_went_on = !all_ended() && stopped_ < answered_ + what_.patience;
     while (what_.looked != nullptr && !what_.looked->load() && loop_->now() < end_ + what_.patience)
       (void)co_await loop_->sleep_for(tick);
     scope.cancel();
@@ -284,6 +289,8 @@ private:
       }
     }
     --under_way_;
+    if (how != end::lost && how != end::cut_off && how != end::crossed)
+      answered_ = now;
     if (what_.beats != nullptr)
       what_.beats->beat(now - one.due);
     if (what_.right->of != nullptr) {
@@ -401,6 +408,7 @@ private:
   std::deque<link> links_;
   std::size_t tried_ = 0; // the links whose first connection was made, or failed
   instant from_ = instant::max(), end_ = instant::max(), stopped_{};
+  instant answered_{}; // when the last answer came
   // With a rate: the connections with so many requests under way, for each number. In each list
   // the one that has waited for longest is first.
   std::vector<std::list<link*>> with_;

@@ -77,16 +77,29 @@ class AllTest(unittest.TestCase):
         self.assertEqual(check[2:], ['--servers', 'vtr,tokio,aspnet'])
         self.assertEqual(connections[4:], ['--division', '1/1/1'])
         self.assertEqual(measure[1:], [
-            os.path.join(self.folder, 'measure'), '--servers', 'vtr,tokio,aspnet', '--division',
-            '1/1/1', '--ways', 'h2', '--starts', '5', '--rows', 'me,db'])
-        self.assertIn('The page is %s/measure/page.txt.' % self.folder, said)
+            os.path.join(self.folder, 'measure-h2-me-db'), '--servers', 'vtr,tokio,aspnet',
+            '--division', '1/1/1', '--ways', 'h2', '--starts', '5', '--rows', 'me,db'])
+        self.assertIn('The page is %s/measure-h2-me-db/page.txt.' % self.folder, said)
+
+    def test_the_baseline_is_by_all_five_ways(self):
+        self.go('--only', 'measure')
+        self.assertIn('http1,https,h2c,h2,h3', self.ran[-1])
+        self.assertEqual(self.ran[-1][1], os.path.join(self.folder, 'measure'))
+
+    def test_one_way_a_night_uses_what_the_first_steps_found(self):
+        self.go('--ways', 'h2')
+        self.assertEqual(self.names(), ALL)
+        self.go('--ways', 'h3')
+        self.assertEqual(self.names(), ALL[2:])  # connections.py goes on in its own folder
+        self.assertEqual(self.ran[-1][1], os.path.join(self.folder, 'measure-h3'))
 
     def test_a_try_goes_through_all_steps_in_folders_of_its_own(self):
         os.makedirs(os.path.join(self.folder, 'try-connections'))
         found = os.path.join(self.folder, 'try-connections/settings.json')
         with open(found, 'w', encoding='utf-8'):
             pass
-        for words, rows in ((['--try'], 'me,db,connections'), (['--try', '--rows', 'buy'], 'buy')):
+        for words, rows, its in ((['--try'], 'me,db,connections', 'try-measure'),
+                                 (['--try', '--rows', 'buy'], 'buy', 'try-measure-buy')):
             said = self.go(*words)
             self.assertEqual(self.names(), ALL)
             trial, check, connections, measure = self.ran
@@ -94,10 +107,10 @@ class AllTest(unittest.TestCase):
             self.assertEqual(check[4:], ['--rows', rows])
             self.assertEqual((connections[1], connections[-1]),
                              (os.path.join(self.folder, 'try-connections'), '--try'))
-            self.assertEqual(measure[1], os.path.join(self.folder, 'try-measure'))
+            self.assertEqual(measure[1], os.path.join(self.folder, its))
             self.assertIn('--try', measure)
             self.assertEqual(measure[-2:], ['--settings', found])
-            self.assertIn('The page is %s/try-measure/page.txt.' % self.folder, said)
+            self.assertIn('The page is %s/%s/page.txt.' % (self.folder, its), said)
         self.go()  # what was tried with some rows is no trial of all
         self.assertEqual(self.names(), ALL)
 

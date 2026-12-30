@@ -223,12 +223,12 @@ python3 benchmarks/suite/suite_check.py FOLDER
 ```
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
-set rate, at 25, 50 and 75 % of a processor, with many connections and with many requests
-at once. A table says which work, and why the others do not. A server that still had
-requests to answer two seconds after the end works, and the table says how many. It takes
-ten minutes, or less with `--servers`, `--ways` and `--rows`, and may run on a busy
-computer: its numbers mean nothing. Programs that are not built from the sources that are
-there are refused, with the command that builds them.
+set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with many
+requests at once. A table says which work, and why the others do not. A request that got
+its answer late is no fault, and one that never got it is. It takes ten minutes, or less
+with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
+nothing. Programs that are not built from the sources that are there are refused, with the
+command that builds them.
 
 ### On Windows
 
@@ -259,12 +259,12 @@ python3 benchmarks/suite/suite_check.py FOLDER --hyperv
 This starts vtr's shop as a machine of its own, without an operating system, and adds a
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
-`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
-holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
-puts it on processors of its own choice. It is asked over HTTP/3 with `--h3-to-machine`
-alone: for that a program on Windows opens a UDP port to another machine, and Windows may
-ask about its firewall. So the person at the screen has to agree to it first.
-The column needs the runner of `tools/hyperv/README.md`.
+`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes it
+says itself; how much memory it uses, nobody does. It has a core for each processor that a
+server gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
+program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
+ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column
+needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -288,16 +288,17 @@ no other, and `--try` goes through all of them with three rows and loads of a se
 The measurement alone is
 
 ```sh
-python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https
+python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https,h2c,h2,h3
 ```
 
 This makes the baseline: ten starts of each server of the suite in turns, by each version
-of HTTP, and a page that begins with who answers more. It first asks each server whether
-it does what the contract says. The three numbers are the cores of the server, of this
-program and of the databases. The same command goes on in a folder that was begun, and
-`--starts 1` tries everything in a few minutes. Two servers are judged by `compare.py`,
-each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
-could not be measured stands there with its reason.
+of HTTP, at full load and at 25, 50 and 75 % of the server's processors, and a page that
+begins with who answers more. It first asks each server whether it does what the contract
+says. The three numbers are the cores of the server, of this program and of the databases.
+The same command goes on in a folder that was begun, and `--starts 1` tries everything in
+some 10 minutes for each server. Two servers are judged by `compare.py`, each pair at 1 in
+300, so that a page of three names a wrong difference in 1 of 100. What could not be
+measured stands there with its reason.
 
 Its requests are those of `browse`. `--rows me,db,at-once` measures others instead, each
 in a folder of its own with its own page, and FOLDER/page.txt has the first lines of all.
@@ -307,9 +308,10 @@ TechEmpower's tests go to the two programs that follow its entries, and to vtr's
 (`../programs.py`).
 
 `--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and rates that nobody looked for: a minute for each
-row, or half an hour for `--rows all`. It says whether everything works, on a busy computer too, and
-its page says at the top that the numbers mean nothing.
+each server, two seconds of warm-up and rates that nobody looked for: two minutes for each
+row by all five ways, or three quarters of an hour for `--rows all`. It says whether
+everything works, on a busy computer too, and its page says at the top that the numbers
+mean nothing.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
@@ -504,6 +506,11 @@ it says "at least so much longer", or nothing.
   looks at the start and after each run. How many threads the server has does not matter.
   Give two servers that you compare the same processors. A container that may use less
   than its processors is not seen: say so with `--server-processors`.
+- **A machine without an operating system** says itself how long its cores computed, by
+  `/counters` of `../contract.md`. The program asks so when nothing on this computer
+  listens at the address and a `--scenario` is named: at the start, and at both ends of
+  each run on a connection of its own. Its cores then stand where a program has threads.
+  What the hypervisor computes for the machine, as to carry its packets, is not in it.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -534,8 +541,13 @@ it says "at least so much longer", or nothing.
   both at one `--rate`.
 - **Without `--rate` the times are those of a full server.** They grow with the number of
   connections, and say little about how long people wait.
-- **`>` before a time:** some requests had no answer 2 seconds after the end, so the true
-  time is longer.
+- **After the end** the program waits for the answers that are still due, as long as they
+  come: until none has come for 5 seconds, and for 30 seconds at most. They are in the
+  times and not in the requests a second, and a line says how long they took when it was
+  over a second (`rest_seconds` in the file). A full server with 10,000 requests under way
+  needs seconds for them, and that is no fault.
+- **`>` before a time:** some requests never had an answer, or none in those 30 seconds,
+  so the true time is longer.
 - **The program's own delay** is told when it is over a tenth of the times, with a rate
   and without: a request had its place and went out later. The run is marked then. The
   program says too when it waited for a processor that another program had, and when a
@@ -574,6 +586,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
   listens on the port with its children, what they compute, and the datagrams it lost.
+- `machine_times.hpp`, `machine_times.cpp`: the same of a machine without an operating
+  system, which is asked for it.
 - `built.hpp`, `built_linux.cpp`: whether a server of the suite is of the sources that are
   there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
   process, so one of another user goes unchecked.
@@ -607,7 +621,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_histogram_test` (13 cases): the percentiles against a sorted list of the same
   times; the schedule's rate and spread; when a warm-up is over; which thread gets a due
   request; the reader of answers at every cut.
-- `load_worker_test` (28 cases): whole runs on virtual time with exact answers: the server
+- `load_worker_test` (29 cases): whole runs on virtual time with exact answers: the server
   that stands still with a rate and without, a rate that is not held, the same times with
   one, two and eight threads, pipelines, wrong, broken and dropped answers, a page with a
   clock, connections that end, nobody there, a server that never answers.
@@ -675,6 +689,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_no_share_test`: the servers for which there is no rate for a share: a process
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
+- `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
+  whose process the program cannot see, and a server that says nothing of cores.
+  `load_machine_times_test` (2 cases): which answers of a machine are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

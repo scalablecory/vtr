@@ -519,7 +519,16 @@ TEST_CASE("load: a rate that was not held, and what went wrong, stand under the 
   CHECK(!has(text, "fewer --connections"));
   CHECK(has(text, "\n100 requests (1.0 %) got a content of another length"));
   CHECK(has(text, "\n1,000 requests (10.0 %) got lost"));
-  CHECK(has(text, "\n797 requests (8.0 %) had no answer"));
+  CHECK(has(text, "\n797 requests (8.0 %) never had an answer: after the end this program waited "
+                  "until none had come for 5 seconds. The wait so far is in the times above.\n"));
+  CHECK(!has(text, "The last answer came"));
+  seen.rest = 30_s;
+  seen.rest_went_on = true;
+  const std::string slow = told(what, {seen});
+  CHECK(has(slow, "\n797 requests (8.0 %) had no answer 30 seconds after the end, while others "
+                  "still got theirs. The wait so far is in the times above.\n"));
+  CHECK(has(slow, "\nThe last answer came 30.0 s after the end. What came after the end is in the "
+                  "times above, and not in the requests a second.\n"));
   CHECK(has(text, "\n12 times the server did not take a connection. Why, the last time: "
                   "CONNECTION_REFUSED.\n"));
   seen.failed_connects = 1;
