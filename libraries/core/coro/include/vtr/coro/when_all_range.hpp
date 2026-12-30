@@ -22,7 +22,9 @@
 // The rest is as in when_all.hpp. The first exception is kept and rethrown from the await
 // when all have finished, and later ones are released unseen; the other tasks run on, and
 // what they returned is gone. A task's frame goes when the task ends, and with it what it was
-// given by value: a permit that it held is free for the others.
+// given by value: a permit that it held is free for the others. When that lets the next task
+// go on at once, and so on, each stands on the stack of the one before: some 80 to 340 bytes
+// a task, 40 to 168 KB for 500.
 //
 // Each task is one that has not been started: one that waits for something already would be
 // resumed as if that had come. Nothing checks it.
@@ -221,9 +223,10 @@ inline constexpr auto returns_nothing = [](std::size_t) { return keep_only{}; };
 } // namespace detail
 
 // Await it at once, and once. It takes the tasks out of the span, whose room has to outlive the
-// wait. Leave the places alone while it lasts: a task that is given up or moved away then ends
-// the program. Destroying the coroutine that awaits destroys those that have not ended, the last
-// one first; none of them may do it.
+// wait. Leave the places alone while it lasts: a task that is given up or moved to another
+// variable then ends the program, and one that is awaited there breaks it unsaid.
+// Destroying the coroutine that awaits destroys those that have not ended, the last one first;
+// none of them may do it.
 // Throws: the first exception a task let escape, once all have finished; out_of_space when a
 // frame around a task is refused: then no task has run, and all are still in the span.
 template <std::size_t N>

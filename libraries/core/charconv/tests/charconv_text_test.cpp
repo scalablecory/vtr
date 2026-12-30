@@ -192,4 +192,5 @@ TEST_CASE("a text compares, copies and takes characters from another library") {
   CHECK_EQ(all_of(copy), "xyz");
   CHECK_EQ(cc::text<3>::capacity, std::size_t{3});
   CHECK_EQ(all_of(cc::text<3>([](std::span<char, 3>) { return std::size_t{0}; })), "");
+  CHECK_EQ(all_of(cc::text<3>()), "");
 }

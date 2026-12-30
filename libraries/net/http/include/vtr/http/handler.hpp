@@ -14,6 +14,7 @@
 #include <utility>
 #include <vtr/arena/arena.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/parser.hpp>
 #include <vtr/http/prepared.hpp>
@@ -420,6 +421,15 @@ public:
       more_.clear(response_more::part::body);
     }
   }
+  // For what writes a whole body in steps while other code can do the same (a page, and the
+  // error page of a function that it calls): drops the body, a forwarded one too, and gives
+  // the caller its turn. Whose turn is not the last any more writes nothing and drops nothing.
+  [[nodiscard]] std::uint32_t begin_body() noexcept {
+    forwarded_ = {};
+    clear_body();
+    return ++body_turn_;
+  }
+  [[nodiscard]] std::uint32_t body_turn() const noexcept { return body_turn_; }
   // Sends a retained buffer as the whole body, without copying it (anything written
   // before is discarded). The budget is refunded once it has been sent.
   void forward(retained r) noexcept {
@@ -441,6 +451,7 @@ private:
   [[gnu::noinline, gnu::cold]] bool write_more(std::string_view s) noexcept;
   vtr::lease* buf_;
   retained forwarded_;
+  std::uint32_t body_turn_ = 0; // of who began the body last
 };
 
 template <class H>

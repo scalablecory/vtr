@@ -181,6 +181,11 @@ costs that no trace asks for stay in 12k, 12j and 17.
         `raise`, at three places of the shop.
   - [ ] `json`: a moment (`utc_time`) as a member, with `T` and `Z`.
   - [ ] `web`: a parameter that is the token of `Authorization: Bearer`.
+  - [ ] `web`: a refusal as a page. A site shows its visitors its "not found" page more
+        carefully than most, and a refusal handler (`refusals.hpp`) gives a text alone: it
+        has no response that a `web::page` could be written into (decision 0290).
+  - [ ] `web`: 47 mutation entries of how a page's piece is read at compile time were
+        written and have not run (30 minutes at most); none is in the spec.
   - [ ] The shop's `place` has four `std::vector`s beside the request's arena, and keys of
         the cache are `std::string`s: allocations that a request need not make.
 - [ ] 14. For the suite, from the self-reviews of vtr's shop (2026-12-29):
@@ -344,7 +349,10 @@ and the last round's hardware are not in what was read. The first item settles t
         the project's own runs: `benchmarks/suite/techempower.md`, the second part of the
         suite's contract.
 - [x] The seven tests beside the shop on the benchmark suite's other two servers, checked by its... (done: plan/done/phase-16-performance-loop.md)
-  - [ ] vtr's `/fortunes` and `/cached-queries`, by decisions 0290 and 0291.
+  - [x] vtr's `/fortunes` (decision 0290) and `/cached-queries`, whose cache is the
+        program's own (2026-12-29).
+    - [ ] The cache as a library, by decision 0291, after the baseline: the rules ask for
+          one that people of the platform use, and the other two servers have that.
 - [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
       implemented techempower so you should probably do exactly what they're doing for the
       best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode
