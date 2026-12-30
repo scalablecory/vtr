@@ -2,8 +2,9 @@
 
 The server that [the contract](../../contract.md) describes, on every processor that it is
 given, over HTTP/1.1 and HTTP/2, plain and by TLS. It also has the seven of [TechEmpower's
-tests](../../techempower.md). On Linux it passes both parts of `conformance.py` in all
-four ways. Not done yet: HTTP/3, a run of `conformance.py` on Windows, and a measurement.
+tests](../../techempower.md). On Linux it passes both parts of `conformance.py` over
+HTTP/1.1, plain and by TLS, and not yet over HTTP/2: `/fortunes` ends the server there. Not
+done yet: HTTP/3, a run of `conformance.py` on Windows, and a measurement.
 
 ```sh
 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
