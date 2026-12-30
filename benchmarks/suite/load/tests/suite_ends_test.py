@@ -106,6 +106,17 @@ class Test(unittest.TestCase):
         self.assertEqual(suite_ends.not_apart({'server': {0, 1}, 'load': {1}, 'databases': {2}}),
                          'load and server share processors')
 
+    def test_the_suite_that_is_told_which_server_to_start_is_not_that_server(self):
+        """It would be ended for the server, and be found on the load tool's processors."""
+        code = "import subprocess, time; subprocess.Popen(['sleep', '31']); time.sleep(33)"
+        its = suite_ends.Run([sys.executable, '-c', code, '--program', 'tokio=sleep'],
+                             set(self.given), {})
+        self.addCleanup(its.close)
+        its.wait_for(lambda: 'sleep 31 ' in its.there().values(), 'the server')
+        self.assertEqual([its.there()[number] for number in its.called('sleep')], ['sleep 31 '])
+        self.assertTrue(suite_ends.runs('/a/shop --listen 1', '/a/shop'))
+        self.assertFalse(suite_ends.runs('suite.py --program tokio=/a/shop', '/a/shop'))
+
     def test_a_shell_with_too_few_processors_is_told_so_at_the_start(self):
         done = subprocess.run(
             [*self.words('load')['words']], capture_output=True, text=True, check=False,

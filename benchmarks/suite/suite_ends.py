@@ -91,6 +91,11 @@ def not_apart(places):
                      for other in names[i + 1:] if places[one] & places[other])
 
 
+def runs(words, program):
+    """Whether they are of the program, and not of a suite that is told `--program tokio=` it."""
+    return program in words and '=' + program not in words
+
+
 def is_database(words):
     """Whether they are of a database, and not of who asks one or is told where it is."""
     return words.startswith('postgres: ') or any(
@@ -151,7 +156,7 @@ class Run:
 
     def called(self, program):
         """The numbers of those here that have this among their words."""
-        return [number for number, words in self.there().items() if program in words]
+        return [number for number, words in self.there().items() if runs(words, program)]
 
     def wait_for(self, ready, what):
         until = time.monotonic() + START
@@ -176,7 +181,7 @@ class Run:
         threads, places = {}, {}
         for number, words in self.there().items():
             role = 'databases' if is_database(words) else next(
-                (role for role, program in self.programs.items() if program in words), None)
+                (role for role, program in self.programs.items() if runs(words, program)), None)
             with contextlib.suppress(OSError):  # it has ended meanwhile
                 for thread in os.listdir('/proc/%d/task' % number):
                     its = os.sched_getaffinity(int(thread))
