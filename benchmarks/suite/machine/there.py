@@ -16,11 +16,12 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 SUITE = os.path.dirname(HERE)
 sys.path[:0] = [SUITE]
+import consumed  # noqa: E402
 import control  # noqa: E402
 import database  # noqa: E402
 
-FILES = ('database.py', 'installed.py', 'contract.md', 'techempower.md', 'data.sql',
-         'techempower.sql', 'looks.py', 'machine/serve.py')
+FILES = ('database.py', 'consumed.py', 'installed.py', 'contract.md', 'techempower.md',
+         'data.sql', 'techempower.sql', 'looks.py', 'machine/serve.py')
 PATIENCE = 300  # seconds for one call: the first start makes the data
 
 
@@ -59,6 +60,11 @@ class Databases(database.Databases):
 
     def log_size(self):
         return int(self.way.run('stat', '-c', '%s', self.there + '/run/postgres.log'))
+
+    def takes(self):
+        """There, and what the programs of this side write here."""
+        tables, log, files = self.call('takes')
+        return [tables, log, files + consumed.size_of(self.sockets)]
 
     def log_from(self, begin):
         return self.way.run('tail', '-c', '+%d' % (begin + 1), self.there + '/run/postgres.log')

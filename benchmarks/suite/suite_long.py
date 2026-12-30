@@ -257,10 +257,11 @@ class Long(suite.Suite):
         return seen['why'] or why
 
     def watch_of(self, shop):
-        """It looks at the disks of a run and ends the server when one is nearly full."""
-        cluster = shop.data.cluster
-        log, disks = os.path.join(cluster, 'pg_wal'), {"the databases' disk": cluster}
-        if os.stat(self.folder).st_dev != os.stat(cluster).st_dev:
+        """It looks at the disks of a run and ends the server when one is nearly full. The disk of
+        a machine of the databases is not among them: nothing else is on it, and when it is full
+        the run ends and says so (there.py)."""
+        disks = {} if suite.place.of() else {"the databases' disk": shop.data.cluster}
+        if os.stat(self.folder).st_dev not in [os.stat(its).st_dev for its in disks.values()]:
             disks['the disk of FOLDER'] = self.folder
         if os.path.isdir(WINDOWS):
             disks["Windows' disk"] = WINDOWS
@@ -269,9 +270,7 @@ class Long(suite.Suite):
             return (consumed.written_on_windows(shop.server.there()[1]) if self.on_windows else
                     consumed.written_by(shop.server.pid)) if shop.server.poll() is None else None
         return consumed.Watch(
-            {consumed.CLUSTER: lambda: consumed.size_of(cluster, but=(log,)),
-             consumed.LOG: lambda: consumed.size_of(log),
-             consumed.RUN: lambda: consumed.size_of(shop.data.sockets)}, disks,
+            shop.data.takes, disks,
             lambda: list(map(int, shop.data.sql(consumed.TABLES).split('|'))), written,
             shop.server.kill)
 

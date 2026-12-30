@@ -34,6 +34,7 @@ import sys
 import tempfile
 import time
 
+import consumed
 import installed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -362,6 +363,12 @@ class Databases:
         with open(name + '.new', 'wb') as f:
             f.write(content)
         os.replace(name + '.new', name)
+
+    def takes(self):
+        """The bytes on the disk of each of consumed.PLACES."""
+        log = os.path.join(self.cluster, 'pg_wal')
+        return [consumed.size_of(self.cluster, but=(log,)), consumed.size_of(log),
+                consumed.size_of(self.sockets)]
 
     @classmethod
     def that_run(cls):

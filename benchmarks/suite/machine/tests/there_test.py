@@ -10,6 +10,8 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -21,6 +23,7 @@ from unittest import mock
 
 MACHINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [MACHINE, os.path.dirname(MACHINE)]
+import consumed  # noqa: E402
 import control  # noqa: E402
 import database  # noqa: E402
 import in_hyperv  # noqa: E402
@@ -38,9 +41,36 @@ def alive():
     return os.path.exists(master) and open(master, encoding='utf-8').read() == 'alive'
 if '-M' in words and not os.path.exists(master):
     open(master, 'w', encoding='utf-8').write('alive')
+    sys.stdin.read()  # it ends with its command, `cat`
 elif '-M' not in words and not alive():
     sys.exit(255)
 '''
+
+
+# Connects by a thread, says who has the connection, and waits to be killed.
+KILLED = '''import sys, threading, time
+sys.path[:0] = [%r]
+import control
+way = control.Control('key', 'ssh-ed25519 AAAA', ['-p', '7'])
+each = threading.Thread(target=way.connect)
+each.start()
+each.join()
+print(way.master.pid, flush=True)
+time.sleep(20)
+'''
+
+
+def lives(pid):
+    """A program that has ended may still be a zombie, which no process here collects."""
+    try:
+        return pathlib.Path('/proc/%d/stat' % pid).read_text('ascii').rpartition(')')[2][1] != 'Z'
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+
+
+def end_by_force(pid):
+    with contextlib.suppress(ProcessLookupError):
+        os.kill(pid, signal.SIGKILL)
 
 
 def folder_of(test):
@@ -84,6 +114,24 @@ class Connection(unittest.TestCase):
         self.way.connect()
         self.assertLess(time.monotonic() - begun, 10)
         self.assertEqual(len(self.masters()), 1)
+
+    def test_a_program_that_is_killed_leaves_no_connection(self):
+        """It would keep the machine up: that ends only without any."""
+        program = subprocess.Popen(
+            [sys.executable, '-c', KILLED % MACHINE], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(program.stdout.close)
+        self.addCleanup(program.wait)
+        self.addCleanup(program.kill)
+        master = int(program.stdout.readline())
+        self.addCleanup(end_by_force, master)
+        time.sleep(0.3)  # the thread that made it has ended: the connection is the program's
+        self.assertTrue(lives(master))
+        self.assertNotEqual(os.getsid(master), os.getsid(program.pid), 'Ctrl-C would reach it')
+        program.kill()
+        end = time.monotonic() + 5
+        while lives(master) and time.monotonic() < end:
+            time.sleep(0.02)
+        self.assertFalse(lives(master))
 
     def test_it_says_whether_the_machine_was_told_to_end(self):
         self.assertTrue(self.way.close(turn_off=True))
@@ -211,6 +259,24 @@ class There(unittest.TestCase):
                   self.assertRaises(control.Lost) as lost):
                 its.call('stop')
             self.assertEqual(str(lost.exception), 'the databases\' machine ' + told)
+
+    def test_what_they_take_of_the_disk_is_what_they_take_there(self):
+        its = object.__new__(there.Databases)
+        its.sockets, its.cluster = folder_of(self), '/nowhere'
+        with open(os.path.join(its.sockets, 'load.log'), 'wb') as f:
+            f.write(b'x' * 40_000)
+        here = consumed.size_of(its.sockets)
+        self.assertGreaterEqual(here, 40_000)
+        its.call = {'takes': [7_000_000, 9_000, 500]}.get
+        self.assertEqual(its.takes(), [7_000_000, 9_000, 500 + here])
+
+    def test_the_files_that_go_there_need_no_other(self):
+        folder = folder_of(self)
+        for each in there.FILES:
+            shutil.copy(os.path.join(there.SUITE, each), folder)
+        done = subprocess.run([sys.executable, '-c', 'import serve, looks'], cwd=folder,
+                              capture_output=True, text=True, check=False)
+        self.assertEqual((done.returncode, done.stderr), (0, ''))
 
     def test_their_logs_come_here_unless_the_machine_is_gone(self):
         its = object.__new__(there.Databases)
