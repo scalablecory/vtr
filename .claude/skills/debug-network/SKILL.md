@@ -8,6 +8,10 @@ description: How to debug vtr networking (native stack, DHCP, mDNS, HTTP, virtio
 Work from the most deterministic setup to the least. Each step down costs more time per
 iteration and loses reproducibility.
 
+What fails on one host alone starts with a table of what differs from the host where it
+works (memory, card, clock, settings), the last changed setting on top, and with the last
+good run, found by its file.
+
 ## 1. Reproduce in the simulator first
 The simulator is deterministic: a seed reproduces a failure exactly, and virtual time
 makes hour-long timers instant.

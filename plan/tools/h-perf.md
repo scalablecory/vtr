@@ -10,6 +10,12 @@
 - [ ] **H67.** `conformance.py --cores 1,4` asks one server after another, and the race
   finder of `/cached-queries` (`race.py`, a scratch script) stands in the suite. (12r shop
   everywhere self-review, 2026-12-29.)
+- [ ] **H68.** `suite_check.py --hyperv` first runs `hyperv_cached_ram_demo` with the
+  table's memory, and prints the uncached pages and the slowest load. (12r many
+  connections self-review, 2026-12-30.)
+- [ ] **H69.** The image's profile (samples by part, the time of a load in 8 and 512 MiB;
+  branch `many-profile`) as an option of the shop's image, printed at its end alone. It
+  found the uncached RAM. (The same.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

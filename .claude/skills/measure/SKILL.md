@@ -122,6 +122,11 @@ Counters added for a search print at most one line a second, and the rate is tak
 with and once without them before anything is read from them. A counter of the host's
 devices names, in its output, the device that is meant.
 
+An image on a new host, or with another size of memory, runs `cached_ram_demo` first (on
+Hyper-V `hyperv_cached_ram_demo`): seconds, and it says whether its RAM is cached. When the
+instructions are the same as elsewhere and the time is many times longer, that is the first
+look, before any theory about the network.
+
 Code that grew: before moving a function out of line to save bytes, check with `nm` on the
 base image that it is not already a single out-of-line copy. To find what a feature costs,
 build the program with the feature disabled and diff the two ELFs

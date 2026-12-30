@@ -25,6 +25,9 @@ Windows machine, which needs it.
       dropped log records left unexplained.
 - [ ] The numbers on both, beside Linux and Windows on the same machine, from phase 12r's
       suite, with a reason for each row that vtr loses.
+- [ ] One image test of the network on QEMU's `pc` with more than 3 GiB, so that the
+      drivers' buffers lie in RAM from 3 to 4 GiB there too (from the 12r many
+      connections self-review, 2026-12-30).
 
 ### Hyper-V, ahead of the real host
 

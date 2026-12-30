@@ -139,7 +139,9 @@ the lead's messages are lost with it. This file stays.
 - **A result counts** when the run has ended and its exit code is read: its own, not that
   of a `tail` or `echo` behind it. A background line ends with the run's own status.
 - **A cause** goes into a page, a README or a comment only after a run that counted it and
-  could have shown it wrong.
+  could have shown it wrong. A message to the lead has the same bar: before such a run,
+  "suspected", and what would show it wrong. A cure is claimed from pairs by turns, not
+  from a series after the change.
 - **A new call that wrappers must pass on** (a network, a stream) comes with the list of
   its wrappers and a refusal at compile time where one lacks it, in the same commit.
 - **A tool of several programs** gets the command that runs them all first, with a shortest
