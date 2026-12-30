@@ -356,37 +356,39 @@ TEST_CASE("http3 for one: the object of a connection that ends goes, but not bef
 
 TEST_CASE("http3 for one: the end stops what streams at once, and the others at the cut, whose "
           "answers are sent; a watch hears of each turn meanwhile") {
-  h3::server_config cfg;
-  cfg.drain_timeout = time::seconds(6);
-  turn_log watch;
-  crossing<> at(cfg, &watch);
-  const auto& news = at.ask("/s/news");
-  const auto& soon = at.ask("/wait-1000");
-  const auto& late = at.ask("/wait-60000");
-  at.starts();
-  REQUIRE(at.sc.fx.run_until([&] { return at.seen.alive == 3; }));
-  at.passes(time::milliseconds(50));
-  const time::instant ending = at.sc.fx.ex.now();
-  at.sc.stop_server();
-  REQUIRE(at.gets(news));
-  CHECK(at.sc.fx.ex.now() - ending < time::milliseconds(100));
-  CHECK_EQ(news.response_body, "/s/news");
-  CHECK(!news.reset);
-  REQUIRE(at.gets(soon));
-  CHECK_EQ(soon.response_body, "/wait-1000");
-  CHECK(at.sc.fx.ex.now() - ending > time::milliseconds(900));
-  at.passes(time::seconds(2));
-  CHECK(!late.done);
-  at.sc.cut.request_cancel();
-  REQUIRE(at.gets(late));
-  CHECK_EQ(late.status, 200u);
-  CHECK_EQ(late.response_body, "/wait-60000");
-  REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }));
-  CHECK(at.sc.fx.ex.now() - ending < time::seconds(5)); // its client had acknowledged everything
-  CHECK_EQ(at.sc.stats.drain_closes, 0u);
-  CHECK_EQ(at.seen.alive, 0);
-  CHECK(watch.handshaking >= 1);
-  CHECK(watch.confirmed >= 3); // the answers
+  for (const bool watched : {false, true}) { // a serve() of its own each
+    h3::server_config cfg;
+    cfg.drain_timeout = time::seconds(6);
+    turn_log watch;
+    crossing<> at(cfg, watched ? &watch : nullptr);
+    const auto& news = at.ask("/s/news");
+    const auto& soon = at.ask("/wait-1000");
+    const auto& late = at.ask("/wait-60000");
+    at.starts();
+    REQUIRE(at.sc.fx.run_until([&] { return at.seen.alive == 3; }));
+    at.passes(time::milliseconds(50));
+    const time::instant ending = at.sc.fx.ex.now();
+    at.sc.stop_server();
+    REQUIRE(at.gets(news));
+    CHECK(at.sc.fx.ex.now() - ending < time::milliseconds(100));
+    CHECK_EQ(news.response_body, "/s/news");
+    CHECK(!news.reset);
+    REQUIRE(at.gets(soon));
+    CHECK_EQ(soon.response_body, "/wait-1000");
+    CHECK(at.sc.fx.ex.now() - ending > time::milliseconds(900));
+    at.passes(time::seconds(2));
+    CHECK(!late.done);
+    at.sc.cut.request_cancel();
+    REQUIRE(at.gets(late));
+    CHECK_EQ(late.status, 200u);
+    CHECK_EQ(late.response_body, "/wait-60000");
+    REQUIRE(at.sc.fx.run_until([&] { return at.sc.served; }));
+    CHECK(at.sc.fx.ex.now() - ending < time::seconds(5)); // its client had acknowledged everything
+    CHECK_EQ(at.sc.stats.drain_closes, 0u);
+    CHECK_EQ(at.seen.alive, 0);
+    CHECK_EQ(watch.handshaking >= 1, watched);
+    CHECK_EQ(watch.confirmed >= 3, watched); // the answers
+  }
 }
 
 TEST_CASE("http3 for one: at the end of the drain a handler that hears its stop is stopped "
