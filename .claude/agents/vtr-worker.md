@@ -283,6 +283,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   whose load is below the processors that we have.
 - A class with a subclass that overrides or lacks a member is run once as the subclass
   before the commit.
+- A failure is reported with the step and the settings in which it came, read from the
+  command, not with the name of the row. The output of one that stays unexplained is kept
+  until its item is closed, and the item says where.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
