@@ -437,7 +437,7 @@ TEST_CASE("postgres: a batch that goes in the moment of its turn leaves it to a 
         caller.destroy();
         (void)co_await here.wait(1_s);
         REQUIRE(lent);
-        CHECK(*lent - from < 1_ms);
+        CHECK(*lent == from); // and not when the answer to COMMIT comes, which wakes it too
         CHECK_EQ(here.shop.stats().lent, 0u);
       },
       {.connections = 2, .within = 10_min});
