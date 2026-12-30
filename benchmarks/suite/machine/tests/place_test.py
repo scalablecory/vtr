@@ -115,13 +115,27 @@ class Network(unittest.TestCase):
             self.assertIn('netem delay 10ms', way.asked[-1])
             self.assertIn('sport 5432', way.asked[-1])
             raise ZeroDivisionError
-        self.assertEqual(way.asked[-1], 'tc qdisc del dev eth0 root')
+        self.assertEqual(way.asked[-1], 'tc filter del dev eth0 parent 5e:')
 
-    def test_the_routes_are_as_before_once_it_is_closed(self):
+    def test_the_card_keeps_its_queue_while_a_server_is_connected(self):
+        """One that gets another loses what it is sending just then."""
         way = Way(route=ROUTE)
         its = wire.Wire(way, 5432)
-        self.assertIn('initcwnd 1000 ||', way.asked[-1])
+        self.assertIn('qdisc add dev eth0 root', way.asked[-1])
+        before = len(way.asked)
+        with its.holding(0.01):
+            pass
+        for command in way.asked[before:]:
+            self.assertNotIn('qdisc add', command)
+            self.assertNotIn('qdisc del', command)
+            self.assertNotIn(' root', command)
+
+    def test_the_network_is_as_before_once_it_is_closed(self):
+        way = Way(route=ROUTE)
+        its = wire.Wire(way, 5432)
+        self.assertIn('initcwnd 1000 ||', way.asked[-2])
         its.close()
+        self.assertIn('tc qdisc del dev eth0 root', way.asked[-2])
         self.assertIn('dev eth0  ||', way.asked[-1])
 
     def test_a_capture_ends_whatever_happens_meanwhile(self):
