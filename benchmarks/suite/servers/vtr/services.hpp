@@ -20,7 +20,7 @@
 #if __STDC_HOSTED__
 #include "tally.hpp"
 #else
-#include "tally_of_one.hpp"
+#include "tally_in_image.hpp"
 #endif
 
 namespace shop {

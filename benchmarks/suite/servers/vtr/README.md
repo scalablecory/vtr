@@ -38,8 +38,7 @@ table of all calls is at the end of the file.
 | `cached.hpp` | the rows that `/cached-queries` keeps in memory |
 | `in_arena.hpp` | lists, texts and tasks that run at the same time, in a request's arena |
 | `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
-| `tally.hpp`, `tally_of_one.hpp` | what all cores have counted together, and the same for an image's one core |
-| `for_all_cores.hpp` | a value that all cores change, one after the other |
+| `tally.hpp`, `tally_in_image.hpp` | what all cores have counted together, and the same for an image, whose cores cannot wake each other's programs |
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
 | `image_shop.hpp` | the program without an operating system, but for what differs between machines |
@@ -49,9 +48,10 @@ table of all calls is at the end of the file.
 
 ## Without an operating system
 
-`shop_uefi` is the same shop as an image that boots by UEFI, on one core, with an Intel
-network card. `image.py` takes the words of the shop on Linux, writes them into a copy of
-the image and starts that in QEMU:
+`shop_uefi` is the same shop as an image that boots by UEFI, on every processor core of a
+PC with an Intel network card. HTTP/3 it serves when there is one core. `image.py` takes
+the words of the shop on Linux, writes them into a copy of the image and starts that in
+QEMU, with one core or as many as `--cores N` says:
 
 ```sh
 tools/check.py build -p kvm-x86_64 shop_uefi
@@ -70,8 +70,14 @@ shows its secret, and leaves connections there that lead to PostgreSQL and memca
 Whoever does not know the secret is hung up on after a second at most. The secrets are
 drawn anew for each start, and the machine ends 10 s after the last such connection.
 
-`shop_image_qemu` starts the image and plays the databases' side, and
-`joined_network_test` tries `--parked` against callers of every kind.
+On several cores each needs connections of its own, so a machine with N cores listens at N
+ports from PORT on, one for each core. It then takes eight cores at most, and a PORT from
+49152 on: a connection there comes to the core that listens, whatever its other end is.
+The machine never takes one of these ports for a connection of its own.
+
+`shop_image_qemu` starts the image and plays the databases' side,
+`joined_network_test` tries `--parked` against callers of every kind, and
+`tally_in_image_test` the counters of all cores.
 
 `shop_test` is the shop's twin: the whole server on a made-up network, with a made-up
 database and cache. Its cores take turns on one thread, so it does not show a race between

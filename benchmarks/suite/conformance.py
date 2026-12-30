@@ -970,23 +970,24 @@ class Neighbors(Case):
         self.expect(shop.ask('POST', '/logout', fresh), 204)
         self.refused(401, 'not_signed_in', 'GET', '/me', fresh)
         shop.data.start_memcached()
+        self.until(60, self.uses_memcached)
 
-        def used_again():
-            self.assertEqual(shop.ask('GET', '/me', token).status, 200)
-            return shop.cached(token) is not None
-        self.until(60, used_again)
+    def uses_memcached(self):
+        """A server may have a client for each processor, and which of them is asked is the
+        network's choice: 32 calls in a row leave out none of four."""
+        cold = cold_token_of(82)
+        for _ in range(32):
+            shop.memcached(b'delete %s\r\n' % key_of(cold))
+            self.assertEqual(shop.ask('GET', '/me', cold).status, 200)
+            if shop.cached(cold) is None:
+                return False
+        return True
 
     def test_1_a_memcached_that_hangs_is_waited_for_a_second(self):
         """For each command: a look-up that misses sends two. Eight at once, since a client can
         see the same hang in several ways. Before each call memcached is in use again: a client
         may leave it alone for a while."""
         memcached = shop.data.running['memcached']
-        cold = cold_token_of(82)
-
-        def back():
-            shop.memcached(b'delete %s\r\n' % key_of(cold))
-            self.assertEqual(shop.ask('GET', '/me', cold).status, 200)
-            return shop.cached(cold) is not None
 
         def ask(call, customer):
             if call == '/login':
@@ -1047,7 +1048,7 @@ class Neighbors(Case):
                     memcached.send_signal(signal.SIGCONT)
                 self.assertEqual(answers, [wanted] * 8)
                 self.assertLess(took, commands + 1.5)
-            self.until(30, back)
+            self.until(30, self.uses_memcached)
 
     def test_2_without_postgresql_the_server_is_busy_and_comes_back(self):
         token = token_of(81)
