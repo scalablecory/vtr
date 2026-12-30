@@ -484,7 +484,10 @@ finding too_little(std::uint32_t wanted, const load::options& look, const bench&
   case load::limit::thread:
   case load::limit::processors:
     out.servers = true;
-    out.missing = "full at " + reached;
+    // Each look that can come here is as long as the others.
+    out.missing = load::not_reached_text(
+        *most.share, on.processors, static_cast<double>(most.seen.done_in_time) / look.seconds, why,
+        on.machine ? std::optional(most.work.busiest_one) : std::nullopt);
     say(load::full_text(wanted, *most.share, on.processors, why));
     break;
   case load::limit::line:

@@ -22,6 +22,9 @@ SHARES = (25, 50, 75)
 NEAR = 0.05  # of the server's processors, and a tenth of the share at most: how far a row may be
 # What the load tool doubts of a row at a share that is none at that share.
 NOT_HELD, OFF_ITS_SHARE = 'rate not held', 'not the share asked for'
+# How the load tool begins when a server is full at less than a share (not_reached_text() in
+# load/report.cpp): a result about the server, not a row that failed.
+NOT_REACHED = 'not reached: '
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',
@@ -348,7 +351,8 @@ def rate_row(kept, name, row, notes, what):
     """P50, P90, P99, the server's CPU and the processor time for a request, at a set rate."""
     if why := kept.why_not(name, row):
         notes[name, why].append(what)
-        return ['not measured', '', '', '', '', '']
+        return ['not reached' if why.startswith(NOT_REACHED) else 'not measured',
+                '', '', '', '', '']
     its = side(kept, name, row)
     used = its.seen('server_share')
     rate = statistics.median(its.rates())
@@ -391,7 +395,8 @@ ASPNET_MOVES = (
 def rate_tables(kept, way, notes):
     yield 'Times by %s, all servers at the same rate%s:' % (
         WAYS[way], '' if kept.trial else
-        ', that at which the slowest of them uses 75 % of its processors')
+        ', that at which the slowest of them uses 75 % of its processors, or the most of 25, 50 '
+        'and 75 % that it reaches')
     yield from table(['', *RATE_HEAD], *(
         [kept.titled(name), *rate_row(kept, name, COMMON, notes, 'the same rate')]
         for name in kept.servers))
@@ -581,10 +586,13 @@ def page(kept):
     out += ['', *at_rates(kept, rates_way, notes)]
     out += ['', "The servers' memory at the end of the full load by %s:" % WAYS[main],
             *table(*memory(kept, main))]
-    if notes:
-        out += ['', 'Not measured:']
-        out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
-                for (name, why), rows in notes.items()]
+    said = {why: '  %s, %s: %s' % (TITLES[why[0]], ', '.join(rows),
+                                   why[1].removeprefix(NOT_REACHED))
+            for why, rows in notes.items()}
+    for title, reached in (('More than a server can use:', False), ('Not measured:', True)):
+        lines = [line for (_, why), line in said.items()
+                 if why.startswith(NOT_REACHED) != reached]
+        out += ['', title, *lines] if lines else []
     if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]

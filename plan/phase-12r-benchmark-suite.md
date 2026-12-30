@@ -483,7 +483,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it. A run that its two answers do not cover has
         no share and says why (`load_machine_share_test`).
-    - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
+    - [x] [Its shares](adhoc/phase-12r-details.md#the-shares-of-an-image-on-kvm): all three
+          on 1 core of KVM; on 4, 25 % alone, since core 0 is full at a third of all.
+    - [ ] The shares by the machine on a real Hyper-V are not tried.
   - [ ] Unexplained: [a SYN](adhoc/phase-12r-details.md#a-syn-that-was-sent-again), [a
         second](adhoc/phase-12r-details.md#a-second-without-calls-on-4-cores).
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.

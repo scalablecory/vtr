@@ -39,6 +39,7 @@ struct server_times {
 struct server_work {
   double processors = 0; // that were busy with it: 1.5 is one and a half
   double busiest = 0;    // of its threads, how much of one processor: 1 is a full one
+  int busiest_one = 0;   // that thread's number; of a machine, its core
   double in_line = 0;    // of the time in which its threads wanted a processor
   vtr::time::duration computed{};
 };

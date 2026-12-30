@@ -770,6 +770,17 @@ TEST_CASE("load: a server that just reaches the share is not told that it cannot
            "25.0 % of 4 processors.\n");
 }
 
+TEST_CASE("load: a share that a server does not reach is told with the most that it did") {
+  using load::limit;
+  CHECK_EQ(load::not_reached_text(0.332, 4, 8028.4, limit::thread, 0),
+           "not reached: at most 33.2 % of 4 processors, core 0 full, 8,028 requests a second");
+  CHECK_EQ(load::not_reached_text(0.246, 4, 900, limit::thread, std::nullopt),
+           "not reached: at most 24.6 % of 4 processors, one of its threads full, 900 requests a "
+           "second");
+  CHECK_EQ(load::not_reached_text(0.93, 1, 900, limit::processors, 0),
+           "not reached: at most 93.0 % of 1 processor, all full, 900 requests a second");
+}
+
 TEST_CASE("load: a rate that a little more or less of the server's CPU changes a lot is told") {
   CHECK_EQ(load::rough_rate(0.2), "1 point of its CPU is 20 % of the rate");
   CHECK_EQ(load::rough_rate(0.04), "");

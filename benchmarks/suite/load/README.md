@@ -572,8 +572,11 @@ it says "at least so much longer", or nothing.
   is then made again, twice at most.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
-  thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
-  That is a result about the server, not an error.
+  thread is full, and answers `--server-cpu 50` with "not reached: at most 24.9 % of 4
+  processors, one of its threads full, 8,028 requests a second". The numbers are those of
+  the look with the largest share. That is a result about the server and not an error, and
+  `suite.py` and `suite_check.py` take it so, for every server. Two looks without a set rate
+  show it, and nothing is searched then.
 - **Who was full.** Without a rate, or when one was not held, somebody can do no more. The
   report names the server when it used 85 % of its processors or one thread was full; else
   the databases when they used 85 % of theirs; else this program when its threads were

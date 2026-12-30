@@ -29,7 +29,9 @@ same folder stays in the table, until it is tried again.
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
 server is known not to have (suite.py, SERVERS) is no cell, and stands below the table with its
-reason. A cell that was asked for and not tried (?) is no pass either.
+reason. A share that a server cannot use, since its processors or one of its threads are full
+before, is a result: the cell is "ok 1)", and 1) says at how much the server was full. A cell that
+was asked for and not tried (?) is no pass.
 """
 import argparse
 import concurrent.futures
@@ -68,7 +70,9 @@ COUNTED = (  # the difference is measured in servers/vtr/README.md
 IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0.25 to 0.76
     'A machine in WSL takes the time in which it waits for its processor for work of its own. QEMU',
     'itself and every other program there make it wait, so its shares move while its work does',
-    'not, and a share that missed says nothing of the image when the computer is busy.')
+    'not, and a share that missed says nothing of the image when the computer is busy. Its port',
+    'in WSL lets one new connection wait: some of many at once are asked for again, a second later',
+    "or more, so a longest time of 1 to 3 s can be that and not the server's.")
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
@@ -219,6 +223,8 @@ def fault_in(load, stores=True, seen=True):
     memory."""
     needed = ['server_share', *(['server_memory'] if seen else []),
               *(['databases_share'] if stores else [])]
+    if load['missing'].startswith(suite_page.NOT_REACHED):
+        return ''  # limits_of() tells it
     if why := suite.ended_or_wrong(load) or load['missing']:
         return why
     found = [doubt for doubt in load['doubts'] if doubt.startswith(FAULTS)]
@@ -240,6 +246,19 @@ def fault_in(load, stores=True, seen=True):
             return silent.group() if silent else '%s of %s requests never had an answer' % (
                 '{:,}'.format(run['unanswered']), '{:,}'.format(run['asked']))
     return missed_by(load)
+
+
+def limits_of(file):
+    """'not reached: 50 and 75 %, at most 33.2 % of 4 processors, ...': the shares that the server
+    cannot use; empty: it can use all."""
+    shares = {}
+    for load in file['loads']:
+        if load['missing'].startswith(suite_page.NOT_REACHED):
+            shares.setdefault(load['missing'][len(suite_page.NOT_REACHED):], []).append(
+                str(load['asked']['server_cpu']))
+    return suite_page.NOT_REACHED + '; '.join(
+        '%s %%, %s' % (' and '.join(those), most) for most, those in shares.items()
+    ) if shares else ''
 
 
 def missed_by(load):
@@ -324,7 +343,7 @@ class Part:
         suite.keep_json(self.file, self.cells)
 
     def cell(self, shop, row, way):
-        """Why it does not work; empty: it does."""
+        """Why it does not work, or limits_of() when it does; empty: it does and has none."""
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
@@ -340,7 +359,7 @@ class Part:
         else:
             first = fault_of(file, its.shares, **look)
         if not first or shop.server.poll() is not None:
-            return first
+            return first or limits_of(file)
         # Other programs can hide a rate, or change what the server does for a request. So a share
         # that is not right is looked for once more, and a rate that was not held is asked again.
         # A server that still compiles its code is another one from look to look: for .NET the same
@@ -365,7 +384,7 @@ class Part:
                 for load in again['loads'] if load['runs'])
             right.update((load['asked']['server_cpu'], load) for load in again['loads'])
             again['loads'] = [right[share] for share in sorted(right)]
-        return fault_of(again, its.shares, **look)
+        return fault_of(again, its.shares, **look) or limits_of(again)
 
     def warm(self, shop, its, way, base):
         """Full load until the server no longer gets faster (warming.py): 40 s, for .NET some 90 on
@@ -420,7 +439,7 @@ class Part:
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if not why and self.made.strayed(shop):
+                if (not why or why.startswith(suite_page.NOT_REACHED)) and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
@@ -471,7 +490,9 @@ def table_of(cells, servers, rows, ways):
             return '?' if why is None else 'ok'
         if (name, why) not in whys:
             whys.append((name, why))
-        return '%s%d)' % ('-' if why.startswith(YET) else '', whys.index((name, why)) + 1)
+        before = ('-' if why.startswith(YET) else 'ok ' if why.startswith(suite_page.NOT_REACHED)
+                  else '')
+        return '%s%d)' % (before, whys.index((name, why)) + 1)
 
     # A machine's own row has its own name where no program stands beside it.
     first = next((name for name in servers if name not in suite.MACHINES), servers[0])

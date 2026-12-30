@@ -777,6 +777,7 @@ class Suite:
                 name, suite_page.WAYS[way], last_line(text)))
         return {str(load['asked']['server_cpu']):
                 round(load['asked']['rate']) if load['runs'] and not load['missing']
+                else load['missing'] if load['missing'].startswith(suite_page.NOT_REACHED)
                 else 'no rate was found: ' + (load['missing'] or 'no run ended')
                 for load in readable.read(result)['loads']}
 
@@ -953,8 +954,10 @@ class Suite:
                         print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
                 names = list(rates)
                 found = [its.get(suite_page.rates_by(self.ways), {}) for its in rates.values()]
-                common = min((its['75'] for its in found if isinstance(its.get('75'), int)),
-                             default=None)
+                # Of a server that does not reach 75 %, the highest one that was found.
+                common = min(filter(None, (max(filter(lambda rate: isinstance(rate, int),
+                                                      its.values()), default=None)
+                                           for its in found)), default=None)
                 self.cold = self.cold_of(names)
                 print('%d starts, about %.1f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
@@ -967,8 +970,9 @@ class Suite:
         with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
             f.write(text)
         rows = [*self.ways, suite_page.COMMON, *suite_page.share_rows(self.ways)]
-        whole = not any(kept.why_not(name, row) for name in self.servers for row in rows
-                        if not self.excused(name, row))
+        whole = not any(why and not why.startswith(suite_page.NOT_REACHED)
+                        for name in self.servers for row in rows if not self.excused(name, row)
+                        for why in [kept.why_not(name, row)])
         # Among several rows only one with a fault is printed whole.
         print('%sThe page is in %s.' % (
             '' if whole and self.one_of_several else '\n%s\n' % text, self.path('page.txt')))

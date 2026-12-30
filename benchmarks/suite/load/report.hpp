@@ -126,6 +126,12 @@ enum class full_one : std::uint8_t {
 // that is full at `share`.
 [[nodiscard]] std::string full_text(std::uint32_t wanted, double share, std::size_t processors,
                                     limit why);
+// "not reached: at most 24.6 % of 4 processors, core 0 full, 8,028 requests a second": of the look
+// with the largest share, for the summary and --result. `core` is the full thread of a machine,
+// whose threads are its cores. suite_page.py (NOT_REACHED) knows it by its first words: a server
+// that cannot is a result, and no fault of the measurement.
+[[nodiscard]] std::string not_reached_text(double share, std::size_t processors, double rate,
+                                           limit why, std::optional<int> core);
 // What makes a found rate less exact, for the summary too; empty when a point of the server's
 // processors is a small part of the rate (share_search::rate_of_a_point).
 [[nodiscard]] std::string rough_rate(double rate_of_a_point);

@@ -197,8 +197,11 @@ server_work work_between(const server_times& before, const server_times& after) 
     const auto old = before.threads.find(number);
     const server_times::thread was =
         old == before.threads.end() ? server_times::thread{} : old->second;
-    out.busiest =
-        std::max(out.busiest, static_cast<double>((now.computed - was.computed).ns) / took);
+    const double busy = static_cast<double>((now.computed - was.computed).ns) / took;
+    if (busy > out.busiest) {
+      out.busiest = busy;
+      out.busiest_one = number;
+    }
     waited += static_cast<double>((now.waited - was.waited).ns);
   }
   if (waited > 0)

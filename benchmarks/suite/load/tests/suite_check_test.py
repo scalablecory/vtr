@@ -211,6 +211,41 @@ class Test(unittest.TestCase):
         self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
         self.assertEqual((lines[-3].split()[-2:], lines[-1]), (['ok', '-1)'], '1) vtr: ' + why))
 
+    def test_a_share_that_a_server_cannot_use_is_a_result_and_is_not_tried_again(self):
+        def full(file):
+            its = right()
+            load = its['loads'][0]
+            load['doubts'] = []
+            its['loads'] = [{**load, 'asked': {**load['asked'], 'server_cpu': share},
+                             **({'runs': [], 'missing': 'not reached: at most 33.2 %'}
+                                if share > 25 else {})} for share in (25, 50, 75)]
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=full)
+        part.run(['shares'], ['h2'])
+        why = 'not reached: 50 and 75 %, at most 33.2 %'
+        self.assertEqual((part.cells, len(part.calls)), ({'shares h2': why}, 1))
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
+        self.assertEqual((lines[-3].split()[-2:], lines[-1]), (['ok', '1)'], '1) Tokio: ' + why))
+        # Nor when another share is looked for once more.
+        def at_first(file):
+            full(file)
+            its = suite.read_json(file)
+            if len(part.calls) == 1:
+                its['loads'][0].update(missing='it was held up')
+            else:
+                its['loads'] = its['loads'][:1]
+            suite.keep_json(file, its)
+        part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=at_first)
+        part.run(['shares'], ['h2'])
+        self.assertEqual((part.cells['shares h2'], len(part.calls)), (why, 2))
+        # Its other faults are not hidden by it.
+        part = MadeUp(self.folder, does=full)
+        part.made.strayed = lambda _: True
+        part.run(['shares'], ['h2'])
+        self.assertEqual(part.cells, {'shares h2': 'a thread of the server left its processors'})
+
     def test_a_row_of_some_ways_has_no_cell_for_the_others(self):
         part = MadeUp(self.folder)
         part.run(['many'], ['http1', 'h2c', 'h2'])
