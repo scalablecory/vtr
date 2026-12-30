@@ -253,6 +253,33 @@ class Join(unittest.TestCase):
         self.assertGreater(len(calls), 100)
         self.assertLess(len(calls), 1000)  # each of the 100 after 0.1, 0.2, 0.4, 0.8 s, then 1 s
 
+    def test_the_end_of_its_input_ends_the_machine(self):
+        self.start('p:1')
+        taken, there = self.joined()
+        self.assertEqual(self.parked()[1], b'p')
+        self.nobody_calls(self.machine, 1)
+        self.joiner.stdin.close()
+        last, letter = self.parked()
+        self.assertEqual(letter, b'e')
+        self.assertEqual(last.recv(1), b'')  # no reset, which could overtake the letter
+        self.assertTrue(ended(taken))
+        self.assertTrue(ended(there))
+        self.assertEqual(self.joiner.wait(SECONDS), 0)
+
+    def test_when_it_is_killed_each_connection_ends(self):
+        # The machine ends by itself when it has none of ours for some seconds.
+        self.start('p:3')
+        taken, there = self.joined()
+        waiting = [self.parked()[0] for _ in range(3)]
+        number = self.joiner.stdout.readline().split()[-1].decode()
+        subprocess.run(['/mnt/c/Windows/System32/taskkill.exe', '/F', '/PID', number], check=True,
+                       cwd='/mnt/c', stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        began = time.monotonic()
+        for each in (taken, there, *waiting):
+            self.assertTrue(ended(each))
+        self.assertLess(time.monotonic() - began, 2)
+        self.nobody_calls(self.machine, 1)
+
     def test_wrong_words_are_refused(self):
         def status(machine, kind, secrets=OURS + THEIRS):
             done = subprocess.run([beside.of_ours(), 'join', '5', machine, kind], cwd='/mnt/c',
@@ -265,7 +292,8 @@ class Join(unittest.TestCase):
         # To port 0 no system sends anything, so nobody is called when the check is broken.
         for machine in ('172.32.0.1:0', '192.0.2.1:0', '[::1]:0', 'shop:0'):
             self.assertEqual(status(machine, good), 2, machine)
-        for kind in ('p:1:172.16.0.1:1', 'p:0:127.0.0.1:1', 'pp:1:127.0.0.1:1', 'p'):
+        for kind in ('p:1:172.16.0.1:1', 'p:0:127.0.0.1:1', 'pp:1:127.0.0.1:1', 'p',
+                     'e:1:127.0.0.1:1'):
             self.assertEqual(status('127.0.0.1:1', kind), 2, kind)
         for secrets in (OURS, OURS + THEIRS + b'\0', b''):
             self.assertEqual(status('127.0.0.1:1', good, secrets), 2)
