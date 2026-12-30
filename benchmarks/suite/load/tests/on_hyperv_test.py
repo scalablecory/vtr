@@ -206,10 +206,18 @@ class Test(unittest.TestCase):
                                self.path('disk')], stdout=subprocess.PIPE, text=True, timeout=10,
                               check=True).stdout.split()
         self.assertEqual(said[1], 'None')
+
+        def runs():
+            """One that has ended is a zombie (Z) until whoever adopted it collects it."""
+            try:
+                with open('/proc/%s/stat' % said[0], encoding='utf-8') as stat:
+                    return stat.read().rpartition(') ')[2][0] != 'Z'
+            except (FileNotFoundError, ProcessLookupError):
+                return False
         until = time.monotonic() + 5
-        while os.path.exists('/proc/' + said[0]) and time.monotonic() < until:
+        while runs() and time.monotonic() < until:
             time.sleep(0.02)
-        self.assertFalse(os.path.exists('/proc/' + said[0]))
+        self.assertFalse(runs())
 
     def test_without_its_joiner_the_machine_counts_as_ended(self):
         machine = self.machine()
