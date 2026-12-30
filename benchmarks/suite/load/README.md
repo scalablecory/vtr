@@ -304,11 +304,18 @@ python3 -u benchmarks/suite/suite_all.py FOLDER --division 1/2/4
 ```
 
 From a fresh checkout to the page: it builds what is not there, or says what cannot be
-built here and how to get it; tries every row, `--try` below and then the table above;
-looks for each server's best settings; and measures. A step that fails ends it, and the
-same command goes on there. `--without trial,check` leaves steps out, `--only build` takes
-no other, and `--try` goes through all of them with three rows and loads of a second.
+built here and how to get it; asks each server whether it does what the contract says;
+tries every row, `--try` below and then the table above; looks for each server's best
+settings; and measures. A step that fails ends it, and the same command goes on there.
+`--without trial,check` leaves steps out, and `--only build` takes no other. `--try` goes
+through all of them with three rows and loads of a second. It also ends the search and the
+measurement in the middle, as Ctrl+C does it, and lets them go on.
 [What it needs and how long it takes](../../../plan/briefs/linux-baseline.md).
+
+`benchmarks/suite/suite_contract.py FOLDER` is the contract alone: `../conformance.py` for
+both programs of each server, by every version of HTTP that a curl here speaks. `suite.py
+--contract FOLDER` does not ask again what stands there for the same program with the same
+settings on the same processors.
 
 The measurement alone is
 
@@ -333,10 +340,11 @@ TechEmpower's tests go to the two programs that follow its entries, and to vtr's
 (`../programs.py`).
 
 `--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and rates that nobody looked for: two minutes for each
-row by all five ways, or three quarters of an hour for `--rows all`. It says whether
-everything works, on a busy computer too, and its page says at the top that the numbers
-mean nothing.
+each server, two seconds of warm-up and low rates that every server holds: two minutes for
+each row by all five ways, or three quarters of an hour for `--rows all`. Once for each
+program it also warms the server up by the rule below and looks for one rate by one way.
+It says whether everything works, on a busy computer too, and its page says at the top
+that the numbers mean nothing.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
@@ -350,11 +358,15 @@ reason. A faster server also writes more orders; the page says how many.
 A server of the shop starts with `--connections 20`, and vtr's on more than ten processors
 with two for each. `--settings FILE` starts them with other arguments, and the page names
 them. Such a file, with what is fastest for each server, comes from
-`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 40 minutes: it
+`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 75 minutes: it
 tries each server with several numbers of connections to PostgreSQL, still fewer when the
-fewest were the best, and the best two again in turns. A file that was made with another
-division, or lacks a server, is refused. Without `--settings` the page says that these are
-not the servers' best settings.
+fewest were the best, and two of them again in turns. For all servers the fastest number
+wins, and among those within 3 % of it the one with the lowest P99. `page.txt` has the
+rate, the P50 and the P99 of each start, how much starts of the same setting differed, and
+what a clearly lower P99 would have cost. vtr and ASP.NET Core get a second number for
+TechEmpower's tests, by the four that ask PostgreSQL; Tokio keeps the one of its entry. A
+file that was made with another division, or lacks a server, is refused. Without
+`--settings` the page says that these are not the servers' best settings.
 
 `--program aspnet=FILE` takes a server that was built elsewhere, for the shop's rows, and
 `--program aspnet-techempower=FILE` the one for TechEmpower's; the page says so. Copied to
@@ -406,13 +418,13 @@ page has it beside the one that was built.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
-It wants five starts of each server or more, each with a database of its own, measured in
-turns, as many of each; the files know their times and it looks. When a start failed,
-leave out its partner too, or repeat it at once. What the computer became slower or faster
-by from the first start to the last, as a straight line, is taken out. It names a
-difference when hardly another way to deal the starts out to two sides makes any line of
-the page as clear, 1 in 100 at most. So of 100 pages about two equal servers one names a
-difference, however many lines a page has.
+It wants five starts of each server or more, or six for a page of three servers, each with
+a database of its own, measured in turns, as many of each; the files know their times and
+it looks. When a start failed, leave out its partner too, or repeat it at once. What the
+computer became slower or faster by from the first start to the last, as a straight line,
+is taken out. It names a difference when hardly another way to deal the starts out to two
+sides makes any line of the page as clear, 1 in 100 at most. So of 100 pages about two
+equal servers one names a difference, however many lines a page has.
 
 **Choose the number of starts first.** Who looks after each and goes on until something
 shows finds a difference between two equal servers on 7 of 100 pages. `--planned` has the
@@ -735,8 +747,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
 - `suite_all_test`: `suite_all.py` with programs that are made up: which steps run with
-  which words, what ends them, what is tried again, and what is told of a computer that
-  lacks something. No program is built and no server runs.
+  which words, what ends them, what is tried again, how one goes on after Ctrl+C, and what
+  is told of a computer that lacks something. No program is built and no server runs.
+- `suite_contract_test`: `suite_contract.py` with a `conformance.py` that is made up: what
+  is asked of which program, and what `suite.py` takes from it and what it asks itself.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
@@ -757,8 +771,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it
-  tries the settings, which one it takes, what is only for some servers, and when it notes
-  another one's lower P99.
+  tries the settings, which one it takes by the rate and the P99, what is only for some
+  servers, the number for TechEmpower's tests, what its page has of each start, and when
+  it notes another one's lower P99 and the price of it.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.

@@ -5,11 +5,14 @@
   suite_all.py FOLDER --without check             # but this one; several with commas between them
   suite_all.py FOLDER --only build,trial          # these alone, on a computer that is in use
   suite_all.py FOLDER --try                       # all steps with three rows and loads of a second,
-                                                  # in 12 minutes: whether this command works here
+                                                  # in half an hour: whether this command works
 
   build        what is not there or not of these sources: the load tool, and a program for each
                server's shop and for its TechEmpower tests. What cannot be built here is told with
                the way to get it, before anything is built.
+  contract     suite_contract.py: does each server do what the contract says, by each version of
+               HTTP that a curl here speaks? The measurement does not ask this again, but for a
+               program whose settings the step `connections` has changed.
   trial        suite.py --try --rows all: the whole path for each row, with loads of a second
   check        suite_check.py: each row by each version of HTTP
   connections  connections.py: with which settings each server is fastest
@@ -17,9 +20,12 @@
                --ways or --rows it has a folder of its own, FOLDER/measure-h2 for --ways h2, so
                that one way a night uses what the other steps found once
 
+With --try the last two steps are also ended in the middle, as Ctrl+C does it, and go on by the same
+command, and a measurement of one way alone, with six starts of each server, comes after them.
+
 A step that fails ends it, says what to look at, and what follows is not begun: a number of a
-suite that works in part is none. The same command goes on where it ended. A trial and a check that
-passed are not made again, unless a program was built anew.
+suite that works in part is none. The same command goes on where it ended. A contract, a trial and a
+check that passed are not made again, unless a program was built anew.
 
 --servers, --division, --ways, --rows and --starts are those of suite.py, for the measurement; the
 trial and the check take every row and way (with --try the --rows, or else
@@ -33,9 +39,11 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
+import time
 
 import dotnet_sdk
 import installed
@@ -47,6 +55,7 @@ HERE = suite.HERE
 ROOT = suite.ROOT
 STEPS = {
     'build': 'Building what is not there',
+    'contract': 'Does each server do what the contract says?',
     'trial': 'Does the whole path work, for each row?',
     'check': 'Does each row work by each version of HTTP?',
     'connections': 'With which settings is each server fastest?',
@@ -54,6 +63,10 @@ STEPS = {
 }
 TRIED = 'me,db,connections'  # a call of the shop, one of TechEmpower's tests, and many connections
 INSTALLS = 'plan/briefs/linux-baseline.md, "What it needs"'
+CONTRACT = [os.path.join(HERE, file) for file in ('conformance.py', 'techempower.py')]
+# What suite.py and connections.py leave when they made a start; what they leave last has no number.
+A_START = re.compile(r'(-\d\d|, start 1)\.json$')
+ENDS_IN = 120  # seconds that a program may take to end its servers and databases
 
 
 def programs_for(servers):
@@ -144,9 +157,9 @@ class All:
     def path(self, name):
         return os.path.join(self.folder, name)
 
-    def key(self):
-        """Of what a trial and a check are about: another program has another one."""
-        what = [suite.LOAD, *(its.program for _, its in programs_for(self.said.servers))]
+    def key(self, *more):
+        """Of what a contract, a trial and a check are about: another program has another one."""
+        what = [suite.LOAD, *(its.program for _, its in programs_for(self.said.servers)), *more]
         about = [self.said.servers, self.said.division, self.rows,
                  [suite.digest(os.path.join(ROOT, each)) for each in what]]
         return hashlib.sha256(json.dumps(about).encode()).hexdigest()[:8]
@@ -159,18 +172,43 @@ class All:
         if 'measure' in self.steps:
             print('The page is %s.' % self.path(self.measured + '/page.txt'))
 
+    def words(self, file, folder, options):
+        return [sys.executable, '-u', os.path.join(HERE, file), self.path(folder),
+                '--servers', ','.join(self.said.servers), *options]
+
     def program(self, step, file, folder, *options):
         """Runs one of the suite's programs, with its page in FOLDER/`folder`."""
-        words = [sys.executable, '-u', os.path.join(HERE, file), self.path(folder),
-                 '--servers', ','.join(self.said.servers), *options]
-        if status := self.run(words):
+        if status := self.run(self.words(file, folder, options)):
             raise Stopped(status, '%s ended with %d. What it says is above, and its folder is %s. '
                           'Mend it, or leave the step out with --without %s; the same command goes '
                           'on.' % (step, status, self.path(folder), step))
 
-    def once(self, step, file, *options):
-        """A step that is over when it passed with these programs."""
-        folder = '%s-%s' % (step, self.key())
+    def in_two(self, step, file, folder, last, *options):
+        """The same, ended as by Ctrl+C when it has made a start, and begun again. `last` is the
+        file that it leaves when all is done."""
+        def starts():
+            return {os.path.join(where, name): os.stat(os.path.join(where, name)).st_mtime_ns
+                    for where, _, names in os.walk(self.path(folder))
+                    for name in names if A_START.search(name)}
+        if os.path.exists(self.path(os.path.join(folder, last))):
+            self.program(step, file, folder, *options)
+            return
+        before = starts()
+        print('-- %s is ended in the middle, as by Ctrl+C, and goes on' % step, flush=True)
+        status = self.run(self.words(file, folder, options), lambda: starts() != before)
+        kept = starts()
+        if status != 130 or kept == before:
+            raise Stopped(status or 1, '%s was to end with 130 after Ctrl+C, when it had made a '
+                          'start, and ended with %d. Its folder is %s.' % (
+                              step, status, self.path(folder)))
+        self.program(step, file, folder, *options)
+        if again := [name for name, at in kept.items() if starts().get(name) != at]:
+            raise Stopped(1, '%s went on after Ctrl+C and did not keep what it had: %s' % (
+                step, ', '.join(again)))
+
+    def once(self, step, file, *options, about=()):
+        """A step that is over when it passed with these programs and the files `about`."""
+        folder = '%s-%s' % (step, self.key(*about))
         note = self.path(folder + '.passed')
         if os.path.exists(note):
             print('It passed with these programs: %s' % self.path(folder + '/page.txt'))
@@ -204,6 +242,9 @@ class All:
             raise Stopped(1, '\n  '.join(['it was built and is still not right:', *wrong]))
         print('All programs are there.' if commands else 'Nothing was to be built.')
 
+    def contract(self):
+        self.once('contract', 'suite_contract.py', *self.divided(), about=CONTRACT)
+
     def trial(self):
         self.once('trial', 'suite.py', '--try', '--rows', self.rows, *self.divided())
 
@@ -212,28 +253,56 @@ class All:
                   *(['--rows', self.rows] if self.rows != 'all' else []))
 
     def connections(self):
-        self.program('connections', 'connections.py', self.found, *self.divided(), *self.short())
-
-    def short(self):
-        return ('--try',) if self.said.short else ()
+        if self.said.short:
+            self.in_two('connections', 'connections.py', self.found, 'settings.json',
+                        *self.divided(), '--try')
+        else:
+            self.program('connections', 'connections.py', self.found, *self.divided())
 
     def measure(self):
-        found = self.path(self.found + '/settings.json')
-        self.program('measure', 'suite.py', self.measured, *self.divided(), *self.short(),
-                     '--ways', ','.join(self.said.ways), '--starts', str(self.said.starts),
-                     *(['--rows', self.said.rows] if self.said.rows else []),
-                     *(['--settings', found] if os.path.exists(found) else []))
+        found, asked = (self.path(name) for name in (
+            self.found + '/settings.json', 'contract-' + self.key(*CONTRACT)))
+        # The settings that a trial found mean nothing, so what the contract says of a shop with
+        # them is asked in the short form alone.
+        contract = ['--contract', asked] if os.path.isdir(asked) else []
+        settings = ['--settings', found] if os.path.exists(found) else []
+        self.program('measure', 'suite.py', self.measured, *self.divided(),
+                     *(['--try'] if self.said.short else
+                       ['--starts', str(self.said.starts), *contract]),
+                     '--ways', ','.join(self.said.ways),
+                     *(['--rows', self.said.rows] if self.said.rows else []), *settings)
+        if not self.said.short:
+            return
+        row = suite_rows.ROWS[self.rows.split(',')[0] if self.rows != 'all' else 'me']
+        ways = [way for way in self.said.ways if way in row.ways]
+        way = 'h2' if 'h2' in ways else ways[0]
+        name = next(name for name, its in suite_rows.ROWS.items() if its is row)
+        print('\n--- one way alone, with so many starts that the page has verdicts', flush=True)
+        self.in_two('measure', 'suite.py', '-'.join(['try-alone', way, name]), 'page.txt',
+                    *self.divided(), '--try', '--starts', str(suite_page.ENOUGH), *contract,
+                    '--ways', way, '--rows', name, *settings)
 
 
-def run_it(words):
+def run_it(words, seen=None):
     """Its exit status. Ctrl+C is for the program that runs: it ends its servers and databases, and
-    needs a while for that. What ends this one is passed on to it."""
+    needs a while for that. What ends this one is passed on to it. When `seen` says that it is time,
+    it gets the signal of Ctrl+C from here."""
     with subprocess.Popen(words, cwd=ROOT) as program:
         before = {
             signal.SIGINT: signal.signal(signal.SIGINT, lambda *_: None),
             signal.SIGTERM: signal.signal(signal.SIGTERM,
                                           lambda *_: program.send_signal(signal.SIGTERM))}
         try:
+            while seen and program.poll() is None:
+                if seen():
+                    program.send_signal(signal.SIGINT)
+                    try:
+                        return program.wait(ENDS_IN)
+                    except subprocess.TimeoutExpired:
+                        program.kill()
+                        raise Stopped(1, 'after Ctrl+C it did not end within %d s, and may have '
+                                      'left servers and databases' % ENDS_IN) from None
+                time.sleep(0.1)
             return program.wait()
         finally:
             for which, what in before.items():
