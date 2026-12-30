@@ -685,6 +685,16 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
 6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
    and the text on forwarding.
 
+Open: with the machine in QEMU, 4 of 7 whole http1 contracts of ASP.NET Core failed on
+2026-12-30, in the cases that count round trips to PostgreSQL (two where one is allowed).
+Tokio's two did not, the one on Hyper-V did not, and `test_four_that_ask` alone did not in
+12 runs. The cause is not known. It is not only this fault, which was found on the way: a
+delay that ends while the server still asks takes the card's queue away and what lies in
+it, 3 to 5 segments in each of four runs, and the connections then send less at once. With
+a queue that stays nothing was lost in three runs, and the cases failed all the same.
+Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
+capture of one failed call would show it, or that it is wrong.
+
 ## An open case of a batch
 
 A server or pooler that gives no key for cancel requests: 500 long statements whose caller
