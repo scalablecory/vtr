@@ -38,7 +38,7 @@ def own_server():
             self.sockets = home  # a short path: a socket's name has 107 characters at most
 
         def start(self):
-            self.run('initdb', '-D', self.cluster, '-L', self.share, '-U', database.OWN,
+            self.run('initdb', '-D', self.cluster, '-L', self.its.share, '-U', database.OWN,
                      '--auth-local=trust', '--auth-host=scram-sha-256', '--no-locale', '-E', 'UTF8',
                      '--no-sync', '--set', 'jit=off')
             for last in (False, False, True):

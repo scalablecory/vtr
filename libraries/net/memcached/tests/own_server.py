@@ -18,9 +18,9 @@ LONGEST = 30  # seconds, of what takes milliseconds
 class Server:
     """One that can be stopped and started again, on the same port."""
 
-    def __init__(self, program, libraries, port):
+    def __init__(self, program, environment, port):
         self.program = program
-        self.environment = {**os.environ, 'LD_LIBRARY_PATH': libraries}
+        self.environment = environment
         self.port = port
         self.process = None
 
@@ -67,7 +67,7 @@ def own_server():
         print('SKIP: %s' % why, flush=True)
         sys.exit(77)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
-    server = Server(both.memcached_program, both.libraries, both.memcached)
+    server = Server(both.its.memcached, both.environment(), both.memcached)
     try:
         yield server
     finally:
