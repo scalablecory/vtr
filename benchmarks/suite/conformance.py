@@ -20,7 +20,8 @@ It does so over each version of HTTP, with fresh data for each: http1, https (HT
 (HTTP/2 without), h2 and h3. --over names fewer, --only the cases with TEXT in their name. What does
 not depend on the version, as what the server does when a database is away, is asked over http1
 alone. The client is curl (asking.py); a version that it does not speak is told as not run, and the
-exit status is then 3 and not 0. It is 3 too when a case was skipped.
+exit status is then 3 and not 0. It is 3 too when a case was skipped. A run that ends before it can
+say either keeps its output and the logs, and names the folder (kept_output.py).
 
 Put no load on the server that it starts: its relays before the databases make answers slow
 (asking.py). `database.py` starts both databases without them.
@@ -53,6 +54,7 @@ import asking
 import beside
 import built
 import database
+import kept_output
 import processors
 import programs
 import techempower
@@ -349,32 +351,41 @@ class Accounts(Case):
         self.assertNotEqual(self.login(20)[0], token)
 
     def test_a_wrong_password_and_an_unknown_email_cost_and_say_the_same(self):
-        self.wrong_cost('nobody@shop.test', 'password-1')  # the first may load what it needs
-        wrong = self.wrong_cost('customer1@shop.test', 'password-2')
-        nobody = self.wrong_cost('nobody@shop.test', 'password-1')
+        wrong, nobody = self.costs(lambda: self.wrong('customer1@shop.test', 'password-2'),
+                                   lambda: self.wrong('nobody@shop.test', 'password-1'))
         self.assertGreater(nobody, wrong / 2)
         self.assertGreater(wrong, nobody / 2)
-        self.wrong_cost('CUSTOMER1@shop.test', 'password-1', times=1)
+        self.wrong('CUSTOMER1@shop.test', 'password-1')
 
-    def wrong_cost(self, address, password, times=10):
-        """What the server computed for it, which other programs do not make longer."""
-        start = shop.computed()
-        for _ in range(times):
-            self.refused(401, 'wrong_email_or_password', 'POST', '/login',
-                         body={'email': address, 'password': password})
-        return shop.computed() - start
+    def wrong(self, address, password):
+        self.refused(401, 'wrong_email_or_password', 'POST', '/login',
+                     body={'email': address, 'password': password})
+
+    @staticmethod
+    def costs(*calls):
+        """What the server computed for five of each, the least of four times by turns. Other
+        programs do not make that much longer, but .NET compiles its methods anew beside the first
+        calls: ten sign-ins took it 423 to 831 million cycles, and 413 to 480 without that
+        (Windows, 2026-12-30)."""
+        seen = [[] for _ in calls]
+        for _ in range(4):
+            for call, its in zip(calls, seen):
+                start = shop.computed()
+                for _ in range(5):
+                    call()
+                its.append(shop.computed() - start)
+        print(*seen, end=' ... ')
+        return map(min, seen)
 
     def test_a_right_password_is_hashed_each_time(self):
         self.login(22)  # a server that remembers has it from here on
-        wrong = self.wrong_cost('customer22@shop.test', 'password-3')
-        start = shop.computed()
-        for _ in range(10):
-            self.login(22)
-        self.assertGreater(shop.computed() - start, wrong / 2)
+        wrong, right = self.costs(lambda: self.wrong('customer22@shop.test', 'password-3'),
+                                  lambda: self.login(22))
+        self.assertGreater(right, wrong / 2)
 
     def test_an_empty_password_is_a_wrong_one(self):
-        self.wrong_cost('customer1@shop.test', '', times=1)
-        self.wrong_cost('nobody@shop.test', '', times=1)
+        self.wrong('customer1@shop.test', '')
+        self.wrong('nobody@shop.test', '')
 
     def test_login_refuses_what_is_not_its_json(self):
         for body in (b'', b'{', b'[]', b'null', b'"a"', b'{}', b'{"email":"customer1@shop.test"}',
@@ -789,8 +800,9 @@ class Database(Case):
                 other.request('GET', '/nothing')
                 with other.getresponse() as answer:
                     self.assertEqual((answer.status, answer.read()[:1]), (404, b'{'))
-            # Its connection is there before the others come. On Windows one that was made behind
-            # their 100 waited half a second for its first answer in 1 run of 12.
+            # Its connection is there before the others come. Those to a server on Windows are taken
+            # by a thread of ours (beside.py), one after the other: on a busy computer one behind
+            # 100 others was taken after up to half a second, and then answered within 15 ms.
             ask()
             others, hashes, begun = 0, 90, time.monotonic()
             with self.asking_many(range(100), b'POST', b'/login', password) as lines:
@@ -873,6 +885,36 @@ class Database(Case):
         self.assertEqual(shop.ask('POST', '/orders', token_of(600), order).status, 201)
         self.until(5, lambda: not self.connections('idle in transaction%'))
         self.assertEqual(self.left_and_sold(401), before)
+
+    def test_a_client_that_goes_while_it_writes_holds_up_nobody(self):
+        """Its statement goes on, and nobody else's waits behind it on the same connection."""
+        gone, order = range(900, 903), {'lines': [{'product_id': 5, 'quantity': 1}]}
+
+        def password(customer):
+            return written({'email': 'customer%d@shop.test' % customer,
+                            'password': 'password-%d' % (customer % 10)})
+        customers = ', '.join(map(str, gone))
+        # With the rows whose lock holds each up: a new session asks for its customer's.
+        calls = [('customers where id in (%s)' % customers, b'POST', b'/login', password),
+                 ('sessions where customer_id in (%s)' % customers, b'POST', b'/logout')]
+        if shop.ask('GET', '/updates?queries=1').status == 200:  # a call of the other part
+            calls.append(('world', b'GET', b'/updates?queries=1'))
+        for rows, *call in calls:
+            with self.subTest(call=call[1]), shop.data.session() as other:
+                other.stdin.write('begin; select count(*) > 0 from (select from %s for update) l;\n'
+                                  % rows)
+                other.stdin.flush()
+                self.assertEqual(other.stdout.readline(), 't\n')
+                with self.asking_many(gone, *call):
+                    self.until(10, lambda: self.connections('active') == len(gone))
+                for _ in range(10):  # one after the other: a pool may lend what came back last
+                    self.assertEqual(shop.ask('POST', '/orders', token_of(910), order).status, 201)
+                self.assertLessEqual(self.connections(), 20)
+            self.until(5, lambda: not self.connections('active'))
+        # And they are signed out: the contract's call 2 deletes the row, and then the key.
+        for customer in gone:
+            self.until(5, lambda customer=customer: shop.ask(
+                'GET', '/me', token_of(customer)).status == 401)
 
     def test_no_more_connections_than_it_was_told(self):
         with concurrent.futures.ThreadPoolExecutor(40) as pool:
@@ -1086,16 +1128,43 @@ class Neighbors(Case):
         shop.server.wait(30)
 
 
+class OfTokio(Case):
+    """What the contract does not ask, and the server on Tokio does. vtr's and ASP.NET Core's let
+    all 100 sign out (2026-12-30)."""
+
+    def test_clients_who_go_before_their_turn_to_write_wait_no_longer(self):
+        """Else those who are still there would come after them."""
+        gone = range(1300, 1400)
+        rows = 'from sessions where token_hash in (%s)' % ', '.join(
+            "'%s'" % bytea(token_of(customer)) for customer in gone)
+        with shop.data.session() as other:
+            other.stdin.write('begin; select count(*) from (select %s for update) l;\n' % rows)
+            other.stdin.flush()
+            self.assertEqual(other.stdout.readline(), '100\n')
+            with Database.asking_many(gone, b'POST', b'/logout'):
+                time.sleep(1)
+            time.sleep(0.5)
+            begun = Database.connections('active')
+            self.assertTrue(0 < begun <= 20, begun)  # else none had to wait for its turn
+        self.until(20, lambda: not Database.connections('active'))
+        time.sleep(0.5)
+        (left,) = shop.rows('select count(*) as n ' + rows)
+        self.assertEqual(100 - left['n'], begun)
+
+
 PARTS = ('shop', 'techempower')
 
 
-def passes(way, command, parts, only):
-    """Whether all cases over it do, and how many were skipped."""
+def passes(way, command, parts, only, output):
+    """Whether all cases over it do, and how many were skipped. `output` gets the logs of a run
+    that does not come to that."""
     global shop
     once = way == 'http1'
     kinds = []
     if 'shop' in parts:
         kinds += [Accounts, Cache, Products, Orders] + [Database, Ports] * once
+        if '/tokio/' in command[0]:  # where servers/build.py puts it
+            kinds += [OfTokio] * once
     if 'techempower' in parts:
         kinds += [TechEmpower] + [TechEmpowerOnce] * once
     kinds += [Afterwards]
@@ -1116,6 +1185,10 @@ def passes(way, command, parts, only):
         shop.start()
         ran = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)
         return ran.wasSuccessful(), len(ran.skipped)
+    except BaseException:
+        output.take(*(os.path.join(shop.data.sockets, name + '.log')
+                      for name in ('server', 'postgres', 'memcached')))
+        raise
     finally:
         shop.stop()
 
@@ -1148,8 +1221,14 @@ def main():
         print('conformance:', why, file=sys.stderr)
         return 1
     techempower.Asking.without = without
-    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
+    with kept_output.Output(database.folder()) as output:
+        return run(ways, command, parts, only, output)
+
+
+def run(ways, command, parts, only, output):
+    """The exit status."""
+    passed = 'passed' if not without else 'passed WITHOUT ' + ', '.join(without)
     results = {}
     try:
         for way in ways:
@@ -1157,13 +1236,15 @@ def main():
                 results[way] = 'not run: no curl that speaks ' + asking.WAYS[way][3]
                 continue
             print('== over', way, flush=True)
-            does, skipped = passes(way, command, parts, only)
+            does, skipped = passes(way, command, parts, only, output)
             results[way] = passed + ', but for %d skipped' % skipped * bool(skipped)
             if not does:
                 results[way] = 'FAILED'
     except database.Missing as why:
+        output.tell()
         print('conformance:', why, file=sys.stderr)
         return 1
+    output.has_verdict()
     print('\n'.join('%-5s %s' % one for one in results.items()))
     if 'FAILED' in results.values():
         return 1
