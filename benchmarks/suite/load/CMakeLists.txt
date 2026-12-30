@@ -16,7 +16,7 @@ else()
 endif()
 vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
   secure.cpp server_process.cpp result.cpp kept_work.cpp ${load_scenarios} ${load_system}
-  DEPS ${load_deps} uri json)
+  DEPS ${load_deps} uri json ASKS_NAMES)
 # On Windows too these are the paths of WSL, where the build is made and the scripts run.
 set_source_files_properties(built_linux.cpp built_windows.cpp PROPERTIES COMPILE_DEFINITIONS
   VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")

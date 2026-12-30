@@ -21,6 +21,10 @@ namespace {
 void add_word(std::wstring& line, std::wstring_view word) {
   if (!line.empty())
     line += L' ';
+  if (!word.empty() && word.find_first_of(L" \t\"") == std::wstring_view::npos) {
+    line += word; // wsl.exe takes no option of its own that has quotes
+    return;
+  }
   line += L'"';
   std::size_t backslashes = 0;
   for (const wchar_t each : word) {

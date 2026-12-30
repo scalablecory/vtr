@@ -1,18 +1,21 @@
-"""A server of the shop that runs on Windows, for conformance.py in WSL.
+"""A server of the shop that runs on Windows, for conformance.py and suite.py in WSL.
 
 It listens on 127.0.0.1 of Windows, which WSL cannot reach, and no port is opened for it. So
 servers/beside/Beside.cs starts it there and carries every connection over its own standard input
 and output; here they are ports of 127.0.0.1 again. The other way needs nothing: Windows lets its
 programs reach what listens on 127.0.0.1 of WSL.
 
-This is for what a server answers, never for how fast: a measured one is asked on Windows itself.
+That is for what a server answers, never for how fast: a measured one is asked on Windows itself,
+at its own ports (Server.there), by the load tool that run() starts there.
 """
 import contextlib
+import functools
 import os
 import queue
 import socket
 import struct
 import subprocess
+import sys
 import threading
 
 import asking
@@ -29,18 +32,45 @@ def path(name):
 
 
 def starter(program):
-    """beside.exe of the checkout that built the program, whose folder is the first in OURS."""
-    before, _, after = program.partition(OURS)
+    """beside.exe of the checkout that built the program, whose folder is the first in OURS. For a
+    program of vtr's own build, which is not there, that of this checkout."""
+    before, there, after = program.partition(OURS)
     return os.path.join(before + OURS, after.split('/')[0],
-                        'beside/publish/beside/release_win-x64/beside.exe')
+                        'beside/publish/beside/release_win-x64/beside.exe') if there else of_ours()
+
+
+@functools.cache
+def of_ours():
+    """Made anew when its sources have changed."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers'))
+    import build  # noqa: PLC0415 - it asks Windows where its folders are
+    return build.beside()
+
+
+def mask(processors):
+    """As Windows wants it: those of these numbers."""
+    return str(sum(1 << each for each in processors))
+
+
+def run(program, args, processors, **options):
+    """Runs a program there to its end, on these processors, with `options` of subprocess.run."""
+    # Its input stays open for as long as it may run, and ends with this process.
+    ours, theirs = os.pipe()
+    try:
+        return subprocess.run(
+            [starter(program), 'run', mask(processors), path(program), *args], stdin=ours,
+            cwd='/mnt/c', check=False, **options)
+    finally:
+        os.close(ours)
+        os.close(theirs)
 
 
 class Server:
     """What conformance.py needs of subprocess.Popen, and the server's ports. `ports` are ours for
     {http}, {clear} and {safe} in its arguments; the last has a UDP port too. `environment` is
-    more for its own."""
+    more for its own. `processors` are Windows' numbers; None: as many as this program has."""
 
-    def __init__(self, command, ports, log, environment):
+    def __init__(self, command, ports, log, environment, processors=None):
         self.ports, self.returncode = ports, None
         self.lock, self.lines, self.last = threading.Lock(), {}, 0
         # `http3` is None until every other port of the server is there.
@@ -48,10 +78,10 @@ class Server:
         self.listeners = []
         program, *args = command
         beside = starter(program)
-        # As many processors as this program has. Which ones they are only Windows knows.
-        given = (1 << len(os.sched_getaffinity(0))) - 1
+        # Which ones of Windows' this program has nobody here knows.
+        given = processors or range(len(os.sched_getaffinity(0)))
         self.beside = subprocess.Popen(
-            [beside, 'serve', str(given), path(program), *args],
+            [beside, 'serve', mask(given), path(program), *args],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, cwd='/mnt/c',
             # Windows gets those alone that WSLENV names.
             env={**os.environ, **environment, 'WSLENV': ':'.join(environment)})
@@ -92,9 +122,17 @@ class Server:
         """How many of 1000 connections wait there while the server is stopped."""
         return self.ask(b'W', '<i', bytes([self.ports.index(port)]))
 
+    def there(self):
+        """The server's own ports on Windows, in the order of `ports`, and its number there."""
+        *ports, number = self.ask_all(b'P', '<4i')
+        return ports, number
+
     def ask(self, kind, form, body=b''):
+        return self.ask_all(kind, form, body)[0]
+
+    def ask_all(self, kind, form, body=b''):
         self.send(0, kind, body)
-        return struct.unpack(form, self.answers.get(timeout=asking.SECONDS))[0]
+        return struct.unpack(form, self.answers.get(timeout=asking.SECONDS))
 
     def send(self, number, kind, body=b''):
         with self.lock:
@@ -110,7 +148,7 @@ class Server:
             body = frames.read(length)
             if kind in b'DE' and number in self.lines:
                 self.lines[number].put(body if kind == b'D' else None)
-            elif kind in b'COW':
+            elif kind in b'COPW':
                 self.answers.put(body)
             elif kind == b'L':
                 self.listen()
