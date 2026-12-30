@@ -84,7 +84,7 @@ class Server:
 
 
 SERVERS = {
-    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), ours=True),
+    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https', 'h2c', 'h2'), ours=True),
     'tokio': Server('build/suite/tokio/release/shop', tuple(suite_page.WAYS)),
     'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
                      tuple(suite_page.WAYS)),

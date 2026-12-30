@@ -124,20 +124,7 @@ A thread here is one of the 32 processors that Windows counts, two for each core
 
 ## While it is developed on this PC
 
-The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
-(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
-for all our work together.
-
-- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
-  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
-  databases 8 to 14, since with fewer the databases are full first ([the
-  numbers](adhoc/phase-12r-details.md#who-gets-which-processors)). The result file has the
-  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
-- Its builds use 4 jobs, and it runs with `nice`.
-- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
-  has 2 cores, and what 16 would do it cannot say.
-- Claude's reading: a run by an agent on more than these waits for the owner's word, since
-  it can make the desktop lag.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How a run is placed on this PC
 
@@ -212,15 +199,16 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
       table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by HTTP/1.1 and HTTPS on vtr.
-  - [ ] vtr's shop by h2c, HTTP/2 and HTTP/3; its `/fortunes` and `/cached-queries`.
+      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
+  - [ ] vtr's shop by HTTP/3.
   - [ ] TechEmpower's rows against the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
-  - [x] A table for Windows (`--windows`). On 2026-12-29 447 of its 570 cells worked: each
-        of Tokio and ASP.NET Core, and vtr's shop by HTTP/1.1 and HTTPS without
-        `/fortunes`, `/cached-queries` and the search for a share by HTTPS.
-    - [ ] It took 13.5 minutes, and its limit is ten.
+  - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
+          2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
+    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
+          by two ways, and vtr's by four took 11.9 alone.
   - [ ] Columns for the shop as an image.
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
