@@ -47,7 +47,13 @@ leaves the machine.
   sleeps on each processor's own timer of the host, none too short or too long, and an end
   from another processor, for two programs one after the other. QEMU has no network
   adapter of Hyper-V's, so there the network is tested on the simulated host
-  (`hyperv_board_cores_test` in `hal/hyperv-board`). `ferry_hyperv_uefi` has not run yet.
+  (`hyperv_board_cores_test` in `hal/hyperv-board`).
+- `ferry_hyperv_uefi` on a real Hyper-V, by hand, 2026-12-29, asked by Windows' curl with
+  a new connection for each visitor. With 4 processors 200 visitors over HTTP came to the
+  cores as 46, 46, 57 and 51, and over HTTPS as 60, 44, 51 and 45; 50 requests of one
+  connection stayed on one core; 60 buyers got 40 different seats and 20 times "409". With
+  8 processors each core had 18 to 34 of 200 over HTTP and 14 to 32 over HTTPS. Not tried
+  there: "Shut Down", a flood, thousands of connections.
 - Their simulated twins are `web_server_machine_cores_test` in `libraries/net/web-server`
   and `net_every_core_test` in `libraries/net/net-config`.
 

@@ -265,8 +265,8 @@ What of decision 0029 is amended, for hosted programs that run this way:
   that take turns, the contract of a network on each; `net_crew_threads_test` with real
   threads, under ThreadSanitizer too. In QEMU on four processors `every_core_qemu` and
   `ferry_qemu` (`examples/every-core`), the second with `web::serve` over HTTP and HTTPS.
-  `hal/hyperv-board`: `hyperv_board_cores_test` on the simulated host. No real Hyper-V
-  yet.
+  `hal/hyperv-board`: `hyperv_board_cores_test` on the simulated host. On a
+  real Hyper-V, 2026-12-29, the ferry answered on each of 4 and of 8 processors.
 - For items 27 to 29 `web_server_h3_test`, `web_server_h3_memory_test` and, over the
   sockets of Linux and Windows, `web_server_h3_system_test`; in `http3`
   `http3_for_one_test`. The benchmark's shop passes both parts of

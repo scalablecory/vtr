@@ -168,7 +168,8 @@ change of the adapter.
 `hyperv_board_cores_test` (3 cases), four processors on the simulated host: the network's
 contract on each, guests at each before and after another adapter, and "Shut Down". What
 one of them sleeps on is tested in QEMU, `every_core_hyperv_qemu` and
-`every_core_hyperv_old_apic_qemu` of `examples/every-core`; it has not run on a real host.
+`every_core_hyperv_old_apic_qemu` of `examples/every-core`. Its `ferry_hyperv_uefi`
+has served on every core of a real Hyper-V with 4 and with 8 processors, 2026-12-29.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what
 strangers can put on the clipboard, at the server and in a browser. In QEMU,

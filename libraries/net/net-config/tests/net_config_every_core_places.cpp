@@ -363,3 +363,20 @@ TEST_CASE("every core: the first core sleeps while the card takes nothing, and t
   CHECK_EQ(board.taken, 3);
   CHECK(card.next_deadline() == time::instant::max());
 }
+
+TEST_CASE("every core: a frame that was written for another network does not go out in this one") {
+  net::detail::crew all(2, 4, {1, 2}, nullptr, [](void*, std::size_t) noexcept {});
+  all.settle(2, {});
+  full_board board;
+  board.full = false;
+  paged_buffer_pool<> frames{2048};
+  net::detail::core_card<full_card> card(all, board, frames);
+  net::detail::network_news now;
+  now.network = 2;
+  card.enters(now);
+  const std::array<std::byte, 60> frame{};
+  for (const std::uint32_t network : {1u, 2u, 1u})
+    REQUIRE(all.send(frame, network));
+  (void)card.send_out(frames, true, time::instant{1'000'000});
+  CHECK_EQ(board.taken, 1);
+}

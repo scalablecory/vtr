@@ -318,13 +318,13 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (24 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (27 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
-has visitors; `net::network`'s contract on all of them at once; connections out, by name
-and to the machine itself; ports that are shared, taken and free again, and a free one
-when nearly all are taken; datagrams of several frames, also in another order; who else
-claims the address; a card that takes nothing for a while; another network; and each way
-to end. In QEMU, on four processors, it is `every_core_qemu`
+has visitors and can ping others; `net::network`'s contract on all of them at once;
+connections out, by name and to the machine itself; ports that are shared, taken and free
+again, and a free one when nearly all are taken; datagrams of several frames, also in
+another order; who else claims the address; a card that takes nothing for a while; another
+network; and each way to end. In QEMU, on four processors, it is `every_core_qemu`
 (`examples/every-core`). `net_crew_threads_test` (4 cases), with threads that do run at
 the same time, and under ThreadSanitizer: the frames between the cores, the news, who
 sleeps and is woken, one frame round cores without a timer, the ports, several failures at

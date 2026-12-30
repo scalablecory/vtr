@@ -142,7 +142,8 @@ bool echo_code::deliver(stack& s, const io::ipv6_address& from, std::span<const 
   const std::size_t room = p.l_.tailroom();
   p.reply_.truncated = body.size() > room;
   p.reply_.size = p.reply_.truncated ? room : body.size();
-  std::memcpy(p.l_.spare().data(), body.data(), p.reply_.size);
+  if (p.reply_.size != 0) // an empty lease has no address to copy to
+    std::memcpy(p.l_.spare().data(), body.data(), p.reply_.size);
   p.l_.commit(static_cast<std::uint32_t>(p.reply_.size));
   p.reply_.source = from;
   p.reply_.identifier = id;

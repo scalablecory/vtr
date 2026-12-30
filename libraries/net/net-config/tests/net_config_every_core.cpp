@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/exec/event_loop.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/testing/network_contract.hpp>
 #include <vtr/net/together.hpp>
@@ -191,6 +192,9 @@ TEST_CASE("every core: with IPv6 from a router or its server all have the one ad
         [](auto& net, auto& known) -> task<void> {
           while (net.ipv6().now().address.is_any())
             (void)co_await net.loop().sleep_for(100_ms);
+          // This core's own stack can use what it is told.
+          const auto* const here = net.tcp_ip().find_ipv6_address(net.ipv6().now().address);
+          CHECK(here != nullptr && here->usable());
           known.with([&](auto& all) { all.push_back(net.ipv6().now().address); });
           co_await answer(net);
         },
@@ -312,6 +316,7 @@ TEST_CASE("every core: a UDP port has one socket on the machine, until it is clo
           auto mine = net.bind(there);
           (void)co_await net.loop().sleep_for(2_s);
           mine.close();
+          (void)co_await net.loop().sleep_for(5_s); // the closed one is still there
           co_return;
         }
         (void)co_await net.loop().sleep_for(1_s);
@@ -362,6 +367,23 @@ TEST_CASE("every core: a datagram finds the core with the socket, and one to a g
       },
       heard);
   CHECK_EQ(heard.load(), 10);
+}
+
+TEST_CASE("every core: a ping from any one of them has its answer") {
+  shop at(4);
+  std::atomic<int> answered = 0;
+  at.open(
+      [](auto& net, std::atomic<int>& count) -> task<void> {
+        while (!net.own_address())
+          (void)co_await net.loop().sleep_for(100_ms);
+        const auto number = static_cast<std::uint16_t>(net.core().index());
+        io::cancel_source late;
+        const exec::executor::deadline limit(net.loop(), late, net.loop().now() + 5_s);
+        const auto back = co_await net.tcp_ip().ping(addr(20), 9, number, {}, late.token());
+        count += back.status ? 1 : 0;
+      },
+      answered);
+  CHECK_EQ(answered.load(), 4);
 }
 
 // --- ports that all listen at
@@ -536,6 +558,26 @@ TEST_CASE("every core: a core that does not end after the stop is named once") {
   CHECK_EQ(told.size(), 1u);
   CHECK_EQ(told.empty() ? "" : told[0],
            "net::run_on_every_core: core 02 has not ended yet, 5 s after the stop");
+}
+
+TEST_CASE("every core: who still waits for the stop when a network ends is told") {
+  struct waiting : io::cancel_registration {
+    bool told = false;
+  };
+  sync::guarded<waiting> outside; // it lives longer than the network
+  shop at(1);
+  at.open(
+      [](auto& net, sync::guarded<waiting>& who) -> task<void> {
+        who.with([&](waiting& its) {
+          CHECK(
+              net.core().stop().register_callback(its, [](io::cancel_registration* self) noexcept {
+                static_cast<waiting*>(self)->told = true;
+              }));
+        });
+        co_return;
+      },
+      outside);
+  CHECK(outside.with([](const waiting& its) { return its.told; }));
 }
 
 TEST_CASE("every core: it runs on those that are there, on at most so many, and on one") {
