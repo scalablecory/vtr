@@ -24,7 +24,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
-MEMORY = 1024  # MB, as servers/vtr/image.py gives it under QEMU
+MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 used up 1,024
 CORES = 1  # vtr's shop is for one
 PLACED = 'Hyper-V chooses the processors of its machine, which has %d core%s: no number of it is ' \
          'to be compared.' % (CORES, 's' if CORES > 1 else '')
