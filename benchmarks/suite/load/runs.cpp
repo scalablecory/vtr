@@ -183,7 +183,17 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
     watch(what, on, start + time::seconds(settles).ns, threads, all);
     threads.looked.store(true);
   });
-  all.more_processes = on.process && on.process->look_up();
+  if (on.process && on.process->look_up()) {
+    all.share.reset();
+    all.holds.reset();
+    all.its_course = {};
+    all.no_share =
+        "a process of the server began or ended in the run, so its work was not seen whole";
+  } else if (!all.share && on.machine) {
+    all.no_share = load::said_late_text(what.seconds);
+  } else if (!all.share && on.process) {
+    all.no_share = "the server has ended, or this program was not let see all of its work";
+  }
   if (on.databases && on.databases->look_up())
     all.databases_share.reset(); // of not all of them
   if (!all.broken_off.empty()) {
@@ -336,10 +346,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
       if (!believable(what, one))
         use.unknown = load::too_little_text();
     }
-    if (one.said_late)
-      use.unknown = load::said_late_text(what.seconds);
-    if (one.more_processes)
-      use.unknown = "it started another process in the run, whose work this program did not see";
+    if (!one.no_share.empty())
+      use.unknown = one.no_share;
     if (use.unknown.empty()) // a thread may have come with the load
       use.unknown = odd_processors(what, on);
     use.in_line = std::max(use.in_line, one.work.in_line);
