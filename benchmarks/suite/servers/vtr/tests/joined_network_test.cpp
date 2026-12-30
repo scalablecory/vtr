@@ -3,6 +3,7 @@
 #include "../joined_network.hpp"
 
 #include <array>
+#include <coroutine>
 #include <cstddef>
 #include <functional>
 #include <optional>
@@ -116,6 +117,41 @@ task<ended> try_to_connect(machine& net, io::ipv6_endpoint to, io::cancel_token 
 task<void> pause(machine& net, time::duration how_long) {
   (void)co_await net.loop().sleep_for(how_long);
 }
+
+// The first one that is asked has an end that came at that very moment: a read that is stopped then
+// tells the end. The made-up network never has both at once.
+struct ends_when_asked : stream {
+  using base = machine::stream_type;
+  ends_when_asked(base&& from, bool* first) : base(std::move(from)), first_(first) {}
+  struct reading {
+    decltype(std::declval<base&>().read(lease(), io::cancel_token())) inner;
+    bool* first;
+    bool await_ready() noexcept { return inner.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> who) noexcept { return inner.await_suspend(who); }
+    io::completion<std::size_t> await_resume() {
+      auto got = inner.await_resume();
+      if (!got.status && got.status.error() == io::error::canceled && std::exchange(*first, false))
+        got.status = 0;
+      return got;
+    }
+  };
+  reading read(lease into, io::cancel_token stop = {}) {
+    return {base::read(std::move(into), stop), first_};
+  }
+
+private:
+  bool* first_;
+};
+struct doorman {
+  machine::listener_type at;
+  bool first = true;
+  task<io::outcome<ends_when_asked>> accept(io::cancel_token stop) {
+    auto caller = co_await at.accept(stop);
+    if (!caller)
+      co_return std::unexpected(caller.error());
+    co_return ends_when_asked(std::move(*caller), &first);
+  }
+};
 
 } // namespace
 
@@ -284,6 +320,28 @@ TEST_CASE("joined network: one that ends as it is asked for costs a connect no w
       CHECK(tries <= 2);
       CHECK_EQ(on.waiting().waiting(), 0u);
     }
+  });
+}
+
+TEST_CASE("joined network: one whose end is there and not yet seen when it is asked passes the "
+          "connect on") {
+  machine net(secrets());
+  net::run(net, [](machine& on) -> task<void> {
+    shop::waiting_connections<ends_when_asked> waiting(on.loop(), secrets());
+    doorman listener{on.listen(door)};
+    const auto connects = [&](io::cancel_token) -> task<void> {
+      stream gone = co_await wait_there(on, 'p');
+      stream good = co_await wait_there(on, 'p');
+      co_await pause(on, 1_s);
+      CHECK_EQ(waiting.waiting(), 2u);
+      const time::instant begun = on.loop().now();
+      auto [made, agreed] = co_await when_all(waiting.take('p', {}), agree(good));
+      CHECK(made.has_value());
+      CHECK(on.loop().now() - begun < 100_ms);
+      CHECK_EQ(waiting.waiting(), 0u);
+    };
+    co_await exec::when_any([&](io::cancel_token stop) { return waiting.serve(listener, stop); },
+                            connects);
   });
 }
 
