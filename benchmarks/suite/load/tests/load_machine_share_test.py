@@ -26,15 +26,18 @@ class Machine(http.server.ThreadingHTTPServer):
     """Two cores, to which the connections go in turn; each does one request at a time."""
     daemon_threads = True
 
-    def __init__(self, says_cores=True):
+    def __init__(self, says_cores=True, late=0):
+        """`late`: for so many seconds a question for its counters stands in line."""
         super().__init__(('127.0.0.1', 0), Calls)
-        self.says_cores, self.connections, self.requests, self.asked = says_cores, 0, 0, 0
+        self.says_cores, self.late = says_cores, late
+        self.connections, self.requests, self.asked = 0, 0, 0
         self.cores = [threading.Lock(), threading.Lock()]
         self.busy = [0, 0]
         self.began = time.monotonic_ns()
 
     def counters(self):
         self.asked += 1
+        time.sleep(self.late)
         elapsed = time.monotonic_ns() - self.began
         return {'postgres': {'open': None}, 'memcached': {'open': 0},
                 'busy_ns': [[min(busy, elapsed), elapsed] for busy in self.busy]
@@ -110,10 +113,11 @@ class MachineShare(unittest.TestCase):
         self.assertGreaterEqual(run['server_busiest_thread'], run['server_share'])
         self.assertNotIn('server_memory', run)
 
-    def test_a_load_without_a_share_asks_the_machine_as_well(self):
-        with machine() as it:
+    def test_a_full_machine_is_asked_so_early_that_it_answers_within_the_run(self):
+        with machine(late=0.3) as it:
             done, result = load(it)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # Asked at the end it would tell of 0.7 s with a load, and of 0.3 s without.
         self.assertGreater(result['loads'][0]['runs'][0]['server_share'], 0.8)
         self.assertEqual(it.asked, 3)  # whether it is one, and at both ends of the run
 
