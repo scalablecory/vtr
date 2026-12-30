@@ -94,6 +94,7 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::at{"[2001:db8::7]:443"}, web::https{}, web::password{});
   const one_form refusals;
   co_await web::serve<api>(net, home, refusals);
+  co_await web::serve<api>(net, home, web::https{}, web::h3{});
   co_await web::serve<api>(net, home, web::password{}); // for this machine alone
 #elif VTR_CASE == 1                                     // the source for its token
   co_await web::serve<api>(net, home, stop);
@@ -144,6 +145,11 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::h3{});
 #elif VTR_CASE == 26
   co_await web::serve<api>(net, home, web::https{}, web::h3{}, web::h3{});
+#elif VTR_CASE == 27 // a class around a network that does not pass the call on
+  struct forgetful : net::testing::made_up_network {
+    void hold_datagrams();
+  } around;
+  co_await web::serve<api>(around, home, web::https{}, web::h3{});
 #else
   (void)net, (void)home, (void)stop;
   co_return;

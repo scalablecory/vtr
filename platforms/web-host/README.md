@@ -513,6 +513,8 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/https_h3.hpp`: `web::h3`, `h3_service` (the QUIC endpoint's
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
+- `common/include/vtr/web_host/native_h3.hpp`: `bind_native_h3`, the UDP socket of
+  `web::h3` on the native stack, with room for the datagrams of many clients at once.
 - `common/include/vtr/web_host/h3_handshakes.hpp`: `h3_handshakes`, each HTTP/3
   connection and its handshake as event log operations, read after each turn of the HTTP/3
   server and after its packets went, its requests' ends armed as their FINs go; `h3_told`
