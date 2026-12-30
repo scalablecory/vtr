@@ -287,7 +287,8 @@ def run_it(words, seen=None):
     """Its exit status. Ctrl+C is for the program that runs: it ends its servers and databases, and
     needs a while for that. What ends this one is passed on to it. When `seen` says that it is time,
     it gets the signal of Ctrl+C from here."""
-    with subprocess.Popen(words, cwd=ROOT) as program:
+    with subprocess.Popen(words, cwd=ROOT,
+                          preexec_fn=suite.database.ends_with_us(signal.SIGTERM)) as program:
         before = {
             signal.SIGINT: signal.signal(signal.SIGINT, lambda *_: None),
             signal.SIGTERM: signal.signal(signal.SIGTERM,

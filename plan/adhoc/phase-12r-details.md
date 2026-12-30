@@ -636,35 +636,39 @@ also spoils the numbers.
 
 ## How every program is to end with the suite
 
-What there is (2026-12-29): on Linux the kernel ends the server and the databases when the
-Python program that started them has gone (`database.ends_with_us`), and Ctrl+C ends them
-in order. On Windows `servers/beside/Beside.cs` puts itself and the server into a job
-object with a mask of processors, and all of it ends when its input is closed. Not there
-yet: a limit on memory, one unit for all in WSL, and a number of processors in place of
-the mask.
+On Linux the kernel ends each program when the one that started it has gone
+(`database.ends_with_us`), and Ctrl+C ends them in order. On Windows
+`servers/beside/Beside.cs` puts itself and what it starts into a job object with a mask of
+processors, and all of it ends when its input is closed.
 
-The design of the rest, not built:
+Tried on 2026-12-30, cell by cell, with vtr's server and real databases. Two holes were
+there, both after `kill -9`: `conformance.py` ran on with its server and databases when
+`suite.py` was killed, and whatever `suite_all.py` had started when that was. Both are
+closed, and so are the same starts in `suite_check.py` and `suite_trace.py` and the load
+tool's on Linux. `suite_ends.py` tries the cells with real programs, and `suite_ends_test`
+those of Linux with made-up ones. Then, in seconds until nothing was left:
 
-- In WSL the suite starts itself again as the main process of a `systemd-run --user` unit,
-  with its own affinity as the unit's, since a unit does not inherit it. Only so does all
-  end when the suite is killed. Ctrl+C ends the program that asked for the unit and
-  perhaps not the unit, so the inner suite also ends when its input is closed: to be tried
-  first. `--memory` sets the unit's limit.
-- On Windows the job object gets `--memory` and a number of processors too, and it also
-  ends when no line has come for 5 seconds. Not known: whether the end of the input of a
-  Windows program that WSL started reaches it however the suite dies. Hence the 5 seconds.
-
-Each way to end, against everybody who is still there. Each cell is a test:
-
-| | the server | the databases | the Windows side | the page |
+| The end, during | A load, Linux | A load, `--windows` | The contract, Linux | The contract, `--windows` |
 |---|---|---|---|---|
-| the end of the time | ended | ended | ended | written |
-| Ctrl+C, or the terminal closes | ended | ended | input closed: ended | none, and it says so |
-| `kill -9` of the suite | the unit goes with its main process | the same | no line for 5 s: ended | none |
-| the server crashes | gone | ended | ended | the row says so |
-| `load` crashes | ended | ended | ended | the row says so |
-| `--memory` is used up | the unit is ended | the same | the job is ended | the row says so |
-| WSL is shut down | gone | gone | no line for 5 s: ended | none |
+| Ctrl+C | 0.8 | 0.9 | 1.0 | 1.1 |
+| the terminal closes | 0.9 | 0.9 | 1.0 | 1.2 |
+| SIGTERM to the suite | 3.0 | 5.0 | 1.0 | 1.2 |
+| `kill -9` of the suite | 0.8 | 0.8 | 1.1 | 4.2 |
+| the load tool is killed | 0.3 | 1.4 | | |
+| the server is killed | 1.0 | 8.3 | | |
+| `beside.exe` is killed | | 1.2 | | |
+| what carries a Windows program's input ends, and the suite | | 0.8 | | |
+| nobody ends it | nothing left | nothing left | | |
+
+- When the load tool or the server was killed, the page had the row as not measured, with
+  a reason.
+- From a shell bound to four cores nothing ran on others, and server, load tool and
+  databases were apart during a load, as the first line had said. On Windows the server
+  and the tool each had as many processors as that line says.
+- **Left out,** since no cell needs it: a `systemd-run` unit in WSL, `--memory`, and an
+  end of the Windows side when no line has come for 5 seconds.
+- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, the servers
+  on Tokio and ASP.NET Core, and a machine on Hyper-V, which ends by its own time.
 
 ## What stands on 2026-12-28
 
@@ -715,23 +719,21 @@ A thread here is one of the 32 processors that Windows counts, two for each core
 - **The default is every thread that the suite was started with:** a quarter for the
   server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
   result, and a server is measured best with as much as the others leave it. That the
-  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
-  and `--database` set each number, `--memory` a limit; there is none without it.
+  database needs the most is a guess until batch 2 has measured it. `--division` sets the
+  numbers. There is no limit on memory.
 - **Before it starts** it prints what it will use and for how long: "32 threads of 32:
   server 8, tool 8, databases 16; about 6 GB; 9 minutes".
 - **It never widens** the set of threads that it was started with. It passes the set on:
-  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
-  threads beside a systemd with all 32); to Windows as a number of threads, since the two
-  systems do not share affinities; to a VM as its number of processors.
+  to Windows as a number of threads, since the two systems do not share affinities; to a
+  VM as its number of processors.
 - **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
   cache, and 19 MiB for each login at once. When the computer has less free, the suite
   says so and does not start.
 - **One run at a time,** by the measurement lock.
 - **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
-  terminal ends all that it started, the databases too. In WSL all of it is one systemd
-  unit of the user, without root, whose end is the end of every program in it; on Windows
-  a job object does the same, and ends itself when it has not heard from the WSL side for
-  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
+  terminal ends all that it started, the databases too
+  ([how](phase-12r-details.md#how-every-program-is-to-end-with-the-suite)). A VM is
+  different: the installed runner takes no stop and turns it off when
   its time is over. So the image turns itself off when nobody has asked it anything for 10
   seconds.
 
