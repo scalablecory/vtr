@@ -1,8 +1,9 @@
 //! Argon2id, beside the threads that answer requests.
 
-use std::{error::Error, thread::available_parallelism};
+use std::error::Error;
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use shop::processors;
 use tokio::{sync::Semaphore, task::spawn_blocking};
 
 pub struct Passwords {
@@ -17,7 +18,7 @@ impl Passwords {
         let mut nothing = [0; 32];
         getrandom::fill(&mut nothing)?;
         Ok(Self {
-            turns: Semaphore::new(available_parallelism()?.get()),
+            turns: Semaphore::new(processors::given()?),
             nobodys: Argon2::default().hash_password(&nothing)?.to_string(),
         })
     }
