@@ -5,9 +5,12 @@ What the shop answers is conformance.py's to say.
 
 usage: shop_image_test.py IMAGE [unittest's words]"""
 import http.client
+import json
 import os
 import pathlib
+import random
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -31,6 +34,22 @@ def free_ports(count):
     for each in taken:
         each.close()
     return ports
+
+
+def ports_in_a_row(count, among=range(49152, 65000)):
+    """The first of so many that are free."""
+    while True:
+        first = random.choice(among)
+        taken = []
+        try:
+            for port in range(first, first + count):
+                taken.append(socket.create_server(('127.0.0.1', port)))
+            return first
+        except OSError:
+            pass
+        finally:
+            for each in taken:
+                each.close()
 
 
 def read(connection, size):
@@ -131,6 +150,53 @@ class ShopImage(unittest.TestCase):
         for secret in (JOINERS, MACHINES):
             self.assertNotIn(secret.hex(), text)
 
+    def test_on_four_cores_each_has_a_port_for_the_joiner_and_one_word_ends_all(self):
+        web, = free_ports(1)
+        first = ports_in_a_row(4)
+        machine = self.start(
+            '--cores', '4', '--listen', '127.0.0.1:%d' % web, '--parked', '127.0.0.1:%d' % first,
+            '--parked-secrets', (JOINERS + MACHINES).hex())
+        machine.line(r'address 10\.0\.2\.15 at \d+ ms since power-on')
+        lines = [line for line in machine.said if re.match('cores|address', line)]
+        self.assertEqual(lines[0], 'cores 4')
+
+        joiners = [self.call(first + core) for core in range(4)]
+        for joiner in joiners:
+            joiner.sendall(JOINERS + b'p')
+        time.sleep(1.5)  # what a stranger said would have ended after a second
+        self.assertEqual(select.select(joiners, [], [], 0)[0], [])
+        # Whichever core a connection comes to, it takes what waits there. The network deals them
+        # out by their ports: 40 of them do not all come to fewer than three cores.
+        asked = set()
+        for _ in range(40):
+            client = http.client.HTTPConnection('127.0.0.1', web, timeout=20)
+            self.addCleanup(client.close)
+            client.request('GET', '/counters')
+            answer = client.getresponse()
+            self.assertEqual(answer.status, 200)  # 503 when one core does not say what it counted
+            self.assertEqual(json.load(answer)['postgres']['open'], 0)
+            client.request('GET', '/db')
+            for joiner in select.select([each for each in joiners if each not in asked], [], [],
+                                        0.3)[0]:
+                self.assertEqual(read(joiner, 32), MACHINES)
+                asked.add(joiner)
+            if len(asked) > 2:
+                break
+        self.assertGreater(len(asked), 2)
+
+        for joiner in joiners:
+            joiner.close()
+        # While connections wait at the other cores nothing but the word ends those. Three for each,
+        # since a call above may still take one.
+        for core in (0, 1, 2) * 3:
+            self.call(first + core).sendall(JOINERS + b'p')
+        time.sleep(1.5)
+        last = self.call(first + 3)
+        last.sendall(JOINERS + b'e')
+        last.close()
+        machine.line('shop: ended', 20)
+        machine.process.wait(20)
+
     def test_without_a_joiner_it_calls_the_databases_itself(self):
         with socket.create_server(('127.0.0.1', 0)) as postgres:
             postgres.settimeout(START)
@@ -152,6 +218,15 @@ class ShopImage(unittest.TestCase):
             '--listen', '127.0.0.1:%d' % web, '--postgres', '127.0.0.1:5432', '--parked',
             '127.0.0.1:%d' % parked, '--parked-secrets', (JOINERS + MACHINES).hex())
         machine.line('shop: start this image with image.py.*')
+        machine.line('shop: ended')
+        machine.process.wait(20)
+
+    def test_several_cores_have_no_ports_for_the_joiner_below_49152(self):
+        web, = free_ports(1)
+        machine = self.start('--cores', '2', '--listen', '127.0.0.1:%d' % web, '--parked',
+                             '127.0.0.1:%d' % ports_in_a_row(2, range(20000, 32000)),
+                             '--parked-secrets', (JOINERS + MACHINES).hex())
+        machine.line('shop: with --parked a machine has 8 processors at most.*from 49152 on')
         machine.line('shop: ended')
         machine.process.wait(20)
 
@@ -177,6 +252,9 @@ class ShopImage(unittest.TestCase):
         self.assertEqual(words[1::2], ['0.0.0.0:81', '0.0.0.0:82', '0.0.0.0:83', '10.0.2.2:84',
                                        '10.1.1.1:85'])
         self.assertIn('hostfwd=udp:127.0.0.1:82-:82', starter.network(ports))
+        self.assertEqual(starter.for_the_machine(
+            ['--listen', '127.0.0.1:81', '--parked', '127.0.0.1:50000'], 3)[1],
+            [81, 50000, 50001, 50002])
 
 
 if __name__ == '__main__':

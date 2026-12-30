@@ -455,17 +455,20 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. It ends 10 seconds after its joiner has gone.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
+  - [x] The same image on every core of its machine, over the four other ways:
+        `conformance.py` passes with 4 cores, and each core has a port for the joiner.
+    - [ ] HTTP/3 there ([what it
+          needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
   - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
-        stranger at the joiner's port, and each way to end.
+        stranger at the joiner's port, each way to end, and all that with 4 cores.
     - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
           joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [ ] `busy_ns` of `/counters` is empty in the image: no page knows the server's share.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
-  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
-        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
-        receive ring, the tap or the machine's own stack lost it is not known.
-  - [ ] That `conformance.py` sees when a machine listens (its ports are not this
-        computer's) has no test but its own runs.
+  - [ ] [A SYN that was sent again
+        once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
+  - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
 
 ### 6. A profile in one command
 

@@ -1,4 +1,4 @@
-// The shop as a virtual machine of Hyper-V, without an operating system and with one processor.
+// The shop as a virtual machine of Hyper-V, without an operating system, on each of its processors.
 // ../../on_hyperv.py starts it, with the words that image.cpp takes too.
 #include <cstdint>
 #include <exception>
@@ -6,6 +6,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/hyperv/time_sync.hpp>
 #include <vtr/hyperv_board/board.hpp>
+#include <vtr/platform/multicore_board.hpp>
 #include <vtr/platform/platform.hpp>
 
 #include "image_shop.hpp"
@@ -40,7 +41,8 @@ private:
 } // namespace
 
 int vtr::platform::app_main() noexcept try {
-  hv::board board(&print_line); // not static: it leaves the host's bus as it ends
+  // Not static: it leaves the host's bus as it ends.
+  platform::multicore<hv::board> board(&print_line);
   host_clock clock(board);
   return shop::run_image(board, clock, &print_line);
 } catch (const std::exception& e) { // another hypervisor, or no memory
