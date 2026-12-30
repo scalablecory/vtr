@@ -1,7 +1,7 @@
 // netstack_ipv4_test: the connections' buffers (decision 0113 item 8), leased from the
 // stack's receive and send pools when a slot is taken and returned when it is freed; a
 // refused lease with nobody who gives way is exhaustion: a SYN dropped or answered with a
-// cookie, an open's no_buffer_space (see ipv4_test.hpp; ipv4_test_room.cpp: who gives way).
+// cookie, an open's no_buffer_space (see ipv4_test.hpp; who gives way: netstack_room_test.cpp).
 #include "ipv4_test.hpp"
 
 #include <optional>

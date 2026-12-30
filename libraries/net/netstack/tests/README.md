@@ -114,12 +114,12 @@ returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped (c
 `no_buffer_space` for either refusal; and a stack whose pools are missing or too small
 refused at construction.
 
-`tests/ipv4_test_room.cpp` and `tests/ipv6_test_room.cpp` cover who gives way when the
-table or the buffers are full (decision 0064): a port whose program does not accept fills
-the table, and another port still serves its clients, the longest waiting one reset for
-each; the same where the buffers end first, for a SYN and for an ACK that returns a
-cookie; a port takes a place only where more clients wait than at itself; and an open
-takes one from the port with the most.
+`tests/netstack_room_test.cpp` and `tests/netstack_ipv6_room_test.cpp` cover who gives way
+when the table or the buffers are full (decision 0064): a port whose program does not
+accept fills the table, and another port still serves its clients, the longest waiting one
+reset for each; the same where the buffers end first, for a SYN and for an ACK that
+returns a cookie; a port takes a place only where more clients wait than at itself; and an
+open takes one from the port with the most.
 
 `tests/netstack_readdress_test.cpp` gives the host another hardware address. With its IPv4
 address: announced twice, the frame that waited for a resolution sent from the new one,

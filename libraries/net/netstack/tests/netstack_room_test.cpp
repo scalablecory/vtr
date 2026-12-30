@@ -1,5 +1,5 @@
 // netstack_ipv4_test: who gives way to a new connection when the table or the memory is full, with
-// SYN cookies (see ipv4_test.hpp; ipv6_test_room.cpp has the same over IPv6).
+// SYN cookies (see ipv4_test.hpp; netstack_ipv6_room_test.cpp: over IPv6).
 #include "ipv4_test.hpp"
 
 #include <vector>

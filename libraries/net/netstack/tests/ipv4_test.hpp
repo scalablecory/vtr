@@ -11,7 +11,7 @@
 //                           forms and redirects; echo requests
 //   ipv4_test_pmtu.cpp      path MTU
 //   ipv4_test_tcp.cpp       SYN eviction, offload, accept backlogs and connection slots
-//   ipv4_test_room.cpp      who gives way when the table or the memory is full
+//   netstack_room_test.cpp  who gives way when the table or the memory is full
 //   ipv4_test_config.cpp    configuration; RFC 791, 792 and 1122 rows; RFC 9293 3.9 rows
 //   netstack_arp_test.cpp   address defence; ARP and address conflicts
 //   netstack_igmp_test.cpp  IGMPv3 and its older-querier modes; multicast reception
