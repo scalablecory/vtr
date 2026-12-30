@@ -177,6 +177,7 @@ class Test(unittest.TestCase):
     def test_postgresqls_log_fits_the_disk(self):
         for gigabytes, more, told in ((12, {}, '4GB'), (11, {}, '3754MB'), (3, {}, '1024MB'),
                                       (3, database.TECHEMPOWER, '1GB'),
+                                      (3, {'max_wal_size': '256MB'}, '256MB'),
                                       (2, database.TECHEMPOWER, '682MB')):
             self.replace(database.shutil, disk_usage=lambda name, room=gigabytes << 30: (
                 types.SimpleNamespace(total=room) if name == self.folder else None))

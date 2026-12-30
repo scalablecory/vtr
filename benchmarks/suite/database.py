@@ -413,11 +413,12 @@ class Databases:
         raise Missing('%s did not start in 30 seconds' % name)
 
     def log_at_most(self, wanted):
-        """Of `wanted` ("4GB") what the disk has room for. PostgreSQL's log passes its limit while a
-        checkpoint runs, and the orders need room too: so a third of the disk, whatever is used of
-        it now, that a second start gets the same as the first."""
+        """Of `wanted` ("4GB", "256MB") what the disk has room for. PostgreSQL's log passes its
+        limit while a checkpoint runs, and the orders need room too: so a third of the disk,
+        whatever is used of it now, that a second start gets the same as the first."""
         room = shutil.disk_usage(folder()).total // 3 >> 20
-        return wanted if int(wanted.removesuffix('GB')) << 10 <= room else '%dMB' % room
+        megabytes = int(wanted[:-2]) * {'MB': 1, 'GB': 1024}[wanted[-2:]]
+        return wanted if megabytes <= room else '%dMB' % room
 
     def start_postgres(self):
         settings = {'listen_addresses': self.addresses(), 'port': self.postgres,
