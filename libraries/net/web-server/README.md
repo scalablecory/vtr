@@ -350,7 +350,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   the clients of the core that ended connect again.
 - **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
   with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` on Linux and Windows
-  the server gets a number that is free for both.
+  the server looks for a number that is free for both, among eight at most.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
