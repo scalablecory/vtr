@@ -73,7 +73,7 @@ is started from this disk; it opens nothing else.
 ## Verification
 
 `databases_machine_test` (10 cases), `databases_there_test` (13 cases) and
-`databases_place_test` (23 cases) run no machine: which disk is formatted, when the
+`databases_place_test` (24 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a lost control is said before anybody waits for the machine, which calls are taken,
 how a capture is read, that a start with a delay or a capture is refused, and that two

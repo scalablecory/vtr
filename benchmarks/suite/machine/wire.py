@@ -13,13 +13,20 @@ import time
 
 import control
 
-# A queue of ours by its handle, which no system gives by itself.
+# Our queue, by a handle that no system gives by itself. It is there from before the first
+# connection until after the last: a card that gets another queue loses what it is sending just
+# then, and a connection that lost something sends less at once from then on: more round trips.
+QUEUE = """set -e
+tc qdisc show dev %(card)s | grep -q '^qdisc prio 5e:' && exit 0
+tc qdisc add dev %(card)s root handle 5e: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+tc qdisc add dev %(card)s parent 5e:4 handle 5f: netem delay 0ms limit 100000"""
+NO_QUEUE = "tc qdisc show dev %(card)s | grep -q '^qdisc prio 5e:' || exit 0; " \
+           'tc qdisc del dev %(card)s root'
 # The delay is of what a database says: its bare acknowledgements, and its yes to a new connection,
 # go at once by the two other filters, or the time of a call would count TCP's own round trips too.
 HOLD = """set -e
-tc qdisc add dev %(card)s root handle 5e: prio bands 4 priomap 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
-trap 'tc qdisc del dev %(card)s root' EXIT
-tc qdisc add dev %(card)s parent 5e:4 handle 5f: netem delay %(delay)dms limit 100000
+trap 'tc filter del dev %(card)s parent 5e:' EXIT
+tc qdisc change dev %(card)s parent 5e:4 handle 5f: netem delay %(delay)dms limit 100000
 at_once='flowid 5e:1'
 of="tc filter add dev %(card)s parent 5e: protocol ip"
 port='match ip sport %(port)d 0xffff'
@@ -105,6 +112,7 @@ class Wire:
     def __init__(self, way, port):
         self.way, self.at = way, port
         self.begin_with(WIDE)
+        self.way.run('sh', '-c', QUEUE % {'card': card_of(way)})
 
     def begin_with(self, wide):
         self.way.run('sh', '-c', ROUTES % {'card': card_of(self.way), 'wide': wide})
@@ -118,9 +126,8 @@ class Wire:
         try:
             yield
         finally:
-            # What it still holds would be lost with it, and come again much later.
-            time.sleep(seconds)
-            self.way.run('tc', 'qdisc', 'del', 'dev', card, 'root')
+            time.sleep(seconds)  # or what comes next would overtake what it still holds
+            self.way.run('tc', 'filter', 'del', 'dev', card, 'parent', '5e:')
 
     @contextlib.contextmanager
     def noting(self):
@@ -144,4 +151,5 @@ class Wire:
 
     def close(self):
         """Nothing else stays there between the calls."""
+        self.way.run('sh', '-c', NO_QUEUE % {'card': card_of(self.way)})
         self.begin_with('')
