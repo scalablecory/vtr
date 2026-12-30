@@ -85,8 +85,12 @@ The last one to let go gives a block back, so one row that is kept keeps 16 KiB.
 
 A batch copies its values, texts too, into the caller's arena, and its answers lie there:
 they are good for as long as the arena keeps them, and a batch that ends before may go.
-One that is stopped or destroyed leaves the connection as a call does, but the server is
-not asked to cancel while answers still come.
+The arena has to outlive the task of `run()` too. A batch with statements that no `run()`
+has sent ends the program when it goes, unless an exception takes it along. One that is
+stopped or destroyed leaves the connection as a call does: the server is not asked to
+cancel while answers still come. But when more than 64 statements are left and nobody
+waits for any on that connection, it is closed after a second, since nothing could go
+behind them.
 
 A call that is stopped, comes too late or is destroyed leaves its statement on the
 connection. When everything on the connection is given up, and for a second nothing came,
@@ -134,10 +138,18 @@ passes a transaction only while no connection can be lent to that one. A batch i
 caller there and takes one place, however long it is: whoever comes later gets another
 connection as long as one has fewer than 64.
 
-With many more connections than the server has processors, a busy server is uneven: each of
-PostgreSQL's processes keeps its processor for a whole time slice while there is more to
-read. With 64 callers that each asked for 20 rows the slowest hundredth took 25 ms over 20
-connections and 9 over 4, on 4 processors, with 13 % more answers over 20.
+A call goes behind the fewest statements and does not wait for a connection that owes
+nothing, so when one of PostgreSQL's processes stands still, all that is stacked on its
+connection does. With a processor for each connection this order is the better one in rate
+and in the slowest hundredth; with many connections for each processor the processes wait
+for each other, a time slice at a time. `connections` is what to turn. 64 callers of
+batches of 20 rows, PostgreSQL 16 on 4 processors of a busy machine, against a pool that
+waits for a connection without debt:
+
+| Connections | Behind the fewest | Waiting for an idle one |
+|---|---|---|
+| 4 | 16,663 a second, P99 9.3 ms | 11,840 a second, P99 10.2 ms |
+| 20 | 18,773 a second, P99 24.8 ms | 17,260 a second, P99 7.5 ms |
 
 A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
 before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
@@ -191,11 +203,11 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_care_test` (22 cases): what a caller is told, against what was done.
 - `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
-- `postgres_batch_test` (19 cases): how often a batch waits, who stands behind it, and
+- `postgres_batch_test` (23 cases): how often a batch waits, who stands behind it, and
   what each answer says when one or all of them fail.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
-- `postgres_memory_test` (2 cases): each allocation refused in turn.
+- `postgres_memory_test` (3 cases): each allocation refused in turn.
 - `postgres_peer_test`: every type and error with a real PostgreSQL 16, and a request to
   give up that comes late. `postgres_outage_test`: that server killed, stopped and started
   under 60 callers, each of whom is served again after every one of these.

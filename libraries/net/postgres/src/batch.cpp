@@ -25,6 +25,8 @@ batched* first_left(batched* from) noexcept {
 opening_failure why_of(const failure& thrown) noexcept {
   if (const auto own = static_cast<error>(thrown.detail()); thrown.is(own))
     return {.code = own};
+  if (thrown.code() == errc::no_space) // for a frame, or for what net::connect needs
+    return {.code = error::no_memory};
   return {error::nobody_answers, thrown.domain(), thrown.code(), thrown.detail(), 0};
 }
 question question_of(const batched& one) noexcept {
@@ -87,6 +89,16 @@ request* pool::put_all(line& on, batched* first) noexcept {
   return last;
 }
 
+// Why the server has no plan for `one`, although it was asked twice: an earlier one with the same
+// text did not get one either, and heard the reason. Else `why`.
+opening_failure without_plan(const batched* first, const batched& one, error why) noexcept {
+  for (const batched* each = first; each != &one; each = each->next)
+    if (each->failed && each->failed->code == error::wrong_statement &&
+        each->said.hash == one.said.hash && each->said.text == one.said.text)
+      return *each->failed;
+  return {.code = why};
+}
+
 // Takes the answers. What is left then has to be sent once more; `forgotten`: the server had lost
 // plans of this batch, which is an excuse once.
 void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotten) noexcept {
@@ -104,7 +116,7 @@ void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotte
         fail(*each, {.code = why_no_use(what, error::no_memory)});
       }
     } else if (const auto why = judge(*one.operator->(), what, !one->again || !forgotten)) {
-      fail(*each, {.code = *why});
+      fail(*each, one->again ? without_plan(first, *each, *why) : opening_failure{.code = *why});
     } else {
       again = again || one->again;
     }
@@ -112,7 +124,9 @@ void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotte
   forgotten = forgotten || again;
 }
 
-task<bool> pool::ask_many(batched* first, alloc::arena& into, io::cancel_token stop) {
+task<bool> pool::ask_many(batched* first, alloc::arena& into, io::cancel_token stop,
+                          has_to_be_awaited by) {
+  by.is_awaited();
   const inside here(calls_);
   for (batched* each = first; each != nullptr; each = each->next) {
     if (each->said.wrong == nullptr)

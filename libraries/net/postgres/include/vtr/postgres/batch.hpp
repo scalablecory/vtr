@@ -11,10 +11,12 @@
 // where `found` is a list of postgres::answer<std::optional<product>>. So a page that needs 500
 // rows by their ids waits for the server once, however many others ask at the same time.
 //
-// It is no transaction. Each statement ends by itself, and one that the server refuses takes no
-// other with it: the rest is done and kept. Statements that belong together go into a transaction
-// (database.hpp), which has a connection to itself: `when_all` of its calls is what a batch is
-// here.
+// It is no transaction, and promises no order. Each statement ends by itself, and one that the
+// server refuses takes no other with it: the rest is done and kept. One whose plan the server has
+// lost goes once more, behind all the others: an update and then an insert can run the other way
+// round, with both answers good. Statements that belong together, or have to run one after the
+// other, go into a transaction (database.hpp), which has a connection to itself: `when_all` of
+// its calls is what a batch is here.
 //
 // What fails. run() waits until all are over, and then throws what the first of them failed with,
 // in the order in which they were added. So behind a run() that did not throw every answer is good.
@@ -29,7 +31,12 @@
 //
 // Memory. The statements, copies of their values with texts and lists, and the answers lie in the
 // arena, which a web server has for each request. An answer is good for as long as the arena keeps
-// it, also when the batch has gone. A batch belongs to one task.
+// it, also when the batch has gone. The arena has to outlive the batch, and the task of its run()
+// too. A batch belongs to one task.
+//
+// A batch that goes with statements which no run() has sent ends the program with a line that says
+// so, unless an exception takes it along: they would be lost without a word. So add them when it
+// is clear that they are to be asked.
 #pragma once
 
 #include <cstddef>
@@ -157,6 +164,10 @@ public:
   batch(database& of, alloc::arena& into) noexcept : pool_(&of.pool_), arena_(&into) {}
   batch(const batch&) = delete;
   batch& operator=(const batch&) = delete;
+  ~batch() {
+    if (first_ != nullptr)
+      (void)has_to_run();
+  }
 
   // As those of a database, but that they only add the statement. Each throws: out_of_space
   // (no_memory), when the arena is full.
@@ -197,16 +208,17 @@ public:
   // Throws: what the first of them failed with that did, when all are over.
   [[nodiscard("nothing is sent until run() has been awaited")]] task<void> run() {
     detail::failed_unless_asked begins(taken());
-    auto out = without_answer(pool_->ask_many(begins.first, *arena_, {}));
+    auto out = without_answer(pool_->ask_many(begins.first, *arena_, {}, has_to_run()));
     begins.first = nullptr;
     return out;
   }
   // The same until `stop`: then it gives false and throws nothing, and what has not been answered
-  // is as when the time is up. The server goes on with what it has: it is not called back.
+  // is as when the time is up. The server goes on with what it has, unless that is more than 64
+  // for which nobody waits: then the connection is closed after a second.
   [[nodiscard("nothing is sent until run() has been awaited")]] task<bool>
   run(io::cancel_token stop) {
     detail::failed_unless_asked begins(taken());
-    auto out = pool_->ask_many(begins.first, *arena_, stop);
+    auto out = pool_->ask_many(begins.first, *arena_, stop, has_to_run());
     begins.first = nullptr;
     return out;
   }
@@ -214,6 +226,10 @@ public:
 private:
   static constexpr std::span<const detail::wanted_column> no_columns{};
 
+  static detail::has_to_be_awaited has_to_run() noexcept {
+    return detail::has_to_be_awaited("postgres: a batch has gone and its statements were never "
+                                     "sent: write co_await in front of its run()");
+  }
   // Those that this run() asks.
   detail::batched* taken() noexcept {
     last_ = nullptr;

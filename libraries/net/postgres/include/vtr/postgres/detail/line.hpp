@@ -251,6 +251,7 @@ private:
   // Looks after a line on which somebody has left: see look().
   static void time_came(exec::timer* self) noexcept;
   void look() noexcept;
+  [[nodiscard]] bool all_for_nobody() const noexcept;
 
   // The line's timer, which finds the line that it is in.
   struct watch : exec::timer {

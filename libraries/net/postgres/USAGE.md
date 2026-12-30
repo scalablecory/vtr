@@ -261,11 +261,14 @@ task<std::int64_t> price_of(postgres::database& shop, alloc::arena& notes,
 }
 ```
 
-It is no transaction. Each statement ends by itself, and one that the server refuses takes
-no other with it. `run()` waits for all of them and then throws what the first of those
-failed with that did; who wants to know more catches that, and asks each answer: `get()`
-gives what its statement gave, or throws its failure. The next section is for what belongs
-together.
+It is no transaction, and promises no order: an update that stands in front of an insert
+can run behind it, with both answers good. What depends on an order belongs in a
+transaction, which is the next section. Each statement ends by itself, and one that the
+server refuses takes no other with it. `run()` waits for all of them and then throws what
+the first of those failed with that did; who wants to know more catches that, and asks
+each answer: `get()` gives what its statement gave, or throws its failure. A batch that
+goes with statements and no `run()` ends the program with a line that says so, so add them
+when they are to be asked. The arena has to outlive the batch and the task of its `run()`.
 
 What it costs:
 

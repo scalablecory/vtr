@@ -320,7 +320,7 @@ TEST_CASE("postgres: a batch is stopped while it waits, and while it is under wa
   run(
       [](place& here) -> task<void> {
         io::cancel_source stop, stop_late;
-        slow_batch runs(here, 100, true), waits(here, 5, true), next(here, 5, false);
+        slow_batch runs(here, 66, true), waits(here, 5, true), next(here, 5, false);
         const auto begin = here.net.loop().now();
         co_await exec::with_scope([&](exec::open_scope& scope) {
           scope.start(run_it(runs, stop_late.token()));
@@ -332,12 +332,38 @@ TEST_CASE("postgres: a batch is stopped while it waits, and while it is under wa
         CHECK(!waits.gave && !runs.gave && !next.failure);
         CHECK_EQ(slow_batch::count(waits.writes, error::timed_out), 5u); // never sent
         CHECK_EQ(slow_batch::count(runs.writes, std::nullopt), 2u);
-        CHECK_EQ(slow_batch::count(runs.writes, error::maybe_done), 98u);
+        CHECK_EQ(slow_batch::count(runs.writes, error::maybe_done), 64u);
         CHECK_EQ(slow_batch::count(next.reads, std::nullopt), 5u);
         // The server goes on with what was sent, as long as answers come.
-        CHECK(here.net.loop().now() - begin < 106_s);
+        CHECK(here.net.loop().now() - begin < 72_s);
+        CHECK_EQ(here.server.connections, 1u);
       },
       {.connections = 1, .within = 10_min});
+}
+
+TEST_CASE("postgres: a long batch that nobody waits for any more does not keep others waiting") {
+  // Statements of a second, whose answers come, and of a minute.
+  static std::int64_t seconds;
+  for (seconds = 1; seconds <= 60; seconds += 59)
+    run(
+        [](place& here) -> task<void> {
+          arena_of_a_test mine;
+          batch asks(here.shop, mine.arena);
+          std::vector<answer<std::uint64_t>> all(500);
+          for (auto& each : all)
+            each = asks.execute(slow_write, seconds);
+          held caller = hold(asks.run());
+          (void)co_await here.wait(100_ms);
+          caller.destroy();
+          CHECK_EQ(slow_batch::count(all, error::maybe_done), 500u);
+          const auto begin = here.net.loop().now();
+          CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == std::nullopt);
+          CHECK(here.net.loop().now() - begin < 3_s);
+          CHECK_EQ(here.server.connections, 2u);
+          // What runs for long is given up before the connection ends.
+          CHECK_EQ(here.server.cancels, seconds == 60 ? 1u : 0u);
+        },
+        {.connections = 1});
 }
 
 TEST_CASE("postgres: a batch whose caller is destroyed leaves the connection to the others") {
@@ -490,6 +516,51 @@ TEST_CASE("postgres: statements that the server has forgotten go once more, with
   });
 }
 
+TEST_CASE("postgres: a batch promises no order: what the server has forgotten goes last") {
+  static constexpr char renew[] = "update notes set text = 'new'";
+  static constexpr char keep[] = "insert into notes (text) values ('old')";
+  static std::string done;
+  done.clear();
+  made_up_database knows;
+  knows.on(renew, {}, [](const given_values&) {
+    done += 'u';
+    return reply::done("UPDATE 1");
+  });
+  knows.on(keep, {}, [](const given_values&) {
+    done += 'i';
+    return reply::done("INSERT 0 1");
+  });
+  run(
+      [](place& here) -> task<void> {
+        (void)co_await here.shop.execute(renew);
+        here.server.forget_statements();
+        arena_of_a_test mine;
+        batch asks(here.shop, mine.arena);
+        const auto first = asks.execute(renew);
+        const auto second = asks.execute(keep);
+        co_await asks.run();
+        CHECK_EQ(first.get() + second.get(), 2u);
+        CHECK_EQ(done, "uiu");
+      },
+      {}, knows);
+}
+
+TEST_CASE("postgres: each of many statements that the server cannot prepare says so") {
+  run([](place& here) -> task<void> {
+    arena_of_a_test mine;
+    batch asks(here.shop, mine.arena);
+    std::vector<answer<std::uint64_t>> all;
+    for (int i = 0; i != 5; ++i) {
+      all.push_back(asks.execute("update no_such_table set a = 1"));
+      all.push_back(asks.execute("update nor_this_one set a = 1"));
+    }
+    const auto good = asks.execute(take_one, std::int64_t{1});
+    CHECK(co_await error_of(asks.run()) == error::wrong_statement);
+    CHECK_EQ(slow_batch::count(all, error::wrong_statement), 10u);
+    CHECK_EQ(good.get(), 1u);
+  });
+}
+
 TEST_CASE("postgres: a server that forgets every time is asked twice, and not for ever") {
   static constexpr char never_kept[] = "select id from things where id = $1";
   static server_type* forgets;
@@ -564,6 +635,53 @@ TEST_CASE("postgres: a batch without a server fails with the reason, and so does
         CHECK(error_in(two) == error::all_places_taken);
       },
       {.places = 0});
+}
+
+TEST_CASE("postgres: a batch that goes without being sent ends the program") {
+  const auto forgotten = testing::panics_with([] {
+    run([](place& here) -> task<void> {
+      arena_of_a_test mine;
+      batch asks(here.shop, mine.arena);
+      (void)asks.execute(take_one, std::int64_t{1});
+      co_return;
+    });
+  });
+  const auto not_awaited = testing::panics_with([] {
+    run([](place& here) -> task<void> {
+      arena_of_a_test mine;
+      batch asks(here.shop, mine.arena);
+      (void)asks.execute(take_one, std::int64_t{1});
+      (void)asks.run();
+      co_return;
+    });
+  });
+  const auto not_awaited_either = testing::panics_with([] {
+    run([](place& here) -> task<void> {
+      arena_of_a_test mine;
+      batch asks(here.shop, mine.arena);
+      (void)asks.execute(take_one, std::int64_t{1});
+      (void)asks.run(io::cancel_token{});
+      co_return;
+    });
+  });
+  for (const auto& [panicked, text] : {forgotten, not_awaited, not_awaited_either}) {
+    CHECK(panicked);
+    CHECK(text.find("its statements were never sent") != std::string::npos);
+  }
+  // Not when an exception takes it along, which says more.
+  run([](place& here) -> task<void> {
+    bool caught = false;
+    try {
+      arena_of_a_test mine;
+      batch asks(here.shop, mine.arena);
+      (void)asks.execute(take_one, std::int64_t{1});
+      raise<state_conflict>(errc::not_found);
+    } catch (const failure&) {
+      caught = true;
+    }
+    CHECK(caught);
+    co_return;
+  });
 }
 
 TEST_CASE("postgres: an answer that is asked for before its batch ran ends the program") {

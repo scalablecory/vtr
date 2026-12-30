@@ -193,3 +193,71 @@ TEST_CASE("postgres: a block that is refused under a batch is the failure of its
   CHECK(alone > many); // each one's request, and a buffer
   CHECK(all_of_them >= 1);
 }
+
+TEST_CASE("postgres: a block that is refused while a batch waits takes no place from others") {
+  std::size_t refusals = 0;
+  for (std::size_t nth = 1;; ++nth) {
+    REQUIRE(nth < 200);
+    static std::size_t turn;
+    static bool refused;
+    turn = nth;
+    run(
+        [](place& here) -> task<void> {
+          auto buy = co_await here.shop.begin(); // the only connection
+          (void)co_await buy.execute(take_one, std::int64_t{1});
+          alloc::page_supply pages;
+          alloc::arena mine(pages);
+          postgres::batch asks(here.shop, mine);
+          std::array<postgres::answer<std::uint64_t>, 3> all;
+          for (auto& each : all)
+            each = asks.execute(take_one, std::int64_t{1});
+          const std::size_t before = times(here, take_one);
+          bool asked = false, threw = false;
+          const auto asks_it = [](postgres::batch& it, bool& begun, bool& out) -> task<void> {
+            begun = true;
+            try {
+              co_await it.run();
+            } catch (const failure&) {
+              out = true;
+            }
+          };
+          const auto commits = [](place& at, postgres::transaction& it) -> task<void> {
+            (void)co_await at.wait(1_s);
+            co_await it.commit();
+          };
+          {
+            std::optional<refused_frames::refuse_nth> refusal;
+            co_await exec::with_scope([&](exec::open_scope& scope) {
+              scope.start(commits(here, buy));
+              refusal.emplace(turn);
+              try {
+                scope.start(asks_it(asks, asked, threw)); // until it waits
+              } catch (const failure&) {                  // the test's own frame
+              }
+              refused = refusal->refused();
+              refusal.reset();
+            });
+          }
+          if (!asked)
+            co_await asks_it(asks, asked, threw);
+          std::size_t failed = 0;
+          for (const auto& each : all) {
+            try {
+              (void)each.get();
+            } catch (const failure& thrown) {
+              ++failed;
+              CHECK(thrown.is(error::no_memory));
+            }
+          }
+          CHECK_EQ(threw, failed == 3);
+          CHECK_EQ(times(here, take_one) - before, 3 - failed);
+          const auto count = co_await here.shop.one<std::int64_t>(count_products);
+          CHECK_EQ(*count, 3);
+        },
+        {.connections = 1});
+    if (!refused)
+      break;
+    ++refusals;
+  }
+  CHECK(refusals >= 3);
+}
