@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `bind_beside` on every core of a machine: a UDP socket for each at the port of a
+  listener, whose senders are divided as connections are. A server with `web::h3` uses it.
+Usage guide unchanged: a server uses it, and a program does not.
 - `machine::hold_datagrams`, as the networks of Linux and Windows have it: a server with one
   UDP socket for all its clients asks for more than the eight datagrams that a new socket
   holds. `web::h3` does.

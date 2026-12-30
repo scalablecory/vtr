@@ -256,7 +256,9 @@ private:
   // go to the core with the socket, which the first one names by its port; one that comes before
   // the first waits for it. Where a socket is that some code bound on a core's stack itself, none
   // knows: a port of a core's own share is that core's, and another one the first core's, which
-  // asks for the machine's addresses. The core that gets the whole answers for the machine.
+  // asks for the machine's addresses. The core that gets the whole answers for the machine. Where
+  // each core has a socket the parts are lost, and counted: joined on one core they would let a
+  // stranger choose it, and the way that is kept says so of the later ones.
   bool leads_part(std::span<const std::byte> frame, const datagram_part& part, bool own,
                   bool checksum_ok, time::instant now) noexcept {
     std::size_t to = core_;
@@ -271,7 +273,9 @@ private:
           const auto its = part_of_datagram(early.frame());
           if (!its || its->of != part.of)
             return false;
-          if (now - came < datagram_joined_within)
+          if (to == crew::each_has_it)
+            all_->count_lost();
+          else if (now - came < datagram_joined_within)
             (void)all_->pass(to, early.frame(), passed_frame::to_that_core, false,
                              early.checksum_ok);
           return true;
@@ -284,7 +288,10 @@ private:
     }
     if (to == core_)
       return true;
-    (void)all_->pass(to, frame, passed_frame::to_that_core, own, checksum_ok);
+    if (to == crew::each_has_it)
+      all_->count_lost();
+    else
+      (void)all_->pass(to, frame, passed_frame::to_that_core, own, checksum_ok);
     return false;
   }
 

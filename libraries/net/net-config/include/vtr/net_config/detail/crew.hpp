@@ -452,10 +452,34 @@ public:
   void give_udp(std::uint16_t number) noexcept {
     (*udp_)[number].store(0, std::memory_order_release);
   }
-  // Which core has it, at the moment.
+  // The same for a port at which each core has a socket of its own: false when a core has the port
+  // alone. Each core takes it once, and gives it back once.
+  [[nodiscard]] bool take_udp_beside(std::uint16_t number) noexcept {
+    std::atomic<std::uint8_t>& its = (*udp_)[number];
+    std::uint8_t now = its.load(std::memory_order_relaxed);
+    do {
+      if (now != 0 && now <= crew_most)
+        return false;
+    } while (!its.compare_exchange_weak(
+        now, static_cast<std::uint8_t>(now == 0 ? crew_most + 1 : now + 1),
+        std::memory_order_acq_rel, std::memory_order_relaxed));
+    return true;
+  }
+  void give_udp_beside(std::uint16_t number) noexcept {
+    std::atomic<std::uint8_t>& its = (*udp_)[number];
+    std::uint8_t now = its.load(std::memory_order_relaxed);
+    while (!its.compare_exchange_weak(now,
+                                      static_cast<std::uint8_t>(now == crew_most + 1 ? 0 : now - 1),
+                                      std::memory_order_acq_rel, std::memory_order_relaxed)) {
+    }
+  }
+  // Which core has it, at the moment; each_has_it for a port of take_udp_beside.
+  static constexpr std::size_t each_has_it = crew_most;
   [[nodiscard]] std::optional<std::size_t> udp_owner(std::uint16_t number) const noexcept {
     const std::uint8_t its = (*udp_)[number].load(std::memory_order_relaxed);
-    return its == 0 ? std::nullopt : std::optional<std::size_t>(its - 1u);
+    if (its == 0)
+      return std::nullopt;
+    return std::min<std::size_t>(its - 1u, each_has_it);
   }
 
 private:
@@ -539,7 +563,8 @@ private:
   sync::guarded<char> turns_, lines_;
   sync::guarded<char> guard_; // of what the ports say is under it
   sync::guarded<refusals> refusals_;
-  // With several cores: which has the UDP port, and 1 more than its number; 0 for none.
+  // With several cores, for each UDP port: 0 for nobody's, 1 more than the number of the core that
+  // has it alone, or crew_most and how many cores have a socket there beside each other.
   std::optional<paged_array<std::atomic<std::uint8_t>>> udp_;
   std::optional<paged_array<early_frames>> early_; // likewise; core 0's
 };

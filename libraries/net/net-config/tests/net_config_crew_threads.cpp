@@ -359,6 +359,37 @@ TEST_CASE("crew threads: a port, what is held at it and a UDP port go from core 
   CHECK_EQ(static_cast<std::uint32_t>(guarded_by_port), taken.load());
 }
 
+TEST_CASE("crew threads: a UDP port is one core's alone or several cores', never both") {
+  machine it;
+  std::atomic<int> beside{0};
+  std::atomic<std::uint32_t> alone{0}, together{0}, wrong{0};
+  on_each_core([&](std::size_t core) {
+    for (int i = 0; i < 2000; ++i) {
+      if ((i + core) % 3 == 0) {
+        if (!it.all.take_udp(443, core))
+          continue;
+        alone.fetch_add(1);
+        wrong += beside.load() != 0 || it.all.udp_owner(443) != core ? 1 : 0;
+        it.all.give_udp(443);
+      } else if (it.all.take_udp_beside(443)) {
+        beside.fetch_add(1);
+        together.fetch_add(1);
+        wrong += it.all.udp_owner(443) != crew::each_has_it ? 1 : 0;
+        beside.fetch_sub(1);
+        it.all.give_udp_beside(443);
+      }
+    }
+  });
+  CHECK_EQ(wrong.load(), 0u);
+  CHECK(alone > 0);
+  CHECK(together > 0);
+  CHECK(!it.all.udp_owner(443)); // the last gave it back
+  // As many as a machine has cores at most.
+  for (std::size_t core = 0; core < net::detail::crew_most; ++core)
+    CHECK(it.all.take_udp_beside(443));
+  CHECK_EQ(it.all.udp_owner(443).value_or(0), crew::each_has_it);
+}
+
 TEST_CASE("crew threads: of several that fail at once one is the first, and all hear of the end") {
   for (int i = 0; i < 50; ++i) {
     machine it;

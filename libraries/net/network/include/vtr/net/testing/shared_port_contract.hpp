@@ -6,7 +6,10 @@
 //
 // `run(program, shared)` does as net::run_on_every_core, on two cores or more.
 //
-// The programs reach their own port at 127.0.0.1.
+// The programs reach their own port at 127.0.0.1. A network that says has_loopback = false (a
+// machine without an operating system) is reached at its own address and a fixed port. What a core
+// sends to that machine stays on the core, so there the suite does not ask that the senders are
+// divided: a test of such a network asks from another machine.
 #pragma once
 
 #include <array>
@@ -37,6 +40,25 @@ namespace shared_port_cases {
 inline constexpr io::ipv6_address here =
     io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1));
 inline constexpr int senders = 64;
+
+template <class Network>
+consteval bool has_loopback() noexcept {
+  if constexpr (requires { Network::has_loopback; })
+    return Network::has_loopback;
+  else
+    return true;
+}
+// Where a case listens: `here`, or this machine's own address once it has one.
+template <class Network>
+vtr::task<io::ipv6_endpoint> place_of(Network& net) {
+  if constexpr (has_loopback<Network>()) {
+    co_return io::ipv6_endpoint(here, 0);
+  } else {
+    while (!net.own_address() && !net.core().stop().requested())
+      (void)co_await net.loop().sleep_for(time::milliseconds(1));
+    co_return io::ipv6_endpoint(net.own_address().value_or(here), 8443);
+  }
+}
 
 // What the cores of a case have seen together.
 struct facts {
@@ -99,11 +121,11 @@ struct said {
 };
 // Sends `size` octets there, and waits for the answer.
 template <class Network, class Socket>
-vtr::task<said> ask(Network& net, Socket& socket, std::uint16_t port, std::uint32_t size) {
+vtr::task<said> ask(Network& net, Socket& socket, io::ipv6_endpoint to, std::uint32_t size) {
   std::array<std::byte, 64> out{}, in{};
   auto question = vtr::lease::borrow(out);
   question.commit(size);
-  (void)co_await socket.send_to(std::move(question), {here, port});
+  (void)co_await socket.send_to(std::move(question), to);
   const auto got = co_await io::within(net.loop(), time::seconds(2), [&](io::cancel_token enough) {
     return socket.receive_from(vtr::lease::borrow(in), enough);
   });
@@ -121,33 +143,37 @@ vtr::task<said> ask(Network& net, Socket& socket, std::uint16_t port, std::uint3
 struct keeps_its_senders {
   static constexpr const char* name = "keeps_its_senders";
   vtr::task<void> operator()(auto& net, shared_facts& seen) const {
-    auto listener = net.listen({here, 0});
+    const io::ipv6_endpoint place = co_await place_of(net);
+    auto listener = net.listen(place);
     const std::uint16_t port = listener.local_endpoint().port();
     io::legacy_datagram_socket socket(net.bind_beside(listener));
     check(seen, socket.local_endpoint().port() == port, "the socket has the listener's port");
     co_await together(net, seen, 0);
     if (net.core().first())
-      check(seen, net.loop().spawn(sends(net, seen, port)), "there is room for a task");
+      check(seen, net.loop().spawn(sends(net, seen, {place.address(), port})),
+            "there is room for a task");
     co_await answers(net, socket, 64, time::milliseconds(2));
     co_await together(net, seen, 1);
   }
   template <class Network>
-  static vtr::task<void> sends(Network& net, shared_facts& seen, std::uint16_t port) {
+  static vtr::task<void> sends(Network& net, shared_facts& seen, io::ipv6_endpoint to) {
     for (int i = 0; i < senders; ++i) {
-      io::legacy_datagram_socket one(net.bind({here, 0}));
+      io::legacy_datagram_socket one(net.bind({to.address(), 0}));
       said first;
       for (std::uint32_t round = 0; round < 3; ++round) {
-        const said now = co_await ask(net, one, port, round * 30); // an empty one too
+        const said now = co_await ask(net, one, to, round * 30); // an empty one too
         check(seen, now.came, "each datagram is answered");
-        check(seen, now.from == port, "the answer comes from the port of all");
+        check(seen, now.from == to.port(), "the answer comes from the port of all");
         check(seen, now.size == round * 30 && now.cut == 0, "a datagram arrives whole");
         check(seen, round == 0 || now.core == first.core, "a sender stays with one core");
         first = now;
       }
       seen.with([&](facts& it) { it.cores |= std::uint64_t{1} << first.core; });
     }
-    const int had = std::popcount(seen.with([](facts& it) { return it.cores; }));
-    check(seen, had >= 2, "the senders are divided between the cores");
+    if constexpr (has_loopback<Network>()) {
+      const int had = std::popcount(seen.with([](facts& it) { return it.cores; }));
+      check(seen, had >= 2, "the senders are divided between the cores");
+    }
     net.core().end_all();
   }
 };
@@ -156,20 +182,21 @@ struct keeps_its_senders {
 struct cuts_what_is_long {
   static constexpr const char* name = "cuts_what_is_long";
   vtr::task<void> operator()(auto& net, shared_facts& seen) const {
-    auto listener = net.listen({here, 0});
+    const io::ipv6_endpoint place = co_await place_of(net);
+    auto listener = net.listen(place);
     io::legacy_datagram_socket socket(net.bind_beside(listener));
     co_await together(net, seen, 0);
+    const io::ipv6_endpoint to(place.address(), listener.local_endpoint().port());
     if (net.core().first())
-      check(seen, net.loop().spawn(sends(net, seen, listener.local_endpoint().port())),
-            "there is room for a task");
+      check(seen, net.loop().spawn(sends(net, seen, to)), "there is room for a task");
     co_await answers(net, socket, 10, time::seconds(10));
   }
   template <class Network>
-  static vtr::task<void> sends(Network& net, shared_facts& seen, std::uint16_t port) {
-    io::legacy_datagram_socket one(net.bind({here, 0}));
-    const said cut = co_await ask(net, one, port, 11);
+  static vtr::task<void> sends(Network& net, shared_facts& seen, io::ipv6_endpoint to) {
+    io::legacy_datagram_socket one(net.bind({to.address(), 0}));
+    const said cut = co_await ask(net, one, to, 11);
     check(seen, cut.came && cut.cut == 1 && cut.size == 10, "one octet too many is cut");
-    const said fits = co_await ask(net, one, port, 10);
+    const said fits = co_await ask(net, one, to, 10);
     check(seen, fits.came && fits.cut == 0 && fits.size == 10, "and none when it fits");
     net.core().end_all();
   }
@@ -179,13 +206,15 @@ struct cuts_what_is_long {
 struct closes {
   static constexpr const char* name = "closes";
   vtr::task<void> operator()(auto& net, shared_facts& seen) const {
-    auto listener = net.listen({here, 0});
+    const io::ipv6_endpoint place = co_await place_of(net);
+    auto listener = net.listen(place);
     const std::uint16_t port = listener.local_endpoint().port();
     auto socket = net.bind_beside(listener);
     co_await vtr::when_all(waits(seen, socket), ends(net, socket));
     co_await together(net, seen, 0);
     if (net.core().first())
-      check(seen, !conflicts([&] { (void)net.bind({here, port}); }, vtr::errc::address_in_use),
+      check(seen,
+            !conflicts([&] { (void)net.bind({place.address(), port}); }, vtr::errc::address_in_use),
             "the port is free when all have closed");
     co_await together(net, seen, 1);
   }
@@ -213,8 +242,9 @@ struct closes {
 struct finds_it_taken {
   static constexpr const char* name = "finds_it_taken";
   vtr::task<void> operator()(auto& net, shared_facts& seen) const {
-    auto listener = net.listen({here, 0});
-    const io::ipv6_endpoint at = listener.local_endpoint();
+    const io::ipv6_endpoint place = co_await place_of(net);
+    auto listener = net.listen(place);
+    const io::ipv6_endpoint at(place.address(), listener.local_endpoint().port());
     {
       using socket_type = decltype(net.bind(at));
       std::optional<socket_type> other;
