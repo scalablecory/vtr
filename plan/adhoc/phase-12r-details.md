@@ -65,13 +65,59 @@ the same day.
 
 ## HTTP/3 on every core of an image
 
-What a machine without an operating system needs beside what Linux and Windows do:
+A proposal (2026-12-30), read out of the code; nothing of it is built or measured. On main
+no connection ID names a core: that is on the branch `http3-cores` alone, and Linux and
+Windows ask their clients not to move (decision 0289 item 38).
 
-- A UDP port at which each core has a socket: `core_machine::bind` gives a port to one.
-- Core 0 finds a datagram's core by the connection ID, in which the server writes the
-  core's number, and not by the addresses: a client may go on from another one.
-- The ring between two cores holds 256 frames. Whether a burst of datagrams fits is not
-  known: the socket of one core can hold more (`hold_datagrams`).
+Core 0 goes on dividing UDP by the hash of both addresses and ports (`net::steer`), and
+reads nothing of QUIC. Each core has a socket at the port. The core that the hash names
+reads the ID, and only when it does not know it: a client that moved costs one more hop,
+and everybody else none.
+
+| What comes | Where it goes |
+| --- | --- |
+| Any long header: a first packet with the client's own ID, the rest of the handshake, one that answers a Retry | The core of the addresses. A client may not move before its handshake is confirmed (RFC 9000 9), so they all meet there, without a table |
+| An unknown version | The same core answers with Version Negotiation, as one core does today |
+| A short header with an ID that this core has | It is there |
+| A short header with an unknown ID that names another core | Copied once into that core's ring, as a frame for it alone. It never goes on from there |
+| ... that names this core | A stateless reset, within the limit |
+| ... that names no core | Offered to the connection at its address, as the client's own reset (10.3.1); else dropped and counted, without an answer |
+| Too short, or malformed | The core of the addresses drops and counts it |
+| Parts of a datagram | Core 0 drops and counts them at such a port: QUIC forbids them (RFC 9000 14), and joined on one core they would let a stranger choose it |
+
+A datagram that finds a ring or a socket full is lost and counted, and QUIC sends it
+again; nobody waits. A core that has left takes none: dropped and counted.
+
+What is new:
+
+- `net-config`: `core_machine::bind_beside(listener)`, whose port all cores have, and on
+  its socket a call that gives a datagram to another core. It writes the frame anew, for
+  the ring that is there.
+- `quic`: `core_names`, from the branch: an ID is the core's number and 6 random bytes
+  under a keyed permutation of all 8, so nobody else can link two IDs or read the core. An
+  endpoint that gives out such IDs, and a driver that asks a socket which has that call.
+- `web-server`: the secret of the names, made once for all cores, and clients may move
+  where the socket can hand on. Linux and Windows stay as they are.
+
+What a stranger can do:
+
+- Core 0 does for each datagram what it does today: one hash and one copy. The core of the
+  addresses adds a look-up, four short hashes and at most one copy.
+- With one address and port, or with an ID seen on the way, one core can be flooded. That
+  is so today for TCP. The other cores go on, but share core 0 and the cable.
+- To open connections on one core only, a stranger has to learn which ports lead there.
+  The hash is keyed, and resets do not tell, since the ID alone decides them. A Retry
+  does: a core asks for one after 256 handshakes without a proof. Response times may, too.
+  What is won is one slow core.
+
+What it costs others: programs with `net::machine` and one core are to grow by nothing.
+A machine on several cores without `web::h3` gets one comparison in the path of the parts
+of a datagram. The shop's image is one program for one core and for many, so it grows by
+the feature that it chooses; on one core it makes plain IDs and has no ring.
+
+Open until it is measured: whether a burst fits the ring of 256 frames while its core
+works on a handshake. The twin and the image count it. If it does not, the socket empties
+the ring whenever the driver looks at it, before anything is made larger for all.
 
 ## A SYN that was sent again
 
