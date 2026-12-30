@@ -140,6 +140,9 @@ class InAFolder(unittest.TestCase):
         self.addCleanup(setattr, suite, 'wait_for_quiet', suite.wait_for_quiet)
         self.addCleanup(setattr, suite.lock, 'measuring', suite.lock.measuring)
         self.addCleanup(setattr, suite.processors, 'strays', suite.processors.strays)
+        self.addCleanup(setattr, suite, 'digest', suite.digest)
+        real = suite.digest  # a row's own program need not be built here: none is started
+        suite.digest = lambda name: real(name) if os.path.exists(name) else 'of ' + name
         suite.wait_for_quiet = quiet
         suite.lock.measuring = lambda *_, **__: contextlib.nullcontext()
         suite.processors.strays = lambda *_: []
