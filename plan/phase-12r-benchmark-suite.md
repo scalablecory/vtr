@@ -78,22 +78,7 @@ In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What is never claimed from one machine
 
-The tool, the database, memcached and the server share this PC's 32 threads.
-
-- **"Every core of the machine."** The server gets some threads and uses all of those. The
-  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
-- **How fast a server is,** when the database or the tool was the limit. Such a row says
-  so and is no comparison. It will happen on many threads: each call but one asks the
-  database. `GET /me` alone needs memcached alone.
-- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
-  threads and .NET's server garbage collector are made for many; .NET does not even use
-  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
-  thread may flatter it.
-- **What a network does.** Loopback has no wire, no loss and no adapter.
-- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
-  processors move over the real ones, and nothing in it can pin them. For Windows and
-  Hyper-V the database is across a virtual switch. Rows are compared within one system.
-- **"The fastest."** Three servers, one application, one PC, one day.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What a run takes of the computer
 
@@ -166,19 +151,21 @@ for each core. For the owner: point it at any server and read the table.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
-          2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
-          Since then a server that was clearly full gets four looks, not two, before it
-          counts as held up. No whole table has been made with that.
+    - [ ] vtr's search for a share by HTTPS failed at 75 % in 2 of 2 whole tables; none has
+          been made since its repair
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
           by two ways, and vtr's by four took 11.9 alone.
   - [ ] Columns for the shop as an image.
     - [x] Windows joins the machine on Hyper-V with the databases in WSL:
           `beside.exe join` calls both, and two secrets come before a database is called
           (`join_test.py`, against a machine that is made up).
-    - [ ] The same with the image: it takes no parked connections yet.
-    - [ ] Without a test: `beside.exe join` ends a connection when nobody confirmed its
-          bytes for 10 s, and ends itself with a message after a fault of its own.
+    - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2 processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
+          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285

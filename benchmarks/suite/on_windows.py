@@ -40,10 +40,14 @@ def words_for(options):
 
 def address(shop, way):
     """What the load tool is told to ask a server there this way (suite.Measured.address)."""
-    (http, clear, safe), _ = shop.server.there()
-    tls = ['https://127.0.0.1:%d' % safe, '--trust', shop.certificate]
-    return {'http1': ['http://127.0.0.1:%d' % http], 'https': tls,
-            'h2c': ['http://127.0.0.1:%d' % clear, '--http2'],
+    ports, _ = shop.server.there()
+    return words_to_ask(*('127.0.0.1:%d' % port for port in ports), shop.certificate, way)
+
+
+def words_to_ask(http, clear, safe, certificate, way):
+    """The same for a server at these addresses."""
+    tls = ['https://' + safe, '--trust', certificate]
+    return {'http1': ['http://' + http], 'https': tls, 'h2c': ['http://' + clear, '--http2'],
             'h2': [*tls, '--http2'], 'h3': [*tls, '--http3']}[way]
 
 

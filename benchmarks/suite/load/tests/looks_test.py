@@ -26,6 +26,9 @@ if child == 0:
 print(listens.getsockname()[1], child, flush=True)
 input()
 os.kill(child, signal.SIGTERM)
+os.waitid(os.P_PID, child, os.WEXITED | os.WNOWAIT)
+print('killed', flush=True)
+input()
 os.wait()
 print('ended', flush=True)
 input()
@@ -95,9 +98,17 @@ class Test(unittest.TestCase):
         self.assertGreater(memory, 1_000_000)
         self.assertGreaterEqual(files, 4)  # its three streams, and the socket
 
+        # The system still has it, and shows its files to nobody. Its work is not its parent's yet.
+        tell(self.server)
+        self.assertEqual(self.server.stdout.readline(), 'killed\n')
+        self.ended = True
+        _, between, _, said = self.look(looks)
+        self.assertEqual(said, 'end')
+        self.assertGreaterEqual(between[self.child][0], after[self.child][0])
+        self.assertEqual(between[self.child][2:], [0, 0, 0])
+
         tell(self.server)
         self.assertEqual(self.server.stdout.readline(), 'ended\n')
-        self.ended = True
         _, last, _, _ = self.look(looks)
         self.assertEqual(set(last), {self.server.pid})
         self.assertGreaterEqual(last[self.server.pid][1], after[self.child][0] - 20_000_000)

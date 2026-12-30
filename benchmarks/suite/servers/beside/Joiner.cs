@@ -15,6 +15,7 @@
 //   machine  the second secret, when its program wants a connection of this kind
 //   we       'K' once the database is there; else we close
 //   both     what the database and the program say, until one of them ends
+// When our input ends, the first secret and 'e' tell the machine to end.
 //
 // Who listens where the machine was gets the first secret alone, and so no database. Who can stand
 // between us and the machine could pass both on: accepted, since the switch is this computer's own,
@@ -26,7 +27,7 @@ using System.Security.Cryptography;
 
 sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] theirs)
 {
-    const int Connected = (int)'K';
+    const byte Connected = (byte)'K', End = (byte)'e';
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
     static readonly TaskCompletionSource<Exception> Broken = new();
 
@@ -36,6 +37,12 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
     /// fault of ours.</summary>
     public static async Task<int> Run(string[] words)
     {
+        // A letter that is no database's: see EndTheMachine.
+        if (words[Math.Min(1, words.Length)..].Any(word => word.StartsWith((char)End)))
+        {
+            Console.Error.WriteLine("join: 'e' is no KIND, it ends the machine");
+            return 2;
+        }
         var secrets = new byte[64];
         // Never in a message, a wrong one neither.
         if (Convert.FromHexString(Console.In.ReadLine() ?? "", secrets, out _, out var digits)
@@ -69,7 +76,32 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
             for (var i = 0; i < count; i++)
                 Watch(joiner.KeepOneParked(kind));
         }
-        return await UntilOurInputEnds();
+        var status = await UntilOurInputEnds();
+        await joiner.EndTheMachine();
+        return status;
+    }
+
+    /// <summary>It sees that we are gone too, but only waits for others then.</summary>
+    async Task EndTheMachine()
+    {
+        using var last = NewSocket();
+        using var late = new CancellationTokenSource(Patience);
+        try
+        {
+            await CallTheMachine(last, End, late.Token);
+            last.Shutdown(SocketShutdown.Send);
+        }
+        catch (Exception why) when (IsAnEnd(why)) // it has gone already
+        {
+        }
+    }
+
+    async Task CallTheMachine(Socket socket, byte letter, CancellationToken stop)
+    {
+        if (from is not null)
+            socket.Bind(new IPEndPoint(from, 0));
+        await socket.ConnectAsync(machine, stop);
+        await SendAll(socket, (byte[])[.. ours, letter], stop);
     }
 
     static bool IsHere(IPEndPoint at) =>
@@ -162,14 +194,9 @@ sealed class Joiner(IPEndPoint machine, IPAddress? from, byte[] ours, byte[] the
             try
             {
                 using (var late = new CancellationTokenSource(Patience))
-                {
-                    if (from is not null)
-                        socket.Bind(new IPEndPoint(from, 0));
-                    await socket.ConnectAsync(machine, late.Token);
-                    await SendAll(socket, (byte[])[.. ours, kind.Letter], late.Token);
-                }
+                    await CallTheMachine(socket, kind.Letter, late.Token);
                 if (first && Interlocked.Decrement(ref unparked) == 0)
-                    Console.WriteLine($"join: all are parked at {machine}");
+                    Console.WriteLine($"join: all are parked at {machine} by {Environment.ProcessId}");
                 first = false;
                 var word = new byte[theirs.Length];
                 for (var got = 0; got < word.Length;)

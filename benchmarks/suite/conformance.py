@@ -87,6 +87,13 @@ class Shop:
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
 
+    def certify(self, key):
+        """A new key, and the certificate that goes with it."""
+        subprocess.run(
+            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
+             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+
     def start(self):
         self.data.start()
         if self.lacks_rows:
@@ -97,10 +104,7 @@ class Shop:
         os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
         self.key = key = self.key_file()
-        subprocess.run(
-            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
-             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+        self.certify(key)
         ports = self.ports()
         with open(path, 'wb') as log:
             if self.on_windows:
