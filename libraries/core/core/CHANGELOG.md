@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr::failure_note` (`vtr/core/failure_note.hpp`), what is kept of an exception to
+  throw its like on another core of an image, where the exception itself may not go.
+Usage guide unchanged: the note is for what runs a program on several cores.
 - A program holds no function's name for its assertions, which no panic printed: `hello_web`
   has 85,256 bytes fewer of them, and 2,992 more of code. `vtr::panic(message)` prints what
   it did; its optional arguments are the file and the line in the place of a

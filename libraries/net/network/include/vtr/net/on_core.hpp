@@ -39,13 +39,13 @@ namespace vtr::net {
 template <class System>
 class on_core;
 
-// One connection of a core: the system's stream, which tells when it has ended, so that the next
-// one goes to the core with the fewest. It ends on its core's thread, before its network. It is no
-// system's stream to others: one that was moved into that would be open and in no count.
-template <class System>
-class core_stream : private System::network::stream_type {
-  using below = typename System::network::stream_type;
-  using seat_type = typename detail::doors<System>::seat_type;
+// One connection of a core: the network's stream `Below`, which tells the `Seat` that counts it
+// when it has ended. It ends on its core, before its network. It is no `Below` to others: one that
+// was moved into that would be open and in no count.
+template <class Below, class Seat>
+class counted_stream : private Below {
+  using below = Below;
+  using seat_type = Seat;
 
 public:
   using endpoint_type = io::ipv6_endpoint;
@@ -58,14 +58,14 @@ public:
   using below::write_owned;
 
   // One that this machine opened; it is in no count.
-  explicit core_stream(below&& made) noexcept : below(std::move(made)) {}
+  explicit counted_stream(below&& made) noexcept : below(std::move(made)) {}
   // One that was accepted. `counted`: null for one that is in no count.
-  core_stream(below&& made, seat_type* counted, bool one_too_many) noexcept
+  counted_stream(below&& made, seat_type* counted, bool one_too_many) noexcept
       : below(std::move(made)), counted_(counted), one_too_many_(one_too_many) {}
-  core_stream(core_stream&& other) noexcept
+  counted_stream(counted_stream&& other) noexcept
       : below(static_cast<below&&>(other)), counted_(std::exchange(other.counted_, nullptr)),
         one_too_many_(other.one_too_many_) {}
-  core_stream& operator=(core_stream&& other) noexcept {
+  counted_stream& operator=(counted_stream&& other) noexcept {
     if (this != &other) {
       ended();
       below::operator=(static_cast<below&&>(other));
@@ -74,7 +74,7 @@ public:
     }
     return *this;
   }
-  ~core_stream() { ended(); }
+  ~counted_stream() { ended(); }
 
   void close() noexcept {
     below::close();
@@ -97,6 +97,10 @@ private:
   seat_type* counted_ = nullptr; // the run's; null once it has ended
   bool one_too_many_ = false;
 };
+// Of a system's network. When one has ended, the next goes to the core with the fewest.
+template <class System>
+using core_stream = counted_stream<typename System::network::stream_type,
+                                   typename detail::doors<System>::seat_type>;
 
 namespace detail {
 
@@ -333,18 +337,22 @@ struct lent_arguments {
   bool (*has)(const void* of, const void* object) noexcept = nullptr;
 };
 
-// What the network of a core has beside its system's. That one goes first, and coroutines that
-// nobody counts end meanwhile, which may have a listener or the stop.
-template <class System>
-struct beside_network {
-  doors<System>* all_; // the run's; null on one core
+// What a core has of all of them. `All`, which its threads share: doors<System>, or an image's.
+template <class All>
+struct one_of_all {
+  All* all_; // the run's; null on one core
   std::size_t index_;
   std::size_t free_ports_ = 0; // listens with port 0
   bool not_the_first_ = false; // what `listen` threw last was another core's failure before
   bool by_key_ = false;        // Ctrl-C ended a program on one core
   lent_arguments given_{};
   io::cancel_source ending_{}; // the stop of all, seen here
-  io::cancel_source quiet_{};  // ends `bell_`
+};
+// What the network of a core has beside its system's. That one goes first, and coroutines that
+// nobody counts end meanwhile, which may have a listener or the stop.
+template <class System>
+struct beside_network : one_of_all<doors<System>> {
+  io::cancel_source quiet_{}; // ends `bell_`
   std::list<core_door<System>> doors_{};
   std::optional<task<void>> bell_{};
 };
@@ -352,10 +360,10 @@ struct beside_network {
 } // namespace detail
 
 // What a core knows of all of them. Of its network, which outlives it.
-template <class System>
+template <class All>
 class core_of_all {
 public:
-  explicit core_of_all(detail::beside_network<System>& own) noexcept : own_(&own) {}
+  explicit core_of_all(detail::one_of_all<All>& own) noexcept : own_(&own) {}
   [[nodiscard]] std::size_t index() const noexcept { return own_->index_; }
   [[nodiscard]] std::size_t count() const noexcept {
     return own_->all_ == nullptr ? 1 : own_->all_->cores();
@@ -406,7 +414,7 @@ public:
   }
 
 private:
-  detail::beside_network<System>* own_;
+  detail::one_of_all<All>* own_;
 };
 
 // See the top of this file. It belongs to its core's thread. A function that is given one takes it
@@ -435,7 +443,7 @@ public:
   // `all` is null for a program on one core. Throws: as the system's network.
   template <class... Below>
   explicit on_core(shared* all, std::size_t index, Below&&... args)
-      : beside{.all_ = all, .index_ = index}, below(std::forward<Below>(args)...) {
+      : beside{{.all_ = all, .index_ = index}}, below(std::forward<Below>(args)...) {
     if (all_ != nullptr) {
       bell_.emplace(hear(*this));
       bell_->handle().resume();
@@ -451,7 +459,7 @@ public:
     exec::event_loop(this->loop(), [&] { return bell_->done(); }, static_cast<below&>(*this));
   }
 
-  [[nodiscard]] core_of_all<System> core() noexcept { return core_of_all<System>(*this); }
+  [[nodiscard]] core_of_all<shared> core() noexcept { return core_of_all<shared>(*this); }
   // For who runs the program (vtr/net/every_core.hpp), before it begins.
   void lends(detail::lent_arguments these) noexcept { given_ = these; }
 

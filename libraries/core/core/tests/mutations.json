@@ -387,5 +387,9 @@
   "why": "a malformed text has a size"
  },
  {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "\"assertion failed: \" #__VA_ARGS__))", "to": "\"assertion failed: \" #__VA_ARGS__, __PRETTY_FUNCTION__))", "test": "core_test", "filter": "core: a program holds no name", "why": "an assertion keeps its function's name in the program"},
- {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "unsigned line = __builtin_LINE()", "to": "unsigned line = __LINE__", "test": "core_test", "filter": "core: a panic prints its message", "why": "a panic names its own line, not its caller's"}
+ {"file": "libraries/core/core/include/vtr/core/panic.hpp", "from": "unsigned line = __builtin_LINE()", "to": "unsigned line = __LINE__", "test": "core_test", "filter": "core: a panic prints its message", "why": "a panic names its own line, not its caller's"},
+ {"file": "libraries/core/core/include/vtr/core/failure_note.hpp", "from": "    detail_ = thrown.detail();", "to": "    detail_ = 0;", "test": "core_failure_note_test", "filter": "each of vtr's kinds", "why": "another core is told of an error of the library's that nobody had"},
+ {"file": "libraries/core/core/include/vtr/core/failure_note.hpp", "from": "    keep_if<vtr::invalid_argument>(thrown, is::invalid_argument);", "to": "    keep_if<vtr::invalid_argument>(thrown, is::state_conflict);", "test": "core_failure_note_test", "filter": "each of vtr's kinds", "why": "a wrong argument is thrown as another kind, which a program's handler takes"},
+ {"file": "libraries/core/core/include/vtr/core/failure_note.hpp", "from": "i < most_words && words[i] != '\\0'", "to": "i <= most_words && words[i] != '\\0'", "test": "core_failure_note_test", "filter": "as far as they fit", "why": "long words write over the end of the note's text"},
+ {"file": "libraries/core/core/include/vtr/core/failure_note.hpp", "from": "      out.what_ = is::no_memory;", "to": "      out.keep(\"no memory\");", "test": "core_failure_note_test", "filter": "no memory is no memory", "why": "a program that handles a bad_alloc does not get one"}
 ]

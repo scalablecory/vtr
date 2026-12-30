@@ -32,8 +32,8 @@ API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener
 `vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp` (`stack_config`,
 `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
 `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
-(`attach_device`, `receive_loop`, `steered_receive_loop`), `vtr/net/steering.hpp`
-(`flow_steering`, `steer`), `vtr/net/known_frame.hpp` (`knows_frame`),
+(`attach_device`, `receive_loop`, `sorting_receive_loop`, `steered_receive_loop`),
+`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/known_frame.hpp` (`knows_frame`),
 `vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
 `vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
 `link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
@@ -76,8 +76,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
-  `packet_device` to a stack (`steered_receive_loop` for per-core stacks), and
-  `receive_loop`'s `after`, a callable it calls after each frame the stack took
+  `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
+  `sorting_receive_loop` for a stack that does not get every frame), and `receive_loop`'s `after`, a callable it calls after each frame the stack took
   (`no_input_hook` by default: no call);
   `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
   option's ARP broadcast, decision 0112).

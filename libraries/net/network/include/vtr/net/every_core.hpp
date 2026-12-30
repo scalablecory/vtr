@@ -153,19 +153,21 @@ inline constexpr bool is_one_each<one_for_each<T, Kept...>> = true;
 // The network of a program that was given no net::one_each. So a call that takes an object for all
 // cores, as web::serve does, can refuse what the program made on each when it is compiled. Where
 // there is a one_each, core().is_argument() says it at the start.
-template <class System>
-class on_sharing_core : public on_core<System> {
+template <class Network>
+class on_sharing_core : public Network {
 public:
   // Whether no argument of the program is such a T that somebody changes.
   template <class T>
   static constexpr bool is_no_argument =
       !std::is_const_v<T> && !made_for_threads<std::remove_cv_t<T>>;
-  using on_core<System>::on_core;
+  using Network::Network;
 };
-// The network that a program with these arguments is given.
+// The network that a program with these arguments is given, for a core's `Network`.
+template <class Network, class... Given>
+using network_for = std::conditional_t<(is_one_each<std::remove_cvref_t<Given>> || ...), Network,
+                                       on_sharing_core<Network>>;
 template <class System, class... Given>
-using network_of_core = std::conditional_t<(is_one_each<std::remove_cvref_t<Given>> || ...),
-                                           on_core<System>, on_sharing_core<System>>;
+using network_of_core = network_for<on_core<System>, Given...>;
 
 // What an on_this_core is made from, where it stays: what one_each makes may be unable to move.
 template <class Kept, class Network>
