@@ -12,6 +12,7 @@
 #define NOMINMAX
 #endif
 #include <winsock2.h>
+#include <ws2tcpip.h>
 
 #include <Windows.h>
 
@@ -54,6 +55,30 @@ task<io::outcome<iocp::tcp6_stream>> connect_ipv4(iocp::port& port, io::ipv6_end
 }
 
 } // namespace
+
+detail::held_udp_port::held_udp_port(const io::ipv6_endpoint& at) noexcept
+    : socket_(::WSASocketW(AF_INET6, SOCK_DGRAM, 0, nullptr, 0, WSA_FLAG_NO_HANDLE_INHERIT)) {
+  if (socket_ == iocp::no_socket)
+    return;
+  const DWORD off = 0, on = 1;
+  (void)::setsockopt(socket_, IPPROTO_IPV6, IPV6_V6ONLY, reinterpret_cast<const char*>(&off),
+                     sizeof off);
+  // Otherwise Windows hands them out in order, and who tries again gets the next of a block.
+  (void)::setsockopt(socket_, SOL_SOCKET, SO_RANDOMIZE_PORT, reinterpret_cast<const char*>(&on),
+                     sizeof on);
+  ::sockaddr_in6 here{};
+  here.sin6_family = AF_INET6;
+  std::copy_n(at.address().bytes.data(), sizeof here.sin6_addr,
+              reinterpret_cast<std::uint8_t*>(&here.sin6_addr));
+  int size = sizeof here;
+  if (::bind(socket_, reinterpret_cast<const ::sockaddr*>(&here), size) == 0 &&
+      ::getsockname(socket_, reinterpret_cast<::sockaddr*>(&here), &size) == 0)
+    port_ = ::ntohs(here.sin6_port);
+}
+detail::held_udp_port::~held_udp_port() {
+  if (socket_ != iocp::no_socket)
+    ::closesocket(socket_);
+}
 
 std::uint64_t system_time::unix_ns() const noexcept {
   ::FILETIME now{};

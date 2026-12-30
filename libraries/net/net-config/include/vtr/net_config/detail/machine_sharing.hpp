@@ -49,11 +49,12 @@ bool machine<Card>::meet_others() noexcept {
     // A new address is told at once: who asked for it asks from it next.
     if (stack_.interface().address != card_.told().interface.address)
       tell_others();
-    progress |= card_.send_out(frames_, cable_ && !has_new_mac(), loop_->now());
+    progress |= card_.send_out(frames_, cable_ && !has_new_mac(), loop_->now(),
+                               [this]() noexcept { stack_.retry_output(); });
   } else if (progress || (stack_.address_lost() && card_.told().interface.configured())) {
     hear_of_network(); // an address that this stack alone gave up is still the machine's
   }
-  return card_.take(stack_, frames_) || progress;
+  return card_.take(stack_, frames_, loop_->now()) || progress;
 }
 
 template <machine_card Card>

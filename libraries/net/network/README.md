@@ -31,6 +31,8 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/network.hpp`: the concept, with what each call gives and throws.
 - `include/vtr/net/run.hpp`: `run`, `run_on` and `needs_network`.
 - `include/vtr/net/connect.hpp`: `connect` and its errors.
+- `include/vtr/net/free_port.hpp`: a listener at any port whose number UDP has free too,
+  for who writes a system's network.
 - `include/vtr/net/told_time.hpp`: the time of day of a machine without a clock, from what
   a time server told it once.
 - `include/vtr/net/secret_file.hpp`: what a network's calls for a secret file give, which the
@@ -155,6 +157,7 @@ could not tell them from a sleeping coroutine of the program's.
   any.
 - `network_passing_test` (8 cases) and `network_passing_model_test` (3 cases): datagrams
   between cores arrive once and whole, or are dropped and counted, and wake who sleeps.
+- `network_free_port_test` (4 cases): which number a listener at any port gets.
 - `network_first_runs`: the example, whose server starts late.
 - The contract suite runs on both networks (`net_linux_test`, `net_windows_test`).
 - Mutations: `tests/mutations.json`.

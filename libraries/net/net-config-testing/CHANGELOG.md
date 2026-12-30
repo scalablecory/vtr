@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `pluggable_card` says how many places it has and how many are taken, which a machine
+  with several cores asks of its card.
+Usage guide unchanged: the network asks, and a test does not.
 - `office_cores`: an `office_board` with several processor cores, for a program on
   `net::run_on_every_core`; `with_cores<Board>` gives them to any simulated board, and
   `core_contract` holds each core's network to the contract of `net::network`.

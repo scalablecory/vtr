@@ -65,7 +65,10 @@ struct windows_cores {
   class door {
   public:
     // Throws: as system_network::listen.
-    explicit door(const io::ipv6_endpoint& at) : listener_(at, 65'535, {.nodelay = true}) {}
+    explicit door(const io::ipv6_endpoint& at)
+        : listener_(listen_beside_udp(at, [](const io::ipv6_endpoint& there) {
+            return iocp::unattached_listener(there, 65'535, {.nodelay = true});
+          })) {}
     std::expected<passed, io::error> accept() noexcept;
     [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept {
       return listener_.local_endpoint();

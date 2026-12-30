@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `io::testing::report` has what an unexpected failure said, its library and its number.
+  Usage guide unchanged: it is for contract suites.
 - Added: `waiting_datagram_socket` (`waiting.hpp`), what a socket can do whose waiting
   datagrams can be taken at once, and the contract case `waiting_at_once` for it.
   Usage guide unchanged: for a server whose one socket has thousands of clients.

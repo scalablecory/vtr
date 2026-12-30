@@ -13,7 +13,18 @@ struct report {
   const char* suite_case = nullptr;
   const char* expr = nullptr;
   int line = 0;
+  // Of a failure that the case did not expect: what() of it, its library's name, and that one's
+  // number (on Windows, for a socket, the system's own). All static strings.
+  const char* what = "";
+  const char* domain = "";
+  unsigned detail = 0;
   [[nodiscard]] bool ok() const noexcept { return expr == nullptr; }
+  void unexpected(const vtr::failure& it) noexcept {
+    expr = "an operation threw a vtr::failure the case did not expect";
+    what = it.what();
+    domain = it.domain() != nullptr ? it.domain()->name : "";
+    detail = it.detail();
+  }
 };
 
 // Runs one case; a vtr::failure that escapes it (an implementation throwing where the case
@@ -21,14 +32,12 @@ struct report {
 // block and packet suites run each case through it.
 template <class F>
 vtr::task<void> guarded(vtr::task<void> (*fn)(F&, report&), F& fixture, report& results) {
-  bool threw = false;
   try {
     co_await fn(fixture, results);
-  } catch (const vtr::failure&) {
-    threw = true;
+  } catch (const vtr::failure& why) {
+    if (results.ok())
+      results.unexpected(why);
   }
-  if (threw && results.ok())
-    results.expr = "an operation threw a vtr::failure the case did not expect";
 }
 
 #define VTR_CONTRACT(r, ...)                                                                       \

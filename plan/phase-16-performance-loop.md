@@ -285,6 +285,8 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
 - [ ] R4. The DNS resolver's answer cache (`Slots = 8`, compile time) grows or is sized
       at run time; NIC rings (virtio-net, e1000) size from the device's maximum; the UEFI
       memory map keeps every conventional region, not the largest 32.
+- [ ] A frame that an e1000e or igb card has sent wakes core 0 while others' wait
+      ([detail](adhoc/phase-16-details.md#a-sent-frame-wakes-core-0)).
 - From phase 12g, (c) Every HTTP version from one route table (moved to M6 by the lead, 2026-12-24: decision 0124 item 5, accepted by the owner, places HTTP/2 connection storage in M6):
   - [ ] Growth with load: the pools have no ceiling of their own; where the
     composition has a growing allocator (the general heap, phase 13i) they grow

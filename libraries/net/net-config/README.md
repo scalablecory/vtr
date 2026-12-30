@@ -66,6 +66,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
   between them, the ports in use, the news of the network and the end.
 - `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
   them, and how a frame finds its core.
+- `include/vtr/net_config/detail/card_shares.hpp`: how core 0 and the others divide the
+  places of a card, and whose the frames in it are.
 - `include/vtr/net_config/detail/received_frame.hpp`: what a frame says about its core.
 - `include/vtr/net_config/detail/core_network.hpp`: the network of one core.
 - `include/vtr/net_config/detail/machine_sharing.hpp`: what core 0's `machine` tells the
@@ -151,10 +153,19 @@ No core remembers anything of a stranger's frame for that. `between_cores()` cou
 frames handed over, those that no core knew, and those lost, of which `unsent` were on
 their way out.
 
-Core 0 sends one frame of the others for each other core after each of its own. When the
-card refuses one of its own, the others wait until one of its goes, for 2 ms at most, and
-then have a turn. Frames for which core 0 has no free buffer wait too, and `no_buffer`
-counts how often.
+Core 0 sends one frame of the others for each other core before each of its own. The
+places in the card for frames to send are divided by the number of cores: the others
+together never have those of one core, which stay free for core 0, and it takes more than
+these only while none of the others waits. Its TCP tries again when half of its frames
+have left, or after a millisecond. The board's card says how many places it has and how
+many are taken (`tx_places()`, `tx_in_flight()`), and a board whose card does not is
+refused by the compiler. The others look for free places at each turn of core 0's loop,
+and each millisecond while it sleeps, so with 256 places at 4 cores they send 192 frames
+in a millisecond at most then. Frames for which a core has no free buffer wait in their
+ring too, those that it receives as those that core 0 sends for others, and `no_buffer`
+counts how often. A received one may wait up to a millisecond though a buffer is free
+again. At the end core 0 waits until the last frames of the others are out, within the ten
+seconds that a network has to leave.
 
 A UDP port is one core's, by `bind`, or all cores', by `bind_beside(listener)`: then each
 sender stays with the core that its address and port give. While that core has no socket
@@ -249,8 +260,10 @@ allocated.
 - A host name has 63 characters at most.
 - On several cores 16 datagrams in fragments to a port of one core are put together at a
   time, and 8 fragments may come before the first of theirs. Anybody can fill both with
-  fragments to such a port, and others' are lost then. Those to a port of all cores take
-  one place in all.
+  fragments to such a port, and others' are lost then. Datagrams to a port of all cores
+  take one of the 16 places in all. The 8 are for each fragment whose first one is not
+  known, whatever port it is for: also for the last ones of a datagram that has lost its
+  place among the 16.
 - `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
   are of 4 KiB): 38,800 bytes, and 203 pages at rest, of which the card's receive ring of
   256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
@@ -353,20 +366,23 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (44 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (59 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; a UDP port of all cores (`network`'s suite of one, senders from another
 machine, a core that comes late or leaves, fragments); who else claims the address; a card
-that takes nothing for a while or is always full, whose frames it takes in turn, and a
-core 0 without a free buffer; another network, and a cable that is out; each
-way to end; and how long each core was busy (`watched_board`). In QEMU, on four
-processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7
-cases), with threads that do run at the same time, and under ThreadSanitizer: the frames
-between the cores, the news, who sleeps and is woken, one frame round cores without a
-timer, the ports, several failures at once.
+that takes nothing for a while, or for good at the end, or is always full: then neither
+core 0 nor the others have less than half of an equal part, or are without a frame for
+over 2 ms, with passes of one length from 2 us to 1 ms (4 ms with mixed ones: the longest
+was 2.4 ms, and 3.2 ms at a card that tells of 64 sent frames at once); a core without a
+free buffer; another network, and
+a cable that is out; each way to end; and how long each core was busy (`watched_board`).
+In QEMU, on four processors, it is `every_core_qemu` (`examples/every-core`).
+`net_crew_threads_test` (7 cases), with threads that do run at the same time, and under
+ThreadSanitizer: the frames between the cores, the news, who sleeps and is woken, one
+frame round cores without a timer, the ports, several failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A listener at port 0 has a number that UDP has free too.
+Usage guide unchanged: the call is the same.
 - On every core, a UDP socket for each at the port of a listener that all have
   (`bind_beside`).
 Usage guide unchanged: a server uses it, and a program does not.

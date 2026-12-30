@@ -87,6 +87,14 @@ public:
   // Throws: `invalid_argument` for an empty frame or one over the MTU, while there is an adapter;
   // `io_failure` as receive().
   io::outcome<void> try_transmit(lease frame);
+  // For who shares the adapter out (net::many_core_board): how many frames always find a place, for
+  // which the ring counts them with the most page ranges, two each for a frame and its header; and
+  // how many the host has not completed, as of the last poll.
+  [[nodiscard]] std::size_t tx_places() const noexcept {
+    return (options_.ring_pages - 1) * shared_page_bytes /
+           packet_bytes(8 + 4 * 16, sizeof(nvsp_message));
+  }
+  [[nodiscard]] std::size_t tx_in_flight() const noexcept { return nic_.sending(); }
   // The present adapter's or, without one, the last one's; zero before the first.
   [[nodiscard]] io::mac_address mac() const noexcept { return mac_; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {

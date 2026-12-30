@@ -52,6 +52,8 @@ to 4). This file is how tests are written here.
 
 - A test of a simulation over time uses items with different start times and checks a
   quantity from a late step: one filled in key order from one start shows no starvation.
+- A test of who gets a scarce thing has every side greedy, frees one place at a time, and
+  checks each side's part and longest wait.
 - When a test takes another's place, the old one's mutation entries run on the new one
   before the old one goes.
 - A test that fails once with no mutant in it is explained before the next commit, "under

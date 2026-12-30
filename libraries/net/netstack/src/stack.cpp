@@ -160,6 +160,15 @@ void stack::recompute_deadline() noexcept {
   next_deadline_ = std::min({t, announce_at_, tx_retry_at_, rx_retry_at_});
 }
 
+void stack::retry_output() noexcept {
+  if (tx_retry_at_ == time::instant::max())
+    return;
+  tx_retry_at_ = clock_.now();
+  tx_retry_backoff_ =
+      detail::tx_retry_delay / 2; // the retry doubles it, should it be blocked again
+  note_deadline(tx_retry_at_);
+}
+
 void stack::start_device_backoff(wait_node& w, time::duration delay) noexcept {
   VTR_ASSERT(rx_retry_waiter_ == nullptr); // one receive loop per stack
   rx_retry_waiter_ = &w;

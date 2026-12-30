@@ -153,7 +153,8 @@ while the host has it:
   with all that follow: the run ends by a name, and the machine leaves the bus.
 - `hyperv_kept_adapter_test`: adapters that are taken away, unplugged, silent, not to be
   started or kept by the host, each by its reason and with the pause after it; a receive
-  across them; the frames and the pages that are lost, counted; the frames in
+  across them; the frames and the pages that are lost, counted; a place for as many frames
+  as it says, while the host reads none; the frames in
   the card's own page; a card outside of `run`, one that is made too late, and a machine
   that is destroyed before its card.
 - `hyperv_shutdown_test`: each message, from copies of its exact size; a wish early, late,

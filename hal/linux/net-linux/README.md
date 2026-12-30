@@ -155,9 +155,10 @@ by `CLOCK_BOOTTIME`, which goes on, against `CLOCK_MONOTONIC`.
 
 ## Verification
 
-- `net_linux_test` (7 cases): the contract suite of `network`, over `::1` and over
-  127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; the unspecified address; the processor's instructions for AES-GCM.
+- `net_linux_test` (8 cases): the contract suite of `network`, over `::1` and over
+  127.0.0.1; that a free port is free for UDP too; that what is written goes at once; the
+  time of day; 300 connects at once to a busy server; the unspecified address; the
+  processor's instructions for AES-GCM.
 - `net_linux_cores_test` (21 cases), with real threads: `network`'s contract suite of a
   UDP port that all cores have; connections evenly on four cores, thousands that come and
   go, that what is written goes at once, a core that computes or has enough to do, a

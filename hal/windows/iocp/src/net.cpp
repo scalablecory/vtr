@@ -24,9 +24,26 @@ io::result<void> set_option(native_socket socket, int level, int name, const T& 
 constexpr DWORD on = 1;
 constexpr DWORD off = 0;
 
-[[noreturn]] void raise_last() {
-  io::raise_failure(from_win32(static_cast<std::uint32_t>(::WSAGetLastError())));
+// Throws what `code` maps to, as io::raise_failure does, with Windows' number.
+[[noreturn]] void raise_code(int code) {
+  const auto its = static_cast<windows_code>(code);
+  switch (to_errc(its)) {
+  case errc::address_in_use:
+    raise<state_conflict>(its);
+  case errc::address_unavailable:
+  case errc::invalid_argument:
+  case errc::unsupported:
+    raise<invalid_argument>(its);
+  case errc::no_buffer_space:
+  case errc::no_descriptors:
+    raise<out_of_space>(its);
+  case errc::io_failure:
+    raise<io_failure>(its);
+  default:
+    io::raise_failure(from_win32(static_cast<std::uint32_t>(code)));
+  }
 }
+[[noreturn]] void raise_last() { raise_code(::WSAGetLastError()); }
 void raise_unless(const io::result<void>& done) {
   if (!done)
     io::raise_failure(done.error());
@@ -83,9 +100,7 @@ void bind_or_raise(native_socket socket, const socket_address& at, bool any_port
   const int code = ::WSAGetLastError();
   if (any_port && code == WSAEADDRINUSE) // no port that the caller named is in use
     io::raise_failure(io::error::no_buffer_space);
-  if (code == WSAEACCES)
-    io::raise_failure(io::error::address_in_use);
-  raise_last();
+  raise_code(code);
 }
 
 // Throws: as bind_or_raise.

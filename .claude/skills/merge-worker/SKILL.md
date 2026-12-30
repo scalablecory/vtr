@@ -324,7 +324,9 @@ must preserve the production operation and completion rules it claims to model.
 - A brief that retimes a lab test (a bound, a start point) gives the whole test a time
   budget, not only its bound, and names the defaults the worker may change for it.
 - A brief that states a selection or scheduling rule (which item runs next) asks for its
-  worst-case wait under churn, not only its average.
+  worst-case wait under churn, not only its average. When a reader comes back with a
+  second finding at one place, the next message asks for another shape first ("how much
+  may each have?"), not for a third repair.
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
   (pay-for-use); and which libraries outside the batch's list it may change for it. A

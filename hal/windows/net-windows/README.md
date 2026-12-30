@@ -160,11 +160,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
 
 ## Verification
 
-- `net_windows_test` (10 cases): the contract suite of `network`, over `::1` and over
-  127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
-  busy server; how much a UDP socket holds; the unspecified address; the processor's
-  instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
-  injection only**). Mutations: `tests/mutations.json`.
+- `net_windows_test` (11 cases): the contract suite of `network`, over `::1` and over
+  127.0.0.1; that a free port is free for UDP too; that what is written goes at once; the
+  time of day; 300 connects at once to a busy server; how much a UDP socket holds; the
+  unspecified address; the processor's instructions for AES-GCM; no IPv6, no sockets and
+  another program's layer (**by injection only**). Mutations: `tests/mutations.json`.
 - `net_windows_cores_test` (21 cases), on four of the computer's processors: `network`'s
   contract suite of a UDP port that all cores have; who gets the
   connections, that what is written goes at once, a core that computes and how often it is

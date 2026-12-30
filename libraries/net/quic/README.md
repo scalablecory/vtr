@@ -325,7 +325,7 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (25): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_slots_test` (12): slots added and taken back from
+  CONNECTION_REFUSED. `quic_endpoint_slots_test` (14): slots added and taken back from
   inside the `tls_factory`, and who gives way, closed or not, before its address is
   proven. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6 slots, each
   datagram compared with a model that walks over all connections.

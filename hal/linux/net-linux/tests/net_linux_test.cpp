@@ -1,5 +1,6 @@
 // This system's network against what every system's has to pass, on the loopback interface.
 // Systems that give none are in net_linux_start_test.cpp.
+#include <memory>
 #include <netinet/in.h>
 #include <netinet/tcp.h>
 #include <sys/socket.h>
@@ -36,6 +37,15 @@ TEST_CASE("net linux: the system's network passes the suite, over IPv6 and over 
 
 TEST_CASE("net linux: a burst of connects reaches a server of this computer that is busy") {
   CHECK_EQ(net::run([](auto& net) { return net::testing::burst(net, 300); }), 300);
+}
+
+TEST_CASE("net linux: a listener at any port has a number that UDP has free too") {
+  net::detail::raise_descriptor_limit();
+  system_network net;
+  CHECK_EQ(
+      net::testing::without_udp(
+          net, [&](auto at) { return std::make_unique<net::system_listener>(net.listen(at)); }),
+      0);
 }
 
 TEST_CASE("net linux: the unspecified address is this computer") {
