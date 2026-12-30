@@ -33,7 +33,6 @@ struct read_wait_node : wait_node {
   std::size_t received = 0; // captured when native input queues the reader's wake
 };
 inline constexpr std::size_t udp_queue = 8;
-inline constexpr std::size_t accept_backlog = 8;
 // How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
 // 6.3: about 10 minutes).
 inline constexpr time::duration path_mtu_age = time::seconds(600);

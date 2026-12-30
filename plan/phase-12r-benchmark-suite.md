@@ -452,6 +452,9 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
       of Windows. It turns itself off when nobody asks it anything for 10 seconds.
+  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run 16,
+        2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the card's
+        receive ring, the tap or the machine's own stack lost it is not known.
 
 ### 6. A profile in one command
 

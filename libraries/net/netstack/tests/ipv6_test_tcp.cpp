@@ -595,12 +595,39 @@ TEST_CASE("netstack-ipv6: a SYN cookie's ACK that finds no buffer is dropped and
   CHECK_EQ(t.h.net.connections_in_use(), 1u);
 }
 
-TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the accept backlog") {
+TEST_CASE("netstack-ipv6: as many connections as the stack has wait to be accepted, and none is "
+          "refused") {
   lab t;
-  auto l = t.h.net.tcp6_listen(80);
+  auto listener = t.h.net.tcp6_listen(80);
+  REQUIRE(t.link_local_up());
+  t.peer.send(icmp6_frame(t.mac(), peer_ll, t.ll(), ns_msg(t.ll(), true)));
+  advance(t.n, milliseconds(1));
+  for (std::uint16_t i = 0; i < 32; ++i) {
+    const auto port = static_cast<std::uint16_t>(43000 + i);
+    const std::size_t from = t.peer.captured.size();
+    send_tcp6(t, syn6(port));
+    auto out = tcp6_to(t.peer, port, from);
+    REQUIRE(out.size() == 1u);
+    send_tcp6(t, ack6(port, tcp::seq{7001}, out[0].sequence + 1));
+  }
+  CHECK_EQ(t.h.net.connections_in_use(), 32u);
+  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, 0u);
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_sent, 0u);
+  for (std::uint16_t i = 0; i < 32; ++i) {
+    io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
+    REQUIRE(t.n.run(accept_one(listener, &r), seconds(1)));
+    REQUIRE(r.has_value());
+    CHECK_EQ(r->peer_endpoint().port(), 43000u + i);
+  }
+}
+
+TEST_CASE("netstack-ipv6: connections from SYN cookies wait only for a free connection") {
+  lab t;
+  auto listener = t.h.net.tcp6_listen(80);
   flood6(t);
-  tcp::seq cookies[9];
-  for (std::uint16_t i = 0; i < 9; ++i) {
+  REQUIRE(t.h.net.connections_in_use() == 32u);
+  tcp::seq cookies[33]; // each but the last in the place of a flood's; nobody accepts them
+  for (std::uint16_t i = 0; i < 33; ++i) {
     const std::size_t from = t.peer.captured.size();
     send_tcp6(t, syn6(static_cast<std::uint16_t>(42000 + i)));
     auto out = tcp6_to(t.peer, static_cast<std::uint16_t>(42000 + i), from);
@@ -608,16 +635,20 @@ TEST_CASE("netstack-ipv6: connections from SYN cookies wait for room in the acce
     cookies[i] = out[0].sequence;
   }
   const std::uint64_t dropped = t.h.net.stats().tcp_syn_dropped;
-  for (std::uint16_t i = 0; i < 9; ++i)
+  for (std::uint16_t i = 0; i < 32; ++i)
     send_tcp6(t, ack6(static_cast<std::uint16_t>(42000 + i), tcp::seq{7001}, cookies[i] + 1));
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 8u); // the backlog holds eight
-  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 32u);
+  CHECK_EQ(t.h.net.stats().tcp_syn_dropped, dropped);
+  send_tcp6(t, ack6(42032, tcp::seq{7001}, cookies[32] + 1));
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 32u);
+  CHECK_EQ(t.h.net.stats().tcp_resets_sent, 0u);          // the last is dropped, not reset
   CHECK_EQ(t.h.net.stats().tcp_syn_dropped, dropped + 1); // and counted
-  io::result<net::tcp6_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(t.n.run(accept_one(l, &r), seconds(1)));
-  REQUIRE(r.has_value());
-  send_tcp6(t, ack6(42008, tcp::seq{7001}, cookies[8] + 1)); // its retransmission: room now
-  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 9u);
+  // The client of one that waits leaves, and the last one's retransmitted ACK takes its place.
+  tcp::segment rst = ack6(42005, tcp::seq{7001}, cookies[5] + 1);
+  rst.flags = tcp::flag::rst;
+  send_tcp6(t, rst);
+  send_tcp6(t, ack6(42032, tcp::seq{7001}, cookies[32] + 1));
+  CHECK_EQ(t.h.net.stats().tcp_syn_cookies_accepted, 33u);
 }
 
 namespace {

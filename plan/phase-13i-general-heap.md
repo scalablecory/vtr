@@ -54,6 +54,11 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
 - [ ] No-OS wiring: global `operator new`/`delete` and `malloc`/`free` on every no-OS
       preset. A footprint gate shows an image that allocates nothing carries no heap.
       A test runs a standard container in a QEMU image on each architecture.
+  - [ ] What the benchmark's shop used and could not have in an image, as any web program
+        would: `<string>`, `<vector>`, `<list>`, `<unordered_map>`, `<map>`, `<bitset>`,
+        `<format>`, `<charconv>`, `<system_error>`, and `when_all` over a vector of tasks.
+        libstdc++ refuses these headers in a freestanding build, so `operator new` alone
+        does not bring them.
 - [x] Memory-provider contract: `alloc::paging_provider` (`allocators`' `paging.hpp`) adds
       `decommit(span)`, a page-size query and a huge-backing request, implemented by
       `mmap_provider` and the opt-in `hugetlb_provider`, by `mapped_provider` over a no-OS

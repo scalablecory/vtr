@@ -14,8 +14,8 @@
 // refused by the stack). Reassembly: 4 datagrams, up to 9 KiB each (the largest mDNS
 // message, RFC 6762 17).
 // The TLS builds (VTR_WEB_APP_TLS) have 48: the connection budget's 32 over both listeners,
-// and 16 more for the two accept backlogs (8 each) and the connections a flood opens past
-// the budget while they are refused and closing (https.hpp). Entries no application holds
+// and 16 more for those that wait to be accepted and those that a flood opens past the
+// budget while they are refused and closing (https.hpp). Entries no application holds
 // do not fill the table against the other listener's reserve: closed connections whose peer
 // stopped acknowledging are reset when it is full (decision 0064; review M4R-1, which found
 // peers that vanish after the handshake holding all 48 in FIN-WAIT-1 for minutes), and so
