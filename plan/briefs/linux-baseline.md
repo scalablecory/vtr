@@ -54,10 +54,34 @@ measures other requests, each row as long as `browse`, in `measure-me-db-at-once
 
 ## What it needs
 
-**The owner's yes comes first** for this computer: nobody has it yet (phase 16, "The
-owner's part"). All goes into one folder, `~/.local/opt/vtr-bench` (2.5 GB on the PC),
-without root, a service or a new package source. Deleting the folder removes it. What of it
-the computer has already is not used, .NET's SDK excepted, so that the versions are the PC's.
+**All of it comes from the package manager** (the owner, 2026-12-30: "the linux lead will
+have things installed through package management, you won't be installing anything manually
+with a script"). The owner installs it; the lead installs nothing. For Ubuntu 24.04:
+
+```sh
+sudo apt update
+sudo apt install postgresql-16 memcached rustup dotnet-sdk-10.0
+
+# MsQuic, which ASP.NET Core needs for HTTP/3, from Microsoft's own package source
+curl -sSLO https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+sudo apt install ./packages-microsoft-prod.deb
+sudo apt update
+sudo apt install libmsquic
+
+# apt starts both databases as services; the suite starts its own, on its own ports. Leave
+# this out where something else on the computer uses them.
+sudo systemctl disable --now postgresql memcached
+
+# without sudo: apt's own Rust (1.75) is too old for Tokio's server
+rustup toolchain install 1.101.0
+```
+
+These packages are in the sources (looked up on 2026-12-30); nobody has installed them this
+way yet. A curl with HTTP/3 has no package and is not needed.
+
+**Not on main yet:** the suite looks for the programs in the folder of the table below alone,
+which is how the PC has them. The change that makes it use the system's is being built
+(2026-12-30), and takes the table away. Until then don't start.
 
 | What | How | For |
 |---|---|---|
