@@ -7,7 +7,7 @@ vtr_library(NAME network-testing KIND portable
   DEPS core coro time buffer pools random async-io executor sync dns mdns http network ntp simulation
        timebase crypto x509 tls tls-stream tls-connect
   SOURCES src/made_up_network.cpp src/made_up_ports.cpp src/made_up_links.cpp
-          src/made_up_neighbor.cpp src/datagram_server.cpp src/private_server.cpp src/server.cpp
+          src/made_up_neighbor.cpp src/made_up_shared_socket.cpp src/datagram_server.cpp src/private_server.cpp src/server.cpp
           src/test_authority.cpp src/web_server.cpp)
 foreach(t network_testing_test network_testing_server_test network_testing_links_test
           network_testing_cores_test network_testing_cores_ends_test

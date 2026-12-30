@@ -6,10 +6,12 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <vector>
 #include <vtr/net/testing/made_up_cores.hpp>
+#include <vtr/net/testing/shared_port_contract.hpp>
 #include <vtr/net/together.hpp>
 #include <vtr/sync/guarded.hpp>
 
@@ -316,6 +318,21 @@ TEST_CASE("cores: who is told of a failed accept can say how many were open on a
       },
       failures);
   CHECK_EQ(failures.load(), 1);
+}
+
+TEST_CASE("cores: a UDP port of all cores passes the contract suite") {
+  for (const std::size_t cores : {2U, 4U, 16U}) {
+    const auto run = [cores](auto program, auto& shared) {
+      made_up_network machine;
+      made_up_cores(machine, cores).run(program, shared);
+    };
+    for (const char* const name : net::testing::shared_port_case_names) {
+      const auto report = net::testing::run_shared_port_case(run, name);
+      if (!report.ok())
+        std::printf("%s on %zu cores: %s\n", name, cores, report.expr);
+      CHECK(report.ok());
+    }
+  }
 }
 
 TEST_CASE("cores: a stop by Ctrl-C is told from one by the program") {

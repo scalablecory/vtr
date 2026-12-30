@@ -8,6 +8,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <numeric>
 #include <optional>
@@ -17,6 +18,7 @@
 #include <utility>
 #include <vector>
 #include <vtr/net/system_cores.hpp>
+#include <vtr/net/testing/shared_port_contract.hpp>
 #include <vtr/sync/guarded.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -564,6 +566,18 @@ TEST_CASE("net windows cores: a door that cannot ring is looked at each few mill
   in.wait(doors, {}, std::nullopt);
   in.wait(doors, {}, 60_s);
   CHECK(std::chrono::steady_clock::now() - began < std::chrono::seconds(2));
+}
+
+TEST_CASE("net windows cores: a UDP port of all cores passes the contract suite") {
+  const auto run = [](auto program, auto& shared) {
+    net::run_on_every_core(net::at_most{cores}, program, shared);
+  };
+  for (const char* const name : net::testing::shared_port_case_names) {
+    const auto report = net::testing::run_shared_port_case(run, name);
+    if (!report.ok())
+      std::printf("%s: %s\n", name, report.expr);
+    CHECK(report.ok());
+  }
 }
 
 TEST_CASE("net windows cores: the lines for the person at the console") {

@@ -22,6 +22,7 @@
 #include <unistd.h>
 #include <vector>
 #include <vtr/net/system_cores.hpp>
+#include <vtr/net/testing/shared_port_contract.hpp>
 #include <vtr/sync/guarded.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
@@ -624,6 +625,20 @@ TEST_CASE("net-linux cores: the lines for the person at the console") {
   CHECK(text.find("core 3 still runs, 5 s after the stop") != std::string::npos);
   CHECK(text.find("1 connection to port 8080 closed unanswered") != std::string::npos);
   CHECK(text.find("2 connections to port 8081 closed unanswered") != std::string::npos);
+}
+
+TEST_CASE("net-linux cores: a UDP port of all cores passes the contract suite") {
+  if (net::usable_cores() < 2)
+    SKIP("one processor here");
+  const auto run = [](auto program, auto& shared) {
+    net::run_on_every_core(net::at_most{cores}, program, shared);
+  };
+  for (const char* const name : net::testing::shared_port_case_names) {
+    const auto report = net::testing::run_shared_port_case(run, name);
+    if (!report.ok())
+      std::printf("%s: %s\n", name, report.expr);
+    CHECK(report.ok());
+  }
 }
 
 TEST_CASE("net-linux cores: no cores at all is an invalid argument") {

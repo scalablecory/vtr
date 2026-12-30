@@ -239,6 +239,10 @@ public:
       return {};
     return door_->at->open_then();
   }
+  // For on_core::bind_beside only, and not with one core: what all have there.
+  [[nodiscard]] typename detail::doors<System>::port& port_of_all() const noexcept {
+    return *door_->at;
+  }
   // For net::together only (vtr/net/together.hpp), which has the contract.
   template <class T>
   detail::held_as<T>* hold(detail::release_of_held& how) try {
@@ -356,6 +360,23 @@ public:
       all_->leave(index_, there);
       raise<out_of_space>(errc::no_buffer_space);
     }
+  }
+  // This core's UDP socket at the address and port of a listener of all cores: for HTTP/3 beside
+  // HTTP/1.1. The system gives each sender to one core by a hash of both addresses and ports, not
+  // to the one that has the least to do, and gives them out anew when a core opens or closes its
+  // socket there; a sender whose address changes may come to another core. So all cores open theirs
+  // before one of them reads, and close them when none does any more.
+  // Throws: as the system's network's bind; state_conflict (address_in_use) also when another
+  // program has the port.
+  auto bind_beside(const listener_type& at)
+    requires requires { typename System::shared_socket; }
+  {
+    const io::ipv6_endpoint where = at.local_endpoint();
+    not_the_first_ = false;
+    if (all_ != nullptr)
+      all_->try_datagrams(
+          index_, at.port_of_all(), [&] { (void)below::bind(where); }, &not_the_first_);
+    return System::bind_shared(*this, where, index_, core().count());
   }
   // As the system's network's, and for all cores: one that asks after another has heard of it, or
   // after core().end_all(), learns it at once.

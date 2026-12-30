@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `on_core::bind_beside`: a UDP socket for each core at the port of a listener that all
+  have. `testing/shared_port_contract.hpp` is the suite of such sockets.
+Usage guide unchanged: a server uses it, and a program does not.
 - `net::together` works in an image, where its object has pages of its own.
 Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the

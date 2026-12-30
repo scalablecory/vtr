@@ -23,6 +23,10 @@
 //     wait(doors, room, timeout)  until a ring, somebody at one of these doors, or the time is over
 //   watched                  what `wait` may write for each door, and one for itself: `room` has
 //                            one more than there are doors, or many
+//   shared_socket            a core's part of a UDP port that all cores have: an
+//                            io::datagram_socket. Without it the cores have no such port
+//     bind_shared(network, at, core, cores)  that core's; with one core it has the port alone.
+//                            Throws as the network's bind
 //   drop(passed)             closes what no core took
 //   now()                    a time::instant for the keeper's pauses
 //   tell_still_runs(core)    a line for the person who runs the program: this core does not end
@@ -128,8 +132,10 @@ public:
     held_together* held_ = nullptr; // what its cores have together; the last of them ends it
     std::vector<bool> listens_;
     std::size_t listeners_ = 0;
-    bool closed_ = false; // all have left, and the keeper closes it
-    bool gone_ = false;   // it has; the keeper writes this, under the guard
+    enum class datagrams : std::uint8_t { not_tried, ours, refused };
+    datagrams beside_ = datagrams::not_tried; // the UDP port of the same number (try_datagrams)
+    bool closed_ = false;                     // all have left, and the keeper closes it
+    bool gone_ = false;                       // it has; the keeper writes this, under the guard
     // The keeper's alone.
     port* next_ = nullptr; // that the keeper knows
     std::optional<dealer_type> dealer_;
@@ -174,8 +180,11 @@ public:
           continue;
         if (there.listens_[core])
           io::raise_failure(io::error::address_in_use);
+        if (there.listeners_ == 0)
+          hear_refusal(all, core, at, nth, not_the_first); // of its UDP port
         there.closed_ = false; // all had left, and the keeper has not closed it yet
         if (there.listeners_ == 0) {
+          there.beside_ = port::datagrams::not_tried;
           there.most(UINT64_MAX); // that was the limit of those, and what they had together
           if (held_together* const theirs = std::exchange(there.held_, nullptr))
             theirs->its_port = nullptr;
@@ -188,6 +197,35 @@ public:
     });
     news();
     return *one.it;
+  }
+  // Before a core opens its socket at the UDP port of the same number: `alone()` binds one there
+  // that shares it with nobody, and closes it. For the first core only, since sockets that share a
+  // port let another program's in. Throws: what `alone` throws. Another core that listens there
+  // already tries it anew, and `not_the_first` is set there; the first `listen` of one that comes
+  // when all have left throws the same.
+  void try_datagrams(std::size_t core, port& there, auto&& alone, bool* not_the_first) {
+    ports_.with([&](port_list& all) {
+      using is = port::datagrams;
+      if (there.beside_ == is::ours)
+        return;
+      refused* const before = refusal_of(all, there.asked_, there.nth_);
+      if (std::exchange(there.beside_, is::refused) == is::refused) {
+        *not_the_first = true;
+        if (before != nullptr)
+          before->heard[core] = true;
+        alone();
+      } else {
+        try {
+          alone();
+        } catch (...) {
+          note_refusal(all, core, there.asked_, there.nth_);
+          throw;
+        }
+      }
+      if (before != nullptr)
+        before->why = nullptr;
+      there.beside_ = is::ours;
+    });
   }
   // The T of all who listen there, which the first makes (net::together). Throws: as that.
   template <class T>
@@ -361,29 +399,44 @@ private:
   // As `listen`, for a port that is not open.
   port& open(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth,
              bool* not_the_first) {
-    for (refused& one : all.refusals) {
-      if (!one.why || one.asked != at || one.nth != nth)
-        continue;
-      if (one.heard[core]) {
-        one.why = nullptr; // what comes of this try is what counts
-        break;
-      }
-      one.heard[core] = true;
-      if (not_the_first != nullptr)
-        *not_the_first = true;
-      std::rethrow_exception(one.why);
-    }
+    hear_refusal(all, core, at, nth, not_the_first);
     try {
       return make(all, core, at, nth);
     } catch (...) {
-      refused& one = all.refusals[all.next_refusal++ % all.refusals.size()];
-      one.asked = at;
-      one.nth = nth;
-      one.why = std::current_exception();
-      one.heard.assign(cores(), false);
-      one.heard[core] = true;
+      note_refusal(all, core, at, nth);
       throw;
     }
+  }
+  static refused* refusal_of(port_list& all, const io::ipv6_endpoint& at, std::size_t nth) {
+    for (refused& one : all.refusals)
+      if (one.why && one.asked == at && one.nth == nth)
+        return &one;
+    return nullptr;
+  }
+  // Throws what another core's try threw, once for each core.
+  static void hear_refusal(port_list& all, std::size_t core, const io::ipv6_endpoint& at,
+                           std::size_t nth, bool* not_the_first) {
+    refused* const one = refusal_of(all, at, nth);
+    if (one == nullptr)
+      return;
+    if (one->heard[core]) {
+      one->why = nullptr; // what comes of this try is what counts
+      return;
+    }
+    one->heard[core] = true;
+    if (not_the_first != nullptr)
+      *not_the_first = true;
+    std::rethrow_exception(one->why);
+  }
+  // For a handler: the others are to hear of what was thrown.
+  void note_refusal(port_list& all, std::size_t core, const io::ipv6_endpoint& at,
+                    std::size_t nth) {
+    refused& one = all.refusals[all.next_refusal++ % all.refusals.size()];
+    one.asked = at;
+    one.nth = nth;
+    one.why = std::current_exception();
+    one.heard.assign(cores(), false);
+    one.heard[core] = true;
   }
   port& make(port_list& all, std::size_t core, const io::ipv6_endpoint& at, std::size_t nth) try {
     const std::size_t count = all.ports.size() + 1;

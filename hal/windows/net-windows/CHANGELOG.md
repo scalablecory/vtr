@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- On every core, a UDP socket for each at the port of a listener that all have
+  (`bind_beside`, `cores_socket`).
+Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: `net::system_network`, a Windows system's network as one object, and
   `net::run`, which starts a program on it (decision 0261), with `net-linux`'s names.
 - `system_network::ctrl_c`, which waits for Ctrl-C or Ctrl-Break, and `tell`, which prints a
