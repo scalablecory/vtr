@@ -1,10 +1,9 @@
 # The shop on vtr
 
 The server that [the contract](../../contract.md) describes, on every processor that it is
-given, over HTTP/1.1 and HTTP/2, plain and by TLS, and over HTTP/3 when it is given one
-processor. It also has the seven of [TechEmpower's tests](../../techempower.md). On Linux
-and on Windows it passes both parts of `conformance.py` over each of them. Not done yet:
-HTTP/3 on several processors, and a measurement.
+given, over HTTP/1.1 and HTTP/2, plain and by TLS, and over HTTP/3. It also has the seven
+of [TechEmpower's tests](../../techempower.md). On Linux and on Windows it passes both
+parts of `conformance.py` over each of them. Not done yet: a measurement.
 
 ```sh
 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \

@@ -24,7 +24,9 @@
 #include <vtr/http/prepared.hpp>
 #include <vtr/http3/server.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/quic/adapter.hpp>
 #include <vtr/quic/connection_memory.hpp>
@@ -108,11 +110,28 @@ struct front_over_quic {
   http3::arrival_limits times;
 };
 
-// HTTP/3 on one UDP port, from the server's start to its end.
+// The network's UDP socket, or this core's part of the one that all cores have.
+template <class Network>
+struct quic_socket {
+  static constexpr bool for_all = false;
+  using type = typename Network::socket_type;
+};
+template <class Network>
+  requires requires(Network& net, const typename Network::listener_type& at) {
+    net.bind_beside(at);
+  }
+struct quic_socket<Network> {
+  static constexpr bool for_all = true;
+  using type = decltype(std::declval<Network&>().bind_beside(
+      std::declval<const typename Network::listener_type&>()));
+};
+
+// HTTP/3 on one UDP port, from the server's start to its end; on several cores a core's part of it.
 template <class Network>
 class quic_port {
 public:
-  using socket_type = io::legacy_datagram_socket<typename Network::socket_type>;
+  using socket_type = io::legacy_datagram_socket<typename quic_socket<Network>::type>;
+  static constexpr bool for_all = quic_socket<Network>::for_all; // cores share the port
   // After how long without an answer a client counts as gone: a telephone may be without its
   // network for less.
   static constexpr time::duration gone_after = time::seconds(60);
@@ -130,11 +149,28 @@ public:
 
   // The field for the answers over TCP.
   [[nodiscard]] http::prepared_view always() const noexcept { return fields_; }
+  // Before anything else, where cores share the port: this core's part in the server of all.
+  void is_part(core_of_server& mine) noexcept
+    requires for_all
+  {
+    mine_ = &mine;
+  }
   // Whether the limit lets one more connection over TCP in, beside `others` there. Those over UDP
-  // whose clients have proven nothing do not count, for make_room ends as many as it takes.
-  [[nodiscard]] bool has_room(unsigned others) const noexcept {
+  // whose clients have proven nothing do not count, for make_room ends as many as it takes. Where
+  // cores share the limit it has its place then, until `leaves`.
+  [[nodiscard]] bool lets_in(unsigned others) noexcept {
+    if (most_ == no_limit)
+      return true;
+    if constexpr (for_all)
+      return mine_->all().takes_connection(most_);
     const std::size_t proven = places_ == nullptr ? 0 : places_->open() - places_->unproven();
-    return most_ == no_limit || std::uint64_t{others} + proven < most_;
+    return std::uint64_t{others} + proven < most_;
+  }
+  void leaves() noexcept
+    requires for_all
+  {
+    if (most_ != no_limit)
+      mine_->all().gives_connections(1);
   }
   // Once it is in, and `all.connections` counts it. `start` starts a task; without memory for one
   // nobody is told, and the client finds out by its own patience.
@@ -142,7 +178,13 @@ public:
   void make_room(serving& all, time::instant now, Start start) {
     if (most_ == no_limit || places_ == nullptr)
       return;
-    while (std::uint64_t{all.connections} + places_->open() > most_) {
+    const auto there = [&]() -> std::uint64_t {
+      if constexpr (for_all)
+        return std::uint64_t{mine_->all().connections()} + places_->unproven();
+      else
+        return std::uint64_t{all.connections} + places_->open();
+    };
+    while (there() > most_) {
       vtr::lease out = all.answers.try_acquire();
       const auto gone =
           places_->drop_unproven(now, out.empty() ? std::span<std::byte>() : out.spare());
@@ -174,8 +216,15 @@ public:
   vtr::task<void> serve(Network& net, const Identity& who, crypto::hmac_drbg& chance,
                         crypto::cpu_features cpu, serving& all, Handler handler, Tell tell) {
     if constexpr (requires(std::span<char> room) {
-                    net.hold_datagrams(socket_, datagrams_held, room);
+                    socket_.hold_datagrams(datagrams_held, room);
                   }) {
+      char room[line::most];
+      if (const std::string_view fewer = socket_.hold_datagrams(datagrams_held, room);
+          !fewer.empty())
+        tell(fewer);
+    } else if constexpr (requires(std::span<char> room) {
+                           net.hold_datagrams(socket_, datagrams_held, room);
+                         }) {
       char room[line::most];
       if (const std::string_view fewer = net.hold_datagrams(socket_, datagrams_held, room);
           !fewer.empty())
@@ -196,12 +245,17 @@ public:
         handshakes(
             static_cast<std::uint32_t>(quic::handshake_memory(handshake_buffer(who.chain()))));
     quic::connection_pools shared(rings, handshakes);
-    quic_places places(tls, shared, all, most_);
+    quic_places places(tls, shared, all, most_, of_all());
     quic::config transport{
         .entropy = random::entropy_ref(net.entropy()), .static_key = key, .cpu = cpu};
     transport.max_streams_bidi = requests_;
     transport.max_streams_uni = quic_places::one_way;
     transport.send_rings = &send_rings;
+    // The system would give a client that comes from another address to a core that does not know
+    // it. So clients are asked to stay, and one that moves is not heard, on this core either: it
+    // connects again.
+    if constexpr (for_all)
+      transport.disable_active_migration = net.core().count() > 1;
     transport.handshake_timeout = all.config.head_timeout;
     // For who is gone without a word. While there is a request http3 asks the client three times in
     // this period, and one without requests has less than it: web::times::silence, twice.
@@ -215,13 +269,52 @@ public:
     quic::driver_stats driven;
     http3::server<socket_type, exec::executor, Handler> server(
         socket_, net.loop(), datagrams, all.answers, handler, *all.arenas, config, stats, driven);
-    co_await server.serve(ep, all.ending.token(), all.cut.token());
+    if constexpr (for_all)
+      co_await server.serve(ep, all.ending.token(), all.cut.token(), places);
+    else
+      co_await server.serve(ep, all.ending.token(), all.cut.token());
     if (const std::size_t most = places.short_at(); most != 0 && ep.statistics().refused != 0)
       tell(no_memory_line(most).view());
+  }
+  // The same on several cores, whose clients the system divides anew when one of the cores' sockets
+  // comes or goes: it begins when all have theirs, and keeps its own until all have ended. A core
+  // that does not come, or goes on when others end, is not waited for long.
+  template <class Identity, class Handler, class Tell>
+  vtr::task<void> serve_with_others(Network& net, const Identity& who, crypto::hmac_drbg& chance,
+                                    crypto::cpu_features cpu, serving& all, Handler handler,
+                                    Tell tell)
+    requires for_all
+  {
+    exec::executor& loop = net.loop();
+    const server_of_all& others = mine_->all();
+    {
+      const server_of_all::over_quic here(mine_->all());
+      const time::instant enough = loop.now() + for_who_starts;
+      while (!others.all_over_quic() && !all.ending.requested() && loop.now() < enough)
+        (void)co_await loop.sleep_for(time::milliseconds(1), all.ending.token());
+      if (others.cores_over_quic() > here.before() + 1)
+        co_await forget_early_ones(loop, all);
+      co_await serve(net, who, chance, cpu, all, handler, tell);
+    }
+    const time::instant now = loop.now(), alone = now + for_who_ends,
+                        enough = now + all.last_answers + time::seconds(1);
+    while (!others.none_over_quic() && loop.now() < (others.all_end() ? enough : alone))
+      (void)co_await loop.sleep_for(time::milliseconds(1));
   }
 
 private:
   static constexpr std::string_view protocols[] = {"h3"};
+  // How long the cores wait for one whose server is not there yet, and for one that has not begun
+  // to end.
+  static constexpr time::duration for_who_starts = time::seconds(1),
+                                  for_who_ends = time::milliseconds(100);
+
+  [[nodiscard]] server_of_all* of_all() const noexcept {
+    if constexpr (for_all)
+      return &mine_->all();
+    else
+      return nullptr;
+  }
 
   // While there is an endpoint, and after it for who waits at the end.
   struct is_open {
@@ -238,6 +331,23 @@ private:
         all->gone.request_cancel();
     }
   };
+
+  // Drops what came here before the last core had its socket: who sent it may be another core's by
+  // now, and with an answer from here too its handshake would fail. It sends again. Newer ones that
+  // go with them do too.
+  vtr::task<void> forget_early_ones(exec::executor& loop, serving& all) {
+    const time::instant enough = loop.now() + time::milliseconds(20);
+    while (loop.now() < enough) {
+      vtr::lease room = all.answers.try_acquire();
+      if (room.empty())
+        co_return;
+      const auto got = co_await io::within(loop, time::milliseconds(1), [&](io::cancel_token stop) {
+        return socket_.receive_from(std::move(room), stop);
+      });
+      if (!got.status)
+        co_return;
+    }
+  }
 
   // One datagram, whose loss costs its client a wait, as that of any CONNECTION_CLOSE does.
   vtr::task<void> say_farewell(vtr::lease out, typename socket_type::endpoint_type to,
@@ -265,6 +375,8 @@ private:
   unsigned requests_;             // at once, of one connection
   quic_places* places_ = nullptr; // while it serves
   bool awaited_ = false;
+  struct no_others {};
+  [[no_unique_address]] std::conditional_t<for_all, core_of_server*, no_others> mine_{};
   std::array<char, announcement_size> text_;
   http::prepared_view fields_; // of text_
 };
@@ -292,11 +404,13 @@ public:
   template <class Server, class Network, class Tell>
   vtr::task<void> serve_quic(Server& server, quic_port<Network>& port, Network& net, serving& all,
                              Tell tell) {
-    return port.serve(
-        net, this->who(), this->chance(), this->processor(), all,
-        front_over_quic<Server>{&server,
-                                {.head = all.config.head_timeout, .body = all.config.body_timeout}},
-        tell);
+    const front_over_quic<Server> front{
+        &server, {.head = all.config.head_timeout, .body = all.config.body_timeout}};
+    if constexpr (quic_port<Network>::for_all)
+      return port.serve_with_others(net, this->who(), this->chance(), this->processor(), all, front,
+                                    tell);
+    else
+      return port.serve(net, this->who(), this->chance(), this->processor(), all, front, tell);
   }
 };
 

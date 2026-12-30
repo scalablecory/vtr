@@ -18,8 +18,8 @@ constexpr std::size_t each_in_table = 2 * sizeof(void*) + sizeof(std::uint32_t);
 } // namespace
 
 quic_places::quic_places(const session::config& tls, quic::connection_pools& pools,
-                         const serving& all, unsigned most)
-    : tls_(&tls), pools_(&pools), all_(&all), most_(most), rooms_(sizeof(place)),
+                         const serving& all, unsigned most, server_of_all* of_all)
+    : tls_(&tls), pools_(&pools), all_(&all), most_(most), of_all_(of_all), rooms_(sizeof(place)),
       sessions_(sizeof(session)) {
   static_assert(alignof(place) <= buffer_pool::alignment);
   static_assert(alignof(session) <= buffer_pool::alignment);
@@ -31,8 +31,10 @@ quic_places::quic_places(const session::config& tls, quic::connection_pools& poo
 
 quic_places::~quic_places() {
   for (std::size_t i = 0; i < used_; ++i)
-    if (table_.places[i] != nullptr)
+    if (table_.places[i] != nullptr) {
+      leaves(*table_.places[i]);
       end(*table_.places[i]);
+    }
   give(table_);
 }
 
@@ -100,6 +102,36 @@ std::size_t quic_places::open() const noexcept {
   return ep_ == nullptr ? 0 : ep_->in_use() - std::min<std::size_t>(ep_->closing(), most_);
 }
 
+std::uint64_t quic_places::with_others() const noexcept {
+  if (of_all_ == nullptr)
+    return std::uint64_t{all_->connections} + open();
+  // Those that `turned` has given a place to are of_all_'s; here are the others of open().
+  const std::size_t closing = ep_->closing();
+  return std::uint64_t{of_all_->connections()} + unproven() + closing -
+         std::min<std::size_t>(closing, most_);
+}
+
+void quic_places::turned(const quic::connection& its) noexcept {
+  if (of_all_ == nullptr || most_ == no_limit)
+    return;
+  using enum quic::conn_state;
+  const bool goes_on = its.state() == handshaking || its.state() == established;
+  place& one = *table_.places[quic::endpoint::slot_of(its)];
+  if (!goes_on) {
+    leaves(one);
+  } else if (!one.counts && its.address_validated()) {
+    one.counts = of_all_->takes_connection(most_);
+    if (!one.counts) {
+      was_full_ = true;
+      quic::endpoint::refuse(one.conn);
+    }
+  }
+}
+void quic_places::leaves(place& one) noexcept {
+  if (std::exchange(one.counts, false))
+    of_all_->gives_connections(1);
+}
+
 std::size_t quic_places::short_at() const noexcept {
   // Refused neither here nor for the limit: the endpoint had no memory of its own.
   return short_ != 0 || was_full_ ? short_ : peak_;
@@ -110,10 +142,11 @@ quic::tls_session* quic_places::make(void* self, std::size_t index) noexcept {
   quic::endpoint& ep = *it.ep_;
   // The new one is not yet among them.
   ep.require_retry(ep.unproven() + 1 >= most_unproven);
-  if (it.most_ != no_limit && std::uint64_t{it.all_->connections} + it.open() >= it.most_) {
+  if (it.most_ != no_limit && it.with_others() >= it.most_) {
     it.was_full_ = true;
     return nullptr;
   }
+  it.leaves(*it.table_.places[index]); // of the one before, if its end had no turn
   lease& room = it.table_.places[index]->tls;
   if (it.adjust())
     room = it.sessions_.try_acquire();

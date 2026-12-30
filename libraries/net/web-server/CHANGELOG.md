@@ -8,8 +8,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::run_on_every_core` of `net-config`. It says where it serves once its address is
   there, and with how many cores. What one core throws for a key or a password, the others
   throw with the same kind, code and text.
+- `web::h3` on every core, on Linux and Windows: one UDP port, whose clients the system
+  divides between the cores. New hazards: "On several cores a client over HTTP/3 that
+  changes its address connects again" and "On several cores, a server that ends on one
+  core alone ends clients of others".
 - `web::h3`: HTTP/3 beside the versions over TCP, on the UDP port of the same number, with
-  the same routes, limits, times and end, on one core. Its connections take memory as they
+  the same routes, limits, times and end. Its connections take memory as they
   come, and forged datagrams keep nobody out. `examples/next_bus.cpp` and a section of the
   guide show it.
 - New hazards: "Over HTTP/3 who vanished is noticed after a minute" and "HTTP/3 needs a

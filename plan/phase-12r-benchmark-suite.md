@@ -137,7 +137,7 @@ for each core. For the owner: point it at any server and read the table.
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
         vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors.
+  - [x] vtr by HTTP/3 on several processors: `browse` on two, on Linux and on Windows.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -428,8 +428,7 @@ for each core. For the owner: point it at any server and read the table.
           no report, and 209 without the guard (2026-12-29, by hand).
     - [ ] The same over HTTP/2.
   - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
-        processor (2026-12-29; on Windows on three too, without HTTP/3).
-  - [ ] HTTP/3 on several processors.
+        processor and on three (2026-12-29).
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
@@ -544,6 +543,13 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
+    - [x] On every core of Linux and Windows (decision 0289 items 35 to 38;
+          `web_server_h3_cores_test`).
+    - [ ] One Windows start in 100 failed, unexplained; a client that moves connects
+          again; [both](adhoc/phase-12r-details.md#what-is-open-of-http3-on-every-core).
+    - [ ] On every core of an image: refused so far, with a line.
+    - [ ] A fuzz target of `quic` for the endpoint: arrivals, closes, time and refused
+          memory, over `consistent()`. With the next change of the endpoint.
     - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
     - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
     - [ ] A quiet one holds some 110 KiB; four smaller things

@@ -14,9 +14,11 @@
 //
 //   curl --http3-only --insecure https://127.0.0.1:8443/porch
 //
-// On one core so far: net::run_on_every_core on more than one is refused at the start
-// (cores_error::h3_on_one_core). Each connection takes some 110 KiB when its client comes. One for
-// which there is no memory is refused, and its client goes to TCP; at its end the server says so.
+// With net::run_on_every_core on Linux and Windows each core has a socket at that port, and the
+// system gives it its part of the clients. An image on more than one core is refused at the start
+// so far (cores_error::h3_on_one_core). Each connection takes some 110 KiB when its client comes.
+// One for which there is no memory is refused, and its client goes to TCP; at its end the server
+// says so.
 //
 // web::limits and web::times are for all versions together; web::limits::requests_per_connection
 // is at most 100 here.

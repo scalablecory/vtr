@@ -35,12 +35,13 @@ Windows, on a network that a test makes up, and compiles for boards.
 - A name at home with one option, `web::found_as{"lamp"}`: others open
   `http://lamp.local:8080` and find the server in lists of web servers.
 - Every core of the computer, on Linux and Windows, when the program runs by
-  `net::run_on_every_core`: one server to its clients and in its lines.
+  `net::run_on_every_core`: one server to its clients and in its lines, at one port of TCP
+  and one of UDP.
 - HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`: over https a
   browser sends all its requests at once over one connection. Without https, clients that
   begin with HTTP/2, such as proxies, get it too.
-- HTTP/3 beside them with one option more, `web::h3`, on one core: the server's answers
-  over TCP tell clients of it, and a lost packet then holds up one answer and not all.
+- HTTP/3 beside them with one option more, `web::h3`: the server's answers over TCP tell
+  clients of it, and a lost packet then holds up one answer and not all.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
@@ -78,6 +79,8 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
 - `include/vtr/web/cores_error.hpp`: why it does not start on several cores.
 - `include/vtr/web/detail/many_cores.hpp`, `src/many_cores.cpp`: what the servers of all
   cores count together, tell once and make once.
+- `include/vtr/web/detail/server_parts.hpp`: what stands in the place of an option that
+  the program did not give.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
 - `include/vtr/web/h2.hpp`: the option for HTTP/2.
 - `include/vtr/web/h3.hpp`: the option for HTTP/3.
@@ -201,6 +204,17 @@ on its own core alone; the others go on, and a line says so once. The name of
 `web::found_as` goes with the core that has it, and the line says that too. A connection
 that this core had just been given may be closed without an answer.
 
+Over HTTP/3 the system gives each client to one core, by a hash of the addresses and ports
+of both ends. That is even for many clients, and not for a few: of eight, one core may get
+five. A new client can wait behind a core that computes while another one sleeps, which
+over TCP it does not. The cores wait for each other, for a second at most, before the
+first one answers over UDP, since the hash divides anew when a core opens its socket. At
+the end each keeps its socket until the last one is done. `limits::connections` is one
+number for all cores and versions. Who takes the last place at the same moment as another,
+on another core, is refused after its handshake. The 256 handshakes without a proven
+address are each core's own, so forged datagrams take the memory of 256 on each core: 42
+MiB with one, 336 MiB with eight.
+
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
 core (`net::one_each`). One that the program makes itself on each core would show each
@@ -233,7 +247,8 @@ it: the network's `why_full(io::error, std::span<char>)`.
 
 With `web::h3` also `state_conflict` for a UDP port that is taken or not allowed, after a
 line that says so, `out_of_space` when there is no memory for its places, and on more than
-one core `invalid_argument` with `cores_error::h3_on_one_core`.
+one core of a machine without an operating system `invalid_argument` with
+`cores_error::h3_on_one_core`.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
@@ -312,6 +327,16 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **Over HTTP/3 who vanished is noticed after a minute.** One that goes without a word in
   the middle of a request, or from an event stream, keeps its place for up to 80 s, or
   longer when `times::silence` is over 30 s. One that is there and waits stays.
+- **On several cores a client over HTTP/3 that changes its address connects again.** A
+  telephone that leaves the house, or a router that gives it another port in the middle:
+  the system gives it to another core, which does not know it. Its requests get no answer
+  until it gives up and connects anew: by its own patience, and at the latest a minute
+  after the last answer (twice `times::silence` when that is longer). A request that was
+  running is lost, and the program that sent it decides whether to repeat it. Nobody else
+  notices. On one core such a client goes on.
+- **On several cores, a server that ends on one core alone ends clients of others.** The
+  system then divides those over HTTP/3 anew, and who comes to another core has to connect
+  again. `net.core().end_all()` ends all, without that.
 - **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
   with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` the system chooses a
   free port of TCP, and the one of UDP with that number can be another program's: then the
@@ -351,7 +376,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
 ## Not supported
 
 - TLS 1.2.
-- HTTP/3 on more than one core.
+- HTTP/3 on more than one core of a machine without an operating system.
 - Over HTTP/3 the program's `answer_refusal` for a head that is too large (431), for a
   body that is too large for a route that takes it whole (413), for a request that did not
   arrive in time (408), and for one without memory for its head or body (503): these come
@@ -413,11 +438,15 @@ page that asks for the password takes another 5,344 from the pool while it is an
   answered; HEAD without memory; a handler that fails, told.
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream.
-- `web_server_h3_test` (14 cases): the same pages over HTTP/3 and the field that tells of
+- `web_server_h3_test` (13 cases): the same pages over HTTP/3 and the field that tells of
   it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
-  taken, more than one core.
+  taken.
+  `web_server_h3_cores_test` (10 cases): each core has its part of the clients; one limit,
+  also when all cores take the last places at once; a client whose port changes, whose
+  connection ends within a minute; cores
+  that start late, never, or end alone; the last answers; a UDP port that is taken.
   `web_server_h3_gone_test` (8 cases): clients that vanish in a head, in a body and from
   an event stream, whose places come back; a head and a body that never end, answered 408;
   a body that comes slowly, an event stream quiet for an hour and a handler of a minute,
@@ -429,9 +458,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   `web_server_h3_places_test` (7 cases): the places come and go with the clients; the
   limit, 256 unproven ones, each block refused in turn, and memory that runs out and comes
   back.
-  `web_server_h3_memory_test` (3 cases): each block refused in turn, also while one that
-  would give its place away has it.
-  `web_server_h3_system_test` (2 cases): the sockets of Linux and Windows.
+  `web_server_h3_memory_test` (4 cases): each block refused in turn, also while one that
+  would give its place away has it, and on two cores.
+  `web_server_h3_system_test` (3 cases): the sockets of Linux and Windows, on several
+  cores too.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files

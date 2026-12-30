@@ -99,7 +99,7 @@ class Server:
 
 
 SERVERS = {
-    'vtr': Server(tuple(suite_page.WAYS), ours=True, most={'h3': 1}),
+    'vtr': Server(tuple(suite_page.WAYS), ours=True),
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
@@ -133,7 +133,7 @@ def take_machine(command=None, h3=False):
     Hyper-V is asked over HTTP/3, which somebody has allowed for this one run."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
-        SERVERS['vtr'].speaks, ours=True, most=SERVERS['vtr'].most,
+        SERVERS['vtr'].speaks, ours=True, most={'h3': 1},  # an image has web::h3 on one core
         machine=lambda: on_hyperv.HyperV(on_hyperv.IMAGE)) if h3 and not command else Server(
         [way for way in SERVERS['vtr'].speaks if way != 'h3'], ours=True,
         waits={'h3': 'Windows reaches a machine in WSL by TCP alone' if command else

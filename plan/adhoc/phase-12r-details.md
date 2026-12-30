@@ -49,6 +49,17 @@ the same day.
 - When crowds of 700 come and go, the free places are given back and taken again with each
   (704, 192, 704). A reader measured no time lost by it.
 
+## What is open of HTTP/3 on every core
+
+- On Windows the suite once gave up on the shop after 30 s, whose log said that it served
+  at all its ports. Seen once in 100 starts (2026-12-29); 92 of them one after another, 80
+  with busy processors, took under 1.5 s each. The message of `conformance.py` has to say
+  whether `beside.exe` had found no UDP port or had not answered yet.
+- A client whose address changes connects again, and a new one waits behind a core that
+  computes. After the first baseline, if its counts for each core ask for it: the branch
+  `http3-cores` (8986557ff) has names of connections that say their core, and a ring
+  between the cores. Before it is taken: +0 bytes in hello_web, and a reader.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.

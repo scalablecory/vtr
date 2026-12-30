@@ -7,9 +7,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/coro/when_all_range.hpp>
-#include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
-#include <vtr/web/cores_error.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/password.hpp>
 #include <vtr/web/refusals.hpp>
@@ -51,11 +49,6 @@ std::vector<wanted> stubborn_one() { return {{"/stubborn"}}; }
 bool told(const made_up_network& net, std::string_view part) {
   return std::ranges::any_of(net.told(), [&](const std::string& line) { return has(line, part); });
 }
-
-// One that no core changes.
-struct quiet_house {};
-std::string_view its_porch(const quiet_house&) { return "off"; }
-struct quiet_api : web::routes<web::get<"/porch", its_porch>> {};
 
 task<void> stops_after(scene& on, time::duration time) {
   (void)co_await on.sleep(time);
@@ -368,25 +361,4 @@ TEST_CASE("web server h3: a UDP port that another program has is refused, with a
   };
   CHECK(refused());
   CHECK(told(at.net, "HTTP/3 takes UDP port 8080 beside the one of TCP, and it is in use"));
-}
-
-TEST_CASE("web server h3: more than one core is refused at the start, with one line") {
-  scene at;
-  const quiet_house home;
-  net::testing::made_up_cores cores(at.net, 3);
-  const auto refused = [&] {
-    try {
-      cores.run(
-          [](auto& net, auto& all) { return web::serve<quiet_api>(net, all, kept, web::h3{}); },
-          home);
-    } catch (const vtr::invalid_argument& e) {
-      return e.is(web::cores_error::h3_on_one_core);
-    }
-    return false;
-  };
-  CHECK(refused());
-  CHECK_EQ(std::ranges::count_if(
-               at.net.told(),
-               [](const std::string& line) { return has(line, "web::h3 serves on one core"); }),
-           1);
 }
