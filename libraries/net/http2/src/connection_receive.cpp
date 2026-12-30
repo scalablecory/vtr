@@ -268,7 +268,7 @@ event connection::on_rst_stream(const frame_header& h, std::span<const std::byte
 
 void connection::set_local_window(std::uint32_t size) noexcept {
   const std::int64_t delta = static_cast<std::int64_t>(size) - local_initial_window_;
-  for (auto& s : st_.streams)
+  for (auto& s : places())
     if (s.id != 0 && s.state != stream_state::idle_prioritized)
       s.recv_window += delta;
   local_initial_window_ = size;
@@ -327,7 +327,7 @@ event connection::settings_entries(std::span<const std::byte> p, bool first) noe
       if (v > max_window)
         return fail(error_code::flow_control_error);
       const std::int64_t delta = static_cast<std::int64_t>(v) - peer_initial_window_;
-      for (auto& s : st_.streams)
+      for (auto& s : places())
         if (s.id != 0 && s.state != stream_state::idle_prioritized) {
           s.send_window += delta;
           if (s.send_window > max_window)
@@ -403,7 +403,7 @@ event connection::on_goaway(const frame_header& h, std::span<const std::byte> p)
   peer_goaway_ = true;
   peer_goaway_last_ = std::min(peer_goaway_last_, last);
   // Our streams above it were not processed: they end here (the caller may retry them).
-  for (auto& s : st_.streams)
+  for (auto& s : places())
     if (s.id != 0 && !peer_initiated(s.id) && s.id > peer_goaway_last_)
       s = {};
   event ev;

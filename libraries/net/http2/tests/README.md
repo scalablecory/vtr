@@ -49,6 +49,17 @@ What each test checks; the README's Verification is the summary.
   a peer filling a `header_table_size` of 8192 decoded, a refused growth a
   COMPRESSION_ERROR, a peer filling the initial 4096 octets before it acknowledged our
   smaller `header_table_size` decoded; a view with too few resets refused.
+- `http2_places_test` (5 cases): the places for streams that a connection looks at. The
+  core: marks written into the places behind the one in use are neither read nor changed
+  by a request, SETTINGS both ways, a window update and a GOAWAY; after all eight were
+  full, and with an empty place used again before seven others, one stream has one place.
+  The server: its slots in use, one after another, four at once, and behind empty ones.
+- `http2_places_random_test` (3 cases): the same against the plain way. Each seed's steps
+  are taken twice, by a connection as it is and by one made to look at every place before
+  each step; places, frames, answers and times must be equal, and nothing may stand behind
+  the places in use. The core as server and as client, 1,500 seeds; a server whose
+  handlers run on after a reset, and one whose handlers run on after their answer, 200
+  seeds each.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image

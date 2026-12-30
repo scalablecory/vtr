@@ -33,6 +33,7 @@ auto server_connection<Stream, Timers, Handler, Storage>::ctx(std::uint32_t id) 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t id) noexcept
     -> stream_ctx* {
+  ctx_.trim();
   stream_ctx* free = nullptr;
   std::uint32_t held = 0; // those of reset streams whose handlers still run among them
   for (auto& c : ctx_) {
@@ -41,7 +42,9 @@ auto server_connection<Stream, Timers, Handler, Storage>::new_ctx(std::uint32_t 
     else if (free == nullptr)
       free = &c;
   }
-  if (free == nullptr || held >= c_->stream_limit())
+  if (held >= c_->stream_limit())
+    return nullptr;
+  if (free == nullptr && (free = ctx_.another()) == nullptr)
     return nullptr;
   free->clear();
   free->id = id;

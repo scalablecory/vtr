@@ -34,9 +34,31 @@ begins, for each way, and none was made in it (`new_connections` 0 on Hyper-V by
 and by h2). It is not TLS alone, since h2c is as slow. The databases computed for 20 % of
 their time by h2 on Hyper-V, and for 98 % by HTTP/1.1, so the machine is what is full.
 
-The trace to take: the image's own profile with 10,000 connections by h2c and by HTTP/1.1,
-in turn, for the same number of answers; then the instructions of an answer beside the
-cache misses, since 10,000 HTTP/2 connections hold more memory than 32.
+The server's own code is not what grows. The same shop as a Linux program on one processor
+(2026-12-30, `browse`, 10 s, user space alone, three runs each by turns on a computer in
+use), before and after http2's connection looked only at the places that streams are in:
+
+| h2 connections | Instructions a request, before | After | Cache misses a request, before | After |
+|---|---|---|---|---|
+| 32 | 100,158 to 101,209 | 87,804 to 90,987 | 3,310 to 3,566 | 2,392 to 2,570 |
+| 1,000 | 92,628 to 101,634 | 89,727 to 92,308 | 2,349 to 2,716 | 1,492 to 1,647 |
+| 10,000 | 96,414 to 108,575 | 92,996 to 99,185 | 2,417 to 2,650 | 1,582 to 2,224 |
+
+With 10,000 connections the instructions before and after overlap; the cache misses do
+not.
+
+HTTPS with HTTP/1.1, whose code did not change, took 72,882 to 82,821 in six runs, without
+a rise from 32 to 10,000. The kernel's TCP is not in these counts, and the image's own is
+not either. netstack alone, a pure ACK to a connection drawn at random, takes 101 ns with
+10 connections, 125 with 1,000 and 249 with 10,000: memory, and no search. Its walks over
+all connections are for `stats()`, a lost address, a changed path MTU and the end;
+`stats()` takes 0.31 ms with 10,000.
+
+So some 90,000 cycles of a request are the program's, and on Hyper-V the machine is busy
+for 0.5 ms with each. What is left is the card's driver, frames that come again, the
+machine's memory, or work that only the image does; not told apart yet. The trace to take:
+the image's own profile on Hyper-V with 10,000 connections by h2 and by HTTP/1.1, in turn,
+for the same number of answers.
 
 ## One standstill of 0.2 s
 
