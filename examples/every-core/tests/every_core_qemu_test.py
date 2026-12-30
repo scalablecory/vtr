@@ -20,7 +20,7 @@ import run_dir  # noqa: E402
 
 PORT = 8080  # of this machine's loopback, for the PC's 80
 SLOWER = {'x86_64': 1, 'aarch64': 3}  # emulated, not run by the processor
-CASES = 10  # of the network's contract
+CASES = 11  # of the network's contract
 
 
 def ask(what):

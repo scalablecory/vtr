@@ -66,7 +66,7 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
 - `fridge_cost_qemu` and `fridge_cost_by_hand_qemu` (the same presets): a report takes at
   most 240 pages of 4 KiB with all that the network holds, on `net::machine` and on its
   parts put together by hand.
-- `fridge_network_contract_qemu` (the same presets): the ten cases of the contract in an
+- `fridge_network_contract_qemu` (the same presets): the 11 cases of the contract in an
   image, and that it gives its address back.
 - Mutations: `tests/mutations.json`, of the fridge at home.
 

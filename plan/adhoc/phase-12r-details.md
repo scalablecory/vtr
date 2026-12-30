@@ -256,6 +256,23 @@ client's first data that is dropped each time it is repeated, until Windows give
 excluded: the server closes them itself for want of a buffer, which that console did not
 count.
 
+## What fills a machine on Hyper-V
+
+`cached-queries` by HTTP/1.1 at full load on one core, 128 connections, 12 s, one run each
+on 2026-12-30, with other work on the PC (load 3 to 5). The machine counted, for a second:
+
+| Rows | Requests | Its core | The tool's threads | Frames in | Frames out | Halts | Mean of a halt | Interrupt to first frame |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 81,222 | 54.5 % | 61 % | 82,233 | 82,199 | 9,573 | 47 us | 13 us |
+| 35 | 99,112 | 92.7 % | 65 % | 102,775 | 102,682 | 2,198 | 33 us | 13 us |
+| 100 | 40,612 | 66.8 % | 27 % | 65,392 | 124,077 | 5,114 | 65 us | 41 us |
+
+The card never refused a frame, no segment waited to be sent, and nearly every halt was
+ended by the card, so with 1 and 100 rows the machine waited for requests. What lies
+before it is not told apart: Hyper-V's switch, Windows' TCP, or the load tool. One bound
+of so many frames a second does not explain all three rows, since 1 row passed fewer
+frames than 35. The shares were not looked for, and no other way than HTTP/1.1 was tried.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.

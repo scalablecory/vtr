@@ -14,7 +14,7 @@ using namespace detail;
 
 namespace {
 // Source, then destination, stashed just before a queued IPv6 datagram's payload.
-constexpr std::uint32_t stash_size = 32;
+constexpr std::uint32_t stash_size = addresses_before;
 } // namespace
 
 udp6_socket stack::udp6_bind(std::uint16_t port) {
@@ -66,27 +66,15 @@ void stack::on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,
     send_icmp6_error(ip::icmp6::type::dest_unreachable, ip::icmp6::unreachable::port, 0, pk);
     return;
   }
-  auto& s = *sp;
-  if (s.count == udp_queue) {
-    ++stats_.udp_queue_drops;
-    return;
-  }
   const auto payload = seg.subspan(udp::header_size, len - udp::header_size);
-  auto& q = s.queue[(s.head + s.count) % udp_queue];
-  const auto start = static_cast<std::uint32_t>(payload.data() - frame.bytes().data());
-  q.frame = std::move(frame);
-  q.frame.trim_front(start);
-  q.frame.trim_back(q.frame.size() - static_cast<std::uint32_t>(payload.size()));
+  frame.trim_front(static_cast<std::uint32_t>(payload.data() - frame.bytes().data()));
+  frame.trim_back(frame.size() - static_cast<std::uint32_t>(payload.size()));
   // The headers before the payload (at least 40 + 8 bytes) hold the two addresses.
-  auto stash = q.frame.prepend(stash_size);
+  auto stash = frame.prepend(stash_size);
   ip::v6::write_address(stash.data(), pk.h.source);
   ip::v6::write_address(stash.data() + 16, pk.h.destination);
-  q.frame.trim_front(stash_size);
-  q.source = {io::ipv4_address{}, sport};
-  q.destination = {};
-  q.v6 = true;
-  ++s.count;
-  wake(s.reader);
+  frame.trim_front(stash_size);
+  keep(*sp, {std::move(frame), {io::ipv4_address{}, sport}, {}, true});
 }
 
 // --- udp6_socket ------------------------------------------------------------------------------
@@ -196,8 +184,6 @@ io::completion<io::datagram_info<io::ipv6_endpoint>> udp6_socket::receive_awaite
   if (u->count == 0)
     return {std::unexpected(io::error::canceled), std::move(l_)};
   auto& d = u->queue[u->head];
-  u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
-  --u->count;
   io::datagram_info<io::ipv6_endpoint> info;
   const auto src = d.frame.bytes();
   const auto room = l_.tailroom();
@@ -213,8 +199,7 @@ io::completion<io::datagram_info<io::ipv6_endpoint>> udp6_socket::receive_awaite
     info.source = io::ipv6_endpoint(d.source);
     info.destination = io::ipv6_address::mapped(d.destination);
   }
-  d.frame.reset();
-  d.v6 = false;
+  u->drop_oldest();
   return {info, std::move(l_)};
 }
 

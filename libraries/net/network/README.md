@@ -58,7 +58,7 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/detail/one_core.hpp`: which types belong to one core, also inside of
   others.
 - `include/vtr/net/testing/neighborhood_contract.hpp`: its contract suite, 5 cases.
-- `include/vtr/net/testing/network_contract.hpp`: the contract suite, 10 cases.
+- `include/vtr/net/testing/network_contract.hpp`: the contract suite, 11 cases.
 - `include/vtr/net/testing/shared_port_contract.hpp`: the suite of a UDP port that all
   cores have, 4 cases.
 - `include/vtr/net/testing/system_network_checks.hpp`: what an operating system's own

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `udp_socket::hold_datagrams` and `udp6_socket`'s: how many datagrams a socket
+  holds while its program is busy, for a server that has one socket for all its clients.
+  A new socket holds 8, as before; an HTTP/3 server lost the ninth of a burst, and clients
+  whose first datagrams were lost three times gave up. Those past the eighth are copied
+  into memory that is taken only while others have room too, however many sockets ask.
+Usage guide unchanged: its sockets talk to one peer, for which 8 are enough.
 - Added: `net::knows_frame` (`known_frame.hpp`): whether a stack has a connection, a
   listener or a socket for a frame, or would refuse it. A machine whose cores each have a
   stack at one address asks before a core refuses what another one has. Fuzzed by

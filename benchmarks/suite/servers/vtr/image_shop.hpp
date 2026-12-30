@@ -199,6 +199,10 @@ public:
   }
   listener_type listen(const io::ipv6_endpoint& at) { return on_->listen(at); }
   socket_type bind(const io::ipv6_endpoint& at) { return on_->bind(at); }
+  [[nodiscard]] std::string_view hold_datagrams(socket_type& on, std::size_t bytes,
+                                                std::span<char> room) noexcept {
+    return on_->hold_datagrams(on, bytes, room);
+  }
   [[nodiscard]] resolver_type resolver() { return on_->resolver(); }
   bool poll() noexcept { return on_->poll(); }
   void wait(time::instant deadline) noexcept { on_->wait(deadline); }
@@ -264,9 +268,30 @@ task<void> tell_address(Network& net, whole_shop<Clock>& all, io::cancel_token s
   net.tell(line.view());
 }
 
+// Prints how many UDP datagrams this core has lost for want of room, every 5 s while there are
+// more: an HTTP/3 client then waits for its own patience, and no other number of the shop shows
+// why.
+template <class Core>
+task<void> tell_losses(Core& on, io::cancel_token stop) {
+  std::uint64_t told = 0;
+  while (co_await on.loop().sleep_for(time::seconds(5), stop)) {
+    const std::uint64_t lost = on.tcp_ip().stats().udp_queue_drops;
+    if (lost == told)
+      continue;
+    told = lost;
+    json::bounded<char, 80> line;
+    const auto number = charconv::digits(lost);
+    for (const std::string_view part :
+         {number.view(), std::string_view(" UDP datagrams were lost until now")})
+      for (const char c : part)
+        (void)line.push_back(c);
+    on.tell(line.view());
+  }
+}
+
 // Serves on this core until the joiner has gone, or for ever without one.
 template <class Core, class Clock>
-task<void> serve_from_image(Core&, core_of_shop<Core>& here, whole_shop<Clock>& all) {
+task<void> serve_from_image(Core& on, core_of_shop<Core>& here, whole_shop<Clock>& all) {
   auto& net = here.net;
   const auto core = net.core();
   if (core.first()) {
@@ -302,7 +327,8 @@ task<void> serve_from_image(Core&, core_of_shop<Core>& here, whole_shop<Clock>& 
       co_await nothing_until(net.loop(), end);
     net.core().end_all(); // the joiner has told one core; before `end` ends the shop on this one
   };
-  co_await exec::when_any(core.stop(), shop, joiner, told);
+  const auto losses = [&](io::cancel_token end) { return tell_losses(on, end); };
+  co_await exec::when_any(core.stop(), shop, joiner, told, losses);
 }
 
 // Of each core. More than the memory holds, so the memory is the limit: a place in the table takes

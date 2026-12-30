@@ -40,7 +40,11 @@ namespace vtr::net {
 //   whose stop was asked for before it began is `canceled` and takes nothing.
 // - `listen(at)`: a listener; `at` with the port 0 takes a free one. Throws `state_conflict`
 //   (`address_in_use`) for a port that is taken.
-// - `bind(at)`: a UDP socket, throwing as listen does.
+// - `bind(at)`: a UDP socket, throwing as listen does. A network that serves many clients over one
+//   also has `hold_datagrams(socket, bytes, room)`: the socket holds so many bytes of the datagrams
+//   that come while the program is busy; empty, or a line for a person, which may lie in `room`,
+//   when it holds fewer. The concept leaves it out, for a network that is made up for a test; the
+//   contract suite has a case for it, and what wraps a network passes it on.
 // - `entropy()`: random numbers for secrets, from a source that lives as long as the network: a
 //   secure connection asks it again later.
 // - `resolver()`: names to addresses as this machine finds them, made anew by each call. It is

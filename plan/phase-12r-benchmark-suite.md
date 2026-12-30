@@ -464,7 +464,7 @@ for each core. For the owner: point it at any server and read the table.
           joiner's last connection (`joined_network_test` has the second on virtual time).
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it.
-    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
+    - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] [A SYN that was sent again

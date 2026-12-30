@@ -43,6 +43,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
         Not the handshakes, which are over before the count begins, and not TLS alone: h2c
         is as slow. A trace to take
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
+  - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
+        ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
   - [x] A QUIC server takes what waits at its socket into memory of its own while it works, every 0.1 ms... (done: plan/done/phase-16-performance-loop.md)

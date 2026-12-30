@@ -38,6 +38,31 @@ The trace to take: the image's own profile with 10,000 connections by h2c and by
 in turn, for the same number of answers; then the instructions of an answer beside the
 cache misses, since 10,000 HTTP/2 connections hold more memory than 32.
 
+## One standstill of 0.2 s
+
+Seen once, on 2026-12-29: the image with one core on Hyper-V, `me` by HTTP/1.1 over 32
+connections, at the rate for 25 % of the core. Of 15,824 requests 3,644 ended after the
+second that counts, and the longest took 232 ms. Their times are spread evenly from 120 to
+230 ms: all 32 connections stood still together, once, near the end, and what had piled up
+was then answered at some 30,000 a second. The load tool was late by 22 ms at most, so it
+was not the tool. The cause is not known.
+
+Five more runs, with counters in the image and in the joiner, did not show it again. No
+call to memcached waited over 100 ms, no retransmission timer ran out, and the network
+card dropped nothing. In two of the five there were late answers of another kind, up to
+102 and 39 ms, and there the load tool itself was late, by up to 90 and 30 ms: it had one
+processor. The counters are on the branch `standstill-search` (2ce824f58), which is not
+for main: `standstill.hpp` in the image and `Standstill.cs` in the joiner say what
+each connection had under way when a call waits for over 100 ms.
+
+The same five runs show segments that the image sent to Windows twice: 169, 197, 137, 3
+and 299 of some 620,000 to 1,030,000. In the runs whose bytes were compared, the first and
+the fourth, Windows received both copies, so the first was not lost. Under KVM it was 0 of
+175,470. That they came out of order between the image's ring and Windows' TCP is a
+reading, and not proven: Windows counts 0 out of order, and the driver has one ring that
+keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
+second at most, that with 137 answered 43,486.
+
 ## A receive window that grows
 
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool

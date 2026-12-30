@@ -119,6 +119,36 @@ TEST_CASE("netstack-ipv6: a udp6 socket takes IPv6 datagrams and answers them") 
   CHECK_EQ(pool.available(), 4u);
 }
 
+TEST_CASE("netstack-ipv6: datagrams that wait past the eighth keep their addresses and bytes") {
+  lab t;
+  REQUIRE(t.link_local_up());
+  fixed_buffer_pool<2048, 4> pool;
+  auto sock = t.h.net.udp6_bind(5000);
+  REQUIRE(sock.hold_datagrams(100));
+  constexpr std::uint16_t crowd = 30;
+  const auto from = [](std::uint16_t i) {
+    return io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0x99, i);
+  };
+  for (std::uint16_t i = 0; i < crowd; ++i)
+    t.peer.send(ipv6_frame(t.mac(), from(i), t.ll(), v6::next::udp,
+                           udp6_msg(from(i), t.ll(), static_cast<std::uint16_t>(4000 + i), 5000,
+                                    100u + i, static_cast<std::uint8_t>(i)),
+                           64));
+  advance(t.n, milliseconds(1));
+  CHECK_EQ(t.h.net.stats().udp_queue_drops, 0u);
+  for (std::uint16_t i = 0; i < crowd; ++i) {
+    received6 got;
+    t.n.ex.spawn(receive6(sock, pool, &got));
+    REQUIRE(t.n.run_until([&] { return got.done; }, seconds(1)));
+    REQUIRE(got.c.status.has_value());
+    CHECK_EQ(got.c.status->size, 100u + i);
+    CHECK(got.c.status->source == io::ipv6_endpoint(from(i), static_cast<std::uint16_t>(4000 + i)));
+    CHECK(got.c.status->destination == t.ll());
+    CHECK_EQ(std::to_integer<int>(got.c.buffer.bytes().front()), int{i});
+    CHECK_EQ(std::to_integer<int>(got.c.buffer.bytes().back()), int{i});
+  }
+}
+
 TEST_CASE("netstack-ipv6: IPv4 datagrams reach a udp6 socket with mapped addresses") {
   lab t;
   REQUIRE(t.link_local_up());

@@ -2,6 +2,8 @@
 // finished call that takes a name, and when that cannot be, the failure that reaches `main` says
 // why. The network's own name servers are silent throughout, so whatever is asked in the clear
 // finds nothing and takes 10 s.
+#include <array>
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -316,6 +318,20 @@ private:
   made_up_network* on_;
 };
 
+// Its sockets hold as much as is asked for, and it says what that was. In no unnamed namespace
+// for the same reason.
+struct holding_network : bare_network {
+  using bare_network::bare_network;
+  const socket_type* asked_for = nullptr;
+  std::size_t bytes = 0;
+  std::string_view hold_datagrams(socket_type& on, std::size_t most,
+                                  std::span<char> room) noexcept {
+    asked_for = &on;
+    bytes = most;
+    return {room.data(), room.size()};
+  }
+};
+
 namespace {
 
 // A system's resolver with one name in its hosts file.
@@ -350,6 +366,11 @@ struct asked_network : bare_network {
 };
 template <class Network>
 concept says_processor = requires(const Network& net) { net.crypto_features(); };
+
+template <class Network>
+concept holds_datagrams = requires(Network& net, typename Network::socket_type& on) {
+  net.hold_datagrams(on, 1, std::span<char>{});
+};
 
 template <class Network>
 concept talks = requires(Network& net) {
@@ -461,6 +482,21 @@ TEST_CASE("over_tls: its connections, and those of a program on it, ask the netw
     }(plain, roots, clock);
   };
   net::run(below, go);
+}
+
+TEST_CASE("over_tls: a server's socket on it holds the datagrams that the network below is asked "
+          "to hold") {
+  lab on;
+  holding_network below(on.net);
+  const auto roots = on.net.authorities();
+  dns::over_tls net(below, {{.address = there, .name = "dns.example"}},
+                    {.authorities = roots, .clock = on.net.wall_clock()});
+  auto socket = net.bind({io::ipv6_address{}, 0});
+  std::array<char, 3> room{'f', 'e', 'w'};
+  CHECK_EQ(net.hold_datagrams(socket, 5000, room), "few");
+  CHECK(below.asked_for == &socket);
+  CHECK_EQ(below.bytes, 5000u);
+  CHECK(!holds_datagrams<dns::over_tls<bare_network>>);
 }
 
 TEST_CASE("over_tls: it has what the network below has, and no more") {

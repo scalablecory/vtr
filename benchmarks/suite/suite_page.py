@@ -18,7 +18,9 @@ TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core', 'hyperv': 'v
           'machine': 'vtr in a machine'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
-NEAR = 0.05  # of the server's processors: a row further from its share is none at that share
+NEAR = 0.05  # of the server's processors, and a tenth of the share at most: how far a row may be
+# What the load tool doubts of a row at a share that is none at that share.
+NOT_HELD, OFF_ITS_SHARE = 'rate not held', 'not the share asked for'
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
@@ -78,7 +80,13 @@ class Kept:
         wanted = next((share for share in SHARES
                        if row.startswith(share_row(share, '')) and not self.trial), None)
         used = side(self, name, row).seen('server_share') if wanted else []
-        if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
+        if not used:
+            return ''
+        if behind := sum(NOT_HELD in file['loads'][0]['doubts'] for file in self.files(name, row)):
+            return 'in %d of %d starts the rate that was found for %d %% was not held' % (
+                behind, len(used), wanted)
+        # As the load tool's share_may_move() of report.cpp has it.
+        if abs(statistics.fmean(used) - wanted / 100) <= min(wanted / 1000, NEAR):
             return ''
         return 'it used %s of them%s, at the rate that was found for %d %%' % (
             compare.share_text(statistics.fmean(used)),
