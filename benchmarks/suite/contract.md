@@ -95,7 +95,9 @@ Each call with a token, in this order:
 3. No row: 401. That there was none is not kept.
 
 A memcached that does not answer is a miss, not a failure, also for calls 1 and 2; it is
-waited for at most 1 second for each command. Call 1 puts the new session
+waited for at most 1 second for each command. Once it answers again it is asked again
+within 5 seconds: else a full server, whose commands take that long too, would leave its
+work to PostgreSQL. Call 1 puts the new session
 into memcached too. Call 2 deletes the row first, then the key. A look-up that crosses a
 logout can keep the token good for 300 seconds more; the short time is there for that.
 vtr's client closes that gap, since it fills by token (decision 0288), and the clients of
