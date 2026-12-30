@@ -205,13 +205,10 @@ class Once(Asking):
         names = {' '.join(text.replace(';', ' ').split()): name for name, text in re.findall(
             r'^-- (\w+) .*\n((?:(?!--).*\n)+)', block, re.M)}
         self.assertEqual(len(names), 4)
-        log = os.path.join(self.shop.data.sockets, 'postgres.log')
-        begun = os.path.getsize(log)
+        begun = self.shop.data.log_size()
         work()
-        with open(log, encoding='utf-8') as f:
-            f.seek(begun)
-            sent = [(how, sql) for _, how, sql in asking.statements(f.read())
-                    if 'pg_' not in sql]
+        sent = [(how, sql) for _, how, sql in asking.statements(self.shop.data.log_from(begun))
+                if 'pg_' not in sql]
         for how, sql in sent:
             self.assertIn(sql, names)
             self.assertRegex(how, r'execute (?!<unnamed>)')
@@ -244,9 +241,9 @@ class Once(Asking):
         for path, statements in (('/queries?queries=7', 7), ('/updates?queries=7', 8)):
             with self.subTest(path=path):
                 self.get(path)  # the start of a connection has another form
-                begun = len(self.shop.relay.noted)
-                self.get(path)
-                sent = kinds(self.shop.relay.noted[begun:])
+                with self.shop.relay.noting() as noted:
+                    self.get(path)
+                sent = kinds(noted)
                 self.assertEqual((sent.count('E'), sent.count('S')), (statements, statements))
 
     def test_cached_rows_are_read_once(self):

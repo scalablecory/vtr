@@ -441,6 +441,16 @@ class Databases:
         """To "postgres" or "memcached" while it runs."""
         self.running[name].send_signal(sig)
 
+    def log_size(self):
+        """How many bytes PostgreSQL's log has, for log_from()."""
+        return os.path.getsize(os.path.join(self.sockets, 'postgres.log'))
+
+    def log_from(self, begin):
+        """What it has from that byte on."""
+        with open(os.path.join(self.sockets, 'postgres.log'), encoding='utf-8') as f:
+            f.seek(begin)
+            return f.read()
+
     def stop(self):
         self.stop_memcached()
         self.stop_postgres()

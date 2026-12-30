@@ -1,0 +1,169 @@
+"""Where the databases of a run are: in WSL beside this program, or in a machine of their own.
+
+A program of the suite that got --databases NAME calls take(), which starts the machine and has it
+end with the program. What it starts in turn finds the machine by an entry of its environment, NOTE,
+the name of a file with the machine's address and key. So here() gives the databases of the same
+place to all of them, and of() says which it is.
+"""
+import atexit
+import contextlib
+import fcntl
+import functools
+import json
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SUITE = os.path.dirname(HERE)
+ROOT = os.path.dirname(os.path.dirname(SUITE))
+sys.path[:0] = [HERE, SUITE]
+import control  # noqa: E402
+import database  # noqa: E402
+import there  # noqa: E402
+import wire  # noqa: E402
+
+NOTE = 'VTR_DATABASES'
+FOLDER = os.path.join(ROOT, 'build/databases-machine')  # make_disk.py's own
+CORES, MEMORY = 2, 2048  # MB
+# The longest run that each runner takes (tools/hyperv/runner.ps1), in seconds. The first is there
+# for as long as nobody has installed the second.
+MACHINES = {'vtr-test': 3600, 'vtr-databases': 43200}
+QEMU = 'qemu'  # a trial without Windows, for servers in WSL
+SETS = 2  # of the databases at once, by the machine's memory
+
+
+class Place:
+    """The machine that a note names. `at` is what a server is told, `address` the machine's own;
+    `ports` are the pairs that this computer reaches where only some are passed on."""
+
+    def __init__(self, note):
+        self.note = note
+        self.at, self.address = note['at'], note['address']
+        self.is_trial = note['ports'] is not None  # QEMU passes connections on
+
+    @functools.cached_property
+    def way(self):
+        """This program's own connection. It ends with the program."""
+        its = control.Control(self.note['key'], self.note['host key'], self.note['way'],
+                              self.why_it_ended)
+        atexit.register(its.close)
+        return its
+
+    def why_it_ended(self):
+        """The machine's own last words; empty: it said none."""
+        try:
+            with open(self.note['console'], encoding='utf-8', errors='replace') as f:
+                return control.told(f.read()).get('ended:', '')
+        except OSError:
+            return ''
+
+    def databases(self, more, cold):
+        its = there.Databases(self.way, self.address, more, cold, at=self.at)
+        if self.note['ports']:
+            its.postgres, its.memcached = self.free_pair()
+        return its
+
+    def free_pair(self):
+        """One that no other program has. It is this one's until its end: a part of a check starts
+        its databases more than once."""
+        if not hasattr(self, 'pair'):
+            for i, pair in enumerate(self.note['ports']):
+                lock = open('%s.%d' % (os.environ[NOTE], i), 'w', encoding='ascii')
+                with contextlib.suppress(OSError):
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    self.pair, self.lock = pair, lock
+                    break
+            else:
+                raise database.Missing('the databases\' machine has room for %d sets of them, and '
+                                       'they are taken' % len(self.note['ports']))
+        return self.pair
+
+    def settings(self):
+        """What belongs to the measure."""
+        return {each: self.note[each] for each in ('title', 'cores', 'memory', 'kernel')}
+
+    def text(self):
+        return ('The databases ran in a virtual machine of their own, %s, with %d processors, %d MB'
+                ' of memory and Linux %s. Each server called them there itself.'
+                % tuple(self.note[each] for each in ('title', 'cores', 'memory', 'kernel')))
+
+    def refuse_faults(self):
+        """Raises database.Missing when what conformance.py does to the machine's network is still
+        there: it would be in every number."""
+        if wrong := wire.what_is_set(self.way):
+            raise database.Missing('the databases\' machine is not to be measured: ' + wrong)
+
+
+def of():
+    """The Place, or None: the databases run in WSL."""
+    name = os.environ.get(NOTE)
+    return place_in(name) if name else None
+
+
+@functools.lru_cache(maxsize=1)
+def place_in(name):
+    try:
+        with open(name, encoding='utf-8') as f:
+            return Place(json.load(f))
+    except OSError as why:
+        raise database.Missing('the databases\' machine is gone with the program that started it:'
+                               ' %s' % why) from why
+
+
+def here(more=None, cold=database.COLD):
+    """The databases, not started yet, where this run has them."""
+    its = of()
+    return its.databases(more, cold) if its else database.Databases(more, cold)
+
+
+def machine_of(name, folder):
+    """Starts it. What only one kind needs is imported there."""
+    if name == QEMU:
+        import in_qemu  # noqa: PLC0415
+        pairs = [[database.free_port(), database.free_port()] for _ in range(SETS)]
+        return in_qemu.Machine(folder, [port for pair in pairs for port in pair], CORES, MEMORY,
+                               same=True), pairs
+    import in_hyperv  # noqa: PLC0415
+    return in_hyperv.Machine(folder, CORES, MEMORY, MACHINES[name], name), None
+
+
+def take(name, windows, folder=FOLDER):
+    """From here on the databases of this program, and of those that it starts, are in the machine
+    NAME; None leaves them where they are. `windows` says where the servers run. Raises
+    database.Missing."""
+    if not name:
+        return
+    if name not in (*MACHINES, QEMU):
+        raise database.Missing('--databases takes one of %s, not "%s"' % (
+            ', '.join((*MACHINES, QEMU)), name))
+    if (name == QEMU) == windows:
+        raise database.Missing(
+            'servers on Windows do not reach a machine in QEMU: --databases takes %s for them' %
+            ' or '.join(MACHINES) if windows else
+            'servers in WSL do not reach a machine on Hyper-V: they have the databases in WSL')
+    if not os.path.exists(os.path.join(folder, 'databases.vhdx')):
+        raise database.Missing('the databases\' machine has no disk yet: '
+                               'benchmarks/suite/machine/make_disk.py --folder %s makes it' %
+                               os.path.relpath(folder))
+    print('starting the databases\' machine (%s)' % name, file=sys.stderr, flush=True)
+    its, pairs = machine_of(name, folder)
+    its.__enter__()
+    atexit.register(its.__exit__, None, None, None)
+    way = its.control()
+    address = control.told(its.console())['address']
+    note = {'title': 'in QEMU' if name == QEMU else name + ' on Hyper-V', 'cores': CORES,
+            'memory': MEMORY, 'kernel': way.run('uname', '-r').strip(), 'address': address,
+            'at': database.LOCAL if name == QEMU else address, 'ports': pairs,
+            'key': way.key, 'host key': way.host_key, 'way': way.way, 'console': its.console_file()}
+    path = way.path('place.json')  # its folder is this user's alone, and goes with the machine
+    with open(path, 'w', encoding='utf-8') as f:
+        json.dump(note, f)
+    os.environ[NOTE] = path
+
+
+def add_option(parser):
+    """--databases, for a program that uses argparse."""
+    parser.add_argument('--databases', choices=(*MACHINES, QEMU), metavar='MACHINE',
+                        help='PostgreSQL and memcached in a virtual machine of their own, which '
+                             'this starts and ends: %s on Hyper-V, or %s for a trial with servers '
+                             'in WSL' % (' or '.join(MACHINES), QEMU))

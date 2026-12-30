@@ -7,6 +7,7 @@ stops it. A server is told the machine's address and calls it by itself.
 import contextlib
 import json
 import os
+import re
 import signal
 import socket
 import sys
@@ -19,28 +20,48 @@ import control  # noqa: E402
 import database  # noqa: E402
 
 FILES = ('database.py', 'installed.py', 'contract.md', 'techempower.md', 'data.sql',
-         'techempower.sql', 'machine/serve.py')
+         'techempower.sql', 'looks.py', 'machine/serve.py')
 PATIENCE = 300  # seconds for one call: the first start makes the data
 
 
 class Databases(database.Databases):
-    """`way` is a control.Control, `address` the machine's, `name` tells this set from another."""
+    """`way` is a control.Control, `address` the machine's own, and `at` where a server finds it
+    when that is another one. `name` tells this set from another; usually this side's folder
+    does."""
 
-    def __init__(self, way, address, more=None, cold=database.COLD, name='shop'):
+    def __init__(self, way, address, more=None, cold=database.COLD, name=None, at=None):
         super().__init__(more, cold)
-        self.way, self.host, self.name = way, address, name
-        self.there = '/srv/' + name
+        self.way, self.address, self.host = way, address, at or address
+        self.name = name or re.sub('[^a-z0-9]+', '-', os.path.basename(database.folder()).lower())
+        self.there = '/srv/' + self.name
         self.forwards = []
+        self.looks_file = os.path.join(self.sockets, 'looks')
+
+    def open_to_windows(self, ports=None):
+        """They are open to it already, at the machine's own address."""
+
+    def addresses(self):
+        return '%s,%s' % (database.LOCAL, self.address)
 
     def start(self):
         """Where another program has this folder's databases, it waits as for those in WSL."""
         self.take_lock()
         self.serve()
-        self.forward('127.0.0.1:%d' % self.memcached, '127.0.0.1:%d' % self.memcached)
+        if self.host != database.LOCAL:  # else this computer reaches that port without us
+            self.forward('127.0.0.1:%d' % self.memcached, '127.0.0.1:%d' % self.memcached)
         name = '.s.PGSQL.%d' % self.postgres
         self.forward(os.path.join(self.sockets, name), '%s/run/%s' % (self.there, name))
         self.call('start', more=self.more, cold=self.cold)
+        # Who asks looks.py how much they compute gets its answers from the machine.
+        self.write(self.looks_file, json.dumps(
+            [*self.way.words, 'databases', 'python3', self.there + '/suite/looks.py']).encode())
         self.tell_load()
+
+    def log_size(self):
+        return int(self.way.run('stat', '-c', '%s', self.there + '/run/postgres.log'))
+
+    def log_from(self, begin):
+        return self.way.run('tail', '-c', '+%d' % (begin + 1), self.there + '/run/postgres.log')
 
     def serve(self):
         """The service there, with this checkout's own files."""
@@ -54,7 +75,7 @@ class Databases(database.Databases):
             'systemd-run', '--quiet', '--unit', unit, '--uid', 'bench', '--gid', 'bench',
             '--setenv', 'VTR_BENCH=' + self.there, '--property', 'KillMode=mixed',
             '--property', 'LimitNOFILE=65536', '/usr/bin/python3', self.there + '/suite/serve.py',
-            self.there + '/calls', self.host, str(self.postgres), str(self.memcached))
+            self.there + '/calls', self.address, str(self.postgres), str(self.memcached))
         self.calls = self.way.path('calls-' + self.name)
         self.forward(self.calls, self.there + '/calls')
 
@@ -104,8 +125,12 @@ class Databases(database.Databases):
         self.call('send_signal', name=name, sig=int(sig))
 
     def stop(self):
-        if self.holds_lock:
-            self.way.run('systemctl', 'stop', 'databases-' + self.name, check=False)
-        while self.forwards:
-            self.way.end_forward(*self.forwards.pop())
-        self.let_go()
+        try:
+            if self.holds_lock:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(self.looks_file)
+                self.way.run('systemctl', 'stop', 'databases-' + self.name, check=False)
+            while self.forwards:
+                self.way.end_forward(*self.forwards.pop())
+        finally:
+            self.let_go()

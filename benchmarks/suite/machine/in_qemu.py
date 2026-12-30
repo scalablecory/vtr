@@ -21,12 +21,14 @@ SPARE = 16  # GiB of the blank disk, as the runner on Windows makes it
 
 
 class Machine:
-    """`ports` are more of the machine's that this computer is to reach, and ports[N] says where."""
+    """`ports` are more of the machine's that this computer is to reach, and ports[N] says where:
+    at the `same` ones, or at others."""
 
-    def __init__(self, folder, ports=(), cores=2, memory=2048, spare=True):
+    def __init__(self, folder, ports=(), cores=2, memory=2048, spare=True, same=False):
         self.folder = tempfile.mkdtemp(prefix='databases-machine-', dir=folder)
-        self.key = os.path.join(folder, 'key')
+        self.key = os.path.join(os.path.abspath(folder), 'key')
         self.log = os.path.join(self.folder, 'console.txt')
+        self.way = None
         own = self.disk('own.qcow2', '-b', os.path.join(os.path.abspath(folder), 'databases.raw'),
                         '-F', 'raw')
         words = [*make_disk.machine_of_qemu(self.folder, cores, memory),
@@ -34,7 +36,8 @@ class Machine:
         if spare:
             words += ['-drive', 'if=virtio,format=qcow2,file=' +
                       self.disk('spare.qcow2', size='%dG' % SPARE)]
-        self.ports = {there: database.free_port() for there in (22, *ports)}
+        self.ports = {22: database.free_port(),
+                      **{there: there if same else database.free_port() for there in ports}}
         words += ['-nic', 'user,model=virtio-net-pci' + ''.join(
             ',hostfwd=tcp:127.0.0.1:%d-:%d' % (here, there) for there, here in self.ports.items())]
         with open(self.log, 'wb') as out:
@@ -47,6 +50,9 @@ class Machine:
                       *([size] if size else []))
         return name
 
+    def console_file(self):
+        return os.path.abspath(self.log)
+
     def console(self):
         with open(self.log, encoding='utf-8', errors='replace') as f:
             return f.read()
@@ -54,13 +60,16 @@ class Machine:
     def control(self):
         """Once the machine has said its address and its key."""
         said = control.wait_for(self.console, START, lambda: self.process.poll() is not None)
-        return control.Control(self.key, said['key'], [
+        self.way = control.Control(self.key, said['key'], [
             '-o', 'HostName=127.0.0.1', '-p', str(self.ports[22])])
+        return self.way
 
     def __enter__(self):
         return self
 
     def __exit__(self, *_):
+        if self.way:
+            self.way.close()
         self.process.kill()
         self.process.wait()
         shutil.rmtree(self.folder, ignore_errors=True)

@@ -13,12 +13,18 @@ each line of its input with what they and their children had computed until then
 
 COMPUTED and WAITED are in nanoseconds, CHILDREN what its ended ones had computed. It ends with its
 input. It runs on the processors of the databases, so that it takes none from the others.
+
+Where the databases have a machine of their own (machine/there.py), a file beside their ports has
+the command that starts this script there, and that one answers.
 """
 import contextlib
+import json
 import os
 import re
 import sys
 import time
+
+import database
 
 TICK = 1_000_000_000 // os.sysconf('SC_CLK_TCK')
 GONE = (FileNotFoundError, ProcessLookupError)
@@ -120,6 +126,9 @@ def look(programs):
 def main():
     if len(sys.argv) < 2 or not all(map(str.isdecimal, sys.argv[1:])):
         sys.exit(__doc__)
+    with contextlib.suppress(FileNotFoundError):
+        command = json.loads(read(os.path.join(database.folder(), 'run', 'looks')))
+        os.execvp(command[0], [*command, *sys.argv[1:]])
     programs = who_listens(list(map(int, sys.argv[1:])))
     if not programs:
         sys.exit('looks.py: no program of this user listens at each of these ports')

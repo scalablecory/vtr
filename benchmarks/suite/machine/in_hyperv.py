@@ -55,11 +55,15 @@ class Machine:
         return glob.glob(os.path.join(glob.escape(str(self.runner)), 'out', 'r*-%s' % number,
                                       'console.txt'))
 
+    def console_file(self):
+        """Empty before it is there."""
+        return next(iter(set(self.runs(self.process.pid)) - self.earlier), '')
+
     def console(self):
-        for name in set(self.runs(self.process.pid)) - self.earlier:
-            with open(name, encoding='utf-8', errors='replace') as f:
-                return f.read()
-        return ''
+        if not (name := self.console_file()):
+            return ''
+        with open(name, encoding='utf-8', errors='replace') as f:
+            return f.read()
 
     def said(self):
         """What hv_run.py printed."""

@@ -7,6 +7,9 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER --rows me,buy,connections        # some rows; --list says which there are
   suite_check.py FOLDER --windows                        # servers and load tool on Windows
   suite_check.py FOLDER --hyperv                         # vtr's shop as a machine on Hyper-V
+  suite_check.py FOLDER --windows --databases vtr-databases
+                                     # and PostgreSQL and memcached as another (machine/README.md);
+                                     # it holds two sets of them, so two servers are tried at a time
 
 --hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
 How much memory it uses cannot be seen from outside, so its cells do not ask for that.
@@ -44,7 +47,8 @@ import traceback
 
 import database
 import readable
-import suite
+import suite  # which knows the folder of `place`
+import place  # noqa: I001
 import suite_page
 import suite_rows
 import warming
@@ -481,7 +485,7 @@ def table_of(cells, servers, rows, ways):
         out += ['', 'Shares that missed at first, and how long the second run at each was. The '
                     'more the', 'share moves from second to second, the longer:', *again]
     if suite.MACHINES[0] in servers:
-        out += ['', suite.on_hyperv.PLACED]
+        out += ['', suite.on_hyperv.PLACED, *([] if place.of() else [suite.on_hyperv.IN_WSL])]
     if any(name in suite.MACHINES for name in servers):
         out += ['', *COUNTED]
     return out, all(cell.startswith('ok') for cell in each)
@@ -541,6 +545,11 @@ def words_of(said, name, i):
             *(word for each in said.program for word in ('--program', each))]
 
 
+def at_once(own):
+    """How many servers run beside each other: each has databases of its own."""
+    return min(len(own), place.SETS) if place.of() else len(own)
+
+
 def run_parts(said, servers, many):
     """All servers, as many beside each other as there are lanes."""
     free = list(range(many))
@@ -582,6 +591,7 @@ def main():
     machines.add_argument('--machine', metavar='COMMAND',
                           help='the same with a machine that this command starts in WSL, as '
                                'servers/vtr/image.py does')
+    place.add_option(parser)
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
@@ -591,6 +601,8 @@ def main():
     if said.windows or said.hyperv or said.machine:
         said.windows = True
         take_windows()
+    if said.hyperv and said.databases == 'vtr-test':
+        raise suite.Cannot("vtr-test is the machine of vtr's shop here: the databases take another")
     if said.hyperv or said.machine:
         said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
     if said.list:
@@ -610,8 +622,11 @@ def main():
         raise suite.Cannot('there are less than 5 GB of room on the disk')
     os.makedirs(said.folder, exist_ok=True)
     began = time.monotonic()
-    whole = run_parts(said, servers, len(own))
+    place.take(said.databases, windows=said.windows and not said.machine)
+    whole = run_parts(said, servers, at_once(own))
     lines, good = tables_of(said.folder, said.windows, machine, servers, rows, ways)
+    if its := place.of():
+        lines += ['', its.text()]
     text = '\n'.join([*lines, '', 'This run took %.1f minutes.' % (
         (time.monotonic() - began) / 60)]) + '\n'
     with open(os.path.join(said.folder, 'page.txt'), 'w', encoding='utf-8') as f:

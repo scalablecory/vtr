@@ -70,7 +70,7 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
     set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")
   endforeach()
-  foreach(name machine_test there_test)
+  foreach(name machine_test there_test place_test)
     add_test(NAME databases_${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/../machine/tests/${name}.py)
     set_tests_properties(databases_${name} PROPERTIES TIMEOUT 60 LABELS "build-nothing")

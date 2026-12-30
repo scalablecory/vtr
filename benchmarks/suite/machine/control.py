@@ -14,14 +14,18 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
+
+sys.path[:0] = [os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]
+import database  # noqa: E402
 
 PATIENCE = 60  # seconds for a connection
 SAID = re.compile(r'^databases: (key|address|kernel|ended:|no) ?(.*?)\r?\n', re.M)
 
 
-class Lost(Exception):
+class Lost(database.Missing):
     """The machine cannot be reached, or a command in it failed; the text is for a person."""
 
 
@@ -32,9 +36,11 @@ def told(console):
 
 
 class Control:
-    """`way` are the words of ssh that lead there: a port of this computer, or a ProxyCommand."""
+    """`way` are the words of ssh that lead there: a port of this computer, or a ProxyCommand.
+    `why` gives what the machine said when it ended, or nothing."""
 
-    def __init__(self, key, host_key, way):
+    def __init__(self, key, host_key, way, why=lambda: ''):
+        self.key, self.host_key, self.why = key, host_key, why
         self.folder = tempfile.mkdtemp(prefix='vtr-db-')  # short: a socket's name has 108 bytes
         self.forwards = []
         self.closed = self.told = False
@@ -74,12 +80,17 @@ class Control:
                      'root@databases'], stdin=subprocess.DEVNULL, stdout=said, stderr=said,
                     timeout=PATIENCE + 10, check=False)
             except subprocess.TimeoutExpired:
-                raise Lost('the databases\' machine did not answer in %d s'
-                           % (PATIENCE + 10)) from None
+                raise self.lost('did not answer in %d s' % (PATIENCE + 10)) from None
             said.seek(0)
             if done.returncode != 0:
-                raise Lost('the databases\' machine lets nobody in: %s'
-                           % said.read().decode(errors='replace').strip())
+                raise self.lost('lets nobody in: %s' %
+                                said.read().decode(errors='replace').strip())
+
+    def lost(self, what):
+        """One line, since the suite keeps the first one alone."""
+        ended = self.why()
+        return Lost('the databases\' machine ' + (
+            'turned itself off: ' + ended if ended else ' '.join(what.split())))
 
     def run(self, *command, text='', user='root', check=True):
         """A command in the machine, to its end; what it printed."""
