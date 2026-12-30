@@ -38,9 +38,6 @@ class Databases(database.Databases):
         self.forwards = []
         self.looks_file = os.path.join(self.sockets, 'looks')
 
-    def open_to_windows(self, ports=None):
-        """They are open to it already, at the machine's own address."""
-
     def addresses(self):
         return '%s,%s' % (database.LOCAL, self.address)
 

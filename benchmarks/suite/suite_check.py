@@ -5,11 +5,12 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER                                  # all of it, in a quarter of an hour or so
   suite_check.py FOLDER --servers tokio --ways h2,h3     # a part of it
   suite_check.py FOLDER --rows me,buy,connections        # some rows; --list says which there are
-  suite_check.py FOLDER --windows                        # servers and load tool on Windows
-  suite_check.py FOLDER --hyperv                         # vtr's shop as a machine on Hyper-V
   suite_check.py FOLDER --windows --databases vtr-databases
-                                     # and PostgreSQL and memcached as another (machine/README.md);
-                                     # it holds two sets of them, so two servers are tried at a time
+                                     # servers and load tool on Windows, PostgreSQL and memcached as
+                                     # a machine on Hyper-V (machine/README.md); it holds two sets
+                                     # of them, so two servers are tried at a time
+  suite_check.py FOLDER --hyperv --databases vtr-databases
+                                     # vtr's shop as another machine there
 
 --hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
 How much memory it uses cannot be seen from outside, so its cells do not ask for that.
@@ -524,7 +525,7 @@ def table_of(cells, servers, rows, ways):
         out += ['', 'Shares that missed at first, and how long the second run at each was. The '
                     'more the', 'share moves from second to second, the longer:', *again]
     if suite.MACHINES[0] in servers:
-        out += ['', suite.on_hyperv.PLACED, *([] if place.of() else [suite.on_hyperv.IN_WSL])]
+        out += ['', suite.on_hyperv.PLACED]
     if any(name in suite.MACHINES for name in servers):
         out += ['', *COUNTED]
     if suite.MACHINES[1] in servers:
@@ -597,7 +598,7 @@ def run_part(command, name, more):
     waits for another program."""
     with open(name, 'w', encoding='utf-8') as out, open(name, encoding='utf-8') as said:
         with subprocess.Popen(command, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
-                              env={**os.environ, **more},
+                              env=database.environment_for(command[0], more),
                               preexec_fn=database.ends_with_us(signal.SIGTERM)) as part:
             while True:
                 with contextlib.suppress(subprocess.TimeoutExpired):

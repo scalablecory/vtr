@@ -1,4 +1,5 @@
 [
+ {"file": "benchmarks/suite/suite_trace.py", "from": "        suite.place.take(self.said.databases, self.said.windows)\n", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_trace.py", "why": "--databases starts nothing, and the ones in WSL are profiled"},
  {"file": "benchmarks/suite/suite_trace.py", "from": "        if ended != [False]:", "to": "        if not ended:", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_trace.py", "why": "a profile of a server that nobody asked any more is told as one under load"},
  {"file": "benchmarks/suite/suite_trace.py", "from": "        if lock.held():", "to": "        if False:", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_trace.py", "why": "it is in the way of somebody's measurement"},
  {"file": "benchmarks/suite/suite_trace.py", "from": "                                  self.row.postgres)", "to": "                                  {})", "cmd": "python3 -m unittest -q -f tools/tests/test_suite_trace.py", "why": "TechEmpower's tests are profiled over another PostgreSQL"},

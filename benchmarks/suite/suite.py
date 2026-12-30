@@ -9,8 +9,8 @@
   suite.py FOLDER --rows me,db,at-once
                                     # other requests than `browse`, each in FOLDER/ROW with a page
                                     # of its own; --help says which there are
-  suite.py FOLDER --windows         # servers and load tool as programs of Windows (on_windows.py)
   suite.py FOLDER --windows --databases vtr-databases
+                                    # servers and load tool as programs of Windows (on_windows.py),
                                     # and the databases in a machine of their own on Hyper-V
   suite.py FOLDER --try --rows all  # the whole path for each row, with loads of a second: whether
                                     # it works, on a busy computer too
@@ -219,11 +219,10 @@ class Measured(conformance.Shop):
     of PostgreSQL beside the suite's own."""
 
     def __init__(self, command, way, division, cold, more):  # noqa: super().__init__ is left out
-        self.data = place.here(more, cold) if place.of() else Apart(division.databases, cold, more)
-        self.command, self.way, self.server = command, way, None
         self.on_windows, self.processors_there = command[0].endswith('.exe'), division.server
-        if self.on_windows:
-            self.data.open_to_windows()
+        self.data = (place.here(more, cold) if place.of(self.on_windows) else
+                     Apart(division.databases, cold, more))
+        self.command, self.way, self.server = command, way, None
         self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
@@ -264,9 +263,9 @@ class AsMachine(Measured):
     """vtr's shop as a machine of its own, asked from Windows. `machine` is its start."""
 
     def __init__(self, machine, division, cold, more):
+        place.of(machine.elsewhere)  # or it says what is missing
         super().__init__(['no command'], 'http1', division, cold, more)
         self.machine = machine
-        machine.open(self.data)
 
     def start(self):
         self.look_at_databases()
@@ -664,7 +663,7 @@ class Suite:
                      *(['--built-elsewhere'] if self.is_elsewhere(name) else []),
                      self.programs[name],
                      *(self.given[name]['arguments'] if self.given[name] != PLAIN else [])],
-                    env={**os.environ, **self.given[name]['environment']},
+                    env=database.environment_for(sys.executable, self.given[name]['environment']),
                     stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False,
                     preexec_fn=lambda: (ends(), os.sched_setaffinity(0, self.division.server))
                 ).returncode
@@ -917,8 +916,6 @@ class Suite:
                                          judged.get(self.of[name].name, {})))
         if its := place.of():
             out.said.append(its.text())
-        elif self.on_windows:
-            out.said.append(on_windows.PLACE)
         # Of the start of this folder, not of today.
         if self.on_windows and programs.get('normal priority'):
             out.said.append(on_windows.PRIORITY)

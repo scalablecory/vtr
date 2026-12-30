@@ -3,7 +3,9 @@
 may be, in WSL or on Windows. It also looks where all of it ran.
 
   suite_ends.py                      # vtr's server, each cell half a minute, on a busy computer too
-  suite_ends.py --windows            # server and load tool as programs of Windows
+  suite_ends.py --windows --databases vtr-databases
+                                     # server and load tool as programs of Windows; the databases
+                                     # have one machine for all cells, which nobody looks at here
   suite_ends.py --cells load:kill,contract:kill
                                      # some of them; --help has all
   suite_ends.py --program vtr=/a/folder/shop
@@ -45,6 +47,7 @@ STAGES = 'load', 'contract'
 ENDS = 'ctrl-c', 'close', 'term', 'kill', 'kill-load', 'kill-server', 'end'
 ON_WINDOWS = 'kill-beside', 'kill-carrier'
 DATABASES = 'postgres', 'memcached'
+NOTE = 'VTR_DATABASES'  # database.NOTE: they are in a machine of their own
 MARK = 'VTR_SUITE_ENDS'  # in the environment of all that a run starts
 PATIENCE = 10  # seconds after its end until nothing may be there
 START = 120
@@ -115,6 +118,7 @@ class Run:
     def __init__(self, words, given, programs, theirs=None):
         self.programs, self.theirs, self.known, self.said = programs, theirs or {}, {}, b''
         self.given, self.suite = given, None
+        self.stores = () if os.environ.get(NOTE) else DATABASES  # those that run here
         self.before = set(self.windows())  # of another run, which are not ours to end
         self.terminal, inner = pty.openpty()
 
@@ -178,7 +182,7 @@ class Run:
         """Waits until the run does this, with its databases and its server."""
         for program in ([self.programs['load']] if stage == 'load' else ['conformance.py']):
             self.wait_for(lambda name=program: self.called(name), program)
-        for program in (*DATABASES, self.programs['server']):
+        for program in (*self.stores, self.programs['server']):
             self.wait_for(lambda name=program: self.called(name), program)
 
     def misplaced(self):
@@ -198,16 +202,22 @@ class Run:
                 places[name] = {i for i in range(mask.bit_length()) if mask >> i & 1}
             elif mask.bit_count() > len(self.given):
                 threads['%s (%d) on Windows' % (name, number)] = {-1}
-        if missing := {'load', 'server', 'databases'} - set(places):
+        return self.wrong_with(threads, places)
+
+    def wrong_with(self, threads, places):
+        """`threads` are {name: processors that it may use}, `places` {'server': its, ..}."""
+        roles = ['server', 'load', *(['databases'] if self.stores else [])]
+        if missing := set(roles) - set(places):
             return 'not found: ' + ', '.join(sorted(missing))
         strayed = outside(threads, self.given)
-        said = re.search(r'the server on ([\d,]+), the load tool on ([\d,]+), the databases on '
-                         r'([\d,]+)', self.screen())
-        told = said and [{int(each) for each in part.split(',')} for part in said.groups()]
+        its = r'(\d+(?:,\d+)*)'
+        said = re.search('the server on %s, the load tool on %s(?:, the databases on %s)?' % (
+            its, its, its), self.screen())
+        told = said and [{int(each) for each in part.split(',')} for part in said.groups() if part]
         return '; '.join(filter(None, (
             'outside of the shell\'s processors: ' + ', '.join(strayed) if strayed else '',
             not_apart(places),
-            '' if told == [places['server'], places['load'], places['databases']] else
+            '' if told == [places[role] for role in roles] else
             'it printed %s first and has %s' % (told, places))))
 
     def end(self, how):
@@ -304,13 +314,14 @@ def main():
     parser.add_argument('--cells', help=','.join(cells(True)))
     parser.add_argument('--program', metavar='SERVER=FILE',
                         help='as suite.py has it; the others are started as they are built')
+    given = sorted(os.sched_getaffinity(0))
+    import beside  # noqa: PLC0415 - not for as_suite()
+    import suite  # noqa: PLC0415
+    suite.place.add_option(parser)
     asked = parser.parse_args()
     its_cells = asked.cells.split(',') if asked.cells else cells(asked.windows)
     if unknown := set(its_cells) - set(cells(asked.windows)):
         parser.error('no such cells: ' + ', '.join(sorted(unknown)))
-    given = sorted(os.sched_getaffinity(0))
-    import beside  # noqa: PLC0415 - not for as_suite()
-    import suite  # noqa: PLC0415
     if asked.windows:
         suite.take_windows()
     given = suite.one_of_each_core(given)
@@ -325,6 +336,11 @@ def main():
         theirs = {name: beside.path(file) for name, file in
                   (*programs.items(), ('beside', beside.of_ours()))}
         programs = {name: theirs[name] for name in programs}
+    try:
+        suite.place.take(asked.databases, asked.windows)
+    except suite.database.Missing as why:
+        print('suite_ends: %s' % why, file=sys.stderr)
+        return 2
     bad = 0
     for cell in its_cells:
         stage, how = cell.split(':')

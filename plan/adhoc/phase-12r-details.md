@@ -760,7 +760,7 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
   taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
       build/res/long --division 1/2/4
   taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
-      build/res/long-windows --division 1/2/4 --windows
+      build/res/long-windows --division 1/2/4 --windows --databases vtr-databases
   ```
 
   With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
@@ -769,7 +769,10 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
   about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
   less than 9.6 GB free on one server processor. All of it is on the databases' disk, and
   goes at the next start of any part of the suite; the file that holds WSL's disk on
-  Windows' own does not shrink again.
+  Windows' own does not shrink again. Where the databases have a machine, its tables and
+  logs are the ones counted (until 2026-12-30 those in WSL were, or the run broke off).
+  Tried with `--databases qemu` and Tokio for 30 seconds: the tables grew by 275 bytes for
+  each of 16,262 orders.
 - **Not tried:** a run without `--try`, since the computer was never quiet; whether ASP.NET
   Core's memory stops growing, which three minutes do not show.
 - **Not seen:** a file of a server on Windows by its name; what the server wrote is
@@ -897,10 +900,15 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    `vtr-test` has no disk for the data, which lie in its memory: with 2 GB the whole table
    ended there with "No space left on device" once two servers had their databases in it
    (2026-12-30). It needs 4 GB and one server at a time; `vtr-databases` has a disk.
-6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
-   and the text on forwarding. With it, one function makes the environment of every
-   program that the suite starts (Windows' were not told where the databases are, and no
-   test on Linux can see that), and `hv_run.py` itself takes the lock of a machine's name.
+6. After a whole check has passed on `vtr-databases`, the old path goes. Branch
+   `one-way-to-databases` has that ready and is merged only then: WSL's address, its two
+   fixed ports and the text on forwarding are gone, and every program refuses servers on
+   Windows without `--databases`. `suite_trace.py` and `suite_ends.py` take that option
+   too. `database.environment_for()` makes the environment of the programs that the suite
+   starts, and names to Windows what those there are to know. `hv_run.py` takes the lock
+   of a machine's name itself and keeps it until the machine is gone; what starts it waits
+   for the lock first and hands it over (`hv_run.started()`). A folder of results with the
+   databases in WSL and the servers on Windows gets its page from an older revision.
 
 Round trips that were none (2026-12-30): with the machine in QEMU, 4 of 7 whole http1
 contracts of ASP.NET Core failed in the cases that count round trips to PostgreSQL. The

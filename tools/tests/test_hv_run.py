@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -30,6 +32,9 @@ class HvRun(unittest.TestCase):
         self.image.write_bytes(b'vhdxfile, and more')
         self.request = None
         self.sent = None
+        locks = mock.patch.object(hv_run, 'LOCKS', held.name)  # a real run has the others
+        locks.start()
+        self.addCleanup(locks.stop)
 
     def run_tool(self, *options, said='', ok=True, refuse=False, image=True):
         def start(machine):
@@ -95,6 +100,58 @@ class HvRun(unittest.TestCase):
         (self.runner / 'config.json').write_text('{"inbox": "C:\\\\in", "vm": "vtr-databases"}')
         self.run_tool('--machine', 'vtr-databases')
         self.assertEqual(self.machine, 'vtr-databases')
+
+    def busy(self, *options, **how):
+        """Whether a run with `options` finds the machine taken, and asks the runner for nothing."""
+        self.request = None
+        with mock.patch.object(hv_run, 'PATIENCE_S', 0):
+            try:
+                self.run_tool(*options, **how)
+            except SystemExit as why:
+                self.assertRegex(str(why), 'another program has the machine vtr-')
+                self.assertIsNone(self.request)
+                return True
+        return False
+
+    def test_one_run_at_a_time_has_the_machine_of_a_name(self):
+        with hv_run.hold('vtr-test'):
+            self.assertTrue(self.busy())
+            self.assertTrue(self.busy('--check', image=False))
+        self.assertFalse(self.busy())
+        with hv_run.hold('vtr-databases'):  # which runs beside it
+            self.assertFalse(self.busy())
+
+    def test_a_run_waits_until_the_other_has_ended(self):
+        other, waits = hv_run.hold('vtr-test'), []
+
+        def sleep(_seconds):
+            waits.append(1)
+            if len(waits) == 2:
+                other.close()
+        with mock.patch.object(hv_run.time, 'sleep', sleep), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            hv_run.hold('vtr-test').close()
+        self.assertEqual((len(waits), said.getvalue().count('waiting')), (2, 1))
+
+    def test_a_run_keeps_the_machine_that_its_caller_took_until_it_ends(self):
+        """Its caller has the lock no more, and may have ended."""
+        code = ('import importlib.util, sys\n'
+                'spec = importlib.util.spec_from_file_location("hv_run", sys.argv[1])\n'
+                'hv_run = importlib.util.module_from_spec(spec)\n'
+                'spec.loader.exec_module(hv_run)\n'
+                'hv_run.LOCKS, hv_run.PATIENCE_S = sys.argv[2], 0\n'
+                'args = hv_run.parse(["a.vhdx", *sys.argv[3:]])\n'
+                'with hv_run.hold(args.machine, args.held):\n'
+                '    print("has it", flush=True)\n'
+                '    sys.stdin.read()\n')
+        with hv_run.started([sys.executable, '-c', code, hv_run.__file__, hv_run.LOCKS],
+                            'vtr-test', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                            stderr=subprocess.DEVNULL, text=True) as its:
+            self.assertEqual(its.stdout.readline(), 'has it\n')
+            self.assertTrue(self.busy())
+            its.stdin.close()
+            self.assertEqual(its.wait(20), 0)
+        self.assertFalse(self.busy())
 
     def test_a_console_that_nobody_connects_is_asked_for(self):
         self.run_tool('--console-closed')

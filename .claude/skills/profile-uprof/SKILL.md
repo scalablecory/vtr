@@ -33,8 +33,8 @@ description: Profile vtr's Windows builds from WSL - which functions a windows-c
 
    For another program: `run LABEL --cpu N [--counters SET] -- PROGRAM.exe ARG...`. It
    must end by itself. A server does not: for those of the benchmark suite, vtr's among
-   them, `benchmarks/suite/suite_trace.py vtr --windows` starts the load too
-   (`uprof.watch()` attaches to a program that runs).
+   them, `benchmarks/suite/suite_trace.py vtr --windows --databases vtr-databases` starts
+   the load too (`uprof.watch()` attaches to a program that runs).
 4. Act on the exit status. 0: the summary is printed. 75: the machine was busy and nothing
    was measured; try later. 1: read `error:` in the output, fix that, and use a new label.
 5. To see it again: `show build/uprof/LABEL --top 10`. Do not print `report.csv`.

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""PostgreSQL and memcached for the shop (contract.md), with its data, on 127.0.0.1 alone, and on
-WSL's own address too for a suite whose servers run on Windows or are a machine.
+"""PostgreSQL and memcached for the shop (contract.md), with its data, on 127.0.0.1 alone. Servers
+that run on Windows or are a machine have them in a machine of their own (machine/README.md), where
+this program runs them on that one's address too.
 
   database.py                      # starts both, says how a server reaches them, ends with Enter
   database.py --sessions 4000000   # with so many cold sessions, for a long run (contract.md)
@@ -115,6 +116,15 @@ def run_folder():
     return os.path.join(folder(), 'run')
 
 
+def environment_for(program, more=()):
+    """What a program that the suite starts finds in its environment: this one's own and `more`, a
+    dictionary. Windows passes on what WSLENV names alone: `more`, and where the databases are."""
+    its = {**os.environ, **dict(more)}
+    if program.endswith('.exe'):
+        its['WSLENV'] = ':'.join(dict.fromkeys([*dict(more), 'VTR_BENCH', NOTE]))
+    return its
+
+
 def lock(name, what):
     """The open file, whose lock is this program's until it is closed. Says that it waits, and
     raises Missing after PATIENCE seconds."""
@@ -153,42 +163,6 @@ def free_port():
             one.bind(('127.0.0.1', port))
             other.bind(('127.0.0.1', port))
             return port
-
-
-def own_address():
-    """WSL's address on the network that it shares with Windows alone, which a new start of WSL
-    changes. In its other ways of working that network is the computer's own: then nothing here is
-    to listen there."""
-    def said(*command):
-        with contextlib.suppress(OSError):
-            return subprocess.run(command, capture_output=True, text=True, check=False).stdout
-        return ''
-    way = said('wslinfo', '--networking-mode').strip()
-    if way != 'nat':
-        raise Missing('the databases are opened to Windows only where WSL has a network of its own'
-                      ' (networkingMode "nat"), and here it says "%s"' % way)
-    found = re.search(r'^\s+inet ([0-9.]+)/', said('ip', '-4', 'address', 'show', 'eth0'), re.M)
-    if not found:
-        raise Missing('WSL has no address at eth0, by which Windows reaches the databases')
-    return found.group(1)
-
-
-def refuse_taken(host, ports):
-    """Raises Missing, with who has it, when one of them is taken."""
-    for port in ports:
-        for address in (LOCAL, host):
-            with socket.socket() as probe:
-                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-                try:
-                    probe.bind((address, port))
-                except OSError:
-                    said = subprocess.run(['ss', '-Hltnp', 'sport = :%d' % port], text=True,
-                                          capture_output=True, check=False).stdout
-                    who = sorted(set(re.findall(r'\("([^"]*)",pid=(\d+)', said)))
-                    raise Missing('port %d, which the machine is to find a database at, is taken by'
-                                  ' %s' % (port, ' and '.join('%s (process %s)' % each for each in
-                                                              who) or 'a program of another user'
-                                           )) from None
 
 
 def schema():
@@ -240,20 +214,12 @@ class Databases:
             '' if self.its.version == 16 else '-%d' % self.its.version))
         self.sockets = run_folder()
         self.postgres, self.memcached = free_port(), free_port()
-        self.host, self.fixed = LOCAL, False  # where a server finds them; ports that others chose
+        self.host = LOCAL  # where a server finds them; in a machine of their own, that one's
         self.running = {}
         self.lock, self.holds_lock = None, False
         # The ports, for --counts; and which cold session is the next (COLD_FILE).
         self.ports_file = os.path.join(self.sockets, 'ports')
         self.cold_file = os.path.join(self.sockets, 'cold')
-
-    def open_to_windows(self, ports=None):
-        """Before start(): they listen on WSL's own address too, where programs of Windows and its
-        machines call them. `ports` are PostgreSQL's and memcached's; start() raises Missing when
-        one of them is taken, and never takes another."""
-        self.host = own_address()
-        if ports:
-            (self.postgres, self.memcached), self.fixed = ports, True
 
     def __enter__(self):
         try:
@@ -302,8 +268,6 @@ class Databases:
 
     def start(self):
         self.take_lock()
-        if self.fixed:
-            refuse_taken(self.host, (self.postgres, self.memcached))
         if not os.path.exists(self.cluster):
             self.make()
         self.start_postgres()

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Shows in which functions a server spends its time under load, by one command.
 
-  suite_trace.py vtr --windows                    # uProf, at half of the server's processors
-  suite_trace.py vtr --windows --counters core    # and its instructions, cycles and branches
+  suite_trace.py vtr --windows --databases vtr-databases
+                                                  # uProf, at half of the server's processors
+  suite_trace.py vtr --windows --databases vtr-databases --counters core
+                                                  # and its instructions, cycles and branches
   suite_trace.py vtr                              # VTune where it is, or else the kernel's samples
   suite_trace.py tokio --rate 20000 --scenario db --way h2
 
@@ -91,6 +93,7 @@ def asked_for(words):
     parser.add_argument('--way', choices=list(suite_page.WAYS), default='http1')
     parser.add_argument('--windows', action='store_true',
                         help='the server and the load tool are programs of Windows')
+    suite.place.add_option(parser)
     parser.add_argument('--with', dest='by', choices=list(TOOLS), help='the profiler')
     parser.add_argument('--counters', action='append', default=[], metavar='SET',
                         choices=list(win_counters.SETS),
@@ -332,7 +335,9 @@ class Trace:
 
     def about(self):
         """What was profiled, on what."""
-        return {'server': self.said.server, 'scenario': self.said.scenario, 'way': self.said.way,
+        its = suite.place.of()
+        return {**({suite.MACHINE_OF_DATABASES: its.settings()} if its else {}),
+                'server': self.said.server, 'scenario': self.said.scenario, 'way': self.said.way,
                 'system': 'Windows' if self.said.windows else 'Linux', 'profiler': self.by,
                 'program': self.row.program, 'sha256': digest(self.program),
                 'arguments': self.row.starts_with(len(self.division.server)),
@@ -346,6 +351,7 @@ class Trace:
 
     def run(self):
         self.look()
+        suite.place.take(self.said.databases, self.said.windows)
         os.makedirs(self.folder, exist_ok=True)
         about = self.about()
         print('%s by %s, with %s; %s' % (suite_page.TITLES[self.said.server],

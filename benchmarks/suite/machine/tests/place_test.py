@@ -151,7 +151,6 @@ class Taking(unittest.TestCase):
         self.folder = self.enterContext(tempfile.TemporaryDirectory(prefix='place-test-'))
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(place.NOTE, None)
-        self.enterContext(mock.patch.object(place, 'LOCKS', self.folder))
 
     def test_a_machine_that_the_servers_cannot_reach_is_refused(self):
         for name, windows, words in (
@@ -163,8 +162,14 @@ class Taking(unittest.TestCase):
                 place.take(name, windows, self.folder)
 
     def test_without_a_name_nothing_is_started(self):
-        place.take(None, True, self.folder)
+        place.take(None, False, self.folder)
         self.assertIsNone(place.of())
+        # Servers on Windows need one, which may be there: a program above took it.
+        with self.assertRaisesRegex(database.Missing, '--databases vtr-test or vtr-databases'):
+            place.take(None, True, self.folder)
+        its = self.note()
+        place.take(None, True, self.folder)
+        self.assertEqual(place.of().note, its.note)
 
     def test_the_machine_ends_with_the_program_and_what_that_started_uses_it(self):
         pathlib.Path(self.folder, 'databases.vhdx').touch()
@@ -175,22 +180,14 @@ class Taking(unittest.TestCase):
             'started vtr-databases', 'at 172.20.0.7 with Linux 6.8', 'ended with a fault'],
             said.stderr)
 
-    def test_a_machine_that_another_program_has_is_waited_for_by_its_name(self):
+    def test_a_machine_that_another_program_has_is_told(self):
         pathlib.Path(self.folder, 'databases.vhdx').touch()
-        self.enterContext(mock.patch.object(database, 'PATIENCE', 0))
-        started = self.enterContext(mock.patch.object(place, 'machine_of', side_effect=OSError))
-        name = 'vtr-%d-vtr-test.lock' % os.getuid()
-        with database.lock(os.path.join(self.folder, name), 'it'), contextlib.redirect_stderr(
-                io.StringIO()):
-            with self.assertRaisesRegex(database.Missing, 'another program has the machine vtr-t'):
-                place.take('vtr-test', True, self.folder)
-            started.assert_not_called()
-            for other, windows in (('vtr-databases', True), ('qemu', False)):
-                with self.assertRaises(OSError):
-                    place.take(other, windows, self.folder)
-        for each in place.held:
-            each.close()
-        place.held.clear()
+        hv_run = in_hyperv.hv_run
+        self.enterContext(mock.patch.multiple(hv_run, LOCKS=self.folder, PATIENCE_S=0))
+        self.enterContext(mock.patch.object(in_hyperv.relay, 'build', lambda _: 'relay'))
+        with (hv_run.hold('vtr-test'), contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaisesRegex(database.Missing, 'another program has the machine vtr-t')):
+            place.take('vtr-test', True, self.folder)
 
     def test_nobody_waits_there_for_the_databases_in_wsl(self):
         self.enterContext(mock.patch.dict(os.environ, VTR_BENCH='/bench/check-tokio'))
@@ -248,7 +245,7 @@ class Taking(unittest.TestCase):
         class OnHyperV(Machine):
             def __init__(self, folder, cores, memory, seconds, machine):
                 made.append((cores, memory, seconds, machine))
-                super().__init__(self.data)
+                super().__init__(self.data, folder)
         self.enterContext(mock.patch.object(in_hyperv, 'Machine', OnHyperV))
         self.enterContext(mock.patch.object(place.atexit, 'register'))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
@@ -258,7 +255,6 @@ class Taking(unittest.TestCase):
             note = json.loads(pathlib.Path(os.environ[place.NOTE]).read_text(encoding='utf-8'))
             self.assertEqual((note['sets'], note['data'], note['kernel']), (sets, data, '6.8.0-9'))
             self.assertEqual((note['cores'], note['memory']), (3, 3072))
-            place.held.pop().close()
         self.assertEqual(made, [(2, 4096, 3600, 'vtr-test'), (2, 2048, 43200, 'vtr-databases')])
 
     def test_a_note_whose_program_has_ended_is_told(self):
@@ -315,9 +311,9 @@ class InTheSuite(unittest.TestCase):
 class Machine:
     """One that has started, with its data on `data`."""
 
-    def __init__(self, data):
+    def __init__(self, data, folder):
         self.data, self.way = data, mock.Mock(key='', host_key='', way=[])
-        self.way.path = lambda name: os.path.join(place.LOCKS, name)
+        self.way.path = lambda name: os.path.join(folder, name)
 
     def __enter__(self):
         return self
@@ -366,7 +362,6 @@ def machine_of(name, folder):
     print('started', name, flush=True)
     return Machine(), None
 place.machine_of = machine_of
-place.LOCKS = sys.argv[1]
 place.take('vtr-databases', True, sys.argv[1])
 subprocess.run([sys.executable, '-c', """
 import place

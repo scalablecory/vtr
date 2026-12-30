@@ -2,10 +2,7 @@
 
 The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py starts it. Windows
 reaches that machine, and WSL does not, so the load tool runs on Windows too. The machine calls
-PostgreSQL and memcached in WSL itself, at WSL's own address and at DATABASES: Windows has to pass
-on what goes from its one network to the other, and WSL's firewall has to let those two ports in
-(README.md of load/, "vtr's shop on Hyper-V"). With --databases both are in another machine beside
-it, at that one's address, and nothing of this is needed.
+PostgreSQL and memcached itself, which are in another one beside it (--databases, machine/place.py).
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
@@ -23,18 +20,17 @@ import time
 import database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.join(ROOT, 'tools/hyperv'))
+import hv_run  # noqa: E402
+
 IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 CURL = '/mnt/c/Windows/System32/curl.exe'  # Windows' own
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
 MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2 take 2,500
-# PostgreSQL's and memcached's ports for a machine there. A rule of WSL's firewall names them.
-DATABASES = 25432, 21211
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
           "moment which coroutine runs, which vtr's programs for Linux and Windows leave out.")
-IN_WSL = ('It calls the databases in WSL itself, over a network that Windows makes between the '
-          'two.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
@@ -55,15 +51,11 @@ class HyperV:
     ports = (80, 8080, 443, 9000)  # in the order of NAMES
     listens = '0.0.0.0'
     http3 = True
+    elsewhere = True  # it does not reach databases in WSL
 
     def __init__(self, image, command=None, runner=RUNNER):
         self.image, self.runner = image, runner
         self.command = command or [sys.executable, os.path.join(ROOT, 'tools/hyperv/hv_run.py')]
-
-    @staticmethod
-    def open(databases):
-        """Before the databases start: they are to be where the machine calls them."""
-        databases.open_to_windows(DATABASES)
 
     def start(self, words, files, cores, log):
         """`files` are the options whose value is a file; the machine has no files, so their texts
@@ -85,13 +77,15 @@ class HyperV:
         try:
             with open(disk, 'wb', closefd=False) as f:
                 f.write(mkvhdx.fixed_vhdx(mkvhdx.gpt_disk(esp)))
-            self.process = subprocess.Popen(
+            self.process = hv_run.started(
                 [*self.command, '/proc/self/fd/%d' % disk, '--network', '--memory', str(MEMORY),
-                 '--cores', str(cores), '--seconds', str(LONGEST), '--until', ENDED],
+                 '--cores', str(cores), '--seconds', str(LONGEST), '--until', ENDED], 'vtr-test',
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[disk],
                 # Not ended with us by a signal: it deletes the copy of the image, once the machine
                 # has ended.
                 start_new_session=True)
+        except hv_run.Busy as why:
+            raise database.Missing(str(why)) from why
         finally:
             os.close(disk)
 
@@ -128,14 +122,11 @@ class Here:
     which starts QEMU, or a test's."""
     listens = '127.0.0.1'
     http3 = False  # Windows reaches ports of WSL by TCP alone
+    elsewhere = False  # the databases are at 127.0.0.1, where the program finds them
 
     def __init__(self, command):
         self.command = command
         self.ports = [database.free_port() for _ in NAMES]
-
-    @staticmethod
-    def open(databases):
-        """They are at 127.0.0.1, where the program finds them."""
 
     def start(self, words, _, cores, log):
         """On one core it is started as before there were more."""

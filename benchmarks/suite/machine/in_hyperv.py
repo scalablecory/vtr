@@ -47,9 +47,12 @@ class Machine:
                  '--cores', str(cores), '--seconds', str(seconds), '--machine', machine]
         for each in UNTIL:
             words += ['--until', each]
-        # Not ended with us: it deletes its copy of the disk once the machine has ended.
-        self.process = subprocess.Popen(words, stdin=subprocess.DEVNULL, stdout=self.log,
-                                        stderr=self.log, start_new_session=True)
+        try:
+            # Not ended with us: it deletes its copy of the disk once the machine has ended.
+            self.process = hv_run.started(words, machine, stdin=subprocess.DEVNULL,
+                                          stdout=self.log, stderr=self.log, start_new_session=True)
+        except hv_run.Busy as why:
+            raise control.database.Missing(str(why)) from why
 
     def runs(self, number):
         return glob.glob(os.path.join(glob.escape(str(self.runner)), 'out', 'r*-%s' % number,

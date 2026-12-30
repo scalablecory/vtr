@@ -79,6 +79,9 @@ class Test(unittest.TestCase):
         for name, value in (('WINDOWS', '/'), ('START', 10), ('END', 10),
                             ('CURL', self.path('curl'))):
             self.put(on_hyperv.__dict__, name, value)
+        locks = tempfile.TemporaryDirectory(prefix='on-hyperv-test-')
+        self.addCleanup(locks.cleanup)
+        self.put(on_hyperv.hv_run.__dict__, 'LOCKS', locks.name)  # a real run has the others
         self.log = open(self.path('log'), 'wb')  # noqa: SIM115 - for the whole case
         self.addCleanup(self.log.close)
         self.addCleanup(self.write, 'stop', '')  # whatever a case left
@@ -130,6 +133,16 @@ class Test(unittest.TestCase):
         os.remove(self.path('called'))
         machine.kill()  # it has ended: another machine may have its address now
         self.assertFalse(os.path.exists(self.path('called')))
+
+    def test_another_run_of_the_machine_is_waited_for_aloud(self):
+        """suite_check.py passes on the lines of its parts that begin so."""
+        self.put(on_hyperv.hv_run.__dict__, 'PATIENCE_S', 0.1)
+        said = io.StringIO()
+        with (on_hyperv.hv_run.hold('vtr-test'), contextlib.redirect_stderr(said),
+              self.assertRaisesRegex(database.Missing, 'another program has the machine vtr-test')):
+            self.machine()
+        self.assertTrue(said.getvalue().startswith(database.WAITS))
+        self.assertFalse(os.path.exists(self.path('given')))
 
     def test_a_program_in_wsl_is_ended_the_same_way(self):
         self.write('here.py', HERE_RUN)

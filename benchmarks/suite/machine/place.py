@@ -31,9 +31,7 @@ CORES = 2
 # databases, so they are in its memory too: that is why it has more.
 MACHINES = {'vtr-test': (3600, 4096), 'vtr-databases': (43200, 2048)}
 QEMU = 'qemu'  # a trial without Windows, for servers in WSL
-LOCKS = '/tmp'  # one for all checkouts, whatever VTR_BENCH says
 SYSTEM = re.compile(r'(\S+), (\d+) cores, (\d+) MiB, data on (.+)')  # as machine.py says it
-held = []  # the lock of the machine, until this program has ended
 SETS = 2  # of the databases at once, by the machine's memory; one where they are in it
 
 
@@ -108,9 +106,13 @@ class Place:
             raise database.Missing('the databases\' machine is not to be measured: ' + wrong)
 
 
-def of():
-    """The Place, or None: the databases run in WSL."""
+def of(elsewhere=False):
+    """The Place, or None: the databases run in WSL. Raises database.Missing instead of None for
+    servers `elsewhere`, on Windows or on Hyper-V, which do not reach them there."""
     name = os.environ.get(NOTE)
+    if elsewhere and not name:
+        raise database.Missing('servers on Windows and on Hyper-V do not reach databases in WSL: '
+                               '--databases %s starts a machine for them' % ' or '.join(MACHINES))
     return place_in(name) if name else None
 
 
@@ -147,6 +149,7 @@ def take(name, windows, folder=FOLDER):
     NAME; None leaves them where they are. `windows` says where the servers run. Raises
     database.Missing."""
     if not name:
+        of(windows)
         return
     if name not in (*MACHINES, QEMU):
         raise database.Missing('--databases takes one of %s, not "%s"' % (
@@ -160,9 +163,6 @@ def take(name, windows, folder=FOLDER):
         raise database.Missing('the databases\' machine has no disk yet: '
                                'benchmarks/suite/machine/make_disk.py --folder %s makes it' %
                                os.path.relpath(folder))
-    if name != QEMU:  # there is one of that name; a trial in QEMU has its own
-        held.append(database.lock(os.path.join(LOCKS, 'vtr-%d-%s.lock' % (os.getuid(), name)),
-                                  'the machine ' + name))
     print('starting the databases\' machine (%s)' % name, file=sys.stderr, flush=True)
     its, pairs = machine_of(name, folder)
     its.__enter__()

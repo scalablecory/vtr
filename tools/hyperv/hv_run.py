@@ -11,11 +11,14 @@ usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [
        hv_run.py --check [--machine NAME] [--runner FOLDER]
 --machine is vtr-test, or vtr-databases, which can run beside it.
 --check starts no VM: the runner only says whether it could.
+One run at a time has the machine of a name, whichever checkout it is from. The next one says that
+it waits, and gives up after two minutes.
 --screens writes the pictures that the action screenshot took to FOLDER, as PNG files.
 Exit status: 0 if the run ended as it should, every --expect was said and the bytes of every
 picture were understood, else 1.
 """
 import argparse
+import fcntl
 import json
 import os
 import pathlib
@@ -34,6 +37,43 @@ MACHINES = {
                       r'\vtr\hyperv-databases')}
 SCHTASKS = '/mnt/c/Windows/System32/schtasks.exe'
 RUN_MARGIN_S = 90  # to make the VM, and to delete it
+LOCKS = '/tmp'  # one folder for all checkouts
+PATIENCE_S = 120  # for another run of the same machine
+
+
+class Busy(Exception):
+    """Another run has the machine; the text is for a person."""
+
+
+def hold(machine, held=None):
+    """The open file whose lock keeps other runs from the machine of this name, until the last copy
+    of it is closed. `held` is one that the caller of this program has. Raises Busy."""
+    file = (open(os.path.join(LOCKS, 'vtr-%d-%s.lock' % (os.getuid(), machine)), 'w',
+                 encoding='ascii') if held is None else os.fdopen(held, 'w', encoding='ascii'))
+    end, told = time.monotonic() + PATIENCE_S, False
+    while True:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return file
+        except OSError:
+            if time.monotonic() > end:
+                file.close()
+                raise Busy('another program has the machine %s, and had for %d s' % (
+                    machine, PATIENCE_S)) from None
+            if not told:  # it begins as the lines of benchmarks/suite/database.py do
+                print('waiting for another program: it has the machine %s; %d s at most' % (
+                    machine, PATIENCE_S), file=sys.stderr, flush=True)
+                told = True
+            time.sleep(0.5)
+
+
+def started(words, machine, pass_fds=(), **options):
+    """Starts this program by `words` and gives it the machine's lock, which it keeps until the VM
+    is gone, also when its caller has ended. So the caller waits for another run here, and not for
+    a console that does not begin. `options` are subprocess.Popen's. Raises Busy."""
+    with hold(machine) as lock:
+        return subprocess.Popen([*words, '--held', str(lock.fileno())],
+                                pass_fds=[*pass_fds, lock.fileno()], **options)
 
 
 def wsl_path(windows):
@@ -68,6 +108,7 @@ def parse(argv):
     ap.add_argument('--screens', type=pathlib.Path)
     ap.add_argument('--machine', choices=MACHINES, default='vtr-test')
     ap.add_argument('--runner', type=pathlib.Path, help='its folder, where it is another one')
+    ap.add_argument('--held', type=int, help=argparse.SUPPRESS)  # the lock's file, from started()
     args = ap.parse_args(argv)
     if bool(args.image) == args.check:
         ap.error('an image, or --check')
@@ -183,7 +224,11 @@ def main(argv=None, start=start_task):
     if installed.get('vm', 'vtr-test') != args.machine:
         sys.exit('hv_run: the runner in %s is for %s' % (args.runner, installed.get('vm')))
     inbox = wsl_path(installed['inbox'])
-    ended, files = run(args, inbox, start)
+    try:
+        with hold(args.machine, args.held):
+            ended, files = run(args, inbox, start)
+    except Busy as why:
+        sys.exit('hv_run: %s' % why)
 
     console = files / 'console.txt'
     said = console.read_text(errors='replace') if console.exists() else ''

@@ -13,6 +13,9 @@ benchmarks/suite/suite.py FOLDER --windows --databases vtr-databases
 benchmarks/suite/conformance.py --databases vtr-databases SERVER.exe
 ```
 
+Servers on Windows and on Hyper-V are refused without `--databases`, since they do not
+reach databases in WSL.
+
 Each of them starts the machine, and turns it off when it ends. On Hyper-V that needs the
 runners of `tools/hyperv/README.md`, once installed. `--databases vtr-test` takes the
 machine that is there for images, for an hour at most. `--databases qemu` is a trial for
@@ -88,5 +91,5 @@ is started from this disk; it opens nothing else.
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a killed program's ssh ends, that a lost control is said before anybody waits for the
 machine, which calls are taken, which reason is told first, how a capture is read, that a
-start with a delay or a capture is refused, and that two programs do not start one machine
-at once. `tests/mutations.json` has the faults they were seen to find.
+start with a delay or a capture is refused, and what is said when another program has the
+machine. `tests/mutations.json` has the faults they were seen to find.

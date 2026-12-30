@@ -1,6 +1,35 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "(os.getuid(), machine)), 'w',",
+    "to": "(os.getuid(), 'machine')), 'w',",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "who wants one machine waits for the other"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "        with hold(args.machine, args.held):",
+    "to": "        if True:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "two runs write one request file, and one of them waits for a result that never comes"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "'--held', str(lock.fileno())]",
+    "to": "'--cores', '1']",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "timeout": 20,
+    "why": "a run waits for the lock that its caller took for it"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            if time.monotonic() > end:",
+    "to": "            if True:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a run gives up while the one before it still deletes its machine"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "    if bool(args.image) == args.check:",
     "to": "    if False:",
     "cmd": "python3 tools/tests/test_hv_run.py",

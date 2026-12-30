@@ -67,7 +67,7 @@ def on_windows(command, program, more):
     """Runs a program of Windows that makes `program`; `more` is for its environment."""
     built.forget(program)
     with subprocess.Popen(command, cwd='/mnt/c', stdin=subprocess.PIPE,  # which our end closes
-                          env={**os.environ, **more, 'WSLENV': ':'.join(more)}) as builder:
+                          env=database.environment_for('cmd.exe', more)) as builder:
         if builder.wait() != 0:
             raise subprocess.CalledProcessError(builder.returncode, command)
     os.chmod(program, 0o755)  # Windows writes it, without the right to run

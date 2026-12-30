@@ -244,7 +244,7 @@ builds them.
 ### Is anything left when a run ends?
 
 ```sh
-python3 benchmarks/suite/suite_ends.py              # and with --windows
+python3 benchmarks/suite/suite_ends.py    # and with --windows --databases vtr-databases
 ```
 
 This starts the suite with real programs, ends it during a load and during the look at the
@@ -258,16 +258,15 @@ program and the databases were not apart.
 ```sh
 tools/check.py build -p windows-clang load,shop
 python3 benchmarks/suite/servers/build.py tokio-windows     # and aspnet-windows
-python3 benchmarks/suite/suite_check.py FOLDER --windows
+python3 benchmarks/suite/suite_check.py FOLDER --windows --databases vtr-databases
 ```
 
 `suite.py` has `--windows` too. Both are typed in WSL and run the servers and this program
 as programs of Windows, each in a job object on its own processors, without a window, over
-127.0.0.1. PostgreSQL and memcached stay in WSL, where a script (`../looks.py`) tells this
-program how much they compute. Every server calls the two itself, at the address that WSL
-has on its own network with Windows: they listen there too as long as such a run lasts,
-and nothing stands between them and a server. PostgreSQL lets the servers' user in there,
-with its password, and memcached has none, so all that they hold is made up.
+127.0.0.1. PostgreSQL and memcached have a machine of their own (`../machine/README.md`),
+where a script (`../looks.py`) tells this program how much they compute. Every server
+calls the two itself, at that machine's address. Without `--databases` such a run is
+refused: a server on Windows does not reach databases in WSL.
 
 Windows has 16,384 ports for the connections of all programs together, a browser's too.
 So this program ends its connections there with a reset, which gives the port back at
@@ -279,16 +278,13 @@ and not 20,000, and has one such load at a time.
 ```sh
 tools/check.py build -p windows-clang load
 tools/check.py build -p kvm-x86_64 shop_hyperv
-python3 benchmarks/suite/suite_check.py FOLDER --hyperv
+python3 benchmarks/suite/suite_check.py FOLDER --hyperv --databases vtr-databases
 ```
 
 This starts vtr's shop as a machine of its own, without an operating system, and adds a
 column to the table for Windows. This program runs on Windows and asks the machine over
-Hyper-V's Default Switch. The machine calls PostgreSQL and memcached in WSL itself, at
-WSL's address and the ports 25432 and 21211. As Windows is installed, nothing gets there:
-an administrator has to let Windows forward from the Default Switch to WSL's, and WSL's
-firewall let in TCP at these two ports. The suite changes neither setting. When a program
-in WSL has one of the ports, it names that program and stops.
+Hyper-V's Default Switch. The machine calls PostgreSQL and memcached itself, which are in
+another machine beside it, `vtr-databases`.
 
 How much the machine computes it says itself, and that is up to 14 points off from what
 its host counts (`../servers/vtr/README.md`): its shares are not to be compared with those
@@ -410,7 +406,8 @@ no fault then.
 ### Where does a server spend its time?
 
 ```sh
-python3 benchmarks/suite/suite_trace.py vtr --windows --counters core
+python3 benchmarks/suite/suite_trace.py vtr --windows --databases vtr-databases \
+    --counters core
 python3 benchmarks/suite/suite_trace.py vtr --rate 50% --scenario buy --way https
 ```
 

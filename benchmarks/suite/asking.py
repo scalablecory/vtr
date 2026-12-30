@@ -110,13 +110,13 @@ class Relay:
     Never under load: with 100 requests at once these threads kept some answers of memcached for
     more than a second, which the server then no longer waited for."""
 
-    def __init__(self, target, host='127.0.0.1'):
-        """`target` is the database's port; at `host` the server finds the relay."""
+    def __init__(self, target):
+        """`target` is the database's port."""
         self.target, self.held, self.noted = target, 0, bytearray()
         self.order, self.trips = threading.Lock(), None
         self.pid = None  # the server's, where it is a program of this Linux
         self.servers = {}  # each connection, and whether it has sent nothing yet
-        self.listener = socket.create_server((host, 0), backlog=1024)
+        self.listener = socket.create_server(('127.0.0.1', 0), backlog=1024)
         self.port = self.listener.getsockname()[1]
         self.start(self.accept)
 
