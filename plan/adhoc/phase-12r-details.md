@@ -1095,6 +1095,13 @@ had one with the new version and 5 of 20 with the old. Whether the server, the d
 in WSL or another program makes them is not known; a quiet PC would tell first whether
 they come at all.
 
+**`databases_test` failed once,** in `check.py done` on 2026-12-30, in the case of a port
+that a machine needs: right after the test had closed its port 44795, `refuse_taken()`
+found it taken, and `ss` named no program that listens there. After it the case passed 60
+of 60 alone, 13 of 13 in the whole test, and 184 of 184 beside five tests of the load
+tool. The port is from the range that the system gives to any program, so another may have
+taken it in that moment; that is suspected and not shown.
+
 ## A statement's first use
 
 `POST /orders` on a connection that has not seen the shop's statements yet, counted on the

@@ -155,7 +155,7 @@ for each core. For the owner: point it at any server and read the table.
       - [ ] That this was the one start by HTTP/3 without an answer is
             [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
     - [x] No look [stops it](adhoc/phase-12r-details.md#the-tool-stood-still) now.
-      - [ ] Unexplained: a P99 over 5 ms in 5 of 30 runs.
+      - [ ] Unexplained: a P99 over 5 ms in 5 of 30 runs; one failed `databases_test`.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
