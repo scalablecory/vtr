@@ -1,10 +1,17 @@
-# Runs one test image in one Hyper-V VM, then deletes the VM. Started elevated by the
-# scheduled task \vtr\hyperv-runner, which an unelevated process of the same user may start.
+# Runs one image in one Hyper-V VM, then deletes the VM. It is installed twice, once for each
+# name in $machines, each in a folder of its own with an inbox of its own. Two scheduled tasks
+# start it elevated, which an unelevated process of the same user may do. So one VM of each
+# name can run at a time, beside the other.
 #
-# It takes no command line. The request is INBOX\request.json; whatever is not listed in
-# read_request is refused. It touches only a VM named vtr-test that carries this script's
-# mark, and only files under its own folder, which needs administrator rights to change.
-param([switch]$CheckOnly) # reads and checks the request, and does nothing else
+# The tasks give it no words. The request is INBOX\request.json; whatever is not listed in
+# read_request is refused. It touches only the VM that this folder's config.json names, and
+# only when that carries this script's mark, and only files under its own folder, which needs
+# administrator rights to change.
+[CmdletBinding()] # so that a word it does not know is refused, not dropped
+param(
+  [switch]$CheckOnly, # reads and checks the request, and does nothing else
+  [switch]$Ready,     # for install.ps1: whether this copy could run here; changes nothing
+  [switch]$Clear)     # for install.ps1: deletes this copy's VM if one was left, and its files
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -12,9 +19,20 @@ $ErrorActionPreference = 'Stop'
 # The folder by the system's call, not by a variable that the user's settings can replace.
 $env:PSModulePath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules'
 
-$vm_name = 'vtr-test'
+# What a request may ask of each machine. The databases' lives beside many runs of the other
+# and gets no events, and has a second disk for its data: blank, of a size that is not the
+# caller's, a file that grows as the VM writes it. room is what the drive must have free for it.
+$machines = @{
+  'vtr-test' = @{ seconds = 3600; memory_mb = 4096; cores = 8; events = $true; data = 0; room = 0 }
+  'vtr-databases' = @{ seconds = 43200; memory_mb = 4096; cores = 4; events = $false; data = 16GB; room = 32GB }
+}
 $mark = 'made by vtr hyperv-runner; deleted after each run'
 $root = $PSScriptRoot
+$config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
+$inbox = $config.inbox
+$vm_name = $config.vm
+if (@($machines.Keys) -cnotcontains $vm_name) { throw 'config.json names no machine of this script' }
+$limits = $machines[$vm_name]
 $work = Join-Path $root 'work'
 $out_root = Join-Path $root 'out'
 $image_bytes_max = 1GB
@@ -57,12 +75,12 @@ function read_request($path) {
         if ($value -isnot [string] -or $value -cnotmatch '\A[A-Za-z0-9_-]{1,60}\.vhdx\z') { throw 'bad image name' }
         $request.image = $value
       }
-      'seconds' { $request.seconds = whole_number $value 'seconds' 1 3600 }
+      'seconds' { $request.seconds = whole_number $value 'seconds' 1 $limits.seconds }
       'memory_mb' {
-        $request.memory_mb = whole_number $value 'memory_mb' 64 4096
+        $request.memory_mb = whole_number $value 'memory_mb' 64 $limits.memory_mb
         if ($value % 2) { throw 'memory_mb is odd' }
       }
-      'cores' { $request.cores = whole_number $value 'cores' 1 8 }
+      'cores' { $request.cores = whole_number $value 'cores' 1 $limits.cores }
       'network' {
         if ($value -isnot [bool]) { throw 'network is not true or false' }
         $request.network = $value
@@ -82,13 +100,14 @@ function read_request($path) {
         $order = 0 # of events with one time: Sort-Object alone does not keep it
         $request.events = @($value | ForEach-Object {
           if ($actions -cnotcontains $_.do) { throw 'unknown event' }
-          @{ at = (whole_number $_.at 'at' 0 3600); order = ($order++); do = [string]$_.do }
+          @{ at = (whole_number $_.at 'at' 0 $limits.seconds); order = ($order++); do = [string]$_.do }
         } | Sort-Object { $_.at }, { $_.order })
       }
       default { throw 'unknown field in the request' }
     }
   }
   if (-not $request.id -or -not $request.image) { throw 'id and image are needed' }
+  if (-not $limits.events -and ($request.events.Count -or $request.console_closed)) { throw 'this machine has no events' }
   return $request
 }
 
@@ -109,9 +128,16 @@ function copy_image($from, $to) {
   if ($disk.VhdType -ne 'Fixed' -or $disk.ParentPath) { throw 'the image is not a fixed disk' }
 }
 
-function remove_ours {
+# The VMs of this copy's name; another's is an error, and nothing is done to it.
+function ours {
   foreach ($vm in @(Hyper-V\Get-VM | Where-Object { $_.Name -eq $vm_name })) {
     if ($vm.Notes -cne $mark) { throw "there is a VM named $vm_name that is not this script's" }
+    $vm
+  }
+}
+
+function remove_ours {
+  foreach ($vm in @(ours)) {
     turn_off $vm
     Hyper-V\Remove-VM -VM $vm -Force
   }
@@ -168,6 +194,15 @@ function blank_disk($name, $bytes) {
   $path = Join-Path $work $name
   if (-not (Test-Path -LiteralPath $path)) { [void](Hyper-V\New-VHD -Path $path -SizeBytes $bytes -Fixed) }
   return $path
+}
+
+# The second disk of a machine that has one. It never takes the last room of the drive.
+function add_data($vm) {
+  $free = (Get-Volume -FilePath $work).SizeRemaining
+  if ($free -lt $limits.room) { throw "the data disk needs $($limits.room / 1GB) GB free on the drive of $work" }
+  $path = Join-Path $work 'data.vhdx'
+  [void](Hyper-V\New-VHD -Path $path -SizeBytes $limits.data -Dynamic)
+  Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -ControllerNumber 0 -ControllerLocation 1 -Path $path
 }
 
 function attach_disk($vm, $path) {
@@ -232,9 +267,13 @@ function do_event($vm, $what) {
   }
 }
 
-$config = Get-Content -LiteralPath (Join-Path $root 'config.json') -Raw | ConvertFrom-Json
-$inbox = $config.inbox
 if ($CheckOnly) { read_request (Join-Path $inbox 'request.json') | ConvertTo-Json -Depth 4; exit 0 }
+if ($Ready) {
+  if (@(ours).Count) { throw "$vm_name exists: a run goes on, or one was cut off" }
+  if (-not (Hyper-V\Get-VMSwitch -Name 'Default Switch')) { throw 'Hyper-V has no Default Switch' }
+  exit 0
+}
+if ($Clear) { remove_ours; exit 0 }
 
 $result = [ordered]@{ ok = $false; ended = ''; error = ''; seconds = 0; events = @() }
 $out = $null
@@ -260,6 +299,7 @@ try {
   if ($request.network) { Hyper-V\Add-VMNetworkAdapter -VM $vm -SwitchName 'Default Switch' }
   Hyper-V\Add-VMHardDiskDrive -VM $vm -ControllerType SCSI -Path $disk
   Hyper-V\Set-VMFirmware -VM $vm -EnableSecureBoot Off -FirstBootDevice (Hyper-V\Get-VMHardDiskDrive -VM $vm)
+  if ($limits.data) { add_data $vm }
   Hyper-V\Set-VMComPort -VM $vm -Number 1 -Path "\\.\pipe\$vm_name"
 
   $log = [IO.File]::Open((Join-Path $out 'console.txt'), 'CreateNew', 'Write', 'Read')

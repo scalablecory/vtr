@@ -4,13 +4,17 @@ calls over it (../there.py) and who takes them there (../serve.py). No machine a
 
 Usage: there_test.py
 """
+import contextlib
+import io
 import json
 import os
 import pathlib
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -18,6 +22,7 @@ MACHINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [MACHINE, os.path.dirname(MACHINE)]
 import control  # noqa: E402
 import database  # noqa: E402
+import in_hyperv  # noqa: E402
 import serve  # noqa: E402
 import there  # noqa: E402
 
@@ -69,6 +74,86 @@ class Connection(unittest.TestCase):
         self.assertEqual(len(self.masters()), 2)
         self.assertIn('-L /here:/there', self.masters()[1])
         self.assertNotIn('/gone', self.masters()[1])
+
+    def test_a_proxy_that_keeps_its_errors_open_is_not_waited_for(self):
+        ssh = pathlib.Path(self.calls.parent, 'ssh')
+        ssh.write_text(SSH.replace("write('alive')\n", "write('alive')\n    import subprocess\n"
+                                   "    subprocess.Popen(['sleep', '15'])\n"), encoding='utf-8')
+        begun = time.monotonic()
+        self.way.connect()
+        self.assertLess(time.monotonic() - begun, 10)
+        self.assertEqual(len(self.masters()), 1)
+
+    def test_it_says_whether_the_machine_was_told_to_end(self):
+        self.assertTrue(self.way.close(turn_off=True))
+        calls = self.calls.read_text(encoding='utf-8')
+        self.assertTrue(self.way.close(turn_off=True))
+        self.assertEqual(self.calls.read_text(encoding='utf-8'), calls)
+        lost = control.Control('key', 'ssh-ed25519 AAAA', ['-p', '7'])
+        with mock.patch.object(lost, 'connect', side_effect=control.Lost):
+            self.assertFalse(lost.close(turn_off=True))
+
+
+# Stands for hv_run.py: a console in the runner's folder, then it runs until it is told.
+RUN = '''import os, sys, time
+folder = sys.argv[sys.argv.index('--runner') + 1] + '/out/r1-%d' % os.getpid()
+os.makedirs(folder)
+with open(folder + '/console.txt', 'w') as console:
+    console.write(sys.argv[1])
+while not os.path.exists(sys.argv[2]):
+    time.sleep(0.02)
+'''
+
+
+class OnHyperV(unittest.TestCase):
+    def test_ssh_gets_one_command_that_leads_to_the_relay(self):
+        """As ssh starts it: by a shell, with `exec` before it."""
+        folder = folder_of(self)
+        there_, relay = pathlib.Path(folder, 'a folder'), pathlib.Path(folder, 'the relay')
+        there_.mkdir()
+        relay.write_text('#!/bin/sh\npwd\necho "$@"\n', encoding='utf-8')
+        relay.chmod(0o755)
+        with mock.patch.object(in_hyperv.relay, 'WINDOWS', str(there_)):
+            way = in_hyperv.way_in(relay, 60, '172.20.0.9')
+        said = subprocess.run(['sh', '-c', 'exec ' + way], capture_output=True, text=True,
+                              check=False)
+        self.assertEqual((said.stdout, said.stderr), ('%s\n60 tcp 172.20.0.9 22\n' % there_, ''))
+
+    def leave(self, told, console='databases: address 172.20.0.9\n', why=None):
+        """What is said while the machine is left, and before it has ended."""
+        folder = folder_of(self)
+        gone = os.path.join(folder, 'gone')
+        its = object.__new__(in_hyperv.Machine)
+        its.runner, its.earlier, its.seconds = folder, set(), 3600
+        its.way = mock.Mock(**{'close.return_value': told})
+        its.log = open(os.path.join(folder, 'log'), 'wb')
+        its.process = subprocess.Popen([sys.executable, '-c', RUN, console, gone, '--runner',
+                                        folder])
+        self.addCleanup(its.process.wait)
+        self.addCleanup(its.process.kill)
+        while not its.console():
+            time.sleep(0.02)
+        said, waited = io.StringIO(), []
+
+        def wait(patience):
+            waited.append((patience, said.getvalue()))
+        with (mock.patch.object(its.process, 'wait', wait),
+              contextlib.redirect_stderr(said)):
+            its.__exit__(None, why, None)
+        return waited
+
+    def test_a_machine_that_was_told_to_end_is_waited_for_in_silence(self):
+        self.assertEqual(self.leave(True), [(in_hyperv.END, '')])
+
+    def test_a_lost_control_is_said_before_the_wait(self):
+        ((patience, said),) = self.leave(False, why=control.Lost('ssh is gone'))
+        self.assertEqual(patience, in_hyperv.ALONE)
+        self.assertIn('ssh is gone', said)
+        self.assertIn('ten minutes after its last connection', said)
+
+    def test_a_machine_that_went_by_itself_is_named(self):
+        ((_, said),) = self.leave(False, 'databases: ended: nobody controlled this machine\n')
+        self.assertIn('turned itself off: nobody controlled', said)
 
 
 class There(unittest.TestCase):

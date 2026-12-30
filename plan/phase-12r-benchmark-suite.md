@@ -162,7 +162,9 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] The databases have a machine of their own on Hyper-V (the owner, 2026-12-30:
           "just install them on hyper-v";
           [steps](adhoc/phase-12r-details.md#the-databases-own-machine)).
-      - [x] Its disk and the way into it work in QEMU (`databases_there_test`).
+      - [x] Its disk and the way into it work in QEMU (`databases_there_test`), and on
+            Hyper-V as `vtr-test` (2026-12-30).
+      - [ ] The runner for two machines is read and installed.
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [x] 10,000 connections by h2 lose no request, 4 of 4 runs, at 16,000 to 19,000 a
             second: RAM below 4 GiB was uncached

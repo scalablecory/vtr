@@ -5,7 +5,7 @@ Windows or are a machine of Hyper-V. A server calls the machine's own address, a
 program of the suite stands in between. The versions, settings and data are those of the
 databases in WSL: `../database.py` itself runs in the machine.
 
-It has been tried in QEMU. The suite does not use it yet.
+It has been tried in QEMU and on Hyper-V. The suite does not use it yet.
 
 ## Make the disk
 
@@ -46,7 +46,8 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases) and `databases_there_test` (6 cases) run no machine:
+`databases_machine_test` (10 cases) and `databases_there_test` (12 cases) run no machine:
 which disk is formatted, when the machine ends, how its console is read, that a broken ssh
-is made again with its sockets, and which calls are taken. `tests/mutations.json` has the
-faults they were seen to find.
+is made again with its sockets, that a lost control is said before anybody waits for the
+machine, and which calls are taken. `tests/mutations.json` has the faults they were seen
+to find.

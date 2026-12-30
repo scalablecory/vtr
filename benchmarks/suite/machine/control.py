@@ -37,6 +37,7 @@ class Control:
     def __init__(self, key, host_key, way):
         self.folder = tempfile.mkdtemp(prefix='vtr-db-')  # short: a socket's name has 108 bytes
         self.forwards = []
+        self.closed = self.told = False
         known = os.path.join(self.folder, 'known')
         with open(known, 'w', encoding='ascii') as f:
             f.write('databases %s\n' % host_key)
@@ -64,11 +65,21 @@ class Control:
         # The socket of an ssh that was killed: a new one would run without its own.
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.path('master'))
-        done = self.ssh('-M', '-N', '-f', *self.way, *itertools.chain(*self.forwards),
-                        'root@databases', stdin=subprocess.DEVNULL, timeout=PATIENCE + 10)
-        if done.returncode != 0:
-            raise Lost('the databases\' machine lets nobody in: %s'
-                       % done.stderr.decode(errors='replace').strip())
+        # Into a file: the ProxyCommand lives as long as the connection and keeps what it was given
+        # as its errors, so a pipe would never end.
+        with tempfile.TemporaryFile() as said:
+            try:
+                done = subprocess.run(
+                    [*self.words, '-M', '-N', '-f', *self.way, *itertools.chain(*self.forwards),
+                     'root@databases'], stdin=subprocess.DEVNULL, stdout=said, stderr=said,
+                    timeout=PATIENCE + 10, check=False)
+            except subprocess.TimeoutExpired:
+                raise Lost('the databases\' machine did not answer in %d s'
+                           % (PATIENCE + 10)) from None
+            said.seek(0)
+            if done.returncode != 0:
+                raise Lost('the databases\' machine lets nobody in: %s'
+                           % said.read().decode(errors='replace').strip())
 
     def run(self, *command, text='', user='root', check=True):
         """A command in the machine, to its end; what it printed."""
@@ -111,14 +122,18 @@ class Control:
                 os.unlink(here)
 
     def close(self, turn_off=False):
-        """`turn_off` ends the machine too."""
+        """`turn_off` ends the machine too; returns whether it was told. A second call does
+        nothing more."""
+        if self.closed:
+            return self.told
+        self.closed = True
         if turn_off:
-            try:
+            with contextlib.suppress(Lost):  # it is off already, or ends by itself
                 self.run('systemctl', '--no-block', 'poweroff', check=False)
-            except (Lost, subprocess.TimeoutExpired):
-                pass  # it is off already, or ends by itself
+                self.told = True
         self.ssh('-O', 'exit', 'databases')
         shutil.rmtree(self.folder, ignore_errors=True)
+        return self.told
 
 
 def wait_for(console, seconds, ended=lambda: False):

@@ -14,11 +14,29 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 - `--event SECONDS:ACTION` does something to the running VM ("Actions").
 - `--cores N` and `--memory MB` give it 1 to 8 processors and 64 to 4096 MiB.
 - `--console-closed` starts it with nothing connected to its console.
-- The VM is deleted after each run, and one run goes on at a time.
+- `--machine vtr-databases` boots it in the second VM, which can run beside the first one,
+  `vtr-test` ("The two machines").
+- The VM is deleted after each run, and each of the two has one run at a time.
 - WSL cannot reach the VM's address: Windows does not route between the two networks. A
   client on Windows can, such as its `curl.exe`; a client in WSL goes through `relay.py`.
   What the console has said so far is in `out\ID\console.txt` in the runner's folder while
   the run goes on.
+
+## The two machines
+
+| | `vtr-test` | `vtr-databases` |
+|---|---|---|
+| For | images under test | the benchmark suite's databases (`benchmarks/suite/machine/`) |
+| Longest run | 1 hour | 12 hours |
+| Memory, at most | 4096 MiB | 4096 MiB |
+| Processors, at most | 8 | 4 |
+| Actions | yes | none |
+| Second disk | none | blank, 16 GiB; its file grows as it is written, and is refused where the drive has less than 32 GiB free |
+| Folder in `C:\Program Files` | `vtr-hyperv` | `vtr-hyperv-databases` |
+| Task | `\vtr\hyperv-runner` | `\vtr\hyperv-databases` |
+
+A request cannot name the machine or change a limit: both are in `runner.ps1`, and each
+folder's `config.json` says which machine it has.
 
 ## Actions
 
@@ -58,19 +76,21 @@ length, says what it found, and copies a picture that it cannot explain as it is
 
 ## What the runner may do
 
-`runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no
-command line: it reads one request from the inbox and refuses whatever it does not know.
-It touches one VM, `vtr-test`, and only if that carries its mark. It boots a private copy
-of the image, which has to be a fixed VHDX with no parent. It and its results are in
-`C:\Program Files\vtr-hyperv`, where only an administrator can change them.
+`runner.ps1` runs elevated, as a scheduled task for each of the two machines. The tasks
+give it no words: it reads one request from its inbox and refuses whatever it does not
+know. It touches the one VM of its folder, and only if that carries its mark. It boots a
+private copy of the image, which has to be a fixed VHDX with no parent. It and its results
+are in its folder in `C:\Program Files`, where only an administrator can change them.
 
-So any program of that user can boot an image in that VM, on the Default Switch. That is
-the whole of what installing it gives away.
+So any program of that user can boot an image in each of the two VMs, on the Default
+Switch: the second for up to 12 hours, with 4 processors, 4 GiB of memory and 16 GiB of
+disk. That is the whole of what installing it gives away.
 
 ## What the installed runner cannot do
 
-The installed runner is the copy here (2026-12-22, Windows build 26300): its sha256 begins
-4971ee14.
+On this PC (Windows build 26300) the runner installed on 2026-12-22 is an earlier one,
+whose sha256 begins 4971ee14: it has `vtr-test` alone. What follows was seen with that
+one.
 
 - **The first text after a reset** is lost, until the runner has found the pipe again. In
   a run with five resets each boot after one lacked its beginning: three lines at best,
@@ -101,8 +121,19 @@ powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
   -Inbox C:\path\to\inbox -Sha256 HASH
 ```
 
-The same with `-Remove` takes the task and the folder away, results included. A new
-version of `runner.ps1` is installed by removing the old one first.
+The second machine's inbox is beside it, with `-databases` behind its name.
+
+A new version is installed by the same command. It puts the new copies beside what is
+there, asks each whether it could run here, and only then lets them take the old ones'
+place. When a step fails, what was there before is back, and the message says so. Results
+are kept. Starting it again does no harm. It refuses while a run goes on.
+
+`-Remove` alone, elevated, takes both tasks and both folders away, results included, and a
+VM of the runner's that a cut-off run left:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install.ps1 -Remove
+```
 
 The task starts the runner through `conhost.exe --headless`, so that no window opens. A task
 installed before 2026-12-24 flashes one at each run: install it again.
@@ -127,4 +158,7 @@ installed before 2026-12-24 flashes one at each run: install it again.
 - `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
   fake console: the order of the events, the console's resets and stalls, the clean-up. It
   does not show whether the real Hyper-V accepts each command.
-- `install.ps1`: installs or removes it.
+- `install.ps1`: installs both copies of it or removes them.
+- `install_check.ps1`: runs that unelevated on Windows, by hand, against a fake scheduler
+  and a fake Hyper-V: over an older installation, after a cut-off one, and with steps that
+  fail.

@@ -1,5 +1,6 @@
 # Runs runner.ps1, the copy beside this file, unmodified and unelevated, against a fake Hyper-V
-# module and a fake COM1 pipe: fourteen runs, about 90 s. A manual check, for Windows PowerShell.
+# module and a fake COM1 pipe, under both names that it can have: 18 runs, about 75 s. A
+# manual check, for Windows PowerShell. The machine of the other name runs all the while.
 #
 #   powershell -ExecutionPolicy Bypass -File runner_check.ps1 -Folder C:\a\new\folder
 #
@@ -13,18 +14,24 @@ $ErrorActionPreference = 'Stop'
 if (Test-Path -LiteralPath $Folder) {
   if (Get-ChildItem -LiteralPath $Folder -Force) { throw "$Folder is not empty" }
 }
-foreach ($name in 'inbox', 'work', 'out') {
-  [void](New-Item -ItemType Directory -Force -Path (Join-Path $Folder $name))
+[void](New-Item -ItemType Directory -Force -Path $Folder)
+$everything = (Resolve-Path -LiteralPath $Folder).ProviderPath
+
+# From here on $Folder is one copy of the runner, and $inbox its requests.
+function use_copy($vm) {
+  $script:Folder = Join-Path $everything $vm
+  $script:inbox = Join-Path $Folder 'inbox'
+  foreach ($name in 'inbox', 'work', 'out') { [void](New-Item -ItemType Directory -Force -Path (Join-Path $Folder $name)) }
+  Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Folder
+  @{ inbox = $inbox; vm = $vm } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Encoding UTF8
+  [IO.File]::WriteAllText((Join-Path $inbox 'i.vhdx'), 'vhdxfile, a fake')
+  $global:fake.name = $vm
 }
-$Folder = (Resolve-Path -LiteralPath $Folder).ProviderPath
-$inbox = Join-Path $Folder 'inbox'
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $Folder
-@{ inbox = $inbox } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $Folder 'config.json') -Encoding UTF8
-[IO.File]::WriteAllText((Join-Path $inbox 'i.vhdx'), 'vhdxfile, a fake')
 
 # What the fake VM is, and what was asked of it. unheard, stalled and left count what its
 # console met: 20 ms with nobody connected, 20 ms with a full pipe, a reader that went.
 $global:fake = [hashtable]::Synchronized(@{
+    name = ''; free = 100GB; harmed = 0 # of the drive; and how often the other machine was touched
     state = 'None'; boots = 0; notes = ''; disk = $null; mac = $null; macs = 0
     calls = New-Object Collections.ArrayList
     sizes = New-Object Collections.ArrayList
@@ -32,7 +39,13 @@ $global:fake = [hashtable]::Synchronized(@{
     stopping = 0 }) # how many more times a VM that turns off says that it still does
 
 New-Module -Name 'Hyper-V' -ScriptBlock {
-  function vm { [pscustomobject]@{ Name = 'vtr-test'; Id = 'id'; Notes = $global:fake.notes; State = $global:fake.state } }
+  function vm { [pscustomobject]@{ Name = $global:fake.name; Id = 'id'; Notes = $global:fake.notes; State = $global:fake.state } }
+  # The other machine: it carries the same mark, and runs.
+  function other_vm {
+    $name = $(if ($global:fake.name -eq 'vtr-test') { 'vtr-databases' } else { 'vtr-test' })
+    [pscustomobject]@{ Name = $name; Id = 'other'; Notes = 'made by vtr hyperv-runner; deleted after each run'; State = 'Running' }
+  }
+  function not_other($vm) { if ($vm -and $vm.Id -ne 'id') { ++$global:fake.harmed; throw 'the other machine was touched' } }
   function log($text) { [void]$global:fake.calls.Add($text) }
   function leaf($path) { Split-Path $path -Leaf }
 
@@ -43,10 +56,14 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   function Get-VM {
     param($Id)
     if ($global:fake.state -eq 'Stopping' -and --$global:fake.stopping -le 0) { $global:fake.state = 'Off' }
+    if (-not $Id) { other_vm }
     if ($global:fake.state -ne 'None') { vm }
   }
+  function Get-VMSwitch { param($Name) $Name }
   function New-VM {
     param($Name, $Generation, $MemoryStartupBytes, [switch]$NoVHD, $Path)
+    if ($Name -cne $global:fake.name) { ++$global:fake.harmed }
+    log "New-VM $Name"
     $global:fake.state = 'Off'
     $global:fake.mac = 'first'
     vm
@@ -57,12 +74,14 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   }
   function Remove-VM {
     param($VM, [switch]$Force)
+    not_other $VM
     refuse_stopping
     $global:fake.state = 'None'
     log 'Remove-VM'
   }
   function Stop-VM {
     param($VM, [switch]$TurnOff, [switch]$Force)
+    not_other $VM
     log 'Stop-VM'
     refuse_stopping
     $global:fake.state = 'Off'
@@ -100,9 +119,9 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
 
   function Get-VHD { param($Path) [pscustomobject]@{ VhdType = 'Fixed'; ParentPath = $null; Size = 64MB } }
   function New-VHD {
-    param($Path, $SizeBytes, [switch]$Fixed)
+    param($Path, $SizeBytes, [switch]$Fixed, [switch]$Dynamic)
     [IO.File]::WriteAllText($Path, 'x')
-    log "New-VHD $(leaf $Path) $SizeBytes"
+    log "New-VHD $(leaf $Path) $SizeBytes$(if ($Dynamic) { ' dynamic' })"
   }
   function Resize-VHD { param($Path, $SizeBytes) log "Resize-VHD $(leaf $Path) $SizeBytes" }
   function Add-VMHardDiskDrive {
@@ -126,6 +145,7 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
   Export-ModuleMember -Function *-*
 } | Import-Module -Global
 function global:Get-WinEvent { }
+function global:Get-Volume { param($FilePath) [pscustomobject]@{ SizeRemaining = $global:fake.free } }
 
 # The management interface, of which the runner asks one thing: a picture of the screen. The
 # fake's has its whole length in four bytes before its pixels, as the real Hyper-V's has, and
@@ -174,7 +194,7 @@ $machine = [powershell]::Create()
   while (-not $fake.stop) {
     if ($fake.state -ne 'Running') { Start-Sleep -Milliseconds 20; continue }
     $boot = $fake.boots
-    $server = New-Object IO.Pipes.NamedPipeServerStream('vtr-test', 'InOut', 1, 'Byte', 'Asynchronous', 0, 512)
+    $server = New-Object IO.Pipes.NamedPipeServerStream($fake.name, 'InOut', 1, 'Byte', 'Asynchronous', 0, 512)
     $wait = $server.WaitForConnectionAsync()
     $said = $false
     $tick = 0
@@ -228,9 +248,70 @@ function go($id, $request, $off_at = 0, $stopping = 0, $refused = 0) {
   check 'ran without an error' ($result.ok -and -not $result.error)
   check "every event done, but $refused" (@($result.events | Where-Object { $_.said -ne 'done' }).Count -eq $refused)
   check 'the VM is gone, the work folder empty' ($fake.state -eq 'None' -and -not (Get-ChildItem (Join-Path $Folder 'work') -Force))
+  check "it was $($fake.name), and the other machine runs on" ($fake.calls -ccontains "New-VM $($fake.name)" -and -not $fake.harmed)
 }
 
+# Whether the runner refuses a request with these fields, and with which words. No VM is made.
+function refuses($field, $value, $words) {
+  $request = @{ id = 'x'; image = 'i.vhdx'; $field = $value }
+  $request | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $inbox 'request.json') -Encoding UTF8
+  $said = 'taken'
+  try { & (Join-Path $Folder 'runner.ps1') -CheckOnly | Out-Null } catch { $said = $_.Exception.Message }
+  check "$field = $value`: $said" ($said -match $words)
+}
+
+# The databases' machine first: what the other may, and it may not.
+use_copy 'vtr-databases'
+go 'data' @{ seconds = 3; network = $true }
+check 'the boot was heard' ($console -match 'boot 1')
+check 'it has a second disk that grows, and it is empty' ($fake.calls -ccontains 'New-VHD data.vhdx 17179869184 dynamic' -and $fake.calls -ccontains 'Add-Disk 1 data.vhdx')
+go 'until' @{ seconds = 9; until = @('tick 1.10') }
+check 'ended by the text' ($result.ended -match 'tick 1.10' -and $result.seconds -lt 5)
+go 'last-words' @{ seconds = 43200; memory_mb = 4096; cores = 4 } 20
+check 'the last words were heard' ($result.ended -eq 'the VM turned off' -and $console -match 'last words')
+refuses 'seconds' 43201 'not in 1\.\.43200'
+refuses 'seconds' 43200 'taken'
+refuses 'memory_mb' 4098 'not in 64\.\.4096'
+refuses 'cores' 5 'not in 1\.\.4'
+refuses 'events' @(, (event 1 'reset')) 'no events'
+refuses 'console_closed' $true 'no events'
+refuses 'vm' 'vtr-test' 'unknown field'
+refuses 'data' 1 'unknown field'
+
+# What the installer asks. Without room for the data nothing starts, and all is deleted.
+$fake.free = 31GB
+$fake.calls.Clear()
+@{ id = 'full'; image = 'i.vhdx' } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $inbox 'request.json') -Encoding UTF8
+& (Join-Path $Folder 'runner.ps1') | Out-Null
+$full = Get-Content -LiteralPath (Join-Path $Folder 'out\full\result.json') -Raw | ConvertFrom-Json
+check "a drive that is nearly full: $($full.error)" (-not $full.ok -and $full.error -match '32 GB free' -and $fake.state -eq 'None' -and $fake.calls -ccontains 'Remove-VM')
+$fake.free = 100GB
+function says($word) {
+  try { & (Join-Path $Folder 'runner.ps1') @word | Out-Null; 'nothing' } catch { $_.Exception.Message }
+}
+check 'a word it does not know starts nothing' ((says @{ Other = $true }) -match 'parameter')
+check 'it is ready' ((says @{ Ready = $true }) -eq 'nothing')
+$fake.state = 'Running'
+$fake.notes = 'somebody''s own'
+check 'a VM of this name that is somebody else''s is refused' ((says @{ Ready = $true }) -match 'not this script')
+check 'and not deleted' ((says @{ Clear = $true }) -match 'not this script' -and $fake.state -eq 'Running')
+$fake.notes = 'made by vtr hyperv-runner; deleted after each run'
+check 'one that was cut off is told' ((says @{ Ready = $true }) -match 'cut off')
+check 'and deleted' ((says @{ Clear = $true }) -eq 'nothing' -and $fake.state -eq 'None' -and -not $fake.harmed)
+
+use_copy 'mine'
+check 'a copy for any other name starts nothing' ((says @{ Ready = $true }) -match 'names no machine')
+use_copy 'VTR-TEST'
+check 'nor in other letters' ((says @{ Ready = $true }) -match 'names no machine')
+
+use_copy 'vtr-test'
+refuses 'seconds' 3601 'not in 1\.\.3600'
+refuses 'memory_mb' 4098 'not in 64\.\.4096'
+refuses 'cores' 9 'not in 1\.\.8'
+refuses 'events' @(, (event 3601 'reset')) 'not in 0\.\.3600'
+
 go 'plain' @{ seconds = 3 }
+check 'it has no second disk' (-not ($fake.calls -like 'New-VHD*'))
 check 'the boot was heard' ($console -match 'boot 1')
 
 go 'until' @{ seconds = 9; until = @('tick 1.10') }

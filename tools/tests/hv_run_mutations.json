@@ -1,6 +1,20 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
+    "from": "    if installed.get('vm', 'vtr-test') != args.machine:",
+    "to": "    if False:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "an image for one machine is started as the other"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "MACHINES[machine][1]]",
+    "to": "MACHINES['vtr-test'][1]]",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "the request for one machine starts the task of the other"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
     "from": "not args.screens or save_screens(files, args.screens)",
     "to": "True or save_screens(files, args.screens)",
     "cmd": "python3 tools/tests/test_hv_run.py",

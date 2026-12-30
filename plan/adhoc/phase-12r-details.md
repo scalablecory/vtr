@@ -572,9 +572,13 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    391 free; its address 5 s after the start; the shop's data made in 13 to 30 s and
    started again in under 3 s; with TechEmpower's settings and no load, 581 MiB of its
    2 GB used. What it needs under load is not measured.
-2. The same disk started as `vtr-test`, with the runner as it is installed.
+2. The same disk started as `vtr-test`, with the runner as it is installed. On 2026-12-30:
+   its address after 16 to 21 s, two queues of hv_netvsc, the shop's data made in 10.7 s
+   and started again in 0.3 s; left alone, it turned itself off after ten minutes.
 3. The runner for two machines, its installer that keeps the old one until the new one is
-   there, and the fakes; a fresh reader before the owner installs it, once.
+   there, and the fakes for both (`tools/hyperv/runner_check.ps1` and
+   `tools/hyperv/install_check.ps1`, which need Windows and no Hyper-V); a fresh reader
+   before the owner installs it, once.
 4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
    them.
 5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the
