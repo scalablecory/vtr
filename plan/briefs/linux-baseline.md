@@ -1,5 +1,10 @@
 # The baseline on the Linux computer
 
+**Not ready: don't start** (the owner, 2026-12-30: "perfect your thing locally"). This
+paragraph goes when all of it has passed on the PC at one commit: this command from a fresh
+checkout with the packages below, the contract in both parts for all three servers, and the
+check table on Linux, Windows and Hyper-V with nothing of ours in the way of a database.
+
 You compare three servers of one small shop, on vtr, on Tokio and on ASP.NET Core: how
 many requests a second each answers, and how long they take. This is phase 16's item 12.
 One command does it, from a fresh checkout to a page of text:
