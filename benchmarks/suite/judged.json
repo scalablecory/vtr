@@ -4,7 +4,7 @@
   "settings": "one server at one address, with a thread for each processor it is given; each has its share of the connections to PostgreSQL, one to memcached and one password at a time; clang 20, its release build"
  },
  "tokio": {
-  "sources": "03e7f69d6739118b1ce0e034e0371c580c77c3a2da9388f87a37c07b967b2d45",
+  "sources": "d7cbcbe8146d8a357549d4d2f1d0b4af7045ab52adcdb24ada79944ef5660f78",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -19,6 +19,24 @@
    "by": "Claude, an AI, from the projects' own guidance",
    "on": "2026-12-29",
    "says": "Yes: idiomatic minimal APIs, Kestrel and Npgsql, a fair and fast implementation with the sweep's settings; its memcached client, Enyim, is the usual one but probably holds back every signed-in call."
+  }
+ },
+ "tokio-techempower": {
+  "sources": "d7cbcbe8146d8a357549d4d2f1d0b4af7045ab52adcdb24ada79944ef5660f78",
+  "settings": "after the entry of axum at TechEmpower (frameworks/Rust/axum): on Linux each processor has a thread with a runtime, listeners on the same ports and one connection to PostgreSQL of its own; on Windows, which cannot share a port so, one runtime with a thread and a connection for each processor; Tokio 1.55.1, Axum 0.8.9, Hyper 1.13.1 with its experimental pipeline_flush, rustls 0.23.49, tokio-postgres 0.7.19, yarte 0.15.7, quick_cache 0.6.24; mimalloc; built for this very processor (target-cpu=native) with full link-time optimization",
+  "judged": {
+   "by": "Claude, an AI, from the projects' own guidance",
+   "on": "2026-12-29",
+   "says": "Yes: the design of the entry on Linux, with current crates; on Windows it is an ordinary server with one shared runtime, not the entry's design."
+  }
+ },
+ "aspnet-techempower": {
+  "sources": "ef8e9d5d1fbb6cc77d5c014f91d4c56a659362cda1b44bb8407cfa4c680a3922",
+  "settings": "after the entry Minimal of ASP.NET Core at TechEmpower (frameworks/CSharp/aspnetcore), without its multiplexing: Npgsql 10.0.0, which prepares each statement at its first use and resets no connection; Dapper 2.1.66, but for the reads of /queries and /updates, which go out together; RazorSlices 0.9.5; no logging",
+  "judged": {
+   "by": "Claude, an AI, from the projects' own guidance",
+   "on": "2026-12-29",
+   "says": "Yes: the code of the project's own Minimal entry; but its 18 connections went with multiplexing, which is off here, so its number has to be looked for."
   }
  }
 }

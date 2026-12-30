@@ -43,11 +43,25 @@ class Programs(unittest.TestCase):
 
     def test_the_build_script_knows_each_target(self):
         text = (SUITE / 'servers/build.py').read_text(encoding='utf-8')
-        for server in OPPONENTS:
-            for scenario in ('browse', 'db'):
-                script, target = programs.of_row(server, scenario).target.split()
-                self.assertTrue((ROOT / script).exists())
-                self.assertIn("\n    '%s': (" % target, text)
+        with mock.patch.object(programs, 'folder_on_windows', lambda: '/there'):
+            for server in OPPONENTS:
+                for scenario in ('browse', 'db'):
+                    for windows in (False, True):
+                        row = programs.of_row(server, scenario, windows)
+                        script, target = row.target.split()
+                        self.assertTrue((ROOT / script).exists())
+                        self.assertEqual(target.endswith('-windows'), windows)
+                        self.assertIn("\n    '%s': (" % target, text)
+
+    def test_windows_has_the_same_programs_in_the_folder_of_this_checkout_there(self):
+        with mock.patch.object(programs, 'folder_on_windows', lambda: '/there'):
+            rows = [programs.of_row(server, 'json', windows=True) for server in ('vtr', *OPPONENTS)]
+        self.assertEqual([row.program for row in rows], [
+            'build/windows-clang/vtr/shop/shop.exe',
+            '/there/tokio/release/techempower.exe',
+            '/there/aspnet-techempower/publish/techempower/release_win-x64/techempower.exe'])
+        self.assertEqual([row.postgres for row in rows], 3 * [database.TECHEMPOWER])
+        self.assertEqual(rows[0].target, 'tools/check.py build -p windows-clang shop')
 
     def test_each_program_has_a_name_and_sources_of_its_own(self):
         rows = [programs.of_row(server, scenario) for server in ('vtr', *OPPONENTS)
@@ -55,6 +69,12 @@ class Programs(unittest.TestCase):
         self.assertEqual(len({row.name for row in rows}), len({row.program for row in rows}))
         for row in rows:
             self.assertTrue((SUITE / 'servers' / row.sources).is_dir())
+
+    def test_judged_json_knows_each_program(self):
+        judged = json.loads((SUITE / 'judged.json').read_text(encoding='utf-8'))
+        self.assertEqual(sorted(judged), sorted({
+            programs.of_row(server, scenario).name for server in ('vtr', *OPPONENTS)
+            for scenario in ('browse', 'db')}))
 
     def test_a_program_has_the_environment_that_its_sources_ask_for(self):
         row = programs.of_row('aspnet', 'json')

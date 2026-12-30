@@ -361,11 +361,13 @@ and the last round's hardware are not in what was read. The first item settles t
         settings, with a Sync behind each statement of `/queries`. ASP.NET Core's is
         without its entry's multiplexing, with which some requests were never answered
         (the design note).
-  - [ ] On Windows Tokio's two programs count the processors of the computer and not
-        those that they were given (`available_parallelism` does not see the mask of a
-        job): 32 threads, and in the shop as many passwords at once, on 8 of them. No
-        numbers of theirs there before that is repaired; `TOKIO_WORKER_THREADS`, set by
-        who starts them, would do for the threads.
+  - [x] On Windows Tokio's two programs count the processors that they were given, by the
+        mask of their process, and not the computer's 32: for their threads, for the
+        passwords that the shop checks at once and for TechEmpower's connections. Seen
+        with 2 and 3 processors (2026-12-29); no test repeats it.
+  - [x] `benchmarks/suite/programs.py` says which program answers a row and how it is
+        started, and `judged.json` has both programs' settings and an independent
+        reader's verdict.
   - [ ] vtr's build with `-march=native` for these rows, a measured run before
         `database.TECHEMPOWER`, and the rows on the page.
   - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
