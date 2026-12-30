@@ -360,24 +360,29 @@ class Sweep:
         return {'arguments': list(chosen[0]), 'environment': dict(chosen[1]),
                 'note': ' '.join(filter(None, notes))}
 
-    def run(self):
+    def check_folder(self):
+        """What all starts of a folder have to have in common. Raises Cannot for a folder that was
+        begun with something else, and writes nothing."""
         digests = {}
         for look in self.looks:
             self.take(look)
-            self.base.look()
             digests[look.name] = suite.digest(self.base.programs[look.server])
-        began = time.monotonic()
-        os.makedirs(self.base.folder, exist_ok=True)
-        division = [self.base.division.server, self.base.division.tool,
-                    self.base.division.databases]
-        measure = {'programs': digests,
-                   'load tool': suite.digest(self.base.load), 'division': division,
+        its = self.base.division
+        measure = {'programs': digests, 'load tool': suite.digest(self.base.load),
+                   'division': [its.server, its.tool, its.databases],
                    'warm-up': warming.RULE, 'seconds': [self.settles, self.seconds],
                    'short': self.short}
-        kept = suite.read_json(self.base.path('sweep.json'))
-        if kept not in (None, measure):
+        if suite.read_json(self.base.path('sweep.json')) not in (None, measure):
             raise suite.Cannot('%s was begun with other programs or another division: take a new '
                                'folder' % self.base.folder)
+        return measure
+
+    def run(self):
+        for look in self.looks:
+            self.take(look)
+            self.base.look()
+        began, measure = time.monotonic(), self.check_folder()
+        os.makedirs(self.base.folder, exist_ok=True)
         suite.keep_json(self.base.path('sweep.json'), measure)
         self.say(self.base.division.text())
         print('about %.0f minutes when nothing is there yet' % sum(map(self.minutes, self.looks)))
@@ -393,7 +398,8 @@ class Sweep:
                 except (suite.Cannot, database.Missing, readable.Unreadable) as why:
                     self.say('%s has no settings: %s' % (look.name, why))
                     failed = True
-        suite.keep_json(self.base.path('settings.json'), {'division': division, 'servers': chosen})
+        suite.keep_json(self.base.path('settings.json'), {
+            'division': measure['division'], 'servers': chosen})
         self.say('\nTaken: the fastest, and among those within %.0f %% of it the one with the '
                  'lowest P99 at full load.' % (100 * (1 - AS_FAST)))
         for name, its in chosen.items():

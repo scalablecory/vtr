@@ -45,6 +45,7 @@ import subprocess
 import sys
 import time
 
+import connections
 import dotnet_sdk
 import installed
 import suite
@@ -66,6 +67,7 @@ INSTALLS = 'plan/briefs/linux-baseline.md, "What it needs"'
 CONTRACT = [os.path.join(HERE, file) for file in ('conformance.py', 'techempower.py')]
 # What suite.py and connections.py leave when they made a start; what they leave last has no number.
 A_START = re.compile(r'(-\d\d|, start 1)\.json$')
+ASKED_FOR = {'connections.py': connections.asked_for, 'suite.py': suite.asked_for}
 ENDS_IN = 120  # seconds that a program may take to end its servers and databases
 
 
@@ -165,12 +167,35 @@ class All:
         return hashlib.sha256(json.dumps(about).encode()).hexdigest()[:8]
 
     def go(self):
+        asked = self.ask_folders()
         for step in self.steps:
             print('\n=== %s: %s' % (step, STEPS[step]), flush=True)
             getattr(self, step)()
+            asked = asked or self.ask_folders()  # what the first step built is there now
         print('\nAll steps ended well: %s.' % ', '.join(self.steps))
         if 'measure' in self.steps:
             print('The page is %s.' % self.path(self.measured + '/page.txt'))
+
+    def ask_folders(self):
+        """Refuses a folder that the last two steps would refuse after an hour of others: one begun
+        with other programs. False: a program is not built yet, so this cannot be known."""
+        if suite.not_built(suite.LOAD) or to_build(self.said.servers):
+            return False
+        # What it will be measured with is known when somebody looked for the settings.
+        runs = {'connections': self.connections_runs(), 'measure': self.measure_runs() if (
+            'connections' not in self.steps
+            or os.path.exists(self.path(self.found + '/settings.json'))) else []}
+        for step in self.steps:
+            for file, folder, _, options in runs.get(step, []):
+                if not os.path.isdir(self.path(folder)):
+                    continue
+                try:
+                    ASKED_FOR[file](self.words(file, folder, options)[3:]).check_folder()
+                except suite.Cannot as why:
+                    raise Stopped(2, '%s\nThe step %s would be refused, so no other is begun. Move '
+                                  'that folder away, or give this command a new one.' % (
+                                      why, step)) from None
+        return True
 
     def words(self, file, folder, options):
         return [sys.executable, '-u', os.path.join(HERE, file), self.path(folder),
@@ -179,9 +204,12 @@ class All:
     def program(self, step, file, folder, *options):
         """Runs one of the suite's programs, with its page in FOLDER/`folder`."""
         if status := self.run(self.words(file, folder, options)):
-            raise Stopped(status, '%s ended with %d. What it says is above, and its folder is %s. '
-                          'Mend it, or leave the step out with --without %s; the same command goes '
-                          'on.' % (step, status, self.path(folder), step))
+            raise self.failed(step, status, folder)
+
+    def failed(self, step, status, folder):
+        return Stopped(status, '%s ended with %d. What it says is above, and its folder is %s. '
+                       'Mend it, or leave the step out with --without %s; the same command goes '
+                       'on.' % (step, status, self.path(folder), step))
 
     def in_two(self, step, file, folder, last, *options):
         """The same, ended as by Ctrl+C when it has made a start, and begun again. `last` is the
@@ -197,6 +225,8 @@ class All:
         print('-- %s is ended in the middle, as by Ctrl+C, and goes on' % step, flush=True)
         status = self.run(self.words(file, folder, options), lambda: starts() != before)
         kept = starts()
+        if status not in (0, 130) and kept == before:
+            raise self.failed(step, status, folder)
         if status != 130 or kept == before:
             raise Stopped(status or 1, '%s was to end with 130 after Ctrl+C, when it had made a '
                           'start, and ended with %d. Its folder is %s.' % (
@@ -252,35 +282,48 @@ class All:
         self.once('check', 'suite_check.py',
                   *(['--rows', self.rows] if self.rows != 'all' else []))
 
+    def run_all(self, step, runs):
+        for file, folder, last, options in runs:
+            if last:
+                self.in_two(step, file, folder, last, *options)
+            else:
+                self.program(step, file, folder, *options)
+
     def connections(self):
-        if self.said.short:
-            self.in_two('connections', 'connections.py', self.found, 'settings.json',
-                        *self.divided(), '--try')
-        else:
-            self.program('connections', 'connections.py', self.found, *self.divided())
+        self.run_all('connections', self.connections_runs())
 
     def measure(self):
+        self.run_all('measure', self.measure_runs())
+
+    # What these two run: [(program, folder, the last file of one that is ended in the middle or
+    # None, options)].
+
+    def connections_runs(self):
+        return [('connections.py', self.found, 'settings.json' if self.said.short else None,
+                 [*self.divided(), *(['--try'] if self.said.short else [])])]
+
+    def measure_runs(self):
         found, asked = (self.path(name) for name in (
             self.found + '/settings.json', 'contract-' + self.key(*CONTRACT)))
         # The settings that a trial found mean nothing, so what the contract says of a shop with
         # them is asked in the short form alone.
         contract = ['--contract', asked] if os.path.isdir(asked) else []
         settings = ['--settings', found] if os.path.exists(found) else []
-        self.program('measure', 'suite.py', self.measured, *self.divided(),
-                     *(['--try'] if self.said.short else
-                       ['--starts', str(self.said.starts), *contract]),
-                     '--ways', ','.join(self.said.ways),
-                     *(['--rows', self.said.rows] if self.said.rows else []), *settings)
+        whole = ('suite.py', self.measured, None, [
+            *self.divided(), *(['--try'] if self.said.short else
+                               ['--starts', str(self.said.starts), *contract]),
+            '--ways', ','.join(self.said.ways),
+            *(['--rows', self.said.rows] if self.said.rows else []), *settings])
         if not self.said.short:
-            return
+            return [whole]
+        # One way alone, with so many starts that the page has verdicts.
         row = suite_rows.ROWS[self.rows.split(',')[0] if self.rows != 'all' else 'me']
         ways = [way for way in self.said.ways if way in row.ways]
         way = 'h2' if 'h2' in ways else ways[0]
         name = next(name for name, its in suite_rows.ROWS.items() if its is row)
-        print('\n--- one way alone, with so many starts that the page has verdicts', flush=True)
-        self.in_two('measure', 'suite.py', '-'.join(['try-alone', way, name]), 'page.txt',
-                    *self.divided(), '--try', '--starts', str(suite_page.ENOUGH), *contract,
-                    '--ways', way, '--rows', name, *settings)
+        return [whole, ('suite.py', '-'.join(['try-alone', way, name]), 'page.txt', [
+            *self.divided(), '--try', '--starts', str(suite_page.ENOUGH), *contract,
+            '--ways', way, '--rows', name, *settings])]
 
 
 def run_it(words, seen=None):

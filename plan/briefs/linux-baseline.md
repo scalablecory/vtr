@@ -112,7 +112,8 @@ Send its message; `--servers vtr,tokio` compares two meanwhile.
 - **You stop it** (Ctrl+C): the servers and databases end with it, and the same command
   goes on. It keeps each start that was finished and makes a broken one again.
 - **You take a newer commit:** its programs are others, so take a new folder too, also
-  between `--try` and the measurement. The old one is refused.
+  between `--try` and the measurement. The old one is refused before the first step, or
+  after the build when there is one.
 - **It became busy meanwhile:** the page names the programs. When its first line says that
   its numbers say nothing, take a new folder: what is there is not measured again.
 - **A server fails in a start:** that turn is made once more at the end. When it fails
