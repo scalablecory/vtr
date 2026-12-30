@@ -181,7 +181,9 @@ for each core. For the owner: point it at any server and read the table.
           went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
-  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
+  - [x] The long run, as a trial of 3 minutes (`suite_long.py --try`), with each server on
+        Linux and Windows ([what it saw](adhoc/phase-12r-details.md#the-long-run-before-its-20-minutes)).
+    - [ ] Its 20 minutes with each server, without `--try`.
   - [x] One command from a fresh checkout to the page: (done:
     plan/done/phase-12r-benchmark-suite.md)
     - [ ] In a fresh Ubuntu 24.04 (QEMU), from the packages to the end without a stop. At
@@ -199,7 +201,7 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] `suite.py --try --windows` over all rows.
 - [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
   and on... (done: plan/done/phase-12r-benchmark-suite.md)
-  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
+  - [ ] Not tried with `wsl --shutdown`, which would end everybody's work.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -308,9 +310,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
-  - [ ] Two tests fail on a busy computer, run with `nice` (2026-12-30, load 6 to 37):
-        `load_no_share_test` 6 of 12, its server without a processor for 74 to 97 % of the
-        time, as the tool says rightly; `load_machine_share_test` 0 of 12, before that 3.
+  - [ ] `load_machine_share_test` can fail on a busy computer (it did 3 times, then 0 of
+        12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
+        6 of 12, passed 12 of 12 at a load of 10 to 28.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.

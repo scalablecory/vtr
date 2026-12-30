@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -76,6 +77,9 @@ class Calls(http.server.BaseHTTPRequestHandler):
 
 def serve(how):
     Calls.how = how
+    # Python's 5 are full on a busy computer, and the system says so to nobody: who knocks then
+    # knocks again after 1 s, 3 s and 7 s.
+    socketserver.TCPServer.request_queue_size = 128
     with (http.server.ThreadingHTTPServer(('127.0.0.1', 0), Calls) as server,
           little_databases.answering(Calls.counts) as databases):
         server.daemon_threads = True
@@ -130,7 +134,8 @@ class Scenario(unittest.TestCase):
             self.assertRegex(done.stderr, r'^load: nothing says from which sources /\S+ was built, '
                              r'as benchmarks/suite/servers/build.py notes it\. With '
                              r'--built-elsewhere it is measured all the same\n$')
-            page = load(shop.port)  # a page is anybody's
+            page = load(shop.port, '--connections=2')  # a page is anybody's
+            self.assertEqual(page.returncode, 0, page.stderr)
             self.assertNotIn('nothing says', page.stderr)
             done = shop.load('json')
         self.assertEqual(done.returncode, 0, done.stderr)

@@ -581,6 +581,16 @@ class SuiteTest(InAFolder):
         self.assertNotIn('"too few"', page)
         self.assertEqual(set(suite_rows.WHAT), {row.scenario for row in suite_rows.ROWS.values()})
 
+    def test_the_page_never_takes_the_load_tools_compiler_for_that_of_another_project(self):
+        notes = {'vtr': {'compilers': []}, 'tokio': {'compilers': []}, 'aspnet': {}}
+
+        def does(name, _turn, _row, its):
+            its['server']['made_from'] = notes[name]
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=does))
+        for text in ('vtr: GNU 14.2.0 -O2, ', 'Tokio: compiler not known, ',
+                     'ASP.NET Core: compiler not known, '):
+            self.assertIn('\n' + text, page)
+
     def test_a_time_with_too_few_requests_is_a_word_that_the_page_explains(self):
         def few(_name, _turn, row, its):
             if row.startswith('share25'):

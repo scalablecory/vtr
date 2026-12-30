@@ -155,6 +155,40 @@ class OnWindows(unittest.TestCase):
         self.assertFalse(package.exists())
         self.assertEqual(self.builds[-1], program)
 
+    def test_a_program_of_windows_is_told_with_its_compiler_and_that_linux_has_another(self):
+        rust = self.every.parent / 'rustc.exe'
+        other = ', while the program for Linux is compiled by ' + built.installed.RUST
+        for version, commit, says in (
+                ('1.96.0-nightly (ac7f 2026-03-20)', 'ac7f', 'version 1.96.0-nightly (ac7f '
+                                                             '2026-03-20)' + other),
+                (built.installed.RUST + ' (4fe8 2026-12-22)', '4fe8',
+                 'version ' + built.installed.RUST + ' (4fe8 2026-12-22)'),
+                # Another one is installed by now.
+                (built.installed.RUST + ' (4fe8 2026-12-22)', 'ac7f',
+                 'of the commit ac7f00000' + other)):
+            rust.write_text("#!/bin/sh\necho 'rustc %s'\n" % version)
+            rust.chmod(0o700)
+            self.assertEqual(built.of_commit(commit + '0' * 36, str(rust)), 'rustc ' + says)
+        program = self.every.parent / 'shop.exe'
+        program.write_bytes(b'MZ\0/rustc/%s/library\\alloc\0/rustc/%s/library' % ((b'c' * 40,) * 2))
+        with mock.patch.object(built, 'of_commit', lambda commit: 'of ' + commit):
+            self.assertEqual(built.compilers(str(program)), ['of ' + 'c' * 40])
+
+    def test_a_program_without_its_own_runtime_is_told_with_the_one_that_it_takes(self):
+        there = self.every.parent / 'shared/Microsoft.NETCore.App'
+        for version in ('8.0.34', '10.0.9', '10.0.16', '10.1.20', '10.0.17-rc.1'):
+            (there / version).mkdir(parents=True)
+        self.assertEqual(built.taken('Microsoft.NETCore.App', '10.0.0', str(there.parent)),
+                         'Microsoft.NETCore.App 10.0.16')
+        self.assertEqual(built.taken('Other', '10.0.0', str(there.parent)),
+                         'Other 10.0.0 or a later patch')
+        config = self.every.parent / 'shop.runtimeconfig.json'
+        with mock.patch.object(built, 'taken', lambda name, least: '%s from %s' % (name, least)):
+            for part, says in (('frameworks', 'A from 10.0.0'), ('includedFrameworks', 'A 10.0.0')):
+                config.write_text(json.dumps(
+                    {'runtimeOptions': {part: [{'name': 'A', 'version': '10.0.0'}]}}))
+                self.assertEqual(built.compilers(str(config.with_name('shop.exe'))), [says])
+
 
 # It names the SDKs that ../sdks has, and notes how it was asked to publish. Where it writes the
 # program and what it says of the runtime is what the SDK of Windows did; none of Linux was tried.
