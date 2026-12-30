@@ -342,7 +342,10 @@ TEST_CASE("every core: a UDP port is one core's or all cores', whoever came firs
         }
         (void)co_await until(3_s);
         {
-          auto beside = net.bind_beside(listener);
+          auto made = net.bind_beside(listener);
+          auto moved = std::move(made);
+          decltype(moved) beside;
+          beside = std::move(moved); // it is one of several still
           (void)co_await until(4_s);
           taken([&] { return net.bind(at_443); });          // 4
           taken([&] { return net.bind_beside(listener); }); // 4: this core's stack has it
