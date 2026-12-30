@@ -24,7 +24,7 @@
 
 namespace {
 
-constexpr int seconds_max = 600;
+constexpr int seconds_max = 12 * 60 * 60; // the longest that a machine of the runner lives
 constexpr int datagram_max = 65535;
 
 [[noreturn]] void leave(int status) { ExitProcess(static_cast<UINT>(status)); }

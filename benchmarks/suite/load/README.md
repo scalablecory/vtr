@@ -787,6 +787,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   is not changed for another. `../conformance.py` alone puts a relay of its own before
   each database, to hold answers back and to count round trips. It measures nothing: no
   number of a page passes through one.
+- `databases_machine_test`, `databases_there_test`, `databases_place_test`: the machine that
+  the databases have to themselves (`../machine/README.md`).
 - `conformance_output_test`: a run of `../conformance.py` that ends without a verdict keeps
   its output and the logs of the server and the databases, also when it is killed, and one
   with a verdict keeps nothing.

@@ -8,30 +8,23 @@ unelevated before that.
 | `doctor` says | Do |
 |---|---|
 | `not installed` | "The runner" |
-| `installed, but not the runner.ps1 of this checkout` | nothing if the runs work; to use this checkout's, `-Remove`, then "The runner" |
+| `installed, but not the runner.ps1 of this checkout` | nothing if the runs work; to use this checkout's, "The runner" |
 | `not in the registry: ...` | "The events": `-Remove`, then enter them |
 | `--uprof` or its path is wrong | the owner installs uProf, or `VTR_UPROF` names it |
 
-Copy the scripts to a folder on a Windows drive (`%LOCALAPPDATA%\vtr-counters-install`),
-since an elevated Windows program does not read WSL's files. Remove the folder afterwards.
-
 ## The runner
 
-`tools/perf/counters/runner.ps1` runs elevated, as the scheduled task
-`\vtr\counters-runner`. It starts no program: it records every thread switch of the machine
-with the counters, for at most 600 s, while `uprof.py` runs the workload unelevated. The
-trace stays in a folder that only administrators can read and is deleted; the counts of the
-one program named come out. So any program of that user can learn the counts of any
-program's threads, by its file name. That is all that installing it gives away.
+`tools/perf/counters/runner.ps1` runs as the system itself, in the scheduled task
+`\vtr\counters-runner`, which one user may start and not change. It starts no program: it
+records every thread switch of the machine with the counters, for at most 600 s, while
+`uprof.py` runs the workload unelevated. The trace stays in a folder that only
+administrators can read and is deleted; the counts of the one program named come out. So
+any program of that user can learn the counts of any program's threads, by its file name.
+That is all that installing it gives away.
 
-Read `runner.ps1` and `install.ps1`, and take the `sha256sum` of the runner. Then, elevated:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
-  -Inbox C:\Users\name\AppData\Local\vtr-counters\inbox -Sha256 HASH
-```
-
-The same with `-Remove` takes the task and `C:\Program Files\vtr-counters` away.
+It is installed together with the two Hyper-V runners: read the scripts, then
+`tools/hyperv/install_line.py` prints the one line to paste, and with `--remove` the one
+that takes all three away (`tools/hyperv/README.md`, "Installing it").
 
 ## The events
 
@@ -40,6 +33,9 @@ The same with `-Remove` takes the task and `C:\Program Files\vtr-counters` away.
 `HKLM\SYSTEM\CurrentControlSet\Control\WMI\ProfileSource`, where they stay over a restart.
 It then compares what Windows kept with the file. Its exit status is the number of events
 that are wrong, and `register.txt` beside it names them.
+
+Copy both to a folder on a Windows drive (`%LOCALAPPDATA%\vtr-counters-install`), since an
+elevated Windows program does not read WSL's files. Remove the folder afterwards.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File register.ps1 -Remove   # elevated; before a change

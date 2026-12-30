@@ -4,7 +4,8 @@ The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py s
 reaches that machine, and WSL does not, so the load tool runs on Windows too. The machine calls
 PostgreSQL and memcached in WSL itself, at WSL's own address and at DATABASES: Windows has to pass
 on what goes from its one network to the other, and WSL's firewall has to let those two ports in
-(README.md of load/, "vtr's shop on Hyper-V").
+(README.md of load/, "vtr's shop on Hyper-V"). With --databases both are in another machine beside
+it, at that one's address, and nothing of this is needed.
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
@@ -32,8 +33,9 @@ DATABASES = 25432, 21211
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
           "moment which coroutine runs, which vtr's programs for Linux and Windows leave out, and "
-          'has HTTP/3 on one processor alone. It calls the databases in WSL itself, over a network '
-          'that Windows makes between the two.')
+          'has HTTP/3 on one processor alone.')
+IN_WSL = ('It calls the databases in WSL itself, over a network that Windows makes between the '
+          'two.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen

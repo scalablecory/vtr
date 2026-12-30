@@ -73,7 +73,7 @@ def curl_command(address, options, port, path, seconds):
 
 class Run:
     def __init__(self, args):
-        self.out = hv_run.RUNNER / 'out'
+        self.out = hv_run.MACHINES['vtr-test'][0] / 'out'
         self.before = set(self.out.iterdir())
         command = [sys.executable, str(HERE / 'hv_run.py'), str(args.image), '--network',
                    '--seconds', str(args.seconds)]
