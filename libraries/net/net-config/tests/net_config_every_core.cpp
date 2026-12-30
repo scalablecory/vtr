@@ -335,8 +335,8 @@ TEST_CASE("every core: a UDP port has one socket on the machine, until it is clo
 
 TEST_CASE("every core: a datagram finds the core with the socket, and one to a group too") {
   shop at(4);
-  const auto group = io::ipv4_address::from_octets(224, 0, 1, 200);
-  at.visited_by([group](shop& it) -> task<void> {
+  at.visited_by([](shop& it) -> task<void> {
+    const auto group = io::ipv4_address::from_octets(224, 0, 1, 200);
     auto from = it.guest.udp_bind(0);
     for (const io::ipv4_address to : {shop_address, group})
       for (int i = 0; i < 5; ++i) {

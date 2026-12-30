@@ -18,9 +18,9 @@ vtr_test(NAME net_config_test
           tests/net_config_names.cpp tests/net_config_browser.cpp tests/net_config_resolver.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_every_core_test
-  SOURCES tests/net_every_core.cpp tests/net_every_core_places.cpp
+  SOURCES tests/net_config_every_core.cpp tests/net_config_every_core_places.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
-vtr_test(NAME net_crew_threads_test SOURCES tests/net_crew_threads.cpp
+vtr_test(NAME net_crew_threads_test SOURCES tests/net_config_crew_threads.cpp
   DEPS net-config random TIMEOUT 60)
 vtr_fuzz(NAME net_config_received_frame_fuzz SOURCES fuzz/received_frame_fuzz.cpp DEPS net-config
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

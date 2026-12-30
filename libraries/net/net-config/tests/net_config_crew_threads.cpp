@@ -239,7 +239,6 @@ struct passing_on {
   std::uint32_t news = 0;
 
   void work() {
-    on.all.open(core, true);
     if (core == 1)
       pass_on();
     while (!on.all.ending()) {
@@ -276,18 +275,19 @@ struct passing_on {
     else
       (void)on.all.pass((core + 1 + dice.below(cores - 1)) % cores, frame, 0, false, true);
   }
-  // Until it is rung. After five seconds with something there, that wake was lost: all end.
+  // Until it is rung. When the frame has not moved for five seconds, it or a wake was lost, and all
+  // end.
   void wait() {
     using clock = std::chrono::steady_clock;
     auto from = clock::now();
+    std::uint32_t then = on.hops.load(std::memory_order_relaxed);
     for (std::uint32_t i = 1; !on.rung[core].load(std::memory_order_acquire); ++i) {
       if (i % 1024 != 0)
         continue;
       std::this_thread::yield();
       if (clock::now() - from < std::chrono::seconds(5))
         continue;
-      if (!on.all.inbox(core).empty() || (core == 0 && !on.all.outbox().empty()) ||
-          on.all.news() != news) {
+      if (std::exchange(then, on.hops.load(std::memory_order_relaxed)) == then) {
         on.lost.fetch_add(1, std::memory_order_relaxed);
         on.all.end_all();
         return;
@@ -302,6 +302,8 @@ struct passing_on {
 TEST_CASE("crew threads: one frame goes round cores that sleep until it comes") {
   passing_on::shared on;
   on.all.settle(cores, {});
+  for (std::size_t core = 0; core < cores; ++core)
+    on.all.open(core, true); // else the first frame may be refused
   on_each_core([&](std::size_t core) { passing_on{on, core}.work(); });
   CHECK_EQ(on.lost.load(), 0u);
   CHECK(on.hops > passing_on::most_hops);

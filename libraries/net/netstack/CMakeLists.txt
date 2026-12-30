@@ -48,7 +48,8 @@ foreach(t IN ITEMS ipv4 ipv6)
 endforeach()
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
-vtr_test(NAME netstack_known_frame_test SOURCES tests/known_frame_test.cpp DEPS netstack executor simulation)
+vtr_test(NAME netstack_known_frame_test SOURCES tests/netstack_known_frame_test.cpp
+  DEPS netstack executor simulation)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
 vtr_fuzz(NAME netstack_input_fuzz SOURCES fuzz/stack_input_fuzz.cpp DEPS netstack coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

@@ -10,6 +10,15 @@ namespace vtr::net {
 using namespace detail;
 using namespace internal;
 
+namespace {
+// `data` may be empty, and then without an address.
+void append_data(vtr::lease& frame, std::span<const std::byte> data) noexcept {
+  const auto room = frame.append(static_cast<std::uint32_t>(data.size()));
+  if (!data.empty())
+    std::memcpy(room.data(), data.data(), data.size());
+}
+} // namespace
+
 stack::ping_awaiter stack::ping(io::ipv6_address to, std::uint16_t identifier,
                                 std::uint16_t sequence, vtr::lease data,
                                 io::cancel_token t) noexcept {
@@ -49,7 +58,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
     if (f.empty())
       return io::error::no_buffer_space;
     std::memcpy(f.append(header).data(), head, header);
-    std::memcpy(f.append(static_cast<std::uint32_t>(data.size())).data(), data.data(), data.size());
+    append_data(f, data);
     finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, dst, ttl);
     send_ipv4(std::move(f), dst);
     return {};
@@ -84,7 +93,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
   if (f.empty())
     return io::error::no_buffer_space;
   std::memcpy(f.append(header).data(), head, header);
-  std::memcpy(f.append(static_cast<std::uint32_t>(data.size())).data(), data.data(), data.size());
+  append_data(f, data);
   finish_ipv6(f, ip::v6::next::icmp6, src, to, hops, 0, label);
   (void)send_ipv6(std::move(f), to);
   return {};
