@@ -44,7 +44,13 @@ stack_config machine<Card>::settings(Board& on, Card& card) {
   if constexpr (requires { on.start(card); })
     on.start(card);
   auto&& chance = on.entropy();
-  return {.secret = random::make_key(chance), .mac = card.mac(), .tcp = {.nodelay = true}};
+  stack_config made{
+      .secret = random::make_key(chance), .mac = card.mac(), .tcp = {.nodelay = true}};
+  if constexpr (sharing_card<Card>) {
+    made.flow_share = static_cast<std::uint8_t>(card.core());
+    made.flow_shares = static_cast<std::uint8_t>(card.all().cores());
+  }
+  return made;
 }
 
 template <machine_card Card>
@@ -72,6 +78,9 @@ machine<Card>::machine(Board& on, const machine_config& config)
   cable_ = card_.link_up();
   cable_moved_ = loop_->now();
   stack_.attach(&machine::send, this, card_.capabilities());
+  if constexpr (sharing_card<Card>)
+    if (has_card())
+      tell_others();
 }
 
 // --- events ---------------------------------------------------------------------------------
@@ -80,7 +89,14 @@ bool machine<Card>::poll() noexcept {
   bool progress = poll_(board_);
   if constexpr (requires { card_.poll(); })
     progress |= card_.poll();
-  progress |= self_.deliver();
+  if constexpr (sharing_card<Card>) {
+    progress |= meet_others();
+    progress |= self_.deliver([this](std::span<const std::byte> frame) noexcept {
+      return card_.finds(stack_, frame, card_.core(), 0, true, true);
+    });
+  } else {
+    progress |= self_.deliver();
+  }
   progress |= stack_.poll();
   return progress || !self_.empty();
 }
@@ -89,7 +105,12 @@ void machine<Card>::wait(time::instant deadline) noexcept {
   deadline = std::min(deadline, stack_.next_deadline());
   if constexpr (requires { card_.next_deadline(); })
     deadline = std::min(deadline, card_.next_deadline());
+  if constexpr (sharing_card<Card>)
+    if (!card_.may_sleep())
+      return;
   wait_(board_, deadline);
+  if constexpr (sharing_card<Card>)
+    card_.awake();
 }
 
 // The stack's way out (stack::transmit_fn). A frame for a cable that is out is lost here: left to
@@ -140,10 +161,22 @@ void machine<Card>::start() {
   begin_with_names();
   const bool again = std::exchange(has_run_, true);
   try {
-    begin(receiving_, receive_loop(stack_, guarded_, frames_, stop_receiving_->token()),
-          "net::machine receives");
-    begin(asking_, keep(four_, stop_asking_->token()), "net::machine asks for an address");
-    begin(asking6_, keep(six_, stop_asking_->token()), "net::machine asks for an IPv6 address");
+    if (has_card()) {
+      if constexpr (sharing_card<Card>)
+        begin(receiving_,
+              sorting_receive_loop(
+                  stack_, card_, frames_,
+                  [this](std::span<const std::byte> frame, bool checksum_ok) noexcept {
+                    return !self_.forged(frame) && card_.leads(stack_, frame, checksum_ok);
+                  },
+                  stop_receiving_->token()),
+              "net::machine receives");
+      else
+        begin(receiving_, receive_loop(stack_, guarded_, frames_, stop_receiving_->token()),
+              "net::machine receives");
+      begin(asking_, keep(four_, stop_asking_->token()), "net::machine asks for an address");
+      begin(asking6_, keep(six_, stop_asking_->token()), "net::machine asks for an IPv6 address");
+    }
     begin(watching_, watch(), "net::machine watches the cable");
   } catch (...) { // out of memory: ends those that have begun, and tells
     stop_asking_->request_cancel();
@@ -152,6 +185,9 @@ void machine<Card>::start() {
     phase_ = phase::idle;
     throw;
   }
+  if constexpr (sharing_card<Card>)
+    if (!has_card())
+      return hear_of_network();
   if (again) { // nobody has looked at the cable since the last time
     stack_.look_at_link(false, link_);
     forget_network();
@@ -192,6 +228,12 @@ bool machine<Card>::still_sending() const noexcept {
 template <machine_card Card>
 task<void> machine<Card>::watch() {
   while (phase_ == phase::working) {
+    if constexpr (sharing_card<Card>)
+      if (!has_card()) { // core 0 looks at the cable, and tells what it sees
+        stack_.look_at_link(has_cable(), link_);
+        (void)co_await loop_->sleep_for(io::link_look_period, nudge_->token());
+        continue;
+      }
     if (const std::optional<bool> moved = card_.link_changed())
       cable_moved(*moved);
     if (cable_ && !card_.ready()) // a card that is gone has no cable
@@ -205,6 +247,8 @@ task<void> machine<Card>::watch() {
     }
     stack_.look_at_link(cable_, link_);
     look_at_confirmation();
+    if constexpr (sharing_card<Card>)
+      tell_others();
     (void)co_await loop_->sleep_for(io::link_look_period, nudge_->token());
   }
   const time::instant drained_by = loop_->now() + detail::machine_drain_within;

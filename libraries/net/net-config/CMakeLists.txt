@@ -17,6 +17,8 @@ vtr_test(NAME net_config_test
           tests/net_config_any6.cpp tests/net_config_judges.cpp
           tests/net_config_names.cpp tests/net_config_browser.cpp tests/net_config_resolver.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
+vtr_test(NAME net_every_core_test SOURCES tests/net_every_core.cpp
+  DEPS net-config net-config-testing simulation TIMEOUT 60)
 foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost
         coffee_and_neighbors coffee_beans)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp

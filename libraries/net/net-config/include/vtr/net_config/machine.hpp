@@ -83,6 +83,14 @@ concept knowing_card = machine_card<C> && requires {
   { C::crypto_features() } noexcept;
 };
 
+// One that each core of a machine has for itself, with one address for all of them:
+// net::run_on_every_core makes it (vtr/net_config/every_core.hpp, detail/core_card.hpp).
+template <class C>
+concept sharing_card = machine_card<C> && requires {
+  typename C::shared_ipv4;
+  typename C::shared_ipv6;
+};
+
 // What a machine is made from, below its network: the events, with the executor on them, random
 // numbers, and the network card. `make_card` gives a card that takes its buffers from `frames`;
 // a card that has to be started where it lies has `start(card)` in its board. With
@@ -100,8 +108,24 @@ concept board = io::blocking_event_source<B> && machine_card<typename B::card_ty
                   { on.make_card(frames) } -> std::same_as<typename B::card_type>;
                 };
 
+namespace detail {
+// What a machine on such a card asks for its addresses.
+template <class Card>
+struct machine_addresses {
+  using ipv4 = leased_address;
+  using ipv6 = any_address6;
+};
+template <sharing_card Card>
+struct machine_addresses<Card> {
+  using ipv4 = typename Card::shared_ipv4;
+  using ipv6 = typename Card::shared_ipv6;
+};
+} // namespace detail
+
 // What a machine's resolver is made of.
-using machine_names = resolver<leased_address, any_address6>;
+template <class Card>
+using machine_names = resolver<typename detail::machine_addresses<Card>::ipv4,
+                               typename detail::machine_addresses<Card>::ipv6>;
 
 // One per card. It belongs to one core, stays where it is, and outlives all that is made from it.
 template <machine_card Card>
@@ -112,6 +136,8 @@ public:
   using stream_type = machine_stream;
   using listener_type = machine_listener;
   using endpoint_type = io::ipv6_endpoint;
+  using ipv4_type = typename detail::machine_addresses<Card>::ipv4;
+  using ipv6_type = typename detail::machine_addresses<Card>::ipv6;
 
   // Nobody else is on this machine: a server that listens only for programs beside it has none.
   static constexpr bool has_loopback = false;
@@ -183,8 +209,8 @@ public:
   // The parts, for who needs more than a network has.
   [[nodiscard]] stack& tcp_ip() noexcept { return stack_; }
   [[nodiscard]] Card& card() noexcept { return card_; }
-  [[nodiscard]] const leased_address& ipv4() const noexcept { return four_; }
-  [[nodiscard]] const any_address6& ipv6() const noexcept { return six_; }
+  [[nodiscard]] const ipv4_type& ipv4() const noexcept { return four_; }
+  [[nodiscard]] const ipv6_type& ipv6() const noexcept { return six_; }
 
 private:
   // Counts a task that the machine has begun.
@@ -215,6 +241,18 @@ private:
   }
   void take_new_mac() noexcept;
   [[nodiscard]] bool still_sending() const noexcept;
+
+  // On a sharing_card (detail/machine_sharing.hpp). Whether this core has the card itself, and so
+  // asks for the addresses and looks at the cable; with a card of its own a machine always does.
+  [[nodiscard]] bool has_card() const noexcept {
+    if constexpr (sharing_card<Card>)
+      return card_.first();
+    else
+      return true;
+  }
+  bool meet_others() noexcept;     // what they sent, and what is new
+  void tell_others() noexcept;     // what the network is, on the core with the card
+  void hear_of_network() noexcept; // the same, on another
 
   // The cable has been out for so long that nobody waits for it.
   [[nodiscard]] bool given_up_on_cable() const noexcept {
@@ -260,8 +298,8 @@ private:
   protocol_stack<protocols> stack_;
   detail::self_reach self_{stack_};
   detail::guarded_card<Card> guarded_{card_, self_};
-  leased_address four_;
-  any_address6 six_;
+  ipv4_type four_;
+  ipv6_type six_;
 
   counted receiving_{}, asking_{}, asking6_{}, watching_{};
   std::size_t under_way_ = 0; // of these four
@@ -306,13 +344,13 @@ machine(Board&, const machine_config&) -> machine<typename Board::card_type>;
 // after 1, 2, 4, 8 and 16 s, within `patience` after the start or the cable's return: the last time
 // some 36 s after it.
 template <machine_card Card>
-class machine<Card>::resolver_type : public machine_names {
+class machine<Card>::resolver_type : public machine_names<Card> {
+  using names = machine_names<Card>;
   friend typename detail::resolver_sockets<true>::resolver;
 
 public:
   explicit resolver_type(machine& on)
-      : machine_names(on.stack_, *on.loop_, {.seed = random::make_key(on.chance_)}, on.four_,
-                      on.six_),
+      : names(on.stack_, *on.loop_, {.seed = random::make_key(on.chance_)}, on.four_, on.six_),
         machine_(&on), network_(on.network_) {}
 
   // For who has another address of `host`: gives this one also when it cannot be connected to
@@ -343,7 +381,7 @@ private:
       }
       asked_in = network_;
       const std::uint64_t answers = this->stats().answers;
-      found = co_await machine_names::look_up(host, type, stop);
+      found = co_await names::look_up(host, type, stop);
       if (asked_in != machine_->network_) {
         // A server of a network that the machine has left meanwhile could not answer.
         again = found.code != dns::status::ok && found.code != dns::status::canceled;
