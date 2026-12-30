@@ -75,15 +75,10 @@ builder.Services.AddSingleton<ITranscoder, TextTranscoder>();
 builder.Services.AddEnyimMemcached(options =>
 {
     options.AddServer(memcached.Address.ToString(), memcached.Port);
-    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss.
-    var patience = TimeSpan.FromSeconds(1);
-    options.SocketPool = new()
-    {
-        MaxPoolSize = 1000,
-        QueueTimeout = patience,
-        ConnectionTimeout = patience,
-        ReceiveTimeout = patience,
-    };
+    // Its defaults, 100 connections and 100 ms to wait for one, make a burst miss. The times to
+    // connect and to read stay its own, 10 s: after a few that run out it leaves memcached alone
+    // for seconds, and on a full server they would. Sessions waits for less.
+    options.SocketPool = new() { MaxPoolSize = 1000, QueueTimeout = Sessions.Patience };
 });
 builder.Services.AddSingleton<Sessions>();
 builder.Services.AddSingleton<Passwords>();

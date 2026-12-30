@@ -169,11 +169,11 @@ for each core. For the owner: point it at any server and read the table.
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [ ] The long run, as one of a minute.
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
-        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
-    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
-          for few of its sessions (the page with the times). Not tried on a quiet
-          computer.
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
+        whole way with each on Linux.
+    - [x] ASP.NET Core with 20,000 connections by HTTP/1.1 asks memcached for its sessions
+          ([cause](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
+    - [ ] Its server has changed so, and nobody has judged it as it is (`judged.json`).
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test

@@ -261,6 +261,8 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
       (MaxFields 100 refuses a request with 101 small headers today), the response's
       HPACK block (`response_room` 4096) encodes into a growing buffer, and
       `body_buffers` becomes configuration. The client's storage follows.
+  - [ ] vtr's shop held 3.4 to 3.7 GB with some 40,000 connections, by HTTP/1.1 and
+        HTTP/2 together (the suite's row `many`, 2026-12-29, a busy PC).
   - [ ] A response's field block is still bounded by `response_room` (4096 octets):
         past it the server answers 500 (`oversized_heads`), though since L4 (phase 11b)
         the field count itself has no limit. A block over it should go out as HEADERS
