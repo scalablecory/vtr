@@ -306,11 +306,18 @@ python3 -u benchmarks/suite/suite_all.py FOLDER --division 1/2/4
 ```
 
 From a fresh checkout to the page: it builds what is not there, or says what cannot be
-built here and how to get it; tries every row, `--try` below and then the table above;
-looks for each server's best settings; and measures. A step that fails ends it, and the
-same command goes on there. `--without trial,check` leaves steps out, `--only build` takes
-no other, and `--try` goes through all of them with three rows and loads of a second.
+built here and how to get it; asks each server whether it does what the contract says;
+tries every row, `--try` below and then the table above; looks for each server's best
+settings; and measures. A step that fails ends it, and the same command goes on there.
+`--without trial,check` leaves steps out, and `--only build` takes no other. `--try` goes
+through all of them with three rows and loads of a second. It also ends the search and the
+measurement in the middle, as Ctrl+C does it, and lets them go on.
 [What it needs and how long it takes](../../../plan/briefs/linux-baseline.md).
+
+`benchmarks/suite/suite_contract.py FOLDER` is the contract alone: `../conformance.py` for
+both programs of each server, by every version of HTTP that a curl here speaks. `suite.py
+--contract FOLDER` does not ask again what stands there for the same program with the same
+settings on the same processors.
 
 The measurement alone is
 
@@ -335,10 +342,11 @@ TechEmpower's tests go to the two programs that follow its entries, and to vtr's
 (`../programs.py`).
 
 `--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and rates that nobody looked for: two minutes for each
-row by all five ways, or three quarters of an hour for `--rows all`. It says whether
-everything works, on a busy computer too, and its page says at the top that the numbers
-mean nothing.
+each server, two seconds of warm-up and low rates that every server holds: two minutes for
+each row by all five ways, or three quarters of an hour for `--rows all`. Once for each
+program it also warms the server up by the rule below and looks for the rates by one way.
+It says whether everything works, on a busy computer too, and its page says at the top
+that the numbers mean nothing.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
@@ -737,8 +745,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
 - `suite_all_test`: `suite_all.py` with programs that are made up: which steps run with
-  which words, what ends them, what is tried again, and what is told of a computer that
-  lacks something. No program is built and no server runs.
+  which words, what ends them, what is tried again, how one goes on after Ctrl+C, and what
+  is told of a computer that lacks something. No program is built and no server runs.
+- `suite_contract_test`: `suite_contract.py` with a `conformance.py` that is made up: what
+  is asked of which program, and what `suite.py` takes from it and what it asks itself.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program

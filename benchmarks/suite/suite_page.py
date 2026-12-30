@@ -35,8 +35,8 @@ APART = {('vtr', 'cached-queries'): (
 AT_FULL_LOAD = ('requests a second', "server's memory")
 TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
          'numbers mean nothing.',
-         'The rates for 25, 50 and 75 % are placeholders, the same for all servers, and it was not '
-         'checked first that all servers answer alike.')
+         'The rates for 25, 50 and 75 % are placeholders, the same for all servers, but for one '
+         'way of each server where it was tried whether they can be looked for.')
 AT_ONE_RATE = ('P50', 'P90', 'P99', "server's CPU")
 
 
