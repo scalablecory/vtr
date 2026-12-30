@@ -387,11 +387,18 @@ connection's two buffers are 16 KiB each by default (`net::default_tcp_buffer`).
 
 A UDP socket holds 8 datagrams until its program reads them; more are dropped and counted
 (`udp_queue_drops`). A server with one socket for all its clients asks for more
-(`hold_datagrams`), without a ceiling in the stack: these lie in pages of 4 KiB from a page
-source, some 70 datagrams each, taken as they come and given back as they are read. Each
-datagram also keeps the frame that it came in. A page is taken only while the source has
-256 KiB besides, so a flood at that port takes neither the memory of the connections nor
-more than the program asked for.
+(`hold_datagrams`), without a ceiling in the stack: their bytes are copied into blocks of
+32 KiB from a page source, some 20 full datagrams each, taken as they come and given back
+as they are read, and the frame that each came in is free at once. A block is taken only
+while the source has room for others besides, 64 KiB in runs of each size from 4 to 64
+KiB. So a flood, at whatever number of sockets, leaves frames for the network card, the
+slots of a stack's first connections (one run of 64 KiB) and the buffers of two of them.
+It is room for a few more, not for as many as the limits allow: of several stacks over one
+page source, one gets its first slots. A larger request than 64 KiB is not looked after.
+The first such check cuts the runs, some 320 KiB in all: they stay free, each for requests
+of its size. With less than
+some 350 KiB free (a microcontroller) a socket holds eight; after a refusal it asks for
+memory again once its program has read.
 
 Table sizes are the composition's, chosen at run time (decision 0113 item 15): construct a
 `protocol_stack<P>` with a `stack_limits` (TCP connections, listeners, UDP sockets, frames
@@ -730,13 +737,14 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 - `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
   `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
-  features off), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held
-  against what the stack then does with it) and `netstack_steering_test`: simulated hosts
-  on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven
-  from a raw peer, with loss, duplication, jitter and corruption; the stream and datagram
-  contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the
-  tables and connection chunks, buffers leased and refused, owned writes, send marks,
-  per-core steering.
+  features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
+  connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
+  frame held against what the stack then does with it) and `netstack_steering_test`:
+  simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
+  and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
+  stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,
+  address defense, the tables and connection chunks, buffers leased and refused, owned
+  writes, send marks, per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

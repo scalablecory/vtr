@@ -98,12 +98,13 @@ public:
   // How many datagrams wait here for receive_from while the program is busy; what comes
   // beyond is dropped (stack_stats::udp_queue_drops). A new socket holds 8, enough for one
   // that talks to a few servers. One that serves many clients asks for as many as may come
-  // at once. Those past the eighth lie in pages of `source`, taken as they come and given
-  // back as they are read, and only while `source` has 256 KiB more: with little memory
-  // they are dropped, and connections keep their part. Each also keeps the frame that it
-  // came in, so `most` bounds what a flood at this port can hold. A later call changes
-  // `most`. False, and all as before, without memory for the queue itself (a page), or on a
-  // closed socket. `source` outlives the socket.
+  // at once. Those past the eighth are copied into blocks of 32 KiB from `source`, taken as
+  // they come and given back as they are read. A block is taken only when `source` still has
+  // room for others besides: 64 KiB in runs of each size from a page to 64 KiB, so some
+  // 350 KiB in all. With less memory they are dropped, so a flood at any number of sockets
+  // leaves room for the network card's frames and a few connections (a request for more than
+  // 64 KiB is not looked after). A later call changes `most`. False, and all as before, without
+  // memory for the queue itself (a page), or on a closed socket. `source` outlives the socket.
   template <alloc::allocator A = alloc::pages>
   [[nodiscard]] bool hold_datagrams(std::size_t most, A source = A{}) noexcept;
   void close() noexcept;

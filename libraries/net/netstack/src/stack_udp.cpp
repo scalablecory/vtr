@@ -12,20 +12,23 @@ void stack::keep(udp_slot& slot, datagram&& got) noexcept {
   if (slot.count < udp_queue) {
     slot.queue[(slot.head + slot.count) % udp_queue] = std::move(got);
     ++slot.count;
-  } else if (slot.more == nullptr || !slot.more->add(*slot.more, std::move(got))) {
+  } else if (slot.more == nullptr || !slot.more->add(*slot.more, got)) {
     ++stats_.udp_queue_drops;
     return;
   }
   wake(slot.reader);
 }
 
-void stack::udp_slot::drop_oldest() noexcept {
+// Kept out of line: each receive awaiter would link a copy of it.
+[[gnu::noinline]] void stack::udp_slot::drop_oldest() noexcept {
   auto& oldest = queue[head];
   oldest.frame.reset();
   head = static_cast<std::uint8_t>((head + 1) % udp_queue);
   // `more` holds something only while `queue` is full: the place that is free now is its end.
-  if (more == nullptr || !more->next(*more, oldest))
-    --count;
+  if (more != nullptr && more->next(*more, oldest))
+    return;
+  if (--count == 0 && more != nullptr)
+    more->rest(*more);
 }
 
 void udp_socket::close() noexcept {
@@ -33,10 +36,10 @@ void udp_socket::close() noexcept {
     return;
   if (auto* u = s_->udp(id_)) {
     s_->wake(u->reader);
+    while (u->count) // `more` last: these may lie in its blocks
+      u->drop_oldest();
     if (longer_queue* const more = std::exchange(u->more, nullptr))
       more->end(*more);
-    while (u->count)
-      u->drop_oldest();
     s_->ports_.erase(u->port, port_kind::udp, id_.index);
     u->in_use = false;
   }

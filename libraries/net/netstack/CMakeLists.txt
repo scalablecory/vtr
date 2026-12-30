@@ -48,6 +48,12 @@ foreach(t IN ITEMS ipv4 ipv6)
 endforeach()
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_udp_memory_test SOURCES tests/netstack_udp_memory_test.cpp
+  DEPS netstack executor simulation)
+if(TARGET netstack_udp_memory_test) # its pages come from the test, under a limit
+  set_target_properties(netstack_udp_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(netstack_udp_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
 vtr_test(NAME netstack_known_frame_test SOURCES tests/netstack_known_frame_test.cpp
   DEPS netstack executor simulation)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
