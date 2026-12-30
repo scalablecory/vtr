@@ -254,6 +254,8 @@ private:
   std::uint32_t places() noexcept;
   // The line that can be lent now, or null.
   line* lendable() noexcept;
+  // Behind a lending: opens one when none is left for single statements.
+  void keep_one() noexcept;
   // Lends lines and gives places to those that wait, by their turn, as long as there are some.
   void serve_in_turn() noexcept;
   [[nodiscard]] bool nobody_waits() const noexcept {

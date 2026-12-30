@@ -293,12 +293,17 @@ std::uint32_t pool::places() noexcept {
 }
 line* pool::lendable() noexcept {
   const survey now = look_around();
-  if (now.idle == 0 && more_can_come(now))
-    return nullptr;
-  if (now.there >= 2)
-    return now.best;
-  // The last one, only where it is the only one and will be.
-  return count_ == 1 && !may_open() ? now.best : nullptr;
+  // The last one is kept for single statements. While another can come, that is the other one: a
+  // transaction does not wait for a sign-in beside a line that has nothing to do.
+  if (more_can_come(now))
+    return now.idle != 0 ? now.best : nullptr;
+  // Where it is the only one and will be, it is lent.
+  return now.there >= 2 || count_ == 1 ? now.best : nullptr;
+}
+void pool::keep_one() noexcept {
+  const survey now = look_around();
+  if (now.there == 0 && now.coming == 0 && may_open())
+    open_one();
 }
 
 std::uint32_t pool::waiting() const noexcept {
@@ -322,6 +327,7 @@ void pool::serve_in_turn() noexcept {
       one->lend(nullptr);
       first.got = one;
       first.woken.set();
+      keep_one();
       left = places();
       continue;
     }
@@ -451,6 +457,7 @@ task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
   line* one = nobody_waits() && expected_ == 0 ? lendable() : nullptr;
   if (one != nullptr) {
     one->lend(begin);
+    keep_one();
     co_return one;
   }
   ++stats_.waited;

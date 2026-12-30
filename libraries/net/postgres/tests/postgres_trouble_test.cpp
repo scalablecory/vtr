@@ -216,6 +216,56 @@ TEST_CASE("postgres: the only connection is lent when there can be no second") {
   }
 }
 
+TEST_CASE("postgres: a transaction does not wait for a sign-in beside a connection that is idle") {
+  run([](place& here) -> task<void> {
+    auto& loop = here.net.loop();
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    const auto first = loop.now();
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    const auto way = loop.now() - first; // there and back
+    CHECK_EQ(here.server.connections, 1u);
+
+    const auto from = loop.now();
+    auto buy = co_await here.shop.begin();
+    CHECK(loop.now() == from);
+    (void)co_await buy.execute(take_one, std::int64_t{1});
+    CHECK(loop.now() - from == way);
+    // Another came for the single statements, before any asked.
+    (void)co_await here.wait(1_s);
+    CHECK_EQ(here.server.connections, 2u);
+    const auto later = loop.now();
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    CHECK(loop.now() - later == way);
+    co_await buy.commit();
+    // With two there, the next one opens none.
+    auto again = co_await here.shop.begin();
+    co_await again.rollback();
+    (void)co_await here.wait(1_s);
+    CHECK_EQ(here.server.connections, 2u);
+  });
+}
+
+TEST_CASE("postgres: a transaction that waited for its connection leaves one for the others") {
+  run([](place& here) -> task<void> {
+    auto buy = co_await here.shop.begin(); // there was none yet
+    (void)co_await here.wait(1_s);
+    CHECK_EQ(here.server.connections, 2u);
+    co_await buy.commit();
+  });
+  // One that is on its way for somebody else is enough.
+  run([](place& here) -> task<void> {
+    outcome single;
+    const auto sale = [](place& at) -> task<void> {
+      auto buy = co_await at.shop.begin();
+      (void)co_await at.wait(1_s);
+      co_await buy.commit();
+    };
+    co_await vtr::when_all(sale(here), note(single, here.shop.one<std::int64_t>(count_products)));
+    CHECK(single.over && !single.failure);
+    CHECK_EQ(here.server.connections, 2u);
+  });
+}
+
 TEST_CASE("postgres: transactions that wait inside of each other are told what they wait for") {
   run(
       [](place& here) -> task<void> {

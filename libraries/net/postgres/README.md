@@ -125,12 +125,20 @@ sense closes the connection, and those who wait on it get `broken_protocol`, or
 ## Limits and frames
 
 At most `connections` for the whole program, which its cores divide; without a number 16,
-or two for each core when that is more. Fewer than cores are refused. One is never lent to
-a transaction, unless it is the only one: then every other call waits for the
-transaction's end, and gets `all_in_transactions` at its limit. A call has `within`, 30
+or two for each core when that is more. Fewer than cores are refused. One is kept for
+single statements: a transaction that takes the last idle one has another opened behind
+it, and where none can be opened it waits. Only where there can be no second it gets the
+only one: then every other call waits for the transaction's end, and gets
+`all_in_transactions` at its limit. A call has `within`, 30
 seconds unless told, and a connection 10 seconds to open. A message before the end of the
 sign-in has 64 KiB at most, and a password's rounds 10,000,000; an answer has no limit but
 the memory. A single row can have 1 GiB, as in PostgreSQL.
+
+A statement costs one way to the server and back, on its first use on a connection too:
+its text, the question for its columns, its values and the call to run it leave in one
+piece, and a whole batch or `when_all` does so. What the columns are is known before the
+first row, and compared with the program's struct then. A connection that is opened costs
+three ways more, for its sign-in, once TCP has it, and each core opens its own.
 
 A connection that many share has 64 statements under way at most. All others wait in the
 pool, and are served in the order in which they came, transactions too. A single statement
@@ -199,7 +207,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
   (5 cases), `postgres_statement_test` (6 cases), `postgres_session_test` (21 cases): the
   layers without I/O, each length and order that a server can get wrong.
 - `postgres_database_test` (20 cases): the calls and their answers.
-- `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
+- `postgres_trouble_test` (33 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (22 cases): what a caller is told, against what was done.
 - `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
