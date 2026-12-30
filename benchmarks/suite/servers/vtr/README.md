@@ -62,6 +62,11 @@ through `beside_the_image.py`. An image has none of the standard library's conta
 So the shop keeps a request's lists in its arena, and the rows of `/cached-queries` in
 arrays.
 
+`shop_hyperv` is the same on Hyper-V, with its network adapter and its time.
+`../../suite_check.py --hyperv` starts it. `shop_hyperv_qemu` boots it on the bus that
+QEMU has of Hyper-V, where both are missing: it shows that the image reads its words and
+says why it ends.
+
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
 and cache. Its cores take turns on one thread, so it does not show a race between them.
 For that the program was built with ThreadSanitizer (`-p linux-tsan`) and answered all

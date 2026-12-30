@@ -248,6 +248,8 @@ and not 20,000, and has one such load at a time.
 ### vtr's shop on Hyper-V
 
 ```sh
+tools/check.py build -p windows-clang load
+tools/check.py build -p kvm-x86_64 shop_hyperv
 python3 benchmarks/suite/suite_check.py FOLDER --hyperv
 ```
 
@@ -256,12 +258,13 @@ column to the table for Windows. This program runs on Windows and asks the machi
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
 holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
-puts it on processors of its own choice. It needs the runner of `tools/hyperv/README.md`,
-and an image that takes such connections, which vtr's shop does not build yet.
+puts it on processors of its own choice. It needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
-databases by the same road.
+databases by the same road. Another is `../servers/vtr/image.py shop_uefi.img`, the image
+in QEMU. QEMU's own network lets one connection wait at a port, so in a burst of new ones
+some of the 32 connections get no answer there.
 
 ### All servers in one command
 
