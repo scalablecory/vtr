@@ -265,6 +265,37 @@ TEST_CASE("load: the processors that a server was given are those on which its t
   CHECK_EQ(told({}, {}), "0 of 0");
 }
 
+TEST_CASE("load: what a script in WSL says of the databases is read as Linux tells it") {
+  const auto seen = load::read_look("at 5000\n"
+                                    "process 7 100 30 4096 1000 5\n"
+                                    "thread 7 7 60 9 0,2\n"
+                                    "thread 8 7 40 0 0,2,1023\n"
+                                    "process 9 200 0 8192 3000 6\n"
+                                    "thread 9 9 200 1 4\n");
+  REQUIRE(seen);
+  CHECK_EQ(seen->times.at_ns, 5000);
+  CHECK_EQ(seen->times.processes.at(7).computed.ns, 100);
+  CHECK_EQ(seen->times.processes.at(7).children.ns, 30);
+  CHECK_EQ(seen->times.processes.at(9).computed.ns, 200);
+  CHECK_EQ(seen->times.threads.at(8).computed.ns, 40);
+  CHECK_EQ(seen->times.threads.at(7).waited.ns, 9);
+  CHECK_EQ(seen->holds.memory, 4096U + 8192U + 3000U); // what they share counts once
+  CHECK_EQ(seen->holds.files, 11U);
+  REQUIRE(seen->first.size() == 2);
+  CHECK_EQ(load::numbers_text(seen->first[0]), "0,2");
+  CHECK_EQ(load::numbers_text(seen->first[1]), "4");
+  REQUIRE(seen->others.size() == 1);
+  CHECK_EQ(load::numbers_text(seen->others[0]), "0,2,1023");
+
+  const std::string good = "at 5\nprocess 7 1 1 1 1 1\nthread 7 7 1 1 0\n";
+  CHECK(load::read_look(good).has_value());
+  for (const char* const more : {"thread 8 7 1 1\n", "thread 8 7 1 1 1024\n", "thread 8 7 1 1 x\n",
+                                 "process 8 1 1 1 1\n", "at x\n", "Traceback\n", "\n"})
+    CHECK(!load::read_look(good + more));
+  CHECK(!load::read_look("at 5\n"));
+  CHECK(!load::read_look(good.substr(good.find('\n') + 1)));
+}
+
 TEST_CASE("load: a set of processors is written by its numbers") {
   CHECK_EQ(load::numbers_text({}), "");
   CHECK_EQ(load::numbers_text(load::processor_set(0b1)), "0");

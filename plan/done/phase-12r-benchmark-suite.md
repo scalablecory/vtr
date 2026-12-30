@@ -109,6 +109,18 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         not show (load_trend_test, load_course_test, load_long_run_test).
     - [x] `suite_long.py` runs each server so, and one with a doubt a second time
           (`suite_long_test`): one run in ten of a steady server looks slower.
+- Under "Closed loop and open loop (decision 0285 item 3), --connections, --at-once, --rate, --seconds, --warm-up, --runs; P50, P90, P99 and the maximum from a histogram of its own whose error is under 1 %; the largest and least of the runs":
+  - [x] It on Windows, as a program of its own there by all five ways. The databases stay in
+        WSL, where `looks.py` tells it what they compute.
+    - [x] It leaves the computer its outgoing ports. Windows has 16,384, and one that was
+          closed first on this side waits two minutes. The tool counts what is free before
+          a load and ends its connections by a reset; the check has one load of a thousand
+          connections or more at a time.
+- Under "Every server, way and call works once":
+  - [x] A table for Windows (`--windows`). On 2026-12-29 531 of its 570 cells worked: all
+        of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
+        HTTPS.
+        `conformance.py` passes for vtr's shop there by the four ways that it speaks.
 
 ## 2. The contract, the database and the first two servers
 
@@ -149,6 +161,8 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         over standard input and output, for answers and never for load. They hold the
         server on the processors that it was given by a job object, which MsQuic's threads
         leave otherwise.
+- [x] A server that is started on Windows for load runs in a job object with a limit on
+      its processors, not under a mask alone: 40 threads of MsQuic left the mask.
 
 ## For the owner alone
 

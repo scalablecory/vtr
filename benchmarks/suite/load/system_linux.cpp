@@ -66,15 +66,15 @@ thread_use thread_until_now() {
 
 void wake_on_time() noexcept { (void)::prctl(PR_SET_TIMERSLACK, 1UL, 0UL, 0UL, 0UL); }
 
-void hold_more(int socket) noexcept {
+void hold_more(std::intptr_t socket) noexcept {
   constexpr int bytes = 4 << 20;
-  (void)::setsockopt(socket, SOL_SOCKET, SO_RCVBUF, &bytes, sizeof bytes);
+  (void)::setsockopt(static_cast<int>(socket), SOL_SOCKET, SO_RCVBUF, &bytes, sizeof bytes);
 }
 
-std::uint64_t dropped_by(int socket) noexcept {
+std::uint64_t dropped_by(std::intptr_t socket) noexcept {
   std::array<std::uint32_t, SK_MEMINFO_VARS> counts{};
   ::socklen_t size = sizeof counts;
-  if (::getsockopt(socket, SOL_SOCKET, SO_MEMINFO, counts.data(), &size) != 0)
+  if (::getsockopt(static_cast<int>(socket), SOL_SOCKET, SO_MEMINFO, counts.data(), &size) != 0)
     return 0;
   return counts[SK_MEMINFO_DROPS];
 }
