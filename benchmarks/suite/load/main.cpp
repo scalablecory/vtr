@@ -16,6 +16,7 @@
 #include "secure.hpp"
 #include "server_process.hpp"
 #include "share.hpp"
+#include "steady_rate.hpp"
 #include "system.hpp"
 #include "worker.hpp"
 
@@ -439,12 +440,18 @@ void say_full(const full_looks& full, const bench& on) {
       load::whole_percent(*full.best.share) + " of " + load::processors_text(on.processors) + "\n");
 }
 
+void say_look(const load::options& look, const outcome& seen) {
+  say("  " + load::with_commas(static_cast<std::uint64_t>(look.rate)) +
+      " requests a second: " + load::percent(*seen.share) + "\n");
+}
+
 // The search for the rate of one share.
 struct finding {
   std::optional<double> rate;
   std::string rough;    // what makes it less exact, when something does
   std::string missing;  // when there is none: why, for the summary
   bool servers = false; // it is the server that has no such rate, not this measurement that failed
+  std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
 };
 
 // Why the server did not get to the share, as far as the last look tells. `most` is the look with
@@ -496,6 +503,42 @@ finding too_little(std::uint32_t wanted, const load::options& look, const bench&
   return out;
 }
 
+// Whether a server could go on so. One that refuses many is at its end, though it answers all at
+// once.
+bool keeps_up(const load::tally& seen) {
+  return load::held(seen) && seen.went_wrong() * 50 <= seen.asked;
+}
+
+// With --seconds-at-most: the rate by all `looks` together and by more of them, and how long the
+// runs have to be.
+void steady(finding& found, std::uint32_t wanted, const load::options& what, load::options look,
+            const bench& on, std::vector<load::share_look> looks) {
+  const std::uint32_t usual = look.seconds;
+  look.rate = *found.rate;
+  std::uint64_t seed = 2001;
+  const auto its = load::after_more_looks(
+      std::move(looks), wanted / 100.0, *found.rate, what.seconds, what.seconds_at_most,
+      [&](std::vector<load::share_look>& all, bool longer) {
+        look.seconds = usual * (longer ? 4 : 1);
+        const outcome last = one_run(look, on, seed++, std::min(1U, what.warm_up));
+        if (!last.share)
+          return false; // it has ended, which the run will tell
+        say_look(look, last);
+        if (keeps_up(last.seen))
+          all.push_back({look.rate, *last.share, look.seconds});
+        return true;
+      });
+  if (!its)
+    return;
+  found.rate = std::max(1.0, std::round(its->rate));
+  found.seconds = its->seconds;
+  say("  By all looks near it the rate is " +
+      load::with_commas(static_cast<std::uint64_t>(*found.rate)) +
+      ". From one second to the next the share moves by " + load::percent(its->spread) +
+      " of the processors (standard deviation), so a run takes " + std::to_string(found.seconds) +
+      " s.\n");
+}
+
 // The rate at which the server uses `wanted` percent of its processors.
 finding rate_for(std::uint32_t wanted, const load::options& what, const bench& on,
                  full_looks& full) {
@@ -513,6 +556,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   load::options look = full.look;
   outcome last = full.best;
   outcome most = full.best;
+  std::vector<load::share_look> looks; // at rates that were held
   for (std::uint64_t seed = 1001; search.now() == state::looking; ++seed) {
     look.rate = search.rate();
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
@@ -523,14 +567,15 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
       complain(why);
       return {std::nullopt, "", why, false};
     }
-    say("  " + load::with_commas(static_cast<std::uint64_t>(look.rate)) +
-        " requests a second: " + load::percent(*last.share) + "\n");
+    say_look(look, last);
     if (*last.share > *most.share)
       most = last;
-    // A server that refuses many is at its end, though it answers all at once.
-    search.looked(*last.share,
-                  load::held(last.seen) && last.seen.went_wrong() * 50 <= last.seen.asked);
+    const bool held = keeps_up(last.seen);
+    if (held)
+      looks.push_back({look.rate, *last.share, look.seconds});
+    search.looked(*last.share, held);
   }
+  finding out;
   switch (search.now()) {
   case state::too_little:
     return too_little(wanted, look, on, last, most);
@@ -540,14 +585,19 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
     return {std::nullopt, "", "more is used with hardly a request", false};
   case state::unsettled:
     say("  The share does not settle: this is the nearest rate.\n");
-    return {std::max(1.0, std::round(search.rate())), "its share did not settle", "", true};
+    out.rough = "its share did not settle";
+    break;
   default:
+    out.rough = load::rough_rate(search.rate_of_a_point());
+    if (!out.rough.empty())
+      say("  Here " + out.rough + ", so the rate is only as exact as that.\n");
     break;
   }
-  const std::string rough = load::rough_rate(search.rate_of_a_point());
-  if (!rough.empty())
-    say("  Here " + rough + ", so the rate is only as exact as that.\n");
-  return {std::max(1.0, std::round(search.rate())), rough, "", true};
+  out.rate = std::max(1.0, std::round(search.rate()));
+  out.servers = true;
+  if (what.seconds_at_most != 0)
+    steady(out, wanted, what, full.look, on, std::move(looks));
+  return out;
 }
 
 // The load at each share that was asked for.
@@ -581,9 +631,11 @@ int measure_shares(const load::options& what, const bench& on) {
     if (found.rate) {
       load::options at = what;
       at.rate = *found.rate;
+      at.seconds = found.seconds != 0 ? found.seconds : what.seconds;
       at.server_cpu = {wanted};
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
+        result.seconds = at.seconds;
         failed = failed || result.failed || !result.missing.empty();
         if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);

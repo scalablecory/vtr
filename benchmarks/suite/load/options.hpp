@@ -31,6 +31,9 @@ struct options {
   std::vector<int> server_pid;       // the server's processes; none: whoever listens there
   std::size_t server_processors = 0; // that the server was given; 0: those that it may run on
   std::uint32_t seconds = 10;
+  // With server_cpu: how long a run gets at most when the server's share moves (steady_rate.hpp).
+  // 0: each run lasts `seconds`.
+  std::uint32_t seconds_at_most = 0;
   std::uint32_t warm_up = 15; // seconds at least before the first run (warm_up.hpp); 0: none
   std::uint32_t runs = 3;
   std::size_t threads = 0;      // 0: threads_for() chooses

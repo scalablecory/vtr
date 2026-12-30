@@ -40,13 +40,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
         ([detail](adhoc/phase-16-details.md#what-a-longer-stall-costs)).
   - [ ] The shop's image on one core answers 2,430 requests a second with 10,000
         connections by h2 on Hyper-V, and 11,000 with 32; by HTTP/1.1 14,053 with 10,000.
-        Not the handshakes, which are over before the count begins, and not TLS alone: h2c
-        is as slow. A trace to take
+        Not the handshakes, and not TLS alone. A trace to take
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
+  - [ ] RFC 6675's duplicate ACK slows a lossy line
+        ([detail](adhoc/phase-16-details.md#what-a-duplicate-ack-is-with-sack)).
   - [x] A QUIC server takes what waits at its socket into memory of its own while it works, every 0.1 ms... (done: plan/done/phase-16-performance-loop.md)
     - [ ] A client that says goodbye in a datagram that gets lost holds its place until
           the idle timeout. Whether a full server should send a PING to who has been
@@ -253,6 +254,7 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] About 5,000 ACKs a second without a connection nearly stop an image, on one core
         too (0 to 22 visitors a second), but not with a bad checksum: the resets, or
         QEMU's user network. First: the same over a tap.
+- [ ] 20. Link-time optimization of vtr's shop, measured by itself: Tokio's has it.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
@@ -413,8 +415,8 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
       `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
       `/cached-queries`.
-  - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
-    pipelining.
+
+  Its whole text: [plan/adhoc/phase-16-details.md](adhoc/phase-16-details.md).
   - [ ] What the application still needs from `web`: HTML from a template with its text
         escaped, a list that grows, a cache that evicts. Look for what is there first.
 - [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
@@ -519,7 +521,5 @@ The lead asks for the first three at once; each says what it unlocks.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
       baseline and traces.
 
-      This and the next one wait: the owner, 2026-12-28, asked whether
-      that computer may get the installs: "don't worry about the linux lead right now."
-      Nobody asks again until the suite works on this PC.
+  Its whole text: [plan/adhoc/phase-16-details.md](adhoc/phase-16-details.md).
 - [ ] Starting the Linux lead, when item 12's page is there.

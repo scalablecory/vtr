@@ -11,6 +11,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[2]
 SUITE = ROOT / 'benchmarks/suite'
 sys.path.insert(0, str(SUITE))
+import built  # noqa: E402
 import database  # noqa: E402
 import programs  # noqa: E402
 
@@ -33,8 +34,43 @@ class Programs(unittest.TestCase):
 
     def test_vtrs_shop_answers_techempowers_tests_from_the_same_database_settings(self):
         shop, row = (programs.of_row('vtr', name) for name in ('browse', 'fortunes'))
-        self.assertEqual((row.name, row.arguments), (shop.name, shop.arguments))
+        self.assertEqual((row.sources, row.arguments), (shop.sources, shop.arguments))
         self.assertEqual(row.postgres, database.TECHEMPOWER)
+
+    def test_vtr_starts_with_two_connections_for_each_core_and_never_fewer_than_the_others(self):
+        for scenario in ('browse', 'db'):
+            row = programs.of_row('vtr', scenario)
+            for processors, connections in ((1, '20'), (10, '20'), (11, '22'), (32, '64')):
+                self.assertEqual(row.starts_with(processors), ['--connections', connections])
+        self.assertEqual(programs.of_row('tokio', 'browse').starts_with(32),
+                         ['--connections', '20'])
+        self.assertEqual(programs.of_row('tokio', 'db').starts_with(32), [])
+
+    def test_what_is_measured_has_no_bookkeeping_of_a_development_preset(self):
+        presets = {each['name']: each for each in json.loads(
+            (ROOT / 'CMakePresets.json').read_text(encoding='utf-8'))['configurePresets']}
+
+        def variables(name):
+            own = presets[name].get('inherits', [])
+            out = {}
+            for parent in reversed([own] if isinstance(own, str) else own):
+                out.update(variables(parent))
+            return {**out, **presets[name].get('cacheVariables', {})}
+        self.assertEqual(variables('linux-clang')['VTR_ASYNC_FRAMES'], 'ON')
+        for scenario in ('browse', 'db'):
+            for windows in (False, True):
+                preset = programs.of_row('vtr', scenario, windows).program.split('/')[1]
+                its = variables(preset)
+                self.assertNotIn('VTR_ASYNC_FRAMES', its, preset)
+                self.assertEqual(its['CMAKE_BUILD_TYPE'], 'RelWithDebInfo')
+
+    def test_a_compiler_that_is_named_twice_in_a_program_is_told_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            program = Path(folder, 'shop')
+            program.write_bytes(b'\0rustc version 1.9.0-nightly (4fe8 2026-12-22)\0(rustc version '
+                                b'1.9.0-nightly (4fe8 2026-12-22))\0')
+            self.assertEqual(built.compilers(str(program)),
+                             ['rustc version 1.9.0-nightly (4fe8 2026-12-22)'])
 
     def test_vtrs_programs_are_built_by_presets_and_for_this_processor_in_techempowers_rows(self):
         presets = {each['name']: each for each in json.loads(
@@ -75,8 +111,7 @@ class Programs(unittest.TestCase):
     def test_each_program_has_a_name_and_sources_of_its_own(self):
         rows = [programs.of_row(server, scenario) for server in ('vtr', *OPPONENTS)
                 for scenario in ('browse', 'db')]
-        # vtr's one shop is built twice.
-        self.assertEqual(len({row.name for row in rows}) + 1, len({row.program for row in rows}))
+        self.assertEqual(len({row.name for row in rows}), len({row.program for row in rows}))
         for row in rows:
             self.assertTrue((SUITE / 'servers' / row.sources).is_dir())
 

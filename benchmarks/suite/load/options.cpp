@@ -235,10 +235,10 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       continue;
     }
     constexpr std::string_view known[] = {
-        "--connections", "--at-once",   "--rate",   "--server-cpu", "--server-processors",
-        "--server-pid",  "--seconds",   "--runs",   "--warm-up",    "--threads",
-        "--trust",       "--addresses", "--header", "--scenario",   "--count",
-        "--result"};
+        "--connections", "--at-once",        "--rate",   "--server-cpu", "--server-processors",
+        "--server-pid",  "--seconds",        "--runs",   "--warm-up",    "--threads",
+        "--trust",       "--addresses",      "--header", "--scenario",   "--count",
+        "--result",      "--seconds-at-most"};
     std::string_view value;
     const std::size_t equals = name.find('=');
     if (equals != std::string_view::npos) {
@@ -288,6 +288,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       keep(out.server_processors, count<std::size_t>(name, value, 1, 4'096));
     else if (name == "--seconds")
       keep(out.seconds, count<std::uint32_t>(name, value, 1, 86'400));
+    else if (name == "--seconds-at-most")
+      keep(out.seconds_at_most, count<std::uint32_t>(name, value, 1, 86'400));
     else if (name == "--warm-up")
       keep(out.warm_up, count<std::uint32_t>(name, value, 0, 3'600));
     else if (name == "--runs")
@@ -311,6 +313,11 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
     return refusal("--h3-to-machine is for --http3");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
+  if (out.seconds_at_most != 0 && out.server_cpu.empty())
+    return refusal("--seconds-at-most is for --server-cpu, whose looks say how long a run has to "
+                   "be. Without it, --seconds says it");
+  if (out.seconds_at_most != 0 && out.seconds_at_most < out.seconds)
+    return refusal("--seconds-at-most is less than --seconds, " + std::to_string(out.seconds));
   if (out.speaks != protocol::http1 && out.at_once > most_streams)
     return refusal("with " + std::string(name_of(out.speaks)) + " at most " +
                    std::to_string(most_streams) +
@@ -352,6 +359,9 @@ std::string help_text() {
          "  --server-pid N   the process of the server, or several as in 4711,4712, when others\n"
          "                   do the work than those that listen and their children\n"
          "  --seconds N      how long each run is measured (10)\n"
+         "  --seconds-at-most N\n"
+         "                   with --server-cpu: a server whose share moves by itself gets more\n"
+         "                   looks, and longer runs, up to N seconds\n"
          "  --warm-up N      seconds of the same load before the first run, not measured (15), "
          "and\n"
          "                   up to four times as many while the last ones still differ from those\n"

@@ -42,7 +42,7 @@ connection::connection(const config& cfg, storage_view st, stats& s) noexcept
 stream_slot* connection::slot(std::uint32_t id) noexcept {
   if (id == 0)
     return nullptr;
-  for (auto& s : st_.streams)
+  for (auto& s : places())
     if (s.id == id)
       return &s;
   return nullptr;
@@ -51,20 +51,29 @@ stream_slot* connection::slot(std::uint32_t id) noexcept {
 const stream_slot* connection::find(std::uint32_t id) const noexcept {
   if (id == 0)
     return nullptr;
-  for (const auto& s : st_.streams)
+  for (const auto& s : places())
     if (s.id == id && s.state != stream_state::idle_prioritized)
       return &s;
   return nullptr;
 }
 
 stream_slot* connection::new_slot(std::uint32_t id) noexcept {
-  for (auto& s : st_.streams)
+  while (places_used_ != 0 && st_.streams[places_used_ - 1].id == 0)
+    --places_used_;
+  stream_slot* free = nullptr;
+  for (auto& s : places())
     if (s.id == 0) {
-      s = {};
-      s.id = id;
-      return &s;
+      free = &s;
+      break;
     }
-  return nullptr;
+  if (free == nullptr) {
+    if (places_used_ == st_.streams.size())
+      return nullptr;
+    free = &st_.streams[places_used_++];
+  }
+  *free = {};
+  free->id = id;
+  return free;
 }
 
 void connection::close(stream_slot& s) noexcept {
@@ -81,7 +90,7 @@ void connection::close(stream_slot& s) noexcept {
 
 std::uint32_t connection::active_streams() const noexcept {
   std::uint32_t n = 0;
-  for (const auto& s : st_.streams)
+  for (const auto& s : places())
     n += s.id != 0 && s.state != stream_state::idle_prioritized ? 1 : 0;
   return n;
 }

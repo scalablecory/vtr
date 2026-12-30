@@ -215,21 +215,7 @@ public:
   template <class Identity, class Handler, class Tell>
   vtr::task<void> serve(Network& net, const Identity& who, crypto::hmac_drbg& chance,
                         crypto::cpu_features cpu, serving& all, Handler handler, Tell tell) {
-    if constexpr (requires(std::span<char> room) {
-                    socket_.hold_datagrams(datagrams_held, room);
-                  }) {
-      char room[line::most];
-      if (const std::string_view fewer = socket_.hold_datagrams(datagrams_held, room);
-          !fewer.empty())
-        tell(fewer);
-    } else if constexpr (requires(std::span<char> room) {
-                           net.hold_datagrams(socket_, datagrams_held, room);
-                         }) {
-      char room[line::most];
-      if (const std::string_view fewer = net.hold_datagrams(socket_, datagrams_held, room);
-          !fewer.empty())
-        tell(fewer);
-    }
+    hold_a_crowd(net, tell);
     std::array<std::byte, 32> key;
     if (!random::entropy_ref(net.entropy()).fill(key))
       raise<io_failure>(https_error::no_random_numbers);
@@ -315,6 +301,28 @@ private:
       return &mine_->all();
     else
       return nullptr;
+  }
+
+  // Has the socket hold `datagrams_held`, and tells the person when it holds fewer: a new socket
+  // has room for a few, and all clients share this one. Each core's own socket is asked itself, any
+  // other by its network. One that has no such call does not compile, since nothing else would say
+  // why the clients of a crowd find nobody.
+  template <class Tell>
+  void hold_a_crowd(Network& net, Tell& tell) {
+    std::array<char, line::most> room;
+    std::string_view fewer;
+    if constexpr (requires { socket_.hold_datagrams(datagrams_held, room); }) {
+      fewer = socket_.hold_datagrams(datagrams_held, room);
+    } else {
+      static_assert(
+          requires { net.hold_datagrams(socket_, datagrams_held, room); },
+          "web::h3: this network has no hold_datagrams(socket, bytes, room) "
+          "(vtr/net/network.hpp), so its socket would lose most clients of a crowd; a "
+          "class around a network passes the call on");
+      fewer = net.hold_datagrams(socket_, datagrams_held, room);
+    }
+    if (!fewer.empty())
+      tell(fewer);
   }
 
   // While there is an endpoint, and after it for who waits at the end.

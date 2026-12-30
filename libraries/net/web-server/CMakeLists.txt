@@ -66,8 +66,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "web::at names one address" "web_at_takes_an_address_and_a_port"
     "leads others to every address of this machine"
     "over http others on the network can read the password"
-    "HTTP/3 is always encrypted" "an option is there twice")
-  foreach(n RANGE 26)
+    "HTTP/3 is always encrypted" "an option is there twice"
+    "this network has no hold_datagrams")
+  foreach(n RANGE 27)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60

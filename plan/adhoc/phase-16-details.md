@@ -34,9 +34,31 @@ begins, for each way, and none was made in it (`new_connections` 0 on Hyper-V by
 and by h2). It is not TLS alone, since h2c is as slow. The databases computed for 20 % of
 their time by h2 on Hyper-V, and for 98 % by HTTP/1.1, so the machine is what is full.
 
-The trace to take: the image's own profile with 10,000 connections by h2c and by HTTP/1.1,
-in turn, for the same number of answers; then the instructions of an answer beside the
-cache misses, since 10,000 HTTP/2 connections hold more memory than 32.
+The server's own code is not what grows. The same shop as a Linux program on one processor
+(2026-12-30, `browse`, 10 s, user space alone, three runs each by turns on a computer in
+use), before and after http2's connection looked only at the places that streams are in:
+
+| h2 connections | Instructions a request, before | After | Cache misses a request, before | After |
+|---|---|---|---|---|
+| 32 | 100,158 to 101,209 | 87,804 to 90,987 | 3,310 to 3,566 | 2,392 to 2,570 |
+| 1,000 | 92,628 to 101,634 | 89,727 to 92,308 | 2,349 to 2,716 | 1,492 to 1,647 |
+| 10,000 | 96,414 to 108,575 | 92,996 to 99,185 | 2,417 to 2,650 | 1,582 to 2,224 |
+
+With 10,000 connections the instructions before and after overlap; the cache misses do
+not.
+
+HTTPS with HTTP/1.1, whose code did not change, took 72,882 to 82,821 in six runs, without
+a rise from 32 to 10,000. The kernel's TCP is not in these counts, and the image's own is
+not either. netstack alone, a pure ACK to a connection drawn at random, takes 101 ns with
+10 connections, 125 with 1,000 and 249 with 10,000: memory, and no search. Its walks over
+all connections are for `stats()`, a lost address, a changed path MTU and the end;
+`stats()` takes 0.31 ms with 10,000.
+
+So some 90,000 cycles of a request are the program's, and on Hyper-V the machine is busy
+for 0.5 ms with each. What is left is the card's driver, frames that come again, the
+machine's memory, or work that only the image does; not told apart yet. The trace to take:
+the image's own profile on Hyper-V with 10,000 connections by h2 and by HTTP/1.1, in turn,
+for the same number of answers.
 
 ## One standstill of 0.2 s
 
@@ -77,6 +99,36 @@ sender, up to a bound, and goes back when the memory is wanted. The smaller step
 for each listener and each connect. First a trial with a larger size for the whole stack,
 to see what it is worth.
 
+## What a duplicate ACK is with SACK
+
+With SACK, a duplicate ACK is one that SACKs something new, whatever else it says (RFC
+6675 2). Our TCP uses RFC 5681's definition there too: an ACK that says nothing. So three
+ACKs that report nothing new start a fast retransmit and halve the window, and one that
+SACKs new data beside another window, data or a new acknowledgment is not counted. A probe
+shows it; no real run has shown harm by it.
+
+RFC 6675's definition is built on the branch `tcp-duplicate-ack`, with tests, documents
+and matrix rows. It is not for main, since a download over a lossy line gets slower. A
+simulated megabyte, 20 ms each way, the mean seconds of the same 1,000 seeds (2026-12-30):
+
+| What counts as a duplicate ACK with SACK | 1 % lost | 3 % | 10 % |
+|---|---|---|---|
+| RFC 5681's definition (main) | 2.56 | 6.35 | 34.55 |
+| RFC 6675's | 2.71 | 6.87 | 35.89 |
+| RFC 6675's, but none that acknowledges new data | 2.56 | 6.39 | 34.50 |
+| RFC 6675's, with a larger flight to halve (76b107e5a) | 2.59 | 6.53 | 36.05 |
+
+So the ACKs that acknowledge new data and SACK more at once are what costs. The number of
+recoveries is the same, 5.4 and 5.5 at 1 %. A part of the cause is that `flight_at_dup_`
+is read at the first duplicate, here before that ACK lets new data out, and half of it is
+the new window. Counting that data brings back most of the loss at 1 % and some two thirds
+at 3 %. The rest is not explained. Not looked at: that such an ACK can start recovery
+itself, before its new data has gone, and that it counts towards limited transmit.
+
+Done when RFC 6675's definition holds and the times at 1 and 3 % are no longer than main's
+over the same seeds. The test program is `examples/tcp_loss.cpp` with 1,000 seeds, from
+100,001 on. Seven mutation entries for it have still to be written into the spec.
+
 ## `stack::poll()` in turns of a millisecond
 
 Built on 2026-12-29 (ef64c8027) and taken out on 2026-12-30: it did not cure what it was
@@ -113,3 +165,20 @@ By reading, and by the trial image's counts with 10,000 connections:
 
 The executor's pass by time as well as by count costs a clock read for some resumptions,
 and it is not shown yet that a program needs it.
+
+## The tests with a database
+
+The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+    `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+    `/cached-queries`.
+- They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+  pipelining.
+
+## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
+
+The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
+baseline and traces.
+
+This and the next one wait: the owner, 2026-12-28, asked whether
+that computer may get the installs: "don't worry about the linux lead right now."
+Nobody asks again until the suite works on this PC.

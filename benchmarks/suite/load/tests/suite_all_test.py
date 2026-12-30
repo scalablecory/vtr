@@ -158,7 +158,7 @@ class AllTest(unittest.TestCase):
         self.go('--only', 'build')
         root = suite.ROOT + '/'
         self.assertEqual([[word.removeprefix(root) for word in command] for command in self.ran], [
-            ['tools/check.py', 'build', '-p', 'linux-clang', 'load'],
+            ['tools/check.py', 'build', '-p', 'linux-clang-shipped', 'load'],
             ['benchmarks/suite/servers/build.py', 'tokio-techempower']])
         self.assertIn('Nothing was to be built', self.go('--only', 'build'))
 

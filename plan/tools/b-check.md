@@ -104,6 +104,11 @@
   hold, and not how many there are: a new case broke two of them. (The same.)
 - [ ] **B74.** The suite's `load` keeps the scratch program `burst`: so many new
   connections in one second, repeated, and how many had no answer. (The same.)
+- [ ] **B75.** `check.py done` configures a stale build directory itself in place of
+  failing at the end: a merge that changed `CMakePresets.json` cost a second run. (The
+  same, its section on HTTP/3 and the duplicate ACK.)
+- [ ] **B76.** A benchmark of `tcp`: a megabyte over a lossy line, 1,000 seeds, the mean
+  and the spread at 1, 3 and 10 %, to compare two revisions. (The same.)
 
 Done:
 

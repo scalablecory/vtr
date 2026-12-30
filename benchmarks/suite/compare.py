@@ -500,8 +500,8 @@ def not_in_turns(before, after):
     """Why these starts can have no verdict; empty: they can."""
     failed = 'When a start failed, leave out its partner too, or repeat it at once'
     if len(before) == len(after) == 1:
-        return 'one start each. What differs from start to start is as large as what may differ ' \
-               'here: take %d of each, in turns' % ENOUGH
+        return 'one start each, and two starts of one server can differ as much as two servers. ' \
+               'It takes %d of each, in turns' % ENOUGH
     if min(len(before), len(after)) < ENOUGH:
         return '%d and %d starts: take %d of each, in turns' % (len(before), len(after), ENOUGH)
     if len(before) != len(after):
@@ -530,20 +530,24 @@ def not_in_turns(before, after):
     return ''
 
 
-def not_whole(before, after):
-    """Why these runs are no measurement of the servers; empty: they are."""
-    for name, side in (('before', before), ('after', after)):
+SIDES = ('before', 'after')
+
+
+def not_whole(before, after, names=SIDES):
+    """Why these runs are no measurement of the servers; empty: they are. `names` are the sides'."""
+    sides = list(zip(names, (before, after), strict=True))
+    for name, side in sides:
         for load in side.loads:
             if not load['runs']:
                 return 'nothing was measured %s: %s' % (name, load['missing'] or 'no run ended')
-    for name, side in (('before', before), ('after', after)):
+    for name, side in sides:
         wrong = sum(run['went_wrong'] for load in side.loads for run in load['runs'])
         if wrong:
             return '%s requests went wrong %s, of %s' % (rate_text(wrong), name, rate_text(sum(
                 run['asked'] for load in side.loads for run in load['runs'])))
         if any(load['failed'] for load in side.loads):
             return 'the runs %s failed: %s' % (name, ', '.join(doubts_of(side)))
-    full = ['%s %s' % (name, its) for name, side in (('before', before), ('after', after))
+    full = ['%s %s' % (name, its) for name, side in sides
             if (its := side.full_before_the_server())]
     return 'these numbers are not the servers\' own: %s' % '; '.join(full) if full else ''
 
@@ -566,11 +570,11 @@ def title_of(asked):
 class Load:
     """One load of the page, with its lines or why it has none."""
 
-    def __init__(self, before, after, no_verdict):
+    def __init__(self, before, after, no_verdict, names=SIDES):
         self.before, self.after = before, after
         different = other_load(before, after)
         self.no_verdict = ('these are not the same load. ' + '. '.join(different) if different
-                           else not_whole(before, after) or no_verdict)
+                           else not_whole(before, after, names) or no_verdict)
         self.lines = [] if not all(load['runs'] for load in before.loads + after.loads) \
             else list(lines_of(before, after))
 
@@ -635,10 +639,11 @@ def sides(words):
     return [[readable.read(name) for name in side] for side in names]
 
 
-def compared(first, second, rare=RARE, keep=None):
+def compared(first, second, rare=RARE, keep=None, names=SIDES):
     """The loads of two sides, each a list of files that were read. A page of several comparisons
     asks for a chance that is as many times as `rare`, and shows the lines that keep(asked, line)
-    takes: chosen before the numbers are there, since the others are not judged."""
+    takes: chosen before the numbers are there, since the others are not judged. `names` say in a
+    sentence with which side something was."""
     before, after = loads_of(first), loads_of(second)
     if len(before) != len(after):
         raise Unreadable('%d loads before, and %d after' % (len(before), len(after)))
@@ -648,7 +653,8 @@ def compared(first, second, rare=RARE, keep=None):
     if not no_verdict and 2 > rare * math.comb(len(first) + len(second), len(first)):
         no_verdict = '%d starts of each are too few for a chance of 1 in %d' % (
             len(first), round(1 / rare))
-    loads = [Load(one, other, no_verdict) for one, other in zip(before, after, strict=True)]
+    loads = [Load(one, other, no_verdict, names)
+             for one, other in zip(before, after, strict=True)]
     for load in loads if keep else ():
         load.lines = [line for line in load.lines if keep(load.before.asked, line)]
     in_order = sorted(each['at'] for each in first + second)

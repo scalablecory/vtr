@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h3` over a network without `hold_datagrams` does not compile, and says so. It served
+  before, and lost most clients of a crowd without a word.
+Usage guide unchanged: every network of vtr has the call.
 - `web::serve` runs on every core of a computer without an operating system, with
   `net::run_on_every_core` of `net-config`. It says where it serves once its address is
   there, and with how many cores. What one core throws for a key or a password, the others

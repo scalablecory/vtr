@@ -8,13 +8,9 @@
 
 #include <vtr/web_host/host_https.hpp>
 #include <vtr/web_host/https_h3.hpp>
+#include <vtr/web_host/native_h3.hpp>
 
 namespace vtr::web::sim_host {
-
-// The socket web::h3 serves on in a set over `Context`.
-template <class Context>
-using h3_socket_type =
-    std::conditional_t<Context::dual, net::legacy::udp6_socket, net::legacy::udp_socket>;
 
 // What the HTTP/3 side's entropy and clock are: before it, which reads both.
 struct h3_sources {
@@ -26,8 +22,9 @@ struct h3_sources {
 
 // The HTTPS part's HTTP/3 side (the header comment), bound at https::port when built.
 template <class Context>
-struct sim_h3_side : h3_sources, web_host::h3_side<h3_socket_type<Context>, exec::executor> {
-  using base = web_host::h3_side<h3_socket_type<Context>, exec::executor>;
+struct sim_h3_side : h3_sources,
+                     web_host::h3_side<web_host::native_h3_socket<Context::dual>, exec::executor> {
+  using base = web_host::h3_side<web_host::native_h3_socket<Context::dual>, exec::executor>;
   using https_type = typename Context::https_type;
 
   template <class Part>
@@ -37,13 +34,8 @@ struct sim_h3_side : h3_sources, web_host::h3_side<h3_socket_type<Context>, exec
              context.template option<web::h3>(), context.template option<https_type>().port,
              Context::template has<web::h2>) {
     const std::uint16_t port = context.template option<https_type>().port;
-    if constexpr (Context::dual) {
-      if (auto bound = net::legacy::udp6_bind(*context.env.stack, port))
-        this->socket.emplace(std::move(*bound));
-    } else {
-      if (auto bound = net::legacy::udp_bind(*context.env.stack, port))
-        this->socket.emplace(std::move(*bound));
-    }
+    if (auto bound = web_host::bind_native_h3<Context::dual>(*context.env.stack, port))
+      this->socket.emplace(std::move(*bound));
     context.env.h3 = &this->service.stats();
   }
   sim_h3_side(const sim_h3_side&) = delete;

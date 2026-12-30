@@ -346,6 +346,11 @@ public:
 
 private:
   friend struct connection_test_access; // the last stream IDs without 2^30 requests first
+  // The places that a stream may be in; those behind them are empty. A connection with one stream
+  // at a time so reads the memory of one place and not of all.
+  [[nodiscard]] std::span<stream_slot> places() const noexcept {
+    return st_.streams.first(places_used_);
+  }
   stream_slot* slot(std::uint32_t id) noexcept;
   stream_slot* new_slot(std::uint32_t id) noexcept;
   void close(stream_slot& s) noexcept;
@@ -476,6 +481,7 @@ private:
   // ones, so the peer has read its RST_STREAM before it could open the stream that pushed
   // it out.
   std::uint32_t reset_next_ = 0, resets_owed_ = 0;
+  std::uint32_t places_used_ = 0; // of st_.streams (places); only new_slot changes it
   // receive() stopped for owed answers and the caller has not written since: the next
   // receive() takes the frame (control_due).
   bool held_ = false;
