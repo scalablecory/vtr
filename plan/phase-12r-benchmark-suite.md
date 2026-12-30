@@ -407,13 +407,13 @@ for each core. For the owner: point it at any server and read the table.
 ### 3. The two clients, as far as the shop needs them
 
 - [ ] libraries/net/postgres (0285 item 7), which is there but for the open lines below.
-  - [x] The protocol with its fuzz target, SCRAM-SHA-256 with PBKDF2 in `crypto`, and the
-        database with a pool for each core (`postgres_random_test`: under faults by chance,
-        what callers are told is what the server kept).
-  - [x] A real PostgreSQL as its peer, killed, stopped and started under 60 callers
-        (`postgres_outage_test`).
-  - [x] `when_all` over a vector or a span of tasks, in `coro`: TechEmpower's `/queries`
-        has up to 500 statements at once (`coro_when_all_range_test`).
+  - [x] The protocol with its fuzz target, and the database with a pool for each core
+        (`postgres_random_test`).
+  - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
+  - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
+        `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [ ] Two open cases of a batch that nobody waits for, or never ran
+        ([details](adhoc/phase-12r-details.md#two-open-cases-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)

@@ -519,6 +519,13 @@ also spoils the numbers.
   it. Its times are not comparable with the programs' until it can.
 - That machine ends early only by a line on its console: one that hangs stays for the 30
   minutes that it was started for.
+- `conformance.py` with a server on Windows leaves some 7,800 connections in `TIME_WAIT`
+  for two minutes, of 16,384 ports that the whole computer has (2026-12-30: 19 before the
+  run, 7,789 behind it, nearly all on loopback, 6,237 of them to three neighboring ports).
+  Suspected: `Beside.cs`, which carries each connection to the server, closes first; the
+  programs behind the ports were not looked up. If so, it should end with a reset where no
+  case asks how a connection ends. Until then `conformance.py` waits before each way while
+  more than 3,000 ports are taken.
 
 ## How every program is to end with the suite
 
@@ -640,6 +647,15 @@ small number for all would have let vtr win by that alone. So:
   look like a miss: its pool is made as large as the load.
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
+
+## Two open cases of a batch
+
+- A server or pooler that gives no key for cancel requests: 500 long statements whose
+  caller has left keep their connection, since the line closes only when an answer came or
+  a cancel request has ended. The made-up server always gives a key, so no test can show
+  it yet.
+- A coroutine that is destroyed between adding to a `postgres::batch` and its `run()` ends
+  the program, as a forgotten `run()` does: the two look alike to `~batch`.
 
 ## Why the batches have their order
 

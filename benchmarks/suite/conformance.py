@@ -27,7 +27,8 @@ Put no load on the server that it starts: its relays before the databases make a
 (asking.py). `database.py` starts both databases without them.
 
 A SERVER that ends in .exe is one for Windows and runs there (beside.py). What Windows does not show
-is skipped.
+is skipped. The cases over one way take ports of that computer by the thousand, which it gives back
+two minutes later: before each way this waits while too many are taken (on_windows.ports).
 """
 import base64
 import concurrent.futures
@@ -55,6 +56,7 @@ import beside
 import built
 import database
 import kept_output
+import on_windows
 import processors
 import programs
 import techempower
@@ -738,10 +740,11 @@ class Database(Case):
                 with self.subTest(call=call):
                     start = time.monotonic()
                     answer = shop.ask(*request)
-                    trips = int((time.monotonic() - start) / held)
+                    took = time.monotonic() - start
+                    trips = int(took / held)
                     self.assertLess(answer.status, 300)
                     print('    call %s: %d' % (call, trips))
-                    self.assertLessEqual(trips, most)
+                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
 
     @staticmethod
     @contextlib.contextmanager
@@ -1236,7 +1239,9 @@ def run(ways, command, parts, only, output):
                 results[way] = 'not run: no curl that speaks ' + asking.WAYS[way][3]
                 continue
             print('== over', way, flush=True)
-            does, skipped = passes(way, command, parts, only, output)
+            with (on_windows.ports() if command[0].endswith('.exe')
+                  else contextlib.nullcontext()):
+                does, skipped = passes(way, command, parts, only, output)
             results[way] = passed + ', but for %d skipped' % skipped * bool(skipped)
             if not does:
                 results[way] = 'FAILED'

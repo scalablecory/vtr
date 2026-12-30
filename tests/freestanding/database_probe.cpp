@@ -11,6 +11,7 @@
 #include <vtr/coro/when_all.hpp>
 #include <vtr/memcached/cache.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/postgres/batch.hpp>
 #include <vtr/postgres/database.hpp>
 
 namespace network_freestanding {
@@ -27,12 +28,19 @@ task<std::size_t> buy(board& net, alloc::arena& notes, io::cancel_token stop) {
   const auto all = co_await shop.all<lamp>("select id, name, watts from lamps");
   const auto names =
       co_await shop.all<std::string_view>(notes, "select name from lamps where name <> $1", "");
+  postgres::batch asks(shop, notes);
+  const auto one = asks.one<lamp>("select id, name, watts from lamps where id = $1", 7);
+  const auto every = asks.all<lamp>("select id, name, watts from lamps where name <> $1", "");
+  const auto gone = asks.execute("delete from lamps where id = $1", 7);
+  co_await asks.run();
+  const std::size_t in_batch =
+      (one.get() ? 1U : 0U) + every.get().size() + static_cast<std::size_t>(gone.get());
   auto sale = co_await shop.begin(stop);
   if (sale)
     co_await vtr::when_all(sale->execute("delete from lamps where id = $1", 7, stop),
                            sale->commit());
   const auto opened = static_cast<std::size_t>(shop.stats().opened);
-  co_return (found ? 1 : 0) + all.size() + names.size() + opened;
+  co_return (found ? 1 : 0) + all.size() + names.size() + in_batch + opened;
 }
 task<std::size_t> remember(board& net, io::cancel_token stop) {
   memcached::cache kept(net, {.address = "cache.example"});

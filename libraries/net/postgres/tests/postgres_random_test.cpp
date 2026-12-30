@@ -20,6 +20,9 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <vtr/arena/arena.hpp>
+#include <vtr/io/within.hpp>
+#include <vtr/postgres/batch.hpp>
 #include <vtr/sim/search.hpp>
 #include <vtr/sim/trial.hpp>
 
@@ -40,6 +43,8 @@ struct tally {
   std::array<int, 3> words{};
   std::array<int, 4> ends{}; // of transactions: commit apart, commit beside, rollback, dropped
   int reads = 0, stopped = 0, cancels = 0, unreachable = 0;
+  int batches = 0, stopped_batches = 0;
+  int torn_batches = 0; // some of their statements failed, and others did not
 };
 
 struct run_state {
@@ -215,6 +220,62 @@ task<void> read_one(run_state& state, place& here) {
   }
 }
 
+// Many at once, reads and writes among each other: each answer keeps the promises by itself.
+task<void> ask_a_batch(run_state& state, place& here) {
+  alloc::page_supply pages;
+  alloc::arena mine(pages);
+  postgres::batch asks(here.shop, mine);
+  struct asked_thing {
+    std::int64_t id;
+    postgres::answer<std::optional<std::int64_t>> row; // of a read, or a write that asks
+    postgres::answer<std::uint64_t> count;
+    unsigned kind;
+  };
+  std::vector<asked_thing> all(1 + state.one_of(state.chance(20) ? 150 : 6));
+  for (asked_thing& each : all) {
+    each.id = ++state.next;
+    each.kind = state.one_of(3);
+    if (each.kind == 0)
+      each.row = asks.one<std::int64_t>(get_thing, each.id);
+    else if (each.kind == 1)
+      each.row = asks.one<std::int64_t>(put_thing_and_ask, each.id);
+    else
+      each.count = asks.execute(put_thing, each.id);
+  }
+  const time::duration patience = state.chance(20) ? state.up_to(2_s) : 1_min;
+  const auto begin = here.net.loop().now();
+  bool gave = false, threw = false;
+  try {
+    gave = co_await io::within(here.net.loop(), patience,
+                               [&](io::cancel_token token) { return asks.run(token); });
+  } catch (const failure&) {
+    threw = true;
+  }
+  const auto took = here.net.loop().now() - begin;
+  state.trial.must(took <= std::min(state.within, patience) + 1_ms, "a batch took {}, within {}",
+                   took, state.within);
+  ++state.seen.batches;
+  state.seen.stopped_batches += static_cast<int>(!gave && !threw);
+  int failed = 0;
+  for (const asked_thing& each : all) {
+    word says = word::kept;
+    try {
+      if (each.kind == 2)
+        state.trial.must(each.count.get() == 1, "one row for thing {}", each.id);
+      else
+        state.trial.must(each.row.get() == each.id, "thing {} hears of itself", each.id);
+    } catch (const failure& thrown) {
+      ++failed;
+      says = word_of(state, thrown);
+    }
+    if (each.kind != 0)
+      note_told(state, each.id, says);
+  }
+  state.trial.must(threw ? failed != 0 : !gave || failed == 0, "run() says whether one failed");
+  if (failed != 0 && failed != static_cast<int>(all.size()))
+    ++state.seen.torn_batches;
+}
+
 task<void> commit_all(run_state& state, postgres::transaction& buy,
                       const std::vector<std::int64_t>& ids) {
   word says = word::kept;
@@ -267,9 +328,12 @@ task<void> caller(run_state& state, place& here) {
   (void)co_await here.wait(state.up_to(state.chance(30) ? 40_s : 5_s));
   const unsigned calls = 1 + state.one_of(4);
   for (unsigned i = 0; i < calls; ++i) {
-    switch (state.trial.dice().below(3)) {
+    switch (state.trial.dice().below(4)) {
     case 0:
       co_await read_one(state, here);
+      break;
+    case 2:
+      co_await ask_a_batch(state, here);
       break;
     case 1: {
       const std::int64_t id = ++state.next;
@@ -381,6 +445,9 @@ TEST_CASE("postgres: what each of many callers is told is what the server has ke
   CHECK(seen.reads > 100);
   CHECK(seen.stopped > 100);
   CHECK(seen.cancels > 10);
+  CHECK(seen.batches > 300);
+  CHECK(seen.stopped_batches > 30);
+  CHECK(seen.torn_batches > 100);
   for (const error each : {error::maybe_done, error::connection_lost, error::timed_out,
                            error::already_exists, error::serialization, error::transaction_failed})
     CHECK(seen.errors[static_cast<std::size_t>(each)] > 10);
