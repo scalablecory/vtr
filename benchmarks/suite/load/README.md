@@ -259,12 +259,12 @@ python3 benchmarks/suite/suite_check.py FOLDER --hyperv
 This starts vtr's shop as a machine of its own, without an operating system, and adds a
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
-`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
-holds cannot be seen from outside, so it has no cells for a share of a processor. It has a
-core for each processor that a server gets in the row. Hyper-V puts them on processors of
-its own choice. For HTTP/3 this program opens UDP ports that are connected to the machine
-(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
-leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
+`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes it
+says itself; how much memory it uses, nobody does. It has a core for each processor that a
+server gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
+program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
+ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column
+needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -506,6 +506,11 @@ it says "at least so much longer", or nothing.
   looks at the start and after each run. How many threads the server has does not matter.
   Give two servers that you compare the same processors. A container that may use less
   than its processors is not seen: say so with `--server-processors`.
+- **A machine without an operating system** says itself how long its cores computed, by
+  `/counters` of `../contract.md`. The program asks so when nothing on this computer
+  listens at the address and a `--scenario` is named: at the start, and at both ends of
+  each run on a connection of its own. Its cores then stand where a program has threads.
+  What the hypervisor computes for the machine, as to carry its packets, is not in it.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
   thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
@@ -581,6 +586,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
   listens on the port with its children, what they compute, and the datagrams it lost.
+- `machine_times.hpp`, `machine_times.cpp`: the same of a machine without an operating
+  system, which is asked for it.
 - `built.hpp`, `built_linux.cpp`: whether a server of the suite is of the sources that are
   there, by `benchmarks/suite/built.py`. It looks at the server when it has found its
   process, so one of another user goes unchecked.
@@ -682,6 +689,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_no_share_test`: the servers for which there is no rate for a share: a process
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
+- `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
+  whose process the program cannot see, and a server that says nothing of cores.
+  `load_machine_times_test` (2 cases): which answers of a machine are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

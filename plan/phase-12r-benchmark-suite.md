@@ -137,8 +137,7 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
-        vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors.
+        vtr's by HTTP/3: 35 worked later, and `browse` on two processors, on Windows too.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -160,10 +159,9 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
           (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
-      - [ ] 10,000 connections by h2 fail there: connections end without a word, and 1,215
-            never had an answer. Under KVM all have theirs. The cause is not shown yet
-            ([counts, and what it is
-            not](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
+      - [ ] 10,000 connections by h2 lose no request any more in seven runs, but are slow,
+            and sessions wait a second for memcached
+            ([counts](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
@@ -430,8 +428,7 @@ for each core. For the owner: point it at any server and read the table.
           no report, and 209 without the guard (2026-12-29, by hand).
     - [ ] The same over HTTP/2.
   - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
-        processor (2026-12-29; on Windows on three too, without HTTP/3).
-  - [ ] HTTP/3 on several processors.
+        processor and on three (2026-12-29).
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
@@ -459,13 +456,15 @@ for each core. For the owner: point it at any server and read the table.
         over all five ways on KVM, through `beside_the_image.py`.
   - [x] The same image on every core of its machine, over the four other ways:
         `conformance.py` passes with 4 cores, and each core has a port for the joiner.
-    - [ ] HTTP/3 there ([what it
+    - [ ] HTTP/3 there, refused so far with a line ([what it
           needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
   - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
         stranger at the joiner's port, each way to end, and all that with 4 cores.
     - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
           joiner's last connection (`joined_network_test` has the second on virtual time).
-  - [ ] `busy_ns` of `/counters` is empty in the image: no page knows the server's share.
+  - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
+        `load` takes a machine's share from it.
+    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] [A SYN that was sent again
@@ -549,14 +548,17 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
-    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
+    - [x] On one core and on every core of Linux and Windows, the shop too (decision
+          0289 items 27 to 29, 35 to 38).
+    - [ ] One Windows start in 100 failed, unexplained; a client that moves connects
+          again; [both](adhoc/phase-12r-details.md#what-is-open-of-http3-on-every-core).
+    - [ ] A fuzz target of `quic` for the endpoint: arrivals, closes, time and refused
+          memory, over `consistent()`. With the next change of the endpoint.
     - [ ] A quiet one holds some 110 KiB; four smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and
           HTTP/2.
-  - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 
 ### 9. The rest of the two clients

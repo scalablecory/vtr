@@ -72,8 +72,12 @@
 - `cached.hpp` and `tally_in_image.hpp` are what a library would give: the cache is
   decision 0291, after the baseline. The second exists because `sync::mailbox` has no
   doorbell in an image. It looks every 10 ms, which is right for counters alone.
-- `busy_ns` is empty in the image, so its share of the processor is not known. That is the
-  one hole which the benchmark's page will show; worth doing before the baseline.
+- `busy_ns` was empty in the image when this was written. It came right after, and the
+  lead moved it from the shop into the libraries (`exec::core_watch`,
+  `net::watched_board`). I had begun with a file of the shop's own, and threw it away: who
+  else could ask the same question belongs before the first file. Two of its tests passed
+  for the wrong reason until their mutants lived (a core that had never begun reads as
+  idle), and one asserted the order in which made-up cores take turns.
 - `web::page` could lose the places that nobody uses yet. Not now.
 
 ## Scripts and tools
@@ -108,4 +112,4 @@
 - **Agent file:** when a reader finds a class of holes in what no user asked for, the
   first answer is to take that out.
 - **Script:** `race.py` into the suite; `conformance.py --cores 1,4`.
-- **Code:** `busy_ns` in the image, before the baseline.
+- **Code:** `busy_ns` in the image, before the baseline (done).

@@ -24,9 +24,11 @@ vtr_test(NAME executor_callback_test SOURCES tests/executor_callback_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_with_scope_test SOURCES tests/executor_with_scope_test.cpp
   DEPS executor simulation)
+vtr_test(NAME executor_core_use_test SOURCES tests/executor_core_use_test.cpp DEPS executor)
 if(TARGET executor_test)
   find_package(Threads REQUIRED)
   target_link_libraries(executor_test PRIVATE Threads::Threads)
+  target_link_libraries(executor_core_use_test PRIVATE Threads::Threads)
 endif()
 # The ownership checks that cost a climb of the heap (VTR_DEBUG_ASSERT), in a binary of
 # their own so no program compiles the inline heap code both ways.

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -147,9 +148,11 @@ struct connection_counters {
     return *this;
   }
 };
+// Of a core of a machine, since its clock began, in nanoseconds: busy, elapsed (exec::core_use).
+using core_time = std::array<std::uint64_t, 2>;
 struct counters {
   connection_counters postgres, memcached;
-  std::span<const std::uint64_t> busy_ns; // of a machine without an operating system
+  std::span<const core_time> busy_ns; // of a machine without an operating system
   static constexpr auto json = json::members();
 };
 

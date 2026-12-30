@@ -122,8 +122,11 @@ class Shop:
             if 'h2c' not in without:
                 command += ['--listen-h2c', clear]
             if self.on_windows:
-                self.server = beside.Server(command, ports, log, environment,
-                                            self.processors_there)
+                try:
+                    self.server = beside.Server(command, ports, log, environment,
+                                                self.processors_there)
+                except OSError as why:
+                    raise database.Missing('the server was not started: %s' % why) from why
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -139,6 +142,11 @@ class Shop:
                     self.data.sql('insert into cachedworld select * from late; drop table late')
                 return
             time.sleep(0.05)
+        if self.on_windows and self.server.poll() is None:
+            # The suite keeps the first line alone.
+            raise database.Missing('after 30 s the server still runs, and does not listen as asked'
+                                   ' (%s): %s; its output is in %s'
+                                   % (self.way, self.server.heard(), path))
         with open(path, encoding='utf-8', errors='replace') as f:
             said = f.read().strip().splitlines()[-1:]
         who = [] if self.on_windows else [
@@ -688,6 +696,8 @@ class Database(Case):
         for client in ('postgres', 'memcached'):
             self.assertEqual(list(value[client]), ['open', 'behind', 'waited', 'waited_ns'])
         self.assertIsInstance(value['postgres']['waited_ns'], int)
+        for busy, elapsed in value['busy_ns']:  # of a server without an operating system
+            self.assertTrue(0 < busy <= elapsed == value['busy_ns'][0][1], value['busy_ns'])
         for _ in range(5):  # what one call sends together is not behind another call's
             self.assertEqual(self.place_one(), 201)
         after = shop.ask('GET', '/counters').json()

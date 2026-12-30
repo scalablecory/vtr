@@ -57,6 +57,8 @@ Footprint gate: `network-testing_footprint`
 - `include/vtr/net/testing/made_up_links.hpp`: its links, and the sockets of their group.
 - `include/vtr/net/testing/made_up_neighbor.hpp`: another machine there, with a name.
 - `include/vtr/net/testing/made_up_cores.hpp`: a program on every core of the machine.
+- `include/vtr/net/testing/made_up_shared_socket.hpp`, `src/made_up_shared_socket.cpp`: a
+  UDP port that all its cores have.
 - `include/vtr/net/testing/server.hpp`: `server` and the `step`s that it plays.
 - `include/vtr/net/testing/expect_failure.hpp`: runs a program that has to fail.
 - `include/vtr/net/testing/test_authority.hpp`: signs certificates.
@@ -126,9 +128,11 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   and what becomes of it when a core stands still, comes late, leaves, throws or is told
   to stop; limits, ports, failed accepts, a core's mailbox.
   `network_testing_cores_ends_test` (10 cases): what ends when, and who takes over.
-  `network_testing_cores_together_test` (10 cases): what a server on all of them needs
-  beside connections. `network_testing_cores_refused_0` to `_18`: what a program on every
-  core may not be given does not compile.
+  `network_testing_cores_together_test` (12 cases): what a server on all of them needs
+  beside connections, and `network`'s contract suite of a UDP port that all have, where
+  who sent a datagram to nobody hears of it.
+  `network_testing_cores_refused_0` to `_18`: what a program on every core may not be
+  given does not compile.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
   for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
   `net_app_test` and `thermometer_test`, use both servers.

@@ -60,6 +60,10 @@ hardware becomes available.
 - [ ] The phase 6c platform checks on a real machine: own stack and guard page, IST
       stacks and page permissions, and every memory region of a real firmware map.
 - [ ] NUMA tuning on a large server (13k item 7's code).
+- [ ] HTTP/3 on every core of Windows behind a real network card: does a client's flow
+      stay at one processor for as long as its connection lives (receive scaling, power
+      profiles), and does the card count the ports of UDP in its hash? Decision 0289 item
+      35 assumes both; only the loopback interface has been tried.
 - From phase 21, A wait that goes to sleep opens its line, on cortex_m, riscv's PLIC, aarch64's level SPIs and the Pi's controller, where the program had to call enable_line, rearm_spi or rearm_irq after each interrupt, and a forgotten call left the line silent:
   - [ ] On a real PLIC, a completion for a source that nobody claimed (the first wait on
         a line) is shown harmless, or to bring one empty interrupt at most. The

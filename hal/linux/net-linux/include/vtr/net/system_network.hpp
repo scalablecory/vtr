@@ -81,7 +81,10 @@ public:
   // a fixed text.
   [[nodiscard]] static std::string_view why_full(io::error why, std::span<char> room) noexcept;
   // As uring::udp6_socket::bind. Throws besides: as listen.
-  socket_type bind(const io::ipv6_endpoint& at) { return {ring_, has_ipv6_, at}; }
+  socket_type bind(const io::ipv6_endpoint& at) { return bind(at, system_socket::sharing::alone); }
+  socket_type bind(const io::ipv6_endpoint& at, system_socket::sharing who) {
+    return {ring_, has_ipv6_, at, who};
+  }
   // For a server that has one socket for all its clients: asks the system to hold `bytes` of
   // the datagrams that come while the program is busy. Empty, or in `room` a line for a person
   // when the system holds fewer, with the setting that allows them (uring::hold_datagrams).

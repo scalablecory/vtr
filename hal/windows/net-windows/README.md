@@ -43,6 +43,8 @@ Footprint gate: none (hosted, on Windows alone)
 - `include/vtr/net/system_cores.hpp`, `src/system_cores.cpp`: a program on every core: how
   many there are, the threads, and what the one that accepts sleeps on. What the cores do
   with it is `network`'s.
+- `include/vtr/net/cores_socket.hpp`, `src/cores_socket.cpp`: a core's part of a UDP port
+  that all cores have.
 - `include/vtr/net/system_neighborhood.hpp`: the links and their sockets, which
   `system_network::neighborhood` gives.
 - `src/neighborhood.cpp`: the links and their addresses, from the IP Helper API, which of
@@ -102,6 +104,11 @@ limit of time alone. A job that allows some processor groups only is not asked f
 the count is that of the affinity or the CPU sets. While a connection waits for a core
 that computes, the thread that accepts looks each millisecond; before Windows 10 1803,
 with the clock's tick, each 15.6 ms. When nothing waits it sleeps until somebody comes.
+At a UDP port of all cores (`bind_beside`) there is a socket for each processor of the
+computer, since Windows gives each sender to a processor (`SIO_CPU_AFFINITY`): with 4
+cores and 32 processors eight for each. At each waits one receive, into 2 KiB of its own,
+from which the datagram is copied; a longer one is truncated. `hold_datagrams` divides its
+bytes between them, and gives each 256 KiB at least.
 
 A neighborhood gives `net::max_links` of the links that count, and has one socket for each
 `join` and `ask`. Who waits for a change wakes each five seconds for three readings of the
@@ -116,6 +123,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   made for several threads. It does not see a global variable, a pointer in a `const`
   object, a `mutable` member, or what a lambda captured by reference: [the
   guide](../../linux/net-linux/USAGE.md#use-every-core) says what to write.
+- **At a UDP port of all cores the network card divides the senders.** That one stays with
+  its core rests on receive scaling, which `SIO_CPU_AFFINITY` follows. Where flows move to
+  other processors while they are open, their datagrams come to another core; and a card
+  that does not count the ports of UDP in its hash brings all senders of one address to
+  one core. An assumption: no real card has been tried, only the loopback interface.
 - **A program that listens anew for ever grows.** On every core, the memory of a port that
   was closed (about 16 KB for each core) goes back when the run ends, since its last
   connections may live on. A server that keeps its ports is not touched.
@@ -153,7 +165,8 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   busy server; how much a UDP socket holds; the unspecified address; the processor's
   instructions for AES-GCM; no IPv6, no sockets and another program's layer (**by
   injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_cores_test` (20 cases), on four of the computer's processors: who gets the
+- `net_windows_cores_test` (21 cases), on four of the computer's processors: `network`'s
+  contract suite of a UDP port that all cores have; who gets the
   connections, that what is written goes at once, a core that computes and how often it is
   looked for, the stop while clients come, a failure on one core, how many cores there
   are, and that nothing stays. The same calls in a made-up machine: `network-testing`.

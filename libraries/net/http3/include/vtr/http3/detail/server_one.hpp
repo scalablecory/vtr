@@ -135,4 +135,25 @@ vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& e
   stop_ = drive_.token();
 }
 
+// The same but for its turn. No common function: that would be one more frame for each server.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+template <class Watch>
+vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& ep,
+                                                               io::cancel_token ending,
+                                                               io::cancel_token cut, Watch& watch)
+  requires handler_for_each<Handler>
+{
+  watch_stop(ep, ending);
+  {
+    io::linked_cancel_source handlers(cut);
+    stop_ = handlers.token();
+    watched_turn<Watch> t{this, &watch};
+    co_await driver_.serve(ep, t, drive_.token());
+    handlers.source().request_cancel();
+    end_serve();
+    co_await all_ended{this};
+  }
+  stop_ = drive_.token();
+}
+
 } // namespace vtr::http3

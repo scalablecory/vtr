@@ -6,6 +6,7 @@
 #include "http2.hpp"
 #include "http3.hpp"
 #include "kept_work.hpp"
+#include "machine_times.hpp"
 #include "options.hpp"
 #include "probe.hpp"
 #include "quic_way.hpp"
@@ -377,10 +378,10 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
     use.databases_busiest.clear();
   }
   use.databases_processors = on.databases_processors;
-  if (on.process) {
-    use.name = on.process->name();
+  use.name = on.name();
+  use.machine = on.machine;
+  if (on.process)
     use.hidden = on.process->hidden();
-  }
   use.processors = on.processors;
   use.before = on.before;
   load::options made = what;
@@ -517,8 +518,10 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
     last = one_run(look, on, seed, std::min(1U, what.warm_up));
     if (!last.share) {
-      complain("the server has ended");
-      return {std::nullopt, "", "the server has ended", false};
+      const std::string why =
+          on.machine ? "the machine did not say how much it computed" : "the server has ended";
+      complain(why);
+      return {std::nullopt, "", why, false};
     }
     say("  " + load::with_commas(static_cast<std::uint64_t>(look.rate)) +
         " requests a second: " + load::percent(*last.share) + "\n");
@@ -551,7 +554,7 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
 int measure_shares(const load::options& what, const bench& on) {
   full_looks full{.look = what, .best = {}};
   full.look.seconds = std::min(look_seconds, what.seconds);
-  say("Looking for the rates. The server is " + on.process->name() + ", and a share is of the " +
+  say("Looking for the rates. The server is " + on.name() + ", and a share is of the " +
       load::processors_text(on.processors) +
       (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
   full.best = one_run(full.look, on, 1000, load::settles(on.before, what.warm_up));
@@ -605,7 +608,7 @@ int measure_shares(const load::options& what, const bench& on) {
       break;
   }
   if (all.size() > 1)
-    say(load::summary(what, on.process->name(), on.processors, all));
+    say(load::summary(what, on.name(), on.processors, all));
   return failed ? 1 : 0;
 }
 
@@ -675,6 +678,10 @@ void describe(load::kept::file& out, const bench& on) {
               .runs_on = load::numbers_text(load::server_process::this_one().given()),
               .start = {},
               .arguments = {}};
+  if (on.machine) {
+    out.server.name = on.name();
+    out.server.processors = out.server.threads = on.processors; // a thread is a core of it
+  }
   if (!on.process)
     return;
   const auto now = on.process->until_now();
@@ -798,11 +805,21 @@ int measure(const load::options& what) {
     on.processors = what.server_processors != 0 ? what.server_processors : its.given;
     if (its.all != 0) // else it has ended since
       on.process = std::move(*process);
+  } else if (const auto its = mix != nullptr && what.server_pid.empty()
+                                  ? load::machine_times(what, on.whom, on.server.at)
+                                  : std::nullopt) {
+    on.machine = true;
+    on.processors = its->threads.size();
+    if (what.server_processors != 0 && what.server_processors != on.processors) {
+      complain("the server is a machine with " + load::processors_text(on.processors) +
+               ": leave --server-processors out");
+      return 2;
+    }
   } else if (!what.server_cpu.empty() || !what.server_pid.empty()) {
     complain(process.error());
     return 1;
   }
-  if (!on.process && !what.server_cpu.empty()) {
+  if (!on.process && !on.machine && !what.server_cpu.empty()) {
     complain("the server has ended");
     return 1;
   }

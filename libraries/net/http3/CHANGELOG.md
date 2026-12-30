@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `server::serve(endpoint, ending, cut, watch)`: the watch of the other overload, also for
+  a handler with an object for each request.
+- A watch with `may_go_on(connection)` is asked before each turn, and can refuse a client
+  before any request of it reaches the handler. `testing::client::at_once` sends its
+  requests with the end of the handshake, as browsers do.
+Usage guide unchanged: `web::serve` uses it, for a limit that several cores share.
 - A handler with a member type `for_one` has an object of that type for each request
   (`handler_for_each`), as HTTP/2's server gives it; it goes when QUIC has taken the
   response. A handler without one is served as before.

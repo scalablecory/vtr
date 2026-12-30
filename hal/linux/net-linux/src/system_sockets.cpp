@@ -240,11 +240,13 @@ io::ipv6_endpoint system_listener::local_endpoint() const noexcept {
   return detail::bound_to(socket_.fd());
 }
 
-system_socket::system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at)
+system_socket::system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at, sharing who)
     : ipv6_(ipv6) {
   if (!ipv6 && needs_ipv6(at))
     raise<invalid_argument>(system_error::no_ipv6);
   socket_ = uring::fd_handle(on, open_socket(ipv6, SOCK_DGRAM).take());
+  if (who == sharing::with_cores)
+    turn(socket_.fd(), SOL_SOCKET, SO_REUSEPORT, 1);
   bind_to(socket_.fd(), ipv6, at);
   // The address that each datagram was sent to.
   if (ipv6)

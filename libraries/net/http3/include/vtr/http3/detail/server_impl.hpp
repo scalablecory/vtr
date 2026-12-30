@@ -123,13 +123,22 @@ struct server<Socket, Timers, Handler, Frames>::turn {
   void no_turn() noexcept { self->end_if_drained(); }
 };
 
-// The same, for serve with a watch: the watch reads the connection after its turn.
+// The same, for serve with a watch: the watch reads the connection after its turn, and one with
+// `may_go_on` before it too.
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 template <class Watch>
 struct server<Socket, Timers, Handler, Frames>::watched_turn {
   server* self;
   Watch* watch;
   void operator()(quic::connection& c) noexcept {
+    if constexpr (requires(const quic::connection& conn) { watch->may_go_on(conn); }) {
+      if (!watch->may_go_on(static_cast<const quic::connection&>(c))) {
+        // It has no session yet, and with these events, a client's first requests among them, it
+        // would get one.
+        for (quic::event unheard; c.poll_event(unheard);) {
+        }
+      }
+    }
     self->on_turn(c);
     watch->turned(static_cast<const quic::connection&>(c));
   }

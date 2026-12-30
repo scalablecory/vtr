@@ -18,6 +18,7 @@ use.
 - `run_on_every_core`: a program on every processor core of such a computer, as on a
   system with threads (decision 0289): one card with one queue, one address and one name
   for the network, and a whole `net::network` for each core.
+- `watched_board`: a board that also knows how long each of its cores was busy.
 - `leased_address`: an IPv4 address from a DHCP server.
 - `any_address`: the same, and an address of the machine's own (169.254.x.y, RFC 3927)
   while no server gives any.
@@ -36,6 +37,7 @@ use.
   good or bad manners and neighbors.
 
 API: `vtr/net_config/machine.hpp`, `vtr/net_config/every_core.hpp`,
+`vtr/net_config/watched_board.hpp`,
 `vtr/net_config/leased_address.hpp`, `vtr/net_config/any_address.hpp`,
 `vtr/net_config/any_address6.hpp`, `vtr/net_config/address_state.hpp`,
 `vtr/net_config/reports.hpp`, `vtr/net_config/machine_name.hpp`,
@@ -58,6 +60,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 - `include/vtr/net_config/detail/self_reach.hpp`: what the machine sends to itself.
 - `include/vtr/net_config/every_core.hpp`: `run_on_every_core`, the concept
   `many_core_board` for what it is made from, and what is otherwise than with threads.
+- `include/vtr/net_config/watched_board.hpp`: `watched_board`, around a board for one core
+  or for several.
 - `include/vtr/net_config/detail/crew.hpp`: what the cores have together: the rings
   between them, the ports in use, the news of the network and the end.
 - `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
@@ -144,6 +148,14 @@ when the ring is full, as on a cable. A connection's core follows from a hash of
 addresses and ports with a key from the board's entropy, and a core that does not listen
 there hands it on to the next. No core remembers anything of a stranger's frame for that.
 `between_cores()` counts the frames handed over, those that no core knew, and those lost.
+
+With a `watched_board` the program asks for a core's `busy` and `elapsed` time since its
+clock began, up to the moment of the question, from any core. Busy is all but the time in
+the board's `wait`, so these count too: interrupts that come while the core is awake,
+looking for work that is not there, and in a virtual machine the time in which the host
+gave the processor to somebody else. The interrupt that ends a sleep does not count, nor
+does what the host does for the machine, as to carry its frames: the machine sees neither.
+Each sleep costs two readings of the clock more, and a program with another board nothing.
 
 An address object owns its socket, its buffers and the client. The stack, the loop and the
 network card must outlive it, and its `run` must have ended before it goes. It is not
@@ -318,17 +330,17 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (27 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (29 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; who else claims the address; a card that takes nothing for a while; another
-network; and each way to end. In QEMU, on four processors, it is `every_core_qemu`
-(`examples/every-core`). `net_crew_threads_test` (5 cases), with threads that do run at
-the same time, and under ThreadSanitizer: the frames between the cores, the news, who
-sleeps and is woken, one frame round cores without a timer, the ports, several failures at
-once.
+network; each way to end; and how long each core was busy (`watched_board`). In QEMU, on
+four processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test`
+(5 cases), with threads that do run at the same time, and under ThreadSanitizer: the
+frames between the cores, the news, who sleeps and is woken, one frame round cores without
+a timer, the ports, several failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

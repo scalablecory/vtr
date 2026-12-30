@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `core_use.hpp`, how long a core without an operating system was busy: `core_watch`
+  is kept where the core goes to sleep, and `shared_core_watch` can be asked by the
+  others. `net-config`'s `watched_board` keeps one for each core of a board.
+  Usage guide unchanged: a program asks its board.
 - New: `exec::program` (`program.hpp`), for a program without a network whose loop other
   threads wake: `exec::run([](exec::program& here) { ... })`. `sync::mailbox` and
   `sync::workers` take it (decision 0283).

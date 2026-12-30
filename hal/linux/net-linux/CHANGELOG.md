@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- On every core, a UDP socket for each at the port of a listener that all have
+  (`bind_beside`).
+Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: `net::system_network`, a Linux system's network as one object, and
   `net::run`, which starts a program on it (decision 0261).
 - A network that goes lets coroutines that nobody counts end first, whose stream was

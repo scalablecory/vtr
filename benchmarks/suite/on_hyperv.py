@@ -5,8 +5,8 @@ reaches that machine, and WSL does not; the machine reaches neither PostgreSQL n
 stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), and the load tool
 runs on Windows too.
 
-What cannot be seen from outside is how much the machine computes and how much memory it uses. And
-Windows puts its processors where it likes: hv_run.py has no way to bind them.
+The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
+And Windows puts its processors where it likes: hv_run.py has no way to bind them.
 """
 import contextlib
 import glob

@@ -73,6 +73,41 @@ public:
   bool takes_place(unsigned most) noexcept;
   void gives_place() noexcept { running_.fetch_sub(1, std::memory_order_relaxed); }
 
+  // The connections under web::limits::connections of a server with HTTP/3, whose listener cannot
+  // count them: those over TCP, and those over QUIC whose client has proven its address. True when
+  // there was a place among `most`; who has it gives it back.
+  bool takes_connection(unsigned most) noexcept;
+  void gives_connections(unsigned count) noexcept {
+    connections_.fetch_sub(count, std::memory_order_relaxed);
+  }
+  [[nodiscard]] unsigned connections() const noexcept {
+    return connections_.load(std::memory_order_relaxed);
+  }
+
+  // The cores that have their UDP socket and still need the others': the system divides the
+  // clients anew when one of these sockets comes or goes.
+  class over_quic {
+  public:
+    explicit over_quic(server_of_all& all) noexcept : all_(&all) {
+      all.over_quic_.fetch_add(1, std::memory_order_relaxed);
+    }
+    over_quic(const over_quic&) = delete;
+    over_quic& operator=(const over_quic&) = delete;
+    ~over_quic() { all_->over_quic_.fetch_sub(1, std::memory_order_relaxed); }
+
+  private:
+    server_of_all* all_;
+  };
+  [[nodiscard]] unsigned cores_over_quic() const noexcept {
+    return over_quic_.load(std::memory_order_relaxed);
+  }
+  [[nodiscard]] bool all_over_quic() const noexcept { return cores_over_quic() >= cores_; }
+  [[nodiscard]] bool none_over_quic() const noexcept {
+    return over_quic_.load(std::memory_order_relaxed) == 0;
+  }
+  // Whether each core that has a server there is at its end.
+  [[nodiscard]] bool all_end() const noexcept;
+
   // The page for a request by a foreign name (foreign_names), from the core that has the server's
   // name to the others.
   void leads_to(const line& page) noexcept;
@@ -106,7 +141,7 @@ private:
   };
 
   const std::size_t cores_;
-  std::atomic<unsigned> running_{0};
+  std::atomic<unsigned> running_{0}, connections_{0}, over_quic_{0};
   sync::guarded<state> state_;
 };
 

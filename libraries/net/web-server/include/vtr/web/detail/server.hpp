@@ -27,6 +27,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/many_cores.hpp>
+#include <vtr/web/detail/server_parts.hpp>
 #include <vtr/web/detail/serving.hpp>
 #include <vtr/web/detail/watched.hpp>
 #include <vtr/web/router.hpp>
@@ -88,97 +89,6 @@ void tell_from_core(Network& net, Told& told, std::string_view text) noexcept {
   });
 }
 
-// What the servers of all cores at one port share: also a key and a password, where `Part` has a
-// `for_all` for that.
-template <class Part>
-struct shares_nothing {};
-template <class Part>
-struct shared_of {
-  using type = shares_nothing<Part>;
-};
-template <class Part>
-  requires requires { typename Part::for_all; }
-struct shared_of<Part> {
-  using type = typename Part::for_all;
-};
-template <class Secured, class Guard>
-struct all_servers : server_of_all {
-  using server_of_all::server_of_all;
-  [[no_unique_address]] typename shared_of<Secured>::type secured;
-  [[no_unique_address]] typename shared_of<Guard>::type guard;
-};
-// One core's server in them, and what stands in its place in a program on one core.
-template <class Secured, class Guard>
-struct among_others {
-  using shared = all_servers<Secured, Guard>;
-  // Throws: invalid_argument (not_alike); out_of_space.
-  template <class Listener>
-  among_others(Listener& at, teller who, unsigned requests) try
-      : all(at), mine(*all, who), most_requests(requests) {
-  } catch (const vtr::invalid_argument&) {
-    raise<invalid_argument>(cores_error::not_alike);
-  }
-  net::together<shared> all;
-  core_of_server mine;
-  unsigned most_requests; // of all cores together
-};
-struct alone {
-  template <class Listener>
-  alone(Listener&, teller, unsigned) noexcept {}
-};
-
-// The connections as they come, without web::https (whose end is in vtr/web/https.hpp), and
-// what stands in the place of that option.
-struct not_secured;
-struct in_the_clear {
-  static constexpr std::string_view scheme = "http";
-  explicit in_the_clear(const not_secured&) noexcept {}
-};
-struct not_secured {
-  using secured_by = in_the_clear;
-};
-
-// A server without web::found_as (vtr/web/found_as.hpp), and what stands in the place of that
-// option.
-struct not_named;
-struct without_name {
-  template <class Network>
-  without_name(Network&, const not_named&, const place_served&) noexcept {}
-};
-struct not_named {
-  template <class Network>
-  using name_on = without_name;
-};
-
-// A server without a password (vtr/web/password.hpp), and what stands in the place of that option.
-struct not_guarded;
-struct open_to_all {
-  explicit open_to_all(const not_guarded&) noexcept {}
-};
-struct not_guarded {
-  using guarded_by = open_to_all;
-};
-
-// What web::h3 adds to a server whose connections `Secured` secures: its UDP port, and a handler
-// over TCP that tells of it (vtr/web/detail/over_quic.hpp). Without it neither is there.
-struct no_quic_port {
-  template <class Bind>
-  no_quic_port(const web::limits&, std::uint16_t, Bind) noexcept {}
-};
-template <class Secured>
-concept over_quic_too = requires { Secured::speaks_http3; };
-template <class Secured, class Network>
-struct beside_tcp {
-  using port_type = no_quic_port;
-  template <class Handler>
-  using announced = Handler;
-};
-template <over_quic_too Secured, class Network>
-struct beside_tcp<Secured, Network> {
-  using port_type = typename Secured::template port_type<Network>;
-  template <class Handler>
-  using announced = typename Secured::template announced<Handler>;
-};
 template <class Server>
 struct front_over_quic;
 line no_udp_port_line(serve_error why, std::uint16_t port) noexcept;
@@ -201,6 +111,8 @@ class server {
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
   static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
+  // Its UDP port too is of all cores.
+  static constexpr bool quic_for_all = beside_tcp<Secured, Network>::port_type::for_all;
 
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
@@ -227,7 +139,9 @@ public:
       address_ = place.where.address();
     if constexpr (on_many) {
       all_.most_requests = no_limit; // counted_handler counts those of all
-      // With web::h3 there is one core, and those over UDP count too.
+      // With web::h3 those over UDP count too, and quic_ does.
+      if constexpr (quic_for_all)
+        quic_.is_part(many_.mine);
       if (!speaks_http3 && most.connections != no_limit && listener_->most(most.connections))
         all_.most_connections = no_limit; // the listener does
       if constexpr (has_name) {
@@ -340,15 +254,19 @@ private:
   }
   // For the constructor: the UDP port with the number of the listener's.
   auto bind(Network& net, const Place& place) {
-    if constexpr (on_many) {
+    constexpr bool for_all = requires { net.bind_beside(*listener_); };
+    if constexpr (on_many && !for_all) {
       if (net.core().count() > 1) {
         if (net.core().tells_mistake())
-          hears(this, "web::h3 serves on one core so far, and this program runs on more");
+          hears(this, "web::h3 serves on one core here so far, and this program runs on more");
         raise<invalid_argument>(cores_error::h3_on_one_core);
       }
     }
     try {
-      return net.bind({endpoint_for(place).address(), at_.port});
+      if constexpr (for_all)
+        return net.bind_beside(*listener_);
+      else
+        return net.bind({endpoint_for(place).address(), at_.port});
     } catch (const failure& below) {
       if (const auto why = why_no_listener(below, at_.port)) {
         tell_no_listener(net, no_udp_port_line(*why, at_.port));
@@ -642,12 +560,14 @@ private:
       serving& all = to->all_;
       bool has_room = all.connections < all.most_connections;
       if constexpr (speaks_http3)
-        has_room = to->quic_.has_room(all.connections);
+        has_room = to->quic_.lets_in(all.connections);
       else if constexpr (on_many)
         has_room = has_room && !accepted.one_too_many();
       if (has_room) {
         if (started([&] {
-              if constexpr (in_secret)
+              if constexpr (quic_for_all)
+                return to->serve_one_that_counts(std::move(accepted));
+              else if constexpr (in_secret)
                 return to->serve_one_in_secret(std::move(accepted));
               else if constexpr (speaks_http2)
                 return to->serve_one_of_two(std::move(accepted));
@@ -659,6 +579,8 @@ private:
                                 [this](auto make) { return this->started(make); });
           return {.taken = true, .reply = {}};
         }
+        if constexpr (quic_for_all)
+          to->quic_.leaves();
         ++all.stats.frame_refusals;
         if constexpr (in_secret)
           return {.taken = false, .reply = {}};
@@ -753,6 +675,22 @@ private:
     }
   }
 
+  // The same for one that has a place among the connections of all cores (quic_port::lets_in).
+  vtr::task<void> serve_one_that_counts(stream_type&& accepted)
+    requires quic_for_all
+  {
+    const struct counted {
+      server* of;
+      ~counted() { of->quic_.leaves(); }
+    } place{this};
+    try {
+      co_await serve_one_in_secret(std::move(accepted));
+    } catch (const vtr::out_of_space&) { // for its frame
+      ++all_.stats.frame_refusals;
+    } catch (const std::bad_alloc&) {
+      ++all_.stats.frame_refusals;
+    }
+  }
   // The same over TLS. A client that shakes no hands has the time of a request's head for it.
   vtr::task<void> serve_one_in_secret(stream_type&& accepted) {
     {

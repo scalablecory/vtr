@@ -1,5 +1,6 @@
 #include "run_watch.hpp"
 #include "course_watch.hpp"
+#include "machine_times.hpp"
 #include "system.hpp"
 
 #include <algorithm>
@@ -90,6 +91,13 @@ void say(std::string_view text) {
   std::fflush(stdout);
 }
 
+std::string bench::name() const { return process ? process->name() : machine ? "the machine" : ""; }
+std::optional<server_times> bench::until_now(const options& what) const {
+  return process   ? process->until_now()
+         : machine ? machine_times(what, whom, server.at)
+                   : std::nullopt;
+}
+
 std::string broken_text(const outcome& run, std::size_t number) {
   std::string out = "Run " + std::to_string(number) + " ended before its time";
   if (number > 1)
@@ -114,7 +122,6 @@ bool end_on_request::asked() noexcept { return wanted_to_end.load(); }
 void watch(const options& what, const bench& on, std::int64_t start, signals& threads,
            outcome& out) {
   const clock::time_point from{std::chrono::nanoseconds(start)};
-  const auto used = [&] { return on.process ? on.process->until_now() : std::nullopt; };
   const auto databases_used = [&] {
     return on.databases ? on.databases->until_now() : std::nullopt;
   };
@@ -123,7 +130,9 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
                                           : datagram_losses{};
   };
   std::this_thread::sleep_until(from);
-  const auto before = used();
+  const auto before = on.until_now(what);
+  // A machine's answer waits behind the load's own. The last one is to come before that ends.
+  const clock::duration asking = on.machine ? clock::now() - from : clock::duration{};
   const auto databases_before = databases_used();
   const auto lost_before = lost();
   if (pieces_of(what.seconds) != 0) {
@@ -131,8 +140,10 @@ void watch(const options& what, const bench& on, std::int64_t start, signals& th
     if (threads.enough.load())
       return;
   }
-  std::this_thread::sleep_until(from + std::chrono::seconds(what.seconds));
-  const auto after = used();
+  const clock::time_point end = from + std::chrono::seconds(what.seconds);
+  std::this_thread::sleep_until(end - asking);
+  const auto after = on.until_now(what);
+  std::this_thread::sleep_until(end);
   if (const auto now = databases_used(); databases_before && now && on.databases_processors != 0) {
     const server_work theirs = work_between(*databases_before, *now);
     out.databases_share = theirs.processors / static_cast<double>(on.databases_processors);

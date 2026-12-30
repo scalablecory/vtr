@@ -3,12 +3,21 @@
 
 namespace vtr::web::detail {
 
-bool server_of_all::takes_place(unsigned most) noexcept {
-  unsigned seen = running_.load(std::memory_order_relaxed);
+namespace {
+bool takes_one(std::atomic<unsigned>& of, unsigned most) noexcept {
+  unsigned seen = of.load(std::memory_order_relaxed);
   while (seen < most)
-    if (running_.compare_exchange_weak(seen, seen + 1, std::memory_order_relaxed))
+    if (of.compare_exchange_weak(seen, seen + 1, std::memory_order_relaxed))
       return true;
   return false;
+}
+} // namespace
+bool server_of_all::takes_place(unsigned most) noexcept { return takes_one(running_, most); }
+bool server_of_all::takes_connection(unsigned most) noexcept {
+  return takes_one(connections_, most);
+}
+bool server_of_all::all_end() const noexcept {
+  return state_.with([](const state& it) { return it.here == it.ending.came; });
 }
 void server_of_all::leads_to(const line& page) noexcept {
   state_.with([&](state& it) { it.page = page; });
