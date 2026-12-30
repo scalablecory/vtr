@@ -251,10 +251,14 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   younger one may be an honest client's, whose second datagram is on its way: then the
   validated client gets no answer (`endpoint_stats::put_off`) and sends its Initial again
   about a second later. So an honest client whose proof takes longer than half a second (a
-  slow way, a lost datagram) can lose its place at a full server; it learns that by a
-  stateless reset when it sends on, and has to connect anew. A flood of spoofed Initials
-  therefore costs Retry packets (each smaller than its trigger), not slots; a flood of
-  validated clients still fills them, also from one address: there is no limit for each.
+  slow way, a lost datagram) can lose its place at a full server; it is told so by a
+  CONNECTION_CLOSE (CONNECTION_REFUSED), or by a stateless reset when that is lost, and
+  has to connect anew. What closes before the proof, as an Initial with a CONNECTION_CLOSE
+  does, gives its slot to the next client at once: for it there is no closing period when
+  the slot is wanted (10.2 has a SHOULD for three PTOs), and no record. A flood of spoofed
+  Initials therefore costs Retry packets (each smaller than its trigger), not slots; a
+  flood of validated clients still fills them, also from one address: there is no limit
+  for each.
 - **Slots of closed connections.** With records (`closed_connection`, the endpoint's third
   argument), a new client takes the slot of a closing or draining connection (RFC 9000
   10.2.1 lets it keep only the IDs and the close packet): the record answers the old
@@ -319,10 +323,10 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (24): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_slots_test` (6): slots added and taken back from
-  inside the `tls_factory`, and an unproven handshake that gives way.
-  `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6
-  slots, each datagram compared with a model that walks over all connections.
+  CONNECTION_REFUSED. `quic_endpoint_slots_test` (10): slots added and taken back from
+  inside the `tls_factory`, and who gives way, closed or not, before its address is
+  proven. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6 slots, each
+  datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (25): who has a turn at a server of up to 400 connections,
   also when sends or receives fail. `quic_backlog_test` (8): what the driver keeps of a

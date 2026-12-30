@@ -639,8 +639,12 @@ private:
                 return to->serve_one_of_two(std::move(accepted));
               else
                 return to->serve_one(std::move(accepted));
-            }))
+            })) {
+          if constexpr (speaks_http3)
+            to->quic_.make_room(all, to->net_->loop().now(),
+                                [this](auto make) { return this->started(make); });
           return {.taken = true, .reply = {}};
+        }
         ++all.stats.frame_refusals;
         if constexpr (in_secret)
           return {.taken = false, .reply = {}};

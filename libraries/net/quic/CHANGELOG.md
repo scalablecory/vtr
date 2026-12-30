@@ -25,10 +25,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `tls_factory` has no session for it or there is no memory for its handshake. One that
   has proved it takes the place of a handshake that has not. So a factory that refuses is
   asked twice for each client.
-- Fixed: a full server ended handshakes of honest clients that were a few milliseconds old,
-  taking them for forged ones: such a client thought that it was connected and got a
+- Fixed: a full server ended handshakes of honest clients that were a few milliseconds
+  old, taking them for forged ones: such a client thought that it was connected and got a
   stateless reset. A handshake now keeps its place for `endpoint::unproven_for`; who has
   proven its address meanwhile gets no answer and comes again (`endpoint_stats::put_off`).
+  One that gives way after that is told so with CONNECTION_REFUSED. That datagram is not
+  for who came: `endpoint::outcome::evicted` has its address when `reply` is one, and
+  `driver::serve` sends it there.
+- Fixed: a forged Initial with a CONNECTION_CLOSE, alone or behind a ClientHello, held a
+  slot for three PTOs, during which nothing else could have it at a server without
+  records. It now gives way before any handshake.
 - Fixed: when many clients spoke at once, most of all when a crowd closed its connections,
   the system dropped what its buffer did not hold, and the slots of those whose goodbye was
   lost stayed taken until the idle timeout. `driver::serve` now takes what waits at the

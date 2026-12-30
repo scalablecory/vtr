@@ -46,6 +46,8 @@ the same day.
   says so.
 - The key of the stateless resets is not wiped at the end.
 - Behind a port mapping `Alt-Svc` names the inner port.
+- When crowds of 700 come and go, the free places are given back and taken again with each
+  (704, 192, 704). A reader measured no time lost by it.
 
 ## Not tried on every core
 

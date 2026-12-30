@@ -33,7 +33,11 @@ struct crowded_scene : scene {
   std::vector<std::unique_ptr<quic_guest>> guests;
   std::size_t once = 0, twice = 0, asked = 0;
   std::uint16_t late = 0;
+  time::duration took{};
+  forged what{};
+  std::size_t count = 0;
 };
+constexpr forged every_kind[] = {forged::opens, forged::closes, forged::opens_and_closes};
 
 // Whether the server has the key that its clients know: it makes one when it starts.
 task<void> meets(crowded_scene& on) {
@@ -80,50 +84,106 @@ TEST_CASE("web server h3 many: thousands of quiet clients stay, and each is answ
 }
 
 TEST_CASE("web server h3 many: forged datagrams take no place from a client over TCP") {
-  crowded_scene at;
-  play(
-      at,
-      [](crowded_scene& on) -> task<void> {
-        co_await meets(on);
-        on.asked = co_await send_forged(on.net, *on.in, 4);
-        secure_caller one(on.net);
-        co_await one.connect();
-        co_await one.say(get("/porch"));
-        on.got.push_back(co_await one.hear());
-        on.stop();
-      },
-      kept, web::h3{}, web::limits{.connections = 4});
-  CHECK_EQ(at.asked, 0u); // all four were in their handshakes
-  REQUIRE(at.got.size() == 1u);
-  CHECK(has(at.got[0], "200"));
+  for (const forged what : every_kind)
+    for (const std::size_t count : {std::size_t{4}, std::size_t{16}}) {
+      crowded_scene at;
+      at.what = what;
+      at.count = count;
+      play(
+          at,
+          [](crowded_scene& on) -> task<void> {
+            co_await meets(on);
+            on.asked = co_await send_forged(on.net, *on.in, on.count, on.what);
+            secure_caller one(on.net);
+            co_await one.connect();
+            co_await one.say(get("/porch"));
+            on.got.push_back(co_await one.hear());
+            on.stop();
+          },
+          kept, web::h3{}, web::limits{.connections = 4});
+      CHECK_EQ(at.asked, count - 4u); // four were let in
+      REQUIRE(at.got.size() == 1u);
+      CHECK(has(at.got[0], "200"));
+    }
 }
 
 TEST_CASE("web server h3 many: nor from one over HTTP/3, who proves its address") {
-  crowded_scene at;
-  play(
-      at,
-      [](crowded_scene& on) -> task<void> {
-        co_await meets(on);
-        on.asked = co_await send_forged(on.net, *on.in, 6);
-        on.late = (co_await ask_over_quic(on.net, porch_only(), 5_s))[0].status;
-        on.stop();
-      },
-      kept, web::h3{}, web::limits{.connections = 4});
-  CHECK_EQ(at.asked, 2u); // those beyond the limit
-  CHECK_EQ(at.late, 200);
+  for (const forged what : every_kind) {
+    crowded_scene at;
+    at.what = what;
+    play(
+        at,
+        [](crowded_scene& on) -> task<void> {
+          co_await meets(on);
+          on.asked = co_await send_forged(on.net, *on.in, 16, on.what);
+          const time::instant from = on.net.loop().now();
+          on.late = (co_await ask_over_quic(on.net, porch_only(), 5_s))[0].status;
+          on.took = on.net.loop().now() - from;
+          on.stop();
+        },
+        kept, web::h3{}, web::limits{.connections = 4});
+    CHECK_EQ(at.asked, 12u); // those beyond the limit
+    CHECK_EQ(at.late, 200);
+    // For one that has closed nobody waits, and for a handshake until it is old enough.
+    CHECK(at.took < (what == forged::opens ? time::seconds(2) : time::milliseconds(200)));
+  }
 }
 
 TEST_CASE("web server h3 many: without a limit forged datagrams take the memory of 256 at most") {
+  for (const forged what : every_kind) {
+    crowded_scene at;
+    at.what = what;
+    play(
+        at,
+        [](crowded_scene& on) -> task<void> {
+          co_await meets(on);
+          on.asked = co_await send_forged(on.net, *on.in, 1'000, on.what);
+          on.late = (co_await ask_over_quic(on.net, porch_only(), 5_s))[0].status;
+          on.stop();
+        },
+        kept, web::h3{});
+    CHECK_EQ(at.asked, 1'000u - web::detail::quic_places::most_unproven);
+    CHECK_EQ(at.late, 200);
+  }
+}
+
+TEST_CASE("web server h3 many: a client that thinks it is in, and gives its place to one over "
+          "TCP, is told so") {
   crowded_scene at;
   play(
       at,
       [](crowded_scene& on) -> task<void> {
         co_await meets(on);
-        on.asked = co_await send_forged(on.net, *on.in, 1'000);
-        on.late = (co_await ask_over_quic(on.net, porch_only(), 5_s))[0].status;
+        half_open_guest first(on.net, *on.in), second(on.net, *on.in);
+        co_await first.knock();
+        co_await second.knock();
+        CHECK(first.thinks_it_is_in());
+        CHECK(second.thinks_it_is_in());
+        secure_caller one(on.net);
+        co_await one.connect();
+        co_await first.hear();
+        co_await second.hear();
+        CHECK(first.was_told());
+        CHECK(second.thinks_it_is_in()); // no more than one place was wanted
         on.stop();
       },
-      kept, web::h3{});
-  CHECK_EQ(at.asked, 1'000u - web::detail::quic_places::most_unproven);
+      kept, web::h3{}, web::limits{.connections = 2});
+}
+
+TEST_CASE("web server h3 many: and so is one that gives it to a client over HTTP/3") {
+  crowded_scene at;
+  play(
+      at,
+      [](crowded_scene& on) -> task<void> {
+        co_await meets(on);
+        half_open_guest first(on.net, *on.in);
+        co_await first.knock();
+        CHECK(first.thinks_it_is_in());
+        on.late = (co_await ask_over_quic(on.net, porch_only(), 5_s))[0].status;
+        co_await first.hear();
+        CHECK(first.was_told());
+        on.stop();
+      },
+      kept, web::h3{}, web::limits{.connections = 1});
   CHECK_EQ(at.late, 200);
 }

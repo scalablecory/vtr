@@ -153,17 +153,19 @@ each head and for the client's first settings, and ends the whole connection: no
 behind a head that is not whole can be read.
 
 With `web::h3` each connection has a place of some 110 KiB, taken when clients come, eight
-at a time; a handshake has 25 KiB more, wiped at its end. Of the free places 32 stay, and
-a quarter of those in use; the others go back when further clients come, four with each,
-so a server to which nobody comes any more keeps them. A client for whom there is no
-memory is refused at once, and comes over TCP; at the end a line says so. `limits` count
-the connections and requests of all versions together, but no connection in its closing
-period, unless there are more of those than the limit. Who has not proven that it receives
-at its address (a round trip) gives its place to a client over TCP when the limit is
-reached. With 256 such handshakes at once each new client proves its address first, which
-costs it a round trip, so datagrams with forged addresses take the memory of 256 places at
-most. The end is the same as over TCP: who has no request is told to go, and one that is
-running has `times::last_answers`.
+at a time (by the sizes of its parts). While its handshake lasts it takes 165 KiB
+(measured as resident memory of 1,000 at once, Linux; 168 KiB of 5,000), and what holds
+secrets is wiped at the end of that. Of the free places 32 stay, and a quarter of those in
+use; the others go back when further clients come, four with each, so a server to which
+nobody comes any more keeps them. A client for whom there is no memory is refused at once,
+and comes over TCP; at the end a line says so. `limits` count the connections and requests
+of all versions together, but no connection in its closing period, unless there are more
+of those than the limit. Who has not proven that it receives at its address (a round trip)
+gives its place to a client over TCP when the limit is reached, and is told so. With 256
+such connections at once, in their handshakes or closed again, each new client proves its
+address first, which costs it a round trip, so datagrams with forged addresses take the
+memory of 256 handshakes at most, some 42 MiB. The end is the same as over TCP: who has no
+request is told to go, and one that is running has `times::last_answers`.
 
 With `web::https` each connection has 64 KiB of pages more, for its keys and records,
 wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
@@ -421,13 +423,15 @@ page that asks for the password takes another 5,344 from the pool while it is an
   an event stream, whose places come back; a head and a body that never end, answered 408;
   a body that comes slowly, an event stream quiet for an hour and a handler of a minute,
   which are waited for.
-  `web_server_h3_many_test` (4 cases): 10,000 clients that stay without a word (1,000 with
-  GCC and under sanitizers), each answered again after a minute; forged first datagrams
-  beside a client over TCP and one over HTTP/3, at a limit and without one.
+  `web_server_h3_many_test` (6 cases): 10,000 clients that stay without a word (1,000 with
+  GCC and under sanitizers), each answered again after a minute; forged first datagrams,
+  which also close, beside a client over TCP and one over HTTP/3, at a limit and without
+  one; and a client that gives its place away, who is told so.
   `web_server_h3_places_test` (7 cases): the places come and go with the clients; the
   limit, 256 unproven ones, each block refused in turn, and memory that runs out and comes
   back.
-  `web_server_h3_memory_test` (2 cases): each block refused in turn.
+  `web_server_h3_memory_test` (3 cases): each block refused in turn, also while one that
+  would give its place away has it.
   `web_server_h3_system_test` (2 cases): the sockets of Linux and Windows.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another

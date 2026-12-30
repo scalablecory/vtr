@@ -169,8 +169,9 @@ HTTP/3 with the option `web::h3`, on one core so far:
   object of its own (`http3`'s `for_one`), as over HTTP/2.
 - **29.** On more than one core it is refused at the start, instead of being served by one
   of them in silence. The places of its connections are taken as clients come, and no
-  number bounds them but `web::limits::connections`. Under that limit a handshake whose
-  client has not proven its address gives way to a client over TCP.
+  number bounds them but `web::limits::connections`. Under that limit a connection whose
+  client has not proven its address gives way to a client over TCP: one that is closed
+  already first, and else the oldest handshake, whose client is told so.
 
 What of decision 0029 is amended, for hosted programs that run this way:
 

@@ -130,17 +130,33 @@ public:
 
   // The field for the answers over TCP.
   [[nodiscard]] http::prepared_view always() const noexcept { return fields_; }
-  // Whether the limit lets one more connection over TCP in, beside `others` there. A client over
-  // UDP that has proven nothing gives its place to it.
-  [[nodiscard]] bool has_room(unsigned others) noexcept {
-    const auto full = [&] {
-      return places_ != nullptr && std::uint64_t{others} + places_->open() >= most_;
-    };
-    if (most_ == no_limit)
-      return true;
-    while (full() && places_->drop_unproven()) {
+  // Whether the limit lets one more connection over TCP in, beside `others` there. Those over UDP
+  // whose clients have proven nothing do not count, for make_room ends as many as it takes.
+  [[nodiscard]] bool has_room(unsigned others) const noexcept {
+    const std::size_t proven = places_ == nullptr ? 0 : places_->open() - places_->unproven();
+    return most_ == no_limit || std::uint64_t{others} + proven < most_;
+  }
+  // Once it is in, and `all.connections` counts it. `start` starts a task; without memory for one
+  // nobody is told, and the client finds out by its own patience.
+  template <class Start>
+  void make_room(serving& all, time::instant now, Start start) {
+    if (most_ == no_limit || places_ == nullptr)
+      return;
+    while (std::uint64_t{all.connections} + places_->open() > most_) {
+      vtr::lease out = all.answers.try_acquire();
+      const auto gone =
+          places_->drop_unproven(now, out.empty() ? std::span<std::byte>() : out.spare());
+      if (gone.conn == nullptr)
+        return;
+      if (gone.size == 0)
+        continue;
+      out.commit(static_cast<std::uint32_t>(gone.size));
+      (void)start([&] {
+        return say_farewell(std::move(out),
+                            quic::from_path<typename socket_type::endpoint_type>(gone.to),
+                            all.cut.token());
+      });
     }
-    return others < most_ && !full();
   }
   // At the server's end, before serving::ending: until it has ended, it is one more of the
   // connections for which the end waits.
@@ -222,6 +238,12 @@ private:
         all->gone.request_cancel();
     }
   };
+
+  // One datagram, whose loss costs its client a wait, as that of any CONNECTION_CLOSE does.
+  vtr::task<void> say_farewell(vtr::lease out, typename socket_type::endpoint_type to,
+                               io::cancel_token stop) {
+    (void)co_await socket_.send_to(std::move(out), to, stop);
+  }
 
   static http3::server_config config_of(const serving& all) noexcept {
     const http::server_config& from = all.config;

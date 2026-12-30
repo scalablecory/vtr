@@ -19,11 +19,8 @@ connection* endpoint::take_slot() noexcept {
   return &c;
 }
 
-bool endpoint::drop_unproven() noexcept {
-  connection* const oldest = unproven_since(instant::max());
-  if (oldest != nullptr)
-    oldest->reset();
-  return oldest != nullptr;
+endpoint::gave_way endpoint::drop_unproven(instant now, std::span<std::byte> farewell) noexcept {
+  return end_unproven(instant::max(), now, farewell);
 }
 
 } // namespace vtr::quic

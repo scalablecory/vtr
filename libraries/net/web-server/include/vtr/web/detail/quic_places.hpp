@@ -7,15 +7,17 @@
 //   | a connection                       | counts | gives way                                |
 //   |------------------------------------|--------|------------------------------------------|
 //   | whose client proved its address    | yes    | to nobody                                |
+//   | that closed before such a proof    | yes    | at the limit, first of all and at once   |
 //   | in a handshake that proved nothing | yes    | at the limit: to a client over TCP, and  |
 //   |                                    |        | after endpoint::unproven_for to one over |
-//   |                                    |        | QUIC that has proven its address         |
-//   | in its closing period              | no     | it ends by itself; those beyond as many  |
+//   |                                    |        | QUIC that has proven its address. Its    |
+//   |                                    |        | client is told (CONNECTION_REFUSED)      |
+//   | proven, in its closing period      | no     | it ends by itself; those beyond as many  |
 //   |                                    |        | as the limit count                       |
 //
-// So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven of them
-// in their handshakes each new client is asked to prove its address first (Retry), so they take
-// no more memory than that many places.
+// So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven
+// connections that proved nothing, closed or not, each new client is asked to prove its address
+// first (Retry), so they take no more memory than that many places.
 #pragma once
 
 #include <cstddef>
@@ -67,8 +69,14 @@ public:
 
   // Its connections that count (this header's comment).
   [[nodiscard]] std::size_t open() const noexcept;
-  // Ends the oldest handshake that proved nothing. False when there is none.
-  bool drop_unproven() noexcept { return ep_->drop_unproven(); }
+  // Those of open() that give way, and quic::endpoint's end of one of them.
+  [[nodiscard]] std::size_t unproven() const noexcept {
+    return ep_ == nullptr ? 0 : ep_->unproven();
+  }
+  quic::endpoint::gave_way drop_unproven(time::instant now,
+                                         std::span<std::byte> farewell) noexcept {
+    return ep_->drop_unproven(now, farewell);
+  }
   // How many connections there were when a client was refused since there was no memory for one
   // more, at the time when they were most; else 0.
   [[nodiscard]] std::size_t short_at() const noexcept;

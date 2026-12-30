@@ -69,7 +69,7 @@ struct door {
     return ep->receive(next, quic::to_path(from), now, reply);
   }
   void all_leave() {
-    while (ep->drop_unproven()) {
+    while (ep->drop_unproven(now, reply).conn != nullptr) {
     }
   }
   [[nodiscard]] std::size_t there() const {

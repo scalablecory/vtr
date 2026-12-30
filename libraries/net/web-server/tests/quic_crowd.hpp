@@ -87,6 +87,9 @@ public:
         std::ranges::count_if(app.requests, [](const auto& one) { return one.status == 200; }));
   }
 
+  // After `begin`, without a driver.
+  [[nodiscard]] quic::connection& connection() { return conn_; }
+
   http3::testing::client app;
 
 private:
@@ -99,18 +102,84 @@ private:
   quic::driver<socket_type, exec::executor>* driver_ = nullptr; // while `run` goes on
 };
 
-// `count` clients that send one datagram each, from an address of their own, and nothing more.
-// How many were asked to prove their address first.
+// A client that has all of the server's first answer, and whose own answer is lost: for it the
+// handshake is done, and the server has no proof of its address.
+class half_open_guest {
+public:
+  half_open_guest(made_up_network& net, quic_crowd& in)
+      : net_(&net), in_(&in), one_(in), socket_(net.bind({here, 0})) {}
+  half_open_guest(const half_open_guest&) = delete;
+  half_open_guest& operator=(const half_open_guest&) = delete;
+
+  task<void> knock() {
+    lease out = in_->datagrams.try_acquire();
+    out.commit(static_cast<std::uint32_t>(one_.begin(out.spare(), net_->loop().now(), server)));
+    (void)co_await socket_.send_to(std::move(out), server);
+    co_await hear();
+  }
+  // Takes what has come.
+  task<void> hear() {
+    while (true) {
+      auto got = co_await io::within(net_->loop(), time::milliseconds(2), [&](auto stop) {
+        return socket_.receive_from(in_->datagrams.try_acquire(), stop);
+      });
+      if (!got.status)
+        co_return;
+      quic::connection& conn = one_.connection();
+      conn.receive(got.buffer.bytes(), quic::to_path(server), 0, net_->loop().now());
+      std::array<std::byte, 1500> lost;
+      while (conn.send(lost, net_->loop().now()).size != 0) {
+      }
+    }
+  }
+  [[nodiscard]] bool thinks_it_is_in() {
+    return one_.connection().state() == quic::conn_state::established;
+  }
+  // Whether the server said that it has no room.
+  [[nodiscard]] bool was_told() {
+    return one_.connection().state() == quic::conn_state::draining &&
+           one_.connection().close_reason().code ==
+               static_cast<std::uint64_t>(quic::transport_error::connection_refused);
+  }
+
+private:
+  const io::ipv6_endpoint server{here, 8080};
+  made_up_network* net_;
+  quic_crowd* in_;
+  quic_guest one_;
+  io::legacy_datagram_socket<made_up_network::socket_type> socket_;
+};
+
+// What a stranger sends in somebody else's name: a first datagram, one that also ends its
+// connection, or first the one and then the other.
+enum class forged : std::uint8_t { opens, closes, opens_and_closes };
+
+// `count` clients that send that from an address of their own, and nothing more. How many were
+// asked to prove their address first.
 inline task<std::size_t> send_forged(made_up_network& net, quic_crowd& in, std::size_t count,
-                                     std::uint16_t port = 8080) {
+                                     forged what = forged::opens) {
   std::size_t asked = 0;
   for (std::size_t i = 0; i < count; ++i) {
     quic_guest one(in);
     io::legacy_datagram_socket<made_up_network::socket_type> socket(net.bind({here, 0}));
-    const io::ipv6_endpoint to(here, port);
+    const io::ipv6_endpoint to(here, 8080);
     lease out = in.datagrams.try_acquire();
-    out.commit(static_cast<std::uint32_t>(one.begin(out.spare(), net.loop().now(), to)));
+    const auto closes = [&] {
+      one.connection().close(0);
+      return one.connection().send(out.spare(), net.loop().now()).size;
+    };
+    std::size_t size = one.begin(what == forged::closes ? std::span<std::byte>() : out.spare(),
+                                 net.loop().now(), to);
+    if (what == forged::closes)
+      size = closes();
+    out.commit(static_cast<std::uint32_t>(size));
     (void)co_await socket.send_to(std::move(out), to);
+    if (what == forged::opens_and_closes) {
+      out = in.datagrams.try_acquire();
+      size = closes();
+      out.commit(static_cast<std::uint32_t>(size));
+      (void)co_await socket.send_to(std::move(out), to);
+    }
     const auto got = co_await io::within(net.loop(), time::milliseconds(1), [&](auto stop) {
       return socket.receive_from(in.datagrams.try_acquire(), stop);
     });

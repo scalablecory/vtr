@@ -12,7 +12,7 @@ bool endpoint::consistent(bool settled) const noexcept {
       continue;
     const connection& c = *slots_[i];
     const detail::seat& s = c.seat_;
-    const place at = place_for(c);
+    const place at = place_for(c, s.in);
     if (s.owner != this || s.number != i || !s.detail::place_hook::linked() || s.in != at)
       return false;
     ++counted[static_cast<std::size_t>(at) - 1];

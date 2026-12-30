@@ -56,6 +56,7 @@ struct config {
   random::entropy_ref entropy;
   // Keys stateless reset tokens (HMAC-SHA256 of the connection ID, RFC 9000 10.3.2). The
   // endpoint uses the same key, so it can reset connections it no longer holds. No default.
+  // Read as long as the connection or endpoint lives.
   std::span<const std::byte, 32> static_key;
   crypto::cpu_features cpu{};
   // Our connection IDs' length: 0 (a client with a socket for itself alone) or 4 to 20.
