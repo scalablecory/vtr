@@ -257,8 +257,8 @@ class Trace:
         if not os.path.exists(result):
             raise suite.Cannot('the load tool has no result: ' + suite.last_line(out.name))
         load = readable.read(result)['loads'][0]
-        if why := suite.ended_or_wrong(load) or ('' if load['runs'] or load['missing']
-                                                 else 'no run ended'):
+        if why := suite.ended_or_wrong(load) or suite_page.compare.nothing_answered(load) or (
+                '' if load['runs'] or load['missing'] else 'no run ended'):
             raise suite.Cannot('the load is not what was asked for: %s (%s)' % (why, out.name))
         return load
 

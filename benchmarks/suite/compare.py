@@ -113,6 +113,21 @@ def mean(values):
     return math.exp(statistics.fmean(map(math.log, values)))
 
 
+def nothing_answered(load):
+    """Why a load has no rate: in one of its runs nothing was answered before the end. Empty: it
+    has one. The load tool tells such a run as it was, with 0 requests a second. That is no number
+    of a server, and stands in no mean: whoever takes a load for one asks this first."""
+    for run in load['runs']:
+        if not run['done_in_time']:
+            asked, rest = load['asked'], run.get('rest_seconds')
+            way = {('HTTP/1.1', True): 'HTTPS', ('HTTP/2', False): 'h2c'}.get(
+                (asked['protocol'], asked['tls']), asked['protocol'])
+            return 'it answered nothing by %s in %d s%s' % (
+                way, asked['seconds'], '' if not run['right'] or not rest else
+                '; its last answers came %.1f s after the end' % rest)
+    return ''
+
+
 class Side:
     """One load at the starts of one server: load_runs of load/result.hpp, one of each file."""
 
@@ -121,8 +136,10 @@ class Side:
         self.asked = loads[0]['asked']
 
     def rates(self):
-        return [statistics.median(run['done_in_time'] / load['asked']['seconds']
-                                  for run in load['runs']) for load in self.loads]
+        """None when nothing was answered in time in one of the starts."""
+        return [] if any(map(nothing_answered, self.loads)) else [
+            statistics.median(run['done_in_time'] / load['asked']['seconds']
+                              for run in load['runs']) for load in self.loads]
 
     def seen(self, what):
         """Of each start the median of a part of its runs; none when a run does not have it."""
@@ -561,6 +578,8 @@ def not_whole(before, after, names=SIDES):
                 run['asked'] for load in side.loads for run in load['runs'])))
         if any(load['failed'] for load in side.loads):
             return 'the runs %s failed: %s' % (name, ', '.join(doubts_of(side)))
+        if why := next(filter(None, map(nothing_answered, side.loads)), ''):
+            return 'a start %s has no rate: %s' % (name, why)
     full = ['%s %s' % (name, its) for name, side in sides
             if (its := side.full_before_the_server())]
     return 'these numbers are not the servers\' own: %s' % '; '.join(full) if full else ''

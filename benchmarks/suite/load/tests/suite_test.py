@@ -599,6 +599,61 @@ class SuiteTest(InAFolder):
         self.assertIn('of the last try: Tokio 2: 7 requests went wrong.\n', page)
         self.assertNotIn('last try', self.run_it(MadeUp(self.folder + '-well'))[0])
 
+    LATE = ('it answered nothing by HTTP/3 in %d s; its last answers came 2.0 s after the end')
+
+    @staticmethod
+    def all_late(its):
+        """A load whose answers all came after its end, as the load tool tells it."""
+        load = its['loads'][0]
+        load['asked'].update(protocol='HTTP/3', tls=True)
+        load['runs'][0].update(right=2000, done_in_time=0, rest_seconds=2.02)
+        load['runs'][0]['latency']['counts'] = [2000]
+
+    def test_a_trial_in_which_nothing_was_answered_in_time_goes_on_without_that_server(self):
+        def late(name, turn, row, its):
+            if (name, row) == ('aspnet', 'h3'):
+                self.all_late(its)
+        more = {'starts': 1, 'ways': ('http1', 'h3'), 'row': suite_rows.ROWS['connections']}
+        page, whole = self.run_it(MadeUpTrial(self.folder, does=late, **more))
+        self.assertFalse(whole)
+        self.assertIn('ASP.NET Core, start 1 of 1: FAILED, ' + self.LATE % 3, self.said)
+        self.assertIn('in 1 of 1 starts ' + self.LATE % 3, page)
+        self.assertRegex(page, r'\n  HTTP/3 +2\d,\d+ +3\d,\d+ +not measured ')
+        again = MadeUpTrial(self.folder, **more)
+        page, whole = self.run_it(again)
+        self.assertTrue(whole)
+        self.assertEqual(again.made, ['aspnet'])
+        self.assertIn('of the last try: ASP.NET Core 1: ' + self.LATE % 3 + '.\n', page)
+
+    def test_a_start_without_an_answer_in_time_that_was_kept_as_a_good_one_is_made_again(self):
+        # As an earlier commit left it: the start's note says nothing.
+        for kind, starts, made_again in ((MadeUpTrial, 1, ['tokio']),
+                                         (MadeUp, 2, ['aspnet', 'tokio', 'vtr'])):
+            folder = os.path.join(self.folder, kind.__name__)
+            self.run_it(kind(folder, starts=starts, ways=('h3',)))
+            file = os.path.join(folder, 'tokio-%02d-h3.json' % starts)
+            its = suite.read_json(file)
+            self.all_late(its)
+            suite.keep_json(file, its)
+            self.assertEqual(suite.read_json(file[:-8] + '.json')['failed'], '')
+            again = kind(folder, starts=starts, ways=('h3',))
+            again.check_folder()
+            self.assertFalse(again.whole())
+            page, whole = self.run_it(again)
+            self.assertTrue(whole)
+            self.assertEqual(again.made, made_again)
+            self.assertIn('of the last try: Tokio %d: it answered nothing by HTTP/3 in ' % starts,
+                          page)
+            self.assertEqual(self.run_it(last := kind(folder, starts=starts, ways=('h3',))),
+                             (page, True))
+            self.assertEqual(last.made, [])
+
+    def test_a_piece_of_a_warm_up_may_have_no_answer_by_one_way(self):
+        its = compare_test.result(10)
+        self.all_late(its)
+        self.assertEqual(suite.ended_or_wrong(its['loads'][0]), '')
+        self.assertIn('answered nothing', suite.load_failed(its))
+
     def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
         def ends(name, turn, _, its):
             if name == 'tokio' and turn in (1, 4):
@@ -1147,7 +1202,8 @@ class RowsTest(InAFolder):
             its['loads'][0]['runs'][0]['server_share'] = 0.01  # nobody looked for the rates
             if name == 'vtr' and row == 'h2' and not works:
                 its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
-        for works, name, seconds in ((True, 'me', 1), (False, 'me', 1), (True, 'many', 12)):
+        for works, name, seconds in ((True, 'me', 1), (False, 'me', 1), (True, 'connections', 3),
+                                     (True, 'many', 12)):
             made = MadeUpTrial(tempfile.mkdtemp(dir=self.temporary.name), starts=1, does=busy,
                                ways=('http1', 'h2'), row=suite_rows.ROWS[name])
             page, whole = self.run_it(made)
@@ -1158,6 +1214,7 @@ class RowsTest(InAFolder):
             self.assertEqual(len(made.pieces), 6)
             self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
             self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
+            self.assertIn('its loads were short', page)
             self.assertNotIn('SAY NOTHING', page)
             self.assertIn('Times at the placeholders for 25, 50 and 75 %', page)
             self.assertNotIn('Times while each server uses 25', page)

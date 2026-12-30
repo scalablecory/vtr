@@ -358,12 +358,15 @@ TechEmpower's seven tests, 2,000 and 20,000 connections, and 32 requests at once
 TechEmpower's tests go to the two programs that follow its entries, and to vtr's shop
 (`../programs.py`).
 
-`--try` goes the same way from the start to the page with loads of a second, one start of
-each server, two seconds of warm-up and low rates that every server holds: two minutes for
-each row by all five ways, or three quarters of an hour for `--rows all`. Once for each
-program it also warms the server up by the rule below and looks for one rate by one way.
-It says whether everything works, on a busy computer too, and its page says at the top
-that the numbers mean nothing.
+`--try` goes the same way from the start to the page with loads of a second (3 with 1,000
+connections or more, 12 with 10,000), one start of each server, two seconds of warm-up and
+low rates that every server holds: two minutes for each row by all five ways, or three
+quarters of an hour for `--rows all`. Once for each program it also warms the server up by
+the rule below and looks for one rate by one way. It says whether everything works, on a
+busy computer too, and its page says at the top that the numbers mean nothing.
+
+A load in whose time nothing was answered has no rate, not a rate of 0: that start has
+failed, for each server alike, and its reason says when the last answers came.
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is

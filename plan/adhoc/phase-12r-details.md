@@ -532,6 +532,18 @@ A trial leaves the row out. A measurement makes the turn again once, and until n
 page did not say so: it names each such start and the reason now (`suite_test`). The
 server's own words stay in the folder, in `said-NAME.txt`.
 
+**A load without an answer in its time** (2026-12-30, in the Ubuntu machine): 2,000
+connections to ASP.NET Core by HTTP/3 had no request answered within the second of load,
+and the last answers came 2.02 s after its end. That was kept as a rate of 0 and ended the
+trial's page. It is a failed start now, in a folder begun earlier too, and a trial loads
+for 3 s with 1,000 connections or more (`suite_test`, `compare_test`).
+
+- [ ] ASP.NET Core by HTTP/3 with 2,000 connections on one processor: both starts tried
+      that day on the busy PC failed for reasons of their own. After the full load, whose
+      last answers came 1.03 s late, the next load was refused (`CONNECTION_REFUSED`). In
+      the other start 500 connections were refused and 23 requests of 3,042 were lost with
+      theirs. Why MsQuic refuses is not looked at, nor a quiet computer or more processors.
+
 ## 10,000 connections by h2 on Hyper-V
 
 The shop's image on one core, `browse`, 12 s, one run each on 2026-12-29:
