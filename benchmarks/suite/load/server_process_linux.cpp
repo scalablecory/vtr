@@ -319,6 +319,8 @@ void server_process::call_it_by_its_processes() {
                              : " (" + std::to_string(all) + " processes)");
 }
 
+bool server_process::look_up() const { return false; }
+
 std::vector<int> server_process::numbers() const {
   std::vector<int> out;
   for (const auto& [number, line] : family_of(processes_))
