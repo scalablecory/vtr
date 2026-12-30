@@ -33,7 +33,8 @@ struct expectation {
   };
   kind what = kind::dropped;
   // Where a new connection's slot comes from.
-  enum class place : std::uint8_t { free, closing, unvalidated } from{};
+  // `unproven`: one that closed before its client proved its address, without a record.
+  enum class place : std::uint8_t { free, unproven, closing, unvalidated } from{};
   std::vector<const connection*> any_of{};
   std::size_t reply = 0;
 };
@@ -44,6 +45,7 @@ struct plain_endpoint {
   std::span<const closed_connection> records;
   std::size_t retry_reserve = 0;
   std::span<const instant> since{}; // when the connection of each slot was let in
+  std::span<const bool> proven{};   // whether its client ever proved an address
 
   // The connection that `id` names, or null.
   const connection* owner(std::span<const std::byte> id) const {
@@ -112,29 +114,40 @@ struct plain_endpoint {
           found.push_back(slots[i]);
       return found;
     };
-    auto old = unproven(now - endpoint::unproven_for);
-    // Who has proven its address and finds only young ones is to come again.
-    const bool later = validated && old.empty() && !unproven(now).empty();
-    expectation out{.what = !tls_refuses ? kind::accepted : later ? kind::put_off : kind::refused};
+    const auto closed = [&](bool was_proven) {
+      std::vector<const connection*> found;
+      for (std::size_t i = 0; i < slots.size(); ++i)
+        if ((slots[i]->state() == conn_state::closing ||
+             slots[i]->state() == conn_state::draining) &&
+            proven[i] == was_proven)
+          found.push_back(slots[i]);
+      return found;
+    };
+    auto old = unproven(now - endpoint::unproven_for), over = closed(false), closing = closed(true);
+    std::size_t may_go = old.size() + over.size(); // for a client whose address is proven
+    const bool only_young = may_go < unproven(now).size() + over.size();
+    expectation out;
     if (!free.empty()) {
       out.any_of = std::move(free);
-      return out;
-    }
-    auto closing = those([](const connection* c) {
-      return c->state() == conn_state::closing || c->state() == conn_state::draining;
-    });
-    if (!closing.empty() && std::any_of(records.begin(), records.end(),
-                                        [now](const auto& k) { return now >= k.until; })) {
+    } else if (!over.empty()) {
+      out.from = expectation::place::unproven;
+      out.any_of = std::move(over);
+      --may_go;
+    } else if (!closing.empty() && std::any_of(records.begin(), records.end(),
+                                               [now](const auto& k) { return now >= k.until; })) {
       out.from = expectation::place::closing;
       out.any_of = std::move(closing);
-      return out;
-    }
-    if (validated && !old.empty()) {
+    } else if (validated && !old.empty()) {
       out.from = expectation::place::unvalidated;
       out.any_of = std::move(old);
-      return out;
+      --may_go;
     }
-    return {later ? kind::put_off : kind::refused};
+    // Who has proven its address and finds only young ones is to come again.
+    const bool later = validated && may_go == 0 && only_young;
+    out.what = !out.any_of.empty() && !tls_refuses ? kind::accepted
+               : later                             ? kind::put_off
+                                                   : kind::refused;
+    return out;
   }
 
   // RFC 9000 10.2.1: the 1st, 2nd, 4th, ... datagram is answered, to the peer's address alone, and

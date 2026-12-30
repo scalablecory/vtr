@@ -137,7 +137,7 @@ for each core. For the owner: point it at any server and read the table.
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
         vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [ ] vtr by HTTP/3 on several processors.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
@@ -544,10 +544,9 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
-          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
-    - [ ] Places that grow, with 10,000 quiet connections.
-    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
+    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
+    - [ ] A quiet one holds some 110 KiB; four smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and

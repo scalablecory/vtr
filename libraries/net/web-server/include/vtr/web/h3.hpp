@@ -15,8 +15,8 @@
 //   curl --http3-only --insecure https://127.0.0.1:8443/porch
 //
 // On one core so far: net::run_on_every_core on more than one is refused at the start
-// (cores_error::h3_on_one_core). And with up to 256 connections at once; one more is refused, and
-// its client goes to TCP. At its end the server says how many there were.
+// (cores_error::h3_on_one_core). Each connection takes some 110 KiB when its client comes. One for
+// which there is no memory is refused, and its client goes to TCP; at its end the server says so.
 //
 // web::limits and web::times are for all versions together; web::limits::requests_per_connection
 // is at most 100 here.

@@ -34,15 +34,20 @@ name could lead to an address.
 
 ## What is open of HTTP/3 on one core
 
-Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
+The first is the author's count of 2026-12-29 (sizes of GCC); a reader found the others on
+the same day.
 
-- Handshakes that have not proved their address count against the places that TCP has too,
-  under a common `web::limits::connections`: four forged datagrams close a limit of 4 for
-  some ten seconds, about 26 a second one of 256.
+- A quiet connection holds a place of some 110 KiB, so 10,000 of them 1.1 GB. Nearly all
+  of it is the slots of 107 streams (688 bytes each) and the records of sent packets (280
+  bytes each), of which a quiet one uses a few. Proposal: some 12 slots and 16 records in
+  the connection, and a block with all of them from a pool while it needs more. It must
+  cost hello_web nothing.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
 - Behind a port mapping `Alt-Svc` names the inner port.
+- When crowds of 700 come and go, the free places are given back and taken again with each
+  (704, 192, 704). A reader measured no time lost by it.
 
 ## Not tried on every core
 
