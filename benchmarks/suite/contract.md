@@ -264,9 +264,9 @@ The address of `--listen` speaks HTTP/1.1. The same calls are answered at two mo
 - `--listen-tls 127.0.0.1:8443 --certificate FILE --key FILE`, both files PEM: by TLS 1.3
   alone, HTTP/1.1 and HTTP/2, as the client asks for by ALPN, and HTTP/3 at the UDP port of
   the same number.
-- `--listen-h2c 127.0.0.1:8081`: HTTP/2 alone, without TLS, for a client that knows it
-  beforehand (RFC 9113 3.3). It has a port of its own, since without TLS nothing says
-  which version a client will speak.
+- `--listen-h2c 127.0.0.1:8081`: HTTP/2 without TLS, for a client that knows it beforehand
+  (RFC 9113 3.3); a server may answer HTTP/1.1 there too. It has a port of its own, since
+  without TLS not every server can tell which version a client speaks.
 
 ## The data at the start
 

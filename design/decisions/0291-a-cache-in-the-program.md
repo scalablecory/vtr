@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-29
 - Phase: 12r (batch 4)
-- Governs: libraries/core/cache (new)
+- Governs: libraries/core/cache (new), `benchmarks/suite/servers/vtr/`
 
 ## Context
 

@@ -210,6 +210,16 @@ HTTP/1.1 faster while the suite could not yet compare what most people's browser
 In benchmarks/suite/load: a program in C++ over `net::network`, one thread and one network
 for each core. For the owner: point it at any server and read the table.
 
+- [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
+      table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
+      and ASP.NET Core, and by HTTP/1.1 and HTTPS on vtr.
+  - [ ] vtr's shop by h2c, HTTP/2 and HTTP/3; its `/fortunes` and `/cached-queries`.
+  - [ ] TechEmpower's rows against the two programs that were made for them.
+  - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
+    on Tokio and ASP.NET Core, each on one processor.
+  - [ ] Columns for Windows, and for the shop as an image.
+  - [ ] The long run, as one of a minute.
+  - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
       ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
@@ -458,6 +468,11 @@ for each core. For the owner: point it at any server and read the table.
       plain and with TLS, passes the conformance test. Its twin runs in ctest with a
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
+    - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
+  - [x] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`
+        (exit code 3: all four ways passed, without HTTP/3).
+  - [ ] On Windows: the same run with `beside.py`.
+  - [ ] HTTP/3.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.

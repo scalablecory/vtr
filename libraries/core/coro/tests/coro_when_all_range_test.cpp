@@ -458,14 +458,22 @@ namespace {
 // A permit, which lets another go on when it goes.
 struct permit {
   event* next;
-  explicit permit(event* waits) : next(waits) {}
-  permit(permit&& from) noexcept : next(std::exchange(from.next, nullptr)) {}
+  bool* gone; // set when its end is over
+  explicit permit(event* waits, bool* ended = nullptr) : next(waits), gone(ended) {}
+  permit(permit&& from) noexcept
+      : next(std::exchange(from.next, nullptr)), gone(std::exchange(from.gone, nullptr)) {}
   permit& operator=(permit&&) = delete;
   ~permit() {
     if (next != nullptr && next->waiter)
       next->fire();
+    if (gone != nullptr)
+      *gone = true;
   }
 };
+vtr::task<void> sees(std::vector<vtr::task<int>> numbers, const bool& gone, bool& saw) {
+  (void)co_await vtr::when_all(std::move(numbers));
+  saw = gone;
+}
 vtr::task<int> holds(event& on, permit /*until it ends*/) {
   co_await on;
   co_return 1;
@@ -498,6 +506,18 @@ TEST_CASE("coro: what a task of a vector was given by value goes when the task e
   CHECK_EQ(sum, 0);
   on.fire();
   CHECK_EQ(sum, 3);
+}
+
+TEST_CASE("coro: the parent goes on when a permit that ends the last task has gone itself") {
+  event on, free;
+  bool gone = false, saw = false;
+  std::vector<vtr::task<int>> two;
+  two.push_back(later(free, 1));
+  two.push_back(holds(on, permit(&free, &gone)));
+  vtr::start_detached(sees(std::move(two), gone, saw));
+  on.fire();
+  CHECK(gone);
+  CHECK(saw);
 }
 
 TEST_CASE("coro: a result that ends the last task while its parent is destroyed resumes nobody") {
