@@ -54,7 +54,9 @@ private:
       return false;
     out.processors = used->processors;
     out.in_line = used->in_line;
-    if (const auto tools = since(*tool_, tool_last_))
+    const auto tools = since(*tool_, tool_last_);
+    seen_.lines = tools && lines_are_told();
+    if (tools)
       out.tool_in_line = tools->in_line;
     out.holds = *holds;
     out.threads = server_last_.threads.size();

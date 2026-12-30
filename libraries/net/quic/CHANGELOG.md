@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::idle_period()`, the idle timeout in force, for whoever sends PINGs to
+  keep a quiet connection open.
+- Usage guide unchanged: its programs answer at once, so none has a quiet client to ask.
 - Added: a connection whose memory comes on demand, `lean_connection_storage` over two
   buffer pools (`connection_memory.hpp`): an idle connection holds no stream's ring and
   nothing of its handshake. `connection_storage` is as it was, and so is what goes on the

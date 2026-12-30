@@ -32,8 +32,10 @@ std::vector<piece> pieces_of_run(const tally& seen, const course& its) {
       one.server_memory = look.holds.memory;
       one.server_files = look.holds.files;
       one.server_threads = look.threads;
-      one.server_in_line = look.in_line;
-      one.tool_in_line = look.tool_in_line;
+      if (its.lines) {
+        one.server_in_line = look.in_line;
+        one.tool_in_line = look.tool_in_line;
+      }
       if (its.databases) {
         one.databases_processors = look.databases;
         one.databases_memory = look.databases_memory;

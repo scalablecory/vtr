@@ -16,7 +16,8 @@ namespace shop {
 inline constexpr std::string_view usage =
     "shop --listen ADDRESS:PORT --postgres ADDRESS:PORT --memcached ADDRESS:PORT\n"
     "     [--connections COUNT]     to PostgreSQL at most (100)\n"
-    "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files\n"
+    "     [--listen-tls ADDRESS:PORT --certificate FILE --key FILE]     PEM files; on one\n"
+    "                               processor HTTP/3 too, at the same port of UDP\n"
     "     [--listen-h2c ADDRESS:PORT]     HTTP/2 without TLS";
 
 // Nothing when the words are not of this usage. Each of the `cores` needs a connection. The

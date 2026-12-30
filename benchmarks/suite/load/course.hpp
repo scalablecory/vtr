@@ -36,6 +36,7 @@ struct course_look {
 // Of one run. Its requests are in tally::pieces.
 struct course {
   bool server = false, databases = false; // whether they were seen, else their numbers are 0
+  bool lines = false;                     // whether in_line and tool_in_line are known, else 0
   course_look first;                      // when the measured time began; it has used nothing
   std::vector<course_look> looks;         // one for each piece
 };

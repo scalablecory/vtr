@@ -40,6 +40,9 @@ Usage guide unchanged: its order desk has a handful of clients, and asks for no 
   rung from before its port is there: for `net::run_on_every_core` (decision 0289).
 Usage guide unchanged: a program on several threads uses `net-windows`, which has both
 inside.
+- `processor` in the UDP options (`SIO_CPU_AFFINITY`): several sockets at one port, among
+  which Windows divides the senders.
+Usage guide unchanged: its UDP program is on one thread and has one socket.
 - Known hazards (README): A canceled large send ends the write side;
   A refused connection takes two seconds;
   With `report_unreachable`, one peer's port unreachable ends another peer's receive;

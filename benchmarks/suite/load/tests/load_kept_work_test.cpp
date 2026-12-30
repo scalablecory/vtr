@@ -313,7 +313,12 @@ TEST_CASE("load: a result has for each piece how long the server and the tool st
   use.courses[0].looks.resize(2);
   use.courses[0].looks[1].in_line = 0.3;
   use.courses[0].looks[1].tool_in_line = 0.4;
-  const load::kept::load_runs its = load::kept::of(what, 1, runs, use, "", {});
+  load::kept::load_runs its = load::kept::of(what, 1, runs, use, "", {});
+  REQUIRE(its.runs[0].course.size() == 2);
+  CHECK(!its.runs[0].course[1].server_in_line); // a system that does not tell it
+  CHECK(!its.runs[0].course[1].tool_in_line);
+  use.courses[0].lines = true;
+  its = load::kept::of(what, 1, runs, use, "", {});
   REQUIRE(its.runs[0].course.size() == 2);
   CHECK_EQ(its.runs[0].course[1].server_in_line.value_or(0), 0.3);
   CHECK_EQ(its.runs[0].course[1].tool_in_line.value_or(0), 0.4);

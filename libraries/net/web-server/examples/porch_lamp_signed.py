@@ -13,25 +13,6 @@ NAME = 'lamp.example.org'
 SCRIPT = pathlib.Path(__file__).resolve().parent / 'copy_certificate.sh'
 
 
-def openssl(*args):
-    subprocess.run(['openssl', *args], check=True, capture_output=True, timeout=20)
-
-
-def make_key(name):
-    openssl('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', name)
-    os.chmod(name, 0o600)
-
-
-def sign(name, subject, by, extensions):
-    """NAME.pem for NAME.key, signed by BY's key, or by its own."""
-    pathlib.Path('extensions').write_text(extensions)
-    make_key(name + '.key')
-    openssl('req', '-new', '-key', name + '.key', '-subj', '/CN=' + subject, '-out', 'request')
-    signer = ['-CA', by + '.pem', '-CAkey', by + '.key'] if by else ['-signkey', name + '.key']
-    openssl('x509', '-req', '-in', 'request', '-days', '90', '-extfile', 'extensions', *signer,
-            '-set_serial', str(len(name)), '-out', name + '.pem')
-
-
 def copy_as_certbot_does():
     """The files of certbot/live/NAME, copied into this folder by the guide's script, whose names
     are changed as a reader changes them. A systemctl of our own notes what it is told."""
@@ -58,10 +39,9 @@ def copy_as_certbot_does():
 session.enter('10.0.0.7')
 with tempfile.TemporaryDirectory() as here:
     os.chdir(here)
-    AUTHORITY = 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n'
-    sign('root', 'Example root', None, AUTHORITY)
-    sign('middle', 'Example authority', 'root', AUTHORITY)
-    sign('own', NAME, 'middle', 'subjectAltName=DNS:' + NAME + '\n')
+    session.sign('root', 'Example root', None, session.AUTHORITY)
+    session.sign('middle', 'Example authority', 'root', session.AUTHORITY)
+    session.sign('own', NAME, 'middle', 'subjectAltName=DNS:' + NAME + '\n')
     archive, live = (pathlib.Path('certbot', each, NAME) for each in ('archive', 'live'))
     archive.mkdir(parents=True)
     live.mkdir(parents=True)
@@ -71,7 +51,7 @@ with tempfile.TemporaryDirectory() as here:
     for name in ('fullchain', 'privkey'):
         (live / (name + '.pem')).symlink_to('../../archive/%s/%s1.pem' % (NAME, name))
     copy_as_certbot_does()
-    make_key('old.pem')
+    session.make_key('old.pem')
 
     lamp = session.start(NAME, 'fullchain.pem', 'privkey.pem')
     session.type_line('curl --cacert root.pem --resolve ' + NAME + ':8080:10.0.0.7 https://' +

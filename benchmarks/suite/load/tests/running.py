@@ -108,13 +108,17 @@ class Work:
 
 
 def bound_work(case, most_instructions, most_us, begin, run):
-    """The tool's own work for a request, the least of three runs: on a busy computer fewer
-    answers come with one read, and each costs up to twice as much. What the system does for it is
-    in the processor time alone. `begin()` starts a server, and `run(what it prints)` the tool."""
+    """The tool's own work for a request, the least of several runs. `begin()` starts a server, and
+    `run(what it prints)` the tool, in a test that is alone().
+
+    The instructions are its program's own, and a server that answers all requests of a connection
+    in one piece keeps them the same on a busy computer. The time has the system's part as well,
+    but other programs make it longer, on the other half of the core too: it only counts where the
+    processor does not tell instructions."""
     with open(PROGRAMS['load'], 'rb') as program:
         bounded = b'__asan_init' not in program.read()  # which does several times the work
     tries = []
-    for _ in range(3):
+    for _ in range(5):
         with begin() as told:
             with Work() as work:
                 done = run(told)
@@ -123,7 +127,8 @@ def bound_work(case, most_instructions, most_us, begin, run):
         case.assertGreater(count, 1000)
         tries.append(((work.instructions or 0) / count, work.seconds * 1e6 / count))
         print('for a request: %d instructions, %.2f us' % tries[-1])
-        if not bounded or tries[-1] < (most_instructions, 0) and tries[-1][1] < most_us:
+        instructions, us = tries[-1]
+        if not bounded or (instructions < most_instructions if instructions else us < most_us):
             return
     case.fail('over %d instructions or %.1f us: %s' % (most_instructions, most_us, tries))
 
@@ -137,6 +142,16 @@ def ms(text, name):
     """The one time of this row."""
     value, unit = found(r'^latency %s +(?:> )?([0-9.]+) (\w+)$' % name, text).groups()
     return float(value) * UNITS[unit]
+
+
+def alone():
+    """Starts this test again among no other processes and connections. To find its server the tool
+    reads what the system tells of each: hundreds of millions of instructions on a computer that
+    does much, which a test of its work would count."""
+    if os.environ.get('VTR_LOAD_ALONE') != '1':
+        os.execvpe('unshare', ['unshare', '-Urnpf', '--mount-proc', '--kill-child', sys.executable,
+                               *sys.argv], {**os.environ, 'VTR_LOAD_ALONE': '1'})
+    subprocess.run(['ip', 'link', 'set', 'lo', 'up'], check=True)
 
 
 def main():

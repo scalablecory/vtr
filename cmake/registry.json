@@ -60,6 +60,8 @@
     "gheap_hardening_test": "it reads what a forked child says through a pipe",
     "gheap_model_test": "as sync_model_test",
     "gheap_reentry_test": "it stands in for glibc's __cxa_thread_atexit_impl",
+    "network_dealing_model_test": "as sync_model_test",
+    "network_passing_model_test": "as sync_model_test",
     "sync_mail_model_test": "as sync_model_test",
     "sync_model_test": "the model checker's fibers are ucontext's (vtr/testing/model_scheduler.hpp)",
     "sync_rings_test": "as sync_model_test"

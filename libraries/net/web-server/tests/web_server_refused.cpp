@@ -7,6 +7,7 @@
 #include <vtr/sync/guarded.hpp>
 #include <vtr/web/events.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/h3.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/password.hpp>
 #include <vtr/web/serve.hpp>
@@ -139,6 +140,10 @@ task<void> program(net::testing::made_up_network& net, house& home, io::cancel_s
   co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::found_as{"lamp"});
 #elif VTR_CASE == 24
   co_await web::serve<api>(net, home, web::at{"192.0.2.7:80"}, web::password{});
+#elif VTR_CASE == 25
+  co_await web::serve<api>(net, home, web::h3{});
+#elif VTR_CASE == 26
+  co_await web::serve<api>(net, home, web::https{}, web::h3{}, web::h3{});
 #else
   (void)net, (void)home, (void)stop;
   co_return;

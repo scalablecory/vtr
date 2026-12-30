@@ -237,6 +237,48 @@ class Test(unittest.TestCase):
         self.assertEqual(sum(line.startswith('WHAT WORKS') for line in lines), 2)
         self.assertLess(lines.index('ON LINUX'), lines.index('ON WINDOWS'))
 
+    def test_a_machine_has_a_column_beside_those_of_windows(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        self.assertEqual(suite.take_machine(), 'hyperv')
+        self.addCleanup(suite.SERVERS.pop, 'hyperv')
+
+        def unseen(file):
+            its = right()
+            for run in its['loads'][0]['runs']:
+                run.update(server_share=None, server_memory=None)
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, 'hyperv', does=unseen)
+        part.made.strayed = lambda shop: False
+        part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
+        self.assertEqual(part.cells, {
+            'me http1': '', 'me h3': "vtr on Hyper-V's shop does not speak HTTP/3 yet"})
+        self.assertEqual(len(part.starts), 1)
+
+        def titles():
+            lines, good = suite_check.tables_of(self.folder, True, 'hyperv')
+            self.assertFalse(good)  # most cells were not tried
+            self.assertNotIn('ON LINUX', lines)
+            return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
+        self.assertEqual(titles(), 'vtr on Hyper-V'.split())
+        # Beside the others once one of these was tried, and in their own table too.
+        suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
+        self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
+        lines, _ = suite_check.tables_of(self.folder, True)
+        two = next(line for line in lines if line.startswith('browse, 2 processors'))
+        self.assertEqual(two.replace('|', '').split()[3:], ['?'] * 15 + ['-'] * 5)
+        # A program must still say what it computed.
+        part = MadeUp(self.folder, 'tokio', does=unseen)
+        part.made.strayed = lambda shop: False
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells['me h2'], 'the load tool does not say: server share')
+
+    def test_only_the_asked_column_has_to_work_for_a_machine(self):
+        cells = {'%s %s' % (row, way): '' for row in suite_check.ROWS for way in suite_check.WAYS}
+        suite.keep_json(suite_check.cells_file(self.folder, 'hyperv', True), cells)
+        self.assertTrue(suite_check.tables_of(self.folder, True, 'hyperv')[1])
+        self.assertFalse(suite_check.tables_of(self.folder, True)[1])
+
     def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
         beside = on_windows.beside
         for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports')):

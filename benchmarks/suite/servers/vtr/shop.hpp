@@ -15,6 +15,7 @@
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/h2.hpp>
+#include <vtr/web/h3.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -26,7 +27,8 @@ namespace shop {
 
 struct options {
   std::string_view listen; // "127.0.0.1:8080"
-  // Two more addresses, or empty: HTTP/1.1 and HTTP/2 by TLS, and both without it.
+  // Two more addresses, or empty: HTTP/1.1 and HTTP/2 by TLS, on one core with HTTP/3 beside them,
+  // and the first two without TLS.
   std::string_view listen_tls, listen_h2c;
   // The PEM files for it, or their texts for a machine without files.
   std::string_view certificate, key;
@@ -63,8 +65,17 @@ task<void> serve(Network& net, services& with, post_office& others,
   const auto secure = [&](io::cancel_token end) {
     if (asked.listen_tls.empty())
       return nothing_until(net.loop(), end);
-    return web::serve<api>(net, with, others, rows, says, web::at{asked.listen_tls}, patience,
-                           web::h2{}, web::https{.credentials = credentials<Network>(asked)}, end);
+    const auto speaks = [&](auto... versions) {
+      return web::serve<api>(net, with, others, rows, says, web::at{asked.listen_tls}, patience,
+                             versions..., web::https{.credentials = credentials<Network>(asked)},
+                             end);
+    };
+    // web::h3 serves on one core so far, and has not been tried in the image, whose network has no
+    // core().
+    if constexpr (requires { net.core(); })
+      if (net.core().count() == 1)
+        return speaks(web::h2{}, web::h3{});
+    return speaks(web::h2{});
   };
   const auto clear = [&](io::cancel_token end) {
     if (asked.listen_h2c.empty())

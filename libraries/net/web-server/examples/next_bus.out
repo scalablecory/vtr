@@ -1,0 +1,12 @@
+$ ./next_bus bus.example.org fullchain.pem privkey.pem &
+its certificate is for bus.example.org, until ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --alt-svc seen https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/2
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --alt-svc seen https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/3
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --http3-only https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/3
+$ fg
+./next_bus bus.example.org fullchain.pem privkey.pem
+^C

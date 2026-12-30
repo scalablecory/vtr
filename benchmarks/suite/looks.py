@@ -85,8 +85,11 @@ def held(process):
     """Bytes of its own, those that it shares, and its files."""
     size = {name: int(kilobytes) * 1024 for name, kilobytes in re.findall(
         r'^(\w+):\s+(\d+) kB$', read('/proc/%d/status' % process), re.MULTILINE)}
-    return (size.get('RssAnon', 0) + size.get('VmSwap', 0), size.get('RssShmem', 0),
-            len(os.listdir('/proc/%d/fd' % process)))
+    try:
+        files = len(os.listdir('/proc/%d/fd' % process))
+    except PermissionError:  # it is ending: it has none any more, and only root may ask
+        files = 0
+    return size.get('RssAnon', 0) + size.get('VmSwap', 0), size.get('RssShmem', 0), files
 
 
 def look(programs):
