@@ -23,6 +23,9 @@ import time
 import database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.join(ROOT, 'tools/hyperv'))
+import hv_run  # noqa: E402
+
 IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 CURL = '/mnt/c/Windows/System32/curl.exe'  # Windows' own
@@ -42,6 +45,10 @@ FAILED = re.compile(r'^shop: (?!ended)(.*)', re.M)
 ENDED = 'shop: ended'
 # The last is where a connection ends the machine: nobody can send it a signal.
 NAMES = ('--listen', '--listen-h2c', '--listen-tls', '--end-at')
+
+
+class InUse(database.Missing):
+    """Another run has the machine, so no other start of it would come further now."""
 
 
 def said_in(name):
@@ -85,13 +92,16 @@ class HyperV:
         try:
             with open(disk, 'wb', closefd=False) as f:
                 f.write(mkvhdx.fixed_vhdx(mkvhdx.gpt_disk(esp)))
-            self.process = subprocess.Popen(
+            self.process = hv_run.started(
                 [*self.command, '/proc/self/fd/%d' % disk, '--network', '--memory', str(MEMORY),
                  '--cores', str(cores), '--seconds', str(LONGEST), '--until', ENDED],
+                'vtr-test', patience=0,
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[disk],
                 # Not ended with us by a signal: it deletes the copy of the image, once the machine
                 # has ended.
                 start_new_session=True)
+        except hv_run.Busy as why:
+            raise InUse(str(why)) from why
         finally:
             os.close(disk)
 
@@ -105,6 +115,12 @@ class HyperV:
         for name in set(self.runs(self.process.pid)) - self.earlier:
             return said_in(name)
         return ''
+
+    def leave(self):
+        """Before it has an address. One that never began never begins: its hv_run.py ends, and
+        takes the image away. One that runs ends by itself after a minute without an address."""
+        if not hv_run.began(self.runner, self.process.pid, self.earlier):
+            self.process.terminate()
 
     def host(self):
         """Where Windows finds it: the last address that it had."""
@@ -148,6 +164,9 @@ class Here:
     def console(self):
         return said_in(self.log)
 
+    def leave(self):
+        self.process.terminate()
+
     @staticmethod
     def host():
         return '127.0.0.1'
@@ -184,6 +203,8 @@ class Machine:
         """Raises database.Missing when the machine ends first or has none in time."""
         until = time.monotonic() + START
         while not ADDRESS.search(self.machine.console()):
+            if self.machine.process.poll() == hv_run.IN_USE:
+                raise InUse(hv_run.words_in(said_in(self.log.name)))
             why = FAILED.search(self.machine.console())
             if why or self.machine.process.poll() is not None:
                 raise database.Missing('the machine ended: %s; its output is in %s' % (
@@ -213,8 +234,8 @@ class Machine:
         if ADDRESS.search(self.machine.console()):
             self.told = True
             self.machine.end()
-        elif isinstance(self.machine, Here):
-            self.machine.process.terminate()
+        else:
+            self.machine.leave()
 
     def wait(self):
         """A machine that nobody told has its own minute without an address before it ends."""

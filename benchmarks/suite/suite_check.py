@@ -458,15 +458,19 @@ class Part:
                     self.note(row, way, YET + why)
                 else:
                     asked.setdefault((its.on, its.asked.part), []).append((row, way))
-        ended_badly = None
+        ended_badly = in_use = None
         for (on, _), left in asked.items():
             while left:
                 many = len(left)
                 try:
+                    if in_use:  # by another program, for hours perhaps: no start would get it
+                        raise in_use
                     self.start(on, left)
                 except Exception as why:  # of the server, its databases or this check
                     if not isinstance(why, (database.Missing, suite.Cannot)):  # these say all
                         traceback.print_exc()
+                    if isinstance(why, suite.on_hyperv.InUse):
+                        in_use = why
                     if len(left) < many:  # it had answered: the rest gets another start
                         ended_badly = why
                         continue

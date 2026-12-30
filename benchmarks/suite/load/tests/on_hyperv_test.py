@@ -9,6 +9,7 @@ import contextlib
 import io
 import json
 import os
+import signal
 import socket
 import subprocess
 import sys
@@ -31,6 +32,11 @@ parent = os.getppid()
 base = os.path.dirname(os.path.abspath(__file__))
 with open(sys.argv[1], encoding='utf-8') as disk, open(base + '/given', 'w') as out:
     json.dump([sys.argv[2:], json.load(disk)], out)
+if os.path.exists(base + '/in use'):  # by a run that has no lock
+    print('hv_run: vtr-test is in use since 12:41 (run r1-2)', file=sys.stderr)
+    sys.exit(3)
+while os.path.exists(base + '/ignored') and os.getppid() == parent:  # the runner never begins it
+    time.sleep(0.02)
 own = '%s/out/r9-%d' % (base, os.getpid())
 os.makedirs(own)
 with open(base + '/says') as says, open(own + '/console.txt', 'w') as console:
@@ -79,6 +85,9 @@ class Test(unittest.TestCase):
         for name, value in (('WINDOWS', '/'), ('START', 10), ('END', 10),
                             ('CURL', self.path('curl'))):
             self.put(on_hyperv.__dict__, name, value)
+        locks = tempfile.TemporaryDirectory(prefix='on-hyperv-test-')
+        self.addCleanup(locks.cleanup)
+        self.put(on_hyperv.hv_run.__dict__, 'LOCKS', locks.name)  # a real run has the others
         self.log = open(self.path('log'), 'wb')  # noqa: SIM115 - for the whole case
         self.addCleanup(self.log.close)
         self.addCleanup(self.write, 'stop', '')  # whatever a case left
@@ -131,6 +140,29 @@ class Test(unittest.TestCase):
         machine.kill()  # it has ended: another machine may have its address now
         self.assertFalse(os.path.exists(self.path('called')))
 
+    def test_a_machine_that_another_run_has_is_told_at_once(self):
+        began = time.monotonic()
+        with (on_hyperv.hv_run.hold('vtr-test'),
+              self.assertRaisesRegex(on_hyperv.InUse, r'^vtr-test is in use since \d\d:\d\d \(')):
+            self.machine()
+        self.assertLess(time.monotonic() - began, 5)  # nobody waits the 10 s of a start
+        self.assertFalse(os.path.exists(self.path('given')))
+        # One that has no lock is found by hv_run.py, which says so and ends.
+        self.write('in use', '')
+        with self.assertRaisesRegex(on_hyperv.InUse, r'^vtr-test is in use since 12:41 \(run r1-2'):
+            self.machine()
+
+    def test_a_start_that_is_given_up_before_its_machine_began_ends_its_program(self):
+        """Else it would start a machine once the other run is over."""
+        self.write('ignored', '')
+        self.put(on_hyperv.__dict__, 'START', 0.5)
+        made, real = [], on_hyperv.hv_run.started
+        self.put(on_hyperv.hv_run.__dict__, 'started',
+                 lambda *words, **options: made.append(real(*words, **options)) or made[0])
+        with self.assertRaisesRegex(database.Missing, 'has not said an address'):
+            self.machine()
+        self.assertEqual(made[0].poll(), -signal.SIGTERM)
+
     def test_a_program_in_wsl_is_ended_the_same_way(self):
         self.write('here.py', HERE_RUN)
         for cores in (1, 2):
@@ -177,6 +209,7 @@ class Test(unittest.TestCase):
                 contextlib.redirect_stderr(said):
             self.machine()
         self.assertLess(time.monotonic() - began, 5)
+        # Its program was not ended: it has the machine's lock for as long as that runs.
         self.assertIn('Hyper-V ends it 30 minutes after its start', said.getvalue())
 
     def test_a_machine_that_does_not_end_when_it_is_told_to_is_told_of(self):
