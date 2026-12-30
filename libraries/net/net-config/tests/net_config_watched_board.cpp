@@ -49,6 +49,12 @@ task<void> all_compute(auto& net, scene& at) {
       at.seen[i] = at.board.watches()[i].at(net.loop().now());
 }
 
+task<void> one_computes(auto& net, net::testing::office& office) {
+  (void)co_await net.loop().sleep_for(4_s);
+  compute(office, 200_ms);
+  (void)co_await net.loop().sleep_for(1_s);
+}
+
 } // namespace
 
 TEST_CASE("watched board: each core is told apart, from another one") {
@@ -79,11 +85,7 @@ TEST_CASE("watched board: of a machine with one core") {
   net::testing::office office;
   watched_one board(office);
   net::machine net(board, {.hostname = "fridge"});
-  net::run(net, [&office](auto& on) -> task<void> {
-    (void)co_await on.loop().sleep_for(4_s);
-    compute(office, 200_ms);
-    (void)co_await on.loop().sleep_for(1_s);
-  });
+  net::run(net, [&office](auto& on) { return one_computes(on, office); });
   CHECK_EQ(board.use_of(0).busy.ns, (200_ms).ns);
   CHECK_EQ(board.use_of(0).elapsed.ns, office.network.w.now().ns);
 }
