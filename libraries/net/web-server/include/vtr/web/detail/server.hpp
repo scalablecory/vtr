@@ -251,8 +251,6 @@ class server {
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
   static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
-  static_assert(cores_can_share || !on_many,
-                "web::serve: in an image it runs on one core, on the network of net::run");
 
 public:
   // Listens. `page` is what stands behind the address in the lines, and lives as long as the
@@ -321,8 +319,13 @@ public:
       co_await guard_.begin(*net_, at_.port, in_secret, all_.for_everybody,
                             [this](std::string_view text) noexcept { tell(text); });
     }
-    co_await exec::with_scope(
-        stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
+    const auto accepts = [this](exec::open_scope& scope) { return accept_until_stopped(scope); };
+    if constexpr (on_many && !requires { net_->ctrl_c(stop); }) {
+      stop_with_all either(stop, net_->core().stop());
+      co_await exec::with_scope(either.token(), accepts);
+    } else {
+      co_await exec::with_scope(stop, accepts);
+    }
     if (all_.untold != 0) // there was no memory for the task that tells it
       tell(all_.last_untold.view());
     if constexpr (has_password && on_many)
@@ -395,6 +398,9 @@ private:
     else
       return has_loopback<Network>();
   }
+  [[nodiscard]] line where_if_known() const noexcept {
+    return knows_where() ? where_it_serves() : line{};
+  }
 
   // Where other machines reach this one, if its network knows.
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept {
@@ -443,7 +449,7 @@ private:
       scope.start(watch_ctrl_c(scope, all_.ending.token()));
     // Only now: who reads the line may press Ctrl-C at once.
     if constexpr (on_many) {
-      if (many_.mine.ready(where_it_serves()))
+      if (many_.mine.ready(where_if_known()))
         scope.start(tell_late(all_.ending.token()));
     } else if constexpr (has_loopback<Network>() || has_address) {
       if (knows_where())
@@ -491,7 +497,7 @@ private:
   {
     (void)co_await net_->loop().sleep_for(time::seconds(1), until);
     if (!until.requested())
-      many_.mine.late(where_it_serves());
+      many_.mine.late(where_if_known());
   }
 
   // Asks the scope to stop, which ends the accept loop alone: the connections have tokens of
@@ -549,13 +555,21 @@ private:
   }
 
   // A machine has its address some time after it has started, and it may get another one: a
-  // line for each. It looks once a second.
+  // line for each. It looks once a second. Of several cores one tells it, with how many serve.
   vtr::task<void> tell_address(io::cancel_token until) {
     std::optional<io::ipv6_address> last;
     while (!until.requested()) {
       const std::optional<io::ipv6_address> now = net_->own_address();
       if (now && now != last) {
-        tell(serving_line(at_, *now, false).view());
+        const line where = serving_line(at_, *now, false);
+        if constexpr (on_many) {
+          if (!many_.mine.moved(where)) {
+            (void)co_await net_->loop().sleep_for(time::milliseconds(10), until);
+            continue;
+          }
+        } else {
+          tell(where.view());
+        }
         last = now;
       }
       (void)co_await net_->loop().sleep_for(time::seconds(1), until);

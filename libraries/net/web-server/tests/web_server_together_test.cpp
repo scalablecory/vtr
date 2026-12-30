@@ -81,6 +81,39 @@ TEST_CASE("servers together: a core that comes late is not waited for, and told 
         lines{"serving on http://here/, on 2 of 3 cores", "serving on http://here/, on 3 cores"});
 }
 
+TEST_CASE("servers together: an address that comes later is told once, when the cores are there") {
+  three it;
+  const auto where = text("serving on http://here/");
+  CHECK(it.first.ready({})); // not known yet
+  CHECK(!it.second.ready({}));
+  CHECK(!it.first.moved(where)); // the third one may still come
+  it.first.late({});
+  CHECK(it.said.empty());
+  CHECK(it.second.moved(where));
+  CHECK(it.said.empty()); // the first tells it for all
+  CHECK(it.first.moved(where));
+  CHECK(!it.third.ready({}));
+  CHECK(it.first.moved(text("serving on http://there/")));
+  CHECK(it.said ==
+        lines{"serving on http://here/, on 2 of 3 cores", "serving on http://there/, on 3 cores"});
+}
+
+TEST_CASE("servers together: a server stops with its own stop, and with that of all") {
+  io::cancel_source own, of_all;
+  {
+    web::detail::stop_with_all with_own(own.token(), of_all.token());
+    CHECK(!with_own.token().requested());
+    own.request_cancel();
+    CHECK(with_own.token().requested());
+  }
+  web::detail::stop_with_all with_all({}, of_all.token());
+  CHECK(!with_all.token().requested());
+  of_all.request_cancel();
+  CHECK(with_all.token().requested());
+  web::detail::stop_with_all late({}, of_all.token());
+  CHECK(late.token().requested());
+}
+
 TEST_CASE("servers together: the end is told once, with the sum of all") {
   three it;
   it.first.ending(1, 0, false);

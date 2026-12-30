@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::serve` runs on every core of a computer without an operating system, with
+  `net::run_on_every_core` of `net-config`. It says where it serves once its address is
+  there, and with how many cores. What one core throws for a key or a password, the others
+  throw with the same kind, code and text.
 - `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https and, for clients that
   begin with it, without. `web::limits::requests`
   counts each request of a connection, and a password lets in the request that has it.

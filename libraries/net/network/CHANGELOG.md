@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `net::together` works in an image, where its object has pages of its own.
+Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
 - `net::connect(net, host, port)`, without a resolver: it asks for a name with one of its

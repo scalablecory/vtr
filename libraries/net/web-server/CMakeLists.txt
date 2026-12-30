@@ -31,6 +31,8 @@ vtr_test(NAME web_server_name_test SOURCES tests/web_server_name_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
   DEPS web-server net-config net-config-testing simulation)
+vtr_test(NAME web_server_machine_cores_test SOURCES tests/web_server_machine_cores_test.cpp
+  DEPS web-server net-config net-config-testing simulation sync)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
 # flags are web_server_https_test's, in a response file.
 if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
