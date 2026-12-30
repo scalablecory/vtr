@@ -81,10 +81,9 @@ sudo apt install libmsquic
 rustup toolchain install 1.101.0
 ```
 
-On 2026-12-30 these lines and then the whole command with `--try` went through in a fresh
-Ubuntu 24.04 in a virtual machine. The lines take about three minutes, apt asks once
-whether to go on, and to give them a second time changes nothing. For the rest of the
-computer they change this:
+On 2026-12-30 these lines went through in a fresh Ubuntu 24.04 in a virtual machine. They
+take about three minutes, apt asks once whether to go on, and to give them a second time
+changes nothing. For the rest of the computer they change this:
 
 - **PostgreSQL and memcached run as services,** on 127.0.0.1 at ports 5432 and 11211, now
   and after each start of the computer. The suite does not need them: it starts its own,
