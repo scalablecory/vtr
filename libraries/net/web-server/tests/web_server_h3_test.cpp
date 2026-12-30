@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/coro/when_all_range.hpp>
 #include <vtr/net/testing/made_up_cores.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/cores_error.hpp>
@@ -239,6 +240,39 @@ TEST_CASE("web server h3: one over TCP and one over QUIC leave no room for a thi
   CHECK_EQ(at.got[0], "came");
   CHECK_EQ(with_status(first, 200), 1u);
   CHECK_EQ(with_status(second, 200), 0u);
+}
+
+TEST_CASE("web server h3: who comes when all 256 places are taken is refused, and told of at the "
+          "end") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        std::vector<std::unique_ptr<http3_caller>> all;
+        std::vector<task<void>> running;
+        io::cancel_source enough;
+        for (int i = 0; i < 256; ++i) {
+          all.push_back(std::make_unique<http3_caller>(on.net));
+          all.back()->app.close_when_done = false;
+          all.back()->add({"/porch"});
+          running.push_back(all.back()->run(8080, enough.token()));
+        }
+        auto late = [](scene& of, io::cancel_source& over) -> task<void> {
+          (void)co_await of.sleep(10_s);
+          second = co_await ask_over_quic(of.net, porches(1), 5_s);
+          over.request_cancel();
+        };
+        running.push_back(late(on, enough));
+        co_await when_all(std::move(running));
+        first.clear();
+        for (const auto& one : all)
+          first.push_back(one->app.requests[0]);
+        on.stop();
+      },
+      kept, web::h3{});
+  CHECK_EQ(with_status(first, 200), 256u);
+  CHECK_EQ(with_status(second, 200), 0u);
+  CHECK(told(at.net, "HTTP/3 had all the 256 connections that it can have at once, and refused "));
 }
 
 TEST_CASE(

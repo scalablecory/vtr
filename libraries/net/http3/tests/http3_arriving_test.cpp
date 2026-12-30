@@ -98,29 +98,27 @@ TEST_CASE("http3 arriving: a head that waits for QPACK's encoder stream is late 
   std::byte setup[16];
   const std::size_t n = fx.enc->configure(setup, 4096, 16);
   fx.send(fx.encoder_stream, std::vector<std::byte>(setup, setup + n));
-  std::vector<std::byte> inserts;
+  // With a stall deadline an answered request's record stays until its client has all of it.
+  (void)fx.server->expire_stalled(start, vtr::time::minutes(5));
   for (int i = 0; i < 2; ++i) {
     const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
     const std::string value = "inserted " + std::to_string(i);
     std::vector<std::byte> ins;
-    fx.send(id,
-            frame(h3::frame_type::headers, fx.section(id,
-                                                      {{":method", "GET"},
-                                                       {":scheme", "https"},
-                                                       {":authority", "x"},
-                                                       {":path", "/"},
-                                                       {"x-inserted", value}},
-                                                      &ins)),
-            true);
-    inserts.insert(inserts.end(), ins.begin(), ins.end());
+    fx.send(id, frame(h3::frame_type::headers, fx.section(id,
+                                                          {{":method", "GET"},
+                                                           {":scheme", "https"},
+                                                           {":authority", "x"},
+                                                           {":path", "/"},
+                                                           {"x-inserted", value}},
+                                                          &ins)));
     fx.settle();
     REQUIRE(fx.server->statistics().blocked == static_cast<std::uint64_t>(i) + 1);
     CHECK(fx.server->expire_arriving(after(i * 20), limits).next == after(i * 20 + 10));
     CHECK_EQ(fx.server->expire_arriving(after(i * 20 + 10), limits).expired, 1u);
+    fx.send(fx.encoder_stream, ins); // on its way already, and too late: nothing is decoded
     REQUIRE(fx.run([&] { return fx.fin[id]; }));
     CHECK_EQ(fx.read_response(id).status, std::string("408"));
   }
-  fx.send(fx.encoder_stream, inserts); // too late: nothing is left to decode
   fx.settle();
   CHECK(fx.offered.empty());
   CHECK(!fx.server->closed());

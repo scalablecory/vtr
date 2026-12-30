@@ -404,7 +404,7 @@ page that asks for the password takes another 5,344 from the pool while it is an
   answered; HEAD without memory; a handler that fails, told.
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream.
-- `web_server_h3_test` (12 cases): the same pages over HTTP/3 and the field that tells of
+- `web_server_h3_test` (13 cases): the same pages over HTTP/3 and the field that tells of
   it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
