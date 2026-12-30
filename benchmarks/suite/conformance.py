@@ -761,7 +761,7 @@ class Database(Case):
                         answer = shop.ask(*request)
                     self.assertLess(answer.status, 300)
                     print('    call %s: %d' % (call, trips.most()))
-                    self.assertLessEqual(trips.most(), most)
+                    self.assertLessEqual(trips.most(), most, shop.relay.unseen)
         warmed.tell_strangers(shop.data.log_from(begun), opened)
 
     @staticmethod

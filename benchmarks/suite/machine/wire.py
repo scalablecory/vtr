@@ -179,6 +179,7 @@ class Wire:
     """Between a server and the database at this port. asking.Relay has the same calls. Made before
     the server connects."""
     port = None  # none of its own: the server is told the database's
+    unseen = trips.UNSEEN
 
     def __init__(self, way, port):
         self.way, self.at = way, port

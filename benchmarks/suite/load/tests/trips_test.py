@@ -91,7 +91,9 @@ class ByTheRelay(unittest.TestCase):
               subprocess.Popen([sys.executable, '-c', SERVER + does, str(relay.port), ASK.hex(),
                                 str(len(ANSWER)), STARTUP.hex()], stdin=subprocess.PIPE,
                                stdout=subprocess.PIPE) as server):
+            self.assertIn('stood still', relay.unseen)
             relay.pid = server.pid
+            self.assertIsNone(relay.unseen)
             try:
                 self.assertEqual(server.stdout.readline(), b'ready\n')
                 with relay.holding(HELD), relay.counting(across) as its:

@@ -7,11 +7,15 @@ PostgreSQL or of the whole computer is none.
 What passes the messages (asking.Relay), or takes them down (machine/wire.py), tells them here in
 their order. It holds the answers back for a while: what a server asks without waiting for them has
 then been sent before the first of them arrives. A server that stops for longer than that in the
-middle of what it sends in one go is the one pause that would still count.
+middle of what it sends in one go is the one pause that would still count: the relay waits for a
+server on this Linux to go on, and where that cannot be seen the case says so (UNSEEN).
 """
 import struct
 
 ALONE = 80877103, 80877104  # asks for TLS or GSSAPI, which PostgreSQL answers with one byte
+# Where nobody sees the server's threads: in the databases' machine, and from here on Windows.
+UNSEEN = ('or the server stood still for longer than the answers are held (0.4 s) between two '
+          'statements of a batch, which cannot be seen here')
 
 
 class Line:

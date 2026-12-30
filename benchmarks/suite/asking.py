@@ -204,6 +204,10 @@ class Relay:
             time.sleep(0.001)
         return piece
 
+    @property
+    def unseen(self):
+        return None if self.pid else trips.UNSEEN
+
     @contextlib.contextmanager
     def holding(self, seconds):
         self.held = seconds

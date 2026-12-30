@@ -277,7 +277,7 @@ class Once(Asking):
                     with self.shop.relay.counting() as trips:
                         self.assertEqual(self.shop.ask('GET', path).status, 200)
                     print('    %s: %d' % (path, trips.most()))
-                    self.assertLessEqual(trips.most(), most)
+                    self.assertLessEqual(trips.most(), most, self.shop.relay.unseen)
         warmed.tell_strangers(self.shop.data.log_from(begun), opened)
 
     def warm(self):
@@ -297,7 +297,7 @@ class Once(Asking):
                                         range(4))):
                 self.assertEqual(answer.status, 200)
         print('\n  round trips of four at once:', trips.most())
-        self.assertEqual(trips.most(), 1)
+        self.assertEqual(trips.most(), 1, self.shop.relay.unseen)
 
     def test_pipelined_requests_are_answered_in_their_order(self):
         asked = ['/plaintext'] * 40 + ['/json', '/db', '/plaintext', '/queries?queries=3'] * 6
