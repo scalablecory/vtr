@@ -60,7 +60,12 @@ the lead's messages are lost with it. This file stays.
   first and repeats nothing that passed. When it says `NOT FINISHED`, give it once more,
   and no third time. The report has its last lines, and by how much the feature went over:
   that is a fault of the choice, which somebody looks at. A tick that names a cause says
-  whether the fault was seen again.
+  whether the fault was seen again. Before `done`, list each repair of the batch, the small
+  ones too, with its test or a line in the plan that it has none.
+- **A program after somebody else's design** starts as their code unchanged and runs once
+  so; each change after that is a commit of its own.
+- **A run of over ten minutes is asked of the lead first,** and a trial has short times: a
+  whole warm-up or many starts on a busy computer show nothing.
 - **Commit each item as it is written,** in a pause without runs too, with "not run" in its
   message: nine items in the same two files could not be told apart later.
 - **An item that says a tool or a library does something wrong is reproduced first;** when

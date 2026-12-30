@@ -398,6 +398,7 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
+  - [ ] No test sees that all UDP sockets are open before the first request (tried by hand).
 - [ ] Not explained, on Windows
   ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
   - [ ] a call beside the password hashes that took as long as they;
