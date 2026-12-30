@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs each of the suite's servers for many minutes and says which became slower, kept more and
-more memory, stood still or ended.
+more memory, stood still, ended or filled the disk.
 
   suite_long.py FOLDER                    # 20 minutes of each server by HTTPS, at full load
   suite_long.py FOLDER --seconds 3600 --servers tokio
@@ -11,15 +11,23 @@ at the end, on a fresh database, and the page says "in both runs" or "once in tw
 options, and what a folder is, are as in suite.py.
 
 It ends with 0 when each server ran to the end and has no doubt that came in both of its runs.
+
+A run ends early when a disk has less than 3 GB left. What the databases of the last run hold stays
+on the disk until the next start of any part of the suite.
 """
+import os
+import re
+import shutil
 import sys
 
+import consumed
 import suite
 import suite_page
 
 compare = suite_page.compare
 SECONDS, TRIAL = 1200, 60
 LEAST_SECONDS = 20  # a shorter run of the load tool has no course
+WINDOWS = '/mnt/c'  # its disk holds that of WSL, as a file that grows and never gets smaller
 SLOWER = 'the answers became slower'
 BUSY = 'the computer was busy'
 MEMORY = "the server's memory still grew"
@@ -27,16 +35,55 @@ STOOD = 'hardly an answer'
 # What load/course.cpp doubts of a long run.
 DOUBTS = (SLOWER, BUSY, MEMORY, "the server's open files still grew",
           "the server's threads still grew", STOOD)
+# What it doubts of itself, the databases or the computer (load/report.cpp): told, and no fault of
+# the server's. Whatever is neither here nor above is one.
+NOTED = ('not warmed up', 'a thread of the server was full', 'the server stood in line',
+         'the tool stood in line', 'the databases were full', 'the tool was full',
+         'the tool was busy', 'the tool was late', 'the tool lost datagrams')
+WAITED = 'the server stood in line', 'the tool stood in line'  # behind other programs
+SECOND = 1_000_000_000  # ns: how late an answer of a shop's page is one that nobody waited for
+LATE = 'answers came after more than a second'
+# In bytes, over the second half of a run, in which memcached may still fill its 256 MiB.
+STORES, STORES_GROW = "the databases' memory still grew", 300_000_000
+# What a run takes of the disk: the data and PostgreSQL's log of changes (max_wal_size), each
+# session that no cache has, and each order, one of 20 requests, as a run of 3 minutes had it.
+FIXED, COLD_BYTES, ORDERS, ORDER_BYTES = 5_000_000_000, 153, 0.05, 280
+LOST = ('the load tool lost sight of the server: it ended and was started again, or another '
+        'program answered')
+
+
+def of_the_load(load):
+    """The doubts of a run by its numbers, which the load tool does not name."""
+    run, course, out = load['runs'][0], load['runs'][0]['course'], []
+    its = run['latency']
+    if sum(count for up_to, count in zip(its['up_to_ns'], its['counts'], strict=True)
+           if min(up_to, its['most_ns']) > SECOND):
+        out.append(LATE)
+    if run.get('server_share') is None or any(
+            piece.get('server_memory') is None for piece in course):
+        out.append(LOST)
+    held = [piece.get('databases_memory') for piece in course]
+    if held and None not in held and held[-1] - held[len(held) // 2] > STORES_GROW:
+        out.append(STORES)
+    return out
 
 
 def doubts_of(start):
-    """What the load tool doubts of the run's course, each as one of DOUBTS; of a run that failed,
-    that alone."""
+    """What speaks against the server in a run: of DOUBTS those that the load tool has, all else
+    that it doubts but for NOTED, and what the numbers and the disks show; of a run that failed,
+    that alone. A number at a doubt's beginning is left out, so that both runs say the same."""
     if start['failed']:
         return ['it FAILED: ' + start['failed']]
     (file,) = start['rows'].values()
-    found = file['loads'][0]['doubts']
-    return [doubt for doubt in DOUBTS if any(each.startswith(doubt) for each in found)]
+    load, out = file['loads'][0], []
+    for each in load['doubts']:
+        if not each.startswith(NOTED):
+            out.append(next((doubt for doubt in DOUBTS if each.startswith(doubt)),
+                            re.sub(r'^[\d,]+ ', 'requests: ', each)))
+    out += of_the_load(load) + (consumed.found_in(start['disk']) if start.get('disk') else [])
+    if any(each.startswith(WAITED) for each in load['doubts']):  # so nobody knows whose they are
+        out = [BUSY if each in (STOOD, LATE) else each for each in out]
+    return list(dict.fromkeys(out))
 
 
 def said_of(starts):
@@ -58,7 +105,7 @@ def said_of(starts):
                 doubt, ' That can also be a server that fills its pools: a longer run tells.'
                 if doubt == MEMORY else ''))
             good = False
-        elif doubt == SLOWER and any(BUSY in each for each in found):
+        elif doubt in (SLOWER, STOOD, LATE) and any(BUSY in each for each in found):
             out.append('%s once, and in the other run the computer was busy: that does not tell '
                        'whose it is.' % doubt)
             good = False
@@ -68,7 +115,7 @@ def said_of(starts):
     busy = sum(BUSY in each for each in found)
     if busy == len(starts):
         out.append('other programs had its processors%s, so nobody knows whether it became '
-                   'slower.' % (' in both runs' if busy == 2 else ''))
+                   'slower or stood still.' % (' in both runs' if busy == 2 else ''))
         good = False
     return out or ['nothing was found against it.'], good
 
@@ -110,13 +157,21 @@ def lines_of(kept, seconds, row):
         suite_page.WAYS[row], kept.connections, length_text(seconds),
         'a fresh server and a fresh database for each')]
     if numbers:
-        out += ['', *suite_page.table(['', 'requests a second', 'P50', 'P99', 'memory',
-                                       'open files'], *numbers)]
+        out += ['', *suite_page.table(['', 'requests a second', 'P50', 'P99', 'longest', 'memory',
+                                       'open files', "databases' memory"], *numbers)]
     out += ['', 'How each run went from piece to piece, and how small a change may have gone '
             'unseen in it, stands in FOLDER/SERVER-RUN-%s.txt.' % row]
-    busy = ['%s, run %d: %s' % (suite_page.TITLES[name], i + 1, start['busy'])
-            for name in kept.servers for i, start in enumerate(kept.starts[name])
-            if start and start['busy']]
+    runs = [('%s, run %d' % (suite_page.TITLES[name], i + 1), start) for name in kept.servers
+            for i, start in enumerate(kept.starts[name]) if start]
+    for run, start in runs:
+        if start.get('disk'):
+            out += ['', '%s: %s.' % (run, consumed.told_of(start['disk'], compare.size_text))]
+    for run, start in runs:
+        if noted := [each for file in start['rows'].values() for each in file['loads'][0]['doubts']
+                     if each.startswith(NOTED)]:
+            out += ['', '%s, which says nothing against the server: %s.' % (
+                run, '; '.join(noted))]
+    busy = ['%s: %s' % (run, start['busy']) for run, start in runs if start['busy']]
     if busy:
         out += ['', 'Other programs computed before these runs: %s.' % '; '.join(busy)]
     return [*out, '', kept.division, *suite_page.warm_ups(kept), *suite_page.programs(kept),
@@ -132,19 +187,19 @@ def numbers_of(start):
     """Its requests a second, its times, and what it held at the first piece's end and at last."""
     file = next(iter(start['rows'].values()), None)
     if file is None or not file['loads'][0]['runs']:
-        return ['it did not end', '', '', '', '']
+        return ['it did not end', '', '', '', '', '', '']
     load = file['loads'][0]
     its, course = compare.Side([load]), load['runs'][0]['course']
     out = [compare.rate_text(its.rates()[0])]
     for place in (500, 990):
         times, longer, why = its.times(place)
         out.append(why or ('> ' if longer else '') + compare.time_text(times[0]))
-    if not course or course[0].get('server_memory') is None:
-        return [*out, '-', '-']
-    first, last = course[0], course[-1]
-    return [*out, '%s to %s' % tuple(compare.size_text(each['server_memory'])
-                                     for each in (first, last)),
-            '%d to %d' % (first['server_files'], last['server_files'])]
+    out.append(compare.time_text(load['runs'][0]['latency']['most_ns']))
+    for name, text in (('server_memory', compare.size_text), ('server_files', str),
+                       ('databases_memory', compare.size_text)):
+        ends = [each.get(name) for each in (*course[:1], *course[-1:])]
+        out.append('-' if None in ends or not ends else '%s to %s' % tuple(map(text, ends)))
+    return out
 
 
 class Long(suite.Suite):
@@ -163,6 +218,20 @@ class Long(suite.Suite):
     def cold_of(self, names):
         return self.cold
 
+    def look(self):
+        super().look()
+        for disk in filter(os.path.isdir, (suite.database.folder(), WINDOWS)):
+            if (free := shutil.disk_usage(disk).free) < self.room():
+                raise suite.Cannot('the longest run can take %s of the disk and has to leave %s, '
+                                   'and %s has %s' % (*map(compare.size_text, (
+                                       self.room() - consumed.LEAST_FREE, consumed.LEAST_FREE)),
+                                       disk, compare.size_text(free)))
+
+    def room(self):
+        """The bytes that a disk needs before a run of the fastest server that we know."""
+        orders = ORDERS * self.row.fastest * len(self.division.server) * self.seconds
+        return consumed.LEAST_FREE + FIXED + self.cold * COLD_BYTES + orders * ORDER_BYTES
+
     def settings(self):
         return {**super().settings(), 'seconds': [suite.SHORT_WARM_UP, self.seconds]}
 
@@ -176,6 +245,43 @@ class Long(suite.Suite):
 
     def rates_of(self, name):
         return {}
+
+    def one_row(self, name, shop, file, way, rate):
+        watch = self.watch_of(shop)
+        watch.start(self.settles + self.seconds)
+        try:
+            why = super().one_row(name, shop, file, way, rate)
+        finally:
+            seen = watch.stop()
+        suite.keep_json(self.disk_of(file), seen)
+        return seen['why'] or why
+
+    def watch_of(self, shop):
+        """It looks at the disks of a run and ends the server when one is nearly full."""
+        cluster = shop.data.cluster
+        log, disks = os.path.join(cluster, 'pg_wal'), {"the databases' disk": cluster}
+        if os.stat(self.folder).st_dev != os.stat(cluster).st_dev:
+            disks['the disk of FOLDER'] = self.folder
+        if os.path.isdir(WINDOWS):
+            disks["Windows' disk"] = WINDOWS
+
+        def written():
+            return (consumed.written_on_windows(shop.server.there()[1]) if self.on_windows else
+                    consumed.written_by(shop.server.pid)) if shop.server.poll() is None else None
+        return consumed.Watch(
+            {consumed.CLUSTER: lambda: consumed.size_of(cluster, but=(log,)),
+             consumed.LOG: lambda: consumed.size_of(log),
+             consumed.RUN: lambda: consumed.size_of(shop.data.sockets)}, disks,
+            lambda: list(map(int, shop.data.sql(consumed.TABLES).split('|'))), written,
+            shop.server.kill)
+
+    def disk_of(self, file):
+        return self.path('disk-%s.json' % os.path.basename(file))
+
+    def start_of(self, name, turn):
+        its = super().start_of(name, turn)
+        return its and {**its, 'disk': suite.read_json(
+            self.disk_of('%s-%s' % (self.base(name, turn), self.ways[0])))}
 
     def doubted(self, name):
         start = self.start_of(name, 0)

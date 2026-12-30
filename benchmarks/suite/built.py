@@ -7,6 +7,7 @@ what it was made from, and who starts one asks why_not() first.
 Usage: built.py PROGRAM   (as the load tool asks: it prints why not, and ends with 1; else with 0)
        built.py --note PROGRAM COMPILER   (as the load tool's build does, for its results)
 """
+import glob
 import hashlib
 import json
 import os
@@ -14,7 +15,12 @@ import re
 import subprocess
 import sys
 
+import installed
+
 SERVERS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'servers')
+# Windows' own, as servers/build.py finds them.
+DOTNET = '/mnt/c/Program Files/dotnet/shared'
+RUST = '/mnt/c/Users/*/.rustup/toolchains/*-x86_64-pc-windows-msvc/bin/rustc.exe'
 
 
 def sources(server, servers=SERVERS):
@@ -53,12 +59,42 @@ def compilers(program):
         with open(config, encoding='utf-8-sig') as f:
             told = json.load(f)['runtimeOptions']
         return ['%s %s' % (each['name'], each['version'])
-                for each in told.get('includedFrameworks') or told.get('frameworks') or
-                [told[key] for key in ('framework',) if key in told]]
+                for each in told.get('includedFrameworks') or ()] or [
+                    taken(each['name'], each['version'])
+                    for each in told.get('frameworks') or
+                    [told[key] for key in ('framework',) if key in told]]
     with open(program, 'rb') as f:
-        # One of them stands in brackets of its own.
-        found = set(re.findall(rb'rustc version [!-~]+(?: \([ -\'*-~]+\))?', f.read()))
-    return sorted(each.decode() for each in found)
+        its = f.read()
+    # One of them stands in brackets of its own.
+    found = set(re.findall(rb'rustc version [!-~]+(?: \([ -\'*-~]+\))?', its))
+    commits = set(re.findall(rb'/rustc/([0-9a-f]{40})/', its))
+    return sorted(each.decode() for each in found) or [
+        of_commit(each.decode()) for each in sorted(commits)]
+
+
+def taken(name, least, there=DOTNET):
+    """The runtime that .NET takes for a program which brings none and names the least that it
+    needs: the latest patch of the same version that is there."""
+    own, folder = least.rsplit('.', 1)[0] + '.', os.path.join(there, name)
+    found = [int(each.removeprefix(own)) for each in
+             (os.listdir(folder) if os.path.isdir(folder) else ())
+             if each.removeprefix(own).isdecimal()]
+    return '%s %s' % (name, own + str(max(found)) if found else least + ' or a later patch')
+
+
+def of_commit(commit, rust=RUST):
+    """The compiler of a program of Windows, which has no more of it than this commit. When it is
+    not the version of the program for Linux, that is said too."""
+    said = 'rustc of the commit ' + commit[:9]
+    for each in glob.glob(rust):
+        version = subprocess.run([each, '--version'], stdin=subprocess.DEVNULL, text=True,
+                                 capture_output=True, check=False).stdout.strip()
+        its = re.fullmatch(r'rustc (\S+) \(([0-9a-f]+) .*\)', version)
+        if its and commit.startswith(its.group(2)):
+            said = version.replace('rustc', 'rustc version', 1)
+            if its.group(1) == installed.RUST:
+                return said
+    return '%s, while the program for Linux is compiled by %s' % (said, installed.RUST)
 
 
 def note(program, server, made_from, *more):
