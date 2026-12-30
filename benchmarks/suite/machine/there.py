@@ -112,13 +112,23 @@ class Databases(database.Databases):
             if said:
                 break
             if time.monotonic() > end:
-                raise control.Lost('the databases\' machine does not answer: ' + self.way.run(
-                    'journalctl', '-u', 'databases-' + self.name, '-n', '5', '-o', 'cat'))
+                raise control.Lost('the databases\' machine ' + (self.no_room() or (
+                    'does not answer: ' + self.way.run(
+                        'journalctl', '-u', 'databases-' + self.name, '-n', '5', '-o', 'cat'))))
             time.sleep(0.1)
         said = json.loads(said)
         if 'why' in said:
             raise database.Missing('in the databases\' machine: ' + said['why'])
         return said['gave']
+
+    def no_room(self):
+        """The first reason of a silence, when it is one; else empty. A full disk comes before the
+        memory: PostgreSQL ends by the one, and what is left of it by the other."""
+        for command in (('cat', self.there + '/run/postgres.log'),
+                        ('journalctl', '-k', '-o', 'cat', '--no-pager')):
+            if said := control.full(self.way.run(*command, check=False)):
+                return 'had no more room: ' + said
+        return ''
 
     def start_postgres(self):
         self.call('start_postgres')

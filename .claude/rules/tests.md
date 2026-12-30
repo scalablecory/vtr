@@ -463,7 +463,8 @@ race. A test's listener does not join a multicast group the product must join it
 Linux's IPv6 multicast-all default then hides a missing join.
 
 On virtual time, a wait with no due event does not advance the clock: a test that needs
-time to pass runs a sleeping task (`after()` in `http2_streaming_test.cpp`).
+time to pass runs a sleeping task (`after()` in `http2_streaming_test.cpp`). A test of "at
+once" there compares with `==`, not with a limit.
 
 Before asserting on a counter in an existing scenario, read where it is incremented.
 

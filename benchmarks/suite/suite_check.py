@@ -628,7 +628,7 @@ def words_of(said, name, i):
 
 def at_once(own):
     """How many servers run beside each other: each has databases of its own."""
-    return min(len(own), place.SETS) if place.of() else len(own)
+    return min(len(own), its.note['sets']) if (its := place.of()) else len(own)
 
 
 def run_part(command, name, more):

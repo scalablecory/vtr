@@ -20,7 +20,8 @@ the lead's messages are lost with it. This file stays.
   "done" beside what is finished. A list of what is still to run (mutation entries that a
   gate names) goes there as the tool printed it, not retold.
 - After each summary, and before a gate or the report, read it again, with `git log
-  origin/main..` and `git status`, before you go on. It wins over your memory of it.
+  origin/main..` and `git status`, before you go on. It wins over your memory of it. The
+  report answers each question that stands in it.
 
 ## Limits that always hold
 
@@ -272,7 +273,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   party's state against each event, for a remedy that changes what a call means to others
   (another core, another program, the next call), also when a finding or the lead proposed
   it. The second repair in one state machine waits for its table of states and events, with
-  a test named in each cell.
+  a test named in each cell; so does the first one that changes who gets the last of
+  something, or who goes first. When turns, flags and pauses keep failing there, divide by
+  count.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
@@ -808,6 +811,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   Before you send a proposal, hold its own example programs against its own rules, and open
   the headers they rest on. While a part of it is being judged, work on what the answer
   cannot change.
+- An option of a tool that no run has used yet is tried with a real program on the first
+  day of a batch that rests on it. The first real page of a tool is read line by line, its
+  small print (compiler, versions, places) as well as its numbers. Before you edit a file
+  that a hash covers, ask what reads the hash.
 - A defect seen in a QEMU run is reproduced offline (the twin, a stand-in server) before
   a second boot; each boot after that tests a fix.
 - Run the release and lint steps of each component that gained a file right after its
