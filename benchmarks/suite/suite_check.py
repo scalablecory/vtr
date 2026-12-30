@@ -21,10 +21,12 @@ within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/steady_
 misses is tried once more, since other programs can be in the way, and its text says what was asked
 for and what was measured. Before a second look for a share the server gets full load until it no
 longer becomes faster, since .NET compiles its code again for the first minute or two. Its run then
-takes 4 seconds, or up to 20 when the server computes unevenly; the page says how many. A request
-that got its answer late is no fault, and one that never got it is: the load tool waits for them
-after the end, as long as answers come (load/README.md). What is there from an earlier run of the
-same folder stays in the table, until it is tried again.
+takes 4 seconds, or up to 20 when the server computes unevenly; the page says how many. A server
+that only waited gets more connections, up to 512, and the page names them. On Windows the shares
+are tried at normal priority when --servers has one name, and all else at a low one. A request that
+got its answer late is no fault, and one that never got it is: the load tool waits for them after
+the end, as long as answers come (load/README.md). What is there from an earlier run of the same
+folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
@@ -87,6 +89,10 @@ MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_loo
 UNEVEN = (' (its share moves by itself from second to second, so a run took %d s, and by chance '
           'alone still misses %s times in 100)')
 AGAIN = '%s %s, looked for again'  # how long those runs were, beside the cell of the row and way
+TOOK = '%s %s, connections'  # and with how many the server had its shares, when it took more
+SIDE_BY_SIDE = (
+    'The servers ran beside each other, at a low priority of Windows, which can keep one from a',
+    'share. With one name in --servers it is alone, and its shares are tried at normal priority.')
 # Seconds from one look to the next: the connections are made anew. When the first packet of one is
 # lost, HTTP/3 has it after five.
 BETWEEN, BETWEEN_H3 = 2, 6
@@ -101,6 +107,14 @@ class Hung(Exception):
 
 class NoResult(Exception):
     """The load tool ended without a file, with what it complained of."""
+
+
+def steps_from(connections):
+    """How often the load tool can give a server that waits more of them (load/share.hpp)."""
+    steps = 0
+    while connections < 512:
+        connections, steps = min(4 * connections, 512), steps + 1
+    return steps
 
 
 class Row:
@@ -133,10 +147,14 @@ class Row:
         # At full load twice; for each share the short looks, two longer ones and the run.
         look = min(self.seconds, LONGEST_LOOK)
         short, long, run = LOOKS, 2, self.seconds
+        # A server that waits gets more connections, and with each number the search can begin anew.
+        again = steps_from(self.connections)
+        loads = (2 + short + long) * again
+        seconds = (2 * look + short * look + long * 4 * look) * again
         if self.at_most:
             short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
-        loads = 2 + shares * (short + long + 1)
-        seconds = 2 * look + shares * (short * look + long * 4 * look + run)
+        loads += 2 + shares * (short + long + 1)
+        seconds += 2 * look + shares * (short * look + long * 4 * look + run)
         return seconds + loads * (BETWEEN_H3 if way == 'h3' else BETWEEN)
 
     def lasting(self, seconds, at_most):
@@ -330,10 +348,12 @@ def cells_file(folder, name, windows):
 class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
     databases' folder is in its environment. `placed` has the program's path when it is another one
-    than programs.py says."""
+    than programs.py says. When no other server runs on Windows meanwhile, it is `alone`: its shares
+    are then tried at normal priority, in a start of their own."""
 
-    def __init__(self, folder, name, placed, own, stores):
+    def __init__(self, folder, name, placed, own, stores, alone=False):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
+        self.alone = alone
         self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, placed, [])
         self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
@@ -348,7 +368,8 @@ class Part:
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
         look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
-        self.cells.pop(AGAIN % (row, way), None)
+        for beside in (AGAIN, TOOK):
+            self.cells.pop(beside % (row, way), None)
         suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
         try:
             file = self.ask(shop, its, way, base, suite_page.SHARES)
@@ -358,6 +379,7 @@ class Part:
             file, first = {'loads': []}, str(why)
         else:
             first = fault_of(file, its.shares, **look)
+            self.note_connections(row, way, its, file)
         if not first or shop.server.poll() is not None:
             return first or limits_of(file)
         # Other programs can hide a rate, or change what the server does for a request. So a share
@@ -384,7 +406,16 @@ class Part:
                 for load in again['loads'] if load['runs'])
             right.update((load['asked']['server_cpu'], load) for load in again['loads'])
             again['loads'] = [right[share] for share in sorted(right)]
+            self.note_connections(row, way, its, again)
         return fault_of(again, its.shares, **look) or limits_of(again)
+
+    def note_connections(self, row, way, its, file):
+        """Beside the cell: the shares that took more of them than the row has."""
+        ran = [load['asked'] for load in file['loads'] if its.shares and load['runs']]
+        took = ['%d %% with %d' % (asked['server_cpu'], asked['connections']) for asked in ran
+                if asked['connections'] > its.connections]
+        if took:
+            self.cells[TOOK % (row, way)] = ', '.join(took)
 
     def warm(self, shop, its, way, base):
         """Full load until the server no longer gets faster (warming.py): 40 s, for .NET some 90 on
@@ -424,8 +455,10 @@ class Part:
             raise NoResult(why_none(base + '.txt'))
         return readable.read(base + '.json')
 
-    def start(self, on, cells):
-        """One start of the server, and these cells; those are left that it ended before."""
+    def start(self, on, normal, cells):
+        """One start of the server, at `normal` priority of Windows or a low one, and these cells;
+        those are left that it ended before."""
+        suite.on_windows.beside.at_normal_priority = normal
         self.made.division = Lane(self.own, self.stores, on)
         self.made.take(row_of(self.name, cells[0][0]).asked)
         with self.made.running(self.name) as shop:
@@ -457,13 +490,14 @@ class Part:
                 if why:
                     self.note(row, way, YET + why)
                 else:
-                    asked.setdefault((its.on, its.asked.part), []).append((row, way))
+                    asked.setdefault((its.on, its.asked.part, self.alone and its.shares),
+                                     []).append((row, way))
         ended_badly = None
-        for (on, _), left in asked.items():
+        for (on, _, normal), left in asked.items():
             while left:
                 many = len(left)
                 try:
-                    self.start(on, left)
+                    self.start(on, normal, left)
                 except Exception as why:  # of the server, its databases or this check
                     if not isinstance(why, (database.Missing, suite.Cannot)):  # these say all
                         traceback.print_exc()
@@ -518,8 +552,12 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
-    again = ['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, long) for name in servers
-             for row in rows for way in ways if (long := cells[name].get(AGAIN % (row, way)))]
+    again, took = (['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, more) for name in servers
+                    for row in rows for way in ways if (more := cells[name].get(note % (row, way)))]
+                   for note in (AGAIN, TOOK))
+    if took:
+        out += ['', 'Shares that took more connections than the others: with fewer the server '
+                    'waited for', 'the next request.', *took]
     if again:
         out += ['', 'Shares that missed at first, and how long the second run at each was. The '
                     'more the', 'share moves from second to second, the longer:', *again]
@@ -584,6 +622,7 @@ def words_of(said, name, i):
             str(i), '--ways', said.ways, '--rows', said.rows,
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
+            *(['--alone'] if said.alone else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -652,6 +691,7 @@ def main():
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
+    parser.add_argument('--alone', action='store_true', help=argparse.SUPPRESS)
     said = parser.parse_args()
     machine = None
     if said.windows or said.hyperv or said.machine:
@@ -670,7 +710,7 @@ def main():
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine)
     placed = suite.placed_by(said.program)
     if said.part:
-        Part(said.folder, said.part, placed, own[said.lane], stores).run(rows, ways)
+        Part(said.folder, said.part, placed, own[said.lane], stores, said.alone).run(rows, ways)
         return 0
     if why := stale_of(servers, rows, placed):
         raise suite.Cannot('\n  '.join(['this has to be mended first:', *why]))
@@ -679,8 +719,11 @@ def main():
     os.makedirs(said.folder, exist_ok=True)
     began = time.monotonic()
     place.take(said.databases, windows=said.windows and not said.machine)
+    said.alone = said.windows and min(at_once(own), len(servers)) == 1
     whole = run_parts(said, servers, at_once(own))
     lines, good = tables_of(said.folder, said.windows, machine, servers, rows, ways)
+    if said.windows and not said.alone and any(ROWS[row].shares for row in rows):
+        lines += ['', *SIDE_BY_SIDE]
     if its := place.of():
         lines += ['', its.text()]
     text = '\n'.join([*lines, '', 'This run took %.1f minutes.' % (

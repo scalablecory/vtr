@@ -441,6 +441,7 @@ struct full_looks {
   load::options look;
   outcome best;
   bool twice = false;
+  std::size_t tried = look.connections; // look has the number of the best one, if more were tried
   [[nodiscard]] double rate() const {
     return static_cast<double>(best.seen.done_in_time) / look.seconds;
   }
@@ -465,21 +466,61 @@ struct finding {
   std::uint32_t seconds = 0; // how long a run has to be; 0: as long as was asked for
 };
 
+// The part of the time for which this program's threads were busy.
+double tool_busy(const load::options& look, const bench& on, const outcome& seen) {
+  return static_cast<double>(seen.seen.used.computed.ns) /
+         (1e9 * look.seconds * static_cast<double>(on.threads));
+}
+
+// What kept the server from the share. `most` is the look with the largest share.
+load::limit what_stopped(std::uint32_t wanted, const load::options& look, const bench& on,
+                         const outcome& last, const outcome& most) {
+  const auto look_of = [](const outcome& one) {
+    return load::server_look{*one.share, one.work.busiest, one.work.in_line};
+  };
+  return load::what_stops(wanted / 100.0, look_of(last), look_of(most), tool_busy(look, on, last));
+}
+
+// For a server that waited, and did not get to the share: looks at it with more and more
+// connections, until it is clearly over the share or something else than waiting stops it. Whether
+// it used more of its processors with any number of them; `full` has the best then, and the shares
+// after this one begin there.
+bool with_more_connections(std::uint32_t wanted, const load::options& what, const bench& on,
+                           full_looks& full) {
+  bool better = false;
+  while (const auto more = load::more_connections(full.tried)) {
+    full.tried = *more;
+    load::options look = full.look;
+    look.connections = *more;
+    outcome seen = one_look(look, on, 1000, load::settles(on.before, what.warm_up));
+    if (!seen.share || seen.seen.done_in_time == 0)
+      break;
+    say("  The server waited. With " + load::with_commas(*more) + " connections it uses " +
+        load::whole_percent(*seen.share) + " of " + load::processors_text(on.processors) + ".\n");
+    if (*seen.share <= *full.best.share)
+      continue;
+    better = true;
+    full.look = look;
+    full.best = std::move(seen);
+    full.twice = false;
+    if (what_stopped(wanted, look, on, full.best, full.best) != load::limit::elsewhere)
+      break;
+  }
+  return better;
+}
+
 // Why the server did not get to the share, as far as the last look tells. `most` is the look with
-// the largest share.
+// the largest share, and `tried` the most connections that any had.
 finding too_little(std::uint32_t wanted, const load::options& look, const bench& on,
-                   const outcome& last, const outcome& most) {
-  const double busy = static_cast<double>(last.seen.used.computed.ns) /
-                      (1e9 * look.seconds * static_cast<double>(on.threads));
+                   const outcome& last, const outcome& most, std::size_t tried) {
+  const double busy = tool_busy(look, on, last);
   const std::string reached =
       load::percent(*most.share) + " of " + load::processors_text(on.processors);
   const std::string begin = "the server does not stay at " + std::to_string(wanted) +
                             " %. The most was " + reached + ". ";
-  const auto look_of = [](const outcome& one) {
-    return load::server_look{*one.share, one.work.busiest, one.work.in_line};
-  };
+  const std::string up_to = "ith up to " + load::with_commas(tried) + " connections";
   finding out;
-  const load::limit why = load::what_stops(wanted / 100.0, look_of(last), look_of(most), busy);
+  const load::limit why = what_stopped(wanted, look, on, last, most);
   switch (why) {
   case load::limit::thread:
   case load::limit::processors:
@@ -501,10 +542,10 @@ finding too_little(std::uint32_t wanted, const load::options& look, const bench&
     out.missing = "the tool was busy";
     break;
   case load::limit::elsewhere:
-    complain(begin +
-             "It waited for something else than its processors: a disk, a database, a lock, or "
-             "more --connections or --at-once");
-    out.missing = "at most " + reached + ": it waited for something else";
+    complain(begin + "W" + up_to +
+             " it waited for something else than its processors: a disk, a database, a lock, or "
+             "more --at-once");
+    out.missing = "at most " + reached + ", w" + up_to + ": it waited for something else";
     break;
   case load::limit::held_up:
     complain(load::held_up_text(wanted, *most.share, on.processors));
@@ -589,7 +630,11 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
   finding out;
   switch (search.now()) {
   case state::too_little:
-    return too_little(wanted, look, on, last, most);
+    // Each time with more connections, so it ends.
+    if (what_stopped(wanted, look, on, last, most) == load::limit::elsewhere &&
+        with_more_connections(wanted, what, on, full))
+      return rate_for(wanted, what, on, full);
+    return too_little(wanted, look, on, last, most, full.tried);
   case state::too_much:
     complain("the server uses more than " + std::to_string(wanted) +
              " % of its processors with hardly a request: it does something else as well");
@@ -643,12 +688,14 @@ int measure_shares(const load::options& what, const bench& on) {
     failed = failed || !found.servers;
     if (found.rate) {
       load::options at = what;
+      at.connections = full.look.connections;
       at.rate = *found.rate;
       at.seconds = found.seconds != 0 ? found.seconds : what.seconds;
       at.server_cpu = {wanted};
       if (auto done = measure_runs(at, on)) {
         result = std::move(*done);
         result.seconds = at.seconds;
+        result.connections = at.connections != what.connections ? at.connections : 0;
         failed = failed || result.failed || !result.missing.empty();
         if (!found.rough.empty()) {
           result.flaws.push_back(found.rough);
@@ -661,6 +708,7 @@ int measure_shares(const load::options& what, const bench& on) {
       }
     } else if (on.loads != nullptr) {
       load::options at = what;
+      at.connections = full.look.connections;
       at.server_cpu = {wanted};
       load::server_use use;
       use.before = on.before;

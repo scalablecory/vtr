@@ -840,6 +840,34 @@ largest gap is every core, and it is different work on each:
 | all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
 | HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |
 
+## A share that takes more connections
+
+On Windows, with the databases behind a virtual switch, vtr's shop did not get to 75 % of
+a processor with the 32 connections of `suite_check.py`'s row. Each connection waits for
+its answer, so the most that a server can be asked is connections / answer time. At 30 to
+40 us of work for a request 75 % needs an answer in 1.3 to 1.7 ms; at Tokio's 50 to 85 us
+in 2.2 to 3.6 ms. Since 2026-12-30 the load tool asks with four times the connections, up
+to 512, before it says that a server waited for something else (`more_connections()` in
+`load/share.hpp`). That holds for every server and platform, and the row names the number.
+
+- `suite.py` uses the number that each share's rate was found with, and at the one rate
+  for all the largest number that any of the servers had. Before, nothing made 75 %
+  reachable: its rows had 64 connections, and `connections.py` looks for the connections
+  to PostgreSQL, not for those of the clients. Now 75 % is reached when up to 512
+  connections are enough for it, and else the page has the reason.
+- `suite_check.py` tries the shares at Windows' normal priority when one server alone runs
+  there. In one pair of runs with 128 connections, not repeated in turns, vtr was at 97 %
+  at the normal one and at 50 % at the low one, with a stop of 2 s in the second. Several
+  servers beside each other stay low, and the page says so.
+- Not run yet on Windows or Hyper-V with the real servers.
+
+Not built: that the load tool says on Windows when a server had work and no processor.
+`GetProcessTimes` and the cycle counts have only what it computed. Read from the
+documents, not tried: `NtQuerySystemInformation` tells the state of each thread ("ready"
+is in line), but of all processes at once, so it would have to be sampled, and its cost to
+a measured run is not known; the exact way, Windows' tracing of context switches, takes
+administrator rights. First: how long one such call takes here.
+
 ## While it is developed on this PC
 
 The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
