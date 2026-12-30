@@ -182,10 +182,15 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
   - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
-  - [x] One command from a fresh checkout to the page: `suite_all.py`
-        ([the page for the Linux computer](briefs/linux-baseline.md)).
-    - [x] In a fresh Ubuntu 24.04 under QEMU, by the page alone, with Ubuntu's .NET SDK:
-          each step with `--try` at b489a35f5 (2026-12-30).
+  - [x] One command from a fresh checkout to the page: (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [ ] In a fresh Ubuntu 24.04 (QEMU), from the packages to the end without a stop. At
+          e5c53db2c `contract` ended it in both of two runs: a port given twice by
+          `free_port`, and calls that took longer than their round trips to PostgreSQL
+          allow, GET /orders 3.84 s and POST /logout 2.23 s on vtr, /updates 2.82 s on
+          Tokio. The late calls did not come again in 10 repeats and 12. Suspected: the
+          computer paused, since the case takes the time for the number of round trips; to
+          count them would show it, or that it is wrong.
     - [ ] On a second computer, and both measuring steps at full length.
     - [ ] A folder of an older commit is refused only at `connections`, after 30 minutes
           of `contract`, `trial` and `check`, and `--try` says there that the step "was to
@@ -193,15 +198,7 @@ for each core. For the owner: point it at any server and read the table.
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
-      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
-      ([cells](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
-  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
-        Windows on no more than as many;
-  - [x] server, tool and databases are on threads of their own; with fewer than four cores
-        the suite refuses, and for Windows the page says where the databases are; what
-        will be used is printed first;
-  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
-        of the run, no program that it started is left on either side.
+  and on... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
@@ -584,12 +581,7 @@ In [plan/phase-12d-application-libraries.md](phase-12d-application-libraries.md)
 
 ### 10. Hyper-V on every core
 
-- [x] On every core with one channel, its core handing frames to their owners (0289, items
-      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
-  - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
-        processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
-        HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
-        in phase 13g, "Every core of an image, beyond the benchmark".
+*1 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 ### Later, by itself
 
