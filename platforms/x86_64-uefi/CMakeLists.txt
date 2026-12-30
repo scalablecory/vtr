@@ -205,6 +205,11 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   endif()
   vtr_uefi_image(NAME mmio_demo SOURCES demo/mmio_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME mmio_qemu IMAGE mmio_demo TIMEOUT 60 EXPECT "mmio demo ok")
+  # RAM in the GiB below 4 GiB, where q35 has devices alone: `pc` puts up to 3.5 GiB below it.
+  vtr_uefi_image(NAME cached_ram_demo SOURCES demo/cached_ram_demo.cpp DEPS x86_64-uefi)
+  vtr_qemu_test(NAME cached_ram_qemu IMAGE cached_ram_demo TIMEOUT 60
+    EXPECT "below 4 GiB up to d[0-9a-f]+, 0 pages uncached" "cached ram demo ok"
+    ARGS --machine pc --memory 3500 --smp 4)
   # PCI configuration through the MCFG's ECAM window (q35), and through the ports alone
   # where there is none (i440FX).
   vtr_uefi_image(NAME pci_config_demo SOURCES demo/pci_config_demo.cpp DEPS x86_64-uefi)

@@ -511,7 +511,8 @@ class Guest:
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
                  vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None,
-                 options=(), blank_mib=0, disk_texts=(), more_netdevs=(), icount=False):
+                 options=(), blank_mib=0, disk_texts=(), more_netdevs=(), icount=False,
+                 memory=256):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = run_dir.make('qemu')
@@ -532,8 +533,8 @@ class Guest:
             img_copy = os.path.join(self.tmp, 'esp.img')
             shutil.copy(image, img_copy)
         self.start = time.monotonic()
-        cmd = qemu_command(img_copy, vars_copy, netdev, mac, cpu=cpu, arch=arch, smp=smp,
-                           queues=queues, semihosting=semihosting, machine=machine,
+        cmd = qemu_command(img_copy, vars_copy, netdev, mac, memory, cpu=cpu, arch=arch,
+                           smp=smp, queues=queues, semihosting=semihosting, machine=machine,
                            devices=devices, dtb=dtb, serial=serial, drives=drives,
                            nvme_drives=nvme_drives, sd_card=sd_card, flash=self.flash,
                            far_cores=far_cores)
@@ -770,6 +771,8 @@ def arg_parser():
     ap.add_argument('--arch', default='x86_64',
                     choices=['x86_64', 'aarch64', 'aarch64-kernel', 'cortex-m', 'riscv32'])
     ap.add_argument('--smp', type=int, default=1, help='virtual CPUs')
+    ap.add_argument('--memory', type=int, default=256, metavar='MIB',
+                    help='x86-64 and aarch64: how much the machine has')
     ap.add_argument('--far-cores', choices=['named', 'unnamed'],
                     help='x86-64 under KVM: core N has the APIC id 257 * N, which an MSI can '
                          'name (extended destination ids) or cannot')
@@ -874,6 +877,8 @@ def main(argv=None):
         ap.error('--screen-text and --save-screen read the --screendump-after picture')
     if args.icount and args.arch not in ('cortex-m', 'riscv32'):
         ap.error('--icount is for cortex-m and riscv32')
+    if args.memory != ap.get_default('memory') and args.arch not in ('x86_64', 'aarch64'):
+        ap.error('--memory is for x86-64 and aarch64 (the boards have what they have)')
     if args.no_vga and args.arch != 'x86_64':
         ap.error('--no-vga is for x86-64 (the other machines have no default display)')
     if args.vhdx and args.arch != 'x86_64':
@@ -903,9 +908,10 @@ def main(argv=None):
               machine=machine, devices=args.device, dtb=args.dtb, serial=args.serial,
               input_text=input_text, input_after=args.input_after, sd_mib=args.sd_pattern,
               monitor=args.monitor, blockdevs=args.blockdev, own_group=args.serve,
-              no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
-              pause_seconds=args.pause_seconds, flash_mib=args.flash_check,
-              far_cores=args.far_cores, options=args.drive, blank_mib=args.blank_disk,
+              no_vga=args.no_vga, vhdx=args.vhdx, memory=args.memory,
+              pause_after=args.pause_after, pause_seconds=args.pause_seconds,
+              flash_mib=args.flash_check, far_cores=args.far_cores,
+              options=args.drive, blank_mib=args.blank_disk,
               disk_texts=args.disk_text, more_netdevs=args.more_netdev, icount=args.icount)
     try:
         if args.serve:
