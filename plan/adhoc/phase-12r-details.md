@@ -440,6 +440,12 @@ also spoils the numbers.
   it. Its times are not comparable with the programs' until it can.
 - That machine ends early only by a line on its console: one that hangs stays for the 30
   minutes that it was started for.
+- `conformance.py` with a server on Windows leaves some 7,800 connections in `TIME_WAIT`
+  for two minutes, of 16,384 ports that the whole computer has (2026-12-30: 19 before the
+  run, 7,789 behind it, nearly all on loopback, 6,237 of them to three neighboring ports).
+  Suspected: `Beside.cs`, which carries each connection to the server, closes first; the
+  programs behind the ports were not looked up. If so, it should end with a reset where no
+  case asks how a connection ends. Until then, two minutes between two such runs.
 
 ## How every program is to end with the suite
 
