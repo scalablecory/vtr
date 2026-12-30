@@ -356,9 +356,9 @@ class Test(unittest.TestCase):
         # from one to the next.
         again = 2 * 2 + 3 * (22 * 2 + 7 * 8 + 20) + 2 * (2 + 3 * (22 + 7 + 1))
         # And twice the search for one share anew, with 128 and with 512 connections.
-        again += 2 * (2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
+        again += 2 * (1 + 2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
         self.assertEqual(longer, [False, False, False, '20'])
-        self.assertEqual(seen, [('1', True, 0, 297), ('8', False, 0, 90), ('8', False, 1, 90),
+        self.assertEqual(seen, [('1', True, 0, 299), ('8', False, 0, 90), ('8', False, 1, 90),
                                 ('4', True, 2, again)])
         way, options = part.warmed[0]
         self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
@@ -769,8 +769,9 @@ class Test(unittest.TestCase):
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
-        # With 128 and with 512 connections, for a server that waits, the search can begin anew.
-        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (2 + 14 + 2 * 4)
+        # With 128 and with 512 connections, for a server that waits, the search can begin anew,
+        # and the first look with them is measured after a second.
+        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (1 + 2 + 14 + 2 * 4)
         self.assertEqual([suite_check.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
                          [5, 2, 1, 1, 0, 0])  # as load_share_test.cpp has them
         shares = suite_check.ROWS['shares']
@@ -783,7 +784,7 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, does=hang)
         part.run(['shares'], ['h2'])
         self.assertEqual((part.cells, len(part.calls)),
-                         ({'shares h2': 'the load tool did not end within 297 s'}, 1))
+                         ({'shares h2': 'the load tool did not end within 299 s'}, 1))
 
     def test_a_share_that_took_more_connections_is_told_with_their_number(self):
         def measure(file):  # 75 % misses at first
