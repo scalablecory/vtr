@@ -9,10 +9,12 @@ if(VTR_FREESTANDING)
   # The shop without an operating system, for a PC with an Intel network card (image.py).
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   vtr_uefi_image(NAME shop_uefi SOURCES image.cpp
-    DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools)
+    DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools json)
   target_include_directories(shop_uefi PRIVATE ${VTR_ROOT}/examples/fridge)
   return()
 endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)
 vtr_test(NAME shop_test SOURCES tests/shop_test.cpp
   DEPS ${shop_deps} web-client network-testing)
+vtr_test(NAME joined_network_test SOURCES tests/joined_network_test.cpp
+  DEPS crypto executor coro sync async-io time network network-testing)

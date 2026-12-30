@@ -47,10 +47,11 @@ inline task<void> nothing_until(exec::executor& loop, io::cancel_token end) {
   (void)co_await never.wait(end);
 }
 
-// Serves on this core until Ctrl-C. `with` is the core's own, the others are for all.
+// Serves on this core until `stop`, or Ctrl-C. `with` is the core's own, the others are for all.
 template <class Network>
 task<void> serve(Network& net, services& with, post_office& others,
-                 techempower::cached_worlds& rows, const options& asked) {
+                 techempower::cached_worlds& rows, const options& asked,
+                 io::cancel_token stop = {}) {
   static constexpr answers says;
   static constexpr web::times patience{.silence = time::seconds(120)}; // the contract's
   const auto counting = [&](io::cancel_token end) {
@@ -71,7 +72,7 @@ task<void> serve(Network& net, services& with, post_office& others,
     return web::serve<api>(net, with, others, rows, says, web::at{asked.listen_h2c}, patience,
                            web::h2{}, end);
   };
-  co_await exec::when_any(counting, plain, secure, clear);
+  co_await exec::when_any(stop, counting, plain, secure, clear);
 }
 
 } // namespace shop
