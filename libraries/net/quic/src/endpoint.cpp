@@ -303,8 +303,8 @@ connection* endpoint::retire_closing(instant now) noexcept {
   return &c;
 }
 
-endpoint::gave_way endpoint::slot_for(bool address_validated, instant now,
-                                      std::span<std::byte> farewell) noexcept {
+gave_way endpoint::slot_for(bool address_validated, instant now,
+                            std::span<std::byte> farewell) noexcept {
   if (count(place::free) != 0)
     return {.conn = list(place::free).front().of};
   // Next, the slot of a connection that has closed: one that nobody proved, then one whose
@@ -327,8 +327,8 @@ bool endpoint::gives_way(const connection& c, instant latest) const noexcept {
          (end == instant::max() || end - cfg_.connection.handshake_timeout <= latest);
 }
 
-endpoint::gave_way endpoint::end_unproven(instant latest, instant now,
-                                          std::span<std::byte> farewell) noexcept {
+gave_way endpoint::end_unproven(instant latest, instant now,
+                                std::span<std::byte> farewell) noexcept {
   if (list(place::unvalidated).empty())
     return {};
   connection& c = *list(place::unvalidated).front().of;
@@ -344,28 +344,14 @@ endpoint::gave_way endpoint::end_unproven(instant latest, instant now,
   return out;
 }
 
-std::optional<endpoint::gave_way> endpoint::make_room(instant now,
-                                                      std::span<std::byte> farewell) noexcept {
-  const std::size_t least = cfg_.tls.must_end != nullptr ? cfg_.tls.must_end(cfg_.tls.ctx) : 0;
-  if (least > count(place::unvalidated))
-    return std::nullopt;
-  const instant latest = now - unproven_for;
+gave_way endpoint::end_for_memory(instant now, std::span<std::byte> farewell) noexcept {
   gave_way last;
-  // The oldest are first, so all before one that is old enough are.
-  auto at = list(place::unvalidated).begin();
-  for (std::size_t i = 1; i < least; ++i)
-    ++at;
-  if (least != 0 && !gives_way(*at->of, latest))
-    return last;
-  // Without a limit it is memory: what closed has little, and one handshake as much as the next.
-  bool enough = false;
-  for (std::size_t ended = 1; !enough && !list(place::unvalidated).empty(); ++ended) {
-    const bool live = list(place::unvalidated).front().of->state() == conn_state::handshaking;
-    const gave_way next = end_unproven(latest, now, farewell);
+  for (bool live = false; !live && !list(place::unvalidated).empty();) {
+    live = list(place::unvalidated).front().of->state() == conn_state::handshaking;
+    const gave_way next = end_unproven(now - unproven_for, now, farewell);
     if (next.conn == nullptr)
       break;
     last = next;
-    enough = least != 0 ? ended == least : live;
   }
   return last;
 }
@@ -577,7 +563,9 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
       out.reply = retry(h, from, now, reply);
       return out;
     }
-    const std::optional<gave_way> last = make_room(now, reply);
+    const std::optional<gave_way> last = cfg_.tls.make_room != nullptr
+                                             ? cfg_.tls.make_room(cfg_.tls.ctx, *this, now, reply)
+                                             : end_for_memory(now, reply);
     may_wait = last.has_value();
     if (may_wait && last->conn != nullptr) {
       slot = *last;

@@ -248,7 +248,7 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   (10 s by default); when slots run out (`retry_reserve`), or the memory for one more
   handshake or TLS session, first Initials get a Retry and a validated client takes the
   slot of an unvalidated handshake that is half a second old (`endpoint::unproven_for`),
-  or ends as many of them as a limit of the `tls_factory` takes (`must_end`), and none
+  or ends as many of them as a limit of the `tls_factory` takes (`make_room`), and none
   when that would not be enough. A
   younger one may be an honest client's, whose second datagram is on its way: then the
   validated client gets no answer (`endpoint_stats::put_off`) and sends its Initial again

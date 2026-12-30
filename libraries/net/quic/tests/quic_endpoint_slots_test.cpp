@@ -3,6 +3,7 @@
 // proven nothing gives way to who asks from outside.
 #include <algorithm>
 #include <memory>
+#include <optional>
 #include <vector>
 #include <vtr/quic/testing/harness.hpp>
 #include <vtr/testing/testing.hpp>
@@ -44,7 +45,7 @@ struct growing {
     table.push_back(&slots[0]->conn);
     ep = std::make_unique<endpoint>(
         endpoint_config{.connection = cfg,
-                        .tls = {this, &growing::make, &growing::done, &growing::must_end}},
+                        .tls = {this, &growing::make, &growing::done, &growing::make_room}},
         std::span<connection* const>(table), records);
   }
   // The table moves, as it does when it has to become larger.
@@ -68,17 +69,19 @@ struct growing {
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
     auto* g = static_cast<growing*>(ctx);
-    if (!g->has_memory || must_end(ctx) != 0)
+    if (!g->has_memory || g->too_many() != 0)
       return nullptr;
     if (g->grows && g->ep->free_slots() == 1)
       g->add();
     return &g->slots[i]->tls;
   }
   static void done(void* ctx, std::size_t) noexcept { ++static_cast<growing*>(ctx)->ended; }
-  static std::size_t must_end(void* ctx) noexcept {
-    const auto* g = static_cast<growing*>(ctx);
-    return static_cast<std::size_t>(
-        std::max(0, static_cast<int>(g->ep->unproven()) - g->most_unproven));
+  [[nodiscard]] std::size_t too_many() const noexcept {
+    return static_cast<std::size_t>(std::max(0, static_cast<int>(ep->unproven()) - most_unproven));
+  }
+  static std::optional<gave_way> make_room(void* ctx, endpoint& of, instant now,
+                                           std::span<std::byte> farewell) noexcept {
+    return of.make_room(static_cast<growing*>(ctx)->too_many(), now, farewell);
   }
 
   std::array<std::byte, 1500> reply{};

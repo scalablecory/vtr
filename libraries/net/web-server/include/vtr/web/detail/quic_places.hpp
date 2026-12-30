@@ -30,6 +30,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -74,7 +75,7 @@ public:
   [[nodiscard]] std::span<quic::connection* const> slots() const noexcept {
     return {table_.connections, used_};
   }
-  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done, &must_end}; }
+  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done, &make_room}; }
   void serves(quic::endpoint& ep) noexcept { ep_ = &ep; }
 
   // Its connections that count (this header's comment).
@@ -83,8 +84,7 @@ public:
   [[nodiscard]] std::size_t unproven() const noexcept {
     return ep_ == nullptr ? 0 : ep_->unproven();
   }
-  quic::endpoint::gave_way drop_unproven(time::instant now,
-                                         std::span<std::byte> farewell) noexcept {
+  quic::gave_way drop_unproven(time::instant now, std::span<std::byte> farewell) noexcept {
     return ep_->drop_unproven(now, farewell);
   }
   // As http3::server's watch, where cores share the limit. Before a turn of one of them: one that
@@ -120,7 +120,10 @@ private:
   // limit is reached or there is no memory.
   static quic::tls_session* make(void* self, std::size_t index) noexcept;
   static void done(void* self, std::size_t index) noexcept;
-  static std::size_t must_end(void* self) noexcept;
+  static std::optional<quic::gave_way> make_room(void* self, quic::endpoint& ep, time::instant now,
+                                                 std::span<std::byte> farewell) noexcept;
+  // How many of the unproven() have to end before the limit lets one more in.
+  [[nodiscard]] std::size_t too_many() const noexcept;
   bool enlarge_table() noexcept;
   static void give(const table& old) noexcept;
   bool add_place() noexcept;

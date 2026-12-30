@@ -150,7 +150,7 @@ quic::tls_session* quic_places::make(void* self, std::size_t index) noexcept {
   quic::endpoint& ep = *it.ep_;
   // The new one is not yet among them.
   ep.require_retry(ep.unproven() + 1 >= most_unproven);
-  if (must_end(self) != 0) {
+  if (it.too_many() != 0) {
     it.was_full_ = true;
     return nullptr;
   }
@@ -166,11 +166,15 @@ quic::tls_session* quic_places::make(void* self, std::size_t index) noexcept {
   return ::new (static_cast<void*>(room.storage())) session(*it.tls_);
 }
 
-std::size_t quic_places::must_end(void* self) noexcept {
-  const auto& it = *static_cast<const quic_places*>(self);
-  const std::uint64_t there = it.with_others();
-  return it.most_ == no_limit || there < it.most_ ? 0
-                                                  : static_cast<std::size_t>(there - it.most_ + 1);
+std::size_t quic_places::too_many() const noexcept {
+  const std::uint64_t there = with_others();
+  return most_ == no_limit || there < most_ ? 0 : static_cast<std::size_t>(there - most_ + 1);
+}
+
+std::optional<quic::gave_way> quic_places::make_room(void* self, quic::endpoint& ep,
+                                                     time::instant now,
+                                                     std::span<std::byte> farewell) noexcept {
+  return ep.make_room(static_cast<const quic_places*>(self)->too_many(), now, farewell);
 }
 
 void quic_places::done(void* self, std::size_t index) noexcept {
