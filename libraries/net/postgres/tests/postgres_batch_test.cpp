@@ -294,7 +294,7 @@ TEST_CASE("postgres: a batch is stopped while it waits, and while it is under wa
       {.connections = 1, .within = 10_min});
 }
 
-TEST_CASE("postgres: whose caller is destroyed leaves the connection to the others") {
+TEST_CASE("postgres: a batch whose caller is destroyed leaves the connection to the others") {
   run(
       [](place& here) -> task<void> {
         for (const std::int64_t after : {0, 2500}) { // while it waits, and while it is under way
@@ -303,6 +303,11 @@ TEST_CASE("postgres: whose caller is destroyed leaves the connection to the othe
           held caller = hold(run_it(*goes));
           (void)co_await here.wait(time::milliseconds(after));
           caller.destroy();
+          // The answers are still there, and say what is known.
+          CHECK_EQ(slow_batch::count(goes->writes, std::nullopt), 0u);
+          CHECK_EQ(
+              slow_batch::count(goes->writes, after == 0 ? error::timed_out : error::maybe_done),
+              5u);
           goes.reset(); // and the arena with it
           if (buy)
             co_await buy->rollback();

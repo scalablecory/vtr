@@ -727,10 +727,11 @@ class Database(Case):
                 with self.subTest(call=call):
                     start = time.monotonic()
                     answer = shop.ask(*request)
-                    trips = int((time.monotonic() - start) / held)
+                    took = time.monotonic() - start
+                    trips = int(took / held)
                     self.assertLess(answer.status, 300)
                     print('    call %s: %d' % (call, trips))
-                    self.assertLessEqual(trips, most)
+                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
 
     @staticmethod
     @contextlib.contextmanager

@@ -16,10 +16,6 @@ namespace vtr::postgres::detail {
 
 namespace {
 
-void fail(batched& one, const opening_failure& why) noexcept {
-  one.failed = why;
-  one.over = true;
-}
 batched* first_left(batched* from) noexcept {
   while (from != nullptr && from->over)
     from = from->next;
@@ -35,16 +31,27 @@ question question_of(const batched& one) noexcept {
   return {.said = one.said, .wanted = one.wanted, .one_row = one.one_row};
 }
 
-// The requests that are on the line when their caller goes.
+// Of one that was sent, and whose answer nobody waits for any more.
+error unanswered(const batched& one) noexcept {
+  return only_reads(question_of(one)) ? error::timed_out : error::maybe_done;
+}
+
+// When run() is destroyed on its way: the line keeps what it has, and the answers, which others
+// may still look at, say what is known.
 class sent_ones {
 public:
   explicit sent_ones(batched* first) noexcept : first_(first) {}
   sent_ones(const sent_ones&) = delete;
   sent_ones& operator=(const sent_ones&) = delete;
   ~sent_ones() {
-    for (batched* each = first_; each != nullptr; each = each->next)
-      if (each->sent != nullptr)
-        const asked gone(*on, *std::exchange(each->sent, nullptr));
+    for (batched* each = first_left(first_); each != nullptr; each = first_left(each->next)) {
+      if (each->sent == nullptr) {
+        fail(*each, {.code = error::timed_out});
+        continue;
+      }
+      const asked gone(*on, *std::exchange(each->sent, nullptr));
+      fail(*each, {.code = unanswered(*each)});
+    }
   }
   line* on = nullptr; // it is there as long as a request is on it
 
@@ -88,7 +95,7 @@ void pool::take_all(line& on, batched* first, alloc::arena& into, bool& forgotte
     const asked one(on, *std::exchange(each->sent, nullptr));
     const question what = question_of(*each);
     if (!one->over.is_set()) {
-      fail(*each, {.code = only_reads(what) ? error::timed_out : error::maybe_done});
+      fail(*each, {.code = unanswered(*each)});
     } else if (one->how == request::end::answered && !one->failure) {
       try {
         each->take(*each, *one.operator->(), into);

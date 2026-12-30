@@ -71,6 +71,21 @@ struct batched {
   // Puts what came into the arena. Throws: out_of_space (no_memory).
   void (*take)(batched& one, request& came, alloc::arena& into) = nullptr;
 };
+inline void fail(batched& one, const opening_failure& why) noexcept {
+  one.failed = why;
+  one.over = true;
+}
+// When run() has no memory for its own frame, that is the failure of each of its statements.
+struct failed_unless_asked {
+  explicit failed_unless_asked(batched* those) noexcept : first(those) {}
+  failed_unless_asked(const failed_unless_asked&) = delete;
+  failed_unless_asked& operator=(const failed_unless_asked&) = delete;
+  ~failed_unless_asked() {
+    for (batched* each = first; each != nullptr; each = each->next)
+      fail(*each, {.code = error::no_memory});
+  }
+  batched* first; // null when they are asked
+};
 // With what it gives.
 template <class Result>
 struct batched_for : batched {
@@ -181,25 +196,30 @@ public:
   // been answered by then is `timed_out` or `maybe_done`.
   // Throws: what the first of them failed with that did, when all are over.
   [[nodiscard("nothing is sent until run() has been awaited")]] task<void> run() {
-    auto out = run_all(*pool_, first_, *arena_);
-    first_ = last_ = nullptr;
+    detail::failed_unless_asked begins(taken());
+    auto out = without_answer(pool_->ask_many(begins.first, *arena_, {}));
+    begins.first = nullptr;
     return out;
   }
   // The same until `stop`: then it gives false and throws nothing, and what has not been answered
   // is as when the time is up. The server goes on with what it has: it is not called back.
   [[nodiscard("nothing is sent until run() has been awaited")]] task<bool>
   run(io::cancel_token stop) {
-    auto out = pool_->ask_many(first_, *arena_, stop);
-    first_ = last_ = nullptr;
+    detail::failed_unless_asked begins(taken());
+    auto out = pool_->ask_many(begins.first, *arena_, stop);
+    begins.first = nullptr;
     return out;
   }
 
 private:
   static constexpr std::span<const detail::wanted_column> no_columns{};
 
-  static task<void> run_all(detail::pool& of, detail::batched* first, alloc::arena& into) {
-    (void)co_await of.ask_many(first, into, {});
+  // Those that this run() asks.
+  detail::batched* taken() noexcept {
+    last_ = nullptr;
+    return std::exchange(first_, nullptr);
   }
+  static task<void> without_answer(task<bool> asks) { (void)co_await std::move(asks); }
 
   template <class Result, const auto& Wanted, bool OneRow, bool S, class... V>
   answer<Result> add(const statement_text& said, const detail::packed<S, V...>& with,
