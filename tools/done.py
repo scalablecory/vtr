@@ -69,6 +69,22 @@ BROKEN_SEED = re.compile(r'runs, and [1-9]\d* broke a rule|in the run of seed')
 FAILED = re.compile(r'^\s*\[(?:FAIL|STALE|survived|unexpected|invalid)\]|^test: FAILED', re.I)
 
 
+# What asks a running server of the benchmark whether it does what its contract says: no test does.
+SHOP, SERVERS, SUITE = 'shop', 'benchmarks/suite/servers/', 'benchmarks/suite/'
+CONTRACT = ('python3 benchmarks/suite/conformance.py --built-elsewhere '
+            'build/linux-gcc/vtr/shop/shop', 'python3 benchmarks/suite/suite_contract.py FOLDER')
+
+
+def contracts(code, linked):
+    """The commands that ask for the contract what the changed files `code` are in: vtr's server,
+    which is made from the files `linked`, another one, or what asks."""
+    other = any(f.startswith(SERVERS) and not f.startswith(SERVERS + 'vtr/') or
+                os.path.dirname(f) + '/' == SUITE and f.endswith('.py') and
+                os.path.basename(f) in ('asking.py', 'conformance.py', 'techempower.py')
+                for f in code)
+    return [CONTRACT[1]] if other else [CONTRACT[0]] if code & linked else []
+
+
 # -- the choice
 
 def own_source(item, path):
@@ -139,7 +155,7 @@ class Choice:
     `passed`, how many tests passed at these inputs already; `kept`, how many an earlier run left
     out; `callers`, how many read of the change only a script of tools/, which has tests of its
     own in tools/tests/ that `merge.py check` runs; `late`, the branch's entries without a
-    verdict; `unread`, changed files that no known test reads."""
+    verdict; `unread`, changed files that no known test reads; `contracts`, contracts()."""
 
     def __init__(self, root, db, seconds, rows, make=history.History):
         base = merge_state.base_of(root)
@@ -160,6 +176,8 @@ class Choice:
             state = self.h[GCC].state if self.h else None
             h = self.h[preset] = make(root, db, preset, state)
             due += self.reads(h, kills)
+        shop = self.h[GCC].state.of(GCC).target_inputs(SHOP)
+        self.contracts = contracts(self.code, shop[0] if shop else set())
         before = {k: fp for r in rows for k, fp in r['left'].items()}
         again = {it.key for it in due if it.current and before.get(it.key) == it.current and
                  self.steps[it.key] not in MUST}
@@ -427,6 +445,8 @@ def tell_end(c, r, missing, seconds, spent, total, out=print):
     if missing:
         out('not reached: %d of %d picks: %s' % (len(missing), len(c.picks) + len(c.late),
                                                  some(it.name for it in missing)))
+    for command in c.contracts:
+        out('left to you, since this change can fail it and no test runs it: ' + command)
     unfinished = r.unreached or missing
     out('done: %s in %s%s; the feature has had %s of its %s%s' % (
         'FAILED (%s)' % some(r.failed) if r.failed else 'NOT FINISHED (%s)' % some(

@@ -148,6 +148,39 @@ Once in 20 quiet bursts against the image on KVM (run 16, 2026-12-29), with no d
 `tcp_syn_dropped`. Whether the card's receive ring, the tap or the machine's own stack lost
 it is not known.
 
+## The shares of an image on KVM
+
+The shop as an image was asked for 25, 50 and 75 % of its processors with its 35 rows
+(2026-12-30, 128 connections, the shared computer at a load of 10 to 22). The load tool
+was the Windows program, but the Linux one for HTTP/3.
+
+On one core all five ways reach all three shares. Those of HTTP/2, with and without TLS,
+missed one of three even when looked for again (28.8 % and 55.5 % for 50 %). At a fixed
+1,700 requests a second by HTTP/2 the vCPU's thread ran 0.20 to 0.31 s of each of 26
+seconds, while the image said 0.23 to 0.76: it takes the time in which it stands in line
+for its processor for work. The page says so beside the shares.
+
+On 4 cores 25 % is reached, and 50 and 75 % are not, whatever the way:
+
+| Way | At most, of 4 processors, in each of two looks |
+|---|---|
+| HTTP/1.1 | 30.3 and 34.0 % |
+| HTTPS | 31.6 and 33.5 % |
+| h2c | 28.1 and 28.7 % |
+| HTTP/2 | 33.2 and 33.8 % |
+| HTTP/3 | 25.0 and 32.6 % |
+
+Core 0 says that it is full then, and it is the one that has the network card. The threads
+of the other three ran 0.04 to 0.31 s of each second. What is asked matters little: by
+HTTP/1.1 `/plaintext`, one row and 35 rows gave 5,600 to 8,700 requests a second. What of
+core 0's time goes into QEMU's card and what into the native stack has not been counted.
+
+One request in `browse` by HTTP/1.1 took 2.04 s. In 24 runs of it, 18 with 32 connections
+and 6 with one, the longest answer was once 2.24 s; in that run WSL counted 51 overflows
+of a listen queue and 29 SYNs sent again. QEMU's own network lets one connection wait at a
+port, so that is the likely cause, and not the only one of a long answer: four more runs
+had one of 0.9 to 1.5 s, three of them without an overflow.
+
 ## A second without calls on 4 cores
 
 `shop_image_qemu`'s case on 4 cores failed once in a merge round (2026-12-30, main's
@@ -878,6 +911,26 @@ it, 3 to 5 segments in each of four runs, and the connections then send less at 
 a queue that stays nothing was lost in three runs, and the cases failed all the same.
 Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
 capture of one failed call would show it, or that it is wrong.
+
+## A statement's first use
+
+`POST /orders` on a connection that has not seen the shop's statements yet, counted on the
+wire to PostgreSQL 16 (2026-12-30; a connection is open already):
+
+| Server | Round trips at first | Later | What it sends at first |
+|---|---|---|---|
+| vtr | 2 | 2 | Parse, Describe, Bind, Execute and Sync of all statements in one flight |
+| ASP.NET Core, Npgsql 11.0.0 | 2 | 2 | BEGIN and the same of both statements in one flight |
+| Tokio, tokio-postgres 0.7.19 | 3 | 2 | Parse, Describe and Sync, and waits; then the rest |
+
+The two others' source agrees: `WriteExecute` in Npgsql's `NpgsqlCommand.cs` writes Parse
+for what is being prepared, with Bind and Execute behind it; `prepare` in tokio-postgres'
+`prepare.rs` awaits ParseComplete and the columns.
+
+vtr's shop took 5, and that was no wait for a Parse. The pool lent its last connection to
+no transaction while it could open another, so the first transaction of a core waited
+three round trips for a second sign-in, beside a connection with nothing to do. It takes
+that one now.
 
 ## An open case of a batch
 

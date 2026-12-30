@@ -299,7 +299,9 @@ full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1 r
 as the machine then slept until the next request reached it. The load tool has up to three
 threads and 128 connections to fill the machine, since a machine on Hyper-V waits longer
 for each request than a program on this computer. The machine has a core for each
-processor that a server gets in the row. Hyper-V puts them on processors of its own
+processor that a server gets in the row, and is alone in having the same shares of 4
+(`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
+load tool has two threads. Hyper-V puts the machine's cores on processors of its own
 choice. For HTTP/3 this program opens UDP ports that are connected to the machine
 (`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
 leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
@@ -578,8 +580,11 @@ it says "at least so much longer", or nothing.
   is then made again, twice at most.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
-  thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
-  That is a result about the server, not an error.
+  thread is full, and answers `--server-cpu 50` with "not reached: at most 24.9 % of 4
+  processors, one of its threads full, 8,028 requests a second". The numbers are those of
+  the look with the largest share. That is a result about the server and not an error, and
+  `suite.py` and `suite_check.py` take it so, for every server. Two looks without a set rate
+  show it, and nothing is searched then.
 - **Who was full.** Without a rate, or when one was not held, somebody can do no more. The
   report names the server when it used 85 % of its processors or one thread was full; else
   the databases when they used 85 % of theirs; else this program when its threads were

@@ -165,7 +165,8 @@ counts too). They are written when the run ends, also when it is stopped or out 
 already holds is not repeated, and what `--skip-proven` leaves out is written. A "test" entry gets
 the "preset" -p gave, unless it names one or it is the default. `--union SPEC [OTHER...]` merges
 specs into SPEC: a SPEC holding git conflict markers is split into its sides, and the entries of the
-later sides and of each OTHER that the first side lacks are appended to it.
+later side and of each OTHER that the first side lacks are appended to it. What one side deleted
+since the two parted is left out, and named.
 `--rename-prefix OLD NEW`, after a directory moved (an area rename), rewrites every entry's "file"
 under OLD and every path word under OLD in its "cmd" to NEW, in every tracked spec (or the --spec
 ones): a dry run printing `SPEC#N FIELD: OLD -> NEW` per change, and with `--write` the specs
