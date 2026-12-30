@@ -9,14 +9,16 @@
 #include <Windows.h>
 
 #include <TlHelp32.h>
+#include <sddl.h>
 
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstring>
+#include <cstdio>
 #include <semaphore>
 #include <string_view>
 #include <thread>
+#include <vector>
 #include <vtr/core/panic.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -82,6 +84,13 @@ private:
   handle its_;
   int number_ = 0;
 };
+// The one that it started.
+handle child_of(const shell& server, const load::server_process& its, DWORD rights) {
+  for (const int each : its.numbers())
+    if (each != server.number())
+      return load::windows::own(::OpenProcess(rights, FALSE, static_cast<DWORD>(each)));
+  return nullptr;
+}
 
 } // namespace
 
@@ -153,10 +162,58 @@ TEST_CASE("load: a process that a server starts in a run is found by the look up
   REQUIRE(both);
   CHECK_EQ(both->processes.size(), 2u);
   CHECK(!its->look_up()); // the same ones
-  for (const int each : its->numbers())
-    if (each != server.number())
-      ::TerminateProcess(
-          load::windows::own(::OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(each)))
-              .get(),
-          0);
+  const handle child = child_of(server, *its, PROCESS_TERMINATE | SYNCHRONIZE);
+  ::TerminateProcess(child.get(), 0);
+  CHECK_EQ(::WaitForSingleObject(child.get(), 5000), WAIT_OBJECT_0);
+  const auto without = its->until_now(); // the server goes on, and this work is not told as all
+  REQUIRE(without);
+  CHECK_EQ(without->processes.size(), 1u);
+  CHECK(its->look_up()); // since that one ended
+  CHECK(!its->look_up());
+}
+
+TEST_CASE("load: of a server with a process that is hidden from this program nothing is told") {
+  // Nobody may ask it anything; or all may ask what it computed, and not which threads it has.
+  for (const wchar_t* const allowed : {L"D:", L"D:(A;;0x1000;;;WD)"}) {
+    const shell server;
+    const auto its = load::server_process::named({server.number()});
+    REQUIRE(its);
+    server.tell("ping -n 20 127.0.0.1\r\n");
+    for (int i = 0; i < 100 && !its->look_up(); ++i)
+      std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    REQUIRE(its->numbers().size() == 2u);
+    CHECK(its->until_now().has_value());
+    const handle child = child_of(server, *its, PROCESS_TERMINATE | WRITE_DAC);
+    PSECURITY_DESCRIPTOR rights = nullptr;
+    REQUIRE(::ConvertStringSecurityDescriptorToSecurityDescriptorW(allowed, SDDL_REVISION_1,
+                                                                   &rights, nullptr) != 0);
+    CHECK(::SetKernelObjectSecurity(child.get(), DACL_SECURITY_INFORMATION, rights) != 0);
+    ::LocalFree(rights);
+    CHECK(!its->until_now().has_value());
+    CHECK_EQ(its->processors().all, 0u);
+    its->look_up(); // it is one of them all the same
+    CHECK_EQ(its->numbers().size(), 2u);
+    CHECK(!its->until_now().has_value());
+    ::TerminateProcess(child.get(), 0);
+  }
+}
+
+TEST_CASE("load: a look at a server with 100 threads computes for less than a millisecond") {
+  std::binary_semaphore ends{0};
+  std::vector<std::jthread> threads;
+  for (int i = 0; i < 100; ++i)
+    threads.emplace_back([&] {
+      ends.acquire();
+      ends.release();
+    });
+  const load::server_process own = load::server_process::this_one();
+  std::size_t seen = 0;
+  const auto cost = load::windows::time_of(cost_of([&] {
+    const auto now = own.until_now();
+    seen = now && own.holds() ? now->threads.size() : 0;
+  }));
+  ends.release();
+  CHECK(seen > 100);
+  CHECK(cost.ns < 1'000'000);
+  std::printf("a look at %zu threads: %lld ns\n", seen, static_cast<long long>(cost.ns));
 }

@@ -39,7 +39,8 @@ DOUBTS = (SLOWER, BUSY, MEMORY, "the server's open files still grew",
 # the server's. Whatever is neither here nor above is one.
 NOTED = ('not warmed up', 'a thread of the server was full', 'the server stood in line',
          'the tool stood in line', 'the databases were full', 'the tool was full',
-         'the tool was busy', 'the tool was late', 'the tool lost datagrams')
+         'the tool was busy', 'the tool was late', 'the tool stood still',
+         'the tool lost datagrams')
 WAITED = 'the server stood in line', 'the tool stood in line'  # behind other programs
 SECOND = 1_000_000_000  # ns: how late an answer of a shop's page is one that nobody waited for
 LATE = 'answers came after more than a second'

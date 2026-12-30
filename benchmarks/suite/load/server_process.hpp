@@ -126,10 +126,11 @@ public:
   // Finds the children of its processes. On Windows that is a list of all that runs there, which
   // takes a processor for some 10 ms and may stop a thread that makes a load: so it is asked for
   // before a run and after it, and what is asked of this object meanwhile is of those that were
-  // found. Linux finds them each time. Whether there are more than before.
+  // found. Linux finds them each time. Whether one began or ended since the last time.
   bool look_up() const; // NOLINT(modernize-use-nodiscard): before a run nobody asks
 
-  // Nothing when one of its processes has ended. All threads of now are in it, and their work.
+  // Nothing when one of its processes has ended, or on Windows when it is not told of all of them.
+  // All threads of now are in it, and their work.
   [[nodiscard]] std::optional<server_times> until_now() const;
 
   // What they hold now, as until_now().

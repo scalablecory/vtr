@@ -78,7 +78,7 @@ struct outcome {
   std::optional<double> share; // of the server's processors, in the measured time
   server_work work;            // when there is a share
   bool said_late = false;      // there is none, since a machine told its work too late, or never
-  bool more_processes = false; // the server started another one, whose work is not in the share
+  std::string no_share;        // why there is none, of a server that is seen
   // Of the databases' processors, the same, and of their threads the busiest, as of one processor.
   std::optional<double> databases_share;
   double databases_busiest = 0;

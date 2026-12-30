@@ -200,10 +200,8 @@ finding rate_for(std::uint32_t wanted, const load::options& what, const bench& o
     look.seconds = full.look.seconds * (search.longer() ? 4 : 1);
     last = one_look(look, on, seed, std::min(1U, what.warm_up));
     if (!last.share) {
-      const std::string why =
-          on.machine ? load::said_late_text(look.seconds) : "the server has ended";
-      complain(why);
-      return {std::nullopt, "", why, false};
+      complain(last.no_share);
+      return {std::nullopt, "", last.no_share, false};
     }
     say_look(look, last);
     if (*last.share > *most.share)
@@ -252,8 +250,8 @@ int measure_shares(const load::options& what, const bench& on) {
       (what.server_processors != 0 ? " of --server-processors.\n" : " that it may run on.\n"));
   full.best = one_look(full.look, on, 1000, load::settles(on.before, what.warm_up));
   if (full.best.seen.done_in_time == 0 || !full.best.share) {
-    complain(full.best.seen.done_in_time != 0 && full.best.said_late
-                 ? load::said_late_text(full.look.seconds)
+    complain(full.best.seen.done_in_time != 0
+                 ? full.best.no_share
                  : "no right answer came, so there is no rate to find");
     return 1;
   }
