@@ -290,8 +290,8 @@ class Sweep:
         if why := suite.load_failed(result):
             raise suite.Cannot('%s with %s: %s' % (look.name, text(setting), why))
         (load,) = result['loads']
-        if not load['runs'] or not all(run['done_in_time'] for run in load['runs']):
-            raise suite.Cannot('%s with %s: a run has no answers' % (look.name, text(setting)))
+        if not load['runs']:
+            raise suite.Cannot('%s with %s: no run ended' % (look.name, text(setting)))
         return load
 
     def tell(self, look, setting, which, seen):

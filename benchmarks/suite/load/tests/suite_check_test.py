@@ -99,7 +99,12 @@ class Test(unittest.TestCase):
         def run(**what):
             return self.fault(lambda load: load['runs'][0].update(what))
         self.assertEqual(run(went_wrong=3), '3 requests went wrong')
-        self.assertEqual(run(right=0), 'no answer')
+        self.assertRegex(run(right=0, done_in_time=0),
+                         r'^it answered nothing by HTTP/1\.1 in \d+ s$')
+        self.assertRegex(run(done_in_time=0, rest_seconds=0.96),
+                         r'^it answered nothing .*; its last answers came 1\.0 s after the end$')
+        self.assertEqual({name: row.seconds for name, row in suite_check.ROWS.items()
+                          if row.seconds != 1}, {'connections': 3, 'many': 12})
         self.assertEqual(run(latency={'up_to_ns': [], 'counts': [], 'most_ns': 0}),
                          'no P50, P90 and P99')
         for what, said in (('server_share', 'server share'), ('server_memory', 'server memory'),

@@ -337,6 +337,16 @@ class LongTest(suite_test.InAFolder):
         self.assertFalse(good)
         self.assertIn('\nTokio: it FAILED: it ended: it was gone after 300 s\n', page)
 
+    def test_a_server_that_answered_nothing_in_time_has_failed_and_has_no_rate_of_0(self):
+        def late(_, run):
+            run.update(done_in_time=0, rest_seconds=2.0,
+                       course=[{**piece, 'done': 0} for piece in run['course']])
+        page, good = self.run_it(MadeUpTrial(self.folder, faults={('tokio', 1): late}, seconds=60))
+        self.assertFalse(good)
+        self.assertIn('\nTokio: it FAILED: it answered nothing by HTTPS in 60 s; its last answers '
+                      'came 2.0 s after the end\n', page)
+        self.assertRegex(page, r'\n  Tokio, run 1 +none in time ')
+
 
 class WatchTest(unittest.TestCase):
     """consumed.Watch on real files, with tables that are made up."""

@@ -190,7 +190,7 @@ def numbers_of(start):
         return ['it did not end', '', '', '', '', '', '']
     load = file['loads'][0]
     its, course = compare.Side([load]), load['runs'][0]['course']
-    out = [compare.rate_text(its.rates()[0])]
+    out = [compare.rate_text(its.rates()[0]) if its.rates() else 'none in time']
     for place in (500, 990):
         times, longer, why = its.times(place)
         out.append(why or ('> ' if longer else '') + compare.time_text(times[0]))
