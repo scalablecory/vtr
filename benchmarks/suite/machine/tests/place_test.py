@@ -20,6 +20,7 @@ MACHINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [MACHINE, os.path.dirname(MACHINE)]
 import control  # noqa: E402
 import database  # noqa: E402
+import in_hyperv  # noqa: E402
 import place  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
@@ -115,13 +116,27 @@ class Network(unittest.TestCase):
             self.assertIn('netem delay 10ms', way.asked[-1])
             self.assertIn('sport 5432', way.asked[-1])
             raise ZeroDivisionError
-        self.assertEqual(way.asked[-1], 'tc qdisc del dev eth0 root')
+        self.assertEqual(way.asked[-1], 'tc filter del dev eth0 parent 5e:')
 
-    def test_the_routes_are_as_before_once_it_is_closed(self):
+    def test_the_card_keeps_its_queue_while_a_server_is_connected(self):
+        """One that gets another loses what it is sending just then."""
         way = Way(route=ROUTE)
         its = wire.Wire(way, 5432)
-        self.assertIn('initcwnd 1000 ||', way.asked[-1])
+        self.assertIn('qdisc add dev eth0 root', way.asked[-1])
+        before = len(way.asked)
+        with its.holding(0.01):
+            pass
+        for command in way.asked[before:]:
+            self.assertNotIn('qdisc add', command)
+            self.assertNotIn('qdisc del', command)
+            self.assertNotIn(' root', command)
+
+    def test_the_network_is_as_before_once_it_is_closed(self):
+        way = Way(route=ROUTE)
+        its = wire.Wire(way, 5432)
+        self.assertIn('initcwnd 1000 quickack 1 ||', way.asked[-2])
         its.close()
+        self.assertIn('tc qdisc del dev eth0 root', way.asked[-2])
         self.assertIn('dev eth0  ||', way.asked[-1])
 
     def test_a_capture_ends_whatever_happens_meanwhile(self):
@@ -189,6 +204,7 @@ class Taking(unittest.TestCase):
         with open(name, 'w', encoding='utf-8') as f:
             json.dump({'title': 'in QEMU', 'cores': 2, 'memory': 2048, 'kernel': '6.8',
                        'address': '10.0.2.15', 'at': '127.0.0.1', 'ports': [[1, 2], [3, 4]],
+                       'data': '/dev/vdb', 'console': os.path.join(self.folder, 'console'),
                        **more}, f)
         os.environ[place.NOTE] = name
         return place.Place(json.loads(pathlib.Path(name).read_text(encoding='utf-8')))
@@ -204,10 +220,46 @@ class Taking(unittest.TestCase):
 
     def test_the_page_says_where_the_databases_were(self):
         its = self.note(title='vtr-databases on Hyper-V')
-        for words in ('vtr-databases on Hyper-V', '2 processors', '2048 MB', 'Linux 6.8'):
+        for words in ('vtr-databases on Hyper-V', '2 processors', '2048 MB', 'Linux 6.8',
+                      'files were on a disk'):
             self.assertIn(words, its.text())
         self.assertEqual(its.settings(), {'title': 'vtr-databases on Hyper-V', 'cores': 2,
-                                          'memory': 2048, 'kernel': '6.8'})
+                                          'memory': 2048, 'kernel': '6.8', 'files': 'on a disk'})
+        self.assertIn('files were in its memory', self.note(data='memory').text())
+
+    def test_the_machines_own_words_say_what_it_did(self):
+        its = self.note()
+        self.assertEqual(its.why_it_ended(), '')
+        console = pathlib.Path(self.folder, 'console')
+        for said, why in (
+                ('databases: address 10.0.2.15\r\n', ''),
+                ('databases: ended: nobody came\r\n', 'turned itself off: nobody came'),
+                ('[ 9.1] Out of memory: Killed process 88 (postgres) total-vm:9kB\r\n'
+                 'databases: ended: nobody came\r\n',
+                 'had no more room: Out of memory: Killed process 88 (postgres)')):
+            console.write_text(said, encoding='utf-8')
+            with self.subTest(said):
+                self.assertEqual(its.why_it_ended(), why)
+
+    def test_without_a_disk_the_machine_has_more_memory_and_one_set(self):
+        pathlib.Path(self.folder, 'databases.vhdx').touch()
+        made = []
+
+        class OnHyperV(Machine):
+            def __init__(self, folder, cores, memory, seconds, machine):
+                made.append((cores, memory, seconds, machine))
+                super().__init__(self.data)
+        self.enterContext(mock.patch.object(in_hyperv, 'Machine', OnHyperV))
+        self.enterContext(mock.patch.object(place.atexit, 'register'))
+        self.enterContext(contextlib.redirect_stderr(io.StringIO()))
+        for name, data, sets in (('vtr-test', 'memory', 1), ('vtr-databases', '/dev/sdb', 2)):
+            OnHyperV.data = data  # and the memory is what the machine says, not what was asked
+            place.take(name, True, self.folder)
+            note = json.loads(pathlib.Path(os.environ[place.NOTE]).read_text(encoding='utf-8'))
+            self.assertEqual((note['sets'], note['data'], note['kernel']), (sets, data, '6.8.0-9'))
+            self.assertEqual((note['cores'], note['memory']), (3, 3072))
+            place.held.pop().close()
+        self.assertEqual(made, [(2, 4096, 3600, 'vtr-test'), (2, 2048, 43200, 'vtr-databases')])
 
     def test_a_note_whose_program_has_ended_is_told(self):
         os.environ[place.NOTE] = os.path.join(self.folder, 'gone')
@@ -227,7 +279,8 @@ class Taking(unittest.TestCase):
 class InTheSuite(unittest.TestCase):
     def setUp(self):
         self.its = place.Place({'title': 'vtr-databases on Hyper-V', 'cores': 2, 'memory': 2048,
-                                'kernel': '6.8', 'at': 'a', 'address': 'a', 'ports': None})
+                                'kernel': '6.8', 'at': 'a', 'address': 'a', 'ports': None,
+                                'data': '/dev/sdb', 'sets': 2})
         self.enterContext(mock.patch.object(place, 'of', lambda: self.its))
 
     def test_no_measured_start_begins_before_a_look_at_the_machines_network(self):
@@ -253,8 +306,34 @@ class InTheSuite(unittest.TestCase):
     def test_no_more_servers_at_once_than_the_machine_has_room_for(self):
         self.assertEqual(suite_check.at_once([1, 2, 3]), 2)
         self.assertEqual(suite_check.at_once([1]), 1)
+        self.its.note['sets'] = 1
+        self.assertEqual(suite_check.at_once([1, 2, 3]), 1)
         self.its = None
         self.assertEqual(suite_check.at_once([1, 2, 3]), 3)
+
+
+class Machine:
+    """One that has started, with its data on `data`."""
+
+    def __init__(self, data):
+        self.data, self.way = data, mock.Mock(key='', host_key='', way=[])
+        self.way.path = lambda name: os.path.join(place.LOCKS, name)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def control(self):
+        return self.way
+
+    def console(self):
+        return ('databases: kernel 6.8.0-9, 3 cores, 2901 MiB, data on %s\n'
+                'databases: address 172.20.0.7\n' % self.data)
+
+    def console_file(self):
+        return ''
 
 
 # Takes a machine that is none, starts a program that looks for it, and ends by a fault.
@@ -267,8 +346,6 @@ class Way:
     folder = tempfile.mkdtemp(dir=sys.argv[1])
     def path(self, name):
         return os.path.join(self.folder, name)
-    def run(self, *_):
-        return '6.8' + chr(10)
 
 class Machine:
     def __init__(self, *_):
@@ -280,7 +357,8 @@ class Machine:
     def control(self):
         return Way()
     def console(self):
-        return 'databases: address 172.20.0.7' + chr(10)
+        return ('databases: kernel 6.8, 2 cores, 9 MiB, data on memory' + chr(10) +
+                'databases: address 172.20.0.7' + chr(10))
     def console_file(self):
         return ''
 
