@@ -215,6 +215,22 @@ class Runs(Fake):
         self.assertFalse((self.root / 'new/page.txt').exists())
 
 
+class Exit(unittest.TestCase):
+    def ends(self, why):
+        said = io.StringIO()
+        with mock.patch.object(suite_trace, 'asked_for', side_effect=why), \
+                mock.patch.object(suite_trace.signal, 'signal'), \
+                contextlib.redirect_stderr(said):
+            return suite_trace.main(), said.getvalue()
+
+    def test_a_stop_by_the_person_is_no_error_whoever_noticed_it(self):
+        for why in (KeyboardInterrupt(), InterruptedError('SIGTERM received')):
+            self.assertEqual(self.ends(why), (130, '\nsuite_trace: ended by you\n'))
+
+    def test_an_error_is_told_and_exits_with_2(self):
+        self.assertEqual(self.ends(OSError('no such drive')), (2, 'suite_trace: no such drive\n'))
+
+
 class Start(Fake):
     def started(self, server, *words):
         """What the server was started with."""
