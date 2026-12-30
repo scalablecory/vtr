@@ -5,6 +5,7 @@ process the load tool cannot see.
 
 Usage: load_machine_share_test.py LOAD PLAIN_SERVER   (the second is not used)
 """
+import concurrent.futures
 import contextlib
 import http.server
 import json
@@ -31,7 +32,7 @@ class Machine(http.server.ThreadingHTTPServer):
         from 1 on, only that one."""
         super().__init__(('127.0.0.1', 0), Calls)
         self.says_cores, self.late, self.once = says_cores, late, once
-        self.connections, self.requests, self.asked = 0, 0, 0
+        self.connections, self.asked = 0, 0
         self.cores = [threading.Lock(), threading.Lock()]
         self.busy = [0, 0]
         self.began = time.monotonic_ns()
@@ -64,10 +65,8 @@ class Calls(http.server.BaseHTTPRequestHandler):
         else:
             content = b'Hello, World!'
             with self.server.cores[self.core]:
-                begun = time.monotonic_ns()
-                time.sleep(COST)
-                self.server.busy[self.core] += time.monotonic_ns() - begun
-                self.server.requests += 1
+                time.sleep(COST)  # longer on a busy computer, which is no work of the machine's
+                self.server.busy[self.core] += round(COST * 1e9)
         self.send_response(200)
         self.send_header('Content-Length', str(len(content)))
         self.end_headers()
@@ -98,53 +97,77 @@ def load(it, *args):
             return done, json.load(f)
 
 
+def worked(run, seconds=1):
+    """The share of both cores that the requests of this run cost."""
+    return run['done_in_time'] * COST / 2 / seconds
+
+
+# The machines and their loads, of which none depends on how fast this computer is.
+BESIDE = {
+    'a share': ({'late': 0.6, 'once': 3}, ['--server-cpu=25']),  # its first look is made again
+    # So long that a busy computer's delay of the last answer is not too late: 240 ms may be.
+    'full': ({'late': 0.6}, ['--seconds=6']),
+    'late begin': ({'late': 0.6, 'once': 2}, []),
+    'late end': ({'late': 0.6, 'once': 3}, []),
+    'always late': ({'late': 0.6}, ['--server-cpu=50']),
+    'no cores': ({'says_cores': False}, []),
+    'no cores, a share': ({'says_cores': False}, ['--server-cpu=50']),
+}
+
+
 class MachineShare(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        """All at the same time: they are waits for the most part."""
+        def one(case):
+            how, words = case
+            with machine(**how) as it:
+                return *load(it, *words), it.asked
+        with concurrent.futures.ThreadPoolExecutor(len(BESIDE)) as pool:
+            cls.told = dict(zip(BESIDE, pool.map(one, BESIDE.values()), strict=True))
+
     def test_the_rate_for_a_share_is_found_by_what_the_machine_says(self):
-        with machine(late=1.0, once=3) as it:  # its first look has no end, and is made again
-            done, result = load(it, '--server-cpu=50')
-            cost = sum(it.busy) / it.requests  # nanoseconds
+        done, result, _ = self.told['a share']
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn('The server is the machine, and a share is of the 2 processors', done.stdout)
         self.assertIn('says itself how long each of its cores computed', done.stdout)
         self.assertEqual((result['server']['name'], result['server']['processors']),
                          ('the machine', 2))
         run, = result['loads'][0]['runs']
-        self.assertAlmostEqual(run['server_share'], 0.5, delta=0.1)
+        self.assertAlmostEqual(run['server_share'], 0.25, delta=0.05)
         # The share is of both cores, and of the second for which it was looked at.
-        self.assertAlmostEqual(run['server_share'], run['done_in_time'] * cost / 2e9, delta=0.05)
+        self.assertAlmostEqual(run['server_share'], worked(run), delta=0.05)
         self.assertGreaterEqual(run['server_busiest_thread'], run['server_share'])
         self.assertNotIn('server_memory', run)
 
     def test_a_full_machine_is_asked_so_early_that_it_answers_within_the_run(self):
-        with machine(late=0.6) as it:
-            done, result = load(it, '--seconds=3')
+        done, result, asked = self.told['full']
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        # Asked at the end it would tell of 2.4 s with a load, and of 0.6 s without.
-        self.assertGreater(result['loads'][0]['runs'][0]['server_share'], 0.8)
-        self.assertEqual(it.asked, 3)  # whether it is one, and at both ends of the run
+        run, = result['loads'][0]['runs']
+        self.assertIn('server_share', run)  # asked at the end it would answer 0.6 s too late
+        # The share is of the 4.8 s between the answers: 0.05 more than of all 6 on a busy computer.
+        self.assertAlmostEqual(run['server_share'], worked(run, 6), delta=0.1)
+        self.assertEqual(asked, 3)  # whether it is one, and at both ends of the run
 
     def test_a_machine_that_tells_its_work_too_late_has_no_share_and_the_reason_is_told(self):
-        for once, late in ((2, 1.0), (3, 0.6)):  # at the begin of the run, and at its end
-            with machine(late=late, once=once) as it:
-                done, result = load(it)
+        for case in ('late begin', 'late end'):
+            done, result, asked = self.told[case]
             self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-            self.assertEqual(it.asked, 3)
+            self.assertEqual(asked, 3)
             self.assertNotIn('server_share', result['loads'][0]['runs'][0])
             self.assertIn('the server computed is not known: the machine tells it itself, and its '
                           'answers came too late for a run of 1 s.', done.stdout)
             self.assertNotIn('--server-pid', done.stdout)
 
     def test_the_search_ends_with_the_reason_when_three_looks_were_told_of_too_late(self):
-        with machine(late=1.0) as it:
-            done, _ = load(it, '--server-cpu=50')
+        done, _, asked = self.told['always late']
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertEqual(it.asked, 1 + 3 * 2)  # it is one; three looks
+        self.assertEqual(asked, 1 + 3 * 2)  # it is one; three looks
         self.assertIn('its answers came too late for a run of 1 s', done.stderr)
 
     def test_a_server_that_says_nothing_of_cores_is_no_machine(self):
-        with machine(says_cores=False) as it:
-            shares, _ = load(it, '--server-cpu=50')
-            done, result = load(it)
+        shares, *_ = self.told['no cores, a share']
+        done, result, _ = self.told['no cores']
         self.assertEqual(shares.returncode, 1, shares.stdout)
         self.assertIn('belongs to another user', shares.stderr)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)

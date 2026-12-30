@@ -148,6 +148,39 @@ Once in 20 quiet bursts against the image on KVM (run 16, 2026-12-29), with no d
 `tcp_syn_dropped`. Whether the card's receive ring, the tap or the machine's own stack lost
 it is not known.
 
+## The shares of an image on KVM
+
+The shop as an image was asked for 25, 50 and 75 % of its processors with its 35 rows
+(2026-12-30, 128 connections, the shared computer at a load of 10 to 22). The load tool
+was the Windows program, but the Linux one for HTTP/3.
+
+On one core all five ways reach all three shares. Those of HTTP/2, with and without TLS,
+missed one of three even when looked for again (28.8 % and 55.5 % for 50 %). At a fixed
+1,700 requests a second by HTTP/2 the vCPU's thread ran 0.20 to 0.31 s of each of 26
+seconds, while the image said 0.23 to 0.76: it takes the time in which it stands in line
+for its processor for work. The page says so beside the shares.
+
+On 4 cores 25 % is reached, and 50 and 75 % are not, whatever the way:
+
+| Way | At most, of 4 processors, in each of two looks |
+|---|---|
+| HTTP/1.1 | 30.3 and 34.0 % |
+| HTTPS | 31.6 and 33.5 % |
+| h2c | 28.1 and 28.7 % |
+| HTTP/2 | 33.2 and 33.8 % |
+| HTTP/3 | 25.0 and 32.6 % |
+
+Core 0 says that it is full then, and it is the one that has the network card. The threads
+of the other three ran 0.04 to 0.31 s of each second. What is asked matters little: by
+HTTP/1.1 `/plaintext`, one row and 35 rows gave 5,600 to 8,700 requests a second. What of
+core 0's time goes into QEMU's card and what into the native stack has not been counted.
+
+One request in `browse` by HTTP/1.1 took 2.04 s. In 24 runs of it, 18 with 32 connections
+and 6 with one, the longest answer was once 2.24 s; in that run WSL counted 51 overflows
+of a listen queue and 29 SYNs sent again. QEMU's own network lets one connection wait at a
+port, so that is the likely cause, and not the only one of a long answer: four more runs
+had one of 0.9 to 1.5 s, three of them without an overflow.
+
 ## A second without calls on 4 cores
 
 `shop_image_qemu`'s case on 4 cores failed once in a merge round (2026-12-30, main's
@@ -378,6 +411,39 @@ priority (`beside.at_normal_priority`), a trial and the check at the low one, wh
 judges a longest answer. The load tool cannot tell on Windows that a thread stood in line
 (`lines_are_told()`), so many starts by turns are still needed, and one longest answer
 says nothing about its server.
+
+## A start by HTTP/3 that nobody answered
+
+Once in a table of 2026-12-30 (ASP.NET Core on Windows, `queries` at a set rate, the
+databases on Hyper-V, the PC at a load of 10 to 15) the load tool said after 5 seconds
+that nobody answers. Among 440 files of rows by HTTP/3 on Windows that lie on this PC, 169
+of them ASP.NET Core's, it is the only one.
+
+Then each server was asked anew for its first answer, at Windows' normal priority and at a
+load of 8 to 19. "Beside a load" is `json` with 32 connections, as many as are answered:
+
+| Handshakes | ASP.NET Core | Tokio | vtr |
+|---|---|---|---|
+| one after another | 17,760, longest 149 ms | 8,044, 23 ms | 9,019, 14 ms |
+| beside a load | 6,924, 403 ms | 7,567, 78 ms | 7,395, 24 ms |
+| each by a program of its own | 3,500, 36 ms | 1,500, 22 ms | 1,100, 16 ms |
+
+None of 62,809 failed, and none had to be sent twice.
+
+- **Not the port:** the same server had answered by HTTP/3 12 seconds before.
+- **Not a packet sent once:** the tool sends 4 datagrams in 5 seconds: at once, after one
+  second, and after two more.
+- **No refusal of MsQuic's was seen.** One would be told as `CONNECTION_REFUSED`.
+- **The tool gave up too early when it stood still itself:** its limit went by the clock.
+  With the tool stopped for 6 seconds while the answer lay in its socket, it gave the same
+  sentence word for word. It counts its own time now (`patience.hpp`), for each protocol.
+- **Suspected, not shown,** that this was the cause that day. The next two rows of the
+  table, by HTTP/1.1 and HTTPS, took 6.2 and 5.0 seconds where 3.2 are usual, and in the
+  second the tool was late by 173 ms (P99): the computer had no processor for it. A server
+  that stood still for 5 seconds would look the same. The sentence tells the datagrams
+  sent and received now: fewer than 4 sent would mean the tool, 4 and no answer the
+  server.
+- **Not tried:** with the databases on Hyper-V, and after a pause of ten seconds and more.
 
 ## Open in the check of every cell
 
@@ -673,8 +739,47 @@ those of Linux with made-up ones. Then, in seconds until nothing was left:
   and the tool each had as many processors as that line says.
 - **Left out,** since no cell needs it: a `systemd-run` unit in WSL, `--memory`, and an
   end of the Windows side when no line has come for 5 seconds.
-- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, the servers
-  on Tokio and ASP.NET Core, and a machine on Hyper-V, which ends by its own time.
+- With the servers on Tokio and ASP.NET Core nothing was left either, in all 11 cells of
+  Linux and all 13 of `--windows` each: 7 seconds after at the latest.
+- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, and a machine
+  on Hyper-V, which ends by its own time.
+
+## The long run, before its 20 minutes
+
+Tried on 2026-12-30 with `suite_long.py --try --seconds 180` for each server, at a low
+priority while others built (3 to 9 processors of other programs), so the rates say
+nothing of the servers. Each ran to the end; the programs wrote no byte of their own.
+
+| | Requests a second | Longest answer | Memory, first to last | Open files | Orders | Tables grew by |
+|---|---|---|---|---|---|---|
+| vtr, Linux | 10,082 | 854 ms | 7.91 to 8.84 MB | 95 | 90,841 | 25.7 MB |
+| vtr, `--windows` | 8,936 | 1.90 s | 45.5 to 45.4 MB | 195 | 80,507 | 22.6 MB |
+| Tokio, Linux | 6,439 | 2.69 s | 12.3 to 12.2 MB | 161 | 58,007 | 16.3 MB |
+| Tokio, `--windows` | 4,218 | 1.74 s | 21.7 to 21.7 MB | 246 | 38,076 | 10.9 MB |
+| ASP.NET Core, Linux | 2,494 | 2.26 s | 70.9 to 134 MB | 642 to 650 | 22,563 | 6.85 MB |
+| ASP.NET Core, `--windows` | 2,218 | 1.86 s | 53.8 to 107 MB | 1,073 to 1,077 | 20,052 | 6.06 MB |
+
+- **Its commands,** at a commit whose programs are built, from a quiet computer (the run
+  waits two minutes for a load under 2, then refuses):
+
+  ```sh
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long --division 1/2/4
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long-windows --division 1/2/4 --windows
+  ```
+
+  With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
+  has found for it. About 24 minutes for each server, twice that for one with a doubt.
+- **The disk:** an order leaves 274 bytes in the tables; PostgreSQL's log keeps up to
+  about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
+  less than 9.6 GB free on one server processor. All of it is on the databases' disk, and
+  goes at the next start of any part of the suite; the file that holds WSL's disk on
+  Windows' own does not shrink again.
+- **Not tried:** a run without `--try`, since the computer was never quiet; whether ASP.NET
+  Core's memory stops growing, which three minutes do not show.
+- **Not seen:** a file of a server on Windows by its name; what the server wrote is
+  counted, as Windows counts it.
 
 ## What stands on 2026-12-28
 
@@ -812,6 +917,26 @@ it, 3 to 5 segments in each of four runs, and the connections then send less at 
 a queue that stays nothing was lost in three runs, and the cases failed all the same.
 Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
 capture of one failed call would show it, or that it is wrong.
+
+## A statement's first use
+
+`POST /orders` on a connection that has not seen the shop's statements yet, counted on the
+wire to PostgreSQL 16 (2026-12-30; a connection is open already):
+
+| Server | Round trips at first | Later | What it sends at first |
+|---|---|---|---|
+| vtr | 2 | 2 | Parse, Describe, Bind, Execute and Sync of all statements in one flight |
+| ASP.NET Core, Npgsql 11.0.0 | 2 | 2 | BEGIN and the same of both statements in one flight |
+| Tokio, tokio-postgres 0.7.19 | 3 | 2 | Parse, Describe and Sync, and waits; then the rest |
+
+The two others' source agrees: `WriteExecute` in Npgsql's `NpgsqlCommand.cs` writes Parse
+for what is being prepared, with Bind and Execute behind it; `prepare` in tokio-postgres'
+`prepare.rs` awaits ParseComplete and the columns.
+
+vtr's shop took 5, and that was no wait for a Parse. The pool lent its last connection to
+no transaction while it could open another, so the first transaction of a core waited
+three round trips for a second sign-in, beside a connection with nothing to do. It takes
+that one now.
 
 ## An open case of a batch
 

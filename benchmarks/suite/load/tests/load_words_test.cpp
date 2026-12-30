@@ -678,6 +678,10 @@ TEST_CASE("load: a server that was far above a share is not full when it does no
   CHECK(load::what_stops(0.75, still, all, 0.9) == limit::tool);
   const load::server_look crowded{.share = 0.4, .busiest = 0.4, .in_line = 0.5};
   CHECK(load::what_stops(0.75, crowded, all, 0.1) == limit::line);
+  CHECK_EQ(load::held_up_text(25, 0.497, 2),
+           "the server did not hold a rate for 25 %, and it has used 49.7 % of 2 processors "
+           "before. So it is not full: something held it up meanwhile, in it or on this computer. "
+           "Measure again, and with more --connections when it is the same");
 }
 
 TEST_CASE("load: databases or a tool that were full before the server take its place") {
@@ -768,6 +772,17 @@ TEST_CASE("load: a server that just reaches the share is not told that it cannot
   CHECK_EQ(load::full_text(25, 0.25, 4, load::limit::processors),
            "  25 % is all that this server can use, so it does not stay there: it is full at "
            "25.0 % of 4 processors.\n");
+}
+
+TEST_CASE("load: a share that a server does not reach is told with the most that it did") {
+  using load::limit;
+  CHECK_EQ(load::not_reached_text(0.332, 4, 8028.4, limit::thread, 0),
+           "not reached: at most 33.2 % of 4 processors, core 0 full, 8,028 requests a second");
+  CHECK_EQ(load::not_reached_text(0.246, 4, 900, limit::thread, std::nullopt),
+           "not reached: at most 24.6 % of 4 processors, one of its threads full, 900 requests a "
+           "second");
+  CHECK_EQ(load::not_reached_text(0.93, 1, 900, limit::processors, 0),
+           "not reached: at most 93.0 % of 1 processor, all full, 900 requests a second");
 }
 
 TEST_CASE("load: a rate that a little more or less of the server's CPU changes a lot is told") {

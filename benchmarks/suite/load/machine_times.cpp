@@ -1,4 +1,5 @@
 #include "machine_times.hpp"
+#include "patience.hpp"
 #include "probe.hpp"
 
 #include <cstdint>
@@ -7,7 +8,6 @@
 #include <vector>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
-#include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/json/json.hpp>
 #include <vtr/net/run.hpp>
@@ -26,7 +26,7 @@ template <class Net>
 vtr::task<std::string> text_from(Net& net, const options& what, const belief& whom,
                                  vtr::io::ipv6_endpoint at) {
   vtr::io::cancel_source late;
-  const vtr::exec::executor::deadline limit(net.loop(), late, net.loop().now() + probe_within);
+  const patience limit(net.loop(), late, probe_within);
   right_answer got;
   detail::one_answer came;
   try {

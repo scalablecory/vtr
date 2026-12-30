@@ -148,6 +148,9 @@ for each core. For the owner: point it at any server and read the table.
       - [ ] `suite.py` measures there at normal priority, and its page says so.
       - [ ] The load tool says there which run was hit.
       - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
+    - [x] The load tool no longer calls a server silent when it stood still itself.
+      - [ ] That this was the one start by HTTP/3 without an answer is
+            [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
@@ -181,11 +184,18 @@ for each core. For the owner: point it at any server and read the table.
           went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
-  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
-  - [x] One command from a fresh checkout to the page: `suite_all.py`
-        ([the page for the Linux computer](briefs/linux-baseline.md)).
-    - [x] In a fresh Ubuntu 24.04 under QEMU, by the page alone, with Ubuntu's .NET SDK:
-          each step with `--try` at b489a35f5 (2026-12-30).
+  - [x] The long run, as a trial of 3 minutes (`suite_long.py --try`), with each server on
+        Linux and Windows ([what it saw](adhoc/phase-12r-details.md#the-long-run-before-its-20-minutes)).
+    - [ ] Its 20 minutes with each server, without `--try`.
+  - [x] One command from a fresh checkout to the page: (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [ ] In a fresh Ubuntu 24.04 (QEMU), from the packages to the end without a stop. At
+          e5c53db2c `contract` ended it in both of two runs: a port given twice by
+          `free_port`, and calls that took longer than their round trips to PostgreSQL
+          allow, GET /orders 3.84 s and POST /logout 2.23 s on vtr, /updates 2.82 s on
+          Tokio. The late calls did not come again in 10 repeats and 12. Suspected: the
+          computer paused, since the case takes the time for the number of round trips; to
+          count them would show it, or that it is wrong.
     - [ ] On a second computer, and both measuring steps at full length.
     - [ ] A folder of an older commit is refused only at `connections`, after 30 minutes
           of `contract`, `trial` and `check`, and `--try` says there that the step "was to
@@ -193,16 +203,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
-      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
-      ([cells](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
-  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
-        Windows on no more than as many;
-  - [x] server, tool and databases are on threads of their own; with fewer than four cores
-        the suite refuses, and for Windows the page says where the databases are; what
-        will be used is printed first;
-  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
-        of the run, no program that it started is left on either side.
-  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
+  and on... (done: plan/done/phase-12r-benchmark-suite.md)
+  - [ ] Not tried with `wsl --shutdown`, which would end everybody's work.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -311,9 +313,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
-  - [ ] Two tests fail on a busy computer, run with `nice` (2026-12-30, load 6 to 37):
-        `load_no_share_test` 6 of 12, its server without a processor for 74 to 97 % of the
-        time, as the tool says rightly; `load_machine_share_test` 0 of 12, before that 3.
+  - [ ] `load_machine_share_test` can fail on a busy computer (it did 3 times, then 0 of
+        12, run with `nice`, 2026-12-30, load 6 to 37). `load_no_share_test`, which failed
+        6 of 12, passed 12 of 12 at a load of 10 to 28.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
@@ -427,6 +429,7 @@ for each core. For the owner: point it at any server and read the table.
   - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
   - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
         `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [x] [First use](adhoc/phase-12r-details.md#a-statements-first-use) in two round trips.
   - [ ] A long batch that nobody waits for, on a server without a cancel key
         ([details](adhoc/phase-12r-details.md#an-open-case-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
@@ -483,7 +486,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it. A run that its two answers do not cover has
         no share and says why (`load_machine_share_test`).
-    - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
+    - [x] [Its shares](adhoc/phase-12r-details.md#the-shares-of-an-image-on-kvm): all three
+          on 1 core of KVM; on 4, 25 % alone, since core 0 is full at a third of all.
+    - [ ] The shares by the machine on a real Hyper-V are not tried.
   - [ ] Unexplained: [a SYN](adhoc/phase-12r-details.md#a-syn-that-was-sent-again), [a
         second](adhoc/phase-12r-details.md#a-second-without-calls-on-4-cores).
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
@@ -584,12 +589,7 @@ In [plan/phase-12d-application-libraries.md](phase-12d-application-libraries.md)
 
 ### 10. Hyper-V on every core
 
-- [x] On every core with one channel, its core handing frames to their owners (0289, items
-      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
-  - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
-        processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
-        HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
-        in phase 13g, "Every core of an image, beyond the benchmark".
+*1 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 ### Later, by itself
 

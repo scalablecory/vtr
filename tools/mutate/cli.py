@@ -377,9 +377,15 @@ def run_main(doc, argv, root, held):
             ap.error('--union resolves the conflict of the first spec and adds the entries of the '
                      'others to it, and %s holds a conflict too: one call for each, --union %s'
                      % (' and '.join(held), ', --union '.join(a.union)))
-        n = specs.union(a.union[0], a.union[1:])
+        n, gone = specs.union(a.union[0], a.union[1:])
         print('mutate: union: %d entr%s added to %s' % (n, 'y' if n == 1 else 'ies',
                                                          a.union[0]))
+        if gone is None:
+            print('mutate: union: git does not hold where the two sides parted, so an entry that '
+                  'one of them deleted is there again')
+        for m in gone or ():
+            print('mutate: union: one side deleted, or changed, so it is left out: %s: %s -> %s' % (
+                m.get('file'), json.dumps(m.get('from'))[:60], json.dumps(m.get('to'))[:40]))
         return 0
     if a.stats and a.check_spec is None and not a.check:
         ap.error('--stats goes with --check-spec or --check')

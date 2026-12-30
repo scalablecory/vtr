@@ -128,7 +128,7 @@ class MadeUp(Warming, suite.Suite):
 class Looks(MadeUp):
     """Its rates are looked for: none is found for 75 %, nor for the server `slow`, and `gone` is a
     way without an answer."""
-    rates_of, gone, slow = suite.Suite.rates_of, '', ''
+    rates_of, gone, slow, why = suite.Suite.rates_of, '', '', 'too slow'
 
     def begin_warming(self):
         super().begin_warming()
@@ -150,7 +150,7 @@ class Looks(MadeUp):
         for load, share in zip(its['loads'], shares, strict=True):
             load['asked'].update(server_cpu=share, rate=share * (10 + len(way)))
             if share == 75 or name == self.slow:
-                load.update(runs=[], missing='too slow')
+                load.update(runs=[], missing=self.why)
         suite.keep_json(options[options.index('--result') + 1], its)
         return 0
 
@@ -237,6 +237,32 @@ class SuiteTest(InAFolder):
             '  vtr, 25 % of its processors by HTTP/1.1: in 1 of 1 starts it was not run',
             '  vtr, 75 % of its processors by h2c: no rate was found: it was too slow'])
 
+    def test_a_share_that_a_server_cannot_use_is_a_result_and_no_failure(self):
+        self.run_it(made := MadeUp(self.folder, starts=1, servers=('vtr',), ways=('http1',)))
+        rates = made.path('rates-vtr.json')
+        found = suite.read_json(rates)
+        most = 'at most 30.0 % of 4 processors, one of its threads full, 8,000 requests a second'
+        found['http1'].update({share: 'not reached: ' + most for share in ('50', '75')})
+        suite.keep_json(rates, found)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(made.write_page())
+        with open(made.path('page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertRegex(page, r'\n  vtr, 50 % +not reached *\n  vtr, 75 % +not reached *\n')
+        self.assertIn(' at the same rate, that at which the slowest of them (vtr) uses 25 % of its '
+                      'processors, the highest share that was found for it:\n', page)
+        self.assertIn('\n\nMore than a server can use:\n  vtr, 50 % of its processors by HTTP/1.1, '
+                      '75 % of its processors by HTTP/1.1: ' + most + '\n', page)
+        self.assertNotIn('ot measured', page)
+
+    def test_a_server_that_cannot_use_a_share_says_so_where_its_rates_are_kept(self):
+        made = Looks(self.folder, servers=('vtr',), ways=('http1',))
+        made.why = 'not reached: at most 33 %'
+        os.makedirs(self.folder)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(made.rates_of('vtr'), {'http1': {
+                '25': 375, '50': 750, '75': 'not reached: at most 33 %'}})
+
     def test_the_rates_are_looked_for_by_each_way_on_one_warm_server(self):
         made = Looks(self.folder, servers=('vtr',), ways=('http1', 'h2c'))
         os.makedirs(self.folder)
@@ -262,6 +288,15 @@ class SuiteTest(InAFolder):
         self.assertEqual([rate for name, row, rate, _ in made.asked
                           if row.startswith('tokio-01-share') and row.endswith('https')],
                          [9000, 18_000, 27_000])
+        # One that does not get to 75 % of its processors is asked for no more than it reached.
+        made = MadeUp(self.folder + '-full', starts=1)
+        usual = made.rates_of
+        made.rates_of = lambda name: {way: {
+            share: 'not reached: at most 30 %' if name == 'tokio' and share != '25' else rate
+            for share, rate in its.items()} for way, its in usual(name).items()}
+        self.run_it(made)
+        self.assertEqual({rate for _, row, rate, _ in made.asked if row.endswith('common')},
+                         {usual('tokio')['https']['25']})
         # It is of the way that people are served by, whatever a server can do by another one.
         made = MadeUp(self.folder + '-h2c', starts=1, ways=('h2c', 'https'))
         self.run_it(made)
@@ -591,6 +626,16 @@ class SuiteTest(InAFolder):
         self.assertNotIn('"too few"', page)
         self.assertEqual(set(suite_rows.WHAT), {row.scenario for row in suite_rows.ROWS.values()})
 
+    def test_the_page_never_takes_the_load_tools_compiler_for_that_of_another_project(self):
+        notes = {'vtr': {'compilers': []}, 'tokio': {'compilers': []}, 'aspnet': {}}
+
+        def does(name, _turn, _row, its):
+            its['server']['made_from'] = notes[name]
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=does))
+        for text in ('vtr: GNU 14.2.0 -O2, ', 'Tokio: compiler not known, ',
+                     'ASP.NET Core: compiler not known, '):
+            self.assertIn('\n' + text, page)
+
     def test_a_time_with_too_few_requests_is_a_word_that_the_page_explains(self):
         def few(_name, _turn, row, its):
             if row.startswith('share25'):
@@ -792,7 +837,7 @@ class SuiteTest(InAFolder):
     def test_the_times_are_those_by_tls_when_it_was_measured(self):
         page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
         self.assertIn('\nTimes by HTTPS, all servers at the same rate, that at which the slowest '
-                      'of them uses 75 % of its processors:\n', page)
+                      'of them (ASP.NET Core) uses 75 % of its processors:\n', page)
         self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
         self.assertTrue(made.asked)
 
