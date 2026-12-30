@@ -1,9 +1,11 @@
 // The shop with a made-up PostgreSQL, a made-up memcached and a made-up network: what a customer
 // sees, and what each of the servers is asked. conformance.py has the whole contract, with real
 // servers.
+#include "../enough_connections.hpp"
 #include "../shop.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -348,7 +350,7 @@ void with_shop(data& has, const a_day& day, const weather& in = {},
                             .key = {},
                             .servers = {.postgres = where, .memcached = cache, .connections = 4}};
   shop::post_office others;
-  shop::techempower::cached_worlds rows(shop::techempower::rows);
+  shop::techempower::cached_worlds rows;
   net::testing::made_up_cores cores(net, in.cores);
   in.on_cores(cores);
   REQUIRE(net.loop().spawn(outside(at, day)));
@@ -923,7 +925,7 @@ TEST_CASE("shop: of the rows in memory the one that nobody asked for longest mak
   struct row {
     std::int32_t id, number;
   };
-  shop::techempower::recent_rows<row> rows(3);
+  shop::techempower::recent_rows<row, 3> rows;
   const auto known = [&](std::vector<std::int32_t> ids) {
     std::string out;
     rows.look_up(
@@ -938,6 +940,38 @@ TEST_CASE("shop: of the rows in memory the one that nobody asked for longest mak
   CHECK_EQ(known({1, 2, 3, 4}), "10 no 2 30 40 ");
   rows.keep(std::vector<row>{{5, 50}, {6, 60}});
   CHECK_EQ(known({1, 3, 4, 5, 6}), "no 1 no 3 40 50 60 ");
+}
+TEST_CASE("shop: the rows in memory are those that a plain list of the latest would have") {
+  struct row {
+    std::int32_t id, number;
+  };
+  constexpr std::size_t most = 21;
+  shop::techempower::recent_rows<row, most> rows;
+  std::deque<row> latest; // the newest first
+  std::uint32_t dice = 1;
+  std::size_t wrong = 0, had = 0;
+  for (std::int32_t turn = 0; turn < 100'000; ++turn) {
+    dice = dice * 1'664'525 + 1'013'904'223;
+    const auto id = static_cast<std::int32_t>((dice >> 16) % 60);
+    const auto at = std::ranges::find(latest, id, &row::id);
+    const std::int32_t expected = at == latest.end() ? -1 : at->number;
+    std::int32_t found = -1;
+    rows.look_up(std::array{id}, [&](const row& it) { found = it.number; }, [](std::int32_t) {});
+    wrong += found != expected ? 1 : 0;
+    had += found != -1 ? 1 : 0;
+    row asked{id, turn};
+    if (at != latest.end()) {
+      asked = *at;
+      latest.erase(at);
+    } else {
+      rows.keep(std::array{asked});
+      if (latest.size() == most)
+        latest.pop_back();
+    }
+    latest.push_front(asked);
+  }
+  CHECK_EQ(wrong, 0U);
+  CHECK(had > 30'000 && had < 40'000); // 21 of 60
 }
 TEST_CASE("shop: the page of fortunes is sorted and escaped, and read anew each time") {
   data has;

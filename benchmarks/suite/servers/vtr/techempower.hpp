@@ -3,20 +3,17 @@
 #pragma once
 
 #include <algorithm>
-#include <bitset>
-#include <charconv>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <system_error>
 #include <utility>
 #include <vtr/arena/arena.hpp>
-#include <vtr/arena/arena_allocator.hpp>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
-#include <vtr/coro/when_all_range.hpp>
 #include <vtr/postgres/database.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web/json.hpp>
@@ -24,6 +21,7 @@
 #include <vtr/web/routes.hpp>
 
 #include "cached.hpp"
+#include "in_arena.hpp"
 #include "services.hpp"
 
 namespace shop::techempower {
@@ -39,7 +37,7 @@ struct world {
   std::int32_t id, randomnumber;
   static constexpr auto json = json::fields("id", &world::id, "randomNumber", &world::randomnumber);
 };
-using worlds = alloc::arena_std_vector<world>;
+using worlds = std::span<const world>;
 
 // How many rows are asked for, from 1 to 500; what is no number counts as 1.
 struct count {
@@ -47,14 +45,12 @@ struct count {
   std::int32_t value = 1;
 
   static std::optional<count> from_text(std::string_view text) noexcept {
-    std::int32_t number = 0;
-    const char* const end = text.data() + text.size();
-    const auto [last, wrong] = std::from_chars(text.data(), end, number);
-    if (last != end || wrong == std::errc::invalid_argument)
+    const auto number = charconv::to_integer<std::int32_t>(text);
+    if (number)
+      return count{std::clamp(*number, 1, most)};
+    if (number.error() == charconv::error::invalid)
       return std::nullopt;
-    if (wrong == std::errc::result_out_of_range)
-      number = text.starts_with('-') ? 1 : most;
-    return count{std::clamp(number, 1, most)};
+    return count{text.starts_with('-') ? 1 : most}; // too large for an int32
   }
 };
 using queries = web::query<"queries", count>;
@@ -62,32 +58,33 @@ using queries = web::query<"queries", count>;
 // An id, or a number to keep.
 inline std::int32_t drawn(services& with) { return with.luck.between(1, rows); }
 
-inline task<world> world_of(postgres::database& db, std::int32_t id) {
+inline std::span<std::int32_t> drawn_ids(services& with, count wanted, alloc::arena& arena) {
+  const auto ids = list_of<std::int32_t>(arena, static_cast<std::size_t>(wanted.value));
+  std::ranges::generate(ids, [&] { return drawn(with); });
+  return ids;
+}
+
+inline task<void> read_world(postgres::database& db, std::int32_t id, world& out) {
   const auto found = co_await db.one<world>("select id, randomnumber from world where id = $1", id);
   if (!found)
     raise<state_conflict>(errc::not_found);
-  co_return *found;
+  out = *found;
 }
 
 // A statement for each, all of them on their way at once.
-inline task<worlds> worlds_of(postgres::database& db, alloc::arena& arena,
-                              std::span<const std::int32_t> ids) {
-  alloc::arena_std_vector<task<world>> asked(arena);
-  asked.reserve(ids.size());
-  for (const std::int32_t id : ids)
-    asked.push_back(world_of(db, id));
-  co_return co_await when_all(std::move(asked));
+inline task<std::span<world>> worlds_of(postgres::database& db, alloc::arena& arena,
+                                        std::span<const std::int32_t> ids) {
+  const auto out = list_of<world>(arena, ids.size());
+  co_await all_at_once(arena, ids.size(),
+                       [&](std::size_t i) { return read_world(db, ids[i], out[i]); });
+  co_return out;
 }
 
-inline task<void> renew(postgres::database& db, alloc::arena& arena,
-                        std::span<const world> changed) {
-  alloc::arena_std_vector<std::int32_t> ids(arena), numbers(arena);
-  ids.reserve(changed.size());
-  numbers.reserve(changed.size());
-  for (const world& each : changed) {
-    ids.push_back(each.id);
-    numbers.push_back(each.randomnumber);
-  }
+inline task<void> renew(postgres::database& db, alloc::arena& arena, worlds changed) {
+  const auto ids = list_of<std::int32_t>(arena, changed.size());
+  const auto numbers = list_of<std::int32_t>(arena, changed.size());
+  std::ranges::transform(changed, ids.begin(), &world::id);
+  std::ranges::transform(changed, numbers.begin(), &world::randomnumber);
   co_await db.execute(
       "with locked as ( "
       "select id from world where id = any($1::int[]) order by id for no key update "
@@ -97,48 +94,43 @@ inline task<void> renew(postgres::database& db, alloc::arena& arena,
       std::span<const std::int32_t>(ids), std::span<const std::int32_t>(numbers));
 }
 
-using cached_worlds = recent_rows<world>; // of `cachedworld`
+using cached_worlds = recent_rows<world, rows>; // of `cachedworld`
 
-inline task<world> cached_world_of(postgres::database& db, std::int32_t id) {
+inline task<void> read_cached_world(postgres::database& db, std::int32_t id, world& out) {
   const auto found =
       co_await db.one<world>("select id, randomnumber from cachedworld where id = $1", id);
   if (!found)
     raise<state_conflict>(errc::not_found);
-  co_return *found;
+  out = *found;
 }
 
 inline std::string_view plaintext() { return "Hello, World!"; }
 inline greeting hello() { return {"Hello, World!"}; }
 
 inline web::handler_task<world> one(services& with, web::arena&) {
-  co_return co_await world_of(with.database, drawn(with));
+  world out{};
+  co_await read_world(with.database, drawn(with), out);
+  co_return out;
 }
 
 inline web::handler_task<worlds> several(services& with, queries wanted, web::arena& arena) {
-  alloc::arena_std_vector<std::int32_t> ids(arena);
-  ids.reserve(static_cast<std::size_t>(wanted.value.value));
-  for (std::int32_t i = 0; i < wanted.value.value; ++i)
-    ids.push_back(drawn(with));
-  co_return co_await worlds_of(with.database, arena, ids);
+  co_return co_await worlds_of(with.database, arena, drawn_ids(with, wanted.value, arena));
 }
 
 // As many ids as wanted, all of them different.
-inline alloc::arena_std_vector<std::int32_t> different_ids(services& with, count wanted,
-                                                           alloc::arena& arena) {
-  alloc::arena_std_vector<std::int32_t> ids(arena);
-  ids.reserve(static_cast<std::size_t>(wanted.value));
-  std::bitset<rows + 1> taken;
-  while (std::cmp_less(ids.size(), wanted.value))
-    if (const std::int32_t id = drawn(with); !taken.test(static_cast<std::size_t>(id))) {
-      taken.set(static_cast<std::size_t>(id));
-      ids.push_back(id);
-    }
+inline std::span<std::int32_t> different_ids(services& with, count wanted, alloc::arena& arena) {
+  const auto ids = list_of<std::int32_t>(arena, static_cast<std::size_t>(wanted.value));
+  std::array<bool, rows + 1> taken{};
+  for (std::int32_t& each : ids)
+    do
+      each = drawn(with);
+    while (std::exchange(taken[static_cast<std::size_t>(each)], true));
   return ids;
 }
 
 inline web::handler_task<worlds> update(services& with, queries wanted, web::arena& arena) {
-  const alloc::arena_std_vector<std::int32_t> ids = different_ids(with, wanted.value, arena);
-  worlds found = co_await worlds_of(with.database, arena, ids);
+  const auto found =
+      co_await worlds_of(with.database, arena, different_ids(with, wanted.value, arena));
   for (world& each : found)
     each.randomnumber = drawn(with);
   co_await renew(with.database, arena, found);
@@ -148,22 +140,19 @@ inline web::handler_task<worlds> update(services& with, queries wanted, web::are
 // Reads what the cache lacks, with a statement for each row.
 inline web::handler_task<worlds> cached(services& with, cached_worlds& kept,
                                         web::query<"count", count> wanted, web::arena& arena) {
-  alloc::arena_std_vector<std::int32_t> ids(arena);
-  ids.reserve(static_cast<std::size_t>(wanted.value.value));
-  for (std::int32_t i = 0; i < wanted.value.value; ++i)
-    ids.push_back(drawn(with));
-
-  worlds all(arena);
-  all.reserve(ids.size());
-  alloc::arena_std_vector<task<world>> asked(arena);
-  asked.reserve(ids.size());
+  const auto ids = drawn_ids(with, wanted.value, arena);
+  const auto all = list_of<world>(arena, ids.size());
+  const auto lacking = list_of<std::int32_t>(arena, ids.size());
+  std::size_t found = 0, missing = 0;
   kept.look_up(
-      ids, [&](const world& row) { all.push_back(row); },
-      [&](std::int32_t id) { asked.push_back(cached_world_of(with.database, id)); });
-  if (!asked.empty()) {
-    const worlds read = co_await when_all(std::move(asked));
+      ids, [&](const world& row) { all[found++] = row; },
+      [&](std::int32_t id) { lacking[missing++] = id; });
+  if (missing != 0) {
+    const auto read = all.subspan(found);
+    co_await all_at_once(arena, missing, [&](std::size_t i) {
+      return read_cached_world(with.database, lacking[i], read[i]);
+    });
     kept.keep(read);
-    all.insert(all.end(), read.begin(), read.end());
   }
   co_return all;
 }
@@ -176,10 +165,9 @@ struct fortune {
 inline web::handler_task<web::page> fortunes(services& with, web::arena& arena,
                                              http::response& answer) {
   const auto kept = co_await with.database.all<fortune>(arena, "select id, message from fortune");
-  alloc::arena_std_vector<fortune> all(arena);
-  all.reserve(kept.size() + 1);
-  all.assign(kept.begin(), kept.end());
-  all.push_back({0, "Additional fortune added at request time."});
+  const auto all = list_of<fortune>(arena, kept.size() + 1);
+  std::ranges::copy(kept, all.begin());
+  all.back() = {0, "Additional fortune added at request time."};
   std::ranges::sort(all, {}, &fortune::message);
 
   web::page out(answer);

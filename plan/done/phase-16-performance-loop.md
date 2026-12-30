@@ -106,3 +106,20 @@ Moved word for word from [the open file](../phase-16-performance-loop.md).
         together, an option that hyper calls experimental; the page says so.
   - [x] vtr, the first five, in the shop that is measured
         (`benchmarks/suite/servers/vtr/techempower.hpp`, `shop_test`).
+- Under "These rows as the projects' own entries at TechEmpower have them ("ASP has implemented techempower so you should probably do exactly what they're doing for the best perf comparison", the owner, 2026-12-29)":
+  - [x] ASP.NET Core's and Tokio's programs (`aspnet-techempower` and `tokio-techempower`
+        of `benchmarks/suite/servers/build.py`) pass `conformance.py --part techempower`
+        by all five ways on Linux and on Windows, before PostgreSQL with TechEmpower's
+        settings, with a Sync behind each statement of `/queries`. ASP.NET Core's is
+        without its entry's multiplexing, with which some requests were never answered
+        (the design note).
+  - [x] On Windows Tokio's two programs count the processors that they were given, by the
+        mask of their process, and not the computer's 32: for their threads, for the
+        passwords that the shop checks at once and for TechEmpower's connections. Seen
+        with 2 and 3 processors (2026-12-29); no test repeats it. With 32 threads on 2
+        processors 4 of 7 starts of the shop computed for half a minute before they
+        listened, and with 2 none of 20; what computed there is not known.
+  - [x] Each row was run for a second with the load tool's own check of every answer
+        (2026-12-29): Tokio's and ASP.NET Core's programs on Linux and on Windows by all
+        five ways, `/plaintext` with 16 requests at once, and vtr's shop on Linux by all
+        but HTTP/3.

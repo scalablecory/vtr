@@ -3,9 +3,10 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <string_view>
+#include <vtr/core/failure.hpp>
 #include <vtr/crypto/argon2.hpp>
+#include <vtr/json/bounded.hpp>
 #include <vtr/memcached/cache.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/passwords/keeper.hpp>
@@ -16,7 +17,11 @@
 #include <vtr/tls/connection.hpp>
 
 #include "models.hpp"
+#if __STDC_HOSTED__
 #include "tally.hpp"
+#else
+#include "tally_of_one.hpp"
+#endif
 
 namespace shop {
 
@@ -28,10 +33,20 @@ struct places {
   std::uint32_t connections = 100; // to PostgreSQL at most, from all cores together
 };
 
+// The address of the shop's database on that server.
+inline json::bounded<char, 80> database_at(std::string_view server) {
+  json::bounded<char, 80> out;
+  for (const std::string_view part : {std::string_view("shop@"), server, std::string_view("/shop")})
+    for (const char c : part)
+      if (!out.push_back(c))
+        raise<out_of_space>();
+  return out;
+}
+
 struct services {
   template <net::network Network>
   services(Network& net, const places& where)
-      : database(net, {.address = "shop@" + std::string(where.postgres) + "/shop",
+      : database(net, {.address = database_at(where.postgres).view(),
                        .password = "shop",
                        .connections = where.connections}),
         sessions(net, {.address = where.memcached, .within = 1_s}),
