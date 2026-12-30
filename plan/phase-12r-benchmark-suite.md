@@ -145,19 +145,21 @@ for each core. For the owner: point it at any server and read the table.
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
     - [ ] Tokio's server stands still for some 190 ms
           ([numbers](adhoc/phase-12r-details.md#tokio-stands-still-on-windows)).
+    - [ ] vtr's server on Windows can meet [WSL's
+          relay](adhoc/phase-12r-details.md#wsls-relay-stands-still) too.
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
           ([times](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
   - [ ] Columns for the shop as an image.
-    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
-          `beside.exe join` calls both, and two secrets come before a database is called
-          (`join_test.py`, against a machine that is made up).
+    - [x] Windows joins the machine on Hyper-V with the databases in
+      WSL... (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2
       processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
-          and the whole way works with it under KVM: the load tool and `beside.exe` on
-          Windows.
-    - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
-          (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
+    - [x] The image takes the joiner's connections, and rows for 2
+      processors... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [x] The joiner asks memcached over a connection for each way (`each_way_test`,
+          `join_test.py`), since [WSL's relay stands
+          still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
+      - [ ] Four runs of `many` by http1 on Hyper-V.
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [x] 10,000 connections by h2 lose no request, 4 of 4 runs, at 16,000 to 19,000 a
             second: RAM below 4 GiB was uncached

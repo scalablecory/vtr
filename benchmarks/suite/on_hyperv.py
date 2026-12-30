@@ -3,7 +3,7 @@
 The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py starts it. Windows
 reaches that machine, and WSL does not; the machine reaches neither PostgreSQL nor memcached, which
 stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), with each_way.py
-before memcached, and the load tool runs on Windows too.
+in front of memcached, and the load tool runs on Windows too.
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
