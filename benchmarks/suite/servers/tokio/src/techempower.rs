@@ -11,6 +11,7 @@ use axum::{
     response::{Html, Response},
     routing::get,
 };
+use deadpool_postgres::Object as Lent;
 use futures::future::try_join_all;
 use moka::future::Cache;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -20,7 +21,7 @@ use crate::{
     AppState,
     calls::{Answer, Query},
     error::Failure,
-    store::{Store, to_its_end},
+    store::{Store, to_its_end, write},
 };
 
 const ROWS: usize = 10_000;
@@ -183,11 +184,14 @@ async fn updates(
     for world in &mut worlds {
         world.random_number = random();
     }
-    to_its_end(async move {
-        shop.store.renew(&worlds).await?;
-        Ok(Json(worlds))
-    })
-    .await
+    let numbers = worlds.iter().map(|world| world.random_number).collect();
+    let lent = shop.store.lend().await?;
+    to_its_end(renew(lent, ids, numbers)).await?;
+    Ok(Json(worlds))
+}
+
+async fn renew(lent: Lent, ids: Vec<i32>, numbers: Vec<i32>) -> Result<(), Failure> {
+    write(lent, RENEW, &[&ids, &numbers]).await
 }
 
 async fn cached_queries(
@@ -234,14 +238,6 @@ impl Store {
         .await;
         on.answered();
         Ok(rows?)
-    }
-
-    async fn renew(&self, worlds: &[World]) -> Result<(), Failure> {
-        let (ids, numbers): (Vec<_>, Vec<_>) = worlds
-            .iter()
-            .map(|world| (world.id, world.random_number))
-            .unzip();
-        self.write(RENEW, &[&ids, &numbers]).await
     }
 
     async fn cached_world(&self, id: i32) -> Result<World, Failure> {

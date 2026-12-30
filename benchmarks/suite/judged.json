@@ -35,12 +35,12 @@
   }
  },
  "tokio": {
-  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
+  "sources": "78992b0225bffe9c08117ee1986b15f56d1d0911b93817a445118bafb5e910b3",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
-   "on": "2026-12-29",
-   "says": "Yes: idiomatic axum, hyper and tokio-postgres, a fair and fast implementation when run with the settings the sweep finds."
+   "on": "2026-12-30",
+   "says": "Yes: idiomatic axum, hyper and tokio-postgres, a fair and fast implementation when run with the settings the sweep finds (the whole, 2026-12-29). What writes goes on in a task of its own when its client has gone: fair as it is, a spawn is Tokio's usual answer and changes no measured row (that change alone, read by another on 2026-12-30). Taking the connection before the spawn was that reader's repair, and nobody read it again."
   }
  },
  "aspnet": {
@@ -53,12 +53,12 @@
   }
  },
  "tokio-techempower": {
-  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
+  "sources": "78992b0225bffe9c08117ee1986b15f56d1d0911b93817a445118bafb5e910b3",
   "settings": "after the entry of axum at TechEmpower (frameworks/Rust/axum): on Linux each processor has a thread with a runtime, listeners on the same ports and one connection to PostgreSQL of its own; on Windows, which cannot share a port so, one runtime with a thread and a connection for each processor; Tokio 1.55.1, Axum 0.8.9, Hyper 1.13.1 with its experimental pipeline_flush, rustls 0.23.49, tokio-postgres 0.7.19, yarte 0.15.7, quick_cache 0.6.24; mimalloc; built for this very processor (target-cpu=native) with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
-   "on": "2026-12-29",
-   "says": "Yes: the design of the entry on Linux, with current crates; on Windows it is an ordinary server with one shared runtime, not the entry's design."
+   "on": "2026-12-30",
+   "says": "Yes: the design of the entry on Linux, with current crates; on Windows it is an ordinary server with one shared runtime, not the entry's design (the whole, 2026-12-29). What changed since is in the shop's part of these sources, whose pool and spawn this program does not use (another reader, 2026-12-30)."
   }
  },
  "aspnet-techempower": {

@@ -170,16 +170,6 @@ impl Store {
         }))
     }
 
-    pub async fn sign_in(
-        &self,
-        token_hash: &[u8],
-        customer: i64,
-        expires: DateTime<Utc>,
-    ) -> Result<(), Failure> {
-        self.write(SIGN_IN, &[&token_hash, &customer, &expires])
-            .await
-    }
-
     pub async fn session(&self, token_hash: &[u8]) -> Result<Option<Session>, Failure> {
         let on = self.shared()?;
         let row = on.client.query_opt(&on.session, &[&token_hash]).await;
@@ -192,10 +182,6 @@ impl Store {
             },
             expires: row.get(3),
         }))
-    }
-
-    pub async fn sign_out(&self, token_hash: &[u8]) -> Result<(), Failure> {
-        self.write(SIGN_OUT, &[&token_hash]).await
     }
 
     pub async fn products(&self, category: i32, after: i64) -> Result<ProductPage, Failure> {
@@ -283,18 +269,6 @@ impl Store {
         to_its_end(transact(lent, customer, ids, quantities)).await
     }
 
-    /// One statement that is a transaction by itself. For who calls it through [`to_its_end`].
-    pub async fn write(
-        &self,
-        statement: &str,
-        values: &[&(dyn ToSql + Sync)],
-    ) -> Result<(), Failure> {
-        let lent = self.lend().await?;
-        let statement = lent.prepare_cached(statement).await?;
-        lent.execute(&statement, values).await?;
-        Ok(())
-    }
-
     /// A connection for one statement, each in turn.
     pub fn shared(&self) -> Result<InUse, Failure> {
         let first = self.next.fetch_add(1, Relaxed);
@@ -307,7 +281,9 @@ impl Store {
         Ok(InUse(Some(connected)))
     }
 
-    async fn lend(&self) -> Result<Lent, Failure> {
+    /// A connection for who writes, which goes back when it is dropped. For [`to_its_end`], and
+    /// taken before that: a client who goes while it waits here waits no longer.
+    pub async fn lend(&self) -> Result<Lent, Failure> {
         let mut lent = pin!(self.lent.get());
         if let Poll::Ready(lent) = poll!(lent.as_mut()) {
             return Ok(lent?);
@@ -327,6 +303,30 @@ impl Store {
 /// another beside it, above the limit.
 pub async fn to_its_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
     tokio::spawn(work).await.expect("what writes does not panic")
+}
+
+pub async fn sign_in(
+    lent: Lent,
+    token_hash: &[u8],
+    customer: i64,
+    expires: DateTime<Utc>,
+) -> Result<(), Failure> {
+    write(lent, SIGN_IN, &[&token_hash, &customer, &expires]).await
+}
+
+pub async fn sign_out(lent: Lent, token_hash: &[u8]) -> Result<(), Failure> {
+    write(lent, SIGN_OUT, &[&token_hash]).await
+}
+
+/// One statement that is a transaction by itself.
+pub async fn write(
+    lent: Lent,
+    statement: &str,
+    values: &[&(dyn ToSql + Sync)],
+) -> Result<(), Failure> {
+    let statement = lent.prepare_cached(statement).await?;
+    lent.execute(&statement, values).await?;
+    Ok(())
 }
 
 /// An order, whose ids are sorted.

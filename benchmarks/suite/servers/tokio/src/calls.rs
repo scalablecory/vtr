@@ -55,14 +55,18 @@ pub async fn login(
     let customer = customer
         .filter(|_| right)
         .ok_or(Failure::WrongEmailOrPassword)?;
-    to_its_end(sessions::begin(shop, customer)).await.map(Json)
+    let lent = shop.store.lend().await?;
+    to_its_end(sessions::begin(shop, lent, customer))
+        .await
+        .map(Json)
 }
 
 pub async fn logout(
     State(shop): State<AppState>,
     signed_in: SignedIn,
 ) -> Result<StatusCode, Failure> {
-    to_its_end(sessions::end(shop, signed_in.token)).await?;
+    let lent = shop.store.lend().await?;
+    to_its_end(sessions::end(shop, lent, signed_in.token)).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
