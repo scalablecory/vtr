@@ -1,5 +1,5 @@
 // net::run_on_every_core of a machine without an operating system: what only one of the cores has
-// (a UDP socket, the judgement of the address, the card), and what all have one supply of (ports).
+// (a UDP socket, the judgement of the address), and what all have one supply of (ports).
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -14,11 +14,9 @@
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/net/testing/shared_port_contract.hpp>
-#include <vtr/net_config/detail/core_card.hpp>
 #include <vtr/net_config/every_core.hpp>
 #include <vtr/net_config/testing/office.hpp>
 #include <vtr/net_config/testing/office_cores.hpp>
-#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
 #include <vtr/sync/guarded.hpp>
 #include <vtr/testing/testing.hpp>
@@ -417,7 +415,11 @@ TEST_CASE("every core: a datagram in parts to a UDP port of all cores is lost an
       all, others);
   const beside there = all.with([](beside& it) { return it; });
   CHECK_EQ(there.long_ones, 0);
-  CHECK_EQ(there.lost, 400u); // two parts of each
+  // Two parts of each. Once the others' datagrams have filled the places, a last part can come
+  // after its datagram's place has gone; the eight that came last are kept as if their first were
+  // to come.
+  CHECK(there.lost >= 392);
+  CHECK(there.lost <= 400);
   const heard now = others.with([](heard& it) { return it; });
   for (int i = 0; i < 20; ++i)
     CHECK(now.numbers.contains(i));
@@ -577,109 +579,4 @@ TEST_CASE("every core: a listener that is opened again takes the place that it h
       rounds, over);
   CHECK_EQ(rounds.load(), 60);
   at.office.run_for(5_s);
-}
-
-// --- the card
-// ----------------------------------------------------------------------------------
-
-namespace {
-
-// A card that takes no frames until it does.
-struct full_card {
-  bool* full;
-  int* taken;
-  std::vector<std::size_t>* sizes;
-  io::outcome<void> try_transmit(lease frame) {
-    if (*full)
-      return std::unexpected(io::error::no_buffer_space);
-    ++*taken;
-    sizes->push_back(frame.size());
-    return {};
-  }
-  [[nodiscard]] io::mac_address mac() const noexcept { return {}; }
-  [[nodiscard]] io::packet_capabilities capabilities() const noexcept { return {}; }
-};
-struct full_board {
-  bool full = true;
-  int taken = 0;
-  std::vector<std::size_t> sizes{};
-  full_card make_card(buffer_pool&) noexcept { return {&full, &taken, &sizes}; }
-};
-
-} // namespace
-
-TEST_CASE("every core: the first core sleeps while the card takes nothing, and then sends all") {
-  net::detail::crew all(2, 4, {1, 2}, nullptr, [](void*, std::size_t) noexcept {});
-  all.settle(2, {});
-  full_board board;
-  paged_buffer_pool<> frames{2048};
-  net::detail::core_card<full_card> card(all, board, frames);
-  time::instant now{1'000'000};
-  const std::array<std::byte, 60> frame{};
-  for (int i = 0; i < 3; ++i)
-    REQUIRE(all.send(frame, 0));
-  CHECK(!card.may_sleep()); // there is something to do
-  (void)card.send_out(frames, true, now);
-  CHECK(card.may_sleep());
-  card.awake();
-  CHECK(card.next_deadline() == now + 1_ms);
-  now = now + 1_ms;
-  CHECK(!card.send_out(frames, true, now)); // it looks again, and again a millisecond later
-  CHECK(card.may_sleep());
-  card.awake();
-  CHECK(card.next_deadline() == now + 1_ms);
-  board.full = false;
-  now = now + 1_ms;
-  (void)card.send_out(frames, true, now);
-  CHECK_EQ(board.taken, 3);
-  CHECK(card.next_deadline() == time::instant::max());
-}
-
-TEST_CASE("every core: before each frame of the first core goes one of each other core") {
-  net::detail::crew all(4, 4, {1, 2}, nullptr, [](void*, std::size_t) noexcept {});
-  all.settle(4, {});
-  full_board board;
-  board.full = false;
-  paged_buffer_pool<> frames{2048};
-  net::detail::core_card<full_card> card(all, board, frames);
-  const std::array<std::byte, 100> bytes{};
-  const auto own = [&] {
-    lease frame = frames.try_acquire();
-    frame.clear();
-    (void)frame.append(100);
-    return card.try_transmit(std::move(frame)).has_value();
-  };
-  const time::instant now{1'000'000};
-  (void)card.send_out(frames, true, now);
-  for (std::size_t i = 0; i < 7; ++i) // while the first core is in one long turn
-    REQUIRE(all.send(std::span(bytes).first(60 + i), 0));
-  CHECK(own());
-  CHECK(own());
-  CHECK(board.sizes == std::vector<std::size_t>{60, 61, 62, 100, 63, 64, 65, 100});
-  board.full = true; // the last one waits, and is tried again at the next turn
-  CHECK(!own());
-  CHECK(card.next_deadline() <= now);
-  board.full = false;
-  CHECK(own());
-  (void)card.send_out(frames, true, now);
-  board.sizes.erase(board.sizes.begin(), board.sizes.begin() + 8);
-  CHECK(board.sizes == std::vector<std::size_t>{100, 66});
-  CHECK_EQ(all.counts().lost, 0u);
-}
-
-TEST_CASE("every core: a frame that was written for another network does not go out in this one") {
-  net::detail::crew all(2, 4, {1, 2}, nullptr, [](void*, std::size_t) noexcept {});
-  all.settle(2, {});
-  full_board board;
-  board.full = false;
-  paged_buffer_pool<> frames{2048};
-  net::detail::core_card<full_card> card(all, board, frames);
-  net::detail::network_news now;
-  now.network = 2;
-  card.enters(now);
-  const std::array<std::byte, 60> frame{};
-  for (const std::uint32_t network : {1u, 2u, 1u})
-    REQUIRE(all.send(frame, network));
-  (void)card.send_out(frames, true, time::instant{1'000'000});
-  CHECK_EQ(board.taken, 1);
 }

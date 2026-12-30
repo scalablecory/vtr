@@ -228,10 +228,12 @@ public:
   // HTTP/1.1. A sender's core follows from the addresses and ports of both ends, as a connection's
   // does. While that core has no socket there, the next one that has gets the datagram; so all
   // cores open theirs before one of them reads. When one core closes its own, the senders of the
-  // others stay where they are. A datagram in fragments is lost there, and counted.
-  // Throws: as net::machine's bind; state_conflict (address_in_use) also when a core has bound the
-  // port alone; invalid_argument (invalid_argument) on several cores for a port from 49152 on, all
-  // of whose senders one core would have.
+  // others stay where they are. A datagram in fragments is lost there, and counted. A core's first
+  // call takes memory for the frames that it sends (crew_wide).
+  // Throws: as net::machine's bind; out_of_space (no_buffer_space) also without that memory;
+  // state_conflict (address_in_use) also when a core has bound the port alone; invalid_argument
+  // (invalid_argument) on several cores for a port from 49152 on, all of whose senders one core
+  // would have.
   socket_type bind_beside(const listener_type& at) {
     not_the_first_ = false;
     const io::ipv6_endpoint where = at.local_endpoint();
@@ -244,6 +246,7 @@ public:
       if (!all_->take_udp_beside(where.port()))
         raise<state_conflict>(errc::address_in_use);
       try {
+        all_->widen(index_); // for its answers
         return socket_type(below::bind(where), all_, where.port(), true);
       } catch (...) {
         all_->give_udp_beside(where.port());

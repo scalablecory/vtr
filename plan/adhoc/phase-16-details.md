@@ -166,6 +166,59 @@ By reading, and by the trial image's counts with 10,000 connections:
 The executor's pass by time as well as by count costs a clock read for some resumptions,
 and it is not shown yet that a program needs it.
 
+## One UDP socket for 10,000 connections
+
+One UDP socket is too few for a closed loop of 10,000 HTTP/3 connections. In 12 s
+41 requests had no answer and 698 connections waited over 3 s once, with
+`connection_storage` 40 and 637: the kernel dropped the datagrams, whose socket
+buffer has at most 4 MB there, and a client's repeats come at doubling distances.
+Neither side stood still. Over two sockets of the same server all were answered,
+the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
+nothing was dropped. A socket for each core is the repair on several cores; a
+server on one core has it still. The driver empties the socket now while it works,
+up to 256 datagrams a time; the closed loop has not been measured since.
+Left: a larger socket buffer where the system allows it, and GRO.
+
+## A datagram that the card refuses
+
+When a card has no room for a frame, TCP hears of it and tries again a millisecond later
+(`stack_tcp.cpp:445`, `stack_tcp6.cpp:409`). UDP does not: `stack_udp.cpp:116` and
+`stack_udp6.cpp:163` tell the sender "sent", on one core as well. QUIC finds out by its
+timers. On several cores of an image without an operating system the rings to core 0,
+which has the card, refuse frames as a card does.
+
+Frames lost there, all of them answers, with 2,000 clients who call the shop's image on 4
+cores at once over HTTP/3 (`/plaintext`, 3 s, KVM, QEMU's Intel card; a computer in use,
+2026-12-30, so these are counts and not speeds):
+
+| Room on the way out, frames | Who goes first | Runs | Lost | P99 |
+|---|---|---|---|---|
+| 256 for all cores | core 0's own, always | 2 | 11,400 to 12,000 | 3 to 3.8 s |
+| 256 for all | in turns | 2 or more | 13,400 to 15,800 | not noted |
+| 256 for all, UDP told `no_buffer_space` | in turns | 2 or more | 13,788 to 15,177 | 1.7 to 2.4 s |
+| 1,024 for all | in turns | 2 or more | 3,055 to 4,788 | not noted |
+| 2,048 for all | in turns | 3 | 0 | 0.75 to 0.77 s |
+| 512 for each other core | in turns, core 0 first at a full card | 3 | 130 to 569 | 0.64 to 0.89 s |
+| 1,024 for each other core (what is built) | the same | 3 | 0 | 0.48 to 0.64 s |
+
+With `browse` in place of `/plaintext` it was 550 with 2,048 for all (1 run), 0 and 771
+with 512 for each, and 0 twice with 1,024 for each.
+
+So room is what helps, and to tell the sender does not: QUIC's driver hears the "no" only
+after `connection::send` has made the datagram and noted it as sent. It then holds back,
+but any datagram that comes ends the hold (read in `adapter_impl.hpp`, not counted). The
+item: it asks for room first, and makes nothing while there is none. Then the rings can be
+small again, and one core gains too. Done when the same crowd loses nothing with 256.
+
+## Core 0 of an image on several cores
+
+The shop's image on 4 cores, `browse` over HTTP/3 with 2,000 connections, 5 s, KVM and
+QEMU's Intel card (one run on a computer in use, 2026-12-30): core 0 was busy for 88.5 % of
+the time, the others for 7.7, 7.9 and 7.5 %. Core 0 has the card, so it copies every frame
+of the others in and out, beside its own quarter of the clients. Which of that takes the
+time is not known; a trace of the image on several cores is to show it first. A queue of
+the card for each core would take the frames from core 0 (decision 0289, Consequences).
+
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),

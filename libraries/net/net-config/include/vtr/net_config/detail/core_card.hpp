@@ -83,13 +83,20 @@ public:
   }
   io::outcome<void> try_transmit(lease frame) {
     if (first()) {
-      // Before each frame of its own goes one of each other core, if they have any: a turn of this
-      // core can be long, and what is only sent between two turns would be lost for want of room.
-      if (lets_out_)
-        (void)let_out(all_->cores() - 1, time::instant{});
-      return card_->try_transmit(std::move(frame));
+      // After each frame of its own go as many of the others as there are other cores, if they have
+      // any: a turn of this core can be long, and what is only sent between two turns would be lost
+      // for want of room.
+      auto sent = card_->try_transmit(std::move(frame));
+      if (sent && lets_out_) {
+        refused_ = stood_back_ = false;
+        (void)let_out(all_->cores() - 1);
+        look_again_ = {}; // if the card is full now
+      } else if (!sent) {
+        refused_ = sent.error() == io::error::no_buffer_space;
+      }
+      return sent;
     }
-    if (!all_->send(frame.bytes(), told_.network))
+    if (!all_->send(core_, frame.bytes(), told_.network))
       return std::unexpected(io::error::no_buffer_space);
     return {};
   }
@@ -121,7 +128,7 @@ public:
       return false;
   }
   [[nodiscard]] time::instant next_deadline() const noexcept {
-    time::instant next = waits_ ? look_again_ : time::instant::max();
+    time::instant next = stands_ ? look_again_ : time::instant::max();
     if constexpr (requires { card_->next_deadline(); })
       if (first())
         next = std::min(next, card_->next_deadline());
@@ -196,22 +203,27 @@ public:
                at_a_time) != 0;
   }
   // Core 0 puts the others' frames on the cable, if it is `in` and they are of this network. While
-  // the card has no room, the first waits, and the rest in the outbox.
+  // the card has no room or there is no buffer, they wait.
+  //
+  // The places that a card frees between two turns all fall to this call. So when the card had none
+  // for a frame of core 0's own, the others stand back until one of its goes, but not for longer
+  // than `for_the_first`, and not twice before they had a turn: what was refused may be tried no
+  // more, or be too large for the places that ever get free.
   bool send_out(buffer_pool& frames, bool in, time::instant now) noexcept {
     if (all_->cores() == 1)
       return false;
     lets_out_ = &frames;
     in_ = in;
-    if (waits_) {
-      if (now < look_again_)
-        return false;
-      if (!goes(*waits_)) {
-        look_again_ = now + time::milliseconds(1);
-        return false;
-      }
-      waits_.reset();
+    if (std::exchange(refused_, false) && !stood_back_) {
+      stood_back_ = stands_ = true;
+      look_again_ = now + for_the_first;
     }
-    return let_out(at_a_time, now + time::milliseconds(1));
+    if (stands_ && now < look_again_)
+      return false;
+    stood_back_ = false;
+    const bool any = let_out(at_a_time);
+    look_again_ = now + time::milliseconds(1);
+    return any;
   }
 
   // --- the news
@@ -227,7 +239,7 @@ public:
   [[nodiscard]] const network_news& told() const noexcept { return told_; }
   // What waits to be sent while the card has no room is looked at again at next_deadline().
   [[nodiscard]] bool may_sleep() noexcept {
-    return all_->may_sleep(core_, seen_, first() && !waits_);
+    return all_->may_sleep(core_, seen_, first() && !stands_);
   }
   void awake() noexcept { all_->awake(core_); }
 
@@ -247,6 +259,7 @@ private:
         to = *owner;
       else if (*part.port >= steering_ephemeral_min)
         to = *part.port % all_->cores();
+      static_assert(crew::each_has_it == datagram_ways::no_one_core);
       ways_.goes_to(part.of, to, now);
       if (!own)
         all_->each_early([&](const passed_frame& early, time::instant came) noexcept {
@@ -275,32 +288,41 @@ private:
     return false;
   }
 
-  // Core 0 takes up to `most` frames from the outbox and puts them on the cable; whether there
-  // were any. One that the card has no room for waits, and is tried again at `again`.
-  bool let_out(std::size_t most, time::instant again) noexcept {
+  // Core 0 puts up to `most` frames of the others on the cable; whether any went. `stands_` says
+  // afterwards whether some wait: for a buffer, where they lie, or for the card, the first in
+  // `waits_`.
+  bool let_out(std::size_t most) noexcept {
     bool any = false;
-    for (; most != 0 && !waits_; --most) {
-      if (all_->outbox().drain(
-              [&](passed_frame&& it) noexcept {
-                if (!goes(it)) {
-                  waits_.emplace().put(it.frame());
-                  waits_->network = it.network;
-                  look_again_ = again;
-                }
-              },
-              1) == 0)
+    stands_ = false;
+    for (; most != 0 && (waits_ || !all_->nothing_out()); --most) {
+      lease copy = lets_out_->try_acquire(); // before the frame leaves its place
+      if (copy.empty()) {
+        all_->count_no_buffer();
+        stands_ = true;
+      } else if (waits_) {
+        stands_ = !goes(*waits_, std::move(copy));
+        if (!stands_)
+          waits_.reset();
+      } else {
+        (void)all_->take_out([&](passed_frame&& it) noexcept {
+          if (goes(it, std::move(copy)))
+            return;
+          waits_.emplace().put(it.frame());
+          waits_->network = it.network;
+          stands_ = true;
+        });
+      }
+      if (stands_)
         break;
       any = true;
     }
     return any;
   }
-  // Another core's frame, onto the cable. False when the card has no room for it now.
-  bool goes(const passed_frame& it) noexcept {
+  // Another core's frame, onto the cable in `copy`. False when the card has no room for it now.
+  bool goes(const passed_frame& it, lease copy) noexcept {
     if (!in_ || it.network != told_.network)
       return true; // lost, as on a cable
-    lease copy = copied(*lets_out_, it.frame());
-    if (copy.empty())
-      return true;
+    fill(copy, it.frame());
     try {
       const auto sent = card_->try_transmit(std::move(copy));
       return sent.has_value() || sent.error() != io::error::no_buffer_space;
@@ -319,14 +341,18 @@ private:
   // Empty when there is no buffer, which loses the frame.
   lease copied(buffer_pool& frames, std::span<const std::byte> frame) noexcept {
     lease copy = frames.try_acquire();
-    if (copy.empty()) {
+    if (copy.empty())
       all_->count_lost();
-      return copy;
-    }
-    copy.clear();
-    std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
+    else
+      fill(copy, frame);
     return copy;
   }
+  static void fill(lease& copy, std::span<const std::byte> frame) noexcept {
+    copy.clear();
+    std::memcpy(copy.append(frame.size()).data(), frame.data(), frame.size());
+  }
+  // Over the first of the stack's own pauses after a refusal (tx_retry_delay).
+  static constexpr time::duration for_the_first = time::milliseconds(2);
 
   crew* all_;
   std::size_t core_ = 0;
@@ -336,8 +362,11 @@ private:
   buffer_pool* lets_out_ = nullptr;     // core 0's, for the others' frames, once it has sent any
   bool in_ = false;                     // the cable, when core 0 last looked
   std::optional<passed_frame> waits_{}; // core 0's: the card had no room for it
-  time::instant look_again_{};          // for it
-  datagram_ways ways_;                  // of those from the cable on core 0, and of this core's own
+  // Core 0's: the others' frames wait until look_again_; the card had no room for its own last one;
+  // they have waited for such a one since their last turn.
+  bool stands_ = false, refused_ = false, stood_back_ = false;
+  time::instant look_again_{};
+  datagram_ways ways_; // of those from the cable on core 0, and of this core's own
 };
 
 // A machine's address on each core (the top of this file). `Real` is leased_address or

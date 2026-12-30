@@ -58,16 +58,31 @@ the same day.
   the failure in a thread. It takes them first now and names the one that is taken;
   whether that was the cause is not proven. The next time the message says what was asked
   and what `beside.exe` had found.
-- A client whose address changes connects again, and a new one waits behind a core that
-  computes. After the first baseline, if its counts for each core ask for it: the branch
-  `http3-cores` (8986557ff) has names of connections that say their core, and a ring
-  between the cores. Before it is taken: +0 bytes in hello_web, and a reader.
+- A new client waits behind a core that computes.
+- A client whose address changes connects again: the next section.
 
-## HTTP/3 on every core of an image
+## A client that moves between cores
 
-A proposal (2026-12-30), read out of the code; nothing of it is built or measured. On main
-no connection ID names a core: that is on the branch `http3-cores` alone, and Linux and
-Windows ask their clients not to move (decision 0289 item 38).
+A proposal (2026-12-30) for Linux, Windows and a machine without an operating system, read
+out of the code; nothing of it is built or measured. For after the first baseline, if its
+counts for each core ask for it. On main no connection ID names a core, and clients are
+asked not to move on several cores (decision 0289 item 38). The branch `http3-cores`
+(8986557ff) has names of connections that say their core, and a ring between the cores.
+Before it is taken: +0 bytes in hello_web, and a reader. The rest of this section is
+written for the machine without an operating system.
+
+What a reader of it found, to be answered first:
+
+- A client's Initial that carries the server's ID, after its router gave it a new port,
+  starts a second connection on another core and holds a place there (RFC 9000 9;
+  `quic/src/endpoint.cpp`).
+- Datagrams that are handed on could crowd TCP out of the one inbox of 256 frames. They
+  need a share of it and a count.
+- Each of them costs two copies, a second way through the stack and a turn of the wrong
+  core's driver.
+- The client's own stateless reset lands on the wrong core. The reset token is to be
+  checked before the core's name.
+- The branch's `core_endpoint` is a better start than `core_names` alone.
 
 Core 0 goes on dividing UDP by the hash of both addresses and ports (`net::steer`), and
 reads nothing of QUIC. Each core has a socket at the port. The core that the hash names
@@ -88,11 +103,10 @@ and everybody else none.
 A datagram that finds a ring or a socket full is lost and counted, and QUIC sends it
 again; nobody waits. A core that has left takes none: dropped and counted.
 
-What is new:
+What would be new:
 
-- `net-config`: `core_machine::bind_beside(listener)`, whose port all cores have, and on
-  its socket a call that gives a datagram to another core. It writes the frame anew, for
-  the ring that is there.
+- `net-config`: on the socket of `bind_beside` a call that gives a datagram to another
+  core. It writes the frame anew, for the ring that is there.
 - `quic`: `core_names`, from the branch: an ID is the core's number and 6 random bytes
   under a keyed permutation of all 8, so nobody else can link two IDs or read the core. An
   endpoint that gives out such IDs, and a driver that asks a socket which has that call.
@@ -114,10 +128,6 @@ What it costs others: programs with `net::machine` and one core are to grow by n
 A machine on several cores without `web::h3` gets one comparison in the path of the parts
 of a datagram. The shop's image is one program for one core and for many, so it grows by
 the feature that it chooses; on one core it makes plain IDs and has no ring.
-
-Open until it is measured: whether a burst fits the ring of 256 frames while its core
-works on a handshake. The twin and the image count it. If it does not, the socket empties
-the ring whenever the driver looks at it, before anything is made larger for all.
 
 ## A SYN that was sent again
 

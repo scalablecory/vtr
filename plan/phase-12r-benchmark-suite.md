@@ -454,10 +454,11 @@ for each core. For the owner: point it at any server and read the table.
       of Windows. A call to `--end-at` ends it.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
-  - [x] The same image on every core of its machine, over the four other ways:
-        `conformance.py` passes with 4 cores.
-    - [ ] HTTP/3 there, refused so far with a line ([what it
-          needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
+  - [x] The same image on every core of its machine, over all five ways: `conformance.py`
+        passes with 4 cores on KVM (HTTP/3: `web_server_machine_h3_test`).
+    - [ ] It has not run over HTTP/3 on several cores of a real Hyper-V.
+    - [ ] A client that moves connects again
+          ([design](adhoc/phase-12r-details.md#a-client-that-moves-between-cores)).
   - [x] `shop_image_qemu` starts the image: the address line, the way to a database, and
         the end by a call, on 1 core and on 4.
     - [ ] Its wait of 60 s without an address has no test there.

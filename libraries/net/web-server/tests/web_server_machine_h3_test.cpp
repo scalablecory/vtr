@@ -53,6 +53,7 @@ struct api : web::routes<web::get<"/porch", which>> {}; // for which a quic_gues
 // What was lost inside the machine.
 struct losses {
   std::uint64_t between_cores = 0, at_sockets = 0;
+  std::uint64_t on_the_way_out = 0; // of those between cores: answers
 };
 using shared_losses = sync::guarded<losses>;
 
@@ -65,6 +66,7 @@ task<void> serves(auto& net, shared_losses& lost, desk& mine) {
   lost.with([&](losses& all) {
     all.at_sockets += net.tcp_ip().stats().udp_queue_drops;
     all.between_cores = net.between_cores().lost;
+    all.on_the_way_out = net.between_cores().unsent;
   });
 }
 
@@ -172,6 +174,7 @@ TEST_CASE("web server machine h3: a crowd that stays is answered, and again when
   CHECK_EQ(missing(at.first), 0u);
   CHECK_EQ(at.first, at.second);
   CHECK(all_of(at.first) == std::set<char>{'0', '1', '2', '3'});
+  CHECK_EQ(at.lost.with([](losses& it) { return it.on_the_way_out; }), 0u);
 }
 
 TEST_CASE(
@@ -185,7 +188,8 @@ TEST_CASE(
   });
   const losses gone = at.lost.with([](losses& it) { return it; });
   CHECK(gone.between_cores > 0);
-  CHECK_EQ(gone.at_sockets, 0u); // these hold more than the rings
+  CHECK_EQ(gone.at_sockets, 0u);     // these hold more than the rings
+  CHECK_EQ(gone.on_the_way_out, 0u); // only the questions are lost
   CHECK_EQ(missing(at.first), 0u);
 }
 
