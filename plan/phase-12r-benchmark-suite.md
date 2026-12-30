@@ -561,10 +561,9 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
-          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
-    - [ ] Places that grow, with 10,000 quiet connections.
-    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+    - [x] On one core (decision 0289 items 27 to 29; `web_server_h3_test`).
+    - [x] Places that grow, with 10,000 quiet connections (`web_server_h3_many_test`).
+    - [ ] A quiet one holds some 110 KiB; three smaller things
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
     - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
           given whole and for a 503 without memory for either, as over HTTP/1.1 and

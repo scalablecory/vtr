@@ -410,7 +410,9 @@ if (!loop.spawn(serving.serve(door, app, server_stop.token())))
 The slots are the server's capacity: with both taken, a new client is refused until one
 ends, and a handshake holds its slot until `handshake_timeout`. `retry_reserve` and the
 endpoint's third argument (records of closed connections) let a server under load give
-slots to clients that have proved their address. `serve` runs until `stop`, and calls the
+slots to clients that have proved their address. A server for as many clients as it has
+memory for adds slots while it serves (`endpoint::use_slots` and `add_slot`) and takes
+free ones back (`take_slot`). `serve` runs until `stop`, and calls the
 handler for the connection a datagram went to or whose timer is due. When another part of
 your program writes to a connection, it calls the driver's `wake(connection)`, and the
 bytes go out at once; the others are not run for it.

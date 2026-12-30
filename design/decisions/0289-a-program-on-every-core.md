@@ -168,7 +168,9 @@ HTTP/3 with the option `web::h3`, on one core so far:
   versions, and connections and requests of all count together. A request has a handler
   object of its own (`http3`'s `for_one`), as over HTTP/2.
 - **29.** On more than one core it is refused at the start, instead of being served by one
-  of them in silence. The first form has 256 places, taken at the start.
+  of them in silence. The places of its connections are taken as clients come, and no
+  number bounds them but `web::limits::connections`. Under that limit a handshake whose
+  client has not proven its address gives way to a client over TCP.
 
 What of decision 0029 is amended, for hosted programs that run this way:
 
@@ -199,8 +201,7 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/3 on several cores, and places for its connections that come with
-  them.
+- Not built yet: HTTP/3 on several cores.
 - UDP doesn't say that a client is gone. So the server asks each quiet client that has a
   request open, three times a minute by default, and ends the connection of one that has
   not answered for a minute.

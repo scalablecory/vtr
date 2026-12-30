@@ -6,7 +6,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: `connection::idle_period()`, the idle timeout in force, for whoever sends PINGs to
   keep a quiet connection open.
-- Usage guide unchanged: its programs answer at once, so none has a quiet client to ask.
+- Added: an endpoint's slots can come and go while it serves (`endpoint::use_slots`,
+  `add_slot`, `take_slot`), for a server that has memory for whoever comes; `unproven()`,
+  `closing()` and `free_slots()` beside `in_use()`; `drop_unproven()`, for a limit that
+  other kinds of connections share; `require_retry()`, to change it while it serves.
+  The usage guide names it beside the server's two slots.
 - Added: a connection whose memory comes on demand, `lean_connection_storage` over two
   buffer pools (`connection_memory.hpp`): an idle connection holds no stream's ring and
   nothing of its handshake. `connection_storage` is as it was, and so is what goes on the

@@ -628,7 +628,7 @@ private:
       serving& all = to->all_;
       bool has_room = all.connections < all.most_connections;
       if constexpr (speaks_http3)
-        has_room = all.connections + std::uint64_t{to->quic_.open()} < all.most_connections;
+        has_room = to->quic_.has_room(all.connections);
       else if constexpr (on_many)
         has_room = has_room && !accepted.one_too_many();
       if (has_room) {

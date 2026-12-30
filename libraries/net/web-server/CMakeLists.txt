@@ -7,7 +7,7 @@ vtr_library(NAME web-server KIND portable
     http3 quic network web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
     src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp
-    src/many_cores.cpp src/over_quic.cpp)
+    src/many_cores.cpp src/over_quic.cpp src/quic_places.cpp)
 foreach(t web_server_test web_server_at_test web_server_front_page_test web_server_end_test
     web_server_clients_test web_server_caller_test web_server_password_test
     web_server_sign_in_test web_server_together_test)
@@ -20,6 +20,8 @@ vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
 vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h3_test SOURCES tests/web_server_h3_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h3_many_test SOURCES tests/web_server_h3_many_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h3_gone_test SOURCES tests/web_server_h3_gone_test.cpp
   DEPS web-server tls-connect network-testing random)
@@ -83,7 +85,10 @@ vtr_test(NAME web_server_h2_memory_test SOURCES tests/web_server_h2_memory_test.
   DEPS web-server network-testing REFUSES_NTH)
 vtr_test(NAME web_server_h3_memory_test SOURCES tests/web_server_h3_memory_test.cpp
   DEPS web-server tls-connect network-testing random REFUSES_NTH)
-foreach(test web_server_memory_test web_server_h2_memory_test web_server_h3_memory_test)
+vtr_test(NAME web_server_h3_places_test SOURCES tests/web_server_h3_places_test.cpp
+  DEPS web-server tls-connect network-testing random REFUSES_NTH)
+foreach(test web_server_memory_test web_server_h2_memory_test web_server_h3_memory_test
+    web_server_h3_places_test)
   if(TARGET ${test})
     # throw-trace stays an archive: compiled in, its src/uncaught.cpp takes the place of
     # coro's weak escaped_detached and needs the capture, which this program does not have. So

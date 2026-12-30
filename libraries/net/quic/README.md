@@ -115,8 +115,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
 - `src/endpoint.cpp`: the endpoint's routing, Version Negotiation, Retry, stateless resets
-  and turns; `src/endpoint_check.cpp`: `consistent()`, for tests; `src/id_table.cpp`: the
-  index.
+  and turns; `src/endpoint_slots.cpp`: slots that come and go while it serves;
+  `src/endpoint_check.cpp`: `consistent()`, for tests; `src/id_table.cpp`: the index.
 - `src/packet.cpp`, `src/frame.cpp`, `src/transport_params.cpp`: the codecs.
 - `src/protection.cpp`: key derivation, AEAD, header protection, Initial secrets and the
   Retry tag.
@@ -319,7 +319,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
   link seeds, flow control, key updates, migration, Retry, closing.
   `quic_misbehaviour_test` (42): each nameable peer misbehaviour closes with RFC 9000's
   error. `quic_endpoint_test` (24): routing, slots, stateless reset, Retry tokens,
-  CONNECTION_REFUSED. `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6
+  CONNECTION_REFUSED. `quic_endpoint_slots_test` (6): slots added and taken back from
+  inside the `tls_factory`, and an unproven handshake that gives way.
+  `quic_endpoint_churn_test`: 16 random lives of 14 clients for 6
   slots, each datagram compared with a model that walks over all connections.
   `quic_endpoint_names_test` (12) and `quic_id_table_test` (6): the index, also without
   memory. `quic_turns_test` (25): who has a turn at a server of up to 400 connections,
