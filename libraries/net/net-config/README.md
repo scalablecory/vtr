@@ -143,11 +143,16 @@ it: at the end of `net::run` a line through the board's `tell` says when there i
 With `run_on_every_core` each core has a `machine` of its own, with all of the above for
 it alone; a connection, a listener and a socket belong to the core that made them. Core 0
 has the card, asks for the addresses and tells the others. What crosses between cores is
-copied: a frame lies in a ring of 256 for each core until that core has time, and is lost
-when the ring is full, as on a cable. A connection's core follows from a hash of its
+copied: a frame lies in a ring of 256 for each core until that core has time, and one to
+send in a ring of 2,048 that all others share (3 MB), of which core 0 sends one for each
+other core before each of its own. When a ring is full the frame is lost, as on a cable.
+Of 2,000 clients who called four cores at once over HTTP/3 (QEMU, an emulated Intel card)
+none was lost, in three runs; with room for 1,024 it was 3,000 to 4,800 frames, all of
+them answers. A connection's core follows from a hash of its
 addresses and ports with a key from the board's entropy, and a core that does not listen
 there hands it on to the next. No core remembers anything of a stranger's frame for that.
-`between_cores()` counts the frames handed over, those that no core knew, and those lost.
+`between_cores()` counts the frames handed over, those that no core knew, and those lost,
+of which `unsent` were on their way out.
 
 A UDP port is one core's, by `bind`, or all cores', by `bind_beside(listener)`: then each
 sender stays with the core that its address and port give. While that core has no socket
@@ -336,19 +341,19 @@ config, and the end: what was written just before it, and 240 seeds with routers
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
 
-`net_every_core_test` (36 cases), on the threads of `net-config-testing`'s `office_cores`:
+`net_every_core_test` (37 cases), on the threads of `net-config-testing`'s `office_cores`:
 one lease, one address of each kind and one answer to a ping for four cores, each of which
 has visitors and can ping others; `net::network`'s contract on all of them at once;
 connections out, by name and to the machine itself; ports that are shared, taken and free
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; a UDP port of all cores (`network`'s suite of one, senders from another
 machine, a core that comes late or leaves, fragments); who else claims the address; a card
-that takes nothing for a while; another network; each way to end; and how long each core
-was busy (`watched_board`). In QEMU, on four processors, it is `every_core_qemu`
-(`examples/every-core`). `net_crew_threads_test` (6 cases), with threads that do run at
-the same time, and under ThreadSanitizer: the frames between the cores, the news, who
-sleeps and is woken, one frame round cores without a timer, the ports, several failures at
-once.
+that takes nothing for a while, and whose frames it takes in turn; another network; each
+way to end; and how long each core was busy (`watched_board`). In QEMU, on four
+processors, it is `every_core_qemu` (`examples/every-core`). `net_crew_threads_test` (7
+cases), with threads that do run at the same time, and under ThreadSanitizer: the frames
+between the cores, the news, who sleeps and is woken, one frame round cores without a
+timer, the ports, several failures at once.
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

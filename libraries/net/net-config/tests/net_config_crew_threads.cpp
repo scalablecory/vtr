@@ -218,6 +218,20 @@ TEST_CASE("crew threads: each frame comes once and whole, or is counted, and no 
   CHECK_EQ(sum.came + sum.refused + it.all.counts().lost, sum.sent);
 }
 
+TEST_CASE("crew threads: of the lost frames, those that were on their way out are told apart") {
+  machine it;
+  it.all.open(1, true);
+  const std::array<std::byte, 60> frame{};
+  std::size_t left = 0;
+  while (it.all.send(frame, 0) && left < 10'000)
+    ++left;
+  CHECK_EQ(left, net::detail::crew_outbox);
+  for (std::size_t i = 0; i < net::detail::crew_ring + 2; ++i)
+    CHECK(it.all.pass(1, frame, 0, false, true));
+  CHECK_EQ(it.all.counts().lost, 3u);
+  CHECK_EQ(it.all.counts().unsent, 1u);
+}
+
 namespace {
 
 // One core of those between which one frame goes round. It has no timer, so the first wake that is

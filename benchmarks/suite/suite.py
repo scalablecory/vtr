@@ -131,7 +131,7 @@ def take_machine(command=None):
     Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
-        SERVERS['vtr'].speaks, ours=True, most={'h3': 1},  # an image has web::h3 on one core
+        SERVERS['vtr'].speaks, ours=True,
         waits={'h3': 'Windows reaches a machine in WSL by TCP alone'} if command else {},
         machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
     return name

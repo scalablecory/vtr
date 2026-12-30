@@ -82,8 +82,13 @@ public:
     return card_->receive(std::move(into), stop);
   }
   io::outcome<void> try_transmit(lease frame) {
-    if (first())
+    if (first()) {
+      // Before each frame of its own goes one of each other core, if they have any: a turn of this
+      // core can be long, and what is only sent between two turns would be lost for want of room.
+      if (lets_out_)
+        (void)let_out(all_->cores() - 1, time::instant{});
       return card_->try_transmit(std::move(frame));
+    }
     if (!all_->send(frame.bytes(), told_.network))
       return std::unexpected(io::error::no_buffer_space);
     return {};
@@ -195,19 +200,8 @@ public:
   bool send_out(buffer_pool& frames, bool in, time::instant now) noexcept {
     if (all_->cores() == 1)
       return false;
-    const auto goes = [&](const passed_frame& it) noexcept {
-      if (!in || it.network != told_.network)
-        return true; // lost, as on a cable
-      lease copy = copied(frames, it.frame());
-      if (copy.empty())
-        return true;
-      try {
-        const auto sent = card_->try_transmit(std::move(copy));
-        return sent.has_value() || sent.error() != io::error::no_buffer_space;
-      } catch (const failure&) { // the card's own: it is counted there, and machine::watch sees it
-        return true;
-      }
-    };
+    lets_out_ = &frames;
+    in_ = in;
     if (waits_) {
       if (now < look_again_)
         return false;
@@ -217,21 +211,7 @@ public:
       }
       waits_.reset();
     }
-    bool any = false;
-    for (std::size_t i = 0; i < at_a_time && !waits_; ++i) {
-      if (all_->outbox().drain(
-              [&](passed_frame&& it) noexcept {
-                if (!goes(it)) {
-                  waits_.emplace().put(it.frame());
-                  waits_->network = it.network;
-                  look_again_ = now + time::milliseconds(1);
-                }
-              },
-              1) == 0)
-        break;
-      any = true;
-    }
-    return any;
+    return let_out(at_a_time, now + time::milliseconds(1));
   }
 
   // --- the news
@@ -295,6 +275,40 @@ private:
     return false;
   }
 
+  // Core 0 takes up to `most` frames from the outbox and puts them on the cable; whether there
+  // were any. One that the card has no room for waits, and is tried again at `again`.
+  bool let_out(std::size_t most, time::instant again) noexcept {
+    bool any = false;
+    for (; most != 0 && !waits_; --most) {
+      if (all_->outbox().drain(
+              [&](passed_frame&& it) noexcept {
+                if (!goes(it)) {
+                  waits_.emplace().put(it.frame());
+                  waits_->network = it.network;
+                  look_again_ = again;
+                }
+              },
+              1) == 0)
+        break;
+      any = true;
+    }
+    return any;
+  }
+  // Another core's frame, onto the cable. False when the card has no room for it now.
+  bool goes(const passed_frame& it) noexcept {
+    if (!in_ || it.network != told_.network)
+      return true; // lost, as on a cable
+    lease copy = copied(*lets_out_, it.frame());
+    if (copy.empty())
+      return true;
+    try {
+      const auto sent = card_->try_transmit(std::move(copy));
+      return sent.has_value() || sent.error() != io::error::no_buffer_space;
+    } catch (const failure&) { // the card's own: it is counted there, and machine::watch sees it
+      return true;
+    }
+  }
+
   // Gives the card where it stays: it may be unable to move.
   template <class Board>
   struct made_by {
@@ -319,6 +333,8 @@ private:
   std::optional<Card> card_; // core 0's
   network_news told_{};
   std::uint32_t seen_ = 0;              // of crew::news
+  buffer_pool* lets_out_ = nullptr;     // core 0's, for the others' frames, once it has sent any
+  bool in_ = false;                     // the cable, when core 0 last looked
   std::optional<passed_frame> waits_{}; // core 0's: the card had no room for it
   time::instant look_again_{};          // for it
   datagram_ways ways_;                  // of those from the cable on core 0, and of this core's own

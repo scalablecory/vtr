@@ -111,8 +111,12 @@ struct passed_frame {
     std::memcpy(bytes.data(), all.data(), all.size());
   }
 };
-inline constexpr std::size_t crew_ring = 256; // frames
+inline constexpr std::size_t crew_ring = 256; // frames, to each core
 using frame_ring = sync::mpsc_ring<passed_frame, crew_ring>;
+// Frames on their way out, of all cores together: they answer faster than one core sends. What it
+// has to hold was counted, with 2,000 clients who call four cores at once.
+inline constexpr std::size_t crew_outbox = 2048;
+using frame_outbox = sync::mpsc_ring<passed_frame, crew_outbox>;
 
 // What core 0 knows of the network, for the others.
 struct network_news {
@@ -133,7 +137,10 @@ struct network_news {
 struct crew_counts {
   std::uint64_t passed = 0; // that another core got to look at
   std::uint64_t strays = 0; // that no core knew, and that each had a copy of: anybody can send them
-  std::uint64_t lost = 0;   // for want of room in a ring, or of a buffer
+  // For want of room in a ring, or of a buffer; and fragments to a port of all cores.
+  std::uint64_t lost = 0;
+  std::uint64_t unsent = 0;    // of the lost: those for the cable that the ring to core 0 had no
+                               // room for. What sent them may send again
   std::uint64_t too_large = 0; // over crew_mtu
 };
 
@@ -231,8 +238,11 @@ public:
   }
   // A copy for the cable, from another core than 0. False when there is no room.
   bool send(std::span<const std::byte> frame, std::uint32_t network) noexcept {
-    if (!put(outbox(), frame, [&](passed_frame& it) noexcept { it.network = network; }))
+    if (!put(outbox(), frame, [&](passed_frame& it) noexcept { it.network = network; })) {
+      if (frame.size() <= passed_frame::most)
+        unsent_.fetch_add(1, std::memory_order_relaxed);
       return false;
+    }
     wake(0);
     return true;
   }
@@ -242,6 +252,7 @@ public:
     return {.passed = passed_.load(std::memory_order_relaxed),
             .strays = strays_.load(std::memory_order_relaxed),
             .lost = lost_.load(std::memory_order_relaxed),
+            .unsent = unsent_.load(std::memory_order_relaxed),
             .too_large = too_large_.load(std::memory_order_relaxed)};
   }
 
@@ -260,7 +271,7 @@ public:
   }
   // The core's own calls. It takes from its inbox, and core 0 from the outbox: not with one core.
   [[nodiscard]] frame_ring& inbox(std::size_t core) noexcept { return (*members_[core].inbox)[0]; }
-  [[nodiscard]] frame_ring& outbox() noexcept { return (*outbox_)[0]; }
+  [[nodiscard]] frame_outbox& outbox() noexcept { return (*outbox_)[0]; }
   // Before it sleeps, having seen `seen` of the news: false when there is something after all.
   // After true, awake(). `sends`: whether it takes from the outbox now, as core 0 does while the
   // card has room.
@@ -514,8 +525,8 @@ private:
     std::size_t next = 0;
   };
 
-  template <class Rest>
-  bool put(frame_ring& to, std::span<const std::byte> frame, Rest rest) noexcept {
+  template <class Ring, class Rest>
+  bool put(Ring& to, std::span<const std::byte> frame, Rest rest) noexcept {
     if (frame.size() > passed_frame::most) {
       too_large_.fetch_add(1, std::memory_order_relaxed);
       return false;
@@ -549,7 +560,7 @@ private:
   }
 
   paged_array<member> members_;
-  std::optional<paged_array<frame_ring>> outbox_; // likewise
+  std::optional<paged_array<frame_outbox>> outbox_; // likewise
   paged_array<port> ports_;
   flow_steering steering_;
   io::packet_capabilities card_{};
@@ -557,7 +568,7 @@ private:
   ring_core ring_;
   sync::guarded<network_news> network_;
   std::atomic<std::uint32_t> news_{0};
-  std::atomic<std::uint64_t> passed_{0}, strays_{0}, lost_{0}, too_large_{0};
+  std::atomic<std::uint64_t> passed_{0}, strays_{0}, lost_{0}, unsent_{0}, too_large_{0};
   std::atomic<bool> ending_{false}, by_key_{false}, mistake_told_{false};
   sync::guarded<failure_note> first_;
   sync::guarded<char> turns_, lines_;

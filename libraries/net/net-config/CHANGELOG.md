@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- On every core of a machine, core 0 sends one frame of each other core before each of its
+  own, and 2,048 have room on their way out (256 before). A crowd of 2,000 clients lost
+  thousands of answers there. `between_cores().unsent` counts such losses.
+Usage guide unchanged: nothing is called for it.
 - `bind_beside` on every core of a machine: a UDP socket for each at the port of a
   listener, whose senders are divided as connections are. A server with `web::h3` uses it.
 Usage guide unchanged: a server uses it, and a program does not.

@@ -70,10 +70,6 @@ task<void> serve(Network& net, services& with, post_office& others,
                              versions..., web::https{.credentials = credentials<Network>(asked)},
                              end);
     };
-    // An image has web::h3 on one core so far.
-    if constexpr (requires { net.core(); } && !requires { &Network::bind_beside; })
-      if (net.core().count() != 1)
-        return speaks(web::h2{});
     return speaks(web::h2{}, web::h3{});
   };
   const auto clear = [&](io::cancel_token end) {

@@ -48,9 +48,9 @@ table of all calls is at the end of the file.
 ## Without an operating system
 
 `shop_uefi` is the same shop as an image that boots by UEFI, on every processor core of a
-PC with an Intel network card. HTTP/3 it serves when there is one core. `image.py` takes
-the words of the shop on Linux, writes them into a copy of the image and starts that in
-QEMU, with one core or as many as `--cores N` says:
+PC with an Intel network card. `image.py` takes the words of the shop on Linux, writes
+them into a copy of the image and starts that in QEMU, with one core or as many as
+`--cores N` says:
 
 ```sh
 tools/check.py build -p kvm-x86_64 shop_uefi

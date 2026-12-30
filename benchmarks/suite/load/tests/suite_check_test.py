@@ -553,11 +553,9 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me', 'two', 'two-rate'], ['http1', 'h3'])
-        one = suite_check.YET + "vtr on Hyper-V's shop speaks HTTP/3 on 1 processor at most so " \
-                                'far, and has 2 here'
         self.assertEqual(part.cells, {
-            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': one, 'two-rate http1': '',
-            'two-rate h3': one})
+            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': '', 'two-rate http1': '',
+            'two-rate h3': ''})
         shop = suite.AsMachine(on_hyperv.Here(['x']), types.SimpleNamespace(
             databases=[0], server=[0]), None, [])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
@@ -595,7 +593,7 @@ class Test(unittest.TestCase):
         lines, _ = suite_check.tables_of(self.folder, True)
         two = next(line for line in lines if line.startswith('browse, 2 processors'))
         self.assertEqual(two.replace('|', '').split()[3:],
-                         ['?'] * 15 + ['ok', '?', '?', '?', '-1)'])
+                         ['?'] * 15 + ['ok', '?', '?', '?', 'ok'])
         shares = next(line for line in lines if line.startswith('me at '))
         self.assertEqual(shares.split()[-5:], ['?'] * 5)
         # Of a program the load tool sees the memory too.

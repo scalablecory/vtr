@@ -588,10 +588,12 @@ namespace {
 struct full_card {
   bool* full;
   int* taken;
-  io::outcome<void> try_transmit(lease) {
+  std::vector<std::size_t>* sizes;
+  io::outcome<void> try_transmit(lease frame) {
     if (*full)
       return std::unexpected(io::error::no_buffer_space);
     ++*taken;
+    sizes->push_back(frame.size());
     return {};
   }
   [[nodiscard]] io::mac_address mac() const noexcept { return {}; }
@@ -600,7 +602,8 @@ struct full_card {
 struct full_board {
   bool full = true;
   int taken = 0;
-  full_card make_card(buffer_pool&) noexcept { return {&full, &taken}; }
+  std::vector<std::size_t> sizes{};
+  full_card make_card(buffer_pool&) noexcept { return {&full, &taken, &sizes}; }
 };
 
 } // namespace
@@ -630,6 +633,38 @@ TEST_CASE("every core: the first core sleeps while the card takes nothing, and t
   (void)card.send_out(frames, true, now);
   CHECK_EQ(board.taken, 3);
   CHECK(card.next_deadline() == time::instant::max());
+}
+
+TEST_CASE("every core: before each frame of the first core goes one of each other core") {
+  net::detail::crew all(4, 4, {1, 2}, nullptr, [](void*, std::size_t) noexcept {});
+  all.settle(4, {});
+  full_board board;
+  board.full = false;
+  paged_buffer_pool<> frames{2048};
+  net::detail::core_card<full_card> card(all, board, frames);
+  const std::array<std::byte, 100> bytes{};
+  const auto own = [&] {
+    lease frame = frames.try_acquire();
+    frame.clear();
+    (void)frame.append(100);
+    return card.try_transmit(std::move(frame)).has_value();
+  };
+  const time::instant now{1'000'000};
+  (void)card.send_out(frames, true, now);
+  for (std::size_t i = 0; i < 7; ++i) // while the first core is in one long turn
+    REQUIRE(all.send(std::span(bytes).first(60 + i), 0));
+  CHECK(own());
+  CHECK(own());
+  CHECK(board.sizes == std::vector<std::size_t>{60, 61, 62, 100, 63, 64, 65, 100});
+  board.full = true; // the last one waits, and is tried again at the next turn
+  CHECK(!own());
+  CHECK(card.next_deadline() <= now);
+  board.full = false;
+  CHECK(own());
+  (void)card.send_out(frames, true, now);
+  board.sizes.erase(board.sizes.begin(), board.sizes.begin() + 8);
+  CHECK(board.sizes == std::vector<std::size_t>{100, 66});
+  CHECK_EQ(all.counts().lost, 0u);
 }
 
 TEST_CASE("every core: a frame that was written for another network does not go out in this one") {
