@@ -11,6 +11,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A server that is given by its address costs no resolver: no socket and no memory for
   one.
 Usage guide unchanged: a program sees no difference.
+- Fixed: a server that answered all the time, each time late, lost its connection as
+  silent when one answer was a second late, and so did one whose answers waited unread
+  because the program had computed for that long.
+Usage guide unchanged: it says of a late answer only that it is a miss.
 - `vtr/memcached/wire.hpp`: the meta commands of memcached 1.6 without I/O.
 - `vtr/memcached/testing/`: a made-up server, and `beside`, which runs a program next to
   it.

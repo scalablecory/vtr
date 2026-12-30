@@ -130,10 +130,14 @@ def rows_of(asked):
 
 ROWS = rows_of(suite_rows.ROWS)
 # What a machine is asked instead. It answers `cached-queries` alone, while `me` also passes the
-# joiner; and that is twice the work of `me`, for the load tool is on this computer too.
+# joiner. 35 rows are what one segment holds. At full load over HTTP/1.1 on Hyper-V they filled 93 %
+# of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the machine asleep until
+# the next request came: what kept these up is outside of it.
+ROWS_OF_A_SEGMENT = 35
 ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
-                              title='%s at ' + SHARES + ' %', connections=TO_FILL_A_MACHINE,
-                              fills=True)}
+                              '--count', str(ROWS_OF_A_SEGMENT),
+                              title='%%s of %d rows at %s %%' % (ROWS_OF_A_SEGMENT, SHARES),
+                              connections=TO_FILL_A_MACHINE, fills=True)}
 
 
 def row_of(server, row):

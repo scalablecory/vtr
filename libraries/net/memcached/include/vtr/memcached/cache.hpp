@@ -36,8 +36,10 @@
 // Time. A call takes 100 ms at most (cache_config::within). With a token as its last argument it
 // can be stopped before, and is then as one that nobody answered. Once the server has owed an
 // answer for that long and said nothing, no call waits until it says something: who asks ten times
-// one after the other waits once for a server that stands still. A second later its connection is
-// ended, and another one is tried every second or two, for which nobody waits.
+// one after the other waits once for a server that stands still. When it has completed no answer
+// for a second more its connection is ended, and another one is tried every second or two, for
+// which nobody waits. One that is only slow keeps it; it is asked nothing while it is a second
+// behind.
 //
 // All calls of a core share one connection, on which many are on their way at once, each answered
 // by itself. The first call opens it. A cache belongs to one core. It ends before its network and

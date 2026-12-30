@@ -14,7 +14,7 @@ using namespace detail;
 
 namespace {
 // Source, then destination, stashed just before a queued IPv6 datagram's payload.
-constexpr std::uint32_t stash_size = 32;
+constexpr std::uint32_t stash_size = addresses_before;
 } // namespace
 
 udp6_socket stack::udp6_bind(std::uint16_t port) {

@@ -54,7 +54,7 @@ if(VTR_FREESTANDING)
     fridge_qemu_test(fridge_cost_by_hand_qemu fridge_cost_by_hand_uefi --cost 240)
     vtr_qemu_test(NAME fridge_network_contract_qemu IMAGE fridge_network_contract_uefi TIMEOUT 90
       ARGS --more-netdev user,id=n1 --device e1000e,netdev=n1,romfile=
-      EXPECT "network contract: 10 cases hold, addresses given back: yes")
+      EXPECT "network contract: 11 cases hold, addresses given back: yes")
   endif()
 endif()
 vtr_example(NAME fridge SOURCES linux.cpp DEPS net-system web-client ASKS_NAMES)

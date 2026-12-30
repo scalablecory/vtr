@@ -39,7 +39,7 @@ leaves the machine.
 - `ferry_qemu`, with four processors: over HTTP and over HTTPS 100 visitors, of whom each
   core has some; a connection stays on its core; one certificate; 80 buyers for 40 seats;
   each line on the console once.
-- `every_core_qemu`, with four processors: `net::network`'s contract, ten cases, on each
+- `every_core_qemu`, with four processors: `net::network`'s contract, 11 cases, on each
   core and on all at the same time; then 200 visitors at one port, of whom each core has
   some; then one who ends the program, and a second program on the same cores.
 - `every_core_of_one_qemu`: the same image on a PC with one processor.

@@ -70,8 +70,12 @@ cache's core, and is nothing any more once that connection has ended or the cach
 A call that is stopped, comes too late or is destroyed leaves its command on the
 connection, where the answer is read and dropped. Once an answer is late and nothing at
 all came for as long as a call waits, calls are a miss at once, and nothing more is sent
-until the server says something. The connection ends a second after its first answer was
-late, and one that does not open after five.
+until the server says something. The connection ends when the server owes an answer and
+has completed none for as long as a call waits and a second more, and one that does not
+open after five. A server that is late with each answer, but gives them, keeps it; while
+its oldest answer is a second late, calls are a miss at once, so that no line grows behind
+it. A program that computed for so long that the answers wait to be read does not take
+that for silence: it reads first, for half a second.
 
 Each connection begins with a command of its own, whose answer shows that a memcached is
 there. Until a server that was away has given it, nobody waits but `remove_surely`. A
@@ -167,6 +171,8 @@ the values found; so a small value that is kept keeps 16 KiB.
   remove and fill, with the server standing still for each stretch of it.
 - `memcached_trouble_test` (28 cases): a server that is away, silent, slow, full, started
   again or no memcached; late answers, and callers that leave.
+- `memcached_line_test` (8 cases): when a connection is given up, also by a program that
+  computed for seconds.
 - `memcached_cores_test` (2 cases), `memcached_memory_test` (2 cases): a cache for each
   core; each allocation refused in turn.
 - `memcached_random_test` (1 case): many callers on two caches under faults by chance.

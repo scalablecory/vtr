@@ -1,7 +1,9 @@
 // netstack_ipv4_test: UDP demultiplexing; fragments and reassembly (see ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
+#include <algorithm>
 #include <optional>
+#include <span>
 #include <vtr/sim/memory.hpp>
 
 // --- UDP demultiplexing ----------------------------------------------------------------
@@ -284,9 +286,16 @@ TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes da
 
 namespace {
 // A socket whose datagrams tell their number by their size and by their source port. Its longer
-// queue takes its pages from `memory`.
+// queue takes its pages from `memory`, which counts how often it is asked.
 struct crowded_socket {
-  using memory_type = sim::faulty_allocator<>;
+  struct memory_type : sim::faulty_allocator<> {
+    using sim::faulty_allocator<>::faulty_allocator;
+    std::size_t asked = 0;
+    void* allocate(std::size_t bytes, std::size_t align) noexcept {
+      ++asked;
+      return sim::faulty_allocator<>::allocate(bytes, align);
+    }
+  };
   memory_type memory{1};
   sim_network link{14};
   net::testing::sim_host& host = link.add_host(2);
@@ -318,6 +327,8 @@ struct crowded_socket {
       REQUIRE(one.status);
       const std::size_t number = one.status->source.port() - 4000u;
       CHECK_EQ(one.status->size, 1 + number % 1000);
+      const auto whole = udp_datagram(addr(2), 5000, 1 + number % 1000, 0);
+      CHECK(std::ranges::equal(one.buffer.bytes(), std::span(whole).subspan(udp::header_size)));
       in.got.push_back(number);
     }
   }
@@ -332,19 +343,19 @@ struct crowded_socket {
 TEST_CASE("netstack-ipv4: a UDP socket holds as many datagrams as its program asked for, in their "
           "order, in memory that it gives back") {
   crowded_socket at;
-  REQUIRE(at.hold(200));
+  REQUIRE(at.hold(500));
   const std::size_t idle = at.memory.runs_held();
-  at.send(203);
-  CHECK_EQ(at.drops(), 3u); // the last three
-  CHECK(at.memory.runs_held() > idle + 1);
+  at.send(503);
+  CHECK_EQ(at.drops(), 3u);                // the last three
+  CHECK(at.memory.runs_held() > idle + 2); // several blocks
   std::vector<std::size_t> expected;
-  for (std::size_t i = 0; i < 200; ++i)
+  for (std::size_t i = 0; i < 500; ++i)
     expected.push_back(i);
-  at.take(150);
+  at.take(400);
   at.send(20); // behind those that wait
-  for (std::size_t i = 203; i < 223; ++i)
+  for (std::size_t i = 503; i < 523; ++i)
     expected.push_back(i);
-  at.take(70);
+  at.take(120);
   CHECK(at.got == expected);
   CHECK_EQ(at.memory.runs_held(), idle);
   CHECK_EQ(at.drops(), 3u);
@@ -355,7 +366,65 @@ TEST_CASE("netstack-ipv4: a UDP socket holds as many datagrams as its program as
   at.send(101);
   CHECK_EQ(at.drops(), 4u);
   at.take(100);
-  CHECK_EQ(at.got.size(), 321u);
+  CHECK_EQ(at.got.size(), 621u);
+  CHECK_EQ(at.memory.runs_held(), idle);
+}
+
+TEST_CASE("netstack-ipv4: a UDP socket whose reader is just behind takes memory twice, not for "
+          "every few datagrams") {
+  crowded_socket at;
+  REQUIRE(at.hold(200));
+  const std::size_t idle = at.memory.runs_held();
+  at.send(9);
+  CHECK_EQ(at.memory.runs_held(), idle + 1);
+  const auto swing = [&](int times) { // 9 wait, 8, and 9 again
+    for (int i = 0; i < times; ++i) {
+      at.take(1);
+      at.send(1);
+    }
+  };
+  swing(300); // some 50 KB: over the end of a block
+  CHECK_EQ(at.memory.runs_held(), idle + 2);
+  at.memory.page_limit = at.memory.pages_held(); // no more from now on
+  swing(700);
+  CHECK_EQ(at.drops(), 0u);
+  at.take(9);
+  CHECK_EQ(at.got.size(), 1009u);
+  CHECK_EQ(at.memory.runs_held(), idle);
+}
+
+TEST_CASE("netstack-ipv4: a datagram that is larger than a block waits in its place, and its "
+          "reassembly buffer is free at once") {
+  fixed_buffer_pool<45'000, 2> reasm, large; // they outlive the stack
+  crowded_socket at;
+  at.host.net.enable_reassembly(reasm);
+  REQUIRE(at.hold(200));
+  const std::size_t idle = at.memory.runs_held();
+  // Eight in the slot, and a block of which all is read: too small for the next one.
+  at.send(9);
+  at.take(8);
+  at.send(7);
+  at.take(1);
+  at.send(1);
+  CHECK_EQ(at.memory.runs_held(), idle + 1);
+  const auto big = udp_datagram(addr(2), 5000, 40'000, 1);
+  const std::span<const std::byte> d(big);
+  constexpr std::size_t piece = 1480;
+  for (std::size_t from = 0; from < d.size(); from += piece)
+    at.peer.send(ipv4_frame(at.host.port.mac(), addr(2), ip::proto::udp,
+                            d.subspan(from, std::min(piece, d.size() - from)), 7777,
+                            static_cast<std::uint16_t>(from / 8), from + piece < d.size()));
+  advance(at.link, milliseconds(1));
+  CHECK_EQ(at.host.net.stats().reassembled, 1u);
+  CHECK_EQ(reasm.available(), 2u);
+  at.send(1);
+  at.take(8);
+  std::vector<std::byte> got;
+  at.link.ex.spawn(receive_one(*at.socket, large, &got));
+  advance(at.link, milliseconds(1));
+  CHECK(std::ranges::equal(got, d.subspan(udp::header_size)));
+  at.take(1);
+  CHECK_EQ(at.drops(), 0u);
   CHECK_EQ(at.memory.runs_held(), idle);
 }
 
@@ -370,9 +439,9 @@ TEST_CASE("netstack-ipv4: with little memory a UDP socket holds eight datagrams,
   at.take(8);
   at.memory.recover();
   REQUIRE(at.hold(200));
-  // One page less than what stays free beside a page of datagrams.
-  constexpr std::size_t others = 256 * 1024 / alloc::page_bytes;
-  at.memory.page_limit = at.memory.pages_held() + others;
+  // One page less than a block and what stays free besides: 64 KiB in runs of one size at a time.
+  constexpr std::size_t needed = (32 + 64) * 1024 / alloc::page_bytes;
+  at.memory.page_limit = at.memory.pages_held() + needed - 1;
   at.send(20);
   CHECK_EQ(at.drops(), 1u + 12u);
   at.take(8);
@@ -381,6 +450,32 @@ TEST_CASE("netstack-ipv4: with little memory a UDP socket holds eight datagrams,
   CHECK_EQ(at.drops(), 1u + 12u);
   at.take(20);
   CHECK_EQ(at.got.back(), 48u);
+}
+
+TEST_CASE("netstack-ipv4: a UDP socket that got no memory asks again when its program has read, "
+          "not for each datagram") {
+  crowded_socket at;
+  REQUIRE(at.hold(200));
+  at.memory.page_limit = at.memory.pages_held() + 20; // a block, and too little besides
+  const std::size_t before = at.memory.asked;
+  at.send(9);
+  CHECK_EQ(at.drops(), 1u);
+  const std::size_t once = at.memory.asked - before;
+  CHECK(once > 1);
+  at.send(100);
+  CHECK_EQ(at.drops(), 101u);
+  CHECK_EQ(at.memory.asked, before + once);
+  at.take(1);
+  at.send(100); // the first has a place
+  CHECK_EQ(at.drops(), 200u);
+  CHECK_EQ(at.memory.asked, before + 2 * once);
+  // Memory has come back meanwhile: the next that is read lets it be asked for.
+  at.memory.recover();
+  at.send(1);
+  CHECK_EQ(at.drops(), 201u);
+  at.take(1);
+  at.send(20);
+  CHECK_EQ(at.drops(), 201u);
 }
 
 TEST_CASE("netstack-ipv4: a UDP socket that is closed gives back what it held, and a new one in "
