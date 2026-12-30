@@ -7,7 +7,7 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
   src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
-  src/stack_ask_routers.cpp
+  src/stack_ask_routers.cpp src/known_frame.cpp
   src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
@@ -48,6 +48,8 @@ foreach(t IN ITEMS ipv4 ipv6)
 endforeach()
 vtr_test(NAME netstack_tso_test SOURCES tests/tso_test.cpp DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_steering_test SOURCES tests/steering_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+vtr_test(NAME netstack_known_frame_test SOURCES tests/netstack_known_frame_test.cpp
+  DEPS netstack executor simulation)
 vtr_benchmark(NAME netstack_bench SOURCES benchmarks/netstack_bench.cpp DEPS netstack coro)
 vtr_fuzz(NAME netstack_input_fuzz SOURCES fuzz/stack_input_fuzz.cpp DEPS netstack coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -57,6 +59,8 @@ vtr_fuzz(NAME netstack_segmentation_fuzz SOURCES fuzz/segmentation_fuzz.cpp DEPS
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-segmentation)
 vtr_fuzz(NAME netstack_steering_fuzz SOURCES fuzz/steering_fuzz.cpp DEPS netstack
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-steering)
+vtr_fuzz(NAME netstack_known_frame_fuzz SOURCES fuzz/known_frame_fuzz.cpp DEPS netstack executor
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus-known-frame)
 vtr_example(NAME netstack_example SOURCES examples/netstack_example.cpp DEPS netstack
   OUTPUT examples/netstack_example.out FOOTPRINT netstack)
 vtr_example(NAME netstack_first SOURCES examples/netstack_first.cpp

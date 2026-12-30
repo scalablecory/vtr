@@ -436,8 +436,9 @@ def stale(name, its):
 
 class Suite:
     """One folder and what is measured into it: one row of suite_rows.py. `programs` has the paths
-    of those servers that have another one than programs.py says, and `shared` is the folder of what
-    is the same for several rows."""
+    of those programs that are not where programs.py says, by their names there, `elsewhere` the
+    names of those that were built elsewhere, and `shared` is the folder of what is the same for
+    several rows."""
     piece, until_warm = warming.PIECE, staticmethod(warming.until_steady)  # of the warm-up
     settles = SHORT_WARM_UP
     trial = False
@@ -448,7 +449,7 @@ class Suite:
         self.shared = shared or folder
         self.tuned = given is not None
         self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
-        self.starts, self.placed, self.elsewhere = starts, programs, elsewhere
+        self.starts, self.placed, self.all_elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.on_windows = LOAD == on_windows.LOAD
         self.judged = os.path.join(HERE, 'judged.json')
@@ -459,8 +460,9 @@ class Suite:
         """Asks the servers for this row from now on, with these settings of theirs."""
         self.row = suite_rows.on_windows(row) if self.on_windows else row
         self.of = {name: program_of(name, row.scenario, self.on_windows) for name in self.servers}
-        self.programs = {name: self.placed.get(name) or os.path.join(ROOT, its.program)
+        self.programs = {name: self.placed.get(its.name) or os.path.join(ROOT, its.program)
                          for name, its in self.of.items()}
+        self.elsewhere = [name for name, its in self.of.items() if its.name in self.all_elsewhere]
         # A program without arguments chooses by itself: what was found for the shop is not for it.
         self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
                       if its.arguments else {'arguments': [], 'environment': {}}
@@ -896,7 +898,12 @@ class Suite:
             f.write(text)
         print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
         rows = [*self.ways, suite_page.COMMON, *map(suite_page.share_row, suite_page.SHARES)]
-        return not any(kept.why_not(name, row) for name in self.servers for row in rows)
+        return not any(kept.why_not(name, row) for name in self.servers for row in rows
+                       if not self.excused(name, row))
+
+    def excused(self, name, row):
+        """Whether the exit status leaves a row out that has no number."""
+        return False
 
 
 class Trial(Suite):
@@ -913,6 +920,10 @@ class Trial(Suite):
 
     def conforms(self, name):
         return ''
+
+    def excused(self, name, row):
+        """What the server is known not to have is no fault that a trial has found."""
+        return not self.spoken(name) or row in self.ways and bool(self.not_there(name, row))
 
     def rates_of(self, name):
         return self.held
@@ -1021,22 +1032,31 @@ def options_of(about_it):
     return parser
 
 
+def placed_by(words):
+    """What the options --program say: {name of programs.py: path}."""
+    known = {program_of(name, scenario, False).name for name in SERVERS
+             for scenario in ('browse', 'json')}
+    programs = {}
+    for each in words:
+        name, _, path = each.partition('=')
+        if name not in known or not os.path.isfile(path):
+            raise Cannot('--program takes one of %s and its file, as tokio=/a/folder/shop. The '
+                         "rows of TechEmpower's tests are answered by the programs with that name"
+                         % ', '.join(sorted(known)))
+        programs[name] = os.path.abspath(path)
+    return programs
+
+
 def made_of(said):
     """What both take of those options: the folder, the division, the servers, the programs that
     were built elsewhere, and the servers' settings."""
     if said.windows:
         take_windows()
-    programs, elsewhere = {}, []
-    for each in said.program:
-        name, _, path = each.partition('=')
-        if name not in SERVERS or not os.path.isfile(path):
-            raise Cannot('--program takes a server and its program, as vtr=/a/folder/shop')
-        programs[name] = os.path.abspath(path)
-        elsewhere.append(name)
+    programs = placed_by(said.program)
     division = Division(said.division, one_of_each_core(os.sched_getaffinity(0)))
     servers = names_of(said.servers, SERVERS, 'servers')
     return {'folder': os.path.abspath(said.folder), 'division': division, 'servers': servers,
-            'programs': programs, 'elsewhere': elsewhere,
+            'programs': programs, 'elsewhere': list(programs),
             'given': settings_in(said.settings, division, servers) if said.settings else None}
 
 

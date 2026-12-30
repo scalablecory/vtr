@@ -23,6 +23,9 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   without a `to_errc`, and one that was forgotten. `core_failure_refused.cpp` is compiled
   only: a list of another length than it says, one without a code that the enum has, an
   enum of more than 16 bits, and a kind without a usual code raised without one.
+- `core_failure_note_test.cpp`: each kind with a library's code and one with a plain code,
+  `std::bad_alloc`, a `std::logic_error` whose words just fit and one with a character more,
+  and an `int`.
 - `core_intrusive_test.cpp`: `insert` before the first, in the middle and before one that
   is in no list, `back`; copies and assignments of linked and queued elements, a queue
   that moves and one destroyed with an element in it, `auto_unlink_hook` at each end and

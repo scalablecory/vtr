@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::serve` runs on every core of a computer without an operating system, with
+  `net::run_on_every_core` of `net-config`. It says where it serves once its address is
+  there, and with how many cores. What one core throws for a key or a password, the others
+  throw with the same kind, code and text.
 - `web::h3`: HTTP/3 beside the versions over TCP, on the UDP port of the same number, with
   the same routes, limits, times and end, on one core and for 256 connections at once.
   `examples/next_bus.cpp` and a section of the guide show it.

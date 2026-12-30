@@ -4,6 +4,7 @@ more memory, stood still or ended.
 
   suite_long.py FOLDER                    # 20 minutes of each server by HTTPS, at full load
   suite_long.py FOLDER --seconds 3600 --servers tokio
+  suite_long.py FOLDER --try              # a minute of each: whether it works, on a busy computer
 
 One run finds a slowdown now and then where there is none. So a server with a doubt runs once more
 at the end, on a fresh database, and the page says "in both runs" or "once in two runs". The other
@@ -17,7 +18,7 @@ import suite
 import suite_page
 
 compare = suite_page.compare
-SECONDS = 1200
+SECONDS, TRIAL = 1200, 60
 LEAST_SECONDS = 20  # a shorter run of the load tool has no course
 SLOWER = 'the answers became slower'
 BUSY = 'the computer was busy'
@@ -72,9 +73,21 @@ def said_of(starts):
     return out or ['nothing was found against it.'], good
 
 
+def tried(start):
+    """said_of() of a trial."""
+    found = doubts_of(start)
+    if start['failed']:
+        return found, False
+    return ['it ran to the end.' + (' Of so short a run these mean nothing: %s.' % '; '.join(found)
+                                    if found else '')], True
+
+
 def lines_of(kept, seconds, row):
     """The page, and whether each server is without fault."""
     out, numbers, whole = [], [], True
+    if kept.trial:
+        out = ['A TRIAL (--try), to see whether everything works: its numbers mean nothing, and '
+               'nobody asked whether the servers do what the contract says.', '']
     for name in kept.servers:
         title = suite_page.TITLES[name]
         why = next((kept.without[key] for key in ((name, None), (name, row))
@@ -85,12 +98,13 @@ def lines_of(kept, seconds, row):
                 title, why or 'the same command goes on'))
             whole = False
             continue
-        said, good = said_of(starts)
+        said, good = tried(starts[0]) if kept.trial else said_of(starts)
         whole = whole and good
         out += ['%s: %s' % (title, each) for each in said]
         for i, start in enumerate(starts):
             numbers.append(['%s, run %d' % (title, i + 1), *numbers_of(start)])
-    out += suite_page.still_faster(kept)
+    if not kept.trial:
+        out += suite_page.still_faster(kept)
     out += suite_page.plain_settings(kept)
     out += ['', '(`browse` by %s at full load, %d connections, %s of each run, %s.)' % (
         suite_page.WAYS[row], kept.connections, length_text(seconds),
@@ -136,9 +150,10 @@ def numbers_of(start):
 class Long(suite.Suite):
     """A folder of long runs: one row for a start, one start for each server, and a second one for
     a server with a doubt."""
+    most = 2  # starts of a server
 
     def __init__(self, way, seconds, **more):
-        super().__init__(ways=[way], starts=2, **more)
+        super().__init__(ways=[way], starts=self.most, **more)
         self.seconds = seconds
         # And a minute and a half for the warm-up: a server that takes longer to become as fast as
         # it is, is not one of the fastest.
@@ -189,14 +204,28 @@ class Long(suite.Suite):
         return good
 
 
+class LongTrial(Long, suite.Trial):
+    """One start of each server on the same path. A doubt is on the page and is no fault: a minute
+    on a busy computer has some by chance."""
+    most = 1
+    measure = suite.Trial.measure
+    whole = suite.Suite.whole
+
+    def minutes(self, names):
+        return len(names) * (self.seconds + 30 + self.piece + self.cold * suite.SESSION) / 60
+
+
 def asked_for(words):
     parser = suite.options_of(__doc__)
     parser.add_argument('--way', default='https', choices=suite_page.WAYS)
-    parser.add_argument('--seconds', type=int, default=SECONDS)
+    parser.add_argument('--seconds', type=int)
+    parser.add_argument('--try', action='store_true', dest='trial',
+                        help='one run of a minute: whether it works')
     said = parser.parse_args(words)
-    if said.seconds < LEAST_SECONDS:
+    seconds = said.seconds if said.seconds is not None else TRIAL if said.trial else SECONDS
+    if seconds < LEAST_SECONDS:
         raise suite.Cannot('--seconds takes %d or more' % LEAST_SECONDS)
-    return Long(said.way, said.seconds, **suite.made_of(said))
+    return (LongTrial if said.trial else Long)(said.way, seconds, **suite.made_of(said))
 
 
 if __name__ == '__main__':

@@ -15,6 +15,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
+#include <vtr/sync/detail/sharing.hpp>
 #include <vtr/sync/detail/threads.hpp>
 
 namespace vtr::sync {
@@ -39,11 +40,6 @@ private:
 };
 
 namespace detail {
-
-template <class T>
-inline constexpr bool is_task = false;
-template <class T>
-inline constexpr bool is_task<task<T>> = true;
 
 // What a job gives when it is called with `Args`, after a stop_asked if it takes one.
 template <class Work, class... Args>
@@ -152,15 +148,6 @@ template <class Function>
 inline constexpr bool takes_nothing_along =
     std::is_empty_v<Function> || std::is_member_pointer_v<Function> ||
     (std::is_pointer_v<Function> && std::is_function_v<std::remove_pointer_t<Function>>);
-// An argument, as it is given, whose copy only points to something: a std::span, a
-// std::string_view, a std::ref.
-template <class T>
-inline constexpr bool is_reference_wrapper = false;
-template <class T>
-inline constexpr bool is_reference_wrapper<std::reference_wrapper<T>> = true;
-template <class Given, class T = std::decay_t<Given>>
-inline constexpr bool only_points =
-    std::ranges::enable_borrowed_range<T> || is_reference_wrapper<T>;
 // An array, whose copy would be its address. A string literal is one, and it would stay; but
 // nothing tells it from a variable of the task.
 template <class Given>

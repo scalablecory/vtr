@@ -26,6 +26,11 @@
 //
 // Why there is no network is told as a line, once for each cause, with what cures it.
 //
+// A program on every processor of the machine takes a board of the platform's around this one:
+//
+//   static platform::multicore<hv::board> board(&print_line);
+//   net::run_on_every_core(board, {.hostname = "clip"}, program);   // until off()
+//
 // For an image. On a desk and in tests: hv::testing::board (testing/board.hpp).
 #pragma once
 
@@ -37,6 +42,7 @@
 #include <vtr/hyperv/shutdown.hpp>
 #include <vtr/hyperv_board/detail/time_on_bus.hpp>
 #include <vtr/hyperv_board/network_adapter.hpp>
+#include <vtr/hyperv_board/other_core.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
@@ -49,6 +55,8 @@ namespace vtr::hyperv {
 class board {
 public:
   using card_type = network_adapter;
+  // For a board of it that has all of the machine's processors, as platform::multicore.
+  using other_core = hyperv::other_core;
   // Where a line for the person at the machine goes, or null for nowhere.
   using print_line = void (*)(std::string_view line);
 
@@ -71,6 +79,8 @@ public:
 
   // The machine. Its run() panics, as it is on the bus already. Its loop is the drivers' alone.
   [[nodiscard]] guest& vm() noexcept { return vm_; }
+  // Its clock, which all of its processors read.
+  [[nodiscard]] const reference_clock& clock() const noexcept { return vm_.clock(); }
   // The network's card, for its counts and for why there is none.
   [[nodiscard]] const kept_adapter& adapter() const noexcept { return time_.card; }
 

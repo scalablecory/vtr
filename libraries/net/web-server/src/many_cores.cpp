@@ -49,6 +49,8 @@ void core_of_server::tell(std::string_view text) noexcept {
 }
 
 void core_of_server::tell_ready(state& it, const line& where) const noexcept {
+  if (where.view().empty())
+    return;
   line out = where;
   out << ", on ";
   if (it.ready != all_->cores_)
@@ -75,6 +77,15 @@ void core_of_server::late(const line& where) noexcept {
     it.settled = true;
     if (!it.told_ready)
       tell_ready(it, where);
+  });
+}
+bool core_of_server::moved(const line& where) noexcept {
+  return all_->state_.with([&](state& it) {
+    if (!it.settled)
+      return false;
+    if (leads_)
+      tell_ready(it, where);
+    return true;
   });
 }
 

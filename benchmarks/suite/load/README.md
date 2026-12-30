@@ -275,6 +275,19 @@ some of the 32 connections get no answer there.
 ### All servers in one command
 
 ```sh
+python3 -u benchmarks/suite/suite_all.py FOLDER --division 1/2/4
+```
+
+From a fresh checkout to the page: it builds what is not there, or says what cannot be
+built here and how to get it; tries every row, `--try` below and then the table above;
+looks for each server's best settings; and measures. A step that fails ends it, and the
+same command goes on there. `--without trial,check` leaves steps out, `--only build` takes
+no other, and `--try` goes through all of them with three rows and loads of a second.
+[What it needs and how long it takes](../../../plan/briefs/linux-baseline.md).
+
+The measurement alone is
+
+```sh
 python3 benchmarks/suite/suite.py FOLDER --division 1/2/4 --ways http1,https
 ```
 
@@ -315,6 +328,10 @@ fewest were the best, and the best two again in turns. A file that was made with
 division, or lacks a server, is refused. Without `--settings` the page says that these are
 not the servers' best settings.
 
+`--program aspnet=FILE` takes a server that was built elsewhere, for the shop's rows, and
+`--program aspnet-techempower=FILE` the one for TechEmpower's; the page says so. Copied to
+their own places with the note beside them, both need no option (the page linked above).
+
 What a row has to have: at full load, that the server was full in half of its starts or
 more, else the page says NOT FULL beside the number and gives no verdict on it; at 25, 50
 or 75 % of its processors, that it used within 5 points of that in the mean of its starts,
@@ -324,7 +341,8 @@ else it is not measured.
 `--seconds` of them, and names those that became slower, kept more and more memory, stood
 still or ended. A server with a doubt runs once more at the end, on a fresh database, and
 the page says whether it came in both runs. Three servers take 72 minutes, and as much
-again when each has a doubt.
+again when each has a doubt. With `--try` each runs once for a minute, to see whether it
+works; a doubt is no fault then.
 
 ### Where does a server spend its time?
 
@@ -666,6 +684,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   settings each row has. No real server runs.
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
+- `suite_all_test`: `suite_all.py` with programs that are made up: which steps run with
+  which words, what ends them, what is tried again, and what is told of a computer that
+  lacks something. No program is built and no server runs.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program

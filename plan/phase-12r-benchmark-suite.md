@@ -166,13 +166,12 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: 141 of 177 cells work, in 7.4 minutes. That is every row by
-          http1, https, h2c and h2, with 2,000 connections, and 10,000 by http1.
-      - [ ] 10,000 connections by h2 used up the machine's 1,024 MB, and it ended. It gets
-            4,096 now, the most that `hv_run.py` gives; not tried again.
-      - [ ] HTTP/3 to it: `me` and `browse` worked in one run (`--h3-to-machine`), after
-            which no firewall rule named load.exe. The other rows wait for the owner's
-            yes, which was for that run.
+    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
+      - [ ] 10,000 connections by h2 used up 1,024 MB, and the machine ended. It gets 4,096
+            now, the most that `hv_run.py` gives; not tried again.
+      - [ ] HTTP/3: `me` and `browse` worked in one run (`--h3-to-machine`), and no firewall
+            rule named load.exe after it. The owner's yes was for that run; the other rows
+            wait for another.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.
@@ -183,12 +182,12 @@ for each core. For the owner: point it at any server and read the table.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
     - [ ] Three things of `beside.exe join` have no test (the same detail).
-  - [ ] The long run, as one of a minute.
-  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
-        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
-    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
-          for few of its sessions (the page with the times). Not tried on a quiet
-          computer.
+  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
+  - [x] One command from a fresh checkout to the page: `suite_all.py`
+        ([the page for the Linux computer](briefs/linux-baseline.md)).
+    - [ ] On a second computer, and its two measuring steps at their full length (on the
+          PC all five went through with `--try`).
+  - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
@@ -582,7 +581,17 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 10. Hyper-V on every core
 
-- [ ] On every core with one channel, its core handing frames to their owners.
+- [x] On every core with one channel, its core handing frames to their owners (0289, items
+      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
+  - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
+        processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
+        HTTPS) and with 8, and each seat is sold once.
+    - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
+          of connections.
+  - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
+        5353, so a browser on another finds it a second later.
+  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
 - [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
       then on the real one. Begun only if a page shows that the one channel was the limit.
 
