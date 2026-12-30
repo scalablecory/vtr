@@ -178,8 +178,12 @@ for each core. For the owner: point it at any server and read the table.
   - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
   - [x] One command from a fresh checkout to the page: `suite_all.py`
         ([the page for the Linux computer](briefs/linux-baseline.md)).
-    - [ ] On a second computer, with a .NET SDK of Linux, and both measuring steps at
-          full length (on the PC: `--try`).
+    - [x] In a fresh Ubuntu 24.04 under QEMU, by the page alone, with Ubuntu's .NET SDK:
+          each step with `--try` at b489a35f5 (2026-12-30).
+    - [ ] On a second computer, and both measuring steps at full length.
+    - [ ] A folder of an older commit is refused only at `connections`, after 30 minutes
+          of `contract`, `trial` and `check`, and `--try` says there that the step "was to
+          end with 130 after Ctrl+C". `suite_all.py` should ask before its first step.
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
