@@ -8,8 +8,8 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER --windows                        # servers and load tool on Windows
   suite_check.py FOLDER --hyperv                         # vtr's shop as a machine on Hyper-V
 
---hyperv adds a column to the table for Windows. How much such a machine computes and holds cannot
-be seen from outside, so its cells do not ask for that, and it has none for a share of processors.
+--hyperv adds a column to the table for Windows. Such a machine says itself how much it computes.
+How much memory it uses cannot be seen from outside, so its cells do not ask for that.
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
@@ -105,16 +105,11 @@ NOT_CROSSED = textwrap.wrap(
     'other calls than `browse`.', 96)
 
 
-def has_cell(name, row):
-    """Of a machine nobody outside sees how full its processors are."""
-    return name not in suite.MACHINES or '--server-cpu' not in ROWS[row].options
-
-
 def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
     are. `stores`: its requests ask PostgreSQL. `seen`: the server is a program that the load tool
-    can look at."""
-    needed = [*(['server_share', 'server_memory'] if seen else []),
+    can look at. A machine says itself how much it computed, and nothing of its memory."""
+    needed = ['server_share', *(['server_memory'] if seen else []),
               *(['databases_share'] if stores else [])]
     loads = file['loads']
     if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):
@@ -241,7 +236,7 @@ class Part:
     def run(self, rows, ways):
         asked = {}  # what one start can answer: the same program on as many processors
         for row in ROWS:
-            for way in ways if row in rows and has_cell(self.name, row) else ():
+            for way in ways if row in rows else ():
                 if way not in ROWS[row].ways:
                     continue
                 if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
@@ -266,7 +261,7 @@ def table_of(cells, servers, rows, ways):
     whys = []
 
     def text(name, row, way):
-        if way not in ROWS[row].ways or not has_cell(name, row):
+        if way not in ROWS[row].ways:
             return '-'
         why = cells[name].get('%s %s' % (row, way))
         if not why:

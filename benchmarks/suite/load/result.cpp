@@ -83,7 +83,7 @@ load_runs of(const options& what, std::size_t threads, std::span<const tally> ru
   load_runs out;
   if (!runs.empty())
     out.full = name_of(who_was_full(what, threads, runs, server));
-  out.asked = {.address = address_to_keep(what.to, !server.name.empty()),
+  out.asked = {.address = address_to_keep(what.to, !server.name.empty() && !server.machine),
                .protocol = std::string(name_of(what.speaks)),
                .tls = what.to.secure,
                .scenario = what.mix.name,

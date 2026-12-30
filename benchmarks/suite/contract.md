@@ -239,8 +239,9 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
 
 ## A ninth call, for the tool alone
 
-`GET /counters`, without a token, asked before and after a run and never during it:
-`{"postgres":{"open":8,"behind":0,"waited":0,"waited_ns":0},"memcached":{"open":8,"behind":0,"waited":0,"waited_ns":0},"busy_ns":[0]}`.
+`GET /counters`, without a token, asked before and after a run. During one the load tool
+asks it alone, twice, of a server without an operating system, for `busy_ns`:
+`{"postgres":{"open":8,"behind":0,"waited":0,"waited_ns":0},"memcached":{"open":8,"behind":0,"waited":0,"waited_ns":0},"busy_ns":[]}`.
 
 - `open`: connections now. `behind`: requests to it, since the start, that were sent on a
   connection which still owed an answer to another call, also when nobody waits for that
@@ -251,8 +252,12 @@ Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-2
   being made is not `open` yet, and a call that still waits is not in `waited` yet; so the
   tool asks when no request is under way.
 - A number that a platform's client does not tell is `null`, and the result page says so.
-- `busy_ns`: for each processor of a server without an operating system, the time that it
-  was not idle; empty for the others, whose system is asked instead.
+- `busy_ns`: for each core of a server without an operating system the pair
+  `[busy, elapsed]` in nanoseconds since its start, all of one moment:
+  `[[4000,10000],[0,10000]]` are two cores, of which one computed for 40 % of the time.
+  Busy is what is not spent asleep, so interrupts of a core that is awake count, and so
+  does time that a hypervisor takes from it. Empty for the other servers, whose system is
+  asked instead.
 
 ## How a server starts
 

@@ -464,7 +464,9 @@ for each core. For the owner: point it at any server and read the table.
         stranger at the joiner's port, each way to end, and all that with 4 cores.
     - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
           joiner's last connection (`joined_network_test` has the second on virtual time).
-  - [ ] `busy_ns` of `/counters` is empty in the image: no page knows the server's share.
+  - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
+        `load` takes a machine's share from it.
+    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] [A SYN that was sent again

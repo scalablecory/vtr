@@ -333,11 +333,11 @@ class Test(unittest.TestCase):
         def unseen(file):
             its = right()
             for run in its['loads'][0]['runs']:
-                run.update(server_share=None, server_memory=None)
+                run.update(server_memory=None)
             suite.keep_json(file, its)
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
-        part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
+        part.run(['me', 'two', 'two-rate'], ['http1', 'h3'])
         one = suite_check.YET + "vtr on Hyper-V's shop speaks HTTP/3 on 1 processor at most so " \
                                 'far, and has 2 here'
         self.assertEqual(part.cells, {
@@ -376,15 +376,37 @@ class Test(unittest.TestCase):
         self.assertEqual(two.replace('|', '').split()[3:],
                          ['?'] * 15 + ['ok', '?', '?', '?', '-1)'])
         shares = next(line for line in lines if line.startswith('me at '))
-        self.assertEqual(shares.split()[-5:], ['-'] * 5)
-        # A program must still say what it computed.
+        self.assertEqual(shares.split()[-5:], ['?'] * 5)
+        # Of a program the load tool sees the memory too.
         part = MadeUp(self.folder, 'tokio', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me'], ['h2'])
-        self.assertEqual(part.cells['me h2'], 'the load tool does not say: server share')
+        self.assertEqual(part.cells['me h2'], 'the load tool does not say: server memory')
         os.remove(suite_check.cells_file(self.folder, 'hyperv', True))
         lines, _ = suite_check.tables_of(self.folder, True)
         self.assertNotIn('Hyper-V', '\n'.join(lines))
+
+    def test_a_machine_has_the_shares_of_its_processor_and_must_say_them(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        suite.take_machine()
+        self.addCleanup(suite.SERVERS.pop, 'hyperv')
+
+        def cell(share):
+            def three(file):
+                its = right()
+                its['loads'] = [right()['loads'][0] for _ in range(3)]
+                for one, wanted in zip(its['loads'], (25, 50, 75), strict=True):
+                    one['asked']['server_cpu'] = wanted
+                    one['runs'][0].update(server_memory=None)
+                its['loads'][2]['runs'][0].update(server_share=share)
+                suite.keep_json(file, its)
+            part = MadeUp(self.folder, 'hyperv', does=three)
+            part.made.strayed = lambda shop: False
+            part.run(['shares'], ['h2'])
+            return part.cells['shares h2']
+        self.assertEqual(cell(None), 'the load tool does not say: server share')
+        self.assertEqual(cell(0.75), '')
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),

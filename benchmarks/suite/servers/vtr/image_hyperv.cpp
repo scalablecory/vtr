@@ -6,6 +6,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/hyperv/time_sync.hpp>
 #include <vtr/hyperv_board/board.hpp>
+#include <vtr/net_config/watched_board.hpp>
 #include <vtr/platform/multicore_board.hpp>
 #include <vtr/platform/platform.hpp>
 
@@ -42,7 +43,7 @@ private:
 
 int vtr::platform::app_main() noexcept try {
   // Not static: it leaves the host's bus as it ends.
-  platform::multicore<hv::board> board(&print_line);
+  net::watched_board<platform::multicore<hv::board>> board(&print_line);
   host_clock clock(board);
   return shop::run_image(board, clock, &print_line);
 } catch (const std::exception& e) { // another hypervisor, or no memory

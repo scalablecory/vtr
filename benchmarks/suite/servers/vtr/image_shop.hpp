@@ -3,7 +3,7 @@
 // (image.cpp: a PC with an Intel network card).
 //
 //   int vtr::platform::app_main() noexcept try {
-//     static platform::multicore<board> pc;
+//     static net::watched_board<platform::multicore<board>> pc;
 //     static pc_clock clock(pc.loop());
 //     return shop::run_image(pc, clock, &print_line);
 //   } catch (const std::exception& e) {
@@ -164,9 +164,11 @@ template <class Clock>
 struct whole_shop {
   using shared_by_threads = void; // for net::run_on_every_core
 
-  whole_shop(const image_options& what, Clock& on) noexcept : asked(what), clock(&on) {}
+  whole_shop(const image_options& what, Clock& on, watched_cores by) noexcept
+      : asked(what), clock(&on), cores(by) {}
   const image_options asked;
-  Clock* const clock; // core 0's
+  Clock* const clock;        // core 0's
+  const watched_cores cores; // the board's
   post_office others;
   techempower::cached_worlds rows;
   time_of_day today;
@@ -224,7 +226,7 @@ template <class Core>
 struct core_of_shop {
   template <class Clock>
   core_of_shop(Core& on, whole_shop<Clock>& all)
-      : net(all.asked.secrets, on, all.today), with(net, all.asked.shop.servers) {}
+      : net(all.asked.secrets, on, all.today), with(net, all.asked.shop.servers, all.cores) {}
   joined_network<image_network<Core>> net;
   services with;
 };
@@ -298,16 +300,17 @@ task<void> serve_from_image(Core&, core_of_shop<Core>& here, whole_shop<Clock>& 
       co_await net.waiting().until_deserted(all.patience, end);
     else
       co_await nothing_until(net.loop(), end);
+    net.core().end_all(); // the joiner has told one core; before `end` ends the shop on this one
   };
   co_await exec::when_any(core.stop(), shop, joiner, told);
-  net.core().end_all(); // the joiner has told one core
 }
 
 // Of each core. More than the memory holds, so the memory is the limit: a place in the table takes
 // under 50 bytes, and a client that finds none waits without a word.
 inline constexpr std::size_t most_connections = 100'000;
 
-// The program, with the words in the image. Returns what app_main returns; the board can go then.
+// The program, with the words in the image, on a net::watched_board for several cores. Returns what
+// app_main returns; the board can go then.
 template <net::many_core_board Board, class Clock>
 int run_image(Board& on, Clock& clock, print_line print) try {
   const auto cores = static_cast<std::uint32_t>(on.cores());
@@ -318,7 +321,7 @@ int run_image(Board& on, Clock& clock, print_line print) try {
   }
   if (const std::string_view why = why_not(*asked, cores); !why.empty())
     return failed(print, why);
-  static whole_shop<Clock> all(*asked, clock); // the rows have no room on the stack
+  static whole_shop<Clock> all(*asked, clock, on.watches()); // the rows have no room on the stack
   net::run_on_every_core(
       on, {.hostname = "shop", .limits = {.connections = most_connections}},
       [](auto& net, auto& here, auto& shared) { return serve_from_image(net, here, shared); },

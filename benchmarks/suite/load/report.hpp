@@ -53,7 +53,8 @@ struct server_use {
   // Why there are no shares, though the program is seen: too_little_text() or
   // odd_processors_text(). Else empty.
   std::string unknown = {};
-  warmth before = {}; // how its warm-up went, which came before the first run
+  warmth before = {};   // how its warm-up went, which came before the first run
+  bool machine = false; // no program, but a machine: its threads are cores (machine_times.hpp)
   // Datagrams that came for a server of HTTP/3 in the measured times and for which its sockets had
   // no room (lost_between()); nothing: not known.
   std::optional<std::uint64_t> datagrams_lost = {};

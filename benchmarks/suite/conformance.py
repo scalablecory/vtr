@@ -688,6 +688,8 @@ class Database(Case):
         for client in ('postgres', 'memcached'):
             self.assertEqual(list(value[client]), ['open', 'behind', 'waited', 'waited_ns'])
         self.assertIsInstance(value['postgres']['waited_ns'], int)
+        for busy, elapsed in value['busy_ns']:  # of a server without an operating system
+            self.assertTrue(0 < busy <= elapsed == value['busy_ns'][0][1], value['busy_ns'])
         for _ in range(5):  # what one call sends together is not behind another call's
             self.assertEqual(self.place_one(), 201)
         after = shop.ask('GET', '/counters').json()
