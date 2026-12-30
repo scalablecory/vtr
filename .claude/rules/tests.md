@@ -157,6 +157,8 @@ to 4). This file is how tests are written here.
 - A test that replaces `operator new` is not registered under ThreadSanitizer, whose
   runtime defines it (`libraries/io/async-io/CMakeLists.txt`).
 - A test with real threads for a rare moment has a twin on one thread in a fixed order.
+- A ThreadSanitizer run says something of races when the program has several threads and a
+  planted race is reported.
 - Network behaviour above Ethernet runs in the deterministic simulator
   (`libraries/io/simulation/include/vtr/net/testing/sim_network.hpp`) with loss,
   reordering and corruption cases and fixed seeds.
