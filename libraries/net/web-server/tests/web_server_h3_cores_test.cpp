@@ -88,7 +88,10 @@ void play_on(std::size_t cores, world& at, task<void> (*client)(world&), Prepare
 
 // One request on a connection of its own; the body, or nothing without a 200 in time.
 task<std::string> asks(world& on, std::string path, time::duration patience = 10_s) {
-  const auto all = co_await ask_over_quic(on.net, {{std::move(path)}}, patience);
+  // GCC 14 ends with an internal error when this list stands in the call.
+  std::vector<wanted> one(1);
+  one[0].path = std::move(path);
+  const auto all = co_await ask_over_quic(on.net, std::move(one), patience);
   co_return all[0].status == 200 ? all[0].response_body : "";
 }
 task<void> asks_into(world& on, std::string path, std::string& to, time::duration patience) {

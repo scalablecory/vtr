@@ -404,13 +404,13 @@ public:
   template <class Server, class Network, class Tell>
   vtr::task<void> serve_quic(Server& server, quic_port<Network>& port, Network& net, serving& all,
                              Tell tell) {
-    const front_over_quic<Server> front{
+    const front_over_quic<Server> handler{
         &server, {.head = all.config.head_timeout, .body = all.config.body_timeout}};
     if constexpr (quic_port<Network>::for_all)
-      return port.serve_with_others(net, this->who(), this->chance(), this->processor(), all, front,
-                                    tell);
+      return port.serve_with_others(net, this->who(), this->chance(), this->processor(), all,
+                                    handler, tell);
     else
-      return port.serve(net, this->who(), this->chance(), this->processor(), all, front, tell);
+      return port.serve(net, this->who(), this->chance(), this->processor(), all, handler, tell);
   }
 };
 

@@ -121,8 +121,8 @@ private:
 // One server, and one client whose connection stays open.
 template <class Frames = alloc::default_pool>
 struct crossing {
-  explicit crossing(h3::server_config cfg = {})
-      : sc(seen, {.latency = time::milliseconds(5)}, 1, cfg) {
+  explicit crossing(h3::server_config cfg = {}, turn_log* watch = nullptr)
+      : sc(seen, {.latency = time::milliseconds(5)}, 1, cfg, watch) {
     seen.ex = &sc.fx.ex;
     sc.app.close_when_done = false;
   }
@@ -355,10 +355,11 @@ TEST_CASE("http3 for one: the object of a connection that ends goes, but not bef
 }
 
 TEST_CASE("http3 for one: the end stops what streams at once, and the others at the cut, whose "
-          "answers are sent") {
+          "answers are sent; a watch hears of each turn meanwhile") {
   h3::server_config cfg;
   cfg.drain_timeout = time::seconds(6);
-  crossing<> at(cfg);
+  turn_log watch;
+  crossing<> at(cfg, &watch);
   const auto& news = at.ask("/s/news");
   const auto& soon = at.ask("/wait-1000");
   const auto& late = at.ask("/wait-60000");
@@ -384,6 +385,8 @@ TEST_CASE("http3 for one: the end stops what streams at once, and the others at 
   CHECK(at.sc.fx.ex.now() - ending < time::seconds(5)); // its client had acknowledged everything
   CHECK_EQ(at.sc.stats.drain_closes, 0u);
   CHECK_EQ(at.seen.alive, 0);
+  CHECK(watch.handshaking >= 1);
+  CHECK(watch.confirmed >= 3); // the answers
 }
 
 TEST_CASE("http3 for one: at the end of the drain a handler that hears its stop is stopped "

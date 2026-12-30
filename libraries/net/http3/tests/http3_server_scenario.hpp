@@ -143,8 +143,11 @@ task<void> serve_watched(Server& s, quic::endpoint& ep, io::cancel_token stop, b
 // With a time for the last answers, for a handler with an object for each request.
 template <class Server>
 task<void> serve_to_cut(Server& s, quic::endpoint& ep, io::cancel_token stop, io::cancel_token cut,
-                        bool& ended) {
-  co_await s.serve(ep, stop, cut);
+                        bool& ended, turn_log* watch) {
+  if (watch != nullptr)
+    co_await s.serve(ep, stop, cut, *watch);
+  else
+    co_await s.serve(ep, stop, cut);
   ended = true;
 }
 
@@ -172,7 +175,7 @@ struct scenario {
                frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
     if constexpr (h3::handler_for_each<Handler>)
-      fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served));
+      fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served, watch));
     else if (watch != nullptr)
       fx.ex.spawn(serve_watched(server, ep, halt.token(), served, *watch));
     else

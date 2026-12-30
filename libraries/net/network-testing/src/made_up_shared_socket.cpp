@@ -96,7 +96,8 @@ made_up_shared_socket::receiving::await_resume() {
     return {next.what, std::move(room_)};
   auto what = *next.what;
   const std::size_t size = std::min<std::size_t>(next.bytes.size(), room_.tailroom());
-  std::memcpy(room_.spare().data(), next.bytes.data(), size);
+  if (size != 0) // an empty datagram has no address to copy from
+    std::memcpy(room_.spare().data(), next.bytes.data(), size);
   room_.commit(size);
   what.truncated |= size < next.bytes.size();
   what.size = size;

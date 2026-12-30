@@ -218,7 +218,8 @@ io::completion<cores_socket::info> cores_socket::receiving::await_resume() {
   if (got) {
     const auto spare = room_.spare();
     const std::size_t came = from.room.size(), size = std::min(came, spare.size());
-    std::memcpy(spare.data(), from.room.bytes().data(), size);
+    if (size != 0) // a lease without room has no address
+      std::memcpy(spare.data(), from.room.bytes().data(), size);
     room_.commit(size);
     got->truncated |= size < came;
     got->size = size;
