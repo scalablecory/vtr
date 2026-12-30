@@ -856,8 +856,16 @@ answers (`quickack`, `machine/wire.py`). Three more things were in the count:
   every statement prepared. Now PostgreSQL's log says when each has (`warmed.py`). Tokio
   passed alone before too (3 of 3).
 
-vtr from before its batches, which does wait for its first 64 answers, fails in 2 of 2
-whole contracts, so the count still finds a server that waits too often.
+With the new count, whole http1 contracts in QEMU pass 6 of 6 times with ASP.NET Core, 2
+of 2 with Tokio and 2 of 2 with vtr. vtr from before its batches, which does wait for its
+first 64 answers, fails there and in WSL with 4 or 5 trips for 500 queries. On Hyper-V, in
+`vtr-test`, all 30 runs with the three servers on Windows pass (two parts, five ways).
+What only WSL and Linux can tell apart is a server that stands still for more than 0.4 s
+between two statements of one batch; in the machine the case names that as the other
+cause.
+
+tcpdump missed packets with its own settings, once a trip of `/updates` among them. The
+count now fails when either side says that it has more than the capture shows.
 
 ## An open case of a batch
 
