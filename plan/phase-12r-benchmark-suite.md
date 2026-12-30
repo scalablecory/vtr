@@ -216,6 +216,8 @@ for each core. For the owner: point it at any server and read the table.
           `beside.exe join` calls both, and two secrets come before a database is called
           (`join_test.py`, against a machine that is made up).
     - [ ] The same with the image: it takes no parked connections yet.
+    - [ ] Without a test: `beside.exe join` ends a connection when nobody confirmed its
+          bytes for 10 s, and ends itself with a message after a fault of its own.
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
