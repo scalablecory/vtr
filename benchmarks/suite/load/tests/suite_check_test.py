@@ -160,6 +160,16 @@ class Test(unittest.TestCase):
         part.run(['me', 'buy'], ['h2'])
         self.assertEqual(part.cells['buy h2'], 'it did not start: the port is taken')
 
+    def test_a_machine_that_another_run_has_is_asked_for_once(self):
+        part = MadeUp(self.folder)
+        with mock.patch.object(part, 'start', side_effect=suite.on_hyperv.InUse(
+                'vtr-test is in use since 12:41 (process 7)')) as start:
+            part.run(['me', 'two', 'buy'], ['h2'])
+        self.assertEqual(start.call_count, 1)
+        self.assertEqual(part.cells, dict.fromkeys(
+            ('me h2', 'two h2', 'buy h2'),
+            'it did not start: vtr-test is in use since 12:41 (process 7)'))
+
     def test_a_load_without_a_result_or_an_end_gives_its_reason(self):
         part = MadeUp(self.folder, does=lambda file: None)
         part.run(['me'], ['h2'])

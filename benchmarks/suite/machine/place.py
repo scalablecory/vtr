@@ -31,9 +31,7 @@ CORES = 2
 # databases, so they are in its memory too: that is why it has more.
 MACHINES = {'vtr-test': (3600, 4096), 'vtr-databases': (43200, 2048)}
 QEMU = 'qemu'  # a trial without Windows, for servers in WSL
-LOCKS = '/tmp'  # one for all checkouts, whatever VTR_BENCH says
 SYSTEM = re.compile(r'(\S+), (\d+) cores, (\d+) MiB, data on (.+)')  # as machine.py says it
-held = []  # the lock of the machine, until this program has ended
 SETS = 2  # of the databases at once, by the machine's memory; one where they are in it
 
 
@@ -160,9 +158,6 @@ def take(name, windows, folder=FOLDER):
         raise database.Missing('the databases\' machine has no disk yet: '
                                'benchmarks/suite/machine/make_disk.py --folder %s makes it' %
                                os.path.relpath(folder))
-    if name != QEMU:  # there is one of that name; a trial in QEMU has its own
-        held.append(database.lock(os.path.join(LOCKS, 'vtr-%d-%s.lock' % (os.getuid(), name)),
-                                  'the machine ' + name))
     print('starting the databases\' machine (%s)' % name, file=sys.stderr, flush=True)
     its, pairs = machine_of(name, folder)
     its.__enter__()

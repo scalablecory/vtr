@@ -36,6 +36,7 @@ It ends with 0 when all rows have a number, with 1 when one has none, and with 2
 begin.
 """
 import argparse
+import collections
 import concurrent.futures
 import contextlib
 import dataclasses
@@ -232,6 +233,18 @@ class Measured(conformance.Shop):
         self.look_at_databases()
         super().start()
         self.look_at_settings()
+
+    def words(self):
+        """The last lines of the server and of memcached, and those of PostgreSQL that tell a
+        failure. They are gone when it stops."""
+        out = []
+        for file in (os.path.join(self.data.sockets, 'server.log'), *self.data.logs()):
+            signs = ('ERROR:', 'FATAL:', 'PANIC:') if file.endswith('postgres.log') else ('',)
+            with contextlib.suppress(FileNotFoundError), \
+                    open(file, encoding='utf-8', errors='replace') as f:
+                out += collections.deque(
+                    (line for line in f if any(sign in line for sign in signs)), 200)
+        return ''.join(out)
 
     def look_at_settings(self):
         """Asks PostgreSQL itself. Raises database.Missing when it runs as for conformance.py, which
@@ -695,7 +708,8 @@ class Suite:
 
     @contextlib.contextmanager
     def running(self, name):
-        """A fresh server before fresh databases, with this program on the tool's processors."""
+        """A fresh server before fresh databases, with this program on the tool's processors.
+        said-NAME.txt gets what they said: why an answer was a 503, nobody else knows."""
         speaks = self.speaks(name)
         conformance.without = [way for way in suite_page.WAYS if way not in speaks]
         allowed = os.sched_getaffinity(0)
@@ -714,7 +728,12 @@ class Suite:
                 os.sched_setaffinity(0, self.division.tool)
                 yield shop
             finally:
-                shop.stop()
+                try:
+                    if words := shop.words():
+                        with open(self.path('said-%s.txt' % name), 'a', encoding='utf-8') as f:
+                            f.write('== a start that ended at %s\n%s\n' % (time.ctime(), words))
+                finally:
+                    shop.stop()
         finally:
             os.sched_setaffinity(0, allowed)
 
@@ -946,6 +965,12 @@ class Suite:
                     if not isinstance(rate, int):
                         out.without[name, suite_page.share_row(int(share), way)] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
+            for turn in range(self.starts):
+                old = read_json(self.path('failed/%s.json' % os.path.basename(
+                    self.base(name, turn))))
+                if old and old['failed']:
+                    out.repeated.append('%s %d: %s' % (suite_page.TITLES[name], turn + 1,
+                                                       old['failed']))
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
                                          judged.get(self.of[name].name, {})))

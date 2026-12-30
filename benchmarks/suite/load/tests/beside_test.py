@@ -5,6 +5,7 @@ to an end says at once, or when the patience is over, what was missing. Nothing 
 Usage: beside_test.py
 """
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -16,6 +17,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '../..'))
 import beside  # noqa: E402
 import database  # noqa: E402
+import on_windows  # noqa: E402
 
 # Says what its first argument has of "ports are there" ('L', whether HTTP/3's is too), and which
 # ports it has on Windows when it is asked for them.
@@ -120,6 +122,18 @@ class StarterTest(unittest.TestCase):
                          '/temp/vtr-suite/one' + its)
         self.assertEqual(made, ['ours'])
         self.assertEqual(beside.starter('/tree/build/shop.exe'), 'ours')
+
+    def test_a_port_of_a_server_is_none_that_windows_gives_to_a_connection(self):
+        """Read from the source: only Windows runs it, and there the clash comes by chance."""
+        with open(os.path.join(HERE, '../../servers/beside/Beside.cs'), encoding='utf-8') as f:
+            source = f.read()
+        drawn = re.findall(r'port = Random\.Shared\.Next\((\d+), (\d+)\);', source)
+        self.assertEqual(len(drawn), 1, 'the range is not where this looks for it')
+        first, end = map(int, drawn[0])
+        self.assertGreater(first, 1023)
+        self.assertGreater(end - first, 10_000)
+        self.assertLessEqual(end, on_windows.FIRST)
+        self.assertNotRegex(source, r'TcpListener\([^)]*, 0\)')  # 0: Windows chooses one of its own
 
 
 if __name__ == '__main__':
