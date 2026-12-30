@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,6 +16,9 @@
 #include <vtr/time/time.hpp>
 
 namespace load {
+namespace windows {
+class wsl_script;
+}
 
 // What a server had computed at a moment: its processes and their children.
 struct server_times {
@@ -65,6 +69,16 @@ struct allowance {
 [[nodiscard]] allowance allowance_of(std::span<const processor_set> first,
                                      std::span<const processor_set> others);
 
+// What ../looks.py says of programs in WSL to one on Windows, up to its "end".
+struct look_from_wsl {
+  server_times times;
+  holding holds;
+  std::vector<processor_set> first;  // the first threads of the processes
+  std::vector<processor_set> others; // the other threads
+};
+// Nothing when a line has another form than that script gives it.
+[[nodiscard]] std::optional<look_from_wsl> read_look(std::string_view text);
+
 // "0-3,8": the processors of a set by their numbers.
 [[nodiscard]] std::string numbers_text(const processor_set& which);
 
@@ -91,6 +105,10 @@ public:
   // program of somebody else, into which this one cannot look.
   [[nodiscard]] static std::expected<server_process, std::string>
   behind(const vtr::io::ipv6_endpoint& at, port_kind kind = port_kind::tcp);
+  // The programs that listen at these ports of 127.0.0.1, as one. Nothing when one of them is not
+  // seen. On Windows they are looked for in WSL, by a script that stays there as long as this
+  // object, and what is told of such a one is until_now(), holds(), processors() and given().
+  [[nodiscard]] static std::optional<server_process> at_all(std::span<const std::uint16_t> ports);
   // The error: which of the numbers is no process.
   [[nodiscard]] static std::expected<server_process, std::string> named(std::vector<int> numbers);
   // This program.
@@ -130,6 +148,7 @@ private:
   std::vector<int> processes_; // without their children
   std::string name_;
   std::size_t hidden_ = 0;
+  std::shared_ptr<windows::wsl_script> in_wsl_; // who looks at them there; on Windows alone
 };
 
 // The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and tcp6,

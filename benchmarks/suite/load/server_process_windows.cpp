@@ -229,6 +229,11 @@ std::set<int> listening_programs(const vtr::io::ipv6_endpoint& at, port_kind kin
 
 std::string file_name(const std::string& path) { return path.substr(path.rfind('\\') + 1); }
 
+std::optional<look_from_wsl> look_there(windows::wsl_script& script) {
+  const std::optional<std::string> said = script.ask();
+  return said ? read_look(*said) : std::nullopt;
+}
+
 } // namespace
 
 std::string text_of(const std::string& path) {
@@ -264,6 +269,18 @@ std::expected<server_process, std::string> server_process::behind(const vtr::io:
   return out;
 }
 
+std::optional<server_process> server_process::at_all(std::span<const std::uint16_t> ports) {
+  std::vector<std::string> command = {"python3", VTR_SUITE_LOOKS};
+  for (const std::uint16_t each : ports)
+    command.push_back(std::to_string(each));
+  server_process out;
+  out.in_wsl_ = std::make_shared<windows::wsl_script>(command);
+  out.name_ = "programs in WSL";
+  if (!out.in_wsl_->ready())
+    return std::nullopt;
+  return out;
+}
+
 std::expected<server_process, std::string> server_process::named(std::vector<int> numbers) {
   for (const int each : numbers)
     if (!runs(look_into(each)))
@@ -284,6 +301,12 @@ server_process server_process::this_one() {
 
 processor_set server_process::given() const {
   processor_set out;
+  if (in_wsl_) {
+    if (const auto seen = look_there(*in_wsl_))
+      for (const processor_set& each : seen->first)
+        out |= each;
+    return out;
+  }
   int last = 0;
   for (const thread_entry& each : threads_of({processes_.begin(), processes_.end()}))
     if (std::exchange(last, each.process) != each.process) // the first of a process
@@ -343,6 +366,10 @@ std::vector<int> server_process::numbers() const {
 }
 
 std::optional<server_times> server_process::until_now() const {
+  if (in_wsl_) {
+    auto seen = look_there(*in_wsl_);
+    return seen ? std::optional(std::move(seen->times)) : std::nullopt;
+  }
   const std::set<int> family = family_of(processes_);
   if (!all_run(processes_, family))
     return std::nullopt;
@@ -362,6 +389,10 @@ std::optional<server_times> server_process::until_now() const {
 }
 
 std::optional<holding> server_process::holds() const {
+  if (in_wsl_) {
+    const auto seen = look_there(*in_wsl_);
+    return seen ? std::optional(seen->holds) : std::nullopt;
+  }
   const std::set<int> family = family_of(processes_);
   if (!all_run(processes_, family))
     return std::nullopt;
@@ -385,6 +416,10 @@ void server_process::join(const server_process& other) {
 }
 
 allowance server_process::processors() const {
+  if (in_wsl_) {
+    const auto seen = look_there(*in_wsl_);
+    return seen ? allowance_of(seen->first, seen->others) : allowance{};
+  }
   std::vector<processor_set> first;
   std::vector<processor_set> others;
   int last = 0;

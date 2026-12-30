@@ -29,7 +29,6 @@ import textwrap
 import time
 
 import database
-import on_windows
 import readable
 import suite
 import suite_page
@@ -187,7 +186,7 @@ class Part:
         stores = ROWS[row].options[1] not in ('plaintext', 'json', 'cached-queries')
         try:
             return fault_of(readable.read(base + '.json'), '--server-cpu' in ROWS[row].options,
-                            stores and not self.made.on_windows)  # the page says that it is so
+                            stores)
         except readable.Unreadable as why:
             return str(why)
 
@@ -278,7 +277,7 @@ def tables_of(folder, windows):
         if there != windows and not any(cells.values()):
             continue
         lines, whole = table_of(cells, list(suite.SERVERS), list(ROWS), list(WAYS))
-        out += ['', 'ON WINDOWS. ' + on_windows.NOT_TOLD, ''] if there else ['ON LINUX', '']
+        out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
         out += lines
         good = whole if there == windows else good
     return out, good

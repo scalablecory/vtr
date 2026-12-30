@@ -22,6 +22,8 @@ set_source_files_properties(built_linux.cpp built_windows.cpp PROPERTIES COMPILE
   VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
 set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
   VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
+set_source_files_properties(server_process_windows.cpp PROPERTIES COMPILE_DEFINITIONS
+  VTR_SUITE_LOOKS="${CMAKE_CURRENT_SOURCE_DIR}/../looks.py")
 if(TARGET load) # what a result says of the program that measured
   string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
   add_custom_command(TARGET load POST_BUILD
@@ -56,7 +58,7 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
-  foreach(name compare_test compare_odds_test connections_test suite_test suite_long_test
+  foreach(name compare_test compare_odds_test connections_test looks_test suite_test suite_long_test
       suite_check_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)

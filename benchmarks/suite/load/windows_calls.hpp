@@ -3,6 +3,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,25 @@ using handle = std::unique_ptr<void, close_handle>;
 // goes to this program's.
 // Throws: std::system_error when it cannot be started.
 [[nodiscard]] script_answer ask_wsl(const std::vector<std::string>& command);
+
+// A script in WSL that says "ready" and then answers questions, a line each, until this ends.
+class wsl_script {
+public:
+  // Throws: std::system_error when it cannot be started.
+  explicit wsl_script(const std::vector<std::string>& command);
+  // The lines up to "end", without that; nothing when it has said another last word or has ended.
+  [[nodiscard]] std::optional<std::string> ask();
+  [[nodiscard]] bool ready() const noexcept { return ready_; }
+
+private:
+  // Up to the end of a line. False when the script has ended.
+  bool read_line(std::string& line);
+
+  handle to_;
+  handle from_;
+  std::string rest_; // read, and not yet taken
+  bool ready_ = false;
+};
 
 // Windows counts what a thread computes in cycles of a clock that never changes its pace, and else
 // in ticks of 15.6 ms.

@@ -211,14 +211,10 @@ class Test(unittest.TestCase):
             part.run([row], ['h2'])
             self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
 
-    def test_on_windows_the_page_says_what_is_not_told_and_linux_keeps_its_cells(self):
-        def without_the_databases(file):
-            its = right()
-            its['loads'][0]['runs'][0]['databases_share'] = None
-            suite.keep_json(file, its)
-        linux = MadeUp(self.folder, does=without_the_databases)
+    def test_windows_has_a_table_of_its_own_and_linux_keeps_its_cells(self):
+        linux = MadeUp(self.folder, does=lambda file: None)
         linux.run(['me'], ['h2'])
-        self.assertEqual(linux.cells['me h2'], 'the load tool does not say: databases share')
+        self.assertEqual(linux.cells['me h2'], 'it has no such page')
 
         kept = {name: its.program for name, its in suite.SERVERS.items()}
         many = suite_check.ROWS['many']
@@ -231,7 +227,7 @@ class Test(unittest.TestCase):
         suite_check.take_windows()
         self.assertIn('10000', many.options)
         self.assertTrue(all(its.program.endswith('.exe') for its in suite.SERVERS.values()))
-        part = MadeUp(self.folder, does=without_the_databases)
+        part = MadeUp(self.folder)
         self.assertEqual(part.cells, {})
         part.made.strayed = lambda shop: False
         part.run(['me'], ['h2'])
@@ -239,8 +235,7 @@ class Test(unittest.TestCase):
         self.assertEqual(suite.read_json(linux.file), linux.cells)
         lines, _ = suite_check.tables_of(self.folder, windows=True)
         self.assertEqual(sum(line.startswith('WHAT WORKS') for line in lines), 2)
-        self.assertTrue(any(line.startswith('ON WINDOWS. ' + on_windows.NOT_TOLD)
-                            for line in lines))
+        self.assertLess(lines.index('ON LINUX'), lines.index('ON WINDOWS'))
 
     def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
         beside = on_windows.beside

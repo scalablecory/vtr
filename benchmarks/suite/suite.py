@@ -701,7 +701,7 @@ class Suite:
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else judged.get(name, {})))
         if self.on_windows:
-            out.said.append(on_windows.NOT_TOLD)
+            out.said.append(on_windows.PLACE)
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))

@@ -16,8 +16,8 @@ import beside
 
 TREE = 'build/windows-clang'
 LOAD = TREE + '/vtr/load/load.exe'
-NOT_TOLD = ('On Windows nobody tells how busy the databases were, nor where in the computer they '
-            'ran: a server that was not full may have waited for them.')
+PLACE = ('The databases ran in WSL, whose processors Windows puts where it likes: at times they '
+         'may have stood in the way of the server or the load tool.')
 # Options of the load tool whose value is a file's name.
 FILES = ('--trust', '--result')
 NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'

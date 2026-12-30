@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 #include <system_error>
+#include <utility>
 #include <x86intrin.h>
 
 namespace load::windows {
@@ -88,21 +89,31 @@ std::string program_of(int process) {
   return narrow({name.data(), size});
 }
 
-script_answer ask_wsl(const std::vector<std::string>& command) {
-  SECURITY_ATTRIBUTES inherited{sizeof inherited, nullptr, TRUE};
+namespace {
+
+SECURITY_ATTRIBUTES inherited{sizeof inherited, nullptr, TRUE};
+
+// A pipe between us and a program that is started next, which gets `theirs` alone.
+struct pipe_ends {
+  handle ours;
+  handle theirs;
+};
+pipe_ends make_pipe(bool we_read) {
   HANDLE ends[2]{};
   if (!::CreatePipe(&ends[0], &ends[1], &inherited, 0))
     raise_last("a pipe to WSL");
-  const handle from = own(ends[0]);
-  handle to = own(ends[1]);
-  ::SetHandleInformation(from.get(), HANDLE_FLAG_INHERIT, 0);
-  const handle nothing = own(
-      ::CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING, 0, nullptr));
+  pipe_ends out{own(ends[we_read ? 0 : 1]), own(ends[we_read ? 1 : 0])};
+  ::SetHandleInformation(out.ours.get(), HANDLE_FLAG_INHERIT, 0);
+  return out;
+}
+
+// Runs a program of WSL, and returns its process here.
+handle start_in_wsl(const std::vector<std::string>& command, HANDLE input, HANDLE output) {
   STARTUPINFOW how{};
   how.cb = sizeof how;
   how.dwFlags = STARTF_USESTDHANDLES;
-  how.hStdInput = nothing.get();
-  how.hStdOutput = to.get();
+  how.hStdInput = input;
+  how.hStdOutput = output;
   how.hStdError = ::GetStdHandle(STD_ERROR_HANDLE);
   std::wstring line;
   add_word(line, L"wsl.exe");
@@ -116,15 +127,63 @@ script_answer ask_wsl(const std::vector<std::string>& command) {
   if (!::CreateProcessW(program.c_str(), line.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
                         nullptr, system.data(), &how, &started))
     raise_last("wsl.exe");
-  const handle process = own(started.hProcess);
-  const handle thread = own(started.hThread);
-  to.reset(); // the pipe ends when the program has
+  (void)own(started.hThread);
+  return own(started.hProcess);
+}
+
+// Adds what comes next. False when the other end is closed.
+bool read_more(const handle& from, std::string& out) {
+  std::array<char, 4096> part;
+  DWORD got = 0;
+  if (!::ReadFile(from.get(), part.data(), static_cast<DWORD>(part.size()), &got, nullptr))
+    return false;
+  out.append(part.data(), got);
+  return got != 0;
+}
+
+} // namespace
+
+wsl_script::wsl_script(const std::vector<std::string>& command) {
+  pipe_ends input = make_pipe(false);
+  pipe_ends output = make_pipe(true);
+  (void)start_in_wsl(command, input.theirs.get(), output.theirs.get());
+  to_ = std::move(input.ours);
+  from_ = std::move(output.ours);
+  output.theirs.reset(); // the pipe ends when the script has
+  std::string line;
+  ready_ = read_line(line) && line == "ready";
+}
+
+bool wsl_script::read_line(std::string& line) {
+  std::size_t end = 0;
+  while ((end = rest_.find('\n')) == std::string::npos)
+    if (!read_more(from_, rest_))
+      return false;
+  line = rest_.substr(0, end);
+  rest_.erase(0, end + 1);
+  return true;
+}
+
+std::optional<std::string> wsl_script::ask() {
+  DWORD written = 0;
+  if (!::WriteFile(to_.get(), "\n", 1, &written, nullptr))
+    return std::nullopt;
+  std::string out;
+  for (std::string line; read_line(line) && line != "gone"; out += line + '\n')
+    if (line == "end")
+      return out;
+  return std::nullopt;
+}
+
+script_answer ask_wsl(const std::vector<std::string>& command) {
+  const handle nothing = own(
+      ::CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ, &inherited, OPEN_EXISTING, 0, nullptr));
+  pipe_ends output = make_pipe(true);
+  const handle process = start_in_wsl(command, nothing.get(), output.theirs.get());
+  output.theirs.reset(); // the pipe ends when the program has
   script_answer out;
-  std::array<char, 1024> part;
-  for (DWORD got = 0;
-       ::ReadFile(from.get(), part.data(), static_cast<DWORD>(part.size()), &got, nullptr) &&
-       got != 0;)
-    out.text.append(part.data(), got);
+  while (read_more(output.ours, out.text)) {
+  }
   ::WaitForSingleObject(process.get(), INFINITE);
   DWORD status = 1;
   ::GetExitCodeProcess(process.get(), &status);

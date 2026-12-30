@@ -248,6 +248,21 @@ std::expected<server_process, std::string> server_process::behind(const vtr::io:
   return out;
 }
 
+std::optional<server_process> server_process::at_all(std::span<const std::uint16_t> ports) {
+  std::optional<server_process> all;
+  for (const std::uint16_t port : ports) {
+    const auto one = behind(vtr::io::ipv6_endpoint(
+        vtr::io::ipv4_endpoint(vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port)));
+    if (!one)
+      return std::nullopt;
+    if (all)
+      all->join(*one);
+    else
+      all = *one;
+  }
+  return all;
+}
+
 std::expected<server_process, std::string> server_process::named(std::vector<int> numbers) {
   for (const int each : numbers)
     if (!line_of(each))
