@@ -40,6 +40,7 @@ DOUBTS = (SLOWER, BUSY, MEMORY, "the server's open files still grew",
 NOTED = ('not warmed up', 'a thread of the server was full', 'the server stood in line',
          'the tool stood in line', 'the databases were full', 'the tool was full',
          'the tool was busy', 'the tool was late', 'the tool lost datagrams')
+WAITED = 'the server stood in line', 'the tool stood in line'  # behind other programs
 SECOND = 1_000_000_000  # ns: how late an answer of a shop's page is one that nobody waited for
 LATE = 'answers came after more than a second'
 # In bytes, over the second half of a run, in which memcached may still fill its 256 MiB.
@@ -80,6 +81,8 @@ def doubts_of(start):
             out.append(next((doubt for doubt in DOUBTS if each.startswith(doubt)),
                             re.sub(r'^[\d,]+ ', 'requests: ', each)))
     out += of_the_load(load) + (consumed.found_in(start['disk']) if start.get('disk') else [])
+    if any(each.startswith(WAITED) for each in load['doubts']):  # so nobody knows whose they are
+        out = [BUSY if each in (STOOD, LATE) else each for each in out]
     return list(dict.fromkeys(out))
 
 
@@ -102,7 +105,7 @@ def said_of(starts):
                 doubt, ' That can also be a server that fills its pools: a longer run tells.'
                 if doubt == MEMORY else ''))
             good = False
-        elif doubt == SLOWER and any(BUSY in each for each in found):
+        elif doubt in (SLOWER, STOOD, LATE) and any(BUSY in each for each in found):
             out.append('%s once, and in the other run the computer was busy: that does not tell '
                        'whose it is.' % doubt)
             good = False
@@ -112,7 +115,7 @@ def said_of(starts):
     busy = sum(BUSY in each for each in found)
     if busy == len(starts):
         out.append('other programs had its processors%s, so nobody knows whether it became '
-                   'slower.' % (' in both runs' if busy == 2 else ''))
+                   'slower or stood still.' % (' in both runs' if busy == 2 else ''))
         good = False
     return out or ['nothing was found against it.'], good
 

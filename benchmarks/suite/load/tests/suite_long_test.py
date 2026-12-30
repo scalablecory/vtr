@@ -129,7 +129,7 @@ class LongTest(suite_test.InAFolder):
         self.assertEqual(made.made[3:], ['aspnet', 'tokio', 'vtr'])
         self.assertFalse(good)
         self.assertIn('Tokio: other programs had its processors in both runs, so nobody knows '
-                      'whether it became slower.\n', page)
+                      'whether it became slower or stood still.\n', page)
         self.assertIn('vtr: nothing was found against it.\n', page)  # the second run was quiet
         self.assertIn('ASP.NET Core: the answers became slower once, and in the other run the '
                       'computer was busy: that does not tell whose it is.\n', page)
@@ -184,6 +184,10 @@ class LongTest(suite_test.InAFolder):
         self.assertIn('ASP.NET Core: nothing was found against it.\n', page)
         return page
 
+    def is_clean(self, page):
+        """Of a page that has a doubt in one of two runs, `good` is true as well."""
+        self.assertEqual(page.count(': nothing was found against it.\n'), 3)
+
     def is_doubted(self, doubt, **what):
         page = self.twice(**what)
         self.assertIn('\nTokio: %s, IN BOTH RUNS.' % doubt, page)
@@ -207,8 +211,21 @@ class LongTest(suite_test.InAFolder):
                            most_ns=ns)
             return change
         self.is_doubted('answers came after more than a second', faults=late(1_000_000_001))
-        _, good = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): late(1_000_000_000)}))
-        self.assertTrue(good)
+        page, _ = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): late(1_000_000_000)}))
+        self.is_clean(page)
+
+    def test_a_stop_while_others_had_the_processors_is_nobodys(self):
+        stood = 'hardly an answer from 3 to 6 s'
+        page, good = self.run_it(MadeUpLong(self.folder, {
+            ('vtr', 1): [stood, 'the server stood in line'], ('vtr', 2): [stood],
+            ('tokio', 1): [stood, 'the tool stood in line'],
+            ('tokio', 2): [stood, 'the tool stood in line'],
+            ('aspnet', 1): [MEMORY, 'the tool stood in line'], ('aspnet', 2): [MEMORY]}))
+        self.assertFalse(good)
+        self.assertIn('vtr: hardly an answer once, and in the other run the computer was busy: '
+                      'that does not tell whose it is.\n', page)
+        self.assertIn('Tokio: other programs had its processors in both runs', page)
+        self.assertIn("ASP.NET Core: the server's memory still grew, IN BOTH RUNS.", page)
 
     def test_the_memory_of_the_databases_is_the_servers_too(self):
         def grew(by):
@@ -218,8 +235,8 @@ class LongTest(suite_test.InAFolder):
                                  {**last, 'databases_memory': 400_000_000 + by}]
             return change
         self.is_doubted("the databases' memory still grew", faults=grew(300_000_001))
-        page, good = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): grew(300_000_000)}))
-        self.assertTrue(good)
+        page, _ = self.run_it(MadeUpLong(self.folder, faults={('vtr', 1): grew(300_000_000)}))
+        self.is_clean(page)
         self.assertRegex(page, r'\n  vtr, run 1 .* 71   100 MB to 700 MB\n')
 
     def test_a_disk_without_room_for_the_longest_run_is_refused_before_it(self):
@@ -253,11 +270,12 @@ class LongTest(suite_test.InAFolder):
         self.is_doubted('the server wrote files', disks=disk(wrote=5_000_001))
         self.is_doubted('tables grew whose rows stay as many', disks=disk(
             [[0, 100, 300, 0], [600, 200, 402, 0], [1200, 300, 553, 0]]))
-        _, good = self.run_it(MadeUpLong(self.folder, disks={
+        page, _ = self.run_it(MadeUpLong(self.folder, disks={
             ('vtr', 1): disk(files=5_000_000, wrote=5_000_000),
             ('tokio', 1): disk([[0, 100, 300, 0], [600, 200, 402, 0], [1200, 300, 552, 0]]),
-            ('aspnet', 1): disk(wrote=None) | {'written': [0, None]}}))
-        self.assertTrue(good)
+            ('aspnet', 1): disk(wrote=None)}))
+        self.is_clean(page)
+        self.assertIn('; the server itself wrote what nobody saw. Free: ', page)
 
     def test_the_page_says_what_a_run_took_of_the_disks(self):
         page, _ = self.run_it(MadeUpLong(self.folder))
