@@ -5,6 +5,7 @@ tool runs; suite.py FOLDER --starts 1 tries those.
 
 Usage: suite_test.py
 """
+import collections
 import contextlib
 import io
 import json
@@ -20,8 +21,10 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
+import connections  # noqa: E402
 import database  # noqa: E402
 import suite  # noqa: E402
+import suite_long  # noqa: E402
 import suite_page  # noqa: E402
 import suite_rows  # noqa: E402
 
@@ -122,8 +125,42 @@ class MadeUp(Warming, suite.Suite):
         return 0
 
 
+class Looks(MadeUp):
+    """Its rates are looked for: none is found for 75 %, nor for the server `slow`, and `gone` is a
+    way without an answer."""
+    rates_of, gone, slow = suite.Suite.rates_of, '', ''
+
+    def begin_warming(self):
+        super().begin_warming()
+        self.looked = []
+
+    def ask(self, name, shop, way, said, *options):
+        if '--server-cpu' not in options:
+            return super().ask(name, shop, way, said, *options)
+        self.looked.append((way, *(options[options.index(each) + 1] for each in (
+            '--server-cpu', '--seconds', '--seconds-at-most'))))
+        if way == self.gone:
+            said.write('load: it gave no answer\n')
+            return 1
+        its = compare_test.result(10, 1_000_000, rate=1000)
+        its['shop'].update(began='1')
+        its['began'] = '2027-01-05T00:00:00Z'
+        shares = [int(each) for each in self.looked[-1][1].split(',')]
+        its['loads'] = [json.loads(json.dumps(its['loads'][0])) for _ in shares]
+        for load, share in zip(its['loads'], shares, strict=True):
+            load['asked'].update(server_cpu=share, rate=share * (10 + len(way)))
+            if share == 75 or name == self.slow:
+                load.update(runs=[], missing='too slow')
+        suite.keep_json(options[options.index('--result') + 1], its)
+        return 0
+
+
 class MadeUpTrial(MadeUp, suite.Trial):
     rates_of = suite.Trial.rates_of
+
+
+class TrialThatLooks(Looks, suite.Trial):
+    rates_of, searches = suite.Trial.rates_of, True
 
 
 def quiet(*_):
@@ -201,28 +238,6 @@ class SuiteTest(InAFolder):
             '  vtr, 75 % of its processors by h2c: no rate was found: it was too slow'])
 
     def test_the_rates_are_looked_for_by_each_way_on_one_warm_server(self):
-        class Looks(MadeUp):
-            rates_of = suite.Suite.rates_of
-            looked = []
-
-            def ask(self, name, shop, way, said, *options):
-                if '--server-cpu' not in options:
-                    return super().ask(name, shop, way, said, *options)
-                self.looked.append((way, *(options[options.index(each) + 1] for each in (
-                    '--server-cpu', '--seconds', '--seconds-at-most'))))
-                if way == gone:
-                    said.write('load: it gave no answer\n')
-                    return 1
-                its = compare_test.result(10, 1_000_000, rate=1000)
-                its['shop'].update(began='1')
-                its['began'] = '2027-01-05T00:00:00Z'
-                its['loads'] = [json.loads(json.dumps(its['loads'][0])) for _ in range(3)]
-                for load, share in zip(its['loads'], (25, 50, 75), strict=True):
-                    load['asked'].update(server_cpu=share, rate=share * (10 + len(way)))
-                its['loads'][2].update(runs=[], missing='too slow')
-                suite.keep_json(options[options.index('--result') + 1], its)
-                return 0
-        gone = ''
         made = Looks(self.folder, servers=('vtr',), ways=('http1', 'h2c'))
         os.makedirs(self.folder)
         with contextlib.redirect_stdout(io.StringIO()):
@@ -235,7 +250,7 @@ class SuiteTest(InAFolder):
             made.rates_of('vtr')  # it is kept
             self.assertEqual(len(made.looked), 2)
             os.remove(made.path('rates-vtr.json'))
-            gone = 'h2c'
+            made.gone = 'h2c'
             with self.assertRaisesRegex(suite.Cannot, 'of vtr by h2c were not found: .*no answer'):
                 made.rates_of('vtr')
 
@@ -429,9 +444,15 @@ class SuiteTest(InAFolder):
         none, _ = self.run_it(MadeUp(self.folder + '-2', starts=1))
         self.assertNotIn('orders in the database', none)
 
-    def test_five_starts_are_too_few_for_a_page_of_three_servers(self):
+    def test_five_starts_are_too_few_for_a_page_of_three_servers_and_six_are_enough(self):
+        told = 'THE PAGE WILL NOT SAY WHO IS FASTER: that takes --starts 6 or more.'
         page, _ = self.run_it(MadeUp(self.folder, starts=5))
-        self.assertIn('too few for a chance of 1 in 300', page.splitlines()[0])
+        self.assertEqual(page.splitlines()[0],
+                         'No verdict on these servers: 5 and 5 starts: take 6 of each, in turns.')
+        self.assertLess(self.said.index(told), self.said.index('starts, about'))
+        page, _ = self.run_it(MadeUp(self.folder + '-6', starts=6))
+        self.assertRegex(page.splitlines()[0], '^Tokio answers .* more requests a second than vtr')
+        self.assertNotIn(told, self.said)
 
     def test_what_is_there_is_not_measured_again(self):
         self.run_it(MadeUp(self.folder, starts=2))
@@ -657,7 +678,8 @@ class SuiteTest(InAFolder):
         division = [its.server, its.tool, its.databases]
 
         def keep(**servers):
-            suite.keep_json(file, {'division': division, 'servers': servers})
+            suite.keep_json(file, {'division': division, 'servers': {
+                **dict.fromkeys(suite.programs_of.LOOKED_FOR, plain), **servers}})
         keep(tokio={**ours, 'note': 'With 32 it was calmer.'}, vtr=plain, aspnet=plain)
         asked = suite.asked_for(words)
         self.assertEqual((asked.given['tokio'], asked.given['vtr']), (ours, suite.PLAIN))
@@ -674,6 +696,13 @@ class SuiteTest(InAFolder):
         with self.assertRaisesRegex(suite.Cannot, 'has no settings for aspnet: '):
             suite.asked_for(words)
         self.assertEqual(suite.asked_for([*words, '--servers', 'vtr']).given, {'vtr': suite.PLAIN})
+        # Of a file from before TechEmpower's programs had numbers of their own. Tokio's has none.
+        suite.keep_json(file, {'division': division, 'servers': dict.fromkeys(
+            suite.SERVERS, plain)})
+        with self.assertRaisesRegex(
+                suite.Cannot, 'no settings for vtr-techempower, aspnet-techempower: '):
+            suite.asked_for(words)
+        suite.asked_for([*words, '--servers', 'tokio'])
         for wrong in ({'other': plain}, {'tokio': suite.PLAIN}, {'tokio': []},
                       {'tokio': {**plain, 'note': 3}},
                       {'tokio': {**plain, 'arguments': '--connections 16'}},
@@ -685,6 +714,32 @@ class SuiteTest(InAFolder):
             suite.keep_json(file, wrong)
             with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
                 suite.asked_for(words)
+
+    def test_what_measures_on_windows_runs_at_normal_priority_and_a_trial_does_not(self):
+        beside = suite.on_windows.beside
+        for where, name in ((beside, 'at_normal_priority'), (suite, 'LOAD'),
+                            (suite.programs_of, 'folder_on_windows')):
+            self.addCleanup(setattr, where, name, getattr(where, name))
+        suite.programs_of.folder_on_windows = lambda: '/there'
+        for asked_for in (suite.asked_for, connections.asked_for, suite_long.asked_for):
+            for words, normal in ((['--windows'], True), ([], False),
+                                  (['--windows', '--try'], False)):
+                beside.at_normal_priority = not normal
+                asked_for([self.folder, *words])
+                self.assertIs(beside.at_normal_priority, normal, (asked_for.__module__, words))
+
+    def test_the_page_says_at_which_priority_its_own_starts_ran(self):
+        beside = suite.on_windows.beside
+        self.addCleanup(setattr, beside, 'at_normal_priority', beside.at_normal_priority)
+        for on_windows, normal, says in ((True, True, 1), (True, False, 0), (False, False, 0)):
+            folder = os.path.join(self.folder, '%s-%s' % (on_windows, normal))
+            for beside.at_normal_priority in (normal, not normal):  # the page made once more
+                made = MadeUp(folder, starts=1)
+                made.on_windows, made.strayed = on_windows, lambda shop: False
+                page, _ = self.run_it(made)
+                self.assertEqual(page.count(
+                    "The servers and the load tool ran at Windows' normal priority: at a low one "
+                    'Windows left them without a processor for up to half a second.'), says)
 
     def test_settings_that_were_found_on_other_processors_are_refused(self):
         file = os.path.join(self.temporary.name, 'settings.json')
@@ -787,8 +842,10 @@ class RowsTest(InAFolder):
         file = os.path.join(self.temporary.name, 'settings.json')
         given = {'arguments': ['--connections', '7'], 'environment': {'A': 'b'}}
         its = suite.asked_for([self.folder, '--division', '1/1/1']).division
-        suite.keep_json(file, {'division': [its.server, its.tool, its.databases],
-                               'servers': dict.fromkeys(suite.SERVERS, {**given, 'note': ''})})
+        fewer = {'arguments': ['--connections', '5'], 'environment': {}}
+        suite.keep_json(file, {'division': [its.server, its.tool, its.databases], 'servers': {
+            **dict.fromkeys(suite.SERVERS, {**given, 'note': 'of the shop'}),
+            **dict.fromkeys(suite.programs_of.LOOKED_FOR, {**fewer, 'note': 'of the tests'})}})
         made = suite.asked_for([self.folder, '--rows', 'db,at-once,many', '--division', '1/1/1',
                                 '--ways', 'https,h2', '--settings', file]).made
         self.assertEqual([(each.folder, each.shared, each.ways) for each in made.values()], [
@@ -797,7 +854,9 @@ class RowsTest(InAFolder):
         self.assertEqual([os.path.basename(made['db'].programs[name]) for name in suite.SERVERS],
                          ['shop', 'techempower', 'techempower'])
         nothing = {'arguments': [], 'environment': {}}
-        self.assertEqual(made['db'].given, {'vtr': given, 'tokio': nothing, 'aspnet': nothing})
+        self.assertEqual(made['db'].given, {'vtr': fewer, 'tokio': nothing, 'aspnet': fewer})
+        self.assertEqual(made['db'].notes, dict.fromkeys(('vtr', 'aspnet'), 'of the tests'))
+        self.assertEqual(made['many'].notes, dict.fromkeys(suite.SERVERS, 'of the shop'))
         self.assertEqual(made['many'].given, dict.fromkeys(suite.SERVERS, given))
         options = {}
         for name, each in made.items():
@@ -975,6 +1034,76 @@ class RowsTest(InAFolder):
             self.assertEqual('the database does not have the work' in page, not works)
         self.assertTrue(suite.Trial.conforms(made, 'vtr') == '')
 
+    def test_a_trial_looks_for_the_rates_by_one_way_on_a_server_that_warmed_up(self):
+        made = TrialThatLooks(self.folder, starts=1, ways=('http1', 'h2c'))
+        # The second one still gets faster after four pieces, and after five it is enough.
+        made.course = lambda name, start, way, number: 5000 + 1000 * number * (name == 'tokio')
+        made.slow = 'aspnet'
+        page, whole = self.run_it(made)
+        self.assertTrue(whole)
+        self.assertEqual(made.looked, [('http1', '50', '2', '2'), ('h2c', '50', '2', '2'),
+                                       ('http1', '50', '2', '2')])
+        for line in ('  50 %: 750\n', '  50 %: 650\n', '  50 %: no rate was found: too slow\n'):
+            self.assertEqual(self.said.count(line), 1, line)
+        self.assertEqual({rate for name, _, rate, _ in made.asked if name == 'aspnet'},
+                         {0, 20, 40, 60})
+        # A start for the rates and one for the rows, in which one piece is enough.
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'] * 2)
+        warmed = collections.Counter((name, start) for name, start, *_ in made.pieces)
+        self.assertEqual(sorted(count // 2 for count in warmed.values()), [1, 1, 1, 4, 4, 5])
+        self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
+        # What was found is asked by that way, and for the rest what each server holds.
+        self.assertEqual([(row, rate) for name, row, rate, _ in made.asked
+                          if name == 'tokio' and rate], [
+            ('tokio-01-common', 60), *(('tokio-01-share%d-%s' % (share, way), rate)
+                                       for way, rates in (('http1', (20, 40, 60)),
+                                                          ('h2c', (20, 650, 60)))
+                                       for share, rate in zip((25, 50, 75), rates, strict=True))])
+        self.assertEqual(json.dumps(suite.read_json(made.path('found-vtr.json'))),
+                         '{"50": 750}')
+        again = TrialThatLooks(self.folder, starts=1, ways=('http1', 'h2c'))
+        again.rates_of('vtr')
+        self.assertEqual(again.looked, [])
+        # No answer at all is a fault, on a busy computer too.
+        made = TrialThatLooks(self.folder + '-gone', starts=1, ways=('http1', 'h2c'))
+        made.gone = 'h2c'
+        page, whole = self.run_it(made)
+        self.assertFalse(whole)
+        self.assertIn('the rates of tokio by h2c were not found', page)
+
+    def test_a_trial_looks_for_the_rates_of_each_program_once(self):
+        made = suite.asked_for([self.folder, '--try', '--rows', 'me,buy,db,json,connections']).made
+        self.assertEqual([name for name, its in made.items() if its.searches], ['me', 'db'])
+        self.assertTrue(suite.asked_for([self.folder, '--try']).searches)
+
+    def test_a_trial_of_two_starts_waits_for_nobody_and_has_the_page_of_several(self):
+        def busy(*_, **__):
+            raise suite.lock.Busy('another program')
+        waited = []
+        suite.lock.measuring, suite.wait_for_quiet = busy, lambda *at: waited.append(at) or ''
+        fails = [('tokio', 1)]
+
+        def does(name, turn, row, its):
+            if (name, turn) in fails:
+                its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
+        made = MadeUpTrial(self.folder, 2, does=does)
+        page, whole = self.run_it(made)
+        self.assertFalse(whole)
+        self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet', 'aspnet', 'tokio', 'vtr'])
+        self.assertEqual(set(waited), {(0,)})
+        fails.clear()
+        again = MadeUpTrial(self.folder, 2)
+        page, whole = self.run_it(again)
+        self.assertTrue(whole)
+        self.assertEqual(again.made, ['tokio'])
+        self.assertIn('2 starts of each server in turns', page)
+        # A measurement does wait.
+        with self.assertRaises(suite.lock.Busy):
+            self.run_it(MadeUp(self.folder + '-measured', 2))
+        self.assertEqual(suite.asked_for([self.folder, '--try', '--starts', '2']).starts, 2)
+        self.assertEqual([suite.asked_for([self.folder, *words]).starts for words in (
+            (), ('--try',))], [10, 1])
+
     def test_what_a_server_is_known_not_to_have_is_no_fault_of_a_trial(self):
         self.addCleanup(setattr, suite.SERVERS['vtr'], 'speaks', suite.SERVERS['vtr'].speaks)
         suite.SERVERS['vtr'].speaks = ('http1',)
@@ -994,7 +1123,7 @@ class RowsTest(InAFolder):
         self.assertEqual(again.made, ['tokio'])
 
     def test_a_trial_and_a_measurement_are_never_in_one_folder(self):
-        made = suite.asked_for([self.folder, '--try', '--rows', 'all', '--starts', '10']).made
+        made = suite.asked_for([self.folder, '--try', '--rows', 'all']).made
         self.assertEqual(list(made), list(suite_rows.ROWS))
         self.assertEqual({(type(each), each.starts) for each in made.values()},
                          {(suite.Trial, 1)})

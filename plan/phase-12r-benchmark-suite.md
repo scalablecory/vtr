@@ -385,12 +385,12 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
   - [x] The search for the settings of each: `benchmarks/suite/connections.py` tries them
-        in the same way for each server and writes them for `suite.py --settings`.
-  - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
-        alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
-  - [ ] No number of TechEmpower's rows counts before it has looked over their database
-        calls for ASP.NET Core and vtr, by one rule and with 18 and 100 in its list: part
-        of the baseline. Tokio keeps its entry's, one for each processor.
+        by one rule for each server, over TechEmpower's calls too
+        ([details](adhoc/phase-12r-details.md#how-each-server-reaches-its-databases)).
+    - [ ] The rule's 3 % are chosen: see on the first quiet run how much equal starts differ.
+    - [ ] The search itself on a quiet computer, before any number of TechEmpower's rows.
+  - [ ] The shops' goes by `browse` alone. For Tokio also `--lent` for each mix: with
+        orders alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).

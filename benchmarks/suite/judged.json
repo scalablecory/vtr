@@ -1,12 +1,12 @@
 {
  "vtr": {
-  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
+  "sources": "d41950b98bbbaae9f2ebe2acb79e9263b475adf3db679ba9929ddf0b59018ee9",
   "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
-   "on": "2026-12-29",
-   "commit": "0d79fa63a",
-   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found.",
+   "on": "2026-12-30",
+   "commit": "b489a35f5",
+   "says": "Yes: the shop's code is an idiomatic use of vtr's web server and clients, with the contract's statements and no shortcut found (the whole, 2026-12-29). Its eight calls are the same since then; they were read again beside the other two servers, and of vtr's libraries what changed in the clients of PostgreSQL and memcached: nothing there is made for the benchmark alone (another reader, 2026-12-30).",
    "warts": [
     "Its processor cores share no connection to PostgreSQL and no turn for a password: an order or a sign-in can wait while another core is free, and P99 shows it.",
     "With fewer than two connections to PostgreSQL for each core, an open transaction holds up all other statements of that core.",
@@ -14,23 +14,24 @@
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
     "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
     "In its favor: 19 MiB of memory for passwords are kept for each core, and over HTTP/3 each core asks for a UDP buffer of 4 MiB, where Tokio's program has one for all.",
-    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+    "The files of the machine without an operating system were not read in full by any judge."
    ]
   }
  },
  "vtr-techempower": {
-  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
-  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
+  "sources": "d41950b98bbbaae9f2ebe2acb79e9263b475adf3db679ba9929ddf0b59018ee9",
+  "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the reads of /queries and /updates go out together on one connection, a statement with a Sync for each row (postgres::batch); the rows of /cached-queries are kept once for all, by code of the server's own",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
-   "on": "2026-12-29",
-   "commit": "0d79fa63a",
-   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library.",
+   "on": "2026-12-30",
+   "commit": "b489a35f5",
+   "says": "Yes for six of TechEmpower's seven tests; no for /cached-queries, whose cache is written by hand for this server, where the rules ask for a library (the whole, 2026-12-29). That /queries and /updates now send their reads as one batch is fair: each row is a statement of its own with a Sync behind it, which the rules allow, and the other two programs send theirs together too, by NpgsqlBatch and by tokio-postgres (this change, another reader, 2026-12-30).",
    "warts": [
+    "The entry of ASP.NET Core at TechEmpower waits for each row before it asks for the next. Here all three programs send the reads of a request together, so these numbers are not those of its entry.",
     "Its processor cores share no connection to PostgreSQL, so a request can wait while another core is free, and P99 shows it.",
     "Over HTTP/3 on several cores a client whose address changes has to connect again. Its running request is lost, and it can take about a minute until it notices.",
     "A quiet connection over HTTP/2 or HTTP/3 holds some 110 KiB, by vtr's own count.",
-    "The files of the machine without an operating system were not read by the judge, and they changed after the judgement."
+    "The files of the machine without an operating system were not read in full by any judge."
    ]
   }
  },

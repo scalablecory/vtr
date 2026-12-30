@@ -19,6 +19,13 @@ VTR = 'build/%s/vtr/shop/shop' % SHIPPED
 CONNECTIONS = 20  # to PostgreSQL, until a search has found a better number
 # As the load tool names them (load/scenario.cpp).
 TECHEMPOWER = ('plaintext', 'json', 'db', 'queries', 'updates', 'cached-queries', 'fortunes')
+# The programs for these tests whose settings connections.py looks for, beside the shops.
+LOOKED_FOR = ('vtr-techempower', 'aspnet-techempower')
+
+
+def found_as(server):
+    """The name of its program for TechEmpower's tests."""
+    return server + '-techempower'
 
 
 @dataclasses.dataclass(frozen=True)

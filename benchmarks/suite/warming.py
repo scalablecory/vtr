@@ -23,17 +23,17 @@ def steady(rates):
     return bool(before) and max(last) <= (1 + FASTER) * max(before)
 
 
-def until_steady(piece):
-    """`piece()` puts the load on for one more, and gives its requests a second and whether the
-    load tool had to wait for a processor. How it went, for a file: {'seconds': of load, 'steady':
-    whether it stopped getting faster, 'rate': of the last pieces together, 'disturbed': whether
-    the tool waited in one of those, 'rates': of all}."""
+def until_steady(piece, seconds=PIECE, most=MOST):
+    """`piece()` puts the load on for `seconds` more, `most` times at most, and gives its requests a
+    second and whether the load tool had to wait for a processor. How it went, for a file:
+    {'seconds': of load, 'steady': whether it stopped getting faster, 'rate': of the last pieces
+    together, 'disturbed': whether the tool waited in one of those, 'rates': of all}."""
     rates, waited = [], []
-    while len(rates) < MOST and not steady(rates):
+    while len(rates) < most and not steady(rates):
         rate, wait = piece()
         rates.append(rate)
         waited.append(wait)
-    return {'seconds': PIECE * len(rates), 'steady': steady(rates),
+    return {'seconds': seconds * len(rates), 'steady': steady(rates),
             'rate': statistics.mean(rates[-QUIET:]), 'disturbed': any(waited[-QUIET:]),
             'rates': rates}
 
