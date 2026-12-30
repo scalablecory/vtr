@@ -14,8 +14,9 @@ be seen from outside, so its cells do not ask for that, and it has none for a sh
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
 memory. Whether other programs were in the way is not asked. When requests were still under way two
-seconds after the end, the cell works and says how many. What is there from an earlier run of the
-same folder stays in the table, until it is tried again.
+seconds after the end, the cell works and says how many, or how many connections never had an
+answer. What is there from an earlier run of the same folder stays in the table, until it is tried
+again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
@@ -142,6 +143,10 @@ def fault_of(file, shares, stores=True, seen=True):
 
 def left_over(file):
     """What is said of a cell that works when requests had no answer at the end; else empty."""
+    for load in file['loads']:  # which can be a limit of the server's, or its time
+        if silent := re.search(r'^[\d,]+ of the [\d,]+ connections never had an answer',
+                               load.get('report', ''), re.MULTILINE):
+            return BUT + silent.group()
     runs = [run for load in file['loads'] for run in load['runs']]
     many = sum(run['unanswered'] for run in runs)
     return '%s%s of %s requests under way at the end' % (
@@ -352,7 +357,6 @@ def words_of(said, name, i):
             str(i), '--ways', said.ways, '--rows', said.rows,
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
-            *(['--h3-to-machine'] if said.h3_to_machine else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -391,27 +395,23 @@ def main():
                         help='the servers and the load tool are programs of Windows')
     machines = parser.add_mutually_exclusive_group()
     machines.add_argument('--hyperv', action='store_true',
-                          help="vtr's shop as a machine on Hyper-V, and the load tool on Windows")
+                          help="vtr's shop as a machine on Hyper-V, and the load tool on Windows, "
+                               'which may ask about its firewall when it comes to HTTP/3 '
+                               '(leave h3 out of --ways, and it has no reason to)')
     machines.add_argument('--machine', metavar='COMMAND',
                           help='the same with a machine that this command starts in WSL, as '
                                'servers/vtr/image.py does')
-    parser.add_argument('--h3-to-machine', action='store_true',
-                        help='with --hyperv: asks it over HTTP/3 too. Windows may ask about its '
-                             'firewall then, so the person at the screen has to have said yes')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     said = parser.parse_args()
     machine = None
-    if said.h3_to_machine and not said.hyperv:
-        raise suite.Cannot('--h3-to-machine goes with --hyperv')
     if said.windows or said.hyperv or said.machine:
         said.windows = True
         take_windows()
     if said.hyperv or said.machine:
-        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''),
-                                                    said.h3_to_machine)
+        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
     if said.list:
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0

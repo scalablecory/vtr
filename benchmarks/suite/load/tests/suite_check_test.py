@@ -264,6 +264,12 @@ class Test(unittest.TestCase):
         self.assertTrue(good)
         self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
         self.assertEqual((lines[-3].split()[-1], lines[-1]), ('ok1)', '1) Tokio: ' + why))
+        # As report.cpp says it (add_silent): one that takes only so many looks like a slow one.
+        its = right()
+        its['loads'][0]['runs'][0].update(unanswered=8620, asked=20_000)
+        its['loads'][0]['report'] = 'P50\n6,027 of the 10,000 connections never had an answer: the'
+        self.assertEqual(suite_check.left_over(its),
+                         'answers, but 6,027 of the 10,000 connections never had an answer')
         self.away = [7]  # and a fault still counts
         part.run(['many'], ['http1'])
         self.assertEqual(part.cells, {'many http1': 'a thread of the server left its processors'})
@@ -330,21 +336,11 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
-        self.assertEqual(part.cells, {
-            'me http1': '',
-            'me h3': suite_check.YET + 'Windows may ask about its firewall when a program there '
-                                       'speaks HTTP/3 to another machine'})
+        self.assertEqual(part.cells, {'me http1': '', 'me h3': ''})
         shop = suite.AsMachine(None, types.SimpleNamespace(databases=[0], server=[0]), None, [])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
         self.assertEqual(shop.address('h2c'), ['http://at--listen-h2c', '--http2', '--elsewhere'])
-        self.assertNotIn('--h3-to-machine', shop.address('h3'))
-        # Once somebody has allowed it, and in the words of HTTP/3 alone.
-        self.assertEqual(suite.take_machine(h3=True), 'hyperv')
-        allowed = MadeUp(self.folder, 'hyperv', does=unseen)
-        allowed.made.strayed = lambda shop: False
-        allowed.run(['me', 'browse'], ['h3'])
-        self.assertEqual((allowed.cells['me h3'], allowed.cells['browse h3']), ('', ''))
-        self.assertEqual(len(allowed.starts), 1)
+        # The load tool's guard lets no datagram to a machine without this word.
         self.assertIn('--h3-to-machine', shop.address('h3'))
         self.assertNotIn('--h3-to-machine', shop.address('h2') + shop.address('http1'))
         self.assertEqual(suite.take_machine(['a', 'command']), 'machine')
@@ -451,16 +447,6 @@ class Test(unittest.TestCase):
             on_windows.beside.run = lambda *_, **__: types.SimpleNamespace(
                 returncode=left.pop(0)[0])
             self.assertEqual(on_windows.call_load('load', [4], [], said, 5), 1)
-        left = [(1, wsl), (0, '')]
-
-        def lost(*_, stdout, **__):
-            stdout.write(wsl)
-            stdout.flush()
-            return types.SimpleNamespace(returncode=left.pop(0)[0])
-        on_windows.beside.run = lost
-        with open(os.path.join(self.folder, 'said'), 'w', encoding='ascii') as said:
-            self.assertEqual(on_windows.call_load('load', [4], ['--h3-to-machine'], said, 5), 1)
-        self.assertEqual(len(left), 1)
 
     def test_a_program_or_an_image_of_older_sources_is_told(self):
         self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)

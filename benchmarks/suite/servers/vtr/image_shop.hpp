@@ -134,8 +134,11 @@ class image_network : public net::machine<typename Board::card_type> {
 public:
   image_network(Board& on, Clock& clock)
       : net::machine<typename Board::card_type>(
-            on, {.hostname = "shop", .limits = {.connections = 4096}}),
+            on, {.hostname = "shop", .limits = {.connections = most_connections}}),
         clock_(&clock) {}
+  // More than the memory holds, so the memory is the limit: a place in the table takes under 50
+  // bytes, and a client that finds none waits without a word.
+  static constexpr std::size_t most_connections = 100'000;
   [[nodiscard]] Clock& wall_clock() noexcept { return *clock_; }
   // Asked once: in a virtual machine the question leaves the machine.
   [[nodiscard]] static crypto::cpu_features crypto_features() noexcept {
