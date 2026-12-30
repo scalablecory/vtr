@@ -1,6 +1,9 @@
 // netstack_ipv4_test: UDP demultiplexing; fragments and reassembly (see ipv4_test.hpp).
 #include "ipv4_test.hpp"
 
+#include <optional>
+#include <vtr/sim/memory.hpp>
+
 // --- UDP demultiplexing ----------------------------------------------------------------
 
 TEST_CASE("netstack-ipv4: a connected UDP socket takes its peer's datagrams ahead of an "
@@ -277,6 +280,120 @@ TEST_CASE("netstack-ipv4: a full UDP receive queue drops and counts; it takes da
   advance(n, milliseconds(10));
   CHECK_EQ(got, static_cast<int>(net::detail::udp_queue) + 1); // room again
   CHECK_EQ(h.net.stats().udp_queue_drops, 3u);
+}
+
+namespace {
+// A socket whose datagrams tell their number by their size and by their source port. Its longer
+// queue takes its pages from `memory`.
+struct crowded_socket {
+  using memory_type = sim::faulty_allocator<>;
+  memory_type memory{1};
+  sim_network link{14};
+  net::testing::sim_host& host = link.add_host(2);
+  raw_peer peer{link.seg};
+  fixed_buffer_pool<2048, 4> rx;
+  std::optional<net::udp_socket> socket{host.net.udp_bind(5000)};
+  std::size_t sent = 0;
+  std::vector<std::size_t> got;
+
+  bool hold(std::size_t most) {
+    return socket->hold_datagrams(most, alloc::allocator_ref<memory_type>(memory));
+  }
+  void send(std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i, ++sent) {
+      peer.send(ipv4_frame(host.port.mac(), addr(2), ip::proto::udp,
+                           udp_datagram(addr(2), 5000, 1 + sent % 1000, 0, port_of(sent)),
+                           static_cast<std::uint16_t>(sent), 0, false));
+      if (i % 32 == 31) // the peer has 64 frames
+        advance(link, milliseconds(1));
+    }
+    advance(link, milliseconds(1));
+  }
+  static std::uint16_t port_of(std::size_t number) {
+    return static_cast<std::uint16_t>(4000 + number);
+  }
+  static task<void> read(crowded_socket& in, std::size_t count) {
+    for (std::size_t i = 0; i < count; ++i) {
+      auto one = co_await in.socket->receive_from(in.rx.try_acquire());
+      REQUIRE(one.status);
+      const std::size_t number = one.status->source.port() - 4000u;
+      CHECK_EQ(one.status->size, 1 + number % 1000);
+      in.got.push_back(number);
+    }
+  }
+  void take(std::size_t count) {
+    link.ex.spawn(read(*this, count));
+    advance(link, milliseconds(1));
+  }
+  std::uint64_t drops() { return host.net.stats().udp_queue_drops; }
+};
+} // namespace
+
+TEST_CASE("netstack-ipv4: a UDP socket holds as many datagrams as its program asked for, in their "
+          "order, in memory that it gives back") {
+  crowded_socket at;
+  REQUIRE(at.hold(200));
+  const std::size_t idle = at.memory.runs_held();
+  at.send(203);
+  CHECK_EQ(at.drops(), 3u); // the last three
+  CHECK(at.memory.runs_held() > idle + 1);
+  std::vector<std::size_t> expected;
+  for (std::size_t i = 0; i < 200; ++i)
+    expected.push_back(i);
+  at.take(150);
+  at.send(20); // behind those that wait
+  for (std::size_t i = 203; i < 223; ++i)
+    expected.push_back(i);
+  at.take(70);
+  CHECK(at.got == expected);
+  CHECK_EQ(at.memory.runs_held(), idle);
+  CHECK_EQ(at.drops(), 3u);
+  // It is as it was: one at a time, and a crowd again. A smaller number holds from now on.
+  at.send(1);
+  at.take(1);
+  REQUIRE(at.hold(100));
+  at.send(101);
+  CHECK_EQ(at.drops(), 4u);
+  at.take(100);
+  CHECK_EQ(at.got.size(), 321u);
+  CHECK_EQ(at.memory.runs_held(), idle);
+}
+
+TEST_CASE("netstack-ipv4: with little memory a UDP socket holds eight datagrams, and leaves the "
+          "rest of it to others") {
+  crowded_socket at;
+  at.memory.fail_after = 0;
+  CHECK(!at.hold(200)); // no page for the queue itself
+  CHECK(at.hold(8));    // it has these
+  at.send(9);
+  CHECK_EQ(at.drops(), 1u);
+  at.take(8);
+  at.memory.recover();
+  REQUIRE(at.hold(200));
+  // One page less than what stays free beside a page of datagrams.
+  constexpr std::size_t others = 256 * 1024 / alloc::page_bytes;
+  at.memory.page_limit = at.memory.pages_held() + others;
+  at.send(20);
+  CHECK_EQ(at.drops(), 1u + 12u);
+  at.take(8);
+  at.memory.page_limit += 1;
+  at.send(20);
+  CHECK_EQ(at.drops(), 1u + 12u);
+  at.take(20);
+  CHECK_EQ(at.got.back(), 48u);
+}
+
+TEST_CASE("netstack-ipv4: a UDP socket that is closed gives back what it held, and a new one in "
+          "its place holds eight") {
+  crowded_socket at;
+  REQUIRE(at.hold(200));
+  at.send(100);
+  at.socket->close();
+  CHECK_EQ(at.memory.runs_held(), 0u);
+  CHECK(!at.hold(200)); // closed
+  at.socket.emplace(at.host.net.udp_bind(5000));
+  at.send(20); // a new one in the same place holds eight
+  CHECK_EQ(at.drops(), 12u);
 }
 
 namespace {

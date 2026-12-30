@@ -1,5 +1,6 @@
 // The stack's UDP sockets: send, receive and close (split from stack.cpp).
 #include <cstring>
+#include <utility>
 #include <vtr/net/detail/stack_internal.hpp>
 #include <vtr/udp/udp.hpp>
 
@@ -7,16 +8,35 @@ namespace vtr::net {
 
 using namespace detail;
 
+void stack::keep(udp_slot& slot, datagram&& got) noexcept {
+  if (slot.count < udp_queue) {
+    slot.queue[(slot.head + slot.count) % udp_queue] = std::move(got);
+    ++slot.count;
+  } else if (slot.more == nullptr || !slot.more->add(*slot.more, std::move(got))) {
+    ++stats_.udp_queue_drops;
+    return;
+  }
+  wake(slot.reader);
+}
+
+void stack::udp_slot::drop_oldest() noexcept {
+  auto& oldest = queue[head];
+  oldest.frame.reset();
+  head = static_cast<std::uint8_t>((head + 1) % udp_queue);
+  // `more` holds something only while `queue` is full: the place that is free now is its end.
+  if (more == nullptr || !more->next(*more, oldest))
+    --count;
+}
+
 void udp_socket::close() noexcept {
   if (!s_)
     return;
   if (auto* u = s_->udp(id_)) {
     s_->wake(u->reader);
-    while (u->count) {
-      u->queue[u->head].frame.reset();
-      u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
-      --u->count;
-    }
+    if (longer_queue* const more = std::exchange(u->more, nullptr))
+      more->end(*more);
+    while (u->count)
+      u->drop_oldest();
     s_->ports_.erase(u->port, port_kind::udp, id_.index);
     u->in_use = false;
   }
@@ -136,8 +156,6 @@ io::completion<io::datagram_info<>> udp_socket::receive_awaiter::await_resume() 
   if (u->count == 0)
     return {std::unexpected(io::error::canceled), std::move(l_)};
   auto& d = u->queue[u->head];
-  u->head = static_cast<std::uint8_t>((u->head + 1) % udp_queue);
-  --u->count;
   io::datagram_info<> info;
   const auto src = d.frame.bytes();
   const auto room = l_.tailroom();
@@ -147,7 +165,7 @@ io::completion<io::datagram_info<>> udp_socket::receive_awaiter::await_resume() 
   l_.commit(static_cast<std::uint32_t>(info.size));
   info.source = d.source;
   info.destination = d.destination;
-  d.frame.reset();
+  u->drop_oldest();
   return {info, std::move(l_)};
 }
 

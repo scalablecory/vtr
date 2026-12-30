@@ -418,7 +418,7 @@ vtr::task<void> try_connect(office& o, std::string_view what, io::ipv4_endpoint 
 | network unreachable | thrown `connection_failure`, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:454`): no gateway or route for the address | the stack's configuration has no way there |
 | address in use | thrown `state_conflict` | `tcp_listen` (`src/stack_streams.cpp:79`), `udp_bind` likewise | another socket has the port |
 | no buffer space | a value, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:462`) | the table or the buffers are full, or no local port is free: refuse, do not wait |
-| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:144`), reported at the socket's next receive or send (`src/stack_udp.cpp:122`, `:63`) | only a socket made with `udp_connect` hears it |
+| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:144`), reported at the socket's next receive or send (`src/stack_udp.cpp:154`, `:83`) | only a socket made with `udp_connect` hears it |
 | canceled | a value | your token: a deadline, or the program's stop | nothing more happened (bytes already written stay sent); the lease came back |
 
 <!-- example: examples/netstack_trouble.cpp#full -->

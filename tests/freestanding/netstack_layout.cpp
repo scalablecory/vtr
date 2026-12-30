@@ -3,6 +3,9 @@
 #include <cstddef>
 #include <vtr/net/stack.hpp>
 
+// The queue behind hold_datagrams, whose blocks have to fit into a page on this width too.
+template class vtr::net::detail::paged_queue<vtr::alloc::pages>;
+
 extern "C" {
 // Ordered pairs: pointer, wait node, TCP read node, read awaiter, write awaiter,
 // listener accept awaiter, UDP receive awaiter. Kept in the object for inspection.

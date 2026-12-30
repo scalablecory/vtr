@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <optional>
 #include <utility>
+#include <vtr/allocators/pages.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
@@ -94,6 +95,17 @@ public:
   // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
   // to the defaults (stack_config::ttl for unicast and broadcast, 1 for multicast).
   void set_ttl(std::uint8_t ttl) noexcept;
+  // How many datagrams wait here for receive_from while the program is busy; what comes
+  // beyond is dropped (stack_stats::udp_queue_drops). A new socket holds 8, enough for one
+  // that talks to a few servers. One that serves many clients asks for as many as may come
+  // at once. Those past the eighth lie in pages of `source`, taken as they come and given
+  // back as they are read, and only while `source` has 256 KiB more: with little memory
+  // they are dropped, and connections keep their part. Each also keeps the frame that it
+  // came in, so `most` bounds what a flood at this port can hold. A later call changes
+  // `most`. False, and all as before, without memory for the queue itself (a page), or on a
+  // closed socket. `source` outlives the socket.
+  template <alloc::allocator A = alloc::pages>
+  [[nodiscard]] bool hold_datagrams(std::size_t most, A source = A{}) noexcept;
   void close() noexcept;
 
 private:
@@ -151,6 +163,11 @@ public:
   void set_dont_fragment(bool on) noexcept { v4_.set_dont_fragment(on); }
   // The last ICMP error about a datagram this socket sent, once (as udp_socket::take_error).
   std::optional<udp6_error> take_error() noexcept;
+  // As udp_socket::hold_datagrams.
+  template <alloc::allocator A = alloc::pages>
+  [[nodiscard]] bool hold_datagrams(std::size_t most, A source = A{}) noexcept {
+    return v4_.hold_datagrams(most, source);
+  }
   void close() noexcept { v4_.close(); }
   [[nodiscard]] bool valid() const noexcept { return v4_.s_ != nullptr; }
 

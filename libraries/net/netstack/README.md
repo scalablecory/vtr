@@ -69,6 +69,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   send `paged_buffer_pool`s over a page source, which every composition hands its stack.
 - `include/vtr/net/detail/held_buffer.hpp`: `held_buffer`, a connection's leased buffer
   kept as a lease's parts.
+- `include/vtr/net/detail/longer_queue.hpp`: `datagram`, one that waits for its reader, and
+  `paged_queue`, those that a socket holds beyond its slot's eight.
 - `include/vtr/net/detail/igmp_tables.hpp`: the IGMP group table, its timers and the
   state the first join installs (`igmp::state`, `igmp::stats`).
 - `include/vtr/net/stack_reports.hpp`: `udp_error`, `udp6_error`, `router_flags6` and
@@ -380,10 +382,16 @@ Frames: socket operations (accept, connect, read, write, send, receive, ping) ar
 awaiters and take none; `receive_loop` is one frame per attached device, for the device's
 life (344 bytes with Clang and 592 with GCC in `netstack_sensor`, `tools/frames/frames.py
 list`). A server's coroutines are the program's: in `netstack_first` a visitor costs 928
-bytes of frames with Clang and 1568 with GCC, from the default frame pool. Fixed in the
-stack: 8 queued datagrams per UDP socket (more are
-dropped, `udp_queue_drops`). Each connection's two buffers are 16 KiB each by default
-(`net::default_tcp_buffer`).
+bytes of frames with Clang and 1568 with GCC, from the default frame pool. Each
+connection's two buffers are 16 KiB each by default (`net::default_tcp_buffer`).
+
+A UDP socket holds 8 datagrams until its program reads them; more are dropped and counted
+(`udp_queue_drops`). A server with one socket for all its clients asks for more
+(`hold_datagrams`), without a ceiling in the stack: these lie in pages of 4 KiB from a page
+source, some 70 datagrams each, taken as they come and given back as they are read. Each
+datagram also keeps the frame that it came in. A page is taken only while the source has
+256 KiB besides, so a flood at that port takes neither the memory of the connections nor
+more than the program asked for.
 
 Table sizes are the composition's, chosen at run time (decision 0113 item 15): construct a
 `protocol_stack<P>` with a `stack_limits` (TCP connections, listeners, UDP sockets, frames
