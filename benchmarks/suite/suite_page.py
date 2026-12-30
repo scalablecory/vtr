@@ -93,7 +93,7 @@ class Kept:
         if behind := sum(NOT_HELD in file['loads'][0]['doubts'] for file in self.files(name, row)):
             return 'in %d of %d starts the rate that was found for %d %% was not held' % (
                 behind, len(used), wanted)
-        # As the load tool's share_may_move() of report.cpp has it.
+        # As the load tool's share_may_move() of steady_rate.hpp has it.
         if abs(statistics.fmean(used) - wanted / 100) <= min(wanted / 1000, NEAR):
             return ''
         return 'it used %s of them%s, at the rate that was found for %d %%' % (

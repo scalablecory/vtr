@@ -14,18 +14,19 @@ How much memory it uses cannot be seen from outside, so its cells do not ask for
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
 memory. A set rate was held, and a share of the server's processors is the one that was asked for,
-within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/report.cpp). What misses is
-tried once more, since other programs can be in the way, and its text says what was asked for and
-what was measured. Before a second look for a share the server gets full load until it no longer
-becomes faster, and then runs of 4 seconds: .NET compiles its code again for the first minute or
-two. A request that got its answer late is no fault, and one that never got it is: the load tool
-waits for them after the end, as long as answers come (load/README.md). What is there from an
-earlier run of the same folder stays in the table, until it is tried again.
+within 2.5 points at 25 % and 5 at 50 and 75 % (share_may_move() of load/steady_rate.hpp). What
+misses is tried once more, since other programs can be in the way, and its text says what was asked
+for and what was measured. Before a second look for a share the server gets full load until it no
+longer becomes faster, since .NET compiles its code again for the first minute or two. Its run then
+takes 4 seconds, or up to 20 when the server computes unevenly; the page says how many. A request
+that got its answer late is no fault, and one that never got it is: the load tool waits for them
+after the end, as long as answers come (load/README.md). What is there from an earlier run of the
+same folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works that was asked for. What a
 server is known not to have (suite.py, SERVERS) is no cell, and stands below the table with its
-reason.
+reason. A cell that was asked for and not tried (?) is no pass either.
 """
 import argparse
 import concurrent.futures
@@ -39,6 +40,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import traceback
 
 import database
 import readable
@@ -64,8 +66,14 @@ PATIENCE = 90  # seconds for one call of the load tool, but for the search of th
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
 LONGEST_LOOK = 2  # seconds (look_seconds in load/main.cpp); shorter when the run is
 # The seconds of a run at a share that missed its mark. A runtime computes unevenly: ASP.NET Core,
-# warm and at one rate, was some 4 points off from one second to the next.
-SECOND_TRY = 4
+# warm and at one rate, was some 4 points off from one second to the next. The load tool reckons
+# from its looks how long the run has to be for that (load/steady_rate.hpp).
+SECOND_TRY, SECOND_TRY_AT_MOST = 4, 20
+MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_looks there)
+# By made-up servers whose share moves by 4.5 points (load_share_test.cpp: 4, 10 and 12).
+UNEVEN = (' (it moves so much by itself, from second to second, that at 25 %% even a run of %d s '
+          'misses by chance 4 to 12 times in 100)')
+AGAIN = '%s %s, looked for again'  # how long those runs were, beside the cell of the row and way
 # Seconds from one look to the next: the connections are made anew. When the first packet of one is
 # lost, HTTP/3 has it after five.
 BETWEEN, BETWEEN_H3 = 2, 6
@@ -93,6 +101,7 @@ class Row:
         self.title = title.replace('%s', asked.title)
         self.asked, self.on, self.ways, self.seconds = asked, on, ways or asked.ways, seconds
         self.more, self.connections, self.fills = more, connections, fills
+        self.at_most = None  # seconds of a run that gets longer (lasting())
 
     @property
     def options(self):
@@ -109,14 +118,19 @@ class Row:
             return PATIENCE
         # At full load twice; for each share the short looks, two longer ones and the run.
         look = min(self.seconds, LONGEST_LOOK)
-        loads = 2 + shares * (LOOKS + 2 + 1)
-        seconds = 2 * look + shares * (LOOKS * look + 2 * 4 * look + self.seconds)
+        short, long, run = LOOKS, 2, self.seconds
+        if self.at_most:
+            short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
+        loads = 2 + shares * (short + long + 1)
+        seconds = 2 * look + shares * (short * look + long * 4 * look + run)
         return seconds + loads * (BETWEEN_H3 if way == 'h3' else BETWEEN)
 
-    def lasting(self, seconds):
-        """The same for so many seconds."""
-        return Row(self.asked, *self.more, on=self.on, ways=self.ways, seconds=seconds,
-                   connections=self.connections, fills=self.fills)
+    def lasting(self, seconds, at_most):
+        """The same for so many seconds, or up to `at_most` when the share moves by itself."""
+        out = Row(self.asked, *self.more, '--seconds-at-most', str(at_most), on=self.on,
+                  ways=self.ways, seconds=seconds, connections=self.connections, fills=self.fills)
+        out.at_most = at_most
+        return out
 
     def full(self):
         """Full load by the same calls, for a piece of a warm-up."""
@@ -180,7 +194,7 @@ def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
     are. `stores` and `seen` are as in fault_in()."""
     loads = file['loads']
-    if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):
+    if shares and [load['asked'].get('server_cpu') for load in loads] != list(suite_page.SHARES):
         return 'not each share was measured'
     return '; '.join(dict.fromkeys(filter(None, (fault_in(load, stores, seen) for load in loads))))
 
@@ -221,9 +235,12 @@ def missed_by(load):
     if suite_page.OFF_ITS_SHARE in doubts:
         out.append('%d %% was asked for and %s measured' % (
             asked['server_cpu'], compare.share_text(run['server_share'])))
+        if asked['seconds'] == SECOND_TRY_AT_MOST:
+            out[-1] += UNEVEN % asked['seconds']
     if suite_page.NOT_HELD in doubts:
         out.append('%s%s requests a second were asked for and %s answered' % (
-            'at %d %% ' % asked['server_cpu'] if asked['server_cpu'] and not out else '',
+            # The file leaves the share out when none was asked for.
+            'at %d %% ' % asked['server_cpu'] if asked.get('server_cpu') and not out else '',
             compare.rate_text(asked['rate']),
             compare.rate_text(run['done_in_time'] / asked['seconds'])))
     if out and TOOL_WAITED in doubts:
@@ -295,6 +312,7 @@ class Part:
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
         look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
+        self.cells.pop(AGAIN % (row, way), None)
         suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
         try:
             file = self.ask(shop, its, way, base, suite_page.SHARES)
@@ -310,20 +328,24 @@ class Part:
         # that is not right is looked for once more, and a rate that was not held is asked again.
         # A server that still compiles its code is another one from look to look: for .NET the same
         # rate took half as much after half a minute. So it is warmed up first, as suite.py does.
-        right = {load['asked']['server_cpu']: load for load in file['loads']
-                 if not fault_in(load, **look)}
-        left = [share for share in suite_page.SHARES if share not in right]
-        if not its.shares and not any(suite_page.NOT_HELD in load['doubts']
-                                      for load in file['loads']):
+        right, left = {}, []
+        if its.shares:
+            right = {load['asked']['server_cpu']: load for load in file['loads']
+                     if not fault_in(load, **look)}
+            left = [share for share in suite_page.SHARES if share not in right]
+        elif not any(suite_page.NOT_HELD in load['doubts'] for load in file['loads']):
             return first
         try:
             if its.shares:
                 self.warm(shop, its, way, base + '-warm-up')
-                its = its.lasting(SECOND_TRY)
+                its = its.lasting(SECOND_TRY, SECOND_TRY_AT_MOST)
             again = self.ask(shop, its, way, base + '-again', left)
         except (Hung, readable.Unreadable, NoResult):
             return first
         if its.shares:
+            self.cells[AGAIN % (row, way)] = ', '.join(
+                '%d %% for %d s' % (load['asked']['server_cpu'], load['asked']['seconds'])
+                for load in again['loads'] if load['runs'])
             right.update((load['asked']['server_cpu'], load) for load in again['loads'])
             again['loads'] = [right[share] for share in sorted(right)]
         return fault_of(again, its.shares, **look)
@@ -370,7 +392,11 @@ class Part:
         with self.made.running(self.name) as shop:
             while cells:
                 row, way = cells.pop(0)
-                why = self.cell(shop, row, way)
+                try:
+                    why = self.cell(shop, row, way)
+                except Exception as fault:  # the check's own: the other cells have their turn
+                    traceback.print_exc()  # into the part's file
+                    why = 'the check itself failed: ' + repr(fault)
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
@@ -389,17 +415,24 @@ class Part:
                     self.note(row, way, YET + why)
                 else:
                     asked.setdefault((its.on, its.asked.part), []).append((row, way))
+        ended_badly = None
         for (on, _), left in asked.items():
             while left:
                 many = len(left)
                 try:
                     self.start(on, left)
-                except database.Missing as why:
-                    if len(left) < many:
-                        raise
+                except Exception as why:  # of the server, its databases or this check
+                    if not isinstance(why, (database.Missing, suite.Cannot)):  # these say all
+                        traceback.print_exc()
+                    if len(left) < many:  # it had answered: the rest gets another start
+                        ended_badly = why
+                        continue
+                    said = [*str(why).splitlines(), repr(why)]
                     for row, way in left:
-                        self.note(row, way, 'it did not start: ' + str(why).splitlines()[0])
+                        self.note(row, way, 'it did not start: ' + said[0])
                     break
+        if ended_badly:
+            raise ended_badly  # the cells say nothing of it, and it may have left something running
 
 
 def table_of(cells, servers, rows, ways):
@@ -440,6 +473,11 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
+    again = ['%s, %s, %s: %s' % (suite_page.TITLES[name], row, way, long) for name in servers
+             for row in rows for way in ways if (long := cells[name].get(AGAIN % (row, way)))]
+    if again:
+        out += ['', 'Shares that missed at first, and how long the second run at each was. The '
+                    'more the', 'share moves from second to second, the longer:', *again]
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
     if any(name in suite.MACHINES for name in servers):
@@ -478,6 +516,11 @@ def tables_of(folder, windows, machine=None, names=(), rows=(), ways=()):
         if there == windows:
             asked = names or ([machine] if machine else programs)
             good = table_of(cells, asked, rows or list(ROWS), ways or list(WAYS))[1]
+            never = sum('%s %s' % (row, way) not in cells[name] for name in asked
+                        for row in rows or ROWS for way in ways or WAYS if way in ROWS[row].ways)
+            if never:
+                out += ['', '%d cells that were asked for were NEVER TRIED (?), so this check is '
+                            'no pass.' % never]
     return out, good
 
 

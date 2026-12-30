@@ -8,8 +8,10 @@ tool says, a case about a share is skipped.
 Usage: load_server_cpu_test.py LOAD PLAIN_SERVER
 """
 import contextlib
+import json
 import os
 import re
+import tempfile
 import unittest
 
 from running import found, greedy_on, load, main, number, on_processors, server
@@ -46,6 +48,23 @@ class ServersCpu(unittest.TestCase):
                                       r'( +\d+ %( +[0-9.]+ %){2} +[0-9,]+( +[0-9.]+ [um]s){3}.*'
                                       r'\n){2}'
                                       r'Two servers at the same share')
+
+    def test_the_runs_length_is_chosen_by_how_much_the_share_moves(self):
+        with server(0, -1, 0, 400) as (port, _), tempfile.TemporaryDirectory() as folder:
+            kept = os.path.join(folder, 'kept.json')
+            done = load(port, '--connections=16', '--server-cpu=50', '--server-processors=1',
+                        '--seconds-at-most=3', '--result', kept)
+            self.skip_when_crowded(done)
+            with open(kept, encoding='utf-8') as f:
+                asked = json.load(f)['loads'][0]['asked']
+        said = found(r'\n  By all looks near it the rate is ([0-9,]+)\. From one second to the '
+                     r'next the share moves by [0-9.]+ % of the processors \(standard deviation\), '
+                     r'so a run takes (\d) s\.\n', done.stdout)
+        self.assertEqual((int(said[1].replace(',', '')), int(said[2])),
+                         (asked['rate'], asked['seconds']))
+        # Enough looks near the rate, beside those of the search that were far from it.
+        looks = re.findall(r'^  ([0-9,]+) requests a second: [0-9.]+ %$', done.stdout, re.M)
+        self.assertGreaterEqual(len(looks), 8, done.stdout)
 
     def test_a_server_with_one_thread_that_works_is_full_at_its_part(self):
         # Eight threads on two processors, of which one works: a half is all that it can use.

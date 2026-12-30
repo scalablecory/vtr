@@ -1,5 +1,6 @@
 #include "report.hpp"
 #include "secure.hpp"
+#include "steady_rate.hpp"
 
 #include <algorithm>
 #include <array>
@@ -20,8 +21,6 @@ constexpr double full_tool = full_server;
 // Behind the number of requests whose connection ended after an idle time.
 constexpr const char* perhaps_dropped = " perhaps dropped";
 constexpr const char* perhaps_lost = " perhaps lost by the server";
-// How far the share of the runs may be from the one that the rate was found for.
-double share_may_move(double wanted) { return std::clamp(0.1 * wanted, 0.01, 0.05); }
 
 std::string padded(std::string text, std::size_t width) {
   return text.size() < width ? std::string(width - text.size(), ' ') + text : text;
@@ -735,8 +734,10 @@ std::string summary(const options& what, std::string_view server, std::size_t pr
       continue;
     }
     std::vector<std::uint64_t> rates;
+    options its = what;
+    its.seconds = each.seconds != 0 ? each.seconds : what.seconds;
     for (const tally& run : each.runs)
-      rates.push_back(a_second(what, run.done_in_time));
+      rates.push_back(a_second(its, run.done_in_time));
     out += padded(percent(each.share), 10) + padded(percent(each.busiest), 22) +
            padded(with_commas(of_runs(std::move(rates), std::less<>()).front()), 21);
     for (const std::uint32_t place : {500U, 900U, 990U})

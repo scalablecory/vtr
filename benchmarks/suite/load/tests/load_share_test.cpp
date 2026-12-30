@@ -2,11 +2,14 @@
 // rate, and the search for the server's process in the kernel's lists.
 #include "../server_process.hpp"
 #include "../share.hpp"
+#include "../steady_rate.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <string>
 #include <vector>
 #include <vtr/io/address.hpp>
@@ -261,6 +264,151 @@ TEST_CASE("load: a share that jumps ends the search with the rate at which it do
     CHECK_EQ(found.looks, load::share_search::most_looks);
     CHECK(std::abs(found.rate - 5000) < 250);
   }
+}
+
+namespace {
+
+// What is measured at a share of a made-up server, whose share moves by `spread` (a standard
+// deviation) from one second to the next, by a run as after_more_looks() has it; or, with
+// `plainly`, for four seconds at the rate that the search found.
+struct measured {
+  double share;
+  std::uint32_t seconds;
+  std::size_t longer; // looks
+};
+measured measure(random::generator& dice, double wanted, double power, double spread,
+                 bool plainly = false) {
+  constexpr double most = 10'000;
+  const auto used = [&](double rate, std::uint32_t seconds) {
+    double sum = -6; // of 12 even dice: nearly normal, with a deviation of 1
+    for (int i = 0; i < 12; ++i)
+      sum += static_cast<double>(dice.below(4097)) / 4096;
+    return std::clamp(std::pow(rate / most, power) + sum * spread / std::sqrt(seconds), 0.001, 1.0);
+  };
+  std::vector<load::share_look> looks;
+  load::share_search it(wanted, most, 1.0);
+  while (it.now() == state::looking) {
+    const std::uint32_t seconds = it.longer() ? 8 : 2;
+    looks.push_back({it.rate(), used(it.rate(), seconds), seconds});
+    it.looked(looks.back().share, true);
+  }
+  if (plainly)
+    return {used(it.rate(), 4), 4, 0};
+  std::size_t longer = 0;
+  const auto found = load::after_more_looks(
+      looks, wanted, it.rate(), 4, 20, [&](std::vector<load::share_look>& all, bool long_one) {
+        longer += long_one ? 1 : 0;
+        const std::uint32_t seconds = long_one ? 8 : 2;
+        all.push_back({it.rate(), used(it.rate(), seconds), seconds});
+        return true;
+      });
+  REQUIRE(found);
+  return {used(found->rate, found->seconds), found->seconds, longer};
+}
+
+std::vector<load::share_look> eight(double rate, std::initializer_list<double> seen) {
+  std::vector<load::share_look> out;
+  for (const double share : seen)
+    out.push_back({rate, share, 2});
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("load: a share that moves by itself is measured by more looks and a longer run") {
+  random::generator dice({11, 1});
+  constexpr int tries = 1000;
+  // The most misses in a thousand, and how long a run is in the mean.
+  struct bound {
+    double wanted, spread;
+    int misses;
+    double shortest, longest;
+  };
+  for (const bound& each : {bound{0.25, 0.045, 160, 16, 20}, bound{0.5, 0.045, 50, 6, 11},
+                            bound{0.75, 0.045, 50, 6, 11}, bound{0.25, 0.005, 1, 4, 4.1}})
+    for (const double power : {0.7, 1.0, 1.5}) {
+      int misses = 0, before = 0;
+      double seconds = 0;
+      std::size_t longer = 0;
+      const auto missed = [&](const measured& its) {
+        return std::abs(its.share - each.wanted) > load::share_may_move(each.wanted) ? 1 : 0;
+      };
+      for (int i = 0; i < tries; ++i) {
+        const measured its = measure(dice, each.wanted, power, each.spread);
+        misses += missed(its);
+        seconds += its.seconds;
+        longer += its.longer;
+        before += missed(measure(dice, each.wanted, power, each.spread, true));
+      }
+      CHECK(misses <= each.misses);
+      CHECK(seconds / tries >= each.shortest && seconds / tries <= each.longest);
+      if (each.spread > 0.01)
+        CHECK(before > 2 * misses);
+      else
+        CHECK_EQ(longer, 0u); // an even server costs no more than the first looks
+    }
+}
+
+TEST_CASE("load: of the looks at a share those near the rate count, by their length") {
+  // 100 a second for each point, exactly: the rate is right wherever the looks were.
+  std::vector<load::share_look> looks;
+  for (const double rate : {1800.0, 2000.0, 2200.0, 2300.0, 2400.0, 2600.0, 2900.0, 3100.0})
+    looks.push_back({rate, rate / 10'000, 2});
+  const auto exact = load::by_all_looks(looks, 0.25, 2400, 4, 20);
+  REQUIRE(exact);
+  CHECK(std::abs(exact->rate - 2500) < 0.01);
+  CHECK(exact->spread < 1e-6);
+  CHECK_EQ(exact->seconds, 4u);
+  // Far away the share is another curve's.
+  looks.push_back({9000, 0.2, 8});
+  looks.push_back({500, 0.9, 8});
+  CHECK(std::abs(load::by_all_looks(looks, 0.25, 2400, 4, 20)->rate - 2500) < 0.01);
+  // At one rate the slope is that of a server without other work, and no look says more than the
+  // rates that were tried.
+  auto one = eight(2000, {0.24, 0.26, 0.24, 0.26, 0.24, 0.26, 0.24, 0.26});
+  const auto level = load::by_all_looks(one, 0.25, 2000, 4, 20);
+  REQUIRE(level);
+  CHECK(std::abs(level->rate - 2000) < 0.01);
+  // A point off in two seconds: 8 * 2 * 0.0001 / 6, the root of it.
+  CHECK(std::abs(level->spread - 0.01633) < 0.0001);
+  CHECK_EQ(level->seconds, 4u); // (3 * 1.633 / 2.5)^2 = 3.8
+  CHECK_EQ(load::by_all_looks(one, 0.1, 2000, 4, 20)->seconds, 20u);
+  CHECK(std::abs(load::by_all_looks(one, 0.3, 2000, 4, 20)->rate - 2000) < 0.01);
+  // One long look counts as four short ones.
+  one.push_back({2100, 0.30, 8});
+  one.push_back({1900, 0.25, 2});
+  CHECK(std::abs(load::by_all_looks(one, 0.25, 2000, 4, 20)->rate - 1905.8) < 0.1);
+  one.resize(7);
+  CHECK(!load::by_all_looks(one, 0.25, 2000, 4, 20));
+}
+
+TEST_CASE("load: a server that no longer holds the rate, or ends, is not looked at for ever") {
+  int asked = 0;
+  const auto never = [&](std::vector<load::share_look>&, bool) { return ++asked != 0; };
+  CHECK(!load::after_more_looks({}, 0.25, 1000, 4, 20, never));
+  CHECK_EQ(asked, 8);
+  asked = 0;
+  const auto uneven = eight(1000, {0.1, 0.4, 0.1, 0.4, 0.1, 0.4, 0.1, 0.4});
+  const auto its = load::after_more_looks(uneven, 0.25, 1000, 4, 20, never);
+  REQUIRE(its); // by those before
+  CHECK_EQ(its->seconds, 20u);
+  CHECK_EQ(asked, 5);
+  asked = 0;
+  const auto ends = [&](std::vector<load::share_look>&, bool) { return ++asked < 2; };
+  CHECK(!load::after_more_looks({}, 0.25, 1000, 4, 20, ends));
+  CHECK_EQ(asked, 2);
+  asked = 0;
+  CHECK(!load::after_more_looks(uneven, 0.25, 1000, 4, 20, ends));
+  CHECK_EQ(asked, 2);
+}
+
+TEST_CASE("load: a run gets the seconds after which a third of what a share may move is left") {
+  CHECK_EQ(load::seconds_for(0, 0.25, 4, 20), 4u);
+  CHECK_EQ(load::seconds_for(0.0249, 0.25, 4, 20), 9u);
+  CHECK_EQ(load::seconds_for(0.0498, 0.5, 4, 20), 9u);  // which may move twice as far
+  CHECK_EQ(load::seconds_for(0.0498, 0.75, 4, 20), 9u); // and no farther
+  CHECK_EQ(load::seconds_for(0.045, 0.25, 4, 20), 20u);
+  CHECK_EQ(load::seconds_for(1, 0.25, 4, 20), 20u);
 }
 
 TEST_CASE("load: what a server used between two moments is its threads', and its children's") {
