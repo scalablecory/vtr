@@ -23,6 +23,7 @@ import conformance  # noqa: E402
 import database  # noqa: E402
 import on_hyperv  # noqa: E402
 import suite  # noqa: E402
+import warmed  # noqa: E402
 
 ELSEWHERE = '127.0.0.2'  # in the place of WSL's own address
 DIVISION = types.SimpleNamespace(databases=[0], server=[0, 2])
@@ -60,7 +61,7 @@ class Test(unittest.TestCase):
         """What the server is started with; the databases themselves do not start."""
         def started(command, *_, **__):
             raise Started(command)
-        shop.data.start = lambda: None
+        shop.data.start, shop.data.sql = lambda: None, lambda text: ''
         self.replace(shop, certify=lambda key: None, key_file=lambda: 'key')
         with (mock.patch.object(conformance.beside, 'Server', started),
               mock.patch.object(conformance.beside, 'path', str),
@@ -79,7 +80,7 @@ class Test(unittest.TestCase):
             self.assertEqual(self.words_of(shop), ['%s:%d' % (host, shop.data.postgres),
                                                    '%s:%d' % (host, shop.data.memcached)])
         machine = suite.AsMachine(on_hyperv.HyperV('image'), DIVISION, database.COLD, [])
-        machine.data.start = lambda: None
+        machine.data.start, machine.data.sql = lambda: None, lambda text: ''
         self.assertEqual((machine.data.postgres, machine.data.memcached), (25432, 21211))
         seen = []
         self.replace(on_hyperv, Machine=lambda *words: seen.extend(words))
@@ -98,6 +99,32 @@ class Test(unittest.TestCase):
             for relay in shop.relays:
                 self.assertNotIn(relay.port, (shop.data.postgres, shop.data.memcached))
                 socket.create_connection((host, relay.port), 5).close()
+
+    def test_a_measured_start_with_the_settings_of_the_cases_is_refused(self):
+        """PostgreSQL itself is asked."""
+        for shop in (suite.Measured(['shop'], 'http1', DIVISION, database.COLD, {}),
+                     suite.AsMachine(mock.Mock(), DIVISION, database.COLD, {})):
+            asked = []
+            self.replace(suite.conformance.Shop, start=lambda shop: None)
+            self.replace(shop, certify=lambda key: None, key_file=lambda: 'key')
+            shop.data.start = lambda: None
+            shop.data.sql = lambda text, asked=asked: asked.append(text) or 'log_statement\n'
+            with self.subTest(type(shop).__name__), self.assertRaisesRegex(
+                    database.Missing, 'contract.s cases.*: log_statement'):
+                shop.start()
+            self.assertIn("('log_statement', 'all')", asked[0])
+            shop.data.sql = lambda text: ''
+            with mock.patch.object(suite.on_hyperv, 'Machine') as machine:
+                shop.start()
+            self.assertEqual(machine.called, isinstance(shop, suite.AsMachine))
+
+    def test_no_port_is_given_twice(self):
+        drawn = iter([21000, 21000, 21001])
+        self.replace(database, given=type(database.given)(maxlen=1000))
+        self.replace(database.random, randrange=lambda *_: next(drawn))
+        # As when nobody has begun to listen at the first one yet.
+        self.replace(database.socket, socket=mock.MagicMock())
+        self.assertEqual((database.free_port(), database.free_port()), (21000, 21001))
 
     def test_the_conformance_test_waits_for_the_ports_of_windows_before_each_way(self):
         for program, expected in {'shop.exe': [3001, 3000, 'http1', 2, 'https'],
@@ -150,6 +177,17 @@ class Test(unittest.TestCase):
                 ['host', 'all', 'all', '127.0.0.1/32', 'scram-sha-256'],
                 ['host', 'shop', 'shop', 'all', 'scram-sha-256']])
 
+    def test_postgresqls_log_fits_the_disk(self):
+        for gigabytes, more, told in ((12, {}, '4GB'), (11, {}, '3754MB'), (3, {}, '1024MB'),
+                                      (3, database.TECHEMPOWER, '1GB'),
+                                      (3, {'max_wal_size': '256MB'}, '256MB'),
+                                      (2, database.TECHEMPOWER, '682MB')):
+            self.replace(database.shutil, disk_usage=lambda name, room=gigabytes << 30: (
+                types.SimpleNamespace(total=room) if name == self.folder else None))
+            postgres, _ = self.started(database.Databases(more))
+            with self.subTest(gigabytes=gigabytes, told=told):
+                self.assertIn('-cmax_wal_size=' + told, postgres)
+
     def test_a_port_that_a_machine_needs_is_never_changed_for_another(self):
         for host in ('127.0.0.1', ELSEWHERE):
             with socket.create_server((host, 0)) as taken:
@@ -191,6 +229,66 @@ class Lock(unittest.TestCase):
               self.assertRaisesRegex(database.Missing, 'has it, and had for 120 s')):
             database.lock(name, 'it')
         self.assertEqual(now[0], 1120.5)  # the first look after them
+
+
+class Warmed(unittest.TestCase):
+    """The connections of a server that gives each call the next one."""
+
+    def warm(self, uses, idle=(), patience=60):
+        """`uses(number)` gives the session of that call and the statements which it sends; `idle`
+        are open and send none."""
+        log, calls = [], []
+
+        def call(number):
+            calls.append(number)
+            session, *statements = uses(number)
+            for how, sql in statements:
+                log.append('%s|LOG:  %s: %s\n' % (session, how, sql))
+        shop = mock.MagicMock()
+        shop.data.log_size.return_value = 0
+        shop.data.log_from = lambda begin: ''.join(log)[begin:]
+        shop.rows = lambda _: [{'session': each} for each in
+                               {line.partition('|')[0] for line in log} | set(idle)]
+        with mock.patch.object(warmed, 'PATIENCE', patience):
+            return warmed.warm(shop, [call]), len(calls)
+
+    def test_each_connection_has_sent_every_statement(self):
+        # The eighth of eight has its second statement late, long after the others.
+        def uses(number):
+            return 'c%d' % (number % 8), ('execute s1', 'a'), *(
+                [('execute s2', 'b')] if number % 8 != 7 or number > 100 else [])
+        opened, calls = self.warm(uses)
+        self.assertEqual(len(opened), 8)
+        self.assertGreater(calls, 100)
+
+    def test_connections_of_two_kinds_are_both_ready(self):
+        opened, _ = self.warm(lambda number: ('r', ('execute s1', 'a')) if number % 2 else
+                              ('w', ('execute s1', 'b'), ('execute s2', 'c')))
+        self.assertEqual(opened, {'r', 'w'})
+
+    def test_only_what_is_prepared_counts(self):
+        """A client asks for the types on one connection, and prepares after some uses."""
+        def uses(number):
+            how = 'execute s1' if number > 100 or number % 2 else 'execute <unnamed>'
+            return 'c%d' % (number % 2), (how, 'a'), *(
+                [('statement', 'types')] if number == 0 else [])
+        self.assertGreater(self.warm(uses)[1], 100)
+
+    def test_a_connection_that_never_gets_them_is_told(self):
+        def uses(number):
+            return 'c%d' % (number % 2), ('execute s1', 'a'), *(
+                [('execute s2', 'b')] if number % 2 else [])
+        with self.assertRaisesRegex(warmed.NotWarm, "1 of the server's 2 connections"):
+            self.warm(uses, patience=0)
+        with self.assertRaisesRegex(warmed.NotWarm, "1 of the server's 2 connections"):
+            self.warm(lambda _: ('c', ('execute s1', 'a')), idle=['i'], patience=0)
+
+    def test_a_connection_made_since_is_told(self):
+        log = 'old|LOG:  execute s1: a\nnew|LOG:  statement: begin\n'
+        for opened, told in (({'old'}, 'used 1 new'), ({'old', 'new'}, '')):
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                warmed.tell_strangers(log, opened)
+            self.assertEqual(told in said.getvalue() and bool(said.getvalue()), bool(told))
 
 
 class OwnAddress(unittest.TestCase):

@@ -16,6 +16,7 @@ import time
 
 import asking
 import database
+import warmed
 
 LAST = 10000  # of the ids, and of the numbers
 
@@ -266,40 +267,37 @@ class Once(Asking):
     def test_no_call_waits_for_postgresql_more_often_than_it_has_to(self):
         calls = {'/db': 1, '/queries?queries=20': 1, '/queries?queries=500': 1, '/fortunes': 1,
                  '/updates?queries=20': 2, '/plaintext': 0, '/json': 0}
-        calls = {path: most for path, most in calls.items() if path not in self.without}
-        for _ in range(30):  # each connection has its statements prepared
-            for path in calls:
-                self.assertEqual(self.shop.ask('GET', path).status, 200)
-        held = 0.4
+        calls = {path: most for path, most in calls.items()
+                 if path.split('?')[0] not in self.without}
+        opened, begun = self.warm(), self.shop.data.log_size()
         print('\n  round trips to PostgreSQL:')
-        with self.shop.relay.holding(held):
+        with self.shop.relay.holding(0.4):
             for path, most in calls.items():
                 with self.subTest(path=path):
-                    start = time.monotonic()
-                    self.assertEqual(self.shop.ask('GET', path).status, 200)
-                    took = time.monotonic() - start
-                    trips = int(took / held)
-                    print('    %s: %d' % (path, trips))
-                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+                    with self.shop.relay.counting() as trips:
+                        self.assertEqual(self.shop.ask('GET', path).status, 200)
+                    print('    %s: %d' % (path, trips.most()))
+                    self.assertLessEqual(trips.most(), most, self.shop.relay.unseen)
+        warmed.tell_strangers(self.shop.data.log_from(begun), opened)
+
+    def warm(self):
+        """The server's connections, each of which has the statements of its kind prepared. All the
+        calls are made: a server can have connections that some of them never use."""
+        return warmed.warm(self.shop, [
+            lambda _, path=path: self.assertEqual(self.shop.ask('GET', path).status, 200)
+            for path in ('/db', '/queries?queries=20', '/queries?queries=500', '/fortunes',
+                         '/updates?queries=20') if path.split('?')[0] not in self.without])
 
     def test_four_that_ask_for_500_rows_at_once_each_wait_for_postgresql_once(self):
         """What one alone gets, a client among others gets too."""
-        def one(_):
-            start = time.monotonic()
-            self.assertEqual(self.shop.ask('GET', '/queries?queries=500').status, 200)
-            return time.monotonic() - start
-
-        def four():
-            return list(many.map(one, range(4)))
-        held = 0.4
-        with concurrent.futures.ThreadPoolExecutor(4) as many:
-            with self.shop.relay.holding(0.1):  # so all four are there at the same time
-                for _ in range(20):  # each has a connection, and its statement prepared
-                    four()
-            with self.shop.relay.holding(held):
-                took = four()
-        print('\n  round trips of four at once:', [int(each / held) for each in took])
-        self.assertLess(max(took), 2 * held)
+        self.warm()
+        with (concurrent.futures.ThreadPoolExecutor(4) as many, self.shop.relay.holding(0.4),
+              self.shop.relay.counting(across=False) as trips):
+            for answer in list(many.map(lambda _: self.shop.ask('GET', '/queries?queries=500'),
+                                        range(4))):
+                self.assertEqual(answer.status, 200)
+        print('\n  round trips of four at once:', trips.most())
+        self.assertEqual(trips.most(), 1, self.shop.relay.unseen)
 
     def test_pipelined_requests_are_answered_in_their_order(self):
         asked = ['/plaintext'] * 40 + ['/json', '/db', '/plaintext', '/queries?queries=3'] * 6

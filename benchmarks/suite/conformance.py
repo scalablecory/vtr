@@ -61,6 +61,7 @@ import on_windows
 import processors
 import programs
 import techempower
+import warmed
 
 sys.path.insert(1, os.path.join(database.HERE, 'machine'))
 import place  # noqa: E402
@@ -71,6 +72,10 @@ ROUNDS = 3  # of password hashes, at most
 
 shop = None  # the running Shop
 without = ()  # what the server does not have, as --without names it
+# PostgreSQL's settings for the cases alone; suite.py refuses a measured start that has one. The
+# statements are logged as they arrive, with their names. The log of changes is written when
+# somebody waits for that, not five times a second.
+OF_THE_CASES = {'log_statement': 'all', 'log_line_prefix': '%c|', 'wal_writer_delay': '10s'}
 
 
 class Shop:
@@ -85,10 +90,7 @@ class Shop:
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
-        # The statements as they arrive, with their names. No measured run logs them. And the log of
-        # changes goes to the disk only when somebody waits for that, not five times a second.
-        self.data = place.here({**(settings or {}), 'log_statement': 'all',
-                                'log_line_prefix': '%c|', 'wal_writer_delay': '10s'})
+        self.data = place.here({**(settings or {}), **OF_THE_CASES})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
@@ -148,6 +150,8 @@ class Shop:
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     env={**os.environ, **environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
+                for relay in self.relays:
+                    relay.pid = self.server.pid
         for _ in range(600):
             if self.server.poll() is not None:
                 break
@@ -726,11 +730,24 @@ class Database(Case):
         self.assertEqual(after['postgres']['behind'], value['postgres']['behind'])
 
     def test_no_call_waits_for_postgresql_more_often_than_it_has_to(self):
-        for _ in range(30):  # each connection has its statements prepared
-            self.assertEqual(self.place_one(), 201)
-            for path in ('/products?category=1', '/products/1', '/orders', '/orders/70'):
-                self.assertEqual(shop.ask('GET', path, token_of(70)).status, 200)
+        def comes_and_goes(_):
             token, _ = self.login(71)
+            self.assertLess(shop.ask('POST', '/logout', token).status, 300)
+
+        def places(number):  # pieces that no other call wants just then
+            line = {'product_id': 1000 + number % 8000, 'quantity': 1}
+            self.assertEqual(shop.ask('POST', '/orders', token_of(70), {'lines': [line]}).status,
+                             201)
+
+        def gets(path, token):
+            return lambda number: self.assertEqual(
+                shop.ask('GET', path, token(number)).status, 200)
+        opened = warmed.warm(shop, [comes_and_goes, places, *(gets(path, lambda _: token_of(70))
+                                    for path in ('/products?category=1', '/products/1', '/orders',
+                                                 '/orders/70')),
+                                    gets('/me', lambda number: cold_token_of(1000 + number))])
+        token, _ = self.login(71)
+        begun = shop.data.log_size()
         line = {'lines': [{'product_id': 5, 'quantity': 1}]}
         password = {'email': 'customer71@shop.test', 'password': 'password-1'}
         calls = ((3, 0, 'GET', '/me', token), (4, 1, 'GET', '/products?category=1', token),
@@ -738,18 +755,16 @@ class Database(Case):
                  (7, 1, 'GET', '/orders', token), (8, 1, 'GET', '/orders/71', token),
                  (2, 1, 'POST', '/logout', token), (1, 2, 'POST', '/login', None, password),
                  ('3, not in memcached', 1, 'GET', '/me', cold_token_of(71)))
-        held = 0.4  # much more than a call takes otherwise, the password's hash included
         print('\n  round trips to PostgreSQL:')
-        with shop.relay.holding(held):
+        with shop.relay.holding(0.4):
             for call, most, *request in calls:
                 with self.subTest(call=call):
-                    start = time.monotonic()
-                    answer = shop.ask(*request)
-                    took = time.monotonic() - start
-                    trips = int(took / held)
+                    with shop.relay.counting() as trips:
+                        answer = shop.ask(*request)
                     self.assertLess(answer.status, 300)
-                    print('    call %s: %d' % (call, trips))
-                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+                    print('    call %s: %d' % (call, trips.most()))
+                    self.assertLessEqual(trips.most(), most, shop.relay.unseen)
+        warmed.tell_strangers(shop.data.log_from(begun), opened)
 
     @staticmethod
     @contextlib.contextmanager

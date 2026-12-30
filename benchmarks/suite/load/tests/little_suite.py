@@ -71,7 +71,7 @@ def programs(folder):
 
 
 def make_up(folder):
-    """The databases that database.py finds and starts wait too, and nobody asks them anything."""
+    """The databases that database.py finds and starts wait too, and have nothing to say."""
     os.environ['VTR_BENCH'] = folder
     names = ('debs/usr/lib/postgresql/16/bin/postgres', 'debs/usr/bin/memcached')
 
@@ -79,7 +79,7 @@ def make_up(folder):
         os.makedirs(its.sockets, exist_ok=True)
         for name, sig in zip(names, (signal.SIGINT, signal.SIGTERM)):
             its.spawn(os.path.basename(name), [os.path.join(folder, name)], sig)
-    database.Databases.start = start
+    database.Databases.start, database.Databases.sql = start, lambda its, text: ''
     return names
 
 
