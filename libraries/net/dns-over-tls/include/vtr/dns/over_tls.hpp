@@ -142,6 +142,12 @@ public:
   }
 
   // The rest is there when `plain` has it.
+  std::string_view hold_datagrams(socket_type& on, std::size_t bytes,
+                                  std::span<char> room = {}) noexcept
+    requires requires(Plain& below) { below.hold_datagrams(on, bytes, room); }
+  {
+    return plain_->hold_datagrams(on, bytes, room);
+  }
   [[nodiscard]] decltype(auto) authorities()
     requires tls::knows_authorities<Plain>
   {

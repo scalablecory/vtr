@@ -62,3 +62,71 @@ the fourth, Windows received both copies, so the first was not lost. Under KVM i
 reading, and not proven: Windows counts 0 out of order, and the driver has one ring that
 keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
 second at most, that with 137 answered 43,486.
+
+## A receive window that grows
+
+Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
+(`stack_config::tcp_rx_buffer`). No connection and no listener can have another one, and
+`net-config` does not offer the setting. The shop's few connections to its databases carry
+everybody's answers, and the sender of one stood with 16,353 bytes under way, so at a
+round trip of 53 to 93 ms it gets some 300 KB a second at most. 64 KiB for all is no
+answer: 10,000 connections would take 640 MB.
+
+Wanted: a window that grows while the reader keeps up and the window is what limits the
+sender, up to a bound, and goes back when the memory is wanted. The smaller step is a size
+for each listener and each connect. First a trial with a larger size for the whole stack,
+to see what it is worth.
+
+## `stack::poll()` in turns of a millisecond
+
+Built on 2026-12-29 (ef64c8027) and taken out on 2026-12-30: it did not cure what it was
+made for, the requests lost with 10,000 connections by h2 on Hyper-V. One `poll()` resumed
+64 at most, and none after the first millisecond; an accept loop gave way as well.
+
+- **What it is good for:** a bound on how long the network card stays unread. With 10,000
+  clients in line an accept loop takes 33 to 39 ms at a time without it.
+- **What it costs:** with 10,000 connections by h2, three runs each by turns, 1,642
+  against 1,915 requests a second on Hyper-V and 3,342 against 3,939 under KVM, on the
+  mean. An idle poll takes 85.1 instructions in place of 84.1, and `hello_web` for
+  kvm-x86_64 has 368 bytes of code more.
+- **What it did not change:** frames lost at the tap under KVM were 20,549, 17,585 and
+  34,527 without it, and 22,398, 34,264 and 21,120 with it. On Hyper-V two of three runs
+  lost requests with it, and three of three without it.
+
+Why it costs so much is not known. A program that must read its card in time can take it
+up again; the commit has the code, its seven tests and six mutants.
+
+## Who else lets everybody go on at once
+
+By reading, and by the trial image's counts with 10,000 connections:
+
+| Who | Bound | |
+|---|---|---|
+| `stack::poll()` and `accept()` | none | 33 to 39 ms for an accept loop |
+| netstack's TCP timers due at once | none | 17 to 20 ms for some 82 due, on a computer in use; not shown alone |
+| Output that waited for the card | none | each one that still finds no room is cheap |
+| The executor's queue | 64, not by time | 16 to 25 ms seen in one pass |
+| The executor's timers | none | what is due only goes into the queue |
+| Semaphore, event, mailbox | the queue's 64 | they post, and resume nobody themselves |
+| `postgres` and `memcached` after an answer | the queue's 64 | they set events |
+| io_uring, IOCP, RIO | none | the kernel reads the card there |
+
+The executor's pass by time as well as by count costs a clock read for some resumptions,
+and it is not shown yet that a program needs it.
+
+## The tests with a database
+
+The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+    `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+    `/cached-queries`.
+- They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+  pipelining.
+
+## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
+
+The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
+baseline and traces.
+
+This and the next one wait: the owner, 2026-12-28, asked whether
+that computer may get the installs: "don't worry about the linux lead right now."
+Nobody asks again until the suite works on this PC.

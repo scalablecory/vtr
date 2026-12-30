@@ -472,8 +472,8 @@ class Test(unittest.TestCase):
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         lines, _ = suite_check.tables_of(self.folder, True, 'hyperv')  # its row, by its own name
-        self.assertEqual([line.split()[:3] for line in lines if '25,50,75' in line],
-                         [['cached-queries', 'at', '25,50,75']])
+        self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
+                         ['cached-queries of 35 rows at 25,50,75 %'])
         self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
@@ -525,6 +525,9 @@ class Test(unittest.TestCase):
         self.assertEqual(words('hyperv', 'shares'), ['cached-queries', '128', True, True])
         self.assertEqual(words('vtr', 'shares'), ['me', '32', False, True])
         self.assertEqual(words('hyperv', 'me'), ['me', '32', False, False])
+        said = suite_check.row_of('hyperv', 'shares').options  # an answer in one segment
+        self.assertEqual(said[said.index('--count') + 1], '35')
+        self.assertNotIn('--count', suite_check.row_of('vtr', 'shares').options)
 
     def test_the_load_tool_is_given_as_many_threads_as_it_has_processors_for_a_machine(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)

@@ -13,6 +13,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `over_tls` says what the processor has for AES when the network below does, and its own
   connections use it.
   Usage guide unchanged: no program has to do anything for it.
+- `over_tls::hold_datagrams`, when the network below has it: an HTTP/3 server on it held
+  eight datagrams of a burst.
+  Usage guide unchanged: a server's library asks, and a program does not.
 - Usage guide, with programs that run against a real name server (OpenSSL and dnsmasq).
 - Known hazards (README): The addresses are not hidden. A certificate is checked when the
   connection is opened. NTP is not authenticated. Out of memory while a connection is

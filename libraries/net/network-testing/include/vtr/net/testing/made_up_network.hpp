@@ -115,6 +115,12 @@ public:
   // (address_unavailable) for another machine's address.
   made_up_listener listen(const io::ipv6_endpoint& at);
   made_up_socket bind(const io::ipv6_endpoint& at);
+  // A socket here holds all that comes, however little it is asked to.
+  [[nodiscard]] static std::string_view hold_datagrams(const made_up_socket& /*on*/,
+                                                       std::size_t /*bytes*/,
+                                                       std::span<char> /*room*/) noexcept {
+    return {};
+  }
   [[nodiscard]] made_up_chance& entropy() noexcept;
   [[nodiscard]] made_up_resolver resolver() noexcept;
   // The links that this machine is on, for names under .local (vtr/net/neighborhood.hpp).

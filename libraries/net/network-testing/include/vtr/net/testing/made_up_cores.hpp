@@ -63,6 +63,10 @@ public:
   }
   made_up_listener listen(const io::ipv6_endpoint& at) { return machine_->listen(at); }
   made_up_socket bind(const io::ipv6_endpoint& at) { return machine_->bind(at); }
+  [[nodiscard]] static std::string_view hold_datagrams(const made_up_socket& on, std::size_t bytes,
+                                                       std::span<char> room) noexcept {
+    return made_up_network::hold_datagrams(on, bytes, room);
+  }
   [[nodiscard]] made_up_chance& entropy() noexcept { return machine_->entropy(); }
   [[nodiscard]] made_up_resolver resolver() noexcept { return machine_->resolver(); }
   [[nodiscard]] made_up_neighborhood neighborhood(const link_choice& which = {}) noexcept {

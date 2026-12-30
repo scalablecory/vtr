@@ -272,14 +272,15 @@ says itself, and that is up to 14 points off from what its host counts
 (`../servers/vtr/README.md`): its shares are not to be compared with those of a program on
 Linux or Windows. How much memory it uses, nobody says. Its shares are those of
 `cached-queries`, not of `me` as for the programs. The machine answers `cached-queries`
-alone, while each `me` also passes the joiner, and an answer is twice the work of `me`.
-The load tool has up to three threads and 128 connections to fill the machine, since a
-machine on Hyper-V waits longer for each request than a program on this computer. The
-machine has a core for each processor that a server gets in the row. Hyper-V puts them on
-processors of its own choice. For HTTP/3 this program opens UDP ports that are connected
-to the machine (`--h3-to-machine`). Windows may ask about its firewall then:
-`--ways http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
-`tools/hyperv/README.md`.
+alone, while each `me` also passes the joiner. It is asked for 35 rows, which one segment
+holds: at full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1
+row 55 %, as the machine then slept until the next request reached it. The load tool has
+up to three threads and 128 connections to fill the machine, since a machine on Hyper-V
+waits longer for each request than a program on this computer. The machine has a core for
+each processor that a server gets in the row. Hyper-V puts them on processors of its own
+choice. For HTTP/3 this program opens UDP ports that are connected to the machine
+(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
+leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
