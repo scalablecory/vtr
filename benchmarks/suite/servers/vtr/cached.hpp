@@ -11,8 +11,7 @@
 #include <cstdint>
 #include <span>
 #include <utility>
-
-#include "for_all_cores.hpp"
+#include <vtr/sync/guarded.hpp>
 
 namespace shop::techempower {
 
@@ -102,7 +101,7 @@ private:
       (it.older == none ? oldest : places[it.older].newer) = it.newer;
     }
   };
-  for_all_cores<kept> rows_;
+  vtr::sync::guarded<kept> rows_;
 };
 
 } // namespace shop::techempower

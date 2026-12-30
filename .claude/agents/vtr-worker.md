@@ -136,6 +136,7 @@ the lead's messages are lost with it. This file stays.
   linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
+- **A result counts** when the run has ended and its exit code is read.
 - **A tool of several programs** gets the command that runs them all first, with a shortest
   setting, and it runs after each part that is added. One that can do a part of its work
   (`--rows`, `--only`) has a test of its exit status when that part passes and the rest was
@@ -437,7 +438,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   is tested, never that a case is missing or that the test promises the wrong thing. A
   test that ends its world at a certain line names what comes after that line. What a
   reader calls unknowable goes into the reader's notes file, with its path in the report.
-  The fixes of findings about lifetimes get a second look by the same reader. A finding is
+  The fixes of findings about lifetimes get a second look by the same reader. A class of
+  holes in something that no user asked for is answered first by taking that out. A finding is
   repaired as a class: which other values of this field, and which other fields read the
   same way, do the same? A function that is taken apart gets the list of its refusals
   first, each with its new place. After the repairs, one line for each finding: where else

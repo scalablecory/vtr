@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Starts the shop that needs no operating system (image.cpp) in QEMU, on one processor by KVM.
+"""Starts the shop that needs no operating system (image.cpp) in QEMU, by KVM.
 
-Usage: image.py shop_uefi.img --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 ...
+Usage: image.py shop_uefi.img [--cores N] --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 ...
 
-With --parked 127.0.0.1:PORT --parked-secrets HEX in the place of the two databases a joiner brings
-the connections to them (joined_network.hpp), as in Hyper-V, and the machine ends after the joiner.
+The machine has one processor, or N. With --parked 127.0.0.1:PORT --parked-secrets HEX in the place
+of the two databases a joiner brings the connections to them (joined_network.hpp), as in Hyper-V, to
+the N ports from there on, and the machine ends after the joiner.
 
 The words are those of the shop on Linux, and the addresses too: a connection to them goes into
 the machine, and the machine's to the databases come out of it, by QEMU's own network, or by a
@@ -32,14 +33,14 @@ class Wrong(Exception):
     """What the person who started this has to know."""
 
 
-def for_the_machine(words):
+def for_the_machine(words, cores=1):
     """(the words as the image is to have them, its ports)."""
     out, ports = [], []
     for at, word in enumerate(words):
         name = words[at - 1] if at % 2 else ''
         if name.startswith('--listen') or name == '--parked':
             port = int(word.rpartition(':')[2])
-            ports.append(port)
+            ports += range(port, port + cores) if name == '--parked' else [port]
             word = '0.0.0.0:%d' % port
         elif name in ('--postgres', '--memcached') and word.startswith('127.0.0.1:'):
             word = HOST + word[len('127.0.0.1'):]
@@ -87,17 +88,20 @@ def main():
     if len(sys.argv) < 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
+    words, cores = sys.argv[2:], 1
+    if words[0] == '--cores' and len(words) > 1 and words[1].isdecimal():
+        words, cores = words[2:], int(words[1])
     try:
         with open(sys.argv[1], 'rb') as f:
             image = f.read()
-        words, ports = for_the_machine(sys.argv[2:])
+        words, ports = for_the_machine(words, cores)
         disk = in_memory('disk', written_into(image, words))
     except (OSError, Wrong) as why:
         print('image:', why, file=sys.stderr)
         return 1
     with open(qemu_run.vars_template('x86_64'), 'rb') as f:
         variables = in_memory('variables', f.read())
-    command = qemu_run.qemu_command(disk, variables, memory=1024,
+    command = qemu_run.qemu_command(disk, variables, memory=1024, smp=cores,
                                     devices=['e1000e,netdev=n0,romfile='])
     command += ['-netdev', network(ports)]
     os.execv(command[0], command)
