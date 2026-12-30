@@ -31,10 +31,9 @@
 ## Inefficiency
 
 - **Waiting for quiet times.** Several times all builds had to rest, for some 20 to 40
-  minutes. I
-  wrote code meanwhile that nothing compiled: the queue's repair, the refusal of phase
-  11e, the trial. It was the right use, but three branches with unbuilt work lay side by
-  side, and the brief's file was all that kept them apart.
+  minutes. I wrote code meanwhile that nothing compiled: the queue's repair, the refusal
+  of phase 11e, the trial. It was the right use, but three branches with unbuilt work lay
+  side by side, and the brief's file was all that kept them apart.
 - **`done` ran out twice** (15 min 16 s of 10). Its choice takes 34 s, and at a second run
   the feature has 3 minutes left, whatever was already tested by name. The last test of
   its three picks, of 20.5 s, was never reached and was then run by hand.
@@ -108,3 +107,59 @@
 - **Script:** `burst` into `load`.
 - **Code:** the page heap cuts a larger free run (phase 13i); the images print no count of
   contract cases that a test must know.
+
+## Added: the refusal in `web::h3`, and RFC 6675's duplicate ACK
+
+- **`h3-holds`**, merged as 7c4ba9a54 without conflicts and without a fix of the lead's:
+  `web::h3` over a network without `hold_datagrams` does not compile, and the images of
+  `platforms/web-host` ask for the longer queue.
+- **`tcp-duplicate-ack`** (76b107e5a), not merged: RFC 6675's definition of a duplicate
+  ACK makes a download over a lossy line slower. What was measured is in phase 16's
+  details ("What a duplicate ACK is with SACK"), merged from 1518d95bd.
+
+### What went wrong
+
+- **The duplicate ACK was written up before it was measured.** The first commit ran
+  `tcp_test` and `tcp_test_minimal` alone, and said so. Then came the README, the
+  CHANGELOG, two matrix rows that said "met" and seven mutation entries. The first run
+  after them showed in 0.3 s that `tcp_loss_runs`, an example of the component itself, got
+  slower. None of the texts went to main. The component's whole set after the first commit
+  is a rule already; I had put it off for the queue, and forgot that it was owed.
+- **A repair without a harm.** It began as the cause of segments sent twice, which it was
+  not (one duplicate ACK was enough for each recovery there). After that only a probe and
+  the RFC's text spoke for it, and nobody had asked what it would do to a download. For a
+  change of how TCP answers loss, that question is the first test and not the last.
+- **The expected output was nearly the wrong tool.** With 20 seeds the middle at 10 % went
+  from 39.6 to 47.8 s, which over 1,000 seeds is within chance; at 1 % the middle did not
+  move, and there the loss is real. `tools/usage/usage.py output` would have written the
+  new numbers in a second, and the test would have been green.
+- **`done` was started on a merge in conflict.** I had put the merge and the run into one
+  message. The run was stopped by hand. That a merge is a call of its own, whose result is
+  looked at first, stands in the agent file.
+- **`done` failed for the merge's sake.** Main's change to `CMakePresets.json` left three
+  build directories configured as before; the second run passed. All tests had passed in
+  the first.
+- **The formatter moved a line that a new mutation entry quoted.** The entry was written
+  before the file was formatted, against `tests.md`. I saw it by reading the diff; the
+  check of the specs would have refused the commit.
+- **The refusal needed no repair.** Its case takes a class around a network that hides the
+  call, so it is the fault itself. The image was tried over HTTP/3 as before, but not with
+  a crowd: that is shown by the twin alone, with 100 datagrams.
+
+### What to keep
+
+- **1,000 seeds of an example, old code against new**, with `tools/probe.py --at REV`: 80
+  lines of C++, and the answer in a minute or two. It named the cause by one changed line.
+- **A bar in the brief.** "No slower over the same 1,000 seeds", with one more try, ended
+  the work at the right place. Without it I would have gone on tuning.
+
+### Recommendations
+
+- **Rule (`protocols.md`):** a change to how TCP or QUIC answers loss is measured over a
+  lossy line with 1,000 seeds, against the code before it, at its first commit.
+- **Rule (`tests.md`):** an expected output that holds times or rates is not rewritten
+  before many seeds have said whether the change is real.
+- **Script:** that comparison as a benchmark of `tcp`, with means and the spread. The
+  seven mutation entries wait for it, and no document of the tree has them.
+- **Tool:** `done` could configure a stale build directory itself in place of failing.
+- **Code:** a crowd over HTTP/3 at an image of `platforms/web-host`, under KVM (`burst`).
