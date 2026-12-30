@@ -310,6 +310,20 @@ TEST_CASE("crew threads: one frame goes round cores that sleep until it comes") 
   CHECK(on.slept > passing_on::most_hops / 10);
 }
 
+TEST_CASE("crew threads: a core that has a frame does not sleep, whenever that came") {
+  machine it;
+  it.all.open(1, true);
+  const std::uint32_t news = it.all.news();
+  CHECK(it.all.may_sleep(1, news, false));
+  it.all.awake(1);
+  const std::array<std::byte, 20> frame{};
+  REQUIRE(it.all.pass(1, frame, 0, false, true)); // after its last look, while nobody rings
+  CHECK(!it.all.may_sleep(1, news, false));
+  (void)it.all.inbox(1).drain([](passed_frame&&) noexcept {}, 1);
+  CHECK(it.all.may_sleep(1, news, false));
+  it.all.awake(1);
+}
+
 namespace {
 
 struct held {

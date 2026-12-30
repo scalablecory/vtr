@@ -325,7 +325,7 @@ connections out, by name and to the machine itself; ports that are shared, taken
 again, and a free one when nearly all are taken; datagrams of several frames, also in
 another order; who else claims the address; a card that takes nothing for a while; another
 network; and each way to end. In QEMU, on four processors, it is `every_core_qemu`
-(`examples/every-core`). `net_crew_threads_test` (4 cases), with threads that do run at
+(`examples/every-core`). `net_crew_threads_test` (5 cases), with threads that do run at
 the same time, and under ThreadSanitizer: the frames between the cores, the news, who
 sleeps and is woken, one frame round cores without a timer, the ports, several failures at
 once.
