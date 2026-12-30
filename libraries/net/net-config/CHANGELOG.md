@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- On every core of a machine, core 0 sends one frame for each other core after each of its
+  own, and has the next place of a full card. Without a free buffer the others' frames
+  wait; they were lost, and not counted as on their way out. A core with a socket at a UDP
+  port of all has a ring of 1,024 frames of its own to core 0. A crowd of 2,000 clients
+  lost thousands of answers there. `between_cores().unsent` and `no_buffer` count both.
+Usage guide unchanged: nothing is called for it.
+- `bind_beside` on every core of a machine: a UDP socket for each at the port of a
+  listener, whose senders are divided as connections are. A server with `web::h3` uses it.
+Usage guide unchanged: a server uses it, and a program does not.
 - `machine::hold_datagrams`, as the networks of Linux and Windows have it: a server with one
   UDP socket for all its clients asks for more than the eight datagrams that a new socket
   holds. `web::h3` does.

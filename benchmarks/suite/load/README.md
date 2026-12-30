@@ -392,11 +392,18 @@ or 75 % of its processors, that it used within 2.5, 5 and 5 points of that in th
 its starts and held the rate in each, else it is not measured.
 
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
-`--seconds` of them, and names those that became slower, kept more and more memory, stood
-still or ended. A server with a doubt runs once more at the end, on a fresh database, and
-the page says whether it came in both runs. Three servers take 72 minutes, and as much
-again when each has a doubt. With `--try` each runs once for a minute, to see whether it
-works; a doubt is no fault then.
+`--seconds` of them, and names those that became slower, stood still or ended, gave a
+wrong answer or one after more than a second, or kept more and more memory, open files or
+threads. It looks at the disks too (`consumed.py`): the page says by how much the tables
+grew, and how much PostgreSQL's log of changes took. A fault are files that the programs
+write themselves, and tables that grow though no row came. A disk with less than 3 GB left
+ends the run. Whatever else the load tool doubts stands on the page as well. On Windows
+the files are known by what the server wrote, as Windows counts it.
+
+A server with a doubt runs once more at the end, on a fresh database, and the page says
+whether it came in both runs. Three servers take 72 minutes, and as much again when each
+has a doubt. With `--try` each runs once for a minute, to see whether it works; a doubt is
+no fault then.
 
 ### Where does a server spend its time?
 
@@ -763,7 +770,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   again after a stop or a failure, the page with its reasons, and which program and
   settings each row has. No real server runs.
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
-  page says of a doubt that came in one run or in both, or on a busy computer.
+  page says of a doubt that came in one run or in both, or on a busy computer. Each fault
+  is planted once: an end, a new start, a wrong answer, a late one, memory, files, tables
+  and logs that grow, a doubt that it does not know, and a full disk. `consumed.py` looks
+  at real files there, and at tables that are made up.
 - `suite_all_test`: `suite_all.py` with programs that are made up: which steps run with
   which words, what ends them, what is tried again, how one goes on after Ctrl+C, and what
   is told of a computer that lacks something. No program is built and no server runs.

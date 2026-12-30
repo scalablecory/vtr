@@ -42,9 +42,22 @@ the same day.
   bytes each), of which a quiet one uses a few. Proposal: some 12 slots and 16 records in
   the connection, and a block with all of them from a pool while it needs more. It must
   cost hello_web nothing.
+- The shop's image, 10,000 connections at once over HTTP/3 (`/plaintext`, 12 s, one run
+  each, KVM, a computer in use, 2026-12-30). With 4,096 MB all are served: on 4 cores the
+  pages in use rose to 1,750 MiB (179 KiB for each connection) and P99 was 8.0 s, on 1
+  core 1,596 MiB (163 KiB) and 11.2 s. With 1,024 MB on 4 cores two runs served 4,649 and
+  4,018 of them, the others never had an answer, and up to 45 % of the requests ended
+  without a whole one.
+- What a crowd held stays with the server while nobody comes: after the refusals 649 MiB a
+  minute later, after the 10,000 that were served 1,331 and 1,367 MiB. New clients bring
+  it back: 255 MiB when 3,000 came after the refused crowd, who were all served, as 3,000
+  were before it. Meanwhile TCP and the program cannot have it.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
+- No test fails when `quic`'s endpoint is not told that a handshake has proven its address
+  (entry 236 of `libraries/net/quic/tests/mutations.json` survives, 2026-12-30). It may
+  then end that handshake for another client.
 - Behind a port mapping `Alt-Svc` names the inner port.
 - When crowds of 700 come and go, the free places are given back and taken again with each
   (704, 192, 704). A reader measured no time lost by it.
@@ -58,26 +71,120 @@ the same day.
   the failure in a thread. It takes them first now and names the one that is taken;
   whether that was the cause is not proven. The next time the message says what was asked
   and what `beside.exe` had found.
-- A client whose address changes connects again, and a new one waits behind a core that
-  computes. After the first baseline, if its counts for each core ask for it: the branch
-  `http3-cores` (8986557ff) has names of connections that say their core, and a ring
-  between the cores. Before it is taken: +0 bytes in hello_web, and a reader.
+- A new client waits behind a core that computes.
+- A client whose address changes connects again: the next section.
 
-## HTTP/3 on every core of an image
+## A client that moves between cores
 
-What a machine without an operating system needs beside what Linux and Windows do:
+A proposal (2026-12-30) for Linux, Windows and a machine without an operating system, read
+out of the code; nothing of it is built or measured. For after the first baseline, if its
+counts for each core ask for it. On main no connection ID names a core, and clients are
+asked not to move on several cores (decision 0289 item 38). The branch `http3-cores`
+(8986557ff) has names of connections that say their core, and a ring between the cores.
+Before it is taken: +0 bytes in hello_web, and a reader. The rest of this section is
+written for the machine without an operating system.
 
-- A UDP port at which each core has a socket: `core_machine::bind` gives a port to one.
-- Core 0 finds a datagram's core by the connection ID, in which the server writes the
-  core's number, and not by the addresses: a client may go on from another one.
-- The ring between two cores holds 256 frames. Whether a burst of datagrams fits is not
-  known: the socket of one core can hold more (`hold_datagrams`).
+What a reader of it found, to be answered first:
+
+- A client's Initial that carries the server's ID, after its router gave it a new port,
+  starts a second connection on another core and holds a place there (RFC 9000 9;
+  `quic/src/endpoint.cpp`).
+- Datagrams that are handed on could crowd TCP out of the one inbox of 256 frames. They
+  need a share of it and a count.
+- Each of them costs two copies, a second way through the stack and a turn of the wrong
+  core's driver.
+- The client's own stateless reset lands on the wrong core. The reset token is to be
+  checked before the core's name.
+- The branch's `core_endpoint` is a better start than `core_names` alone.
+
+Core 0 goes on dividing UDP by the hash of both addresses and ports (`net::steer`), and
+reads nothing of QUIC. Each core has a socket at the port. The core that the hash names
+reads the ID, and only when it does not know it: a client that moved costs one more hop,
+and everybody else none.
+
+| What comes | Where it goes |
+| --- | --- |
+| Any long header: a first packet with the client's own ID, the rest of the handshake, one that answers a Retry | The core of the addresses. A client may not move before its handshake is confirmed (RFC 9000 9), so they all meet there, without a table |
+| An unknown version | The same core answers with Version Negotiation, as one core does today |
+| A short header with an ID that this core has | It is there |
+| A short header with an unknown ID that names another core | Copied once into that core's ring, as a frame for it alone. It never goes on from there |
+| ... that names this core | A stateless reset, within the limit |
+| ... that names no core | Offered to the connection at its address, as the client's own reset (10.3.1); else dropped and counted, without an answer |
+| Too short, or malformed | The core of the addresses drops and counts it |
+| Parts of a datagram | Core 0 drops and counts them at such a port: QUIC forbids them (RFC 9000 14), and joined on one core they would let a stranger choose it |
+
+A datagram that finds a ring or a socket full is lost and counted, and QUIC sends it
+again; nobody waits. A core that has left takes none: dropped and counted.
+
+What would be new:
+
+- `net-config`: on the socket of `bind_beside` a call that gives a datagram to another
+  core. It writes the frame anew, for the ring that is there.
+- `quic`: `core_names`, from the branch: an ID is the core's number and 6 random bytes
+  under a keyed permutation of all 8, so nobody else can link two IDs or read the core. An
+  endpoint that gives out such IDs, and a driver that asks a socket which has that call.
+- `web-server`: the secret of the names, made once for all cores, and clients may move
+  where the socket can hand on. Linux and Windows stay as they are.
+
+What a stranger can do:
+
+- Core 0 does for each datagram what it does today: one hash and one copy. The core of the
+  addresses adds a look-up, four short hashes and at most one copy.
+- With one address and port, or with an ID seen on the way, one core can be flooded. That
+  is so today for TCP. The other cores go on, but share core 0 and the cable.
+- To open connections on one core only, a stranger has to learn which ports lead there.
+  The hash is keyed, and resets do not tell, since the ID alone decides them. A Retry
+  does: a core asks for one after 256 handshakes without a proof. Response times may, too.
+  What is won is one slow core.
+
+What it costs others: programs with `net::machine` and one core are to grow by nothing.
+A machine on several cores without `web::h3` gets one comparison in the path of the parts
+of a datagram. The shop's image is one program for one core and for many, so it grows by
+the feature that it chooses; on one core it makes plain IDs and has no ring.
 
 ## A SYN that was sent again
 
 Once in 20 quiet bursts against the image on KVM (run 16, 2026-12-29), with no drop in
 `tcp_syn_dropped`. Whether the card's receive ring, the tap or the machine's own stack lost
 it is not known.
+
+## A second without calls on 4 cores
+
+`shop_image_qemu`'s case on 4 cores failed once in a merge round (2026-12-30, main's
+image, load 14; the next 4 passed): in its second of calls to `/plaintext` the busiest
+core computed 0.18 % of the time. Not explained. The test says now how many calls it made,
+and which was the longest.
+
+One client asked the image again and again, 3 to 5 s after each start, with quiet times
+between, with a capture of QEMU's wire. Main's image and the one with HTTP/3 on every core
+ran side by side, four machines at once on 8 processors:
+
+| Beside it | Starts of main's image | Slow calls | Of the other | Slow calls |
+|---|---|---|---|---|
+| builds, all at low priority | 60 | 3 | 60 | 1 |
+| 6 programs that compute, at low priority; the machines not | 40 | 0 | 38 | 0 |
+| the same, the machines at low priority too | 60 | 0 | 60 | 0 |
+| 8 programs that compute; the machines at low priority | 34 | 0 | 34 | 0 |
+
+The test itself passed 20 times of 20 with the second image, beside builds.
+
+Slow is over 150 ms in the first row and over 100 ms in the others, where the longest was
+81 ms. The four came within 48 s, in three of the four loops, and none lasted a second:
+
+- In two the image had answered within 0.3 ms, and QEMU's network or the client took that
+  up 186 and 476 ms later.
+- In two the image was late, 217 ms for a call after a quiet second and 257 ms for a SYN.
+  Nothing was sent again, so no frame had been lost.
+
+Suspected: the whole computer stood still for moments, since both sides were late in the
+same minute. It would be wrong if a slow call comes while the processors of QEMU got their
+time (`/proc/PID/task/*/schedstat`) and a program that only sleeps 5 ms at a time was not
+late. The first was watched in the last three rows, the second in the last and in half of
+the one before, and nothing was slow there. A core that
+sleeps through its interrupt would look like the last two calls and is not ruled out.
+
+A resend after 200 ms before each quiet time in such a capture is no fault: QEMU's network
+holds its acknowledgement back that long.
 
 ## Not tried on every core
 
@@ -560,8 +667,47 @@ those of Linux with made-up ones. Then, in seconds until nothing was left:
   and the tool each had as many processors as that line says.
 - **Left out,** since no cell needs it: a `systemd-run` unit in WSL, `--memory`, and an
   end of the Windows side when no line has come for 5 seconds.
-- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, the servers
-  on Tokio and ASP.NET Core, and a machine on Hyper-V, which ends by its own time.
+- With the servers on Tokio and ASP.NET Core nothing was left either, in all 11 cells of
+  Linux and all 13 of `--windows` each: 7 seconds after at the latest.
+- **Not tried:** `wsl --shutdown`, which would end everybody else's work too, and a machine
+  on Hyper-V, which ends by its own time.
+
+## The long run, before its 20 minutes
+
+Tried on 2026-12-30 with `suite_long.py --try --seconds 180` for each server, at a low
+priority while others built (3 to 9 processors of other programs), so the rates say
+nothing of the servers. Each ran to the end; the programs wrote no byte of their own.
+
+| | Requests a second | Longest answer | Memory, first to last | Open files | Orders | Tables grew by |
+|---|---|---|---|---|---|---|
+| vtr, Linux | 10,082 | 854 ms | 7.91 to 8.84 MB | 95 | 90,841 | 25.7 MB |
+| vtr, `--windows` | 8,936 | 1.90 s | 45.5 to 45.4 MB | 195 | 80,507 | 22.6 MB |
+| Tokio, Linux | 6,439 | 2.69 s | 12.3 to 12.2 MB | 161 | 58,007 | 16.3 MB |
+| Tokio, `--windows` | 4,218 | 1.74 s | 21.7 to 21.7 MB | 246 | 38,076 | 10.9 MB |
+| ASP.NET Core, Linux | 2,494 | 2.26 s | 70.9 to 134 MB | 642 to 650 | 22,563 | 6.85 MB |
+| ASP.NET Core, `--windows` | 2,218 | 1.86 s | 53.8 to 107 MB | 1,073 to 1,077 | 20,052 | 6.06 MB |
+
+- **Its commands,** at a commit whose programs are built, from a quiet computer (the run
+  waits two minutes for a load under 2, then refuses):
+
+  ```sh
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long --division 1/2/4
+  taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
+      build/res/long-windows --division 1/2/4 --windows
+  ```
+
+  With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
+  has found for it. About 24 minutes for each server, twice that for one with a doubt.
+- **The disk:** an order leaves 274 bytes in the tables; PostgreSQL's log keeps up to
+  about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
+  less than 9.6 GB free on one server processor. All of it is on the databases' disk, and
+  goes at the next start of any part of the suite; the file that holds WSL's disk on
+  Windows' own does not shrink again.
+- **Not tried:** a run without `--try`, since the computer was never quiet; whether ASP.NET
+  Core's memory stops growing, which three minutes do not show.
+- **Not seen:** a file of a server on Windows by its name; what the server wrote is
+  counted, as Windows counts it.
 
 ## What stands on 2026-12-28
 
@@ -682,8 +828,13 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    databases' place, cores, memory and kernel. On 2026-12-30, as `vtr-test`, the contract
    passed for the three servers on Windows over all five ways, both parts, each with one
    skip. A whole table of `suite_check.py` there, and vtr on Hyper-V beside it, are open.
+   `vtr-test` has no disk for the data, which lie in its memory: with 2 GB the whole table
+   ended there with "No space left on device" once two servers had their databases in it
+   (2026-12-30). It needs 4 GB and one server at a time; `vtr-databases` has a disk.
 6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
-   and the text on forwarding.
+   and the text on forwarding. With it, one function makes the environment of every
+   program that the suite starts (Windows' were not told where the databases are, and no
+   test on Linux can see that), and `hv_run.py` itself takes the lock of a machine's name.
 
 Round trips that were none (2026-12-30): with the machine in QEMU, 4 of 7 whole http1
 contracts of ASP.NET Core failed in the cases that count round trips to PostgreSQL. The

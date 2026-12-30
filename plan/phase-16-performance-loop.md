@@ -75,16 +75,15 @@ costs that no trace asks for stay in 12k, 12j and 17.
         0124). Then an idle server of any size takes what one connection does. In the same
         batch, what the 45.5 KB are: the records of sent packets, the stream slots, the
         session.
-  - [ ] One UDP socket is too few for a closed loop of 10,000 HTTP/3 connections. In 12 s
-        41 requests had no answer and 698 connections waited over 3 s once, with
-        `connection_storage` 40 and 637: the kernel dropped the datagrams, whose socket
-        buffer has at most 4 MB there, and a client's repeats come at doubling distances.
-        Neither side stood still. Over two sockets of the same server all were answered,
-        the slowest in 756 ms (49,614 and 70,360 requests/s), and with 2,500 connections
-        nothing was dropped. A socket for each core is the repair on several cores; a
-        server on one core has it still. The driver empties the socket now while it works,
-        up to 256 datagrams a time (above); the closed loop has not been measured since.
-        Left: a larger socket buffer where the system allows it, and GRO.
+  - [ ] One UDP socket is too few for a closed loop of 10,000 HTTP/3 connections: left are
+        a larger socket buffer where the system allows it, and GRO
+        ([detail](adhoc/phase-16-details.md#one-udp-socket-for-10000-connections)).
+  - [ ] QUIC's driver asks for room before it makes a datagram. Who sends over UDP hears
+        "sent" of what the card refused, on one core too
+        ([counts](adhoc/phase-16-details.md#a-datagram-that-the-card-refuses)).
+  - [ ] An image on 4 cores is full when core 0 is: 88 % busy there, 8 % on the others. With
+        10,000 connections over HTTP/3 P99 is 8 to 11 s. A trace of it comes first
+        ([numbers](adhoc/phase-16-details.md#core-0-of-an-image-on-several-cores)).
   - [ ] A least rate for who holds a ring of a limited pool (decision 0287 item 13): one
         byte in order every nine seconds keeps it for ever. Only as a setting.
   - [x] A QUIC client's probe that repeats lost NEW_CONNECTION_ID frames alone has a PING beside them: (done: plan/done/phase-16-performance-loop.md)

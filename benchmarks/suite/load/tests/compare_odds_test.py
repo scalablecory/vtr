@@ -76,7 +76,9 @@ def seen_at_its_limit(pages, count, **how):
 
 class Odds(unittest.TestCase):
     def setUp(self):
-        ways, compare.MOST_WAYS = compare.MOST_WAYS, 600  # enough for 1 in 100, and in seconds
+        # Enough for 1 in 100, and all 252 of 5 starts and 5; with 600 the odds here are the same
+        # but for 6 points, and it takes nearly twice as long.
+        ways, compare.MOST_WAYS = compare.MOST_WAYS, 300
         self.addCleanup(setattr, compare, 'MOST_WAYS', ways)
 
     def test_equal_servers_differ_on_one_page_of_100(self):
@@ -87,8 +89,9 @@ class Odds(unittest.TestCase):
             self.assertLessEqual(false(PAGES, count, **how), 3.5, (count, how))
 
     def test_a_main_line_alone_is_wrong_as_rarely(self):
-        self.assertLessEqual(false(2000, 5, lines=1), 1.8)
-        self.assertGreater(false(2000, 5, lines=1), 0.2)  # as often as it may be, not never
+        often = false(2000, 5, lines=1)
+        self.assertLessEqual(often, 1.8)
+        self.assertGreater(often, 0.2)  # as often as it may be, not never
 
     def test_a_drift_and_a_difference_are_told_apart_exactly(self):
         # The more the first side's starts are the early ones, the more alike the two look.

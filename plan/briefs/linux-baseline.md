@@ -18,10 +18,10 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 1. Ask the owner whether the packages of ["What it needs"](#what-it-needs) are installed.
    What is still missing, `build` names with its package.
 2. Give the command with `--try` at its end. It builds the programs first (the table says
-   how long), and then goes through the other steps in about half an hour, with three rows
-   and loads of a second. It ends the last two steps in the middle once, as Ctrl+C does
-   it: "ended by you" in its output is that. "All steps ended well" at the end says that
-   everything works here. Its numbers mean nothing.
+   how long), and then goes through the other steps in half an hour to an hour, with three
+   rows and loads of a second. It ends the last two steps in the middle once, as Ctrl+C
+   does it: "ended by you" in its output is that. "All steps ended well" at the end says
+   that everything works here. Its numbers mean nothing.
 3. Give the command as it stands above, on a quiet computer.
 
 It has six steps. One that fails ends it, says what to mend, and the same command goes on
@@ -30,7 +30,7 @@ may run while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
-| `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool; ASP.NET Core's two are not timed with an SDK on Linux |
+| `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool; ASP.NET Core's two take less than a minute with an SDK on Linux |
 | `contract` | asks each server's two programs whether they do what the contract says, by each version of HTTP that a curl here speaks | 4 minutes on the PC, by all five ways |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second, and looks for one rate of each program | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
@@ -71,22 +71,32 @@ sudo apt update
 sudo apt install postgresql-16 memcached rustup dotnet-sdk-10.0
 
 # MsQuic, which ASP.NET Core needs for HTTP/3, from Microsoft's own package source
-curl -sSLO https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
-sudo apt install ./packages-microsoft-prod.deb
+curl -fsSL -o /tmp/packages-microsoft-prod.deb \
+  https://packages.microsoft.com/config/ubuntu/24.04/packages-microsoft-prod.deb
+sudo apt install /tmp/packages-microsoft-prod.deb
 sudo apt update
 sudo apt install libmsquic
 
-# apt starts both databases as services; the suite starts its own, on its own ports. Leave
-# this out where something else on the computer uses them.
-sudo systemctl disable --now postgresql memcached
-
-# without sudo: apt's own Rust (1.75) is too old for Tokio's server
+# without sudo, as the user who gives the command: apt's own Rust (1.75) is too old
 rustup toolchain install 1.101.0
 ```
 
-These packages are in the sources (looked up on 2026-12-30); nobody has installed them
-this way yet. A curl with HTTP/3 has no package and is not needed: the load tool measures
-and checks HTTP/3, and `build` says once that the contract's cases by HTTP/3 are not run.
+On 2026-12-30 these lines went through in a fresh Ubuntu 24.04 in a virtual machine. They
+take about three minutes, apt asks once whether to go on, and to give them a second time
+changes nothing. For the rest of the computer they change this:
+
+- **PostgreSQL and memcached run as services,** on 127.0.0.1 at ports 5432 and 11211, now
+  and after each start of the computer. The suite does not need them: it starts its own,
+  on its own ports, and works beside them. Where nothing else uses them, turn them off:
+  `sudo systemctl disable --now postgresql memcached`.
+- **`rustup` takes the place of apt's `cargo` and `rustc`,** which apt removes, and it
+  says so before. Rust 1.101.0 is then the one that `cargo` runs. Where rustup has a
+  default already, that stays.
+- **Microsoft's source stays,** and later updates of `libmsquic` come from it. It has no
+  .NET 10 for Ubuntu 24.04, so the SDK and its updates stay Ubuntu's.
+
+A curl with HTTP/3 has no package and is not needed: the load tool measures and checks
+HTTP/3, and `build` says once that the contract's cases by HTTP/3 are not run.
 
 What vtr itself is built with is not in the list, since this computer builds vtr already.
 Tokio's build takes its `cc`.
@@ -98,21 +108,28 @@ itself, with its own data, and leaves the services alone. The data and the packa
 stopped at any time and given again.
 
 **The versions may differ from the PC's,** which has PostgreSQL 16.16, memcached 1.6.24,
-Rust 1.101.0, .NET 10.0.16 and MsQuic 2.6.0. The page of results names those that ran: say
-so when one differs. It has MsQuic's version from the time of the build, so after an
-update of `libmsquic` build ASP.NET Core's two programs again.
+Rust 1.101.0, .NET 10.0.16 and MsQuic 2.6.0. These lines brought the same on 2026-12-30,
+but MsQuic 2.6.5. The page of results names those that ran: say so when one differs. It
+has MsQuic's version from the time of the build, so after an update of `libmsquic` build
+ASP.NET Core's two programs again:
 
-**You are the first to build ASP.NET Core's two programs on Linux.** The PC builds them
-with Windows' SDK, and tried this way only with a made-up `dotnet`. The build can stop
-where an SDK warns of more, or finds other packages than the lock files have (NU1004).
-Send its message; `--servers vtr,tokio` compares two meanwhile.
+```sh
+python3 benchmarks/suite/servers/build.py aspnet
+python3 benchmarks/suite/servers/build.py aspnet-techempower
+```
+
+**ASP.NET Core's two programs** are built with Windows' SDK on the PC, and with Ubuntu's
+here. On 2026-12-30 Ubuntu's (10.0.116) built them without a warning, and the shop with
+the same .NET libraries to the byte. A later SDK may warn of more, which stops the build:
+send its message, and `--servers vtr,tokio` compares two meanwhile.
 
 ## When something comes between
 
 - **You stop it** (Ctrl+C): the servers and databases end with it, and the same command
   goes on. It keeps each start that was finished and makes a broken one again.
 - **You take a newer commit:** its programs are others, so take a new folder too, also
-  between `--try` and the measurement. The old one is refused.
+  between `--try` and the measurement. The old one is refused, but only at `connections`,
+  after the first four steps.
 - **It became busy meanwhile:** the page names the programs. When its first line says that
   its numbers say nothing, take a new folder: what is there is not measured again.
 - **A server fails in a start:** that turn is made once more at the end. When it fails
@@ -127,7 +144,9 @@ Send its message; `--servers vtr,tokio` compares two meanwhile.
 
 `python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 --settings
 build/res/baseline/connections/settings.json` is not part of it: 20 minutes of each server
-by HTTPS, for what grows or slows down. With `--try` it takes a minute of each.
+by HTTPS, for what grows or slows down. It needs the settings that `connections` found.
+With `--try` it takes a minute of each; before the measurement give it those of the trial,
+`build/res/baseline/try-connections/settings.json`.
 
 ## How to read the page
 
