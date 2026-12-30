@@ -66,7 +66,7 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
   endforeach()
   foreach(name beside_test compare_test compare_odds_test conformance_output_test connections_test
       databases_test looks_test suite_test suite_long_test suite_all_test suite_check_test
-      on_hyperv_test warming_test)
+      suite_ends_test on_hyperv_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
     set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")

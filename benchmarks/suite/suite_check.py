@@ -553,7 +553,8 @@ def run_parts(said, servers, many):
                 began = time.monotonic()
                 code = subprocess.run(
                     words_of(said, name, i), stdout=out, stderr=out, stdin=subprocess.DEVNULL,
-                    env={**os.environ, 'VTR_BENCH': bench_of(name)}, check=False).returncode
+                    env={**os.environ, 'VTR_BENCH': bench_of(name)}, check=False,
+                    preexec_fn=database.ends_with_us(signal.SIGTERM)).returncode
             print('%s: %.0f s%s' % (
                 suite_page.TITLES[name], time.monotonic() - began, '' if code == 0 else
                 ', and it broke off: ' + suite.last_line(out.name)), flush=True)

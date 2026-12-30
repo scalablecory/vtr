@@ -596,6 +596,7 @@ class Suite:
             if self.row.part == 'techempower':
                 left_out += ['/' + call for call in SERVERS[name].lacks]
             with open(note.removesuffix('json') + 'txt', 'w+', encoding='utf-8') as said:
+                ends = database.ends_with_us(signal.SIGTERM)
                 # On the server's processors: one of them may refuse more.
                 code = subprocess.run(
                     [sys.executable, os.path.join(HERE, 'conformance.py'), '--part', self.row.part,
@@ -606,7 +607,8 @@ class Suite:
                      *(self.given[name]['arguments'] if self.given[name] != PLAIN else [])],
                     env={**os.environ, **self.given[name]['environment']},
                     stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False,
-                    preexec_fn=lambda: os.sched_setaffinity(0, self.division.server)).returncode
+                    preexec_fn=lambda: (ends(), os.sched_setaffinity(0, self.division.server))
+                ).returncode
                 said.seek(0)
                 lines = said.read().strip().splitlines()
             wrong = next((line for line in lines if line.startswith(('FAIL:', 'ERROR:'))),
@@ -655,7 +657,8 @@ class Suite:
             return on_windows.call_load(self.load, self.division.tool,
                                         [*shop.address(way), *options], said, patience)
         return subprocess.run([self.load, *shop.address(way), *options], stdout=said, stderr=said,
-                              stdin=subprocess.DEVNULL, check=False, timeout=patience).returncode
+                              stdin=subprocess.DEVNULL, check=False, timeout=patience,
+                              preexec_fn=database.ends_with_us(signal.SIGKILL)).returncode
 
     def strayed(self, shop):
         """Whether a thread of the server may run on processors that it was not given."""

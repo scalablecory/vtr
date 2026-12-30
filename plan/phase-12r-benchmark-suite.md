@@ -182,15 +182,17 @@ for each core. For the owner: point it at any server and read the table.
           full length (on the PC: `--try`).
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
-- [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
-      item 12), in WSL and on Windows, each with a test
-      ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
-  - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
+- [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
+      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
+      ([cells](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
+  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
         Windows on no more than as many;
-  - [ ] server, tool and databases are on threads of their own, and where they cannot be
-        the page says so; what will be used is printed first;
-  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the run, no
-        program that it started is left on either side.
+  - [x] server, tool and databases are on threads of their own; with fewer than four cores
+        the suite refuses, and for Windows the page says where the databases are; what
+        will be used is printed first;
+  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
+        of the run, no program that it started is left on either side.
+  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
