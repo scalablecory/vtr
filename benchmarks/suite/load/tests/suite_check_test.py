@@ -664,6 +664,23 @@ class Test(unittest.TestCase):
             # And the databases that this scenario has.
             self.assertEqual([part.made.row.scenario, len(part.starts)], [scenario, 1])
 
+    def test_only_a_machine_behind_the_network_of_qemu_gets_time_for_its_connections(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        for command in (None, ['a', 'command']):
+            self.addCleanup(suite.SERVERS.pop, suite.take_machine(command))
+        for name, settles in (('machine', '2'), ('hyperv', '0'), ('tokio', '0')):
+            part, seen = MadeUp(self.folder, name), []
+            part.made.strayed = lambda shop: False
+            call = part.call_load
+
+            def noted(shop, way, said, options, patience, call=call, seen=seen):
+                seen.append(options[options.index('--warm-up') + 1])
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run(['me'], ['h2'])
+            self.assertEqual(seen, [settles])
+
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
