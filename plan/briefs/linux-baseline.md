@@ -12,9 +12,10 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 
 1. Install what ["What it needs"](#what-it-needs) names, and copy ASP.NET Core's two
    programs from the PC, as it says there.
-2. Give the command with `--try` at its end. It builds the programs, and then goes through
-   all steps in 12 minutes, with three rows and loads of a second. "All steps ended well"
-   at the end says that everything works here. Its numbers mean nothing.
+2. Give the command with `--try` at its end. It builds the programs first (the table says
+   how long), and then goes through the other steps in 12 minutes, with three rows and
+   loads of a second. "All steps ended well" at the end says that everything works here.
+   Its numbers mean nothing.
 3. Give the command as it stands above, on a quiet computer.
 
 It has five steps. One that fails ends it, says what to mend, and the same command goes on
@@ -23,7 +24,7 @@ while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
-| `build` | builds what is not there, and first names what it cannot build | not measured on a fresh checkout |
+| `build` | builds what is not there, and first names what it cannot build | Tokio's two programs took 8 minutes on the PC with three jobs; vtr's and the load tool's time is not measured yet |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
