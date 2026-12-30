@@ -73,10 +73,8 @@ shop = None  # the running Shop
 without = ()  # what the server does not have, as --without names it
 # PostgreSQL's settings for the cases alone; suite.py refuses a measured start that has one. The
 # statements are logged as they arrive, with their names. The log of changes is written when
-# somebody waits for that, not five times a second, and nobody waits for the disk: a commit that
-# took 0.48 s there looked like a round trip more.
-OF_THE_CASES = {'log_statement': 'all', 'log_line_prefix': '%c|', 'wal_writer_delay': '10s',
-                'fsync': 'off'}
+# somebody waits for that, not five times a second.
+OF_THE_CASES = {'log_statement': 'all', 'log_line_prefix': '%c|', 'wal_writer_delay': '10s'}
 
 
 class Shop:
@@ -151,6 +149,7 @@ class Shop:
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
                     env={**os.environ, **environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
+                self.relay.pid = self.server.pid
         for _ in range(600):
             if self.server.poll() is not None:
                 break
@@ -754,18 +753,15 @@ class Database(Case):
                  (7, 1, 'GET', '/orders', token), (8, 1, 'GET', '/orders/71', token),
                  (2, 1, 'POST', '/logout', token), (1, 2, 'POST', '/login', None, password),
                  ('3, not in memcached', 1, 'GET', '/me', cold_token_of(71)))
-        held = 0.4  # much more than a call takes otherwise, the password's hash included
         print('\n  round trips to PostgreSQL:')
-        with shop.relay.holding(held):
+        with shop.relay.holding(0.4):
             for call, most, *request in calls:
                 with self.subTest(call=call):
-                    start = time.monotonic()
-                    answer = shop.ask(*request)
-                    took = time.monotonic() - start
-                    trips = int(took / held)
+                    with shop.relay.counting() as trips:
+                        answer = shop.ask(*request)
                     self.assertLess(answer.status, 300)
-                    print('    call %s: %d (%.2f s)' % (call, trips, took))
-                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+                    print('    call %s: %d' % (call, trips.most()))
+                    self.assertLessEqual(trips.most(), most)
         warmed.tell_strangers(shop.data.log_from(begun), opened)
 
     @staticmethod

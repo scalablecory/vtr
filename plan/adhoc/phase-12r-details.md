@@ -695,9 +695,12 @@ answers (`quickack`, `machine/wire.py`). Three more things were in the count:
 
 - A delay that ended while the server still asked took the card's queue away and what lay
   in it, 3 to 5 segments in each of four runs. The queue now stays for the whole contract.
-- One commit took 0.48 s on the trial's disk, which is a round trip by the clock. The
-  contract's PostgreSQL waits for no disk now (`fsync = off`), and a measured start with
-  that setting is refused.
+- The trips were a call's time divided by the 0.4 s that answers were held. So a commit
+  that took 0.48 s was one, and Tokio had 7 where 2 are allowed on a busy computer, 0 of
+  12 afterwards. Now they are counted by the order of messages (`trips.py`): what a server
+  asks with an answer in its hands is a trip more. Time decides nothing. Tokio stopped for
+  3 s nine times while it was counted passes. `quickack` stays: without it a server's TCP
+  itself sends the rest of a request after the first answer.
 - vtr alone in the case failed 12 of 12: after 30 rounds in a row not every connection had
   every statement prepared. Now PostgreSQL's log says when each has (`warmed.py`). Tokio
   passed alone before too (3 of 3).

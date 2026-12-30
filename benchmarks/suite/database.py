@@ -492,9 +492,6 @@ class Databases:
     def stop(self):
         self.stop_memcached()
         self.stop_postgres()
-        if self.more.get('fsync') == 'off' and os.path.exists(self.cluster):
-            # A later start keeps this cluster and may rely on it.
-            self.run('initdb', '--sync-only', '-D', self.cluster)
         self.let_go()
 
     def let_go(self):

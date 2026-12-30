@@ -6,6 +6,7 @@ It is curl-8.24.0/curl in the suite's folder (database.py), or the program that 
 names. Without it the system's curl asks what it can, and that is hardly ever HTTP/3.
 """
 import contextlib
+import glob
 import http.client
 import io
 import json
@@ -19,8 +20,10 @@ import threading
 import time
 
 import database
+import trips
 
 SECONDS = 20  # for one answer, when a neighbor of the server is away too
+STOPPED = 10  # so many a server may stand still while its round trips are counted
 
 # How curl is told, which of the server's ports it asks, and what it has to have spoken.
 WAYS = {
@@ -89,10 +92,20 @@ def ask(way, shop, method, path, head, body):
     return Answer(status, head, reply.read())
 
 
+def is_busy(pid):
+    """Whether a thread of it does not sleep: it computes, waits for a processor or is stopped."""
+    for stat in glob.glob('/proc/%d/task/*/stat' % pid):
+        with contextlib.suppress(OSError), open(stat, encoding='utf-8', errors='replace') as file:
+            if file.read().rpartition(')')[2].split()[0] not in 'SI':
+                return True
+    return False
+
+
 class Relay:
     """Between a server and one of its databases. What that sends while `held` is not 0 arrives that
-    many seconds later, so the time of a call tells how often it waited for an answer. `noted` is
-    all that the server sent. With databases in a machine of their own, wire.Wire has its place.
+    many seconds later: what a server asks without waiting for it has then been asked before.
+    `noted` is all that the server sent, `trips` what counts just now how often it waited. With
+    databases in a machine of their own, wire.Wire has its place.
 
     Never under load: with 100 requests at once these threads kept some answers of memcached for
     more than a second, which the server then no longer waited for."""
@@ -100,6 +113,9 @@ class Relay:
     def __init__(self, target, host='127.0.0.1'):
         """`target` is the database's port; at `host` the server finds the relay."""
         self.target, self.held, self.noted = target, 0, bytearray()
+        self.order, self.trips = threading.Lock(), None
+        self.pid = None  # the server's, where it is a program of this Linux
+        self.servers = {}  # each connection, and whether it has sent nothing yet
         self.listener = socket.create_server((host, 0), backlog=1024)
         self.port = self.listener.getsockname()[1]
         self.start(self.accept)
@@ -126,10 +142,21 @@ class Relay:
                 self.start(self.answer, answers, server, line)
 
     def ask_on(self, server, line):
+        with self.order:
+            self.servers[server] = True
+            if self.trips:
+                self.trips.opened(server)
         with contextlib.suppress(OSError):
-            while piece := server.recv(65536):
-                self.noted += piece
+            while server.recv(1, socket.MSG_PEEK):
+                with self.order:
+                    piece = server.recv(65536)
+                    self.servers[server] = False
+                    self.noted += piece
+                    if self.trips:
+                        self.trips.asked(server, piece)
                 line.sendall(piece)
+        with self.order:
+            del self.servers[server]
         with contextlib.suppress(OSError):
             line.shutdown(socket.SHUT_RDWR)
 
@@ -140,16 +167,42 @@ class Relay:
                 answers.put((time.monotonic() + self.held, piece))
         answers.put(None)
 
-    @staticmethod
-    def answer(answers, server, line):
+    def answer(self, answers, server, line):
         while (next_one := answers.get()) is not None:
             due, piece = next_one
             time.sleep(max(0, due - time.monotonic()))
             with contextlib.suppress(OSError):
+                while self.trips and piece:
+                    piece = self.in_order(server, piece, time.monotonic() < due + STOPPED)
                 server.sendall(piece)
         with contextlib.suppress(OSError):
             server.shutdown(socket.SHUT_RDWR)
         line.close()
+
+    @staticmethod
+    def has_more(server):
+        try:
+            return bool(server.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT))
+        except OSError:
+            return False
+
+    def in_order(self, server, piece, patient):
+        """Hands on what the server takes at once, unless it has sent something that nobody here
+        has read yet: that was not asked after this answer. While `patient` it also waits until the
+        server does: one that is stopped may be about to send more. Gives what is left."""
+        with self.order:
+            if (self.trips and not (patient and self.pid and is_busy(self.pid)) and
+                    not any(map(self.has_more, self.servers))):
+                try:
+                    size = server.send(piece, socket.MSG_DONTWAIT)
+                except BlockingIOError:
+                    size = 0
+                self.trips.went(server, piece[:size])
+                self.trips.arrived(server)
+                piece = piece[size:]
+        if piece:
+            time.sleep(0.001)
+        return piece
 
     @contextlib.contextmanager
     def holding(self, seconds):
@@ -165,6 +218,19 @@ class Relay:
         begun, sent = len(self.noted), bytearray()
         yield sent
         sent += self.noted[begun:]
+
+    @contextlib.contextmanager
+    def counting(self, across=True):
+        """Gives the Trips of what is asked meanwhile, whole once this has ended."""
+        with self.order:
+            its = self.trips = trips.Trips(across)
+            for server in [server for server, silent in self.servers.items() if silent]:
+                its.opened(server)
+        try:
+            yield its
+        finally:
+            with self.order:
+                self.trips = None
 
     def close(self):
         with contextlib.suppress(OSError):

@@ -99,34 +99,21 @@ class Test(unittest.TestCase):
 
     def test_a_measured_start_with_the_settings_of_the_cases_is_refused(self):
         """PostgreSQL itself is asked."""
-        with contextlib.closing(conformance.Shop(['shop']).relay) as relay:
-            self.assertTrue(relay.port)
-        its = conformance.OF_THE_CASES
-        self.assertEqual((its['fsync'], its['log_statement']), ('off', 'all'))
         for shop in (suite.Measured(['shop'], 'http1', DIVISION, database.COLD, {}),
                      suite.AsMachine(mock.Mock(), DIVISION, database.COLD, {})):
             asked = []
             self.replace(suite.conformance.Shop, start=lambda shop: None)
             self.replace(shop, certify=lambda key: None, key_file=lambda: 'key')
             shop.data.start = lambda: None
-            shop.data.sql = lambda text, asked=asked: asked.append(text) or 'fsync\nlog_statement\n'
+            shop.data.sql = lambda text, asked=asked: asked.append(text) or 'log_statement\n'
             with self.subTest(type(shop).__name__), self.assertRaisesRegex(
-                    database.Missing, 'contract.s cases.*: fsync, log_statement'):
+                    database.Missing, 'contract.s cases.*: log_statement'):
                 shop.start()
-            self.assertIn("('fsync', 'off')", asked[0])
+            self.assertIn("('log_statement', 'all')", asked[0])
             shop.data.sql = lambda text: ''
             with mock.patch.object(suite.on_hyperv, 'Machine') as machine:
                 shop.start()
             self.assertEqual(machine.called, isinstance(shop, suite.AsMachine))
-
-    def test_what_was_not_waited_for_is_on_the_disk_at_the_end(self):
-        """The next program starts the same cluster, and may rely on it."""
-        for more, wanted in ((conformance.OF_THE_CASES, ['--sync-only']), ({}, [])):
-            both, ran = database.Databases(more), []
-            os.makedirs(both.cluster, exist_ok=True)
-            self.replace(both, run=lambda name, *args, ran=ran: ran.append((name, *args)))
-            both.stop()
-            self.assertEqual([word for words in ran for word in words if '-only' in word], wanted)
 
     def test_no_port_is_given_twice(self):
         drawn = iter([21000, 21000, 21001])
