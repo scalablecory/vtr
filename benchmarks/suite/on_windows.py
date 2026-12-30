@@ -95,6 +95,7 @@ def call_load(load, processors, words, said, patience):
             begin = os.path.getsize(said.name)
             status = beside.run(load, words_for(words), processors, stdout=said, stderr=said,
                                 timeout=patience).returncode
-            if last or status == 0 or not did_not_start(said, begin):
+            # HTTP/3 to a machine is allowed once, and WSL cannot say whether the tool began.
+            if last or status == 0 or '--h3-to-machine' in words or not did_not_start(said, begin):
                 return status
             time.sleep(PAUSE)

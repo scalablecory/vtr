@@ -9,7 +9,7 @@ set(load_deps network http http2 http3 qpack quic dns random arena executor sync
 set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(WIN32)
   set(load_system built_windows.cpp cold_windows.cpp computer_windows.cpp python_windows.cpp
-    server_process_windows.cpp system_windows.cpp windows_calls.cpp)
+    machine_windows.cpp server_process_windows.cpp system_windows.cpp windows_calls.cpp)
 else()
   set(load_system built_linux.cpp cold_linux.cpp computer_linux.cpp python_linux.cpp
     server_process_linux.cpp system_linux.cpp)
@@ -34,6 +34,10 @@ if(TARGET load) # what a result says of the program that measured
   if(WIN32)
     target_link_libraries(load PRIVATE iphlpapi ntdll shell32 ws2_32 advapi32)
   endif()
+endif()
+if(WIN32)
+  vtr_test(NAME load_machine_test SOURCES tests/load_machine_test.cpp machine_windows.cpp
+    DEPS net-system network buffer coro async-io)
 endif()
 if(NOT WIN32)
   vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp

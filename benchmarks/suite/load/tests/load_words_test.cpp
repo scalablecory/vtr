@@ -149,6 +149,9 @@ TEST_CASE("load: what cannot be done is refused with the reason") {
   CHECK(has(refusal({"https://localhost", "--http2", "--http3"}), "one protocol at a time"));
   CHECK(has(refusal({"https://localhost", "--http3", "--http2"}), "one protocol at a time"));
   CHECK(typed({"localhost", "--at-once", "101"}).has_value());
+  CHECK(has(refusal({"https://localhost", "--h3-to-machine"}), "is for --http3"));
+  CHECK(typed({"https://localhost", "--http3", "--h3-to-machine"})->h3_to_machine);
+  CHECK(!typed({"https://localhost", "--http3"})->h3_to_machine);
   const auto help = typed({"--help"});
   REQUIRE(help);
   CHECK(help->help);

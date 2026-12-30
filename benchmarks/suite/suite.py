@@ -130,11 +130,14 @@ def take_windows():
     LOAD = on_windows.LOAD
 
 
-def take_machine(command=None):
+def take_machine(command=None, h3=False):
     """vtr's shop as a machine of its own is a server too, by its name, which this returns: on
-    Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
+    Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V. `h3`: the machine on
+    Hyper-V is asked over HTTP/3, which somebody has allowed for this one run."""
     name = MACHINES[1 if command else 0]
     SERVERS[name] = Server(
+        SERVERS['vtr'].speaks, ours=True, most=SERVERS['vtr'].most,
+        machine=lambda: on_hyperv.HyperV(on_hyperv.IMAGE)) if h3 and not command else Server(
         [way for way in SERVERS['vtr'].speaks if way != 'h3'], ours=True,
         waits={'h3': 'Windows reaches a machine in WSL by TCP alone' if command else
                      'Windows may ask about its firewall when a program there speaks HTTP/3 to '
@@ -258,7 +261,8 @@ class AsMachine(Measured):
     def address(self, way):
         return [*on_windows.words_to_ask(
             *(self.server.address(name) for name in ('--listen', '--listen-h2c', '--listen-tls')),
-            self.certificate, way), '--elsewhere']  # its address is not the computer's
+            self.certificate, way), '--elsewhere',  # its address is not the computer's
+                *(['--h3-to-machine'] if way == 'h3' and not SERVERS[MACHINES[0]].waits else [])]
 
     def stop(self):
         if self.server:  # whether it has ended or not: a program that joins it is beside it

@@ -346,6 +346,7 @@ def words_of(said, name, i):
             str(i), '--ways', said.ways, '--rows', said.rows,
             *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
             *(['--machine', said.machine] if said.machine else []),
+            *(['--h3-to-machine'] if said.h3_to_machine else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -388,17 +389,23 @@ def main():
     machines.add_argument('--machine', metavar='COMMAND',
                           help='the same with a machine that this command starts in WSL, as '
                                'servers/vtr/image.py does')
+    parser.add_argument('--h3-to-machine', action='store_true',
+                        help='with --hyperv: asks it over HTTP/3 too. Windows may ask about its '
+                             'firewall then, so the person at the screen has to have said yes')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     said = parser.parse_args()
     machine = None
+    if said.h3_to_machine and not said.hyperv:
+        raise suite.Cannot('--h3-to-machine goes with --hyperv')
     if said.windows or said.hyperv or said.machine:
         said.windows = True
         take_windows()
     if said.hyperv or said.machine:
-        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
+        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''),
+                                                    said.h3_to_machine)
     if said.list:
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0

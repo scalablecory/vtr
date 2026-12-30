@@ -207,6 +207,10 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
       out.elsewhere = true;
       continue;
     }
+    if (name == "--h3-to-machine") {
+      out.h3_to_machine = true;
+      continue;
+    }
     if (name == "--built-elsewhere") {
       out.built_elsewhere = true;
       continue;
@@ -303,6 +307,8 @@ std::expected<options, std::string> read_options(std::span<const char* const> wo
   if (out.speaks == protocol::http3 && !out.to.secure)
     return refusal(
         "--http3 is for an https:// address: QUIC, on which HTTP/3 runs, has TLS always");
+  if (out.h3_to_machine && out.speaks != protocol::http3)
+    return refusal("--h3-to-machine is for --http3");
   if (out.rate > 0 && !out.server_cpu.empty())
     return refusal("--server-cpu finds the rate itself: leave --rate out, or --server-cpu");
   if (out.speaks != protocol::http1 && out.at_once > most_streams)
