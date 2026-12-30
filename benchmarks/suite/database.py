@@ -16,6 +16,7 @@ Both end with this process, however it ends: the kernel tells them. They run on 
 this process may use.
 """
 import argparse
+import collections
 import contextlib
 import ctypes
 import fcntl
@@ -134,11 +135,18 @@ def lock(name, what):
             time.sleep(0.5)
 
 
+given = collections.deque(maxlen=1000)  # by free_port(), the last ones: a long run has many starts
+
+
 def free_port():
     """One for TCP and UDP, which its program takes a few seconds later. Until then no connection of
-    another program gets it: the system gives them ports from 32768 up (ip_local_port_range)."""
+    another program gets it: the system gives them ports from 32768 up (ip_local_port_range). Nor
+    does this program give it to somebody else."""
     while True:
         port = random.randrange(20000, 32768)
+        if port in given:
+            continue
+        given.append(port)
         with (contextlib.suppress(OSError), socket.socket() as one,
               socket.socket(type=socket.SOCK_DGRAM) as other):
             one.bind(('127.0.0.1', port))
@@ -404,10 +412,18 @@ class Databases:
             time.sleep(0.05)
         raise Missing('%s did not start in 30 seconds' % name)
 
+    def log_at_most(self, wanted):
+        """Of `wanted` ("4GB") what the disk has room for. PostgreSQL's log passes its limit while a
+        checkpoint runs, and the orders need room too: so a third of the disk, whatever is used of
+        it now, that a second start gets the same as the first."""
+        room = shutil.disk_usage(folder()).total // 3 >> 20
+        return wanted if int(wanted.removesuffix('GB')) << 10 <= room else '%dMB' % room
+
     def start_postgres(self):
         settings = {'listen_addresses': self.addresses(), 'port': self.postgres,
                     'unix_socket_directories': self.sockets, 'max_connections': 110,
                     'shared_buffers': '256MB', 'max_wal_size': '4GB', **self.more}
+        settings['max_wal_size'] = self.log_at_most(settings['max_wal_size'])
         if self.host != LOCAL:  # else the cluster's own, which lets nobody else in
             settings['hba_file'] = os.path.join(self.sockets, 'let_in')
             self.write(settings['hba_file'], LET_IN.encode())

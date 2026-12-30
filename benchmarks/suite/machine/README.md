@@ -20,8 +20,19 @@ servers in WSL, with QEMU's own network: no measurement, since QEMU then passes 
 goes between a server and the databases.
 
 The whole machine has 2 processors and 2 GB: room for two sets of the databases, of which
-a measurement uses one. It has been tried in QEMU, and on Hyper-V as `vtr-test` with
-servers on Windows; `vtr-databases` has not run yet.
+a measurement uses one. `vtr-test` has no disk for their files, which are in its memory.
+So it has 4 GB and room for one set, and `suite_check.py` tries one server after the
+other there. PostgreSQL's log takes at most a third of what the files have
+(`max_wal_size`), and never more than the 4 GB that it gets in WSL. When a disk or the
+memory is full all the same, that is the first thing that a cell says.
+
+It has been tried in QEMU, and on Hyper-V as `vtr-test` with servers on Windows;
+`vtr-databases` has not run yet.
+
+Nothing stays for the next run: the machine's disks are new each time. Within one run each
+start of a server gets a new copy of the data. In QEMU, with the files in memory as in
+`vtr-test`, 20 minutes of `suite_long.py` left 0.5 of 2.9 GB of their room free, and
+another start in the same machine ran after it.
 
 A machine on Hyper-V is one program's at a time. Another that wants it says that it waits,
 and gives up after two minutes.
@@ -72,10 +83,10 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases), `databases_there_test` (13 cases) and
-`databases_place_test` (23 cases) run no machine: which disk is formatted, when the
+`databases_machine_test` (10 cases), `databases_there_test` (14 cases) and
+`databases_place_test` (26 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a lost control is said before anybody waits for the machine, which calls are taken,
-how a capture is read, that a start with a delay or a capture is refused, and that two
-programs do not start one machine at once. `tests/mutations.json` has the faults they were
-seen to find.
+which reason is told first, how a capture is read, that a start with a delay or a capture
+is refused, and that two programs do not start one machine at once. `tests/mutations.json`
+has the faults they were seen to find.

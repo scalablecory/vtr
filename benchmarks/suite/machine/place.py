@@ -11,6 +11,7 @@ import fcntl
 import functools
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -24,14 +25,16 @@ import wire  # noqa: E402
 
 NOTE = database.NOTE
 FOLDER = os.path.join(ROOT, 'build/databases-machine')  # make_disk.py's own
-CORES, MEMORY = 2, 2048  # MB
-# The longest run that each runner takes (tools/hyperv/runner.ps1), in seconds. The first is there
-# for as long as nobody has installed the second.
-MACHINES = {'vtr-test': 3600, 'vtr-databases': 43200}
+CORES = 2
+# The longest run that each runner takes (tools/hyperv/runner.ps1), in seconds, and MB of memory.
+# The first is there for as long as nobody has installed the second. It has no disk for the
+# databases, so they are in its memory too: that is why it has more.
+MACHINES = {'vtr-test': (3600, 4096), 'vtr-databases': (43200, 2048)}
 QEMU = 'qemu'  # a trial without Windows, for servers in WSL
 LOCKS = '/tmp'  # one for all checkouts, whatever VTR_BENCH says
+SYSTEM = re.compile(r'(\S+), (\d+) cores, (\d+) MiB, data on (.+)')  # as machine.py says it
 held = []  # the lock of the machine, until this program has ended
-SETS = 2  # of the databases at once, by the machine's memory
+SETS = 2  # of the databases at once, by the machine's memory; one where they are in it
 
 
 class Place:
@@ -52,12 +55,16 @@ class Place:
         return its
 
     def why_it_ended(self):
-        """The machine's own last words; empty: it said none."""
+        """What it did, by its own last words; empty: it said none."""
         try:
             with open(self.note['console'], encoding='utf-8', errors='replace') as f:
-                return control.told(f.read()).get('ended:', '')
+                said = f.read()
         except OSError:
             return ''
+        if full := control.full(said):
+            return 'had no more room: ' + full
+        ended = control.told(said).get('ended:')
+        return 'turned itself off: ' + ended if ended else ''
 
     def databases(self, more, cold):
         its = there.Databases(self.way, self.address, more, cold, at=self.at)
@@ -82,12 +89,17 @@ class Place:
 
     def settings(self):
         """What belongs to the measure."""
-        return {each: self.note[each] for each in ('title', 'cores', 'memory', 'kernel')}
+        return {**{each: self.note[each] for each in ('title', 'cores', 'memory', 'kernel')},
+                'files': self.files()}
+
+    def files(self):
+        return 'in its memory' if self.note['data'] == 'memory' else 'on a disk'
 
     def text(self):
         return ('The databases ran in a virtual machine of their own, %s, with %d processors, %d MB'
-                ' of memory and Linux %s. Each server called them there itself.'
-                % tuple(self.note[each] for each in ('title', 'cores', 'memory', 'kernel')))
+                ' of memory and Linux %s. Their files were %s. Each server called them there '
+                'itself.' % (*(self.note[each] for each in ('title', 'cores', 'memory', 'kernel')),
+                             self.files()))
 
     def refuse_faults(self):
         """Raises database.Missing when what conformance.py does to the machine's network is still
@@ -123,10 +135,11 @@ def machine_of(name, folder):
     if name == QEMU:
         import in_qemu  # noqa: PLC0415
         pairs = [[database.free_port(), database.free_port()] for _ in range(SETS)]
-        return in_qemu.Machine(folder, [port for pair in pairs for port in pair], CORES, MEMORY,
+        return in_qemu.Machine(folder, [port for pair in pairs for port in pair], CORES,
                                same=True), pairs
     import in_hyperv  # noqa: PLC0415
-    return in_hyperv.Machine(folder, CORES, MEMORY, MACHINES[name], name), None
+    seconds, memory = MACHINES[name]
+    return in_hyperv.Machine(folder, CORES, memory, seconds, name), None
 
 
 def take(name, windows, folder=FOLDER):
@@ -155,9 +168,13 @@ def take(name, windows, folder=FOLDER):
     its.__enter__()
     atexit.register(its.__exit__, None, None, None)
     way = its.control()
-    address = control.told(its.console())['address']
-    note = {'title': 'in QEMU' if name == QEMU else name + ' on Hyper-V', 'cores': CORES,
-            'memory': MEMORY, 'kernel': way.run('uname', '-r').strip(), 'address': address,
+    said = control.told(its.console())
+    address = said['address']
+    kernel, cores, memory, data = SYSTEM.fullmatch(said['kernel']).groups()
+    note = {'title': 'in QEMU' if name == QEMU else name + ' on Hyper-V', 'cores': int(cores),
+            # Linux says what it has left beside itself: 3909 of 4096, a little else each time.
+            'memory': -(-int(memory) // 256) * 256, 'kernel': kernel, 'address': address,
+            'data': data, 'sets': 1 if data == 'memory' else SETS,
             'at': database.LOCAL if name == QEMU else address, 'ports': pairs,
             'key': way.key, 'host key': way.host_key, 'way': way.way, 'console': its.console_file()}
     path = way.path('place.json')  # its folder is this user's alone, and goes with the machine

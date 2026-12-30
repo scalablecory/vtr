@@ -6,6 +6,7 @@ Usage: there_test.py
 """
 import contextlib
 import io
+import itertools
 import json
 import os
 import pathlib
@@ -190,6 +191,26 @@ class There(unittest.TestCase):
     def test_what_failed_there_fails_here_with_its_words(self):
         with self.assertRaisesRegex(database.Missing, 'no room'):
             self.ask('{"why": "no room"}\n')
+
+    def test_the_first_reason_of_a_silence_is_told(self):
+        log = '... LOG:  ready\n%s'
+        full = 'PANIC:  could not write to file "pg_wal/xlogtemp.88": No space left on device'
+        killed = 'Out of memory: Killed process 91 (python3)'
+        clock = itertools.count(0, 30)
+        for postgres, kernel, told in (
+                (log % full + '\nmore', killed + ' total-vm:1kB', 'had no more room: ' + full),
+                (log % '', killed + ' total-vm:1kB', 'had no more room: ' + killed),
+                (log % '', 'eth0: up', 'does not answer: its unit said')):
+            its = object.__new__(there.Databases)
+            its.name, its.there, its.calls = 'shop', '/srv/shop', '/nowhere'
+            its.way = mock.Mock()
+            its.way.run = lambda *command, check=True, postgres=postgres, kernel=kernel: (
+                postgres if command[0] == 'cat' else kernel if '-k' in command else 'its unit said')
+            with (self.subTest(told), mock.patch.object(there.time, 'monotonic',
+                                                        lambda: next(clock)),
+                  self.assertRaises(control.Lost) as lost):
+                its.call('stop')
+            self.assertEqual(str(lost.exception), 'the databases\' machine ' + told)
 
     def test_their_logs_come_here_unless_the_machine_is_gone(self):
         its = object.__new__(there.Databases)
