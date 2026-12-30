@@ -1214,6 +1214,7 @@ class RowsTest(InAFolder):
             self.assertEqual(len(made.pieces), 6)
             self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
             self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
+            self.assertIn('its loads were short', page)
             self.assertNotIn('SAY NOTHING', page)
             self.assertIn('Times at the placeholders for 25, 50 and 75 %', page)
             self.assertNotIn('Times while each server uses 25', page)

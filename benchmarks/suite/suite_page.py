@@ -37,7 +37,7 @@ APART = {('vtr', 'cached-queries'): (
     'for this server and this test')}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
 AT_FULL_LOAD = ('requests a second', "server's memory")
-TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
+TRIAL = ('A TRIAL (--try), to see whether everything works: its loads were short, so its '
          'numbers mean nothing.',
          'The rates for 25, 50 and 75 % are placeholders, the same for all servers, but for one '
          'way of each server where it was tried whether they can be looked for.')

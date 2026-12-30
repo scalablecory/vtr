@@ -1080,7 +1080,7 @@ class Suite:
 
 
 class Trial(Suite):
-    """The same path from the start to the page with loads of a second, to see whether it works.
+    """The same path from the start to the page with short loads, to see whether it works.
     What takes minutes is left out, or done once: where `searches` is set one rate is looked for,
     by one way for each server, on a server that warmed up by the rule. What the contract says is
     asked when the folder of suite_contract.py is given, and this has not been asked."""
