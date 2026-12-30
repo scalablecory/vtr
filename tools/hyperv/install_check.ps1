@@ -75,8 +75,8 @@ function global:fake_task($name) {
   }
   $task | Add-Member ScriptMethod Run {
     step "run $($this.name)"
-    $global:fake.log += "run $($this.name)"
     $its = $global:fake.tasks[$this.name]
+    $global:fake.log += "run $($this.name)$(if ($its.rights -match $global:fake.me) { ', which the user may start' })"
     if (-not $its.enabled) { throw 'The task is disabled.' }
     $script = ([xml]$its.xml).Task.Actions.Exec.Arguments -replace '\A.*-File "(.*)"\z', '$1'
     if ($global:fake.answers -ne $this.name) { & $script | Out-Null; return }
@@ -196,6 +196,7 @@ function check_installed {
   check 'three folders and no other' ($names -eq 'vtr-counters vtr-hyperv vtr-hyperv-databases')
   $its = $global:fake.tasks
   check 'three tasks' ((@($its.Keys | Sort-Object) -join ' ') -eq 'counters-runner hyperv-databases hyperv-runner')
+  if ($said -notmatch 'done: all three') { return }
   foreach ($one in $three) {
     $name, $machine, $hash, $task, $minutes = $one
     check "$name has the reviewed runner" ((Get-FileHash -LiteralPath "$into\$name\runner.ps1" -Algorithm SHA256).Hash -eq $hash)
