@@ -258,10 +258,13 @@ What is known, and what each is worth:
 - **Passes up to 0.7 s under KVM were the host's,** which gives a guest its memory page by
   page and does not count that as stolen time. Give QEMU `-mem-prealloc` for a trial. What
   was ours was an accept loop: 33 to 39 ms at a time.
-- **Frames that Windows drops before our card's count** are the first suspect, and not
-  shown yet. The receive buffer of 1 MiB (`adapter_options::receive_pages`) holds some
+- **Frames that Windows drops before our card's count** were the first suspect, and were
+  never shown. The receive buffer of 1 MiB (`adapter_options::receive_pages`) holds some
   500, and 10,000 clients begin at once. At the end of three runs with 15 MiB no segment
-  had come out of order; in nine with 1 MiB it was 556 to 8,148. Windows counts the
+  had come out of order; in nine with 1 MiB it was 556 to 8,148, all of them with the
+  uncached RAM. The shop keeps 1 MiB: since that repair it loses nothing with it in four
+  runs, and 8 MiB would cost each machine 7 MiB more for no gain that anybody has measured.
+  Whether segments still come out of order was not counted since. Windows counts the
   frames, for each adapter of a machine: `typeperf.exe -si 1` with
   `\Hyper-V Virtual Network Adapter(*)\Dropped Packets Outgoing/sec`, and `Incoming`. It
   takes its list of adapters at its start, so it has to begin after the machine is there:
