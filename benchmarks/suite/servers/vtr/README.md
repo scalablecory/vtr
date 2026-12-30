@@ -3,8 +3,8 @@
 The server that [the contract](../../contract.md) describes, on every processor that it is
 given, over HTTP/1.1 and HTTP/2, plain and by TLS. It also has the seven of [TechEmpower's
 tests](../../techempower.md). On Linux it passes both parts of `conformance.py` over
-HTTP/1.1, plain and by TLS, and not yet over HTTP/2: `/fortunes` ends the server there. Not
-done yet: HTTP/3, a run of `conformance.py` on Windows, and a measurement.
+HTTP/1.1 and HTTP/2, each plain and by TLS. Not done yet: HTTP/3, a run of
+`conformance.py` on Windows, and a measurement.
 
 ```sh
 shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:11211 \
@@ -74,7 +74,7 @@ Each is a gap of a library, to be closed there.
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
 | A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
-| The command line is read by hand: options, their texts, a number | 41 | its configuration | 23, `clap`, with a help text |
+| The command line is read by hand: options, their texts, a number | 43 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
 | Each model says that it is JSON | 14 | 12, in one list | 16 |

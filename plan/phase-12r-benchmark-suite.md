@@ -456,9 +456,8 @@ for each core. For the owner: point it at any server and read the table.
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
     - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
-  - [ ] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`:
-        `/fortunes` ends the server there, since a `web::page` wants room before the body
-        that `http2` does not give.
+  - [x] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`
+        (exit code 3: all four ways passed, without HTTP/3).
   - [ ] On Windows: the same run with `beside.py`.
   - [ ] HTTP/3.
 - [ ] What `web` and `web-server` lack for it is built.
