@@ -51,7 +51,7 @@ public:
   // The card has so many now: the oldest have left.
   void has(std::size_t in_flight) noexcept {
     for (; count_ > in_flight; --count_) {
-      others_ -= owners_[first_ / 64] >> (first_ % 64) & 1;
+      others_ -= static_cast<std::size_t>(owners_[first_ / 64] >> (first_ % 64) & 1);
       first_ = (first_ + 1) % most;
     }
   }
