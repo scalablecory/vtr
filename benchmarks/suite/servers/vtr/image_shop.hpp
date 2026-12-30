@@ -33,6 +33,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -174,6 +175,7 @@ public:
   }
   listener_type listen(const io::ipv6_endpoint& at) { return on_->listen(at); }
   socket_type bind(const io::ipv6_endpoint& at) { return on_->bind(at); }
+  socket_type bind_beside(const listener_type& at) { return on_->bind_beside(at); }
   [[nodiscard]] std::string_view hold_datagrams(socket_type& on, std::size_t bytes,
                                                 std::span<char> room) noexcept {
     return on_->hold_datagrams(on, bytes, room);
@@ -244,23 +246,34 @@ task<void> tell_address(Network& net, whole_shop<Clock>& all, io::cancel_token s
 }
 
 // Prints how many UDP datagrams this core has lost for want of room, every 5 s while there are
-// more: an HTTP/3 client then waits for its own patience, and no other number of the shop shows
-// why.
+// more, and the first core how many frames were lost on their way to another: an HTTP/3 client then
+// waits for its own patience, and no other number of the shop shows why.
 template <class Core>
 task<void> tell_losses(Core& on, io::cancel_token stop) {
-  std::uint64_t told = 0;
-  while (co_await on.loop().sleep_for(time::seconds(5), stop)) {
-    const std::uint64_t lost = on.tcp_ip().stats().udp_queue_drops;
-    if (lost == told)
-      continue;
-    told = lost;
+  struct loss {
+    std::string_view what;
+    std::uint64_t told = 0;
+  };
+  loss at_socket{" UDP datagrams were lost until now"},
+      between{" frames were lost between the cores until now"},
+      unsent{" of these were on their way out"};
+  const auto tell = [&on](loss& of, std::uint64_t now) {
+    if (now == std::exchange(of.told, now))
+      return;
     json::bounded<char, 80> line;
-    const auto number = charconv::digits(lost);
-    for (const std::string_view part :
-         {number.view(), std::string_view(" UDP datagrams were lost until now")})
+    const auto number = charconv::digits(now);
+    for (const std::string_view part : {number.view(), of.what})
       for (const char c : part)
         (void)line.push_back(c);
     on.tell(line.view());
+  };
+  while (co_await on.loop().sleep_for(time::seconds(5), stop)) {
+    tell(at_socket, on.tcp_ip().stats().udp_queue_drops);
+    if (on.core().first()) {
+      const auto counts = on.between_cores();
+      tell(between, counts.lost);
+      tell(unsent, counts.unsent);
+    }
   }
 }
 

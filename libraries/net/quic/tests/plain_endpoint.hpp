@@ -37,6 +37,7 @@ struct expectation {
   enum class place : std::uint8_t { free, unproven, closing, unvalidated } from{};
   std::vector<const connection*> any_of{};
   std::size_t reply = 0;
+  bool may_be_silent = false; // `refused`: or no answer, and the client is to come again
 };
 
 struct plain_endpoint {
@@ -124,15 +125,22 @@ struct plain_endpoint {
       return found;
     };
     auto old = unproven(now - endpoint::unproven_for), over = closed(false), closing = closed(true);
-    std::size_t may_go = old.size() + over.size(); // for a client whose address is proven
-    const bool only_young = may_go < unproven(now).size() + over.size();
+    // Who has proven its address and finds only young ones is to come again. That is so too when
+    // the TLS factory gives no session: those that closed unproven end then, however many they are.
+    const std::size_t all_unproven = unproven(now).size();
+    const bool later = validated && old.empty() && all_unproven != 0;
     expectation out;
+    // An old one ends for it too, and is told: but not one of which no packet was read, to which
+    // nothing may be sent (RFC 9000 8.1). Which one ends is not looked at here.
+    out.may_be_silent =
+        validated && all_unproven > 1 && std::ranges::any_of(old, [](const auto* c) {
+          return c->statistics().packets_received == 0;
+        });
     if (!free.empty()) {
       out.any_of = std::move(free);
     } else if (!over.empty()) {
       out.from = expectation::place::unproven;
       out.any_of = std::move(over);
-      --may_go;
     } else if (!closing.empty() && std::any_of(records.begin(), records.end(),
                                                [now](const auto& k) { return now >= k.until; })) {
       out.from = expectation::place::closing;
@@ -140,10 +148,7 @@ struct plain_endpoint {
     } else if (validated && !old.empty()) {
       out.from = expectation::place::unvalidated;
       out.any_of = std::move(old);
-      --may_go;
     }
-    // Who has proven its address and finds only young ones is to come again.
-    const bool later = validated && may_go == 0 && only_young;
     out.what = !out.any_of.empty() && !tls_refuses ? kind::accepted
                : later                             ? kind::put_off
                                                    : kind::refused;

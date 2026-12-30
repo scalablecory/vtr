@@ -41,6 +41,8 @@ vtr_test(NAME web_server_machine_test SOURCES tests/web_server_machine_test.cpp
   DEPS web-server net-config net-config-testing simulation)
 vtr_test(NAME web_server_machine_cores_test SOURCES tests/web_server_machine_cores_test.cpp
   DEPS web-server net-config net-config-testing simulation sync)
+vtr_test(NAME web_server_machine_h3_test SOURCES tests/web_server_machine_h3_test.cpp
+  DEPS web-server net-config net-config-testing simulation sync tls-connect network-testing random)
 # Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
 # flags are web_server_https_test's, in a response file.
 if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
@@ -67,8 +69,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "leads others to every address of this machine"
     "over http others on the network can read the password"
     "HTTP/3 is always encrypted" "an option is there twice"
-    "this network has no hold_datagrams")
-  foreach(n RANGE 27)
+    "this network has no hold_datagrams"
+    "several cores needs the network's bind_beside")
+  foreach(n RANGE 28)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60

@@ -10,11 +10,13 @@
 // The bytes are a stranger's (fuzz/received_frame_fuzz.cpp).
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/ethernet/ethernet.hpp>
 #include <vtr/io/address.hpp>
@@ -113,13 +115,18 @@ part_of_datagram(std::span<const std::byte> frame) noexcept {
 // How long the parts of a datagram may take, as in a stack.
 inline constexpr time::duration datagram_joined_within = time::seconds(30);
 
-// Which core has the datagrams whose first part has come. The oldest makes room.
+// Which core has the datagrams whose first part has come. When all places are taken, one whose
+// parts are lost anyhow makes room, and else the oldest: so who sends parts to a port of all cores
+// costs others one place, and who sends them to another port can still take all.
 class datagram_ways {
 public:
+  static constexpr std::size_t no_one_core = 64; // for a datagram whose parts are lost
   void goes_to(const datagram_name& name, std::size_t core, time::instant now) noexcept {
     way* its = found(name);
     if (its == nullptr)
-      its = &ways_[next_++ % ways_.size()];
+      its = &*std::ranges::min_element(ways_, {}, [&](const way& each) {
+        return std::pair(each.until <= now ? 0 : each.core == no_one_core ? 1 : 2, each.until);
+      });
     *its = {name, core, now + datagram_joined_within};
   }
   [[nodiscard]] std::optional<std::size_t> core_of(const datagram_name& name,
@@ -143,7 +150,6 @@ private:
     return nullptr;
   }
   std::array<way, 16> ways_{};
-  std::size_t next_ = 0;
 };
 
 } // namespace vtr::net::detail

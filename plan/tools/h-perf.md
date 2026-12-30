@@ -18,6 +18,9 @@
   found the uncached RAM. (The same.)
 - [ ] **H70.** `suite_check.py --ready`: which programs are out of date, without a run; and
   `suite_all.py` builds Windows' too. (12r suite for others self-review, 2026-12-30.)
+- [ ] **H71.** `conformance.py --until-it-fails N --capture` repeats a case after those
+  before it and keeps the capture of the failed call: it stands for five scratch scripts.
+  (12r databases' machine self-review, 2026-12-30.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

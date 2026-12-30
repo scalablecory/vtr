@@ -76,6 +76,8 @@ public:
 
   void work() {
     all_->open(core_, true);
+    if (core_ != 1) // that one stays with the ring that all share
+      all_->widen(core_);
     std::uint32_t news = all_->news();
     for (std::uint32_t round = 0;;) {
       if (round < rounds) {
@@ -136,7 +138,7 @@ private:
       if (to != 0 || dice_.below(2) == 0)
         saw_->refused += all_->pass(to, frame, 0, false, true) ? 0 : 1;
       else
-        (void)all_->send(frame, 0); // what is refused is counted as lost
+        (void)all_->send(core_, frame, 0); // what is refused is counted as lost
     }
   }
   bool take() {
@@ -157,7 +159,8 @@ private:
     };
     std::size_t any = all_->inbox(core_).drain(look(last_in_), 32);
     if (core_ == 0)
-      any += all_->outbox().drain(look(last_out_), 32);
+      for (int i = 0; i < 32 && all_->take_out(look(last_out_)); ++i)
+        ++any;
     return any != 0;
   }
   void look_at_news() {
@@ -171,7 +174,7 @@ private:
     using std::chrono::seconds;
     const auto something = [&] {
       return all_->news() != news || !all_->inbox(core_).empty() ||
-             (core_ == 0 && !all_->outbox().empty());
+             (core_ == 0 && !all_->nothing_out());
     };
     while (!on_->bell.wait(core_, seconds(1)))
       if (something() && !on_->bell.wait(core_, seconds(5))) {
@@ -218,6 +221,20 @@ TEST_CASE("crew threads: each frame comes once and whole, or is counted, and no 
   CHECK_EQ(sum.came + sum.refused + it.all.counts().lost, sum.sent);
 }
 
+TEST_CASE("crew threads: of the lost frames, those that were on their way out are told apart") {
+  machine it;
+  it.all.open(1, true);
+  const std::array<std::byte, 60> frame{};
+  std::size_t left = 0;
+  while (it.all.send(1, frame, 0) && left < 10'000)
+    ++left;
+  CHECK_EQ(left, net::detail::crew_ring);
+  for (std::size_t i = 0; i < net::detail::crew_ring + 2; ++i)
+    CHECK(it.all.pass(1, frame, 0, false, true));
+  CHECK_EQ(it.all.counts().lost, 3u);
+  CHECK_EQ(it.all.counts().unsent, 1u);
+}
+
 namespace {
 
 // One core of those between which one frame goes round. It has no timer, so the first wake that is
@@ -239,6 +256,8 @@ struct passing_on {
   std::uint32_t news = 0;
 
   void work() {
+    if (core > 1)
+      on.all.widen(core);
     if (core == 1)
       pass_on();
     while (!on.all.ending()) {
@@ -257,7 +276,8 @@ struct passing_on {
     const auto take = [&](passed_frame&&) noexcept { mine = true; };
     (void)on.all.inbox(core).drain(take, 64);
     if (core == 0)
-      (void)on.all.outbox().drain(take, 64);
+      while (on.all.take_out(take)) {
+      }
     if (mine) {
       for (std::uint64_t i = dice.below(64); i != 0; --i)
         std::atomic_signal_fence(std::memory_order_seq_cst);
@@ -271,7 +291,7 @@ struct passing_on {
   void pass_on() {
     const std::array<std::byte, 20> frame{};
     if (core != 0 && dice.below(2) == 0)
-      (void)on.all.send(frame, 0);
+      (void)on.all.send(core, frame, 0);
     else
       (void)on.all.pass((core + 1 + dice.below(cores - 1)) % cores, frame, 0, false, true);
   }
@@ -357,6 +377,37 @@ TEST_CASE("crew threads: a port, what is held at it and a UDP port go from core 
   });
   CHECK(taken > 0);
   CHECK_EQ(static_cast<std::uint32_t>(guarded_by_port), taken.load());
+}
+
+TEST_CASE("crew threads: a UDP port is one core's alone or several cores', never both") {
+  machine it;
+  std::atomic<int> beside{0};
+  std::atomic<std::uint32_t> alone{0}, together{0}, wrong{0};
+  on_each_core([&](std::size_t core) {
+    for (int i = 0; i < 2000; ++i) {
+      if ((i + core) % 3 == 0) {
+        if (!it.all.take_udp(443, core))
+          continue;
+        alone.fetch_add(1);
+        wrong += beside.load() != 0 || it.all.udp_owner(443) != core ? 1 : 0;
+        it.all.give_udp(443);
+      } else if (it.all.take_udp_beside(443)) {
+        beside.fetch_add(1);
+        together.fetch_add(1);
+        wrong += it.all.udp_owner(443) != crew::each_has_it ? 1 : 0;
+        beside.fetch_sub(1);
+        it.all.give_udp_beside(443);
+      }
+    }
+  });
+  CHECK_EQ(wrong.load(), 0u);
+  CHECK(alone > 0);
+  CHECK(together > 0);
+  CHECK(!it.all.udp_owner(443)); // the last gave it back
+  // As many as a machine has cores at most.
+  for (std::size_t core = 0; core < net::detail::crew_most; ++core)
+    CHECK(it.all.take_udp_beside(443));
+  CHECK_EQ(it.all.udp_owner(443).value_or(0), crew::each_has_it);
 }
 
 TEST_CASE("crew threads: of several that fail at once one is the first, and all hear of the end") {
