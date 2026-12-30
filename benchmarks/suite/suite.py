@@ -84,10 +84,9 @@ class Cannot(Exception):
 
 class Server:
     """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
-    and `ours` that vtr's own build makes it. `most` has the processors and the connections that a
-    way takes, {way: (processors, connections)}: on more processors the server starts without it.
-    `machine` makes the start of a server that is a machine of its own (on_hyperv.py). The programs
-    are in programs.py."""
+    and `ours` that vtr's own build makes it. `most` has the processors that a way takes, {way:
+    processors}: on more the server starts without it. `machine` makes the start of a server that is
+    a machine of its own (on_hyperv.py). The programs are in programs.py."""
 
     def __init__(self, speaks, lacks=(), ours=False, most=(), machine=None):
         self.speaks, self.lacks, self.ours, self.most = speaks, lacks, ours, dict(most)
@@ -95,11 +94,11 @@ class Server:
 
     def speaks_on(self, processors):
         return tuple(way for way in self.speaks
-                     if way not in self.most or processors <= self.most[way][0])
+                     if way not in self.most or processors <= self.most[way])
 
 
 SERVERS = {
-    'vtr': Server(tuple(suite_page.WAYS), ours=True, most={'h3': (1, 256)}),
+    'vtr': Server(tuple(suite_page.WAYS), ours=True, most={'h3': 1}),
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
@@ -113,10 +112,7 @@ def not_there(name, row, way, processors):
         return "%s's shop does not speak %s yet" % (title, spoken)
     if way not in its.speaks_on(processors):
         return "%s's shop speaks %s on %d processor%s at most so far, and has %d here" % (
-            title, spoken, its.most[way][0], 's' * (its.most[way][0] > 1), processors)
-    if way in its.most and row.connections > its.most[way][1]:
-        return "%s's shop takes %d connections by %s at most so far, and these are %s" % (
-            title, its.most[way][1], spoken, '{:,}'.format(row.connections))
+            title, spoken, its.most[way], 's' * (its.most[way] > 1), processors)
     if row.scenario in its.lacks:
         return "%s's shop has no /%s yet" % (title, row.scenario)
     return ''

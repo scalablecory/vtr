@@ -135,6 +135,6 @@ with it. Traces of the same rows come after it (phase 16, item 3).
 - [ ] ASP.NET Core's server for a computer without Windows: one of the two ways, tried.
 - [ ] The number of cores of the Linux computer, and the division that follows.
 - [ ] The owner's yes to the installs.
-- [ ] vtr by HTTP/3 on more than one core or with more than 256 connections, and the
+- [ ] vtr by HTTP/3 on more than one core, and the
       commands for more cores and for the 20 minutes of each server
       (`benchmarks/suite/suite_long.py`).

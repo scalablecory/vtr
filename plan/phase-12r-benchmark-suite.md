@@ -147,7 +147,7 @@ for each core. For the owner: point it at any server and read the table.
       table has the holes. On 2026-12-29 all did on Linux but what stands below.
   - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
         vtr's by HTTP/3, of which 35 worked later.
-  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [ ] vtr by HTTP/3 on several processors.
   - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
