@@ -301,7 +301,8 @@ Verification names the file. Where a composition's spec holds a library's mutati
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
   and `--why`, or a list, `--spec PROPOSED.json`, each entry with its own `why`, over one
   baseline (`--skip-proven` appends what is proven already without a second run).
-  `--union SPEC` resolves a merge conflict in one by keeping both sides' entries.
+  `--union SPEC` resolves a merge conflict in one by keeping both sides' entries, but for
+  those that one side deleted, which it names.
 - `--check-spec` prints `[WARNING]` for a `to` that leaves a name unused and for a `from`
   that moved to another function; it fails nothing. Read the warnings of the specs you
   changed.

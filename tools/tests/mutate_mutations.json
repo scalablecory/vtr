@@ -141,7 +141,7 @@
   "from": "            sides = [s + line for s in sides]", "to": "            sides[0] += line",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/spec.py", "why": "--union ignores the other specs",
-  "from": "    texts = sides[1:] + [read_text(o) for o in others]", "to": "    texts = sides[1:]",
+  "from": "            e for o in others for e in json.loads(read_text(o))]:", "to": "            e for o in others[:0] for e in json.loads(read_text(o))]:",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/cli.py", "why": "--at runs in this checkout",
   "from": "        tree = apply.Tree(at)", "to": "        tree = apply.Tree(tree.root, os.path.join(at, 'build', 'mutate'))",
