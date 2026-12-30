@@ -66,6 +66,11 @@ io::result<int> multishot_queue::take() noexcept {
     const int fd = queue_[head_];
     head_ = (head_ + 1) % capacity_;
     --stats_.queued;
+    // The queue itself held descriptors when the request found none, and gives them back from
+    // here on: whether one is free is asked anew. The old answer after the last of them would
+    // make a server wait for a close that has already happened.
+    if (ended_ == EMFILE || ended_ == ENFILE)
+      ended_ = 0;
     return fd;
   }
   io::error code = io::error::no_buffer_space; // resumed for a connection that was closed

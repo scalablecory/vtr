@@ -3,6 +3,7 @@
 
   database.py                      # starts both, says how a server reaches them, ends with Enter
   database.py --sessions 4000000   # with so many cold sessions, for a long run (contract.md)
+  database.py --techempower        # PostgreSQL as TechEmpower has it, for its tests alone
   database.py --counts             # what the ones that run now hold, for the load tool
 
 Neither is installed: both are in ~/.local/opt/vtr-bench, or in the folder that VTR_BENCH names
@@ -68,6 +69,19 @@ select row_to_json(q) from (select
   to_char(pg_postmaster_start_time() at time zone 'utc',
           'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as began) q;""" % {
       'orders': FIRST_ORDERS, 'stock': FIRST_STOCK}
+
+
+# For TechEmpower's tests: PostgreSQL's settings in toolset/databases/postgres/postgresql.conf of
+# its repository, revision 57d92fbec6f8fd7431bc77326dd0484e60c96e20. techempower.md, "Its
+# PostgreSQL", names those that are left out. Its max_wal_size is PostgreSQL's own.
+TECHEMPOWER = {
+    'max_connections': 2000, 'ssl': 'off', 'shared_buffers': '256MB', 'work_mem': '64MB',
+    'maintenance_work_mem': '512MB', 'wal_level': 'minimal', 'max_wal_senders': 0,
+    'synchronous_commit': 'off', 'checkpoint_completion_target': 0.9, 'max_wal_size': '1GB',
+    'random_page_cost': 2, 'effective_cache_size': '8GB', 'log_line_prefix': '%t ',
+    'track_activity_query_size': 2048, 'shared_preload_libraries': 'pg_stat_statements',
+    'pg_stat_statements.track': 'all', 'pg_stat_statements.max': 500_000,
+    'max_pred_locks_per_transaction': 256}
 
 
 class Missing(Exception):
@@ -373,6 +387,8 @@ def main():
     parser.add_argument('--sessions', type=int, default=COLD, metavar='N',
                         help='sessions that no cache has, each for one request: %d usually. A '
                              'million takes half a minute and 150 MB' % COLD)
+    parser.add_argument('--techempower', action='store_true',
+                        help='PostgreSQL with the settings that its tests have (techempower.md)')
     parser.add_argument('--counts', action='store_true')
     asked = parser.parse_args()
     if not COLD <= asked.sessions <= MOST_COLD:
@@ -382,7 +398,7 @@ def main():
         if asked.counts:
             print(json.dumps(Databases.that_run().counts()))
             return 0
-        with Databases(cold=asked.sessions) as both:
+        with Databases(TECHEMPOWER if asked.techempower else None, asked.sessions) as both:
             print('A server of the shop finds them with', ' '.join(both.for_a_server()))
             print('PostgreSQL: user, password and database are "%s".' % NAME)
             print('Enter ends both.', flush=True)

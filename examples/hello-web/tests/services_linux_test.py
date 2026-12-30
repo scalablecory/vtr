@@ -20,12 +20,15 @@ order:
    (its address kept), and the name is probed and announced again within ANNOUNCED_WITHIN
    seconds of the link's return (RFC 6762 13);
 8. without CAP_NET_BIND_SERVICE (setpriv drops it from the bounding set), the process
-   refuses to start: exit status 1, the refusal line for port 9 on stderr, no serving line.
+   refuses to start: exit status 1, the refusal line for port 9 on stderr, no serving line;
+9. with a hard RLIMIT_NOFILE that holds too few descriptors for LIMIT connections, exit
+   status 2, naming web::connection_limit and how many they need.
 
 usage: services_linux_test.py BINARY
 """
 import os
 import re
+import resource
 import signal
 import socket
 import subprocess
@@ -197,6 +200,23 @@ def check_refused(binary):
     print('services_linux: refused without CAP_NET_BIND_SERVICE, exit 1')
 
 
+def check_descriptors(binary):
+    """Step 9: a hard limit of one descriptor less than the connections need."""
+    # Each connection, the two listeners, each listener's accept queue (as many connections,
+    # and one it closes as overflow) and the reserve of 64 (web/app.hpp's descriptors_needed).
+    needed = 3 * LIMIT + 68
+    allowed = needed - 1
+    r = subprocess.run([binary, '--port', '8080'], capture_output=True, text=True, timeout=10,
+                       check=False, preexec_fn=lambda: resource.setrlimit(
+                           resource.RLIMIT_NOFILE, (allowed, allowed)))
+    wanted = 'web::connection_limit: %d connections need %d descriptors ' % (LIMIT, needed)
+    if r.returncode != 2 or not r.stderr.startswith(wanted) or \
+            'RLIMIT_NOFILE allows %d\n' % allowed not in r.stderr:
+        raise RuntimeError('RLIMIT_NOFILE %d: exit %d, stderr %r; wanted 2 and %r' % (
+            allowed, r.returncode, r.stderr[-300:], wanted))
+    print('services_linux: refused with a descriptor too few, exit 2')
+
+
 def main():
     binary = sys.argv[1]
     netns.reexec_in_netns()
@@ -215,6 +235,7 @@ def main():
         stop(proc, NO_INTERFACE)
         check_relink(binary)
         check_refused(binary)
+        check_descriptors(binary)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as e:
         problem = str(e)
     finally:

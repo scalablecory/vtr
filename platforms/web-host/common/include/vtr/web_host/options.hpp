@@ -80,13 +80,13 @@ struct test_services {
                                                 .listeners = 2};
 };
 
-// An application's connection limit (decision 0113 item 15): the connections the host
-// serves at once, over HTTP and HTTPS together (a further one gets 503, or on the TLS port
-// is closed); absent, web_host::default_connection_limit. A run-time value with no ceiling
-// of its own: on a host with the native stack the TCP connection table holds this many
-// besides the options' own, and memory is taken as connections come (pools grow on
-// demand); the UEFI host prints what it implies at worst at boot. 1 or more: `run` panics
-// on 0.
+// An application's connection limit (decision 0113 item 15): the connections the host serves at
+// once, over HTTP and HTTPS together (a further one gets 503, or on the TLS port is closed);
+// absent, web_host::default_connection_limit, and on the Linux host as many as the process may have
+// descriptors for. A run-time value with no ceiling of its own: on a host with the native stack the
+// TCP connection table holds this many besides the options' own, and memory is taken as connections
+// come (pools grow on demand); the UEFI host prints what it implies at worst at boot. 1 or more:
+// `run` panics on 0.
 struct connection_limit {
   unsigned connections; // no default: a limit is given whole
   // Nothing of its own: the limit sizes the host's connections (stack_limits_for).

@@ -13,11 +13,12 @@
 // refused): nothing waits (decision 0124), and the queue is never unbounded. A queued
 // connection's descriptor is the listener's until an accept takes it; close() closes them.
 //
-// accept's values and throws are tcp_listener's; the request's last completion's error
-// (EMFILE, ENFILE, ENOMEM, ...) is the value or throw of the accept that finds it, after
-// the connections queued before it. One accept at a time per listener (a second while one
-// waits panics). A canceled accept asks the kernel to end the request (its last completion
-// resumes the accept, canceled); connections already queued stay for the next accept.
+// accept's values and throws are tcp_listener's; the request's last completion's error (ENOMEM,
+// ...) is the value or throw of the accept that finds it, after the connections queued before it;
+// EMFILE and ENFILE only when none was queued, since those held descriptors themselves: with some,
+// the accept after the last of them submits the request again. One accept at a time per listener (a
+// second while one waits panics). A canceled accept asks the kernel to end the request (its last
+// completion resumes the accept, canceled); connections already queued stay for the next accept.
 //
 // Closing the listener closes its queued connections; an accept waiting then completes
 // closed. A request still in the kernel is abandoned when no accept waits: a connection

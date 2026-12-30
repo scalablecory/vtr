@@ -1,12 +1,14 @@
 // The Linux web host's main and its OS pieces (include/vtr/web/app.hpp): the options, the
 // descriptor limit, the signals, getrandom(2), the realtime clock and /etc/resolv.conf. The signal
 // handling is mirrored in examples/web-app/linux_common.hpp (watch_signals): change both.
+#include <algorithm>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
 #include <fcntl.h>
+#include <limits>
 #include <net/if.h>
 #include <string_view>
 #include <sys/resource.h>
@@ -36,7 +38,9 @@ paged_buffer_pool<> signal_pool{sizeof(::signalfd_siginfo)};
 
 } // namespace
 
-void reserve_descriptors(unsigned connections) noexcept {
+namespace {
+// RLIMIT_NOFILE, its soft limit raised to its hard one. Exits when it cannot be read.
+::rlim_t raised_descriptors() noexcept {
   ::rlimit limit{};
   if (::getrlimit(RLIMIT_NOFILE, &limit) != 0) {
     std::perror("getrlimit(RLIMIT_NOFILE)");
@@ -48,13 +52,32 @@ void reserve_descriptors(unsigned connections) noexcept {
     if (::setrlimit(RLIMIT_NOFILE, &raised) == 0) // the hard limit may be over nr_open
       limit = raised;
   }
+  return limit.rlim_cur;
+}
+} // namespace
+
+unsigned connections_by_descriptors() noexcept {
+  constexpr unsigned kept = 2 + descriptor_reserve + refusal_descriptors; // 2: the listeners
+  const ::rlim_t allowed = raised_descriptors();
+  if (allowed <= kept) {
+    std::fprintf(stderr,
+                 "RLIMIT_NOFILE allows %llu descriptors, and the host needs %u for itself "
+                 "and one for each connection\n",
+                 static_cast<unsigned long long>(allowed), kept);
+    std::exit(2);
+  }
+  return static_cast<unsigned>(
+      std::min<::rlim_t>(allowed - kept, std::numeric_limits<unsigned>::max()));
+}
+
+void reserve_descriptors(unsigned connections) noexcept {
+  const ::rlim_t allowed = raised_descriptors();
   const unsigned long long needed = descriptors_needed(connections);
-  if (limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < needed) {
+  if (allowed != RLIM_INFINITY && allowed < needed) {
     std::fprintf(stderr,
                  "web::connection_limit: %u connections need %llu descriptors (two listeners, "
                  "their accept queues and %u more), and RLIMIT_NOFILE allows %llu\n",
-                 connections, needed, descriptor_reserve,
-                 static_cast<unsigned long long>(limit.rlim_cur));
+                 connections, needed, descriptor_reserve, static_cast<unsigned long long>(allowed));
     std::exit(2);
   }
 }
