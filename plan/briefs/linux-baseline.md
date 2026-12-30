@@ -134,9 +134,9 @@ send its message, and `--servers vtr,tokio` compares two meanwhile.
   between `--try` and the measurement. The old one is refused before the first step, or
   after the build when there is one.
 - **It became busy meanwhile:** the page names the programs. When its first line says that
-  its numbers say nothing, take a new folder: what is there is not measured again. The
-  step `connections` ends when that happens in it, and the same command makes only the
-  starts again that were not quiet.
+  its numbers say nothing, take a new folder: what is there is not measured again. When
+  it happens in `connections`, that step makes its other starts and then ends the command;
+  the same command makes only the busy ones again.
 - **A server fails in a start:** that turn is made once more at the end, with all servers,
   and the page names the start and the reason. When it fails again, the page has the
   reason in place of its numbers.
