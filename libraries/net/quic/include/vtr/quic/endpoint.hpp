@@ -157,7 +157,33 @@ public:
   }
   // How many connections there are: neither idle nor closed, so with those whose handshake
   // goes on and those in their closing period.
-  [[nodiscard]] std::size_t in_use() const noexcept { return slots_.size() - free_; }
+  [[nodiscard]] std::size_t in_use() const noexcept {
+    return count(place::unvalidated) + count(place::open) + count(place::closing);
+  }
+  // Those that end by themselves soon, in their closing or draining period.
+  [[nodiscard]] std::size_t closing() const noexcept { return count(place::closing); }
+  // Handshakes whose client has not proven its address: honest ones for a round trip, and
+  // forged ones.
+  [[nodiscard]] std::size_t unproven() const noexcept { return count(place::unvalidated); }
+  [[nodiscard]] std::size_t free_slots() const noexcept { return count(place::free); }
+
+  // For a server that has memory for whoever comes: slots that come and go while it serves.
+  // Each may be called from tls_factory::make, whose own connection is among the free ones.
+  //
+  // The slots from now on: the same connections at the same places, and null where there is
+  // none (yet, or any more).
+  void use_slots(std::span<connection* const> slots) noexcept { slots_ = slots; }
+  // The connection at slots()[at], new there and idle, is the endpoint's from here on.
+  void add_slot(std::size_t at) noexcept;
+  // The connection that has been free for the longest, which is not the endpoint's any more: the
+  // caller puts null at its place (slot_of, which it still knows) and may end it. Null when none
+  // is.
+  connection* take_slot() noexcept;
+  // Ends the oldest of the unproven() handshakes (stats: evicted), for one who needs its place
+  // outside this endpoint. False without one.
+  bool drop_unproven() noexcept;
+  // endpoint_config::require_retry from now on.
+  void require_retry(bool on) noexcept { cfg_.require_retry = on; }
 
   // Whose turn it is, for a driver (quic::driver): a turn lets the application act, runs the
   // connection's timer and sends what it has. A connection is asked for by ready() or by its
@@ -239,6 +265,10 @@ private:
                                      const path_address& from) const noexcept;
   static place place_for(const connection& c) noexcept;
   place_list& list(place p) noexcept { return places_[static_cast<std::size_t>(p) - 1]; }
+  std::size_t& count(place p) noexcept { return counts_[static_cast<std::size_t>(p) - 1]; }
+  [[nodiscard]] std::size_t count(place p) const noexcept {
+    return counts_[static_cast<std::size_t>(p) - 1];
+  }
   // A free slot, or one that is made free for this client; null when there is none.
   connection* slot_for(bool address_validated, instant now) noexcept;
   // The oldest handshake with an address nobody proved, which gives up its slot or memory
@@ -272,7 +302,7 @@ private:
   // still in the cache), handshakes with an address nobody proved (oldest first), other live
   // ones, closing and draining (oldest first).
   std::array<place_list, 4> places_;
-  std::size_t free_ = 0; // connections on the first
+  std::array<std::size_t, 4> counts_{}; // connections on each
   ready_list ready_;
   bool first_ = false;                     // the next ready one goes before a due one (ready_first)
   bool due_next_ = false;                  // the last turn was a ready one's: a due one is next

@@ -120,14 +120,15 @@ void endpoint::state_changed(detail::seat& of) noexcept {
   const place to = place_for(*of.of);
   if (to == of.in)
     return;
-  if (of.in != place::none)
+  if (of.in != place::none) {
     place_list::erase(of);
-  free_ -= of.in == place::free;
+    --count(of.in);
+  }
   of.in = to;
+  ++count(to);
   if (to == place::free) {
     end_session(of);
     no_turn(of);
-    ++free_;
     list(to).push_front(of);
   } else {
     list(to).push_back(of);
@@ -146,7 +147,7 @@ void endpoint::leave(detail::seat& of) noexcept {
   end_session(of);
   no_turn(of);
   place_list::erase(of);
-  free_ -= of.in == place::free;
+  --count(of.in);
   of.in = place::none;
 }
 
@@ -297,7 +298,7 @@ connection* endpoint::retire_closing(instant now) noexcept {
 }
 
 connection* endpoint::slot_for(bool address_validated, instant now) noexcept {
-  if (free_ != 0)
+  if (count(place::free) != 0)
     return list(place::free).front().of;
   // Next, the slot of a connection that has closed (its record answers for it), before
   // ending a live handshake.
@@ -502,7 +503,7 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
   connection_id odcid;
   // Address validation first when asked to, and when the slots run short, so a spoofed
   // Initial cannot take one (8.1.2).
-  if (h.token.empty() && (cfg_.require_retry || free_ <= cfg_.retry_reserve)) {
+  if (h.token.empty() && (cfg_.require_retry || count(place::free) <= cfg_.retry_reserve)) {
     out.reply = retry(h, from, now, reply);
     return out;
   }

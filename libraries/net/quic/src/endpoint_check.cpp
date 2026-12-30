@@ -5,16 +5,17 @@
 namespace vtr::quic {
 
 bool endpoint::consistent(bool settled) const noexcept {
-  std::size_t names = 0, listed = 0, free = 0;
-  for (const place_list& l : places_)
-    listed += l.size();
+  std::size_t names = 0;
+  std::array<std::size_t, 4> counted{};
   for (std::size_t i = 0; i < slots_.size(); ++i) {
+    if (slots_[i] == nullptr)
+      continue;
     const connection& c = *slots_[i];
     const detail::seat& s = c.seat_;
     const place at = place_for(c);
     if (s.owner != this || s.number != i || !s.detail::place_hook::linked() || s.in != at)
       return false;
-    free += at == place::free;
+    ++counted[static_cast<std::size_t>(at) - 1];
 
     const auto named = [&](detail::name_kind kind, std::span<const std::byte> name) {
       ++names;
@@ -46,7 +47,10 @@ bool endpoint::consistent(bool settled) const noexcept {
       if (index_.find(hash(detail::name_kind::id, closed_[r].cids[k].bytes()),
                       [&](std::uint32_t n) { return n == record_number(r); }) == 0)
         return false;
-  return listed == slots_.size() && free == free_ && names == index_.size() && index_.in_order();
+  for (std::size_t p = 0; p < counted.size(); ++p)
+    if (places_[p].size() != counted[p] || counts_[p] != counted[p])
+      return false;
+  return names == index_.size() && index_.in_order();
 }
 
 } // namespace vtr::quic

@@ -9,7 +9,7 @@ vtr_library(NAME quic KIND portable
   SOURCES src/protection.cpp src/packet.cpp src/frame.cpp src/transport_params.cpp
   src/recovery.cpp src/buffers.cpp src/connection.cpp src/connection_ids.cpp src/closing.cpp
   src/on_demand.cpp src/streams.cpp src/send.cpp src/records.cpp src/endpoint.cpp src/endpoint_check.cpp
-  src/id_table.cpp src/paths.cpp)
+  src/endpoint_slots.cpp src/id_table.cpp src/paths.cpp)
 vtr_test(NAME quic_protection_test SOURCES tests/protection_test.cpp DEPS quic)
 vtr_test(NAME quic_codec_test SOURCES tests/codec_test.cpp DEPS quic)
 vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
@@ -18,6 +18,7 @@ vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
+vtr_test(NAME quic_endpoint_slots_test SOURCES tests/quic_endpoint_slots_test.cpp DEPS quic)
 # The endpoint's index of connection IDs alone, also without memory.
 vtr_test(NAME quic_id_table_test SOURCES tests/quic_id_table_test.cpp DEPS quic REFUSES_NTH)
 vtr_test(NAME quic_endpoint_names_test SOURCES tests/quic_endpoint_names_test.cpp DEPS quic
