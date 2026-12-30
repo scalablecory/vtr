@@ -10,6 +10,7 @@ import itertools
 import json
 import os
 import pathlib
+import shutil
 import signal
 import socket
 import subprocess
@@ -22,6 +23,7 @@ from unittest import mock
 
 MACHINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [MACHINE, os.path.dirname(MACHINE)]
+import consumed  # noqa: E402
 import control  # noqa: E402
 import database  # noqa: E402
 import in_hyperv  # noqa: E402
@@ -257,6 +259,24 @@ class There(unittest.TestCase):
                   self.assertRaises(control.Lost) as lost):
                 its.call('stop')
             self.assertEqual(str(lost.exception), 'the databases\' machine ' + told)
+
+    def test_what_they_take_of_the_disk_is_what_they_take_there(self):
+        its = object.__new__(there.Databases)
+        its.sockets, its.cluster = folder_of(self), '/nowhere'
+        with open(os.path.join(its.sockets, 'load.log'), 'wb') as f:
+            f.write(b'x' * 40_000)
+        here = consumed.size_of(its.sockets)
+        self.assertGreaterEqual(here, 40_000)
+        its.call = {'takes': [7_000_000, 9_000, 500]}.get
+        self.assertEqual(its.takes(), [7_000_000, 9_000, 500 + here])
+
+    def test_the_files_that_go_there_need_no_other(self):
+        folder = folder_of(self)
+        for each in there.FILES:
+            shutil.copy(os.path.join(there.SUITE, each), folder)
+        done = subprocess.run([sys.executable, '-c', 'import serve, looks'], cwd=folder,
+                              capture_output=True, text=True, check=False)
+        self.assertEqual((done.returncode, done.stderr), (0, ''))
 
     def test_their_logs_come_here_unless_the_machine_is_gone(self):
         its = object.__new__(there.Databases)

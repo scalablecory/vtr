@@ -345,8 +345,7 @@ class WatchTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory(prefix='suite-long-')
         self.addCleanup(temporary.cleanup)
         self.folder = temporary.name
-        self.log = os.path.join(self.folder, 'log')
-        os.mkdir(self.log)
+        os.mkdir(os.path.join(self.folder, 'pg_wal'))
         self.tables, self.ended = [[1, 10, 1], [2, 11, 2], [3, 12, 3]], []
 
     def write(self, name, size):
@@ -354,11 +353,38 @@ class WatchTest(unittest.TestCase):
             f.write(b'x' * size)
 
     def watch(self, written=lambda: 0):
+        its = object.__new__(suite.database.Databases)
+        its.cluster, its.sockets = self.folder, self.folder
         return consumed.Watch(
-            {consumed.CLUSTER: lambda: consumed.size_of(self.folder, but=(self.log,)),
-             consumed.LOG: lambda: consumed.size_of(self.log),
-             consumed.RUN: lambda: consumed.size_of(self.folder)}, {'a disk': self.folder},
-            lambda: self.tables.pop(0), written, lambda: self.ended.append(1), every=0.01)
+            its.takes, {'a disk': self.folder}, lambda: self.tables.pop(0), written,
+            lambda: self.ended.append(1), every=0.01)
+
+    def test_databases_whose_machine_is_gone_do_not_hide_the_run(self):
+        its, said = self.watch(), [[5, 6, 7]]
+        its.takes = lambda: said.pop(0)
+        its.start(1000)
+        kept = its.stop()
+        self.assertEqual([[look[place] for place in consumed.PLACES] for look in kept['looks']],
+                         [[5, 6, 7], [5, 6, 7]])
+        its.looks.clear()
+        with self.assertRaises(IndexError):  # they never said anything
+            its.look()
+
+    def test_a_machine_of_the_databases_has_its_own_disk(self):
+        """What lies here from a run without one is not looked at."""
+        long = types.SimpleNamespace(folder=self.folder, on_windows=False)
+        shop = types.SimpleNamespace(data=types.SimpleNamespace(
+            cluster='/nowhere/shop', takes=lambda: [5, 6, 7]), server=mock.Mock())
+        with mock.patch.object(suite.place, 'of', lambda: 'a machine'):
+            its = suite_long.Long.watch_of(long, shop)
+        self.assertEqual(its.takes(), [5, 6, 7])
+        self.assertEqual(its.disks['the disk of FOLDER'], self.folder)
+        self.assertNotIn("the databases' disk", its.disks)
+        shop.data.cluster = self.folder
+        with mock.patch.object(suite.place, 'of', lambda: None):
+            its = suite_long.Long.watch_of(long, shop)
+        self.assertEqual(its.disks["the databases' disk"], self.folder)
+        self.assertNotIn('the disk of FOLDER', its.disks)
 
     def look_until(self, its, there):
         end = time.monotonic() + 10
@@ -371,7 +397,7 @@ class WatchTest(unittest.TestCase):
         its = self.watch(written=iter((5, 25)).__next__)
         its.start(0.1)
         self.write('table', 1_000_000)
-        self.write('log/changes', 300_000)
+        self.write('pg_wal/changes', 300_000)
         kept = self.look_until(its, lambda: len(its.counted) == 2)
         self.assertAlmostEqual(consumed.grown(kept, consumed.CLUSTER), 1_000_000, delta=20_000)
         self.assertAlmostEqual(consumed.grown(kept, consumed.LOG), 300_000, delta=20_000)

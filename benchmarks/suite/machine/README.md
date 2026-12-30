@@ -83,7 +83,7 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases), `databases_there_test` (15 cases) and
+`databases_machine_test` (10 cases), `databases_there_test` (17 cases) and
 `databases_place_test` (26 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a killed program's ssh ends, that a lost control is said before anybody waits for the
