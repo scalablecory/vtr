@@ -58,9 +58,8 @@ CONNECTIONS = 32
 TO_FILL_A_MACHINE = 128
 COUNTED = (  # the difference is measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are, up to 14 points off from what its host',
-    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, while',
-    '`me` also passes the program that joins it to memcached. So its shares are not to be compared',
-    'with those of a program on Linux or Windows.')
+    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, without',
+    'a database. So its shares are not to be compared with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
 LOOKS = 14  # at most for a share; then two of four times the length (most_looks in load/share.hpp)
@@ -162,10 +161,10 @@ def rows_of(asked):
 
 
 ROWS = rows_of(suite_rows.ROWS)
-# What a machine is asked instead. It answers `cached-queries` alone, while `me` also passes the
-# joiner. 35 rows are what one segment holds. At full load over HTTP/1.1 on Hyper-V they filled 93 %
-# of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the machine asleep until
-# the next request came: what kept these up is outside of it.
+# What a machine is asked instead: `cached-queries`, which it answers alone, so that nothing but its
+# own work fills its time. 35 rows are what one segment holds. At full load over HTTP/1.1 on Hyper-V
+# they filled 93 % of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the
+# machine asleep until the next request came: what kept these up is outside of it.
 ROWS_OF_A_SEGMENT = 35
 ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
                               '--count', str(ROWS_OF_A_SEGMENT),

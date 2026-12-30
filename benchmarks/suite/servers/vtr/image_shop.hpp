@@ -10,12 +10,10 @@
 //     return shop::failed(&print_line, e.what());
 //   }
 //
-// It is given the words of the shop on Linux by who writes them into the image (image.py). With
+// It is given the words of the shop on Linux by who writes them into the image (image.py), and one
+// more, since nobody can send it a signal:
 //
-//   --parked 0.0.0.0:PORT --parked-secrets HEX      in the place of --postgres and --memcached
-//
-// it calls no database: a joiner brings the connections to that port, or on N cores to the N ports
-// from there on, a set to each (joined_network.hpp).
+//   --end-at 0.0.0.0:PORT      the first connection to this port, whoever makes it, ends the shop
 //
 // It prints these lines, for who started the machine:
 //
@@ -26,7 +24,6 @@
 //   shop: ended                                     always the last
 #pragma once
 
-#include <algorithm>
 #include <array>
 #include <atomic>
 #include <concepts>
@@ -51,7 +48,6 @@
 #include <vtr/web/serve.hpp>
 #include <vtr/x86_64/crypto_features.hpp>
 
-#include "joined_network.hpp"
 #include "settings.hpp"
 
 namespace shop {
@@ -73,8 +69,7 @@ struct command_line {
 // What it was asked for.
 struct image_options {
   options shop;
-  std::string_view parked; // the joiner's port, or empty
-  std::optional<joining_secrets> secrets;
+  std::string_view end_at; // empty: it serves for ever
 };
 
 // Nothing when the words are none of the usage. The options point into the image.
@@ -86,30 +81,14 @@ inline std::optional<image_options> read_image_words(std::uint32_t cores) {
     const std::string_view name = at;
     const std::string_view value = name.data() + name.size() + 1;
     at = value.data() + value.size() + (value.empty() ? 0 : 1);
-    if (name == "--parked") {
-      out.parked = value;
-    } else if (name == "--parked-secrets") {
-      out.secrets = joining_secrets::from_text(value);
-      if (!out.secrets)
-        return {};
+    if (name == "--end-at" && !value.empty()) {
+      out.end_at = value;
     } else {
       if (count + 2 > room.size())
         return {};
       room[count++] = name;
       room[count++] = value;
     }
-  }
-  if (out.parked.empty() == out.secrets.has_value())
-    return {};
-  if (out.secrets) {
-    const auto given = std::span(room).first(count);
-    if (count + 4 > room.size() || std::ranges::contains(given, "--postgres") ||
-        std::ranges::contains(given, "--memcached"))
-      return {};
-    for (const std::string_view word :
-         {std::string_view("--postgres"), joined_places::postgres_text,
-          std::string_view("--memcached"), joined_places::memcached_text})
-      room[count++] = word;
   }
   const auto asked = read(std::span(room).first(count), cores);
   if (!asked)
@@ -122,9 +101,6 @@ inline std::optional<image_options> read_image_words(std::uint32_t cores) {
 inline std::string_view why_not(const image_options& asked, std::uint32_t cores) {
   if (asked.shop.servers.connections < cores)
     return "--connections is fewer than this machine's processors, each of which needs one";
-  if (asked.secrets && !has_parked_ports(web::at{asked.parked}.where.port(), cores))
-    return "with --parked a machine has 8 processors at most, and with more than one a port for "
-           "each, from 49152 on";
   return {};
 }
 
@@ -173,7 +149,6 @@ struct whole_shop {
   techempower::cached_worlds rows;
   time_of_day today;
   std::atomic<std::size_t> listening = 0; // cores
-  joiner_patience patience;
 };
 
 // A core's network, which also knows the time, for what expires, and its processor, which encrypts.
@@ -230,8 +205,8 @@ template <class Core>
 struct core_of_shop {
   template <class Clock>
   core_of_shop(Core& on, whole_shop<Clock>& all)
-      : net(all.asked.secrets, on, all.today), with(net, all.asked.shop.servers, all.cores) {}
-  joined_network<image_network<Core>> net;
+      : net(on, all.today), with(net, all.asked.shop.servers, all.cores) {}
+  image_network<Core> net;
   services with;
 };
 
@@ -289,7 +264,18 @@ task<void> tell_losses(Core& on, io::cancel_token stop) {
   }
 }
 
-// Serves on this core until the joiner has gone, or for ever without one.
+// Waits at `listener` for one connection, which it closes. Returns early when `stop` is asked for.
+template <class Listener>
+task<void> one_caller(exec::executor& loop, Listener& listener, io::cancel_token stop) {
+  while (true) {
+    const auto caller = co_await listener.accept(stop);
+    if (caller || caller.error() == io::error::canceled || caller.error() == io::error::closed)
+      co_return;
+    (void)co_await loop.sleep_for(time::milliseconds(10), stop); // no room for it now
+  }
+}
+
+// Serves on this core until somebody has called `--end-at`, or for ever without it.
 template <class Core, class Clock>
 task<void> serve_from_image(Core& on, core_of_shop<Core>& here, whole_shop<Clock>& all) {
   auto& net = here.net;
@@ -304,31 +290,25 @@ task<void> serve_from_image(Core& on, core_of_shop<Core>& here, whole_shop<Clock
   const auto shop = [&](io::cancel_token end) {
     return serve(net, here.with, all.others, all.rows, all.asked.shop, end);
   };
-  const auto joiner = [&](io::cancel_token end) -> task<void> {
-    if (!all.asked.secrets) {
+  // Every core listens there, as a connection comes to any of them.
+  const auto told_to_end = [&](io::cancel_token end) -> task<void> {
+    if (all.asked.end_at.empty()) {
       co_await nothing_until(net.loop(), end);
       co_return;
     }
-    const io::ipv6_endpoint first = web::at{all.asked.parked}.where;
-    auto door =
-        net.listen({first.address(), parked_port(first.port(), core.index(), core.count())});
-    co_await net.waiting().serve(door, end);
+    auto door = net.listen(web::at{all.asked.end_at}.where);
+    co_await one_caller(net.loop(), door, end);
+    net.core().end_all(); // one core was called; before `end` ends the shop on this one
   };
   // The last of them, so that the others listen when it begins.
   const auto told = [&](io::cancel_token end) -> task<void> {
     ++all.listening;
-    if (core.first()) {
+    if (core.first())
       co_await tell_address(net, all, end);
-      all.patience.begins(net.loop().now());
-    }
-    if (all.asked.secrets)
-      co_await net.waiting().until_deserted(all.patience, end);
-    else
-      co_await nothing_until(net.loop(), end);
-    net.core().end_all(); // the joiner has told one core; before `end` ends the shop on this one
+    co_await nothing_until(net.loop(), end);
   };
   const auto losses = [&](io::cancel_token end) { return tell_losses(on, end); };
-  co_await exec::when_any(core.stop(), shop, joiner, told, losses);
+  co_await exec::when_any(core.stop(), shop, told_to_end, told, losses);
 }
 
 // Of each core. More than the memory holds, so the memory is the limit: a place in the table takes

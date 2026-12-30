@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""../../on_hyperv.py with an hv_run.py, a beside.exe and an image that are made up: what the image
-is given, who learns the secrets, how a start fails, and that a machine is told to end. Nothing
-runs on Windows, and no machine starts.
+"""../../on_hyperv.py with an hv_run.py, a curl.exe and an image that are made up: what the image is
+given, how a start fails, and that a machine is told to end. Nothing runs on Windows, and no
+machine starts.
 
 Usage: on_hyperv_test.py
 """
@@ -23,7 +23,7 @@ import database  # noqa: E402
 import on_hyperv  # noqa: E402
 
 # hv_run.py's part: a folder of its own with the console, until the machine ends. ../says has the
-# console's text, and ../stop is what the made-up joiner tells the machine by. It ends with the
+# console's text, and ../stop is what the made-up curl.exe tells the machine by. It ends with the
 # program that started it too: a case that ends deletes the folder, and ../stop perhaps unseen.
 RUN = '''
 import json, os, sys, time
@@ -38,18 +38,27 @@ with open(base + '/says') as says, open(own + '/console.txt', 'w') as console:
 while not os.path.exists(base + '/stop') and os.getppid() == parent:
     time.sleep(0.02)
 '''
-JOIN = '''#!%s
-import json, os, sys
+# The connection comes, and the machine hangs up on it: an error for curl.
+CALL = '''#!%s
+import os, sys
 base = os.path.dirname(os.path.abspath(__file__))
-with open(base + '/joined', 'w') as out:
-    json.dump([sys.argv[1:], sys.stdin.readline()], out)
-if os.path.exists(base + '/refuses'):
-    sys.exit('join: no such switch')
-print('join: all are parked', flush=True)
-sys.stdin.read()
-open(base + '/stop', 'w').close()
+with open(base + '/called', 'w') as out:
+    out.write(sys.argv[-1])
+if not os.path.exists(base + '/deaf'):
+    open(base + '/stop', 'w').close()
+sys.exit(52)
 ''' % sys.executable
-STORES = types.SimpleNamespace(postgres=5001, memcached=5002, each_way=5003)
+# In the place of image.py: it listens at the port of --end-at.
+HERE_RUN = '''
+import json, socket, sys
+words = sys.argv[1:]
+host, port = words[words.index('--end-at') + 1].split(':')
+with socket.create_server((host, int(port))) as door:
+    print(json.dumps(words), flush=True)
+    print('address 10.0.2.15 at 5 ms since power-on', flush=True)
+    door.accept()[0].close()
+print('shop: ended')
+'''
 ADDRESS = 'Hello\naddress 172.20.1.9 at 812 ms since power-on\n'
 
 
@@ -58,18 +67,18 @@ class Test(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix='on-hyperv-test-')
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        for name, text in (('run.py', RUN), ('join', JOIN), ('image', 'IMAGE'), ('key', 'KEY\n'),
+        for name, text in (('run.py', RUN), ('curl', CALL), ('image', 'IMAGE'), ('key', 'KEY\n'),
                            ('says', ADDRESS)):
             self.write(name, text)
-        os.chmod(self.path('join'), 0o700)
+        os.chmod(self.path('curl'), 0o700)
         # The image is a list here: itself, and the words that were written into it.
         self.put(sys.modules, 'image', types.SimpleNamespace(
             written_into=lambda image, words: json.dumps([image.decode(), words]).encode()))
         self.put(sys.modules, 'mkvhdx', types.SimpleNamespace(
             gpt_disk=lambda esp: esp, fixed_vhdx=lambda disk: disk))
-        for name, value in (('WINDOWS', '/'), ('START', 10), ('END', 10)):
+        for name, value in (('WINDOWS', '/'), ('START', 10), ('END', 10),
+                            ('CURL', self.path('curl'))):
             self.put(on_hyperv.__dict__, name, value)
-        self.put(on_hyperv.beside.__dict__, 'of_ours', lambda: self.path('join'))
         self.log = open(self.path('log'), 'wb')  # noqa: SIM115 - for the whole case
         self.addCleanup(self.log.close)
         self.addCleanup(self.write, 'stop', '')  # whatever a case left
@@ -95,61 +104,49 @@ class Test(unittest.TestCase):
     def machine(self):
         start = on_hyperv.HyperV(self.path('image'), [sys.executable, self.path('run.py')],
                                  self.folder)
-        return on_hyperv.Machine(start, STORES, {'--key': self.path('key')},
-                                 ['--connections', '20'], [0, 2], self.log)
+        return on_hyperv.Machine(start, {'--key': self.path('key')},
+                                 ['--postgres', '192.0.2.1:25432', '--connections', '20'], 2,
+                                 self.log)
 
-    def test_the_image_has_its_words_and_nobody_else_the_secrets(self):
+    def test_the_image_has_its_words_and_a_connection_ends_it(self):
         machine = self.machine()
         self.assertEqual(machine.address('--listen-tls'), '172.20.1.9:443')
         self.assertIsNone(machine.poll())
         options, (image, words) = json.loads(self.read('given'))
-        joined, line = json.loads(self.read('joined'))
-        secrets = line.strip()
-        self.assertEqual(len(bytes.fromhex(secrets)), 64)
         self.assertEqual(image, 'IMAGE')
         self.assertEqual(words, [
             '--listen', '0.0.0.0:80', '--listen-h2c', '0.0.0.0:8080', '--listen-tls',
-            '0.0.0.0:443', '--parked', '0.0.0.0:49152', '--parked-secrets', secrets, '--key',
-            'KEY\n', '--connections', '20'])
-        # It got two processors, 0 and 2: a core for each, and connections that wait at each.
-        self.assertEqual(joined, ['join', '5', '172.20.1.9:49152-49153', 'p:50:127.0.0.1:5001',
-                                  'm:2:127.0.0.1:5003/each-way'])
+            '0.0.0.0:443', '--end-at', '0.0.0.0:9000', '--key', 'KEY\n', '--postgres',
+            '192.0.2.1:25432', '--connections', '20'])
         self.assertIn('--network', options)
         self.assertEqual(options[options.index('--cores') + 1], '2')
         self.assertEqual(options[options.index('--until') + 1], 'shop: ended')
-        self.assertNotIn(secrets, ' '.join(options) + self.read('log'))
         self.assertEqual(sorted(os.listdir(self.folder)), [
-            'given', 'image', 'join', 'joined', 'key', 'log', 'out', 'run.py', 'says'])
+            'curl', 'given', 'image', 'key', 'log', 'out', 'run.py', 'says'])
         machine.kill()
+        self.assertEqual(self.read('called'), 'http://172.20.1.9:9000/')
         machine.wait()
         self.assertEqual(machine.poll(), 0)
+        os.remove(self.path('called'))
+        machine.kill()  # it has ended: another machine may have its address now
+        self.assertFalse(os.path.exists(self.path('called')))
 
-        again = self.machine_after_an_end()
-        self.assertNotEqual(json.loads(self.read('joined'))[1].strip(), secrets)
-        again.kill()
-        again.wait()
-
-    def test_each_core_has_a_port_and_its_part_of_the_connections(self):
-        self.assertEqual([on_hyperv.parked(cores)['p'] for cores in (1, 2, 3, 8)],
-                         [100, 50, 34, 13])
-        here = on_hyperv.Here(['program'])
-        here.take(8)
-        self.assertEqual((here.cores, len(here.ports)), (['--cores', '8'], 4))
-        # The shop takes them there alone.
-        self.assertGreaterEqual(here.ports[-1], 49152)
-        self.assertLessEqual(here.ports[-1] + 7, 65535)
-        here.take(1)
-        self.assertEqual(here.cores, [])
-        first = on_hyperv.ports_in_a_row(1)
-        with socket.create_server(('127.0.0.1', first)):
-            drawn = iter([first - 1, first + 1])
-            self.put(on_hyperv.random.__dict__, 'randrange', lambda *_: next(drawn))
-            # Of the first two that are drawn one is taken.
-            self.assertEqual(on_hyperv.ports_in_a_row(2), first + 1)
-
-    def machine_after_an_end(self):
-        os.remove(self.path('stop'))
-        return self.machine()
+    def test_a_program_in_wsl_is_ended_the_same_way(self):
+        self.write('here.py', HERE_RUN)
+        for cores in (1, 2):
+            start = on_hyperv.Here([sys.executable, self.path('here.py')])
+            with open(self.path('here.log'), 'wb') as log:
+                machine = on_hyperv.Machine(start, {}, ['--connections', '20'], cores, log)
+            words = json.loads(self.read('here.log').splitlines()[0])
+            self.assertEqual(words[:-10], ['--cores', '2'] if cores == 2 else [])
+            self.assertEqual(words[-10:], [
+                '--listen', machine.address('--listen'), '--listen-h2c',
+                machine.address('--listen-h2c'), '--listen-tls', machine.address('--listen-tls'),
+                '--end-at', machine.address('--end-at'), '--connections', '20'])
+            self.assertTrue(machine.address('--end-at').startswith('127.0.0.1:'))
+            machine.kill()
+            machine.wait()
+            self.assertEqual(machine.poll(), 0)  # by itself, and not by a signal
 
     def test_an_earlier_run_of_the_same_number_is_not_this_one(self):
         start = on_hyperv.HyperV('image', runner=self.folder)
@@ -169,7 +166,7 @@ class Test(unittest.TestCase):
         self.write('stop', '')
         with self.assertRaisesRegex(database.Missing, 'ended: no card for the network;'):
             self.machine()
-        self.assertFalse(os.path.exists(self.path('joined')))
+        self.assertFalse(os.path.exists(self.path('called')))
 
     def test_a_machine_without_an_address_is_not_waited_for_all_day(self):
         self.write('says', 'Hello\n')
@@ -182,17 +179,17 @@ class Test(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 5)
         self.assertIn('Hyper-V ends it 30 minutes after its start', said.getvalue())
 
-    def test_a_joiner_that_refuses_is_the_reason(self):
-        self.write('refuses', '')
-        self.put(on_hyperv.__dict__, 'START', 1)
+    def test_a_machine_that_does_not_end_when_it_is_told_to_is_told_of(self):
+        self.write('deaf', '')
+        machine, said = self.machine(), io.StringIO()
         self.put(on_hyperv.__dict__, 'END', 0.1)
-        began, said = time.monotonic(), io.StringIO()
-        with self.assertRaisesRegex(database.Missing, 'join: no such switch'), \
-                contextlib.redirect_stderr(said):
-            self.machine()
-        # Nobody told it, so it got the time after which it ends by itself.
-        self.assertGreater(time.monotonic() - began, 1.1)
+        began = time.monotonic()
+        with contextlib.redirect_stderr(said):
+            machine.kill()
+            machine.wait()
+        self.assertLess(time.monotonic() - began, 5)  # the 10 s of a start are not added
         self.assertIn('did not end', said.getvalue())
+        self.assertIsNone(machine.poll())
 
     def test_the_made_up_machine_ends_with_the_program_that_started_it(self):
         self.write('disk', '{}')
@@ -218,15 +215,6 @@ class Test(unittest.TestCase):
         while runs() and time.monotonic() < until:
             time.sleep(0.02)
         self.assertFalse(runs())
-
-    def test_without_its_joiner_the_machine_counts_as_ended(self):
-        machine = self.machine()
-        machine.joiner.kill()
-        machine.joiner.wait()
-        self.assertIsNotNone(machine.poll())
-        self.write('stop', '')
-        machine.kill()
-        machine.wait()
 
 
 if __name__ == '__main__':

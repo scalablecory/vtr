@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""PostgreSQL and memcached for the shop (contract.md), with its data, on 127.0.0.1 alone.
+"""PostgreSQL and memcached for the shop (contract.md), with its data, on 127.0.0.1 alone, and on
+WSL's own address too for a suite whose servers run on Windows or are a machine.
 
   database.py                      # starts both, says how a server reaches them, ends with Enter
   database.py --sessions 4000000   # with so many cold sessions, for a long run (contract.md)
@@ -34,6 +35,13 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 OWN = 'bench'  # who made the cluster, let in over the socket of this user's own folder alone
 NAME = PASSWORD = 'shop'  # of the servers' user, over TCP. As public as the data
+LOCAL = '127.0.0.1'
+# Who gets into PostgreSQL when it listens beyond LOCAL: from elsewhere the servers' user alone, to
+# its database alone, with its password. A machine on Hyper-V has an address of its own each time.
+LET_IN = """local all all trust
+host all all 127.0.0.1/32 scram-sha-256
+host %s %s all scram-sha-256
+""" % (NAME, NAME)
 PR_SET_PDEATHSIG = 1
 PATIENCE = 120  # seconds, for another program that has the databases
 COLD = 200_000  # sessions that no cache has, as data.sql makes them
@@ -104,6 +112,42 @@ def free_port():
             return port
 
 
+def own_address():
+    """WSL's address on the network that it shares with Windows alone, which a new start of WSL
+    changes. In its other ways of working that network is the computer's own: then nothing here is
+    to listen there."""
+    def said(*command):
+        with contextlib.suppress(OSError):
+            return subprocess.run(command, capture_output=True, text=True, check=False).stdout
+        return ''
+    way = said('wslinfo', '--networking-mode').strip()
+    if way != 'nat':
+        raise Missing('the databases are opened to Windows only where WSL has a network of its own'
+                      ' (networkingMode "nat"), and here it says "%s"' % way)
+    found = re.search(r'^\s+inet ([0-9.]+)/', said('ip', '-4', 'address', 'show', 'eth0'), re.M)
+    if not found:
+        raise Missing('WSL has no address at eth0, by which Windows reaches the databases')
+    return found.group(1)
+
+
+def refuse_taken(host, ports):
+    """Raises Missing, with who has it, when one of them is taken."""
+    for port in ports:
+        for address in (LOCAL, host):
+            with socket.socket() as probe:
+                probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                try:
+                    probe.bind((address, port))
+                except OSError:
+                    said = subprocess.run(['ss', '-Hltnp', 'sport = :%d' % port], text=True,
+                                          capture_output=True, check=False).stdout
+                    who = sorted(set(re.findall(r'\("([^"]*)",pid=(\d+)', said)))
+                    raise Missing('port %d, which the machine is to find a database at, is taken by'
+                                  ' %s' % (port, ' and '.join('%s (process %s)' % each for each in
+                                                              who) or 'a program of another user'
+                                           )) from None
+
+
 def schema():
     """The contract's own text in each of its two parts, so that there is one, and their data."""
     whole = ''
@@ -152,13 +196,20 @@ class Databases:
         self.cluster = os.path.join(root, 'shop-' + self.made_from)
         self.sockets = os.path.join(root, 'run')
         self.postgres, self.memcached = free_port(), free_port()
-        # The port of each_way.py, for who sets it before start(). It counts as a database.
-        self.each_way = None
+        self.host, self.fixed = LOCAL, False  # where a server finds them; ports that others chose
         self.running = {}
         self.lock, self.holds_lock = None, False
         # The ports, for --counts; and which cold session is the next (COLD_FILE).
         self.ports_file = os.path.join(self.sockets, 'ports')
         self.cold_file = os.path.join(self.sockets, 'cold')
+
+    def open_to_windows(self, ports=None):
+        """Before start(): they listen on WSL's own address too, where programs of Windows and its
+        machines call them. `ports` are PostgreSQL's and memcached's; start() raises Missing when
+        one of them is taken, and never takes another."""
+        self.host = own_address()
+        if ports:
+            (self.postgres, self.memcached), self.fixed = ports, True
 
     def __enter__(self):
         try:
@@ -216,18 +267,14 @@ class Databases:
                           % PATIENCE, file=sys.stderr, flush=True)
                     told = True
                 time.sleep(0.5)
+        if self.fixed:
+            refuse_taken(self.host, (self.postgres, self.memcached))
         if not os.path.exists(self.cluster):
             self.make()
         self.start_postgres()
         self.fresh()
         self.start_memcached()
-        if self.each_way:
-            self.start_each_way()
-        self.write(self.ports_file, json.dumps(self.ports()).encode())
-
-    def ports(self):
-        """Of all that count as databases: PostgreSQL's and memcached's are the first two."""
-        return [self.postgres, self.memcached, *([self.each_way] if self.each_way else [])]
+        self.write(self.ports_file, json.dumps([self.postgres, self.memcached]).encode())
 
     def make(self):
         """The cluster with the database `start`, which every run copies."""
@@ -284,7 +331,7 @@ class Databases:
         its = cls()
         try:
             with open(its.ports_file, encoding='utf-8') as f:
-                its.postgres, its.memcached, its.each_way = [*json.load(f), None][:3]
+                its.postgres, its.memcached = json.load(f)
         except (OSError, ValueError):
             raise Missing('the shop\'s databases do not run: benchmarks/suite/database.py starts'
                           ' them') from None
@@ -306,7 +353,7 @@ class Databases:
                 elif words[1] == b'version':
                     counts['memcached'] = words[2].decode('ascii', 'replace')
         return {**counts, 'cold_file': self.cold_file, 'contract': contract_version(),
-                'data': self.made_from, 'ports': self.ports()}
+                'data': self.made_from, 'ports': [self.postgres, self.memcached]}
 
     def spawn(self, name, args, sig):
         log = open(os.path.join(self.sockets, name + '.log'), 'wb')
@@ -328,9 +375,12 @@ class Databases:
         raise Missing('%s did not start in 30 seconds' % name)
 
     def start_postgres(self):
-        settings = {'listen_addresses': '127.0.0.1', 'port': self.postgres,
+        settings = {'listen_addresses': self.addresses(), 'port': self.postgres,
                     'unix_socket_directories': self.sockets, 'max_connections': 110,
                     'shared_buffers': '256MB', 'max_wal_size': '4GB', **self.more}
+        if self.host != LOCAL:  # else the cluster's own, which lets nobody else in
+            settings['hba_file'] = os.path.join(self.sockets, 'let_in')
+            self.write(settings['hba_file'], LET_IN.encode())
         self.spawn('postgres', [os.path.join(self.programs, 'postgres'), '-D', self.cluster,
                                 *('-c%s=%s' % each for each in settings.items())], signal.SIGINT)
 
@@ -341,16 +391,15 @@ class Databases:
                 return False
         self.wait_for('postgres', there)
 
+    def addresses(self):
+        """All that they listen on."""
+        return LOCAL if self.host == LOCAL else '%s,%s' % (LOCAL, self.host)
+
     def start_memcached(self):
-        self.spawn('memcached', [self.memcached_program, '-l', '127.0.0.1', '-p',
+        self.spawn('memcached', [self.memcached_program, '-l', self.addresses(), '-p',
                                  str(self.memcached), '-U', '0', '-t', '2', '-m', '256', '-c',
                                  '1024'], signal.SIGTERM)
         self.wait_for('memcached', lambda: self.listens(self.memcached))
-
-    def start_each_way(self):
-        self.spawn('each_way', [sys.executable, os.path.join(HERE, 'each_way.py'),
-                                str(self.each_way), str(self.memcached)], signal.SIGTERM)
-        self.wait_for('each_way', lambda: self.listens(self.each_way))
 
     @staticmethod
     def listens(port):
@@ -377,7 +426,6 @@ class Databases:
         self.end('memcached', signal.SIGTERM)
 
     def stop(self):
-        self.end('each_way', signal.SIGTERM)
         self.stop_memcached()
         self.stop_postgres()
         if self.lock is not None:
@@ -391,9 +439,9 @@ class Databases:
 
     def for_a_server(self, postgres=None, memcached=None):
         """How each server of the shop is told where they are (contract.md, "How a server
-        starts"). The arguments are other ports, of relays in front of them."""
-        return ['--postgres', '127.0.0.1:%d' % (postgres or self.postgres),
-                '--memcached', '127.0.0.1:%d' % (memcached or self.memcached)]
+        starts"). The arguments are other ports, of conformance.py's relays in front of them."""
+        return ['--postgres', '%s:%d' % (self.host, postgres or self.postgres),
+                '--memcached', '%s:%d' % (self.host, memcached or self.memcached)]
 
 
 def main():

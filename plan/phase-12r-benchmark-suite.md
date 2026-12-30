@@ -145,8 +145,8 @@ for each core. For the owner: point it at any server and read the table.
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
     - [ ] Tokio's server stands still for some 190 ms
           ([numbers](adhoc/phase-12r-details.md#tokio-stands-still-on-windows)).
-    - [ ] vtr's server on Windows can meet [WSL's
-          relay](adhoc/phase-12r-details.md#wsls-relay-stands-still) too.
+    - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
+          still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
           ([times](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
   - [ ] Columns for the shop as an image.
@@ -156,10 +156,9 @@ for each core. For the owner: point it at any server and read the table.
       processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] The image takes the joiner's connections, and rows for 2
       processors... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [x] The joiner asks memcached over a connection for each way (`each_way_test`,
-          `join_test.py`), since [WSL's relay stands
-          still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
-      - [ ] Four runs of `many` by http1 on Hyper-V.
+    - [x] The joiner is out again (the owner, 2026-12-30: "i don't want a proxy"): the
+          machine calls the databases itself (`databases_test`, `shop_image_qemu`).
+      - [ ] The same on Hyper-V: four runs of `many` by http1.
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [x] 10,000 connections by h2 lose no request, 4 of 4 runs, at 16,000 to 19,000 a
             second: RAM below 4 GiB was uncached
@@ -173,7 +172,6 @@ for each core. For the owner: point it at any server and read the table.
           went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
-    - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
   - [x] One command from a fresh checkout to the page: `suite_all.py`
         ([the page for the Linux computer](briefs/linux-baseline.md)).
@@ -453,22 +451,19 @@ for each core. For the owner: point it at any server and read the table.
 ### 5. Hyper-V without an operating system, on one core
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
-      of Windows. It ends 10 seconds after its joiner has gone.
+      of Windows. A call to `--end-at` ends it.
   - [x] The image speaks HTTP/1.1, HTTP/2 and HTTP/3 on one core: `conformance.py` passes
         over all five ways on KVM, through `beside_the_image.py`.
   - [x] The same image on every core of its machine, over the four other ways:
-        `conformance.py` passes with 4 cores, and each core has a port for the joiner.
+        `conformance.py` passes with 4 cores.
     - [ ] HTTP/3 there, refused so far with a line ([what it
           needs](adhoc/phase-12r-details.md#http3-on-every-core-of-an-image)).
-  - [x] `shop_image_qemu` starts the image: the address line, both ways to a database, a
-        stranger at the joiner's port, each way to end, and all that with 4 cores.
-    - [ ] Its two waits have no test there: 60 s without an address, and 10 s after the
-          joiner's last connection (`joined_network_test` has the second on virtual time).
+  - [x] `shop_image_qemu` starts the image: the address line, the way to a database, and
+        the end by a call, on 1 core and on 4.
+    - [ ] Its wait of 60 s without an address has no test there.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it.
     - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
-  - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
-        measured with the baseline.
   - [ ] [A SYN that was sent again
         once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.
