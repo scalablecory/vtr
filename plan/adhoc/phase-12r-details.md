@@ -1043,11 +1043,10 @@ count now fails when either side says that it has more than the capture shows.
 ## The load tool stood still on Windows
 
 For 15 to 18 ms at the start or end of the measured time: there it asked Windows for a
-list of all processes and one of all threads, on the processor that makes the load. With
-32 connections some 30 requests were sent late by it, which is more than one in a hundred
-of a run of 1 s at 3,000 a second or less, and its waves made P99 worse at higher rates
-too. Ten runs of 1 s each on 2026-12-30, vtr's `GET /me` at 12,000 a second on one
-processor, with other work on the computer:
+list of all processes and one of all threads, on the processor that makes the load. What
+falls due in 16 ms is 1.6 % of a run of 1 s, so its P99 is among it. Ten runs of 1 s each
+on 2026-12-30, vtr's `GET /me` at 12,000 a second on one processor, with other work on the
+computer:
 
 | The tool | Runs with a request over 5 ms late | The latest | P99 |
 |---|---|---|---|
