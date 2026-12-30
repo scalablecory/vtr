@@ -13,7 +13,10 @@ import built
 import database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VTR = 'build/linux-clang/vtr/shop/shop'  # vtr's optimized build
+# vtr's build without the bookkeeping that its development presets turn on (cmake/README.md).
+SHIPPED = 'linux-clang-shipped'
+VTR = 'build/%s/vtr/shop/shop' % SHIPPED
+CONNECTIONS = 20  # to PostgreSQL, until a search has found a better number
 # As the load tool names them (load/scenario.cpp).
 TECHEMPOWER = ('plaintext', 'json', 'db', 'queries', 'updates', 'cached-queries', 'fortunes')
 
@@ -28,8 +31,16 @@ class Program:
     target: str
     # Until a search has found better ones. A program that has none here chooses by itself: Tokio's
     # as its entry does, and ASP.NET Core's for trials alone (techempower.md, "Its PostgreSQL").
-    arguments: list = dataclasses.field(default_factory=lambda: ['--connections', '20'])
+    arguments: list = dataclasses.field(
+        default_factory=lambda: ['--connections', str(CONNECTIONS)])
     postgres: dict = dataclasses.field(default_factory=dict)  # `more` of database.Databases
+
+    def starts_with(self, processors):
+        """`arguments` on so many processors. vtr's cores share no connection, and a transaction
+        holds up the others of its connection: its library asks for two for each core."""
+        if self.sources != 'vtr':
+            return self.arguments
+        return ['--connections', str(max(CONNECTIONS, 2 * processors))]
 
     @property
     def environment(self):
@@ -39,7 +50,7 @@ class Program:
 
 def of_shop(server):
     return {
-        'vtr': Program('vtr', 'vtr', VTR, 'tools/check.py build -p linux-clang shop'),
+        'vtr': Program('vtr', 'vtr', VTR, 'tools/check.py build -p %s shop' % SHIPPED),
         'tokio': Program('tokio', 'tokio', 'build/suite/tokio/release/shop',
                          'benchmarks/suite/servers/build.py tokio'),
         'aspnet': Program('aspnet', 'aspnet',
@@ -51,9 +62,9 @@ def of_shop(server):
 def of_techempower(server):
     if server == 'vtr':  # for this processor, as the other two are
         shop = of_shop(server)
-        program, target = (text.replace('linux-clang', 'linux-clang-native')
+        program, target = (text.replace(SHIPPED, 'linux-clang-native')
                            for text in (shop.program, shop.target))
-        return dataclasses.replace(shop, program=program, target=target,
+        return dataclasses.replace(shop, name='vtr-techempower', program=program, target=target,
                                    postgres=database.TECHEMPOWER)
     return Program(*{
         'tokio': ('tokio-techempower', 'tokio', 'build/suite/tokio/release/techempower',
@@ -74,8 +85,8 @@ def folder_on_windows():
 
 def on_windows(row):
     """The same as a program of Windows; `program` is the whole path but for vtr's."""
-    if row.name == 'vtr':
-        program, target = (text.replace('linux-clang', 'windows-clang')
+    if row.sources == 'vtr':
+        program, target = (text.replace(SHIPPED, 'windows-clang').replace('linux-', 'windows-')
                            for text in (row.program + '.exe', row.target))
         return dataclasses.replace(row, program=program, target=target)
     place = row.program.removeprefix('build/suite/').replace('linux-x64', 'win-x64') + '.exe'

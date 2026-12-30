@@ -220,7 +220,7 @@ class Compare(unittest.TestCase):
 
     def test_two_files_have_no_verdict_however_many_runs(self):
         lines = self.said([result([100] * 9)], [result([200] * 9)], verdict=False)
-        self.assertIn('NO VERDICT: one start each. ', '\n'.join(lines))
+        self.assertIn('NO VERDICT: one start each, and ', '\n'.join(lines))
 
     def test_a_page_names_a_difference_of_equal_servers_in_one_of_100(self):
         """Four lines that go up and down on their own, or together."""

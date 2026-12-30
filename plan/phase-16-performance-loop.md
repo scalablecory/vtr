@@ -253,6 +253,7 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] About 5,000 ACKs a second without a connection nearly stop an image, on one core
         too (0 to 22 visitors a second), but not with a bad checksum: the resets, or
         QEMU's user network. First: the same over a tap.
+- [ ] 20. Link-time optimization of vtr's shop, measured by itself: Tokio's has it.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
@@ -413,8 +414,8 @@ and the last round's hardware are not in what was read. The first item settles t
 - [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
       `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
       `/cached-queries`.
-  - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
-    pipelining.
+
+  Its whole text: [plan/adhoc/phase-16-details.md](adhoc/phase-16-details.md).
   - [ ] What the application still needs from `web`: HTML from a template with its text
         escaped, a list that grows, a cache that evicts. Look for what is there first.
 - [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
@@ -519,7 +520,5 @@ The lead asks for the first three at once; each says what it unlocks.
 - [ ] The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
       baseline and traces.
 
-      This and the next one wait: the owner, 2026-12-28, asked whether
-      that computer may get the installs: "don't worry about the linux lead right now."
-      Nobody asks again until the suite works on this PC.
+  Its whole text: [plan/adhoc/phase-16-details.md](adhoc/phase-16-details.md).
 - [ ] Starting the Linux lead, when item 12's page is there.

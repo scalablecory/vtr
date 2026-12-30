@@ -9,6 +9,28 @@ EVERY = tuple(suite_page.WAYS)
 SHOP = ('browse', 'browse-login', 'login', 'logout', 'me', 'products', 'product', 'buy', 'orders',
         'order')
 NEW_SESSIONS = 0.05  # of the requests take a session that no cache has, once each (contract.md)
+OF_TECHEMPOWER = "TechEmpower's test, in a run of our own: "
+# Each scenario of contract.md and techempower.md, for somebody who sees a page and nothing else.
+WHAT = {
+    'browse': 'a small web shop with signed-in customers: of 100 requests 40 list products, 30 '
+              'show one, 15 show earlier orders, 10 ask who is signed in, and 5 order something',
+    'browse-login': 'the requests of `browse`, with a sign-in in every 1,000',
+    'login': 'sign-ins to a small web shop, most of which is the hash of the password',
+    'logout': 'sign-outs from a small web shop',
+    'me': 'who is signed in, asked of a small web shop',
+    'products': 'lists of 20 products of a small web shop',
+    'product': 'single products of a small web shop',
+    'buy': 'orders at a small web shop, of three products each',
+    'orders': 'a customer\'s newest 20 orders at a small web shop',
+    'order': 'single orders of a small web shop',
+    'plaintext': OF_TECHEMPOWER + '"Hello, World!", without a database',
+    'json': OF_TECHEMPOWER + 'a small object as JSON, without a database',
+    'db': OF_TECHEMPOWER + 'one row of the database',
+    'queries': OF_TECHEMPOWER + '20 rows of the database, each by a query of its own',
+    'updates': OF_TECHEMPOWER + '20 rows of the database, each read and written back',
+    'cached-queries': OF_TECHEMPOWER + "100 rows from a cache in the server's memory",
+    'fortunes': OF_TECHEMPOWER + 'a web page made from a table of the database',
+}
 
 
 @dataclasses.dataclass(frozen=True)
@@ -29,6 +51,10 @@ class Row:
         """For the load tool."""
         return ['--scenario', self.scenario, '--connections', str(self.connections or usual),
                 *(['--at-once', str(self.at_once)] if self.at_once > 1 else [])]
+
+    @property
+    def what(self):
+        return WHAT[self.scenario]
 
     @property
     def part(self):

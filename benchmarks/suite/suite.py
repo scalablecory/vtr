@@ -64,7 +64,7 @@ import suite_page  # noqa: E402
 import suite_rows  # noqa: E402
 import warming  # noqa: E402
 
-TREE = 'build/linux-clang'  # vtr's optimized build
+TREE = 'build/' + programs_of.SHIPPED  # of vtr's shop too: one tree for both
 LOAD = TREE + '/vtr/load/load'
 FORMAT = 'vtr suite 2'  # 1 had the shares of the processors by one way alone
 SHORT_WARM_UP = 3  # seconds before each row, for its connections; the load tool adds what it takes
@@ -188,7 +188,7 @@ class Division:
     def text(self):
         many = len(self.server)
         return ('Processors: the server on %s, the load tool on %s, the databases on %s. A server '
-                'on %d says nothing of one on many.' % (*(
+                'on %d of them says nothing of one on more.' % (*(
                     ','.join(map(str, each)) for each in (self.server, self.tool, self.databases)),
                                                        many))
 
@@ -409,13 +409,17 @@ def about(noted, known):
     judged = known.get('judged')
     if noted['ours']:
         yield "written by vtr's own authors, who made this page too"
-    elif not judged:
+    if not judged:
         yield 'NOT JUDGED: nobody has said yet that it is a fair implementation'
     elif not same:
         yield 'NOT JUDGED as it is here: its sources have changed since %s judged it on %s' % (
             judged['by'], judged['on'])
     else:
-        yield 'Judged by %s on %s: %s' % (judged['by'], judged['on'], judged['says'])
+        # Of vtr its libraries belong to it too, and `sources` does not see them.
+        at = ', at the commit %s' % judged['commit'] if 'commit' in judged else ''
+        yield 'Is it a fair implementation? Judged by %s on %s%s: %s' % (
+            judged['by'], judged['on'], at, judged['says'])
+        yield from ('- ' + wart for wart in judged.get('warts', ()))
 
 
 def stale(name, its):
@@ -456,8 +460,9 @@ class Suite:
                          for name, its in self.of.items()}
         self.elsewhere = [name for name, its in self.of.items() if its.name in self.all_elsewhere]
         # A program without arguments chooses by itself: what was found for the shop is not for it.
-        self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
-                      if its.arguments else {'arguments': [], 'environment': {}}
+        self.given = {name: {what: given[name][what] for what in PLAIN} if given and its.arguments
+                      else {'arguments': its.starts_with(len(self.division.server)),
+                            'environment': {}}
                       for name, its in self.of.items()}
         # The sessions that no cache has. The longest warm-up and the search for the rates may need
         # these; the starts get as many as they will use (cold_of).

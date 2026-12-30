@@ -48,6 +48,9 @@ HTTP. No call has a token.
 - Use a plain map as the cache of `/cached-queries`. It is a cache library that people of
   the platform use, with a limit of its size and a way to choose what goes; what it lacks
   is read from `cachedworld`, with a statement for each row.
+  **vtr breaks this rule**: it has no cache library yet (decision 0291). Its cache is the
+  server's own (`servers/vtr/cached.hpp`) and fits this very test. So the page marks its
+  number NOT TO COMPARE, and gives no verdict on it.
 - Ask PostgreSQL to sort the fortunes, or make the list as long as it knows the table is.
 - Build the page of `/fortunes` without a template, or trust a message.
 
