@@ -494,6 +494,7 @@ private:
   // record when a read is needed.
   [[nodiscard]] read_wait read_wait_now() const noexcept;
   void ensure_pump() noexcept;
+  void lose_output() noexcept;
   void fill_queue() noexcept;
   vtr::task<void> pump();
 
