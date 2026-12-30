@@ -9,6 +9,9 @@
 // It is machine_name.hpp's, on the machine's stack, with random numbers from its board. Two
 // things are otherwise than on a system: nobody shares port 5353 here, so that a second
 // machine_name throws, and it is found, and finds others, over IPv4 alone.
+//
+// With net::run_on_every_core one core has the name for the machine, `if (net.core().first())`:
+// several with the same one would not hear each other.
 #pragma once
 
 #include <concepts>
@@ -107,5 +110,9 @@ private:
 template <machine_card Card, class... S>
 machine_name(machine<Card>&, const name_options&, const S&...)
     -> machine_name<sizeof...(S), alloc::pages, machine<Card>>;
+// On one of a machine's cores (every_core.hpp).
+template <detail::made_from_machine Net, class... S>
+machine_name(Net&, const name_options&, const S&...)
+    -> machine_name<sizeof...(S), alloc::pages, machine<typename Net::card_type>>;
 
 } // namespace vtr::net

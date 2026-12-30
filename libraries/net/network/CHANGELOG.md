@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `net::together` works in an image, where its object has pages of its own.
+Usage guide unchanged: a server uses it, and a program does not.
 - Experimental: the concept `net::network`, `net::run`, `net::connect` to a name, the
   contract suite for networks and `net::testing::made_up_names` (decision 0261).
 - `net::connect(net, host, port)`, without a resolver: it asks for a name with one of its
@@ -75,6 +77,9 @@ Usage guide unchanged: `web::serve` asks for these, and a program does not.
 - `run_cores.hpp`: the threads of `net::run_on_every_core` and how they begin and end, for
   each system that has threads.
 Usage guide unchanged: programs call it by the system's header.
+- `core_parts.hpp`: `core()` and the counted stream, out of `on_core.hpp`, so that a
+  machine without threads has them. `every_core.hpp` includes `on_core.hpp` no more.
+Usage guide unchanged: programs include neither.
 - `detail/passing.hpp`: a ring by which cores pass each other the datagrams of connections
   that another one has. HTTP/3 on every core will use it.
 Usage guide unchanged: no program sees it.

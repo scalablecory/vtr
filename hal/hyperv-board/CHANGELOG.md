@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `platform::multicore<hv::board>` runs a program on every processor of the machine
+  (`net::run_on_every_core`, decision 0289): `other_core.hpp` has what each further one
+  sleeps on, and `board::clock()` the clock that all read.
+Usage guide unchanged: its clipboard is a program for one processor.
 - `network_adapter::crypto_features`: what the processor has for AES-GCM, which
   `net::machine` passes on.
 Usage guide unchanged: a library that has TLS asks, and a program does not.

@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   time, through `with(f)` (decision 0289).
 Usage guide unchanged: the object is for programs that run on every core, which the web
 server's guide will show.
+- `sync::guarded` in an image without an operating system, for its cores: who finds it
+  taken looks again until it is free.
+Usage guide unchanged: a program uses it there as it does on threads.
 - Known hazard (README): Whoever is long in `guarded::with` stops the loops of all who
   want the object.
 - The library has a source now, `src/threads.cpp`, which hosted programs link and images do

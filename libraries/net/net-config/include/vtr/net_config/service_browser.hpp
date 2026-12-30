@@ -260,6 +260,9 @@ private:
         detail::each_time_cable_is_in(net, [&port] { port.tell_returned(); }, both.token()));
   }
 };
+// The same on one of a machine's cores (every_core.hpp).
+template <detail::made_from_machine Net>
+struct service_source<Net> : service_source<machine<typename Net::card_type>> {};
 
 // What a lone_service_browser looks for.
 struct lone_browser_config {
