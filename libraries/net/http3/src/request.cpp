@@ -59,7 +59,11 @@ void server_connection::read_request(stream_record& s) noexcept {
   // Input kept while the section was blocked goes first.
   if (!s.blocked && !s.held.empty()) {
     detail::byte_queue held(*memory_);
-    held.append(s.held.bytes()); // a copy: request_frames may hold again
+    if (!held.append(s.held.bytes())) { // a copy: request_frames may hold again
+      ++stats_.memory_refusals;
+      stream_error(s, error_code::request_rejected); // as hold()
+      return;
+    }
     s.held.release();
     if (!request_frames(s, held.bytes()) || s.pulled)
       return;
@@ -90,6 +94,16 @@ void server_connection::read_request(stream_record& s) noexcept {
   }
 }
 
+// Keeps input of `s` for later. Without memory for it the request alone ends, which nobody has
+// seen yet (H3_REQUEST_REJECTED: the client may send it again): false, the record gone.
+bool server_connection::hold(stream_record& s, std::span<const std::byte> in) noexcept {
+  if (s.held.append(in))
+    return true;
+  ++stats_.memory_refusals;
+  stream_error(s, error_code::request_rejected);
+  return false;
+}
+
 // The frames of a request stream (4.1): HEADERS, DATA frames, at most one trailing
 // HEADERS. False when the record is gone (a stream error) or the connection failed.
 bool server_connection::request_frames(stream_record& s, std::span<const std::byte> in) noexcept {
@@ -98,23 +112,14 @@ bool server_connection::request_frames(stream_record& s, std::span<const std::by
       return true; // answered here: the rest is not read
     if (s.pulled && s.pull_out == nullptr) {
       // Offered at its head: the rest is read_body's (credit not yet extended past it).
-      if (s.held.append(in))
-        return true;
-      ++stats_.memory_refusals;
-      fail(error_code::internal_error);
-      return false;
+      return hold(s, in);
     }
     if (s.blocked && s.pulled) { // read_body keeps what the trailers' section left
       s.pull_left = in.size();
       return true;
     }
-    if (s.blocked) { // the rest waits for the section
-      if (s.held.append(in))
-        return true;
-      ++stats_.memory_refusals;
-      fail(error_code::internal_error);
-      return false;
-    }
+    if (s.blocked) // the rest waits for the section
+      return hold(s, in);
     const frame_piece piece = s.frames.next(in);
     in = in.subspan(piece.used);
     if (piece.what == frame_piece::kind::more)
@@ -596,7 +601,7 @@ bool server_connection::pull(stream_record& s, std::span<std::byte> room, std::s
     s.held.consume(n - s.pull_left);
   } else if (s.pull_left != 0 && !s.held.append(room.subspan(n - s.pull_left, s.pull_left))) {
     ++stats_.memory_refusals;
-    fail(error_code::internal_error);
+    stream_error(s, error_code::internal_error); // claimed: kept, gone, until release()
     return false;
   }
   return true;

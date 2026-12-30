@@ -51,6 +51,23 @@
 // FIN went out (quic::connection::send_ended): an event log ends a request then
 // (web_host's h3_handshakes.hpp). A handler or watch without them pays nothing.
 //
+// One for each request: a handler with a member type `for_one`, constructible from `Handler&`, or
+// from it and the connection (with `peer_endpoint()`, as http::peer_handler's), has one of them
+// made for each request once the server has its head (or, for a buffered or awaited kind, all of
+// it). The kinds above are then those of `for_one`, and all that concerns the request goes to its
+// own: `streams`, the call, `stream`, `on_failure`, `failure_response`, `refusal_response`. The
+// others stay with the handler (`always_fields`, `unix_time`, `stream_started`). The object never
+// moves. It goes once its handler has returned and QUIC has taken the response's last octet, or
+// the stream was reset, or the connection ended. A request that is refused before (431, or 503
+// without memory for its head or its record) has none. When its constructor throws, that request is
+// answered 500 and counted in handler_failures, and the others go on. One that streams some
+// requests and pulls no bodies has two made for a request: the first is asked `streams` at its
+// head, and goes again; the second serves it, once its body is whole.
+//
+// Refusals: a handler with `refusal_response` (http::refusing_handler) writes the body of what the
+// server refuses itself once a request has its head and its object: 408, 413 and 503. The others
+// have no content, 431 among them.
+//
 // A handler may throw anything (decision 0096 item 19: the per-request boundary): caught
 // where it is called or awaited, counted (handler_failures), the handler's
 // `on_failure(head, what) noexcept` called if it has one, then its `failure_response(head,
@@ -199,7 +216,21 @@ struct server_stats {
   std::uint64_t protocol_answers = 0;
 };
 
+// A handler that has an object for each request ("One for each request" above).
+template <class Handler>
+concept handler_for_each = requires { typename Handler::for_one; };
+
 namespace detail {
+// What serves one request: the handler, or its `for_one`.
+template <class Handler>
+struct serves_one {
+  using type = Handler;
+};
+template <handler_for_each Handler>
+struct serves_one<Handler> {
+  using type = typename Handler::for_one;
+};
+
 // A request's handler task: started by hand, its frame from its server's `Frames` (its
 // first argument's task_frames(); none: a null handle), destroyed by the server once its
 // end_of_run is reached. Its header (vtr/coro/async_frame.hpp) ends a chain: nothing
@@ -277,6 +308,12 @@ public:
   // start, confirmation or failure) with no hook in quic. `watch` must outlive the call.
   template <class Watch>
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop, Watch& watch);
+  // As serve(ep, ending), for a handler with an object for each request, with a time for the last
+  // answers: at `ending` the drain begins, and the stop of the streaming handlers is requested,
+  // which have no end of their own. At `cut`, requested with `ending` or after it, that of the
+  // others: what they answer then is sent until drain_timeout, which runs from `ending`.
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut)
+    requires handler_for_each<Handler>;
 
   // The pulled body and a streaming handler's response (detail/server_stream.hpp).
   class body_reader;
@@ -312,25 +349,31 @@ private:
   struct end_of_run;
   struct all_ended;
 
+  // What serves one request, and whether that is an object of its own.
+  using one = typename detail::serves_one<Handler>::type;
+  static constexpr bool one_each = handler_for_each<Handler>;
   // The handler's kinds (the header comment), as http2's server names them.
   static constexpr bool has_stream =
-      requires(Handler& h, const http::request_head& hd, body_reader& b, response_stream& w) {
+      requires(one& h, const http::request_head& hd, body_reader& b, response_stream& w) {
         { h.stream(hd, b, w) } -> std::same_as<vtr::task<void>>;
       };
-  static constexpr bool mixed = has_stream && http::mixed_handler<Handler> &&
-                                requires(Handler& h, const http::request& rq, response& rs) {
+  static constexpr bool mixed = has_stream && http::mixed_handler<one> &&
+                                requires(one& h, const http::request& rq, response& rs) {
                                   { h(rq, rs) } -> http::awaited_result;
                                 };
   static constexpr bool streaming = has_stream && !mixed;
   static constexpr bool awaited =
-      !streaming && requires(Handler& h, const http::request& rq, response& rs) {
+      !streaming && requires(one& h, const http::request& rq, response& rs) {
         { h(rq, rs) } -> http::awaited_result;
       };
-  static constexpr bool pulling = awaited && http::pulling_handler<Handler>;
+  static constexpr bool pulling = awaited && http::pulling_handler<one>;
   static constexpr bool tasked = awaited || streaming;
   static constexpr bool streamed = streaming || mixed;
   // Requests offered at their heads, bodies pulled (the header comment's "Bodies").
   static constexpr bool pulled = streaming || pulling || mixed;
+  // The object of a request, as functions take it: nothing where all have the handler.
+  struct same_for_all {};
+  using whose = std::conditional_t<one_each, one*, same_for_all>;
 
   // The driver's turn for one QUIC connection (detail/server_impl.hpp).
   void on_turn(quic::connection& c) noexcept;
@@ -368,15 +411,24 @@ private:
   run* add_run(session& s, quic::stream_id id) noexcept;
   void drop_run(run& r) noexcept;
   std::coroutine_handle<> run_ended(run& r) noexcept;
+  // The objects for each request (detail/server_one.hpp).
+  [[nodiscard]] static whose object_of(run& r) noexcept;
+  [[nodiscard]] one& handler_of(whose request) noexcept;
+  bool make_one(session& s, run& r) noexcept;
+  bool awaits_whole(session& s, const http::request_head& head) noexcept;
+  void drop_written(session& s) noexcept;
+  void stop_streams(session& s) noexcept;
+  void refuse_run(run& r, std::uint16_t status) noexcept;
   void call_buffered(session& s, quic::stream_id id, const http::request_head& head,
-                     std::span<const std::byte> body, alloc::arena& arena) noexcept;
+                     std::span<const std::byte> body, alloc::arena& arena, whose request) noexcept;
   void answer(session& s, quic::stream_id id, response& rs, vtr::lease& rb) noexcept;
   template <class Fields>
   bool send_head(session& s, quic::stream_id id, const Fields& rs,
                  const http::prepared_view& prepared, std::uint64_t length, bool end) noexcept;
-  void handler_failed(const http::request_head& head, const std::exception* what) noexcept;
-  void handler_failed(const http::request_head& head, const std::exception* what, response& rs,
-                      vtr::lease& rb) noexcept;
+  void handler_failed(whose request, const http::request_head& head,
+                      const std::exception* what) noexcept;
+  void handler_failed(whose request, const http::request_head& head, const std::exception* what,
+                      response& rs, vtr::lease& rb) noexcept;
   static detail::request_run<Frames>
   run_awaited(server& self, run& r, const http::request_head& head, std::span<const std::byte> body,
               alloc::arena& arena, vtr::lease rb, io::cancel_token stop);
@@ -434,4 +486,5 @@ private:
 } // namespace vtr::http3
 
 #include <vtr/http3/detail/server_impl.hpp>   // IWYU pragma: export
+#include <vtr/http3/detail/server_one.hpp>    // IWYU pragma: export
 #include <vtr/http3/detail/server_stream.hpp> // IWYU pragma: export

@@ -379,6 +379,7 @@ private:
   // is gone (a stream error) or the connection failed.
   enum class head_result : std::uint8_t { ok, malformed, no_memory };
   void read_request(stream_record& s) noexcept;
+  bool hold(stream_record& s, std::span<const std::byte> in) noexcept;
   bool request_frames(stream_record& s, std::span<const std::byte> in) noexcept;
   bool headers_payload(stream_record& s, std::span<const std::byte> payload, bool last) noexcept;
   bool decode_section(stream_record& s) noexcept;

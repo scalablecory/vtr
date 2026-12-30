@@ -534,6 +534,12 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
+    - [x] `http3`: an object for each request, and an end with two signals
+          (`http3_for_one_test`).
+    - [ ] `http3`: a time for a request's head (`web::times::head`). A client that never
+          ends one and sends PINGs keeps its place.
+    - [ ] `http3`: the program's words for a 431, for a 413 of a body that is given whole
+          and for a 503 without memory for either, as over HTTP/1.1 and HTTP/2.
   - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 

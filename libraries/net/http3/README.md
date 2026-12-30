@@ -28,6 +28,8 @@ Field sections go through `qpack`. It is not a client and does not push.
 - A server over `quic::driver` that runs `http`'s handler kinds (buffered, awaited,
   pulling, streaming, mixed) per request, the same handler object HTTP/1.1 and HTTP/2
   serve (decision 0125 item 8), with the head's prepared and always-sent fields.
+- An object for each request for a handler with a `for_one`, and for such a handler an end
+  with two signals: `ending`, then `cut` for the answers that take too long.
 
 API: `vtr/http3/connection.hpp` (`server_connection`, `config`, `event`, `body_piece`,
 `stats`),
@@ -66,6 +68,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   `stream_started(connection, stream)` is told each call's connection).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
+- `include/vtr/http3/detail/server_one.hpp`: the objects for each request, `serve` with a
+  time for the last answers, and the refusals in the handler's words.
 - `include/vtr/http3/detail/address_shares.hpp`: how many live connections each address
   has (`max_connections_per_address`).
 - `include/vtr/http3/detail/server_stream.hpp`: the pulled kinds' body reader and the
@@ -145,16 +149,18 @@ exhaustion (decision 0096 item 4.3, decision 0124), and a value: a connection er
 the QUIC connection with its code (`close_code`, and an `event_kind::closed`); a stream
 error resets the stream with RESET_STREAM and STOP_SENDING. A refused heap is: the tables,
 a connection error (H3_INTERNAL_ERROR); a stream's record, the request rejected
-(H3_REQUEST_REJECTED); a section, scratch or arena, a 503; a response's buffers, `respond`
-false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's state
-untouched (`respond_data` false alone: the caller releases, and `server` then resets the
-stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no request
-offered.
+(H3_REQUEST_REJECTED); input kept behind a blocked section or a head offered early, the
+request rejected the same way; a section, scratch or arena, a 503; a response's buffers,
+`respond` false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's
+state untouched (`respond_data` false alone: the caller releases, and `server` then resets
+the stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no
+request offered.
 
 `server` is `http`'s handler boundary (decision 0096 item 19): a handler's exception is
-caught, reported to its `on_failure`, and answered by its `failure_response` (else a
-500) when no head has gone out, else the stream is reset with H3_INTERNAL_ERROR; it is
-counted in `handler_failures`. Nothing else in the server throws.
+caught, reported to its `on_failure`, and answered by its `failure_response` (else a 500)
+when no head has gone out, else the stream is reset with H3_INTERNAL_ERROR; it is counted
+in `handler_failures`. The constructor of a handler's `for_one` may throw too: that
+request is answered 500, counted there. Nothing else in the server throws.
 
 ## Limits and frames
 
@@ -191,6 +197,9 @@ connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
   stall deadline is served for as long as it likes, and clients from as many addresses as
   there are slots, each doing so, hold them all. There is no minimum rate: nginx has
   none, and a bound between writes (nginx's `send_timeout`) never cuts a long download.
+- **A request's head may take as long as its client likes.** A client that begins one,
+  never ends it and sends PINGs keeps its connection's slot: `idle_timeout` counts it as a
+  connection in use, and `read_timeout` begins with the body.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.
@@ -207,6 +216,9 @@ answered, and nothing waits on memory.
 - Counting a peer's repeated GOAWAY, MAX_PUSH_ID or unknown frames as abuse (RFC 9114
   10.5, a MAY): unknown frames are counted (`skipped_frames`) and skipped; what bounds the
   cost is QUIC's flow control.
+- A handler's words (`refusal_response`) for what is refused before a request is offered:
+  431, a 413 of a body that is given whole, and a 503 without memory for either have the
+  status alone. HTTP/1.1 and HTTP/2 give theirs.
 - Interim responses from the caller: the server sends the 100 (Continue) a 100-continue
   expectation asks for (RFC 9110 10.1.1) itself; `respond` and `respond_head` take a final
   status (200 to 599) and panic on any other, a 1xx included, and `http`'s handlers have
@@ -218,7 +230,7 @@ What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
 - `http3_connection_test` (34 cases), `http3_streams_test` (28 cases), `http3_steps_test`
-  (13 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (5 cases), over
+  (13 cases), `http3_pulled_test` (12 cases) and `http3_blocked_test` (7 cases), over
   quic's in-memory harness: streams, sections blocked on QPACK and their cancellation,
   frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
   suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
@@ -238,6 +250,8 @@ What each test checks is in `tests/README.md`.
   close, for a connection kept alive by PINGs; never for a request still arriving or a
   slow download), the connections per address (refused past it, a handshake never done
   not counted).
+- `http3_for_one_test` (10 cases, the same bench): an object for each request, each block
+  of memory refused in turn, the end's two signals, refusals in the handler's words.
 - `http3_refused_frame_test` (2 cases, the same bench): the server's turns ask for no
   memory for a coroutine, and none that is refused costs a connection.
 - `http3_server_sessions_test` (7 cases, the same bench): a deadline giving turns to its

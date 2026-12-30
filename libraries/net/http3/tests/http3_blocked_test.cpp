@@ -218,6 +218,111 @@ TEST_CASE("http3 server: a blocked head refused its decode scratch is answered, 
   CHECK(unavailable);
 }
 
+TEST_CASE("http3 server: a body kept behind a blocked head, or offered with its head, and refused "
+          "its memory costs its request alone, and no octet goes in silence") {
+  for (const bool pulled : {false, true}) {
+    std::size_t rejected = 0;
+    for (std::size_t refuse = 0;; ++refuse) {
+      REQUIRE(refuse < 64);
+      counted_heap heap{.refuse = refuse};
+      h3::config cfg;
+      cfg.offer_heads = pulled;
+      fixture fx(cfg);
+      fx.memory.take = counted_take;
+      fx.memory.give = counted_give;
+      fx.memory.ctx = &heap;
+      fx.memory.keep_spare = false;
+      REQUIRE(fx.start());
+      std::string body;
+      stream_id asked = 0;
+      fx.handler = [&](stream_id id) { asked = id; };
+      use_dynamic_table(fx);
+      const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+      std::vector<std::byte> ins;
+      const auto head = post(fx, id, &ins);
+      heap.armed = true;
+      fx.send(id, cat({head, frame(h3::frame_type::data, text("the whole body"))}), true);
+      fx.settle();
+      fx.send(fx.encoder_stream, ins);
+      fx.settle();
+      if (asked == id && fx.server->request_head(id) != nullptr) {
+        const auto whole = fx.server->request_body(id);
+        body.assign(reinterpret_cast<const char*>(whole.data()), whole.size());
+        std::byte piece[5];
+        for (int i = 0; pulled && i < 20; ++i) {
+          const h3::body_piece got = fx.server->read_body(id, piece);
+          body.append(reinterpret_cast<const char*>(piece), got.size);
+          if (got.ended || got.failed)
+            break;
+        }
+        CHECK_EQ(body, std::string("the whole body"));
+        (void)fx.server->respond(id, 200, {}, {});
+      }
+      fx.settle();
+      const std::size_t taken = heap.takes;
+      heap.armed = false;
+      REQUIRE(!fx.server->closed());
+      CHECK(fx.fin[id] || fx.reset_code.count(id) != 0);
+      if (fx.reset_code.count(id) != 0 &&
+          fx.reset_code[id] == h3::code(h3::error_code::request_rejected))
+        ++rejected;
+      if (taken <= refuse)
+        break;
+    }
+    CHECK(rejected >= 2u); // while it was blocked, and once it was not
+  }
+}
+
+TEST_CASE(
+    "http3 server: what came behind blocked trailers and finds no memory ends the read of its "
+    "own body, and no other request") {
+  std::size_t failed = 0;
+  for (std::size_t refuse = 0;; ++refuse) {
+    REQUIRE(refuse < 32);
+    counted_heap heap{.refuse = refuse};
+    h3::config cfg;
+    cfg.offer_heads = true;
+    fixture fx(cfg);
+    fx.memory.take = counted_take;
+    fx.memory.give = counted_give;
+    fx.memory.ctx = &heap;
+    fx.memory.keep_spare = false;
+    REQUIRE(fx.start());
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const auto head = fx.headers( // static references only: the table is not set up yet
+        id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/up"}});
+    use_dynamic_table(fx);
+    std::vector<std::byte> ins;
+    const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
+    fx.send(id, head);
+    REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
+    fx.send(id, cat({frame(h3::frame_type::data, text("body")),
+                     frame(h3::frame_type::headers, trailers), frame(0x21, text("behind them"))}));
+    fx.settle();
+    heap.armed = true;
+    std::byte piece[256];
+    bool gone = false;
+    for (int i = 0; i < 4 && !gone; ++i)
+      gone = fx.server->read_body(id, piece).failed;
+    const std::size_t taken = heap.takes;
+    heap.armed = false;
+    failed += gone ? 1 : 0;
+    REQUIRE(!fx.server->closed());
+    fx.server->release(id);
+    fx.send(fx.encoder_stream, ins);
+    fx.handler = [&](stream_id other) { (void)fx.server->respond(other, 200, {}, {}); };
+    const stream_id later = fx.open(vtr::quic::stream_kind::bidi);
+    const auto next = post(fx, later, &ins);
+    fx.send(fx.encoder_stream, ins);
+    fx.send(later, next, true);
+    REQUIRE(fx.run([&] { return fx.fin[later]; }));
+    CHECK_EQ(fx.read_response(later).status, std::string("200"));
+    if (taken <= refuse)
+      break;
+  }
+  CHECK(failed >= 1u);
+}
+
 TEST_CASE("http3 server: a blocked section takes no decode scratch until its inserts arrived") {
   // The inserts an octet at a time, each in a STREAM frame of its own: the server takes no
   // more of the heap than a twin with nothing blocked, until the last octet.
