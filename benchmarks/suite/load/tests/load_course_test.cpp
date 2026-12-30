@@ -586,6 +586,7 @@ TEST_CASE("load: a look has how long the threads of the server and of this tool 
   }
   const load::course_look server = as_server.so_far().looks.at(0);
   const load::course_look tool = as_tool.so_far().looks.at(0);
+  CHECK(as_tool.so_far().lines);
   CHECK(server.in_line > 0.2);
   CHECK(server.tool_in_line < 0.1);
   CHECK(tool.tool_in_line > 0.2);

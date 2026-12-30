@@ -131,6 +131,18 @@ with an older commit):
 The case of the two passwords compares measured work, so on a busy computer it may fail by
 itself. When it does so in a quiet hour, that is a finding about the server.
 
+## Open in the check of every cell
+
+**ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
+PC): in 2 of 2 runs of `suite.py --try` the load tool refused the row. In one the shop had
+asked memcached for 1,252 sessions and answered 28,794 requests that had one. Claude's
+reading, not tried: its memcached client gives up after a second (`Program.cs`) and the
+shop asks PostgreSQL. In the check's shorter load the row worked.
+
+**How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
+vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
+by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
+
 ## What the first page looks like
 
 **Every number here is invented.** It shows the form alone.
@@ -228,6 +240,20 @@ also spoils the numbers.
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
 
+## What the check does not show yet
+
+- vtr's search for a share by HTTPS on Windows: at 75 % "it was held up, and is not full"
+  in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known. Since
+  then a server that was clearly full gets four looks, not two, before it counts as held
+  up. No whole table has been made with that.
+- Hyper-V's machine runs on processors that Hyper-V chooses: `tools/hyperv/` cannot bind
+  it. Its times are not comparable with the programs' until it can.
+- That machine ends early only by a line on its console: one that hangs stays for the 30
+  minutes that it was started for.
+- Without a test: `beside.exe join` ends a connection when nobody confirmed its bytes for
+  10 s; it ends itself with a message after a fault of its own; and it ends the connection
+  that ends the machine plainly, since a reset can overtake the letter.
+
 ## How every program is to end with the suite
 
 What there is (2026-12-29): on Linux the kernel ends the server and the databases when the
@@ -301,3 +327,69 @@ for all our work together.
   has 2 cores, and what 16 would do it cannot say.
 - Claude's reading: a run by an agent on more than these waits for the owner's word, since
   it can make the desktop lag.
+
+## What a run takes of the computer
+
+A thread here is one of the 32 processors that Windows counts, two for each core.
+
+- **The default is every thread that the suite was started with:** a quarter for the
+  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
+  result, and a server is measured best with as much as the others leave it. That the
+  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
+  and `--database` set each number, `--memory` a limit; there is none without it.
+- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
+  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
+- **It never widens** the set of threads that it was started with. It passes the set on:
+  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
+  threads beside a systemd with all 32); to Windows as a number of threads, since the two
+  systems do not share affinities; to a VM as its number of processors.
+- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
+  cache, and 19 MiB for each login at once. When the computer has less free, the suite
+  says so and does not start.
+- **One run at a time,** by the measurement lock.
+- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
+  terminal ends all that it started, the databases too. In WSL all of it is one systemd
+  unit of the user, without root, whose end is the end of every program in it; on Windows
+  a job object does the same, and ends itself when it has not heard from the WSL side for
+  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
+  its time is over. So the image turns itself off when nobody has asked it anything for 10
+  seconds.
+
+## How each server reaches its databases
+
+Found by the intent check: a client that sends statements behind others on one connection
+needs few connections; one that lends a connection to a request makes the others wait. A
+small number for all would have let vtr win by that alone. So:
+
+- **PostgreSQL.** Tokio's `tokio-postgres` sends statements behind each other by itself
+  when a client is shared: its server shares some for single statements and lends others
+  (`deadpool-postgres`) for transactions. `Npgsql` 11 has removed its multiplexing mode,
+  since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
+  makers' choice. vtr does as Tokio.
+- **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
+  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
+- **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
+  connection between requests, so each may have as many as there are requests at once, up
+  to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
+  look like a miss: its pool is made as large as the load.
+- **The page** shows for each server the connections in use, the statements sent behind
+  another, and the requests that waited for a connection.
+
+## What is never claimed from one machine
+
+The tool, the database, memcached and the server share this PC's 32 threads.
+
+- **"Every core of the machine."** The server gets some threads and uses all of those. The
+  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
+- **How fast a server is,** when the database or the tool was the limit. Such a row says
+  so and is no comparison. It will happen on many threads: each call but one asks the
+  database. `GET /me` alone needs memcached alone.
+- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
+  threads and .NET's server garbage collector are made for many; .NET does not even use
+  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
+  thread may flatter it.
+- **What a network does.** Loopback has no wire, no loss and no adapter.
+- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
+  processors move over the real ones, and nothing in it can pin them. For Windows and
+  Hyper-V the database is across a virtual switch. Rows are compared within one system.
+- **"The fastest."** Three servers, one application, one PC, one day.

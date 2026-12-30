@@ -105,7 +105,9 @@ struct stack_protocols {
 // a client; no groups: join_group refuses).
 struct stack_limits {
   // TCP connection slots, 1 to 2^31 - 1 with TCP: the run holds about 31 to 47 bytes each,
-  // the slots come in chunks as connections open (slot_chunks.hpp).
+  // the slots come in chunks as connections open (slot_chunks.hpp). All listeners share them:
+  // those that wait at one whose program doesn't accept give way only to a client or an open
+  // that finds none free.
   std::size_t connections = 32;
   std::size_t listeners = 8;    // TCP listening ports (at most 2^31 - 1)
   std::size_t udp_sockets = 16; // at most 2^32 - 2

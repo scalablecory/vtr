@@ -12,7 +12,7 @@ Usage: load_program_test.py LOAD PLAIN_SERVER
 """
 import unittest
 
-from running import bound_work, found, load, main, ms, number, server
+from running import alone, bound_work, found, load, main, ms, number, server
 
 
 class Program(unittest.TestCase):
@@ -31,7 +31,7 @@ class Program(unittest.TestCase):
         self.assertLess(ms(done.stdout, 'P50'), 40)
         self.assertGreater(number(done.stdout, 'requests a second'), 8 * 50)  # 4 at once
 
-    def costs(self, most_instructions, most_us, *args, form=''):
+    def costs(self, most_instructions, most_us, *args, form='together'):
         bound_work(self, most_instructions, most_us, lambda: server(0, -1, 0, 0, form),
                    lambda told: load(told[0], '--connections=8', '--at-once=8', *args))
 
@@ -39,17 +39,19 @@ class Program(unittest.TestCase):
         self.costs(5000, 3)
 
     def test_the_work_for_a_request_by_http2(self):
-        self.costs(12000, 3.5, '--http2', form='h2')
+        self.costs(12000, 3.5, '--http2', form='h2-together')
 
     def test_a_server_that_stands_still_shows_with_a_rate_and_hides_without(self):
-        # Half a second of nothing in the middle of two: a quarter of all requests wait.
+        # Half a second of nothing in the middle of two: a quarter of all requests wait, or the 8
+        # that are under way. One border for both, far from what is measured on each side: what a
+        # request has waited when the server goes on is less when the tool sent it late.
         with server(1000, 700, 500) as (port, _):
             done = load(port, '--connections=8', '--seconds=2', '--rate=1000')
         self.assertGreater(ms(done.stdout, 'P90'), 200)
         with server(1000, 700, 500) as (port, _):
             done = load(port, '--connections=8', '--seconds=2')
-        self.assertLess(ms(done.stdout, 'P90'), 50)
-        self.assertGreater(ms(done.stdout, 'maximum'), 490)
+        self.assertLess(ms(done.stdout, 'P90'), 200)
+        self.assertGreater(ms(done.stdout, 'maximum'), 200)
 
     def test_several_threads_and_runs_add_up(self):
         with server(20000) as (port, _):
@@ -111,4 +113,5 @@ class Program(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    alone()
     main()

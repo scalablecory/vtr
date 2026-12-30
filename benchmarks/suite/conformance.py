@@ -87,6 +87,13 @@ class Shop:
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
 
+    def certify(self, key):
+        """A new key, and the certificate that goes with it."""
+        subprocess.run(
+            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
+             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+
     def start(self):
         self.data.start()
         if self.lacks_rows:
@@ -97,10 +104,7 @@ class Shop:
         os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
         self.key = key = self.key_file()
-        subprocess.run(
-            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
-             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+        self.certify(key)
         ports = self.ports()
         with open(path, 'wb') as log:
             if self.on_windows:
@@ -166,9 +170,14 @@ class Shop:
         the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
         if self.on_windows:
             return self.server.http3 or (self.server.http3 is False and self.way != 'h3')
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, http.client.HTTPException):
             for port in self.ports():
                 socket.create_connection(('127.0.0.1', port), 1).close()
+            # QEMU takes connections to a machine before that listens, and closes them.
+            with contextlib.closing(http.client.HTTPConnection('127.0.0.1', self.port,
+                                                               timeout=2)) as line:
+                line.request('GET', '/')
+                line.getresponse().read()
             if 'h3' in without:
                 return True
             for _ in range(40):
@@ -887,6 +896,8 @@ class Ports(Case):
         for port in shop.ports():
             said = subprocess.run(['ss', '-Hltn', 'sport = :%d' % port], capture_output=True,
                                   text=True, check=True)
+            if not said.stdout:  # it answered, so it is a machine of its own that listens
+                self.skipTest('no program of this computer listens at port %d' % port)
             self.assertEqual(int(said.stdout.split()[2]), most)
 
     def test_http2_takes_the_contracts_number_of_requests_at_once(self):

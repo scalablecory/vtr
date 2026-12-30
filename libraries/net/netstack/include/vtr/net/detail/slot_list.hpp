@@ -1,6 +1,6 @@
 // Intrusive doubly linked lists of connection slots, through a link member of the slot
 // (decision 0113 item 15): the stack keeps the slots a full table may reclaim or evict, the
-// connections waiting for room in a listener's backlog and those whose output waits for a
+// connections waiting for a listener's accept() and those whose output waits for a
 // retry in such lists, so nothing per SYN or per open walks the table. A slot is in at most
 // one list per link member; a slot never moves while in a list (slot_chunks.hpp). For the
 // stack only (stack.hpp); its tests use it.

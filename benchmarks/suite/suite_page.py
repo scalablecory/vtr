@@ -14,7 +14,8 @@ import warming
 
 PAIR_RARE = 1 / 300
 MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads waited in none of 12
-TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core'}
+TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core', 'hyperv': 'vtr on Hyper-V',
+          'machine': 'vtr in a machine'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
 NEAR = 0.05  # of the server's processors: a row further from its share is none at that share
@@ -22,6 +23,10 @@ COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
 AT_FULL_LOAD = ('requests a second', "server's memory")
+TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
+         'numbers mean nothing.',
+         'The rates below were not looked for, and nobody asked whether the servers do what the '
+         'contract says.')
 AT_ONE_RATE = ('P50', 'P90', 'P99', "server's CPU")
 
 
@@ -35,14 +40,15 @@ class Kept:
     has the reason of (server, row) for what cannot be measured; a row None is all of the
     server's."""
 
-    def __init__(self, servers, ways, division, connections):
+    def __init__(self, servers, ways, division, connections, row):
         self.servers, self.ways, self.division = servers, ways, division
-        self.connections = connections
+        self.connections, self.row = connections, row  # what they were asked (suite_rows.py)
         self.starts = {name: [] for name in servers}
         self.without = {}
         self.about = {}  # of a server the lines on its settings, and on who judged it
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
+        self.trial = False  # whether it was only to see that it works (suite.py --try)
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -65,7 +71,8 @@ class Kept:
     def other_share(self, name, row):
         """Why a row at a share of the server's processors is none at that share; empty: it is, or
         it is another row."""
-        wanted = next((share for share in SHARES if share_row(share) == row), None)
+        wanted = next((share for share in SHARES
+                       if share_row(share) == row and not self.trial), None)
         used = side(self, name, row).seen('server_share') if wanted else []
         if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
             return ''
@@ -261,6 +268,8 @@ def still_faster(kept):
 
 def warm_ups(kept):
     """How long each server took to become as fast as it is."""
+    if kept.trial:
+        return
     took = {name: [start['warm-up']['seconds'] for start in kept.starts[name]
                    if start and 'warm-up' in start] for name in kept.servers}
     if any(took.values()):
@@ -418,21 +427,29 @@ def reconnects(kept):
 def plain_settings(kept):
     """What the page says near its top when nobody looked for the servers' best settings."""
     return [] if kept.tuned else [
-        'NOT with their best settings: nobody looked for them, and each server has the same '
-        '(connections.py looks, and --settings takes what it finds).']
+        'NOT with their best settings: nobody looked for them (connections.py looks, and '
+        '--settings takes what it finds).']
 
 
-def page(kept):
-    """Its lines."""
-    main, rates_way = kept.ways[0], rates_by(kept.ways)
-    notes = collections.defaultdict(list)
-    pairs = pairs_of(kept, main)
-    waited, loads = disturbed(kept)
-    out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were on '
-           'the load tool\'s processors. Measure again on a quiet computer.' % (waited, loads),
-           *plain_settings(kept), ''] if waited > MOST_DISTURBED * loads else []
+def why_no_pair(pairs):
+    """Why there is no verdict, when that is the same for all; empty: it is not."""
     none = {pair.why_none() for pair in pairs}
-    none = none.pop() if len(none) == 1 else ''  # the same for all, and it is said once
+    return none.pop() if len(none) == 1 else ''
+
+
+def beginning(kept, pairs=None):
+    """The page's first lines: who answers more, and what the servers were asked."""
+    main = kept.ways[0]
+    pairs = pairs_of(kept, main) if pairs is None else pairs
+    waited, loads = disturbed(kept)
+    out = []
+    if kept.trial:
+        out = [*TRIAL, '']
+    elif waited > MOST_DISTURBED * loads:
+        out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were '
+               'on the load tool\'s processors. Measure again on a quiet computer.' % (
+                   waited, loads), *plain_settings(kept), '']
+    none = why_no_pair(pairs)  # it is said once
     first = ['No verdict on these servers: %s.' % none] if none else [
         pair.sentence(main) for pair in reversed(pairs)] or [
             'No two servers were measured, so there is nothing to compare.']
@@ -440,9 +457,18 @@ def page(kept):
     out += ['%s is not in this comparison: %s.' % (TITLES[name], why)
             for name in kept.servers if (why := kept.why_not(name, main))]
     count = len(next(iter(kept.starts.values()), []))
-    out += ['(`browse` by %s, %d connections, %s of each server%s.)' % (
-        WAYS[main], kept.connections, 'one start' if count == 1 else '%d starts' % count,
-        '' if count == 1 else ' in turns'), '']
+    return [*out, '(`%s` by %s, %s connections%s, %s of each server%s.)' % (
+        kept.row.scenario, WAYS[main], '{:,}'.format(kept.connections),
+        ' with %d at once on each' % kept.row.at_once if kept.row.at_once > 1 else '',
+        'one start' if count == 1 else '%d starts' % count, '' if count == 1 else ' in turns')]
+
+
+def page(kept):
+    """Its lines."""
+    main, rates_way = kept.ways[0], rates_by(kept.ways)
+    notes = collections.defaultdict(list)
+    pairs = pairs_of(kept, main)
+    out = [*beginning(kept, pairs), '']
     out += full_load(kept, notes)
     out += still_faster(kept)
     out += reconnects(kept)
@@ -453,7 +479,7 @@ def page(kept):
         out += ['', 'Not measured:']
         out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
                 for (name, why), rows in notes.items()]
-    if pairs and not none:
+    if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]
         out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '

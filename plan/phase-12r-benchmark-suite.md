@@ -78,49 +78,11 @@ In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What is never claimed from one machine
 
-The tool, the database, memcached and the server share this PC's 32 threads.
-
-- **"Every core of the machine."** The server gets some threads and uses all of those. The
-  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
-- **How fast a server is,** when the database or the tool was the limit. Such a row says
-  so and is no comparison. It will happen on many threads: each call but one asks the
-  database. `GET /me` alone needs memcached alone.
-- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
-  threads and .NET's server garbage collector are made for many; .NET does not even use
-  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
-  thread may flatter it.
-- **What a network does.** Loopback has no wire, no loss and no adapter.
-- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
-  processors move over the real ones, and nothing in it can pin them. For Windows and
-  Hyper-V the database is across a virtual switch. Rows are compared within one system.
-- **"The fastest."** Three servers, one application, one PC, one day.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What a run takes of the computer
 
-A thread here is one of the 32 processors that Windows counts, two for each core.
-
-- **The default is every thread that the suite was started with:** a quarter for the
-  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
-  result, and a server is measured best with as much as the others leave it. That the
-  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
-  and `--database` set each number, `--memory` a limit; there is none without it.
-- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
-  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
-- **It never widens** the set of threads that it was started with. It passes the set on:
-  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
-  threads beside a systemd with all 32); to Windows as a number of threads, since the two
-  systems do not share affinities; to a VM as its number of processors.
-- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
-  cache, and 19 MiB for each login at once. When the computer has less free, the suite
-  says so and does not start.
-- **One run at a time,** by the measurement lock.
-- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
-  terminal ends all that it started, the databases too. In WSL all of it is one systemd
-  unit of the user, without root, whose end is the end of every program in it; on Windows
-  a job object does the same, and ends itself when it has not heard from the WSL side for
-  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
-  its time is over. So the image turns itself off when nobody has asked it anything for 10
-  seconds.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## While it is developed on this PC
 
@@ -136,23 +98,7 @@ In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How each server reaches its databases
 
-Found by the intent check: a client that sends statements behind others on one connection
-needs few connections; one that lends a connection to a request makes the others wait. A
-small number for all would have let vtr win by that alone. So:
-
-- **PostgreSQL.** Tokio's `tokio-postgres` sends statements behind each other by itself
-  when a client is shared: its server shares some for single statements and lends others
-  (`deadpool-postgres`) for transactions. `Npgsql` 11 has removed its multiplexing mode,
-  since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
-  makers' choice. vtr does as Tokio.
-- **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
-  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
-- **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
-  connection between requests, so each may have as many as there are requests at once, up
-  to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
-  look like a miss: its pool is made as large as the load.
-- **The page** shows for each server the connections in use, the statements sent behind
-  another, and the requests that waited for a connection.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## Batches
 
@@ -198,20 +144,37 @@ In benchmarks/suite/load: a program in C++ over `net::network`, one thread and o
 for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
-      table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
-  - [ ] vtr's shop by HTTP/3.
-  - [ ] TechEmpower's rows against the two programs that were made for them.
+      table has the holes. On 2026-12-29 all did on Linux but what stands below.
+  - [x] A table for Linux: 529 of its 570 cells worked, three were held up, and 38 were
+        vtr's by HTTP/3, of which 35 worked later.
+  - [ ] vtr by HTTP/3 on several processors, and with over 256 connections.
+  - [x] TechEmpower's rows go to the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
-          2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
-    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
-          by two ways, and vtr's by four took 11.9 alone.
+    - [ ] vtr's search for a share by HTTPS failed at 75 % in 2 of 2 whole tables; none
+          has been made since its repair
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [ ] The whole table takes more than its limit of ten minutes, on Linux too
+          ([times](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
   - [ ] Columns for the shop as an image.
+    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+          `beside.exe join` calls both, and two secrets come before a database is called
+          (`join_test.py`, against a machine that is made up).
+    - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2
+      processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
+          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [ ] The long run, as one of a minute.
-  - [ ] `suite.py` measures each row that the check has, from one list of rows.
+  - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the whole
+        way with each: 20 of 20 on vtr and Tokio, 19 on ASP.NET Core (Linux).
+    - [ ] ASP.NET Core with 20,000 connections by HTTP/1.1 is refused: it asks memcached
+          for few of its sessions (the page with the times). Not tried on a quiet
+          computer.
+    - [ ] `suite.py --try --windows` over all rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
       item 12), in WSL and on Windows, each with a test
       ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
@@ -398,7 +361,8 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
-  - [ ] No test sees that all UDP sockets are open before the first request (tried by hand).
+  - [ ] No test sees that all UDP sockets are open before the first request (tried by
+    hand).
 - [ ] Not explained, on Windows
   ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
   - [ ] a call beside the password hashes that took as long as they;
@@ -483,6 +447,9 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
       of Windows. It turns itself off when nobody asks it anything for 10 seconds.
+  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run
+        16, 2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the
+        card's receive ring, the tap or the machine's own stack lost it is not known.
 
 ### 6. A profile in one command
 

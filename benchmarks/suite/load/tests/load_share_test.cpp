@@ -13,6 +13,10 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 using namespace vtr;
 using state = load::share_search::state;
 
@@ -192,7 +196,7 @@ TEST_CASE("load: one look at a full server with too small a share is not believe
 }
 
 TEST_CASE("load: one look at which the server fell behind does not end the search, two do") {
-  load::share_search it(0.75, 1000, 1.0);
+  load::share_search it(0.75, 1000, 0.78);
   const double first = it.rate();
   it.looked(0.4, false);
   CHECK(it.now() == state::looking);
@@ -203,6 +207,25 @@ TEST_CASE("load: one look at which the server fell behind does not end the searc
   CHECK(it.now() == state::looking);
   it.looked(0.4, false);
   CHECK(it.now() == state::too_little);
+}
+
+TEST_CASE("load: a server that was clearly over the share is looked at again for longer") {
+  // As it went on a busy computer: full at 91 %, near the share, then two looks that fell behind.
+  load::share_search it(0.75, 28'251, 0.91);
+  it.looked(0.832, true);
+  it.looked(0.762, true);
+  for (const double share : {0.508, 0.642, 0.55}) {
+    it.looked(share, false);
+    REQUIRE(it.now() == state::looking);
+  }
+  it.looked(0.74, true); // alone again
+  CHECK(it.now() == state::found);
+  load::share_search never(0.75, 28'251, 0.91);
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE(never.now() == state::looking);
+    never.looked(0.5, false);
+  }
+  CHECK(never.now() == state::too_little);
 }
 
 TEST_CASE("load: a share that jumps ends the search with the rate at which it does") {
@@ -345,6 +368,36 @@ TEST_CASE("load: this program is a process with a start of its own") {
   REQUIRE(!own.arguments().empty());
   CHECK(own.arguments()[0].contains("load_share_test"));
   CHECK(own.start().ends_with(" s after the computer's"));
+}
+
+TEST_CASE("load: this program's own work and its time in line are seen, without its children's") {
+  const ::pid_t child = ::fork();
+  if (child == 0) {
+    ::alarm(20); // it ends also when this test does not end it
+    ::pause();
+    ::_exit(0);
+  }
+  REQUIRE(child > 0);
+  const load::server_process own = load::server_process::this_one();
+  const auto before = own.until_now();
+  volatile unsigned turns = 0;
+  while (turns < 20'000'000) {
+    const unsigned now = turns;
+    turns = now + 1;
+  }
+  const auto after = own.until_now();
+  const auto others = load::server_process::named({::getppid()});
+  ::kill(child, SIGKILL);
+  ::waitpid(child, nullptr, 0);
+  REQUIRE(before);
+  REQUIRE(after);
+  CHECK_EQ(after->processes.size(), 1u);
+  CHECK(after->processes.contains(::getpid()));
+  CHECK(after->threads.contains(::getpid()));
+  CHECK(load::work_between(*before, *after).computed > 1_ms);
+  // Of the program that started this one it is no part.
+  REQUIRE(others);
+  CHECK(!std::ranges::contains(others->numbers(), ::getpid()));
 }
 
 TEST_CASE("load: a file that opens and cannot be read ends no measurement") {
