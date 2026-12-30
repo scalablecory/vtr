@@ -186,6 +186,11 @@ class ShopImage(unittest.TestCase):
 
         for joiner in joiners:
             joiner.close()
+        # While connections wait at the other cores nothing but the word ends those. Three for each,
+        # since a call above may still take one.
+        for core in (0, 1, 2) * 3:
+            self.call(first + core).sendall(JOINERS + b'p')
+        time.sleep(1.5)
         last = self.call(first + 3)
         last.sendall(JOINERS + b'e')
         last.close()
