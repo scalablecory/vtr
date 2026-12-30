@@ -351,16 +351,22 @@ TEST_CASE("memcached: a late answer is nobody else's") {
     here.server.entries["b"] = {.value = "of b"};
     CHECK_EQ(co_await text_of(here.kept, "b"), "of b");
     here.server.takes = 1300_ms; // for each batch, so that the second one is on its way meanwhile
-    std::string a, b;
-    co_await vtr::when_all(note(a, here.kept, "a"), [](place& at, std::string& out) -> task<void> {
-      (void)co_await at.wait(700_ms);
-      out = co_await text_of(at.kept, "b");
-    }(here, b));
+    std::string a, b, next;
+    const auto ask = [](place& at, time::duration after, std::string_view key,
+                        std::string& out) -> task<void> {
+      (void)co_await at.wait(after);
+      out = co_await text_of(at.kept, key);
+    };
+    const auto is_fast_again = [](place& at) -> task<void> {
+      (void)co_await at.wait(1500_ms);
+      at.server.takes = {};
+    };
+    // Nobody waits for `b` any more when its answer comes, at 2600 ms, but the next one does.
+    co_await vtr::when_all(ask(here, 0_ms, "a", a), ask(here, 700_ms, "b", b),
+                           ask(here, 1650_ms, "a", next), is_fast_again(here));
     CHECK_EQ(a, "none");
     CHECK_EQ(b, "none");
-    // The answer to `b` is still on its way.
-    here.server.takes = {};
-    CHECK_EQ(co_await text_of(here.kept, "a"), "of a");
+    CHECK_EQ(next, "of a");
     CHECK_EQ(here.server.log.size(), 4U);
     CHECK_EQ(here.server.connections, 1U);
   });
@@ -390,18 +396,91 @@ TEST_CASE("memcached: a call that is late leaves its place, and the next one get
   });
 }
 
-TEST_CASE("memcached: a call behind one that is late has its own limit, and no more") {
+TEST_CASE(
+    "memcached: behind an answer that is late nothing is asked for, only removed and filled") {
   run(
       [](place& here) -> task<void> {
-        CHECK_EQ(co_await text_of(here.kept, "warm"), "none");
+        here.server.entries["a"] = {.value = "of a"};
+        here.server.entries["b"] = {.value = "of b"};
+        const auto none = co_await here.kept.get("c");
         here.server.entries["big"] = {.value = std::string(100, 'v')};
         here.server.piece = 1;
         here.server.rests = 8_ms; // the server is heard all the time, for nearly a second
+        here.server.log.clear();
         std::string text;
         CHECK(co_await time_of(here, text, "big") == 100_ms);
-        CHECK(co_await time_of(here, text, "a") == 100_ms);
-        CHECK_EQ(here.kept.stats().unanswered, 2U);
-        CHECK(here.kept.stats().connected);
+        CHECK(co_await time_of(here, text, "a") == time::duration::zero());
+        CHECK_EQ(text, "none");
+        const auto got = co_await here.kept.get("a");
+        CHECK(!got);
+        CHECK_EQ(here.kept.stats().unanswered, 3U);
+        CHECK(!co_await drops(here.kept, "b"));
+        CHECK(!co_await here.kept.fill(none, "of c", 1_min));
+        CHECK(here.server.find("b") != nullptr); // it is still at the big one
+
+        here.server.rests = {};
+        (void)co_await here.wait(10_ms);
+        // All that was sent is done, and it is asked again at once.
+        // The place of `c` was also given back, which does nothing behind the fill.
+        CHECK_EQ(here.server.log.size(), 4U);
+        CHECK(here.server.find("b") == nullptr);
+        CHECK_EQ(co_await text_of(here.kept, "c"), "of c");
+        CHECK_EQ(co_await text_of(here.kept, "a"), "of a");
+        CHECK_EQ(here.server.connections, 1U);
+      },
+      {.within = 100_ms});
+}
+
+TEST_CASE("memcached: of what a server is asked beyond its strength it answers most in time") {
+  run(
+      [](place& here) -> task<void> {
+        here.server.entries["a"] = {.value = "1"};
+        CHECK_EQ(co_await text_of(here.kept, "a"), "1");
+        here.server.log.clear();
+        here.server.piece = 100; // some five answers in each millisecond
+        here.server.rests = 1_ms;
+        std::vector<std::string> all(40'000);
+        for (std::size_t i = 0; i < all.size(); ++i) {
+          here.scope.start(note(all[i], here.kept, "a"));
+          if (i % 8 == 7)
+            (void)co_await here.wait(1_ms);
+        }
+        (void)co_await here.wait(2_s);
+        std::size_t in_time = 0;
+        for (const std::string& each : all)
+          in_time += each == "1" ? 1 : 0;
+        const std::size_t asked = here.server.log.size();
+        CHECK(asked > 15'000);
+        CHECK(asked < 30'000); // so it was more than it could do
+        CHECK(in_time * 10 > asked * 6);
+        CHECK_EQ(here.server.connections, 1U);
+      },
+      {.within = 100_ms});
+}
+
+TEST_CASE("memcached: a server that is always too slow is asked after each answer, and noticed "
+          "when it is fast again") {
+  run(
+      [](place& here) -> task<void> {
+        here.server.entries["a"] = {.value = "1"};
+        CHECK_EQ(co_await text_of(here.kept, "a"), "1");
+        here.server.log.clear();
+        here.server.takes = 150_ms;
+        const time::instant from = here.now();
+        while (here.now() - from < 3_s) {
+          CHECK_EQ(co_await text_of(here.kept, "a"), "none");
+          (void)co_await here.wait(10_ms);
+        }
+        // One waits for a tenth of a second, and those until the answer for nothing.
+        CHECK(here.server.log.size() >= 18);
+        CHECK(here.server.log.size() <= 20);
+        CHECK(here.kept.stats().unanswered > 100);
+
+        here.server.takes = {};
+        (void)co_await here.wait(150_ms); // what it still owes
+        for (int i = 0; i < 100; ++i)
+          CHECK_EQ(co_await text_of(here.kept, "a"), "1");
+        CHECK_EQ(here.server.connections, 1U);
       },
       {.within = 100_ms});
 }
@@ -463,7 +542,7 @@ TEST_CASE("memcached: a server that is still sending a value too large is not si
         co_await vtr::when_all(note(big, here.kept, "big"), note(behind, here.kept, "small"));
         CHECK_EQ(big, "none");
         CHECK_EQ(behind, "none"); // a second was over
-        (void)co_await here.wait(200_ms);
+        (void)co_await here.wait(900_ms);
         CHECK_EQ(co_await text_of(here.kept, "small"), "s");
         CHECK_EQ(here.server.connections, 1U);
       },

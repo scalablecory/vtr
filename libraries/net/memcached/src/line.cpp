@@ -67,6 +67,7 @@ bool line::is_quiet() noexcept {
   const time::instant now = loop_->now(), late = owes_[0].since + within_;
   return late <= now && (heard_ + within_ <= now || late + patience <= now);
 }
+bool line::is_late() noexcept { return !owes_.empty() && owes_[0].since + within_ <= loop_->now(); }
 bool line::is_stuck() const noexcept {
   if (gathers_.all().size() > largest_value_ + 65536)
     return true;

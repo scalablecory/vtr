@@ -165,7 +165,8 @@ bool keeper::ask(const command& what, std::span<const std::byte> value, call& wh
   line* const on = now(surely);
   const bool waits = on != nullptr && !on->is_open();
   const bool behind = on != nullptr && on->is_busy();
-  if (on == nullptr || !on->send(what, value, &who)) {
+  const bool in_vain = on != nullptr && what.what == command::kind::get && on->is_late();
+  if (on == nullptr || in_vain || !on->send(what, value, &who)) {
     ++counts_.unanswered;
     return false;
   }
