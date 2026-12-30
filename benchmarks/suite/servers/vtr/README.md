@@ -43,6 +43,7 @@ table of all calls is at the end of the file.
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
 | `image.cpp`, `image.py` | the program without an operating system, and what starts it in QEMU |
+| `image_hyperv.cpp`, `hyperv.cmake` | the same as a virtual machine of Hyper-V, which `../../on_hyperv.py` starts |
 | `beside_the_image.py` | a network without rights, in which a test or a load tool reaches the image |
 
 ## Without an operating system

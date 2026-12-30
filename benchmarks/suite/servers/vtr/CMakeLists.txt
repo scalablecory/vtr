@@ -11,6 +11,7 @@ if(VTR_FREESTANDING)
   vtr_uefi_image(NAME shop_uefi SOURCES image.cpp
     DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools)
   target_include_directories(shop_uefi PRIVATE ${VTR_ROOT}/examples/fridge)
+  include(${CMAKE_CURRENT_LIST_DIR}/hyperv.cmake)
   return()
 endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)
