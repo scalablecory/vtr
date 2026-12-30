@@ -369,6 +369,10 @@ class Test(unittest.TestCase):
             self.assertIn(suite_check.COUNTED[1], lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
+        lines, _ = suite_check.tables_of(self.folder, True, 'hyperv')  # its row, by its own name
+        self.assertEqual([line.split()[:3] for line in lines if '25,50,75' in line],
+                         [['cached-queries', 'at', '25,50,75']])
+        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
@@ -411,31 +415,49 @@ class Test(unittest.TestCase):
         self.assertEqual(cell(0.75), '')
 
     def test_only_the_shares_of_a_machine_get_all_the_tools_processors_and_more_connections(self):
-        def words(row, machine):
-            said = suite_check.ROWS[row].load(machine, 3)
-            return [said[said.index(what) + 1] for what in ('--connections', '--threads')]
-        self.assertEqual(words('shares', True), ['128', '3'])
-        self.assertEqual(words('shares', False), ['32', '1'])
-        self.assertEqual(words('me', True), ['32', '1'])
-        self.assertIn('25,50,75', suite_check.ROWS['shares'].load(True, 3))
+        def words(server, row):
+            its = suite_check.row_of(server, row)
+            said = its.options
+            return [*(said[said.index(what) + 1] for what in ('--scenario', '--connections')),
+                    its.fills, '25,50,75' in said]
+        self.assertEqual(words('hyperv', 'shares'), ['cached-queries', '128', True, True])
+        self.assertEqual(words('vtr', 'shares'), ['me', '32', False, True])
+        self.assertEqual(words('hyperv', 'me'), ['me', '32', False, False])
 
     def test_the_load_tool_is_given_as_many_threads_as_it_has_processors_for_a_machine(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
         suite.LOAD = on_windows.LOAD
         suite.take_machine()
         self.addCleanup(suite.SERVERS.pop, 'hyperv')
-        for name, threads in (('hyperv', '3'), ('tokio', '1')):
+        for name, threads, scenario in (('hyperv', '3', 'cached-queries'), ('tokio', '1', 'me')):
             part, seen = MadeUp(self.folder, name), []
             part.own = [0, 2, 4, 6]
             part.made.strayed = lambda shop: False
             call = part.call_load
 
             def noted(shop, way, said, options, patience, call=call, seen=seen):
-                seen.append(options[options.index('--threads') + 1])
+                seen.append((options[options.index('--threads') + 1], options[1], patience))
                 call(shop, way, said, options, patience)
             part.made.call_load = noted
             part.run(['shares'], ['h2'])
-            self.assertEqual(set(seen), {threads})
+            self.assertEqual(set(seen), {(threads, scenario, 177)})
+            # And the databases that this scenario has.
+            self.assertEqual([part.made.row.scenario, len(part.starts)], [scenario, 1])
+
+    def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
+        # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
+        looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
+        shares = suite_check.ROWS['shares']
+        self.assertEqual(shares.patience('http1'), seconds + looks * 2)
+        self.assertEqual(shares.patience('h3'), seconds + looks * 6)
+        self.assertEqual(suite_check.ROWS['me'].patience('h3'), 90)
+
+        def hang(file):
+            raise subprocess.TimeoutExpired('load', 1)
+        part = MadeUp(self.folder, does=hang)
+        part.run(['shares'], ['h2'])
+        self.assertEqual((part.cells, len(part.calls)),
+                         ({'shares h2': 'the load tool did not end within 177 s'}, 1))
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),

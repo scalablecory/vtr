@@ -46,14 +46,21 @@ compare = suite_page.compare
 WAYS = suite_page.WAYS
 SHARES = ','.join(map(str, suite_page.SHARES))
 CONNECTIONS = 32
-# An answer of a machine on Hyper-V passes the switch and the joiner, and with 32 under way the
-# machine waited for them: it was 36 to 67 % full.
+# An answer of a machine on Hyper-V passes the switch, and with 32 under way the machine waited for
+# them: it was 36 to 67 % full.
 TO_FILL_A_MACHINE = 128
 COUNTED = (  # the difference is measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are, up to 14 points off from what its host',
-    'counts. Its shares are not to be compared with those of a program on Linux or Windows.')
+    'counts, and its shares are of `cached-queries`, not of `me`: it answers these alone, and',
+    'for `me` it waits for the program that joins it to memcached. So its shares are not to be',
+    'compared with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
-PATIENCE = 90  # seconds for one call of the load tool
+PATIENCE = 90  # seconds for one call of the load tool, but for the search of the shares
+LOOKS = 14  # at most for a share, a second each; then two of four (most_looks in load/share.hpp)
+# Seconds from one look to the next: the connections are made anew. When the first packet of one is
+# lost, HTTP/3 has it after five.
+BETWEEN, BETWEEN_H3 = 2, 6
+HUNG = 'the load tool did not end within %d s'
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
 
@@ -61,27 +68,32 @@ FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most
 class Row:
     """`asked` is a row of suite_rows.py, and `more` are options of the load tool beside its own.
     `on` is how many processors the server has, and `ways` are those that it is tried by, for so
-    many `seconds`."""
+    many `seconds`. `connections` is for an `asked` that does not say it, and with `fills` the
+    load tool has a thread on each of its processors."""
 
-    def __init__(self, asked, *more, title='%s', on=1, ways=None, seconds=1):
+    def __init__(self, asked, *more, title='%s', on=1, ways=None, seconds=1,
+                 connections=CONNECTIONS, fills=False):
         self.title = title.replace('%s', asked.title)
         self.asked, self.on, self.ways, self.seconds = asked, on, ways or asked.ways, seconds
-        self.more = more
+        self.more, self.connections, self.fills = more, connections, fills
 
     @property
     def options(self):
-        return [*self.asked.options(CONNECTIONS), *self.more]
+        return [*self.asked.options(self.connections), *self.more]
 
     @property
     def shares(self):
         """Whether it is at shares of the server's processors."""
         return '--server-cpu' in self.more
 
-    def load(self, machine, processors):
-        """The load tool's options with so many threads as it takes; it has so many processors."""
-        if not (self.shares and machine):
-            return [*self.options, '--threads', '1']
-        return [*self.asked.options(TO_FILL_A_MACHINE), *self.more, '--threads', str(processors)]
+    def patience(self, way):
+        """The seconds after which the load tool hangs."""
+        if not self.shares:
+            return PATIENCE
+        # At full load twice; for each share the short looks, two longer ones and the run.
+        looks = 2 + len(suite_page.SHARES) * (LOOKS + 2 + 1)
+        longer = len(suite_page.SHARES) * 2 * 3
+        return looks + longer + looks * (BETWEEN_H3 if way == 'h3' else BETWEEN)
 
 
 def rows_of(asked):
@@ -107,6 +119,17 @@ def rows_of(asked):
 
 
 ROWS = rows_of(suite_rows.ROWS)
+# What a machine is asked instead. An answer to `cached-queries` leaves it without the joiner, whose
+# one processor is full before the machine's, and is twice the work of `me`: so the load tool, which
+# is on this computer too, can fill it.
+ON_A_MACHINE = {'shares': Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
+                              title='%s at ' + SHARES + ' %', connections=TO_FILL_A_MACHINE,
+                              fills=True)}
+
+
+def row_of(server, row):
+    """What this server is asked for in the row of this name."""
+    return (server in suite.MACHINES and ON_A_MACHINE.get(row)) or ROWS[row]
 
 
 def take_windows():
@@ -218,32 +241,35 @@ class Part:
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
-        machine = self.name in suite.MACHINES
+        its = row_of(self.name, row)
+        threads = len(self.made.division.tool) if its.fills else 1
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
                 self.made.call_load(shop, way, said, [
-                    *ROWS[row].load(machine, len(self.made.division.tool)), '--runs', '1',
-                    '--warm-up', '0', '--seconds', str(ROWS[row].seconds), '--built-elsewhere',
-                    '--result', base + '.json'], PATIENCE)
+                    *its.options, '--runs', '1', '--threads', str(threads), '--warm-up', '0',
+                    '--seconds', str(its.seconds), '--built-elsewhere',
+                    '--result', base + '.json'], its.patience(way))
             except subprocess.TimeoutExpired:
-                return 'the load tool did not end within %d s' % PATIENCE
+                return HUNG % its.patience(way)
         if not os.path.exists(base + '.json'):
             return why_none(base + '.txt')
         try:
             file = readable.read(base + '.json')
-            return fault_of(file, ROWS[row].shares, ROWS[row].asked.stores, seen=not machine)
+            return fault_of(file, its.shares, its.asked.stores,
+                            seen=self.name not in suite.MACHINES)
         except readable.Unreadable as why:
             return str(why)
 
     def start(self, on, cells):
         """One start of the server, and these cells; those are left that it ended before."""
         self.made.division = Lane(self.own, self.stores, on)
-        self.made.take(ROWS[cells[0][0]].asked)
+        self.made.take(row_of(self.name, cells[0][0]).asked)
         with self.made.running(self.name) as shop:
             while cells:
                 row, way = cells.pop(0)
                 why = self.cell(shop, row, way)
-                if why and ROWS[row].shares and shop.server.poll() is None:
+                again = ROWS[row].shares and why != HUNG % ROWS[row].patience(way)
+                if why and again and shop.server.poll() is None:
                     why = self.cell(shop, row, way)  # other programs can hide the rate
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
@@ -256,12 +282,13 @@ class Part:
         asked = {}  # what one start can answer: the same program on as many processors
         for row in ROWS:
             for way in ways if row in rows else ():
-                if way not in ROWS[row].ways:
+                its = row_of(self.name, row)
+                if way not in its.ways:
                     continue
-                if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
+                if why := suite.not_there(self.name, its.asked, way, its.on):
                     self.note(row, way, YET + why)
                 else:
-                    asked.setdefault((ROWS[row].on, ROWS[row].asked.part), []).append((row, way))
+                    asked.setdefault((its.on, its.asked.part), []).append((row, way))
         for (on, _), left in asked.items():
             while left:
                 many = len(left)
@@ -289,7 +316,9 @@ def table_of(cells, servers, rows, ways):
             whys.append((name, why))
         return '%s%d)' % ('-' if why.startswith(YET) else '', whys.index((name, why)) + 1)
 
-    lines = [[ROWS[row].title, *(text(name, row, way) for name in servers for way in ways)]
+    # A machine's own row has its own name where no program stands beside it.
+    first = next((name for name in servers if name not in suite.MACHINES), servers[0])
+    lines = [[row_of(first, row).title, *(text(name, row, way) for name in servers for way in ways)]
              for row in rows]
     each = [cell for line in lines for cell in line[1:] if not cell.startswith('-')]
     wide = max(len(line[0]) for line in lines)
