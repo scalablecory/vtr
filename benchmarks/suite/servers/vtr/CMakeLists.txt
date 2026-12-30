@@ -4,7 +4,15 @@ project(vtr-shop VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/vtr.cmake)
 
 set(shop_deps web-server web-json json postgres memcached passwords crypto timebase random network
-  executor coro sync async-io arena time)
+  executor coro sync async-io arena charconv time)
+if(VTR_FREESTANDING)
+  # The shop without an operating system, for a PC with an Intel network card (image.py).
+  include(${VTR_ROOT}/cmake/vtr-native.cmake)
+  vtr_uefi_image(NAME shop_uefi SOURCES image.cpp
+    DEPS ${shop_deps} ${VTR_PLATFORM} e1000 net-config pools)
+  target_include_directories(shop_uefi PRIVATE ${VTR_ROOT}/examples/fridge)
+  return()
+endif()
 vtr_example(NAME shop SOURCES main.cpp DEPS ${shop_deps} net-system)
 vtr_test(NAME shop_test SOURCES tests/shop_test.cpp
   DEPS ${shop_deps} web-client network-testing)

@@ -345,23 +345,24 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   answered with a SYN cookie where those are on, and an active open ends with the stack's
   existing no-slot outcome (`no_buffer_space`), as when every slot is taken. The
   connection limit stays the bound, as the rule before this one says; by item 15 it is a
-  run-time value.
-  Built (step (e)): the two pools are `net::tcp_pools` (a receive and a send
-  `buffer_pool*`, `{}` for a stack without TCP; the constructor asserts their buffer sizes),
-  passed where the span was. `alloc_conn` takes the slot, then the receive lease, then the
-  send lease; a refusal gives the slot back and returns no slot at once, with no reclaim
-  or eviction: when a full table evicts or reclaims first, the buffers that frees go back
-  to the same pools, so the lease after it is served. A slot holds each buffer as a
-  lease's parts (`detail::held_buffer`, 24 bytes) rather than a 40-byte lease: two leases
-  would make an IPv6 slot 2,076 bytes and 32 of them 66,432, which the page heap rounds to
-  128 KiB; as built 32 are 65,408 (asserted in `stack_tables.cpp`). Every composition's
-  pools are `paged_buffer_pool`s over the system pages (the twins' and tests' too).
-  Measured against main (`footprint.py diff --symbols`): hello_web .bss -7,077,888 on
-  kvm-x86_64 and qemu-aarch64, .text +3,456 and +2,048 (symbols +3,760 and +3,028 besides
-  `tcp_memory`); hello_minimal .bss -4,718,592, .text +3,440 and +2,048. Over item 14's
-  200 bytes for the leases: `paged_buffer_pool<>`'s members (about 2.3 KB on x86-64:
-  `take_slab` 1,011, `release` 467, `give_slab` 279, its constructor 222, `grow` 178, its
-  destructor 143), which no image linked before, and `alloc_conn` +628.
+  run-time value. Built (step (e)): the two pools are `net::tcp_pools` (a receive and a
+  send `buffer_pool*`, `{}` for a stack without TCP; the constructor asserts their buffer
+  sizes), passed where the span was. `alloc_conn` takes the slot, then the receive lease,
+  then the send lease; a refusal gives the slot back and, since 2026-12-29, takes one
+  place back in decision 0064's order, as a full table does: the buffers that frees go
+  back to the same pools, so the one try after it is served. (Before, a refusal reclaimed
+  nothing, and a flood whose half-open connections held the memory kept every real client
+  out.) A slot holds each buffer as a lease's parts (`detail::held_buffer`, 24 bytes)
+  rather than a 40-byte lease: two leases would make an IPv6 slot 2,076 bytes and 32 of
+  them 66,432, which the page heap rounds to 128 KiB; as built 32 are 65,408 (asserted in
+  `stack_tables.cpp`). Every composition's pools are `paged_buffer_pool`s over the system
+  pages (the twins' and tests' too). Measured against main
+  (`footprint.py diff --symbols`): hello_web .bss -7,077,888 on kvm-x86_64 and
+  qemu-aarch64, .text +3,456 and +2,048 (symbols +3,760 and +3,028 besides `tcp_memory`);
+  hello_minimal .bss -4,718,592, .text +3,440 and +2,048. Over item 14's 200 bytes for the
+  leases: `paged_buffer_pool<>`'s members (about 2.3 KB on x86-64: `take_slab` 1,011,
+  `release` 467, `give_slab` 279, its constructor 222, `grow` 178, its destructor 143),
+  which no image linked before, and `alloc_conn` +628.
 - **9. Object pools and frame pools**: `object_pool<T, N>` becomes a pool of `T` with no
   `N`, slabs from `A` as in item 7. Compositions stop using `fixed_frame_pool` and
   `frame_pool_set` (the web app's mDNS frames take `bucket_pool<alloc::pages>` or the
@@ -442,8 +443,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   `faulty_allocator` per app host (`examples/web-app/sim/host.hpp`'s `host_pages`), each
   pool through a `twin_pages` view that can also refuse that pool alone (the twin's
   `starve`, which a shared allocator cannot tell from another pool's take); the arenas'
-  heap through another. Their `_application_pages` and `_request_arena` shortages show the
-  dropped SYNs and the 503s, and the host back at its quiet point's pages after.
+  heap through another. Their `_application_pages` shortage shows new clients served with
+  the buffers of connections that ended, `_request_arena` the 503s, and both the host back
+  at its quiet point's pages after.
 - **12. What stays static, and why**: the page tables (`table_pool`, built before any
   provider exists and needed to map what the provider gives), the main stack and its
   guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory
@@ -585,8 +587,10 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     rest are counts the application's options and the link choose (listeners, sockets,
     groups, routes, IPv6 addresses, the caches, reassembly slots), each a few hundred
     bytes. These stay constants, as protocol or per-object bounds that no machine size
-    changes: the accept backlog of 8 a listener (`refill_backlog` queues the rest, so it
-    bounds no connection count), a UDP socket's receive queue, a connection's lent
+    changes: the accept backlog of 8 a listener (gone, 2026-12-29: it refused the SYN of
+    every client past the eighth that waited, so in a burst a client tried again after a
+    second; completed connections wait in their listener's list, as many as
+    `connections` permits), a UDP socket's receive queue, a connection's lent
     ranges (`tcp::send_buffer::max_ranges`), the ARP cache's 16 entries (an evicting cache
     of the link's neighbors: its size bounds lookup work, not what the machine holds),
     MLD's query sources. Slot numbers are 32-bit and there is no fixed ceiling on

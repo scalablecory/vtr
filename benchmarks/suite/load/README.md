@@ -247,6 +247,24 @@ So this program ends its connections there with a reset, which gives the port ba
 once, and refuses a load for which too few are free. The check tries 10,000 connections
 and not 20,000, and has one such load at a time.
 
+### vtr's shop on Hyper-V
+
+```sh
+python3 benchmarks/suite/suite_check.py FOLDER --hyperv
+```
+
+This starts vtr's shop as a machine of its own, without an operating system, and adds a
+column to the table for Windows. This program runs on Windows and asks the machine over
+Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
+`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
+holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
+puts it on processors of its own choice. It needs the runner of `tools/hyperv/README.md`,
+and an image that takes such connections, which vtr's shop does not build yet.
+
+`--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
+without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
+databases by the same road.
+
 ### All servers in one command
 
 ```sh
@@ -645,6 +663,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `looks_test`: `looks.py` beside a program
   with a child that computes and ends.
+- `on_hyperv_test`: `on_hyperv.py` with a runner, a joiner and an image that are made up:
+  who learns the secrets, which run's address counts, how a start fails, and that the
+  machine is told to end.
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it

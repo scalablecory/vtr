@@ -121,6 +121,13 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
         HTTPS.
         `conformance.py` passes for vtr's shop there by the four ways that it speaks.
+- Under "Columns for the shop as an image":
+  - [x] `suite_check.py --hyperv` starts the machine, joins it, tries all but shares and
+        2 processors, and tells it to end (`on_hyperv_test.py`, with a runner that is
+        made up). `--machine COMMAND` does it with a machine in WSL: with
+        `made_up_machine.py` 47 of 48 cells of eleven rows worked in two runs. The one
+        that failed was a fault of `looks.py`, which a PostgreSQL process that was just
+        ending stopped; with that repaired it worked.
 
 ## 2. The contract, the database and the first two servers
 

@@ -136,11 +136,6 @@ asked memcached for 1,252 sessions and answered 28,794 requests that had one. Cl
 reading, not tried: its memcached client gives up after a second (`Program.cs`) and the
 shop asks PostgreSQL. In the check's shorter load the row worked.
 
-**vtr's search for a share by HTTPS, on Windows:** at 75 % "it was held up, and is not
-full" in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
-Since then a server that was clearly full gets four looks, not two, before it counts as
-held up. No whole table has been made with that.
-
 **How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
 vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
 by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
@@ -241,6 +236,20 @@ also spoils the numbers.
 - The servers take turns, one short run each, round after round, so that a slow drift of
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
+
+## What the check does not show yet
+
+- vtr's search for a share by HTTPS on Windows: at 75 % "it was held up, and is not full"
+  in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known. Since
+  then a server that was clearly full gets four looks, not two, before it counts as held
+  up. No whole table has been made with that.
+- Hyper-V's machine runs on processors that Hyper-V chooses: `tools/hyperv/` cannot bind
+  it. Its times are not comparable with the programs' until it can.
+- That machine ends early only by a line on its console: one that hangs stays for the 30
+  minutes that it was started for.
+- Without a test: `beside.exe join` ends a connection when nobody confirmed its bytes for
+  10 s; it ends itself with a message after a fault of its own; and it ends the connection
+  that ends the machine plainly, since a reset can overtake the letter.
 
 ## How every program is to end with the suite
 
@@ -362,3 +371,22 @@ small number for all would have let vtr win by that alone. So:
   look like a miss: its pool is made as large as the load.
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
+
+## What is never claimed from one machine
+
+The tool, the database, memcached and the server share this PC's 32 threads.
+
+- **"Every core of the machine."** The server gets some threads and uses all of those. The
+  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
+- **How fast a server is,** when the database or the tool was the limit. Such a row says
+  so and is no comparison. It will happen on many threads: each call but one asks the
+  database. `GET /me` alone needs memcached alone.
+- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
+  threads and .NET's server garbage collector are made for many; .NET does not even use
+  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
+  thread may flatter it.
+- **What a network does.** Loopback has no wire, no loss and no adapter.
+- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
+  processors move over the real ones, and nothing in it can pin them. For Windows and
+  Hyper-V the database is across a virtual switch. Rows are compared within one system.
+- **"The fastest."** Three servers, one application, one PC, one day.

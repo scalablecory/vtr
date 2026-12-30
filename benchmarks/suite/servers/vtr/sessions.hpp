@@ -4,13 +4,12 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/crypto/base64.hpp>
 #include <vtr/crypto/hex.hpp>
@@ -19,6 +18,7 @@
 #include <vtr/web/filters.hpp>
 #include <vtr/web/handler_task.hpp>
 
+#include "in_arena.hpp"
 #include "models.hpp"
 #include "services.hpp"
 #include "store.hpp"
@@ -40,8 +40,8 @@ inline constexpr std::int64_t lifetime_s = 30 * 24 * 60 * 60;
 inline token_hash hash_of(std::string_view token) {
   return crypto::sha256::hash(std::as_bytes(std::span(token)));
 }
-inline std::string key_of(const token_hash& token) {
-  return "session:" + std::string(crypto::hex(token).view());
+inline std::string_view key_of(alloc::arena& arena, const token_hash& token) {
+  return joined(arena, "session:", crypto::hex(token).view());
 }
 inline std::int64_t now_s(const services& with) {
   return static_cast<std::int64_t>(with.clock.unix_ms() / 1000);
@@ -61,9 +61,8 @@ struct kept {
   customer who;
   std::int64_t expires_s;
 
-  [[nodiscard]] std::string text() const {
-    return std::to_string(who.id) + '\n' + std::to_string(expires_s) + '\n' +
-           std::string(who.email) + '\n' + std::string(who.name);
+  [[nodiscard]] std::string_view text(alloc::arena& arena) const {
+    return joined(arena, who.id, "\n", expires_s, "\n", who.email, "\n", who.name);
   }
   static std::optional<kept> from(std::string_view text) {
     const auto line = [&] {
@@ -72,9 +71,7 @@ struct kept {
       return one;
     };
     const auto number = [](std::string_view digits) {
-      std::int64_t value = 0;
-      std::from_chars(digits.data(), digits.data() + digits.size(), value);
-      return value;
+      return charconv::to_integer<std::int64_t>(digits).value_or(0);
     };
     const std::int64_t id = number(line()), end = number(line());
     const std::string_view email = line();
@@ -105,16 +102,16 @@ inline task<login_answer> begin(services& with, alloc::arena& arena, const custo
   const timebase::utc_time expires_at{.posix = end};
   co_await store::sign_in(with.database, hash, who.id, expires_at);
 
-  const auto none = co_await with.sessions.get(key_of(hash));
-  const std::string text = kept{who, end}.text();
+  const auto none = co_await with.sessions.get(key_of(arena, hash));
+  const std::string_view text = kept{who, end}.text(arena);
   (void)co_await with.sessions.fill(none, text, time_in_cache(with, end));
   co_return login_answer{.token = *token, .expires_at = at(expires_at)};
 }
 
 // First where it is true, then where it is copied.
-inline task<void> end(services& with, const token_hash& token) {
+inline task<void> end(services& with, alloc::arena& arena, const token_hash& token) {
   co_await store::sign_out(with.database, token);
-  (void)co_await with.sessions.remove(key_of(token));
+  (void)co_await with.sessions.remove(key_of(arena, token));
 }
 
 } // namespace sessions
@@ -128,9 +125,8 @@ who_asks(services& with, web::field<"authorization"> given, web::arena& arena) {
   if (!http::iequal(given.value.substr(0, scheme.size()), scheme)) // RFC 9110 11.1: in any case
     co_return not_signed_in{};
   const token_hash token = sessions::hash_of(given.value.substr(scheme.size()));
-  const std::string key = sessions::key_of(token);
 
-  const auto copy = co_await with.sessions.get(key);
+  const auto copy = co_await with.sessions.get(sessions::key_of(arena, token));
   if (copy)
     if (const auto one = sessions::kept::from(copy.text());
         one && one->expires_s > sessions::now_s(with))
@@ -140,7 +136,7 @@ who_asks(services& with, web::field<"authorization"> given, web::arena& arena) {
   if (!row)
     co_return not_signed_in{};
   const customer who{.id = row->id, .name = row->name, .email = row->email};
-  const std::string text = sessions::kept{who, row->expires_at.posix}.text();
+  const std::string_view text = sessions::kept{who, row->expires_at.posix}.text(arena);
   (void)co_await with.sessions.fill(copy, text,
                                     sessions::time_in_cache(with, row->expires_at.posix));
   co_return signed_in{who, token};

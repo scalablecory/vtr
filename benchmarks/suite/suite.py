@@ -36,6 +36,7 @@ begin.
 import argparse
 import concurrent.futures
 import contextlib
+import dataclasses
 import hashlib
 import json
 import math
@@ -54,6 +55,7 @@ import built  # noqa: E402
 import conformance  # noqa: E402
 import database  # noqa: E402
 import lock  # noqa: E402
+import on_hyperv  # noqa: E402
 import on_windows  # noqa: E402
 import processors  # noqa: E402
 import programs as programs_of  # noqa: E402
@@ -84,10 +86,12 @@ class Server:
     """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
     and `ours` that vtr's own build makes it. `most` has the processors and the connections that a
     way takes, {way: (processors, connections)}: on more processors the server starts without it.
-    Its programs are in programs.py."""
+    `machine` makes the start of a server that is a machine of its own (on_hyperv.py). The programs
+    are in programs.py."""
 
-    def __init__(self, speaks, lacks=(), ours=False, most=()):
+    def __init__(self, speaks, lacks=(), ours=False, most=(), machine=None):
         self.speaks, self.lacks, self.ours, self.most = speaks, lacks, ours, dict(most)
+        self.machine = machine
 
     def speaks_on(self, processors):
         return tuple(way for way in self.speaks
@@ -99,6 +103,7 @@ SERVERS = {
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
+MACHINES = ('hyperv', 'machine')  # those that take_machine() adds
 
 
 def not_there(name, row, way, processors):
@@ -121,6 +126,24 @@ def take_windows():
     """From here on the load tool and the servers are the programs of Windows."""
     global LOAD  # noqa: PLW0603 - one run of this program has one system
     LOAD = on_windows.LOAD
+
+
+def take_machine(command=None):
+    """vtr's shop as a machine of its own is a server too, by its name, which this returns: on
+    Hyper-V, or `command` in WSL starts it, for a trial of all but Hyper-V."""
+    name = MACHINES[1 if command else 0]
+    SERVERS[name] = Server(
+        ('http1', 'https', 'h2c', 'h2'), ours=True,
+        machine=lambda: on_hyperv.Here(command) if command else on_hyperv.HyperV(on_hyperv.IMAGE))
+    return name
+
+
+def program_of(name, scenario, windows):
+    """What serves a scenario (programs.py). A machine has one image for all."""
+    if not SERVERS[name].machine:
+        return programs_of.of_row(name, scenario, windows=windows)
+    return dataclasses.replace(programs_of.of_row('vtr', scenario), name=name,
+                               program=on_hyperv.IMAGE)
 
 
 def core_of(processor):
@@ -211,6 +234,35 @@ class Measured(conformance.Shop):
                 'h2': [*safe, '--http2'], 'h3': [*safe, '--http3']}[way]
 
 
+class AsMachine(Measured):
+    """vtr's shop as a machine of its own, asked from Windows. `machine` is its start."""
+
+    def __init__(self, machine, division, cold, more):
+        super().__init__(['no command'], 'http1', division, cold, more)
+        self.machine = machine
+
+    def start(self):
+        self.data.start()
+        key = self.key_file()
+        self.certify(key)
+        with open(os.path.join(self.data.sockets, 'server.log'), 'wb') as log:
+            self.server = on_hyperv.Machine(
+                self.machine, self.data, {'--certificate': self.certificate, '--key': key},
+                self.settings, self.processors_there, log)
+
+    def address(self, way):
+        return on_windows.words_to_ask(
+            *(self.server.address(name) for name in ('--listen', '--listen-h2c', '--listen-tls')),
+            self.certificate, way)
+
+    def stop(self):
+        if self.server:  # whether it has ended or not: a program that joins it is beside it
+            self.server.kill()
+            self.server.wait()
+            self.server = None
+        super().stop()
+
+
 def digest(name):
     with open(name, 'rb') as f:
         return hashlib.file_digest(f, 'sha256').hexdigest()
@@ -249,7 +301,7 @@ def not_built(program):
     """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
     tree = '/'.join(program.split('/')[:2])  # build/PRESET
     how = 'tools/check.py build -p %s %s' % (
-        os.path.basename(tree), os.path.basename(program).removesuffix('.exe'))
+        os.path.basename(tree), os.path.splitext(os.path.basename(program))[0])
     if not os.path.exists(os.path.join(ROOT, program)):
         return '%s is not there: %s' % (program, how)
     said = subprocess.run(['ninja', '-C', os.path.join(ROOT, tree), '-n',
@@ -395,8 +447,7 @@ class Suite:
     def take(self, row, given=None):
         """Asks the servers for this row from now on, with these settings of theirs."""
         self.row = suite_rows.on_windows(row) if self.on_windows else row
-        self.of = {name: programs_of.of_row(name, row.scenario, windows=self.on_windows)
-                   for name in self.servers}
+        self.of = {name: program_of(name, row.scenario, self.on_windows) for name in self.servers}
         self.programs = {name: self.placed.get(name) or os.path.join(ROOT, its.program)
                          for name, its in self.of.items()}
         # A program without arguments chooses by itself: what was found for the shop is not for it.
@@ -561,8 +612,12 @@ class Suite:
         allowed = os.sched_getaffinity(0)
         os.sched_setaffinity(0, self.division.server)
         try:
-            shop = Measured([self.programs[name]], 'h3' if 'h3' in speaks else 'http1',
-                            self.division, self.cold, self.of[name].postgres)
+            if SERVERS[name].machine:
+                shop = AsMachine(SERVERS[name].machine(), self.division, self.cold,
+                                 self.of[name].postgres)
+            else:
+                shop = Measured([self.programs[name]], 'h3' if 'h3' in speaks else 'http1',
+                                self.division, self.cold, self.of[name].postgres)
             shop.settings = self.given[name]['arguments']
             shop.environment = self.given[name]['environment']
             try:

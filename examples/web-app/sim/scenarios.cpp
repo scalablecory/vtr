@@ -348,23 +348,25 @@ namespace {
 // The app's refusals so far: what a shortage adds to them is its back-pressure.
 struct refusals {
   std::size_t pages = 0;         // the host's pages refused
-  std::uint64_t syns_unheld = 0; // SYNs dropped or answered with a cookie
+  std::uint64_t syns_unheld = 0; // SYNs dropped, answered with a cookie or evicted later
   std::uint64_t arenas = 0;      // requests whose arena was refused (answered 503)
   std::uint64_t unavailable = 0; // sessions the clients saw answered 503
   std::uint64_t rx = 0;          // receives the device or the loop found no buffer for
   std::size_t tcp_slabs = 0;     // the TCP receive pool's slabs refused
   std::uint64_t no_buffer = 0;   // connections refused for an empty connection or response pool
   std::uint64_t timeouts = 0;    // connections closed at a deadline
+  std::uint64_t served = 0;      // sessions served all the same
   static refusals of(sim_world& w) {
     app_host& a = *w.app;
     const net::stack_stats& ns = a.st->stats();
     refusals out{.pages = a.pages.refusals(),
-                 .syns_unheld = ns.tcp_syn_dropped + ns.tcp_syn_cookies_sent,
+                 .syns_unheld = ns.tcp_syn_dropped + ns.tcp_syn_cookies_sent + ns.tcp_syn_evicted,
                  .arenas = a.service->http_stats.arena_refusals,
                  .unavailable = w.sh.unavailable,
                  .tcp_slabs = a.tcp_buffers.rx.slabs().refusals,
                  .no_buffer = a.service->http_stats.no_buffer,
-                 .timeouts = a.service->http_stats.timeouts};
+                 .timeouts = a.service->http_stats.timeouts,
+                 .served = w.sh.ok};
     for (resource q : {resource::nic_rx_pool, resource::rx_pool})
       if (const buffer_pool* p = a.pool(q))
         out.rx += p->stats().acquire_failures;
@@ -406,20 +408,23 @@ void check_refusals(sim_world& w, resource r, const refusals& before) {
   app_host& a = *w.app;
   const refusals now = refusals::of(w);
   std::fprintf(stderr,
-               "    pages held %zu, refused %zu; SYNs dropped or answered with a cookie %llu; "
-               "receive buffers refused %llu; arenas refused %llu, sessions answered 503 %llu\n",
+               "    pages held %zu, refused %zu; SYNs not held %llu; "
+               "receive buffers refused %llu; arenas refused %llu, sessions answered 503 %llu, "
+               "served %llu\n",
                a.pages.pages_held(), now.pages - before.pages,
                static_cast<unsigned long long>(now.syns_unheld - before.syns_unheld),
                static_cast<unsigned long long>(now.rx - before.rx),
                static_cast<unsigned long long>(now.arenas - before.arenas),
-               static_cast<unsigned long long>(now.unavailable - before.unavailable));
+               static_cast<unsigned long long>(now.unavailable - before.unavailable),
+               static_cast<unsigned long long>(now.served - before.served));
   if (r == resource::app_pages) {
-    // No pool took a page past the limit: new connections went without buffers (their SYNs
-    // dropped or answered statelessly), and nothing failed.
+    // No pool took a page past the limit: new connections went on with the buffers of those
+    // that had ended (TIME-WAIT), so no client was turned away.
     CHECK(a.pages.pages_held() <= a.pages.page_limit);
     CHECK(now.pages > before.pages);
     CHECK(now.tcp_slabs > before.tcp_slabs);
-    CHECK(now.syns_unheld > before.syns_unheld);
+    CHECK_EQ(now.syns_unheld, before.syns_unheld);
+    CHECK(now.served > before.served);
   }
   if (r == resource::request_arenas) {
     // Every request the server read was answered 503, and the clients saw it.
@@ -546,9 +551,11 @@ void exhaust(resource r) {
   std::fill(w.sh.tls_succeeded.begin(), w.sh.tls_succeeded.end(), false);
 #endif
   const auto resolved1 = w.sh.resolved;
+  const std::size_t refused_pages = w.app->pages.refusals();
   w.run_for(minutes(10));
   w.report("recovered");
   CHECK_EQ(w.spins, 0u);
+  CHECK_EQ(w.app->pages.refusals(), refused_pages); // the shortage is over: the pools may grow
   // The counter dump goes on after the shortage (finding P13B-C2: a refused timer once
   // ended it for good): 20 in the 10 minutes, give or take the one in flight.
   CHECK(w.dumps >= dumps_exhausted + 19);

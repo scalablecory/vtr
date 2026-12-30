@@ -3,12 +3,11 @@
 #pragma once
 
 #include <algorithm>
-#include <charconv>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
+#include <vtr/charconv/integer.hpp>
 #include <vtr/json/bounded.hpp>
 #include <vtr/json/members.hpp>
 #include <vtr/timebase/text.hpp>
@@ -27,12 +26,10 @@ struct whole {
     return Least <= number && number <= Most;
   }
   static std::optional<whole> from_text(std::string_view text) noexcept {
-    std::int64_t number = 0;
-    const char* const end = text.data() + text.size();
-    const auto [last, wrong] = std::from_chars(text.data(), end, number);
-    if (wrong != std::errc{} || last != end || !holds(number))
+    const auto number = charconv::to_integer<std::int64_t>(text);
+    if (!number || !holds(*number))
       return std::nullopt;
-    return whole{number};
+    return whole{*number};
   }
 };
 inline constexpr std::int64_t largest = (std::int64_t{1} << 53) - 1; // that JavaScript has exactly
@@ -120,7 +117,7 @@ struct listed_order {
   static constexpr auto json = json::members();
 };
 struct order_list {
-  std::vector<listed_order> orders;
+  std::span<const listed_order> orders;
   static constexpr auto json = json::members();
 };
 
@@ -134,7 +131,7 @@ struct order {
   std::int64_t id;
   moment placed_at;
   std::int64_t total_cents;
-  std::vector<order_line> lines;
+  std::span<const order_line> lines;
   static constexpr auto json = json::members();
 };
 
