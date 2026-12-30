@@ -808,6 +808,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   Before you send a proposal, hold its own example programs against its own rules, and open
   the headers they rest on. While a part of it is being judged, work on what the answer
   cannot change.
+- An option of a tool that no run has used yet is tried with a real program on the first
+  day of a batch that rests on it. The first real page of a tool is read line by line, its
+  small print (compiler, versions, places) as well as its numbers. Before you edit a file
+  that a hash covers, ask what reads the hash.
 - A defect seen in a QEMU run is reproduced offline (the twin, a stand-in server) before
   a second boot; each boot after that tests a fix.
 - Run the release and lint steps of each component that gained a file right after its
