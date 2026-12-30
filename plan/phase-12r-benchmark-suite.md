@@ -498,13 +498,22 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 6. A profile in one command
 
-- [ ] `suite trace vtr --rate 50% --with uprof`: starts everything, brings the load to its
-      rate, collects for ten seconds, and leaves the profile and the result side by side.
-      `uprof.py` and `vtune.py` run a program that ends by itself, on one processor: both
-      learn to watch one that serves, on several.
-  - [ ] Windows: uProf's functions, and its counters. Linux: VTune on the Linux lead's
-        machine; `perf` in WSL if it can be had (it is not installed, and its counters
-        there are not tried).
+- [ ] `benchmarks/suite/suite_trace.py vtr --windows --rate 50%` starts everything, brings
+      the load to its rate, collects for ten seconds, and leaves the profile and the
+      result side by side, for each of the three servers (`test_suite_trace.py`,
+      `test_perf_watch.py`).
+  - [x] Windows: uProf's functions of the running server, and its counters by the runner
+        that is installed.
+    - [ ] uProf's timer saw 0.4 to 0.8 s of 0.6 to 1.3 s of the servers' own code, and why
+          is not known. The page takes the seconds from Windows and only the shares from
+          uProf, so a function that it misses more often than others would look too small.
+    - [ ] ASP.NET Core is refused there: uProf has no names for what .NET compiles while
+          it runs. On Linux they are there.
+  - [x] Linux without an install, WSL too: the kernel's own samples
+        (`tools/perf/sampling.py`), of the program's code; the kernel's part is one line.
+  - [ ] VTune: `--with vtune` attaches to the server by `vtune.watch()`. It was run over a
+        stand-in alone (`test_perf_watch.py`): the first run on the Linux lead's machine
+        tells whether VTune takes these options with `-target-pid`.
   - [ ] An image without an operating system: each core's busy share and vtr's own
         counters.
 

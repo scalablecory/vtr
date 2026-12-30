@@ -49,8 +49,12 @@ def of_shop(server):
 
 
 def of_techempower(server):
-    if server == 'vtr':
-        return dataclasses.replace(of_shop(server), postgres=database.TECHEMPOWER)
+    if server == 'vtr':  # for this processor, as the other two are
+        shop = of_shop(server)
+        program, target = (text.replace('linux-clang', 'linux-clang-native')
+                           for text in (shop.program, shop.target))
+        return dataclasses.replace(shop, program=program, target=target,
+                                   postgres=database.TECHEMPOWER)
     return Program(*{
         'tokio': ('tokio-techempower', 'tokio', 'build/suite/tokio/release/techempower',
                   'benchmarks/suite/servers/build.py tokio-techempower'),
