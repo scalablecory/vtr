@@ -9,13 +9,11 @@ import contextlib
 import fcntl
 import os
 import subprocess
-import sys
 import tempfile
 import time
 
 import beside
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 TREE = 'build/windows-clang'
 LOAD = TREE + '/vtr/load/load.exe'
 NOT_TOLD = ('On Windows nobody tells how busy the databases were, nor where in the computer they '
@@ -26,16 +24,6 @@ NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'
 MANY = 1000  # connections of one load
 MOST_WAITING = 3000  # ports
 PATIENCE = 150  # seconds; Windows gives a port back after 120
-
-
-def programs():
-    """Each server's program, vtr's by its name in the tree."""
-    sys.path.insert(0, os.path.join(HERE, 'servers'))
-    import build  # noqa: PLC0415 - it asks Windows where its folders are
-    out = build.windows_out()
-    return {'vtr': TREE + '/vtr/shop/shop.exe',
-            'tokio': os.path.join(out, 'tokio/release/shop.exe'),
-            'aspnet': os.path.join(out, 'aspnet/publish/shop/release_win-x64/shop.exe')}
 
 
 def path(name):

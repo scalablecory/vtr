@@ -227,6 +227,24 @@ at once. A table says which work, and why the others do not. It takes ten minute
 with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
 nothing.
 
+### On Windows
+
+```sh
+tools/check.py build -p windows-clang load,shop
+python3 benchmarks/suite/servers/build.py tokio-windows     # and aspnet-windows
+python3 benchmarks/suite/suite_check.py FOLDER --windows
+```
+
+`suite.py` has `--windows` too. Both are typed in WSL and run the servers and this program
+as programs of Windows, each in a job object on its own processors, without a window, over
+127.0.0.1. PostgreSQL and memcached stay in WSL. Nobody tells there how busy those two
+were, and the page says so.
+
+Windows has 16,384 ports for the connections of all programs together, a browser's too.
+So this program ends its connections there with a reset, which gives the port back at
+once, and refuses a load for which too few are free. The check tries 10,000 connections
+and not 20,000, and has one such load at a time.
+
 ### All servers in one command
 
 ```sh
@@ -490,6 +508,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `computer.hpp`, `computer_linux.cpp`: what such a file says of the computer.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
+- `built_windows.cpp`, `cold_windows.cpp`, `computer_windows.cpp`, `python_windows.cpp`,
+  `server_process_windows.cpp`, `system_windows.cpp`: the same on Windows, where what lies
+  in WSL is asked for there.
+- `windows_calls.hpp`, `windows_calls.cpp`: what several of these ask of Windows and WSL.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`

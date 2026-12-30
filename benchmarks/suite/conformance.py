@@ -54,6 +54,7 @@ import beside
 import built
 import database
 import processors
+import programs
 import techempower
 
 LARGEST = 2**53 - 1
@@ -68,6 +69,7 @@ class Shop:
     environment = {}  # more for the server's own
     lacks_rows = False  # at the server's start, 50 of those that it may keep then
     processors_there = None  # on Windows, by its numbers; None: as many as this program has
+    key = None  # the server's, a file's name
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
@@ -94,7 +96,7 @@ class Shop:
         shutil.rmtree(self.home, ignore_errors=True)  # an earlier run's
         os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
-        key = os.path.join(self.data.sockets, 'server.key')
+        self.key = key = self.key_file()
         subprocess.run(
             ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
              '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
@@ -143,6 +145,16 @@ class Shop:
             'the server did not start, or does not listen at all of its ports %s; its output is in'
             ' %s, and ends:' % (ports, path), *said, 'at these ports are:', *who]))
 
+    def key_file(self):
+        """Where the key goes. To Windows a file in WSL is everybody's, and vtr's shop takes no key
+        that others can read: there it is on its disk, for the user alone, until the server ends."""
+        if not self.on_windows:
+            return os.path.join(self.data.sockets, 'server.key')
+        whose = hashlib.sha256(self.data.sockets.encode()).hexdigest()[:12]
+        name = os.path.join(programs.folder_on_windows(), 'server-%s.key' % whose)
+        beside.for_the_user_alone(name)
+        return name
+
     def ports(self):
         """For TCP. On Windows what is beside the server has one for each {name} of a port."""
         if 'h2c' in without and not self.on_windows:
@@ -182,6 +194,9 @@ class Shop:
         if self.server is not None and (self.on_windows or self.server.poll() is None):
             self.server.kill()
             self.server.wait()
+        if self.on_windows and self.key:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.key)
         self.relay.close()
         self.cache_relay.close()
         self.data.stop()

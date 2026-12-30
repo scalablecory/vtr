@@ -17,6 +17,7 @@ sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
 import database  # noqa: E402
 import on_windows  # noqa: E402
+import programs  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
 
@@ -225,8 +226,8 @@ class Test(unittest.TestCase):
         self.addCleanup(setattr, many, 'options', many.options)
         for name, program in kept.items():
             self.addCleanup(setattr, suite.SERVERS[name], 'program', program)
-        self.addCleanup(setattr, on_windows, 'programs', on_windows.programs)
-        on_windows.programs = lambda: {name: name + '.exe' for name in kept}
+        self.addCleanup(setattr, programs, 'folder_on_windows', programs.folder_on_windows)
+        programs.folder_on_windows = lambda: '/there'
         suite_check.take_windows()
         self.assertIn('10000', many.options)
         self.assertTrue(all(its.program.endswith('.exe') for its in suite.SERVERS.values()))
@@ -240,6 +241,25 @@ class Test(unittest.TestCase):
         self.assertEqual(sum(line.startswith('WHAT WORKS') for line in lines), 2)
         self.assertTrue(any(line.startswith('ON WINDOWS. ' + on_windows.NOT_TOLD)
                             for line in lines))
+
+    def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
+        beside = on_windows.beside
+        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports')):
+            self.addCleanup(setattr, what, name, getattr(what, name))
+        beside.path = lambda folder: 'W:' + folder.replace('/', '\\')
+        waiting, given = [3001, 3000], []
+        on_windows.PATIENCE, patience = 0, on_windows.PATIENCE
+        self.addCleanup(setattr, on_windows, 'PATIENCE', patience)
+        on_windows.waiting_ports = lambda: waiting.pop(0)
+        beside.run = lambda program, args, processors, **_: given.append(
+            (args, processors)) or types.SimpleNamespace(returncode=3)
+        for connections, left in (('999', 2), ('1000', 1)):
+            self.assertEqual(on_windows.call_load(
+                'load', [4], ['--connections', connections, '--trust', '/a/b.pem', '--result',
+                              '/c/not there.json'], None, 5), 3)
+            self.assertEqual(given.pop(), (['--connections', connections, '--trust', 'W:\\a\\b.pem',
+                                            '--result', 'W:\\c\\not there.json'], [4]))
+            self.assertEqual(len(waiting), left)
 
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])

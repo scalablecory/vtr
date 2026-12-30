@@ -51,6 +51,7 @@ import database  # noqa: E402
 import lock  # noqa: E402
 import on_windows  # noqa: E402
 import processors  # noqa: E402
+import programs  # noqa: E402
 import readable  # noqa: E402
 import suite_page  # noqa: E402
 import warming  # noqa: E402
@@ -94,8 +95,8 @@ def take_windows():
     """From here on the load tool and the servers are the programs of Windows."""
     global LOAD  # noqa: PLW0603 - one run of this program has one system
     LOAD = on_windows.LOAD
-    for name, program in on_windows.programs().items():
-        SERVERS[name].program = program
+    for name, its in SERVERS.items():
+        its.program = programs.of_row(name, 'browse', windows=True).program
 
 
 def core_of(processor):

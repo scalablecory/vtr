@@ -31,6 +31,20 @@ def path(name):
                           check=True).stdout.strip()
 
 
+def for_the_user_alone(name):
+    """An empty file on Windows' disk that nobody else can read, whatever its folder says."""
+    with open(name, 'wb'):
+        pass
+    system = '/mnt/c/Windows/System32/'
+
+    def ask(program, *args):
+        return subprocess.run([system + program, *args], stdin=subprocess.DEVNULL, cwd='/mnt/c',
+                              capture_output=True, check=True).stdout
+    # Its number, which is written in the same letters whatever the user's name is.
+    user = ask('whoami.exe', '/user', '/fo', 'csv', '/nh').split(b'"')[-2].decode()
+    ask('icacls.exe', path(name), '/inheritance:r', '/grant:r', '*%s:F' % user)
+
+
 def starter(program):
     """beside.exe of the checkout that built the program, whose folder is the first in OURS. For a
     program of vtr's own build, which is not there, that of this checkout."""
