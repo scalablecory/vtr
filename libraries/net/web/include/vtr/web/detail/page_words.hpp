@@ -271,8 +271,7 @@ constexpr bool is_told_to_others(std::string_view name) noexcept {
 // Whether a `(` behind `before` belongs to a color, not to a url(...) or its like.
 constexpr bool is_color_function(std::string_view before) noexcept {
   std::size_t from = before.size();
-  while (from != 0 && before[from - 1] != ' ' && before[from - 1] != ',' &&
-         before[from - 1] != '(' && before[from - 1] != ')')
+  while (from != 0 && before[from - 1] != ' ' && before[from - 1] != ',' && before[from - 1] != '(')
     --from;
   for (const std::string_view color :
        {"rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color"})
