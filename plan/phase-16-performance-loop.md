@@ -238,7 +238,6 @@ costs that no trace asks for stay in 12k, 12j and 17.
         its slot until its handler has ended. So the budget may come back with time, some
         100 a second, and is left against the cost of the frames alone. To be measured
         first: what one request that is taken back at once costs.
-
 - [ ] 18. From the reader of netstack's listener (2026-12-29), which holds any number of
       waiting clients now:
   - [ ] Closing a listener with thousands waiting tells only as many clients as the device
@@ -248,6 +247,12 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] A pending `accept` whose listener is closed, and another opened in the same slot
         at the same port before the wait resumes, looks at the new one: a generation in
         `listener_slot`. Found by reading, no test shows it yet.
+- [ ] 19. Every core of an image (0289), what a stranger costs it:
+  - [ ] A frame that no core knows goes round all: 100 SYNs to a closed port are 458
+        passes between 4 cores. If all listen at the port, the first could answer.
+  - [ ] About 5,000 ACKs a second without a connection nearly stop an image, on one core
+        too (0 to 22 visitors a second), but not with a bad checksum: the resets, or
+        QEMU's user network. First: the same over a tap.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
@@ -371,14 +376,17 @@ and the last round's hardware are not in what was read. The first item settles t
       there: packages and versions, data access, page, cache, build flags and settings.
       The page names the entry and its revision, and what differs from the shop's mode.
       PostgreSQL has TechEmpower's settings for these rows, and Tokio its entry's own
-      number of connections; the other two's is looked for. What they do, and a proposal for each difference: [the
-      two entries](adhoc/techempower-entries.md).
-  - [x] ASP.NET Core's and Tokio's programs (aspnet-techempower and tokio-techempower of... (done: plan/done/phase-16-performance-loop.md)
-  - [x] On Windows Tokio's two programs count the processors that they were given, by the mask of their... (done: plan/done/phase-16-performance-loop.md)
+      number of connections; the other two's is looked for. What they do, and a proposal
+      for each difference: [the two entries](adhoc/techempower-entries.md).
+  - [x] ASP.NET Core's and Tokio's programs (aspnet-techempower and tokio-techempower
+    of... (done: plan/done/phase-16-performance-loop.md)
+  - [x] On Windows Tokio's two programs count the processors that they were given, by the
+    mask of their... (done: plan/done/phase-16-performance-loop.md)
   - [x] `benchmarks/suite/programs.py` says which program answers a row and how it is
         started, and `judged.json` has both programs' settings and an independent
         reader's verdict.
-  - [x] Each row was run for a second with the load tool's own check of every answer (2026-12-29): (done: plan/done/phase-16-performance-loop.md)
+  - [x] Each row was run for a second with the load tool's own check of every answer
+    (2026-12-29): (done: plan/done/phase-16-performance-loop.md)
   - [ ] vtr's shop on Windows: `/cached-queries`, `/fortunes` and HTTP/2, which came to
         main later; its other five rows work there by HTTP/1.1 and HTTPS.
   - [x] vtr's build with `-march=native` for these rows: the presets `linux-clang-native`

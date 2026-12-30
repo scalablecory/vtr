@@ -14,6 +14,8 @@ takes about 11 ms.
 
 ## Files
 
+- `include/vtr/platform/multicore_board.hpp`: `multicore`, a board with all of the
+  machine's cores for `net::run_on_every_core` (decision 0289), and `mmio_again`.
 - `include/vtr/platform/pci_devices.hpp`: `pci_devices()`, the machine's PCI as one object
   for the drivers that start in one call (decision 0246).
 - `include/vtr/platform/platform.hpp`: the machine services under their platform names

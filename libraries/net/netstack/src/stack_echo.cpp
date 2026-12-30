@@ -10,6 +10,15 @@ namespace vtr::net {
 using namespace detail;
 using namespace internal;
 
+namespace {
+// `data` may be empty, and then without an address.
+void append_data(vtr::lease& frame, std::span<const std::byte> data) noexcept {
+  const auto room = frame.append(static_cast<std::uint32_t>(data.size()));
+  if (!data.empty())
+    std::memcpy(room.data(), data.data(), data.size());
+}
+} // namespace
+
 stack::ping_awaiter stack::ping(io::ipv6_address to, std::uint16_t identifier,
                                 std::uint16_t sequence, vtr::lease data,
                                 io::cancel_token t) noexcept {
@@ -49,7 +58,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
     if (f.empty())
       return io::error::no_buffer_space;
     std::memcpy(f.append(header).data(), head, header);
-    std::memcpy(f.append(static_cast<std::uint32_t>(data.size())).data(), data.data(), data.size());
+    append_data(f, data);
     finish_ipv4(f, ip::proto::icmp, cfg_.ip.address, dst, ttl);
     send_ipv4(std::move(f), dst);
     return {};
@@ -84,7 +93,7 @@ io::error stack::send_echo(const io::ipv6_address& to, std::uint16_t id, std::ui
   if (f.empty())
     return io::error::no_buffer_space;
   std::memcpy(f.append(header).data(), head, header);
-  std::memcpy(f.append(static_cast<std::uint32_t>(data.size())).data(), data.data(), data.size());
+  append_data(f, data);
   finish_ipv6(f, ip::v6::next::icmp6, src, to, hops, 0, label);
   (void)send_ipv6(std::move(f), to);
   return {};
@@ -133,7 +142,8 @@ bool echo_code::deliver(stack& s, const io::ipv6_address& from, std::span<const 
   const std::size_t room = p.l_.tailroom();
   p.reply_.truncated = body.size() > room;
   p.reply_.size = p.reply_.truncated ? room : body.size();
-  std::memcpy(p.l_.spare().data(), body.data(), p.reply_.size);
+  if (p.reply_.size != 0) // an empty lease has no address to copy to
+    std::memcpy(p.l_.spare().data(), body.data(), p.reply_.size);
   p.l_.commit(static_cast<std::uint32_t>(p.reply_.size));
   p.reply_.source = from;
   p.reply_.identifier = id;

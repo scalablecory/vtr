@@ -9,15 +9,24 @@
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/io/cancel.hpp>
-#include <vtr/platform/pci_devices.hpp>
+#include <vtr/pci/host.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 
-template <class Chip>
+//
+// For a program on all of its processor cores (net::run_on_every_core):
+//
+//   vtr::platform::multicore<pc_board<vtr::e1000::e1000e_chip, vtr::platform::mmio_again>>
+//
+// with vtr/platform/multicore_board.hpp.
+template <class Chip, class Registers = vtr::platform::mmio>
 class pc_board {
+  using pci_type =
+      vtr::pci::host<vtr::platform::config_access, Registers, vtr::platform::identity_dma>;
+
 public:
-  using card_type = vtr::e1000::card<Chip, vtr::platform::pci_machine, vtr::exec::executor>;
+  using card_type = vtr::e1000::card<Chip, pci_type, vtr::exec::executor>;
 
   pc_board() { lines_.set_sink(&interrupts_); }
   pc_board(const pc_board&) = delete;
@@ -62,6 +71,7 @@ private:
   vtr::exec::interrupt_source interrupts_{loop_};
   vtr::platform::interrupt_lines lines_;
   vtr::platform::idle_source idle_;
-  vtr::platform::pci_machine pci_ = vtr::platform::pci_devices();
+  pci_type pci_{vtr::platform::pci_config(), vtr::platform::pci_bridge(), Registers{},
+                vtr::platform::identity_dma{}};
   vtr::platform::entropy entropy_;
 };

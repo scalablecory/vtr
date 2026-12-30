@@ -67,19 +67,27 @@ public:
     if (count_ != frames_.size())
       frames_[(first_ + count_++) % frames_.size()] = std::move(frame);
   }
-  [[nodiscard]] bool deliver() noexcept {
+  // `keeps(frame)`: whether it is for this stack; another core of the machine has it otherwise.
+  template <class Keeps>
+  [[nodiscard]] bool deliver(Keeps keeps) noexcept {
     const std::size_t now = count_; // what these cause waits for the next time
     for (std::size_t i = 0; i < now; ++i) {
       lease frame = std::move(frames_[first_]);
       first_ = (first_ + 1) % frames_.size();
       --count_;
-      if (asks_where(frame.bytes()))
+      if (asks_where(frame.bytes())) {
         answer(frame);
-      else
+      } else {
         turn_round(frame.bytes());
+        if (!keeps(std::span<const std::byte>(frame.bytes())))
+          continue;
+      }
       machine_->input(std::move(frame), true);
     }
     return now != 0;
+  }
+  [[nodiscard]] bool deliver() noexcept {
+    return deliver([](std::span<const std::byte>) noexcept { return true; });
   }
   [[nodiscard]] bool empty() const noexcept { return count_ == 0; }
 

@@ -29,15 +29,16 @@ program that has an operating system. [USAGE.md](USAGE.md) shows it in use.
 
 API: `vtr/net/stack.hpp` (`stack`, `protocol_stack`, `tcp_stream`, `tcp_listener`,
 `tcp6_stream`, `tcp6_listener`; `udp_socket` and `udp6_socket` from
-`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp`
-(`stack_config`, `stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`,
-`ipv6_config`), `vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`),
-`vtr/net/device.hpp` (`attach_device`, `receive_loop`, `steered_receive_loop`),
-`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/segmentation.hpp`
-(`segment_tcp_frame`, `complete_checksum`), `vtr/net/host_adapters.hpp`
-(`dhcp_host_adapter`, `dhcp6_host_adapter`, `link_local_host_adapter`),
-`vtr/net/stack_stats.hpp` (`stack_stats`), `vtr/net/legacy.hpp` (`net::legacy`),
-`vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`: what a connect or write waits on).
+`vtr/net/udp_sockets.hpp`, which it includes), `vtr/net/stack_config.hpp` (`stack_config`,
+`stack_limits`, `stack_protocols`, `protocols_of`, `tcp_pools`, `ipv6_config`),
+`vtr/net/tcp_buffer_pools.hpp` (`tcp_buffer_pools`), `vtr/net/device.hpp`
+(`attach_device`, `receive_loop`, `sorting_receive_loop`, `steered_receive_loop`),
+`vtr/net/steering.hpp` (`flow_steering`, `steer`), `vtr/net/known_frame.hpp` (`knows_frame`),
+`vtr/net/segmentation.hpp` (`segment_tcp_frame`, `complete_checksum`),
+`vtr/net/host_adapters.hpp` (`dhcp_host_adapter`, `dhcp6_host_adapter`,
+`link_local_host_adapter`), `vtr/net/stack_stats.hpp` (`stack_stats`),
+`vtr/net/legacy.hpp` (`net::legacy`), `vtr/net/tcp_waits.hpp` (`tcp_wait`, `tcp_watch`:
+what a connect or write waits on).
 
 Examples: `examples/netstack_first.cpp` (a page served over TCP to a laptop on a
 simulated cable), `examples/netstack_sensor.cpp` (two machines put together by hand, UDP
@@ -45,7 +46,7 @@ only, over a lossy cable), `examples/netstack_trouble.cpp` (each failure a progr
 with how long it takes) and `examples/netstack_example.cpp` (frames in and out with no
 device or executor: the pay-for-use gate's program).
 
-Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`)
+Untrusted input: frames from the network, fuzzed by its own target (`netstack_input_fuzz`; IPv6 by `netstack_input6_fuzz`; `knows_frame` by `netstack_known_frame_fuzz`)
 Footprint gate: `netstack_footprint`, `netstack_udp_only`, `netstack_all_protocols`, `netstack_ipv6_linked`, `m1_footprint_tap`, `m1_footprint_uefi` (the M1 images: IPv4 with TCP, no IPv6 symbol, from the list `netstack_ipv6_linked` shows matching)
 Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.md`, `rfc791.md`,
 `rfc792.md`, `rfc826.md`, `rfc1122.md`, `rfc2236.md`, `rfc3376.md`, `rfc3442.md`, `rfc3810.md`,
@@ -75,13 +76,15 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
-  `packet_device` to a stack (`steered_receive_loop` for per-core stacks), and
-  `receive_loop`'s `after`, a callable it calls after each frame the stack took
+  `packet_device` to a stack (`steered_receive_loop` for per-core stacks,
+  `sorting_receive_loop` for a stack that does not get every frame), and `receive_loop`'s `after`, a callable it calls after each frame the stack took
   (`no_input_hook` by default: no call);
   `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
   option's ARP broadcast, decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
   stack a frame belongs to when per-core stacks share an address.
+- `include/vtr/net/known_frame.hpp`: `knows_frame`, whether a stack has a connection, a
+  listener or a socket for a frame, or would refuse it.
 - `include/vtr/net/segmentation.hpp`: software TCP segmentation and checksum completion,
   the reference for devices with offload.
 - `include/vtr/net/host_adapters.hpp`: `dhcp_host_adapter`, `dhcp6_host_adapter`,
@@ -143,6 +146,7 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
 - `src/stack_udp.cpp`: UDP send (one body, `send_as`, that `send_to` and `send_from`
   share; `send_from`'s check of the source, linked only by a program that calls it, a
   DHCP client over the native stack), receive and close.
+- `src/known_frame.cpp`: `knows_frame`, linked only by a composition of several stacks.
 - `src/stack_echo.cpp`: `stack::ping` and its replies, linked only by a composition that
   pings.
 - `src/stack_ipv6.cpp`: the IPv6 interface, addresses and their duplicate address
@@ -717,17 +721,18 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 ## Verification
 
 - `netstack_test` (75 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
-  `netstack_ipv4_test`,
-  `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
-  `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
-  (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer,
-  with loss, duplication, jitter and corruption; the stream and datagram contract suites;
-  ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the tables and connection
-  chunks, buffers leased and refused, owned writes, send marks, per-core steering.
+  `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
+  features off), `netstack_tso_test`, `netstack_known_frame_test` (5, each frame held
+  against what the stack then does with it) and `netstack_steering_test`: simulated hosts
+  on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven
+  from a raw peer, with loss, duplication, jitter and corruption; the stream and datagram
+  contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU, address defense, the
+  tables and connection chunks, buffers leased and refused, owned writes, send marks,
+  per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,
-  `netstack_segmentation_fuzz`, `netstack_steering_fuzz`.
+  `netstack_segmentation_fuzz`, `netstack_steering_fuzz`, `netstack_known_frame_fuzz`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
   `tests/mutations.json`. Two defensive mutations survive as expected: destruction of
   resource-empty IPv6 tables, and redundant clearing of an unselected TCP connection

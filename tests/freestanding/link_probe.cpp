@@ -93,6 +93,7 @@
 #include <vtr/signal_filter/section.hpp>
 #include <vtr/spi/sim.hpp>
 #include <vtr/spi/spi.hpp>
+#include <vtr/sync/guarded.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/tcp/limited_connection.hpp>
 #include <vtr/tcp/tcp.hpp>
@@ -424,6 +425,11 @@ int vtr::platform::app_main() noexcept {
     return 23;
   if (!colors_agree())
     return 27;
+  // An object of all cores, which no thread library is behind here.
+  static sync::guarded<int> shared{27};
+  shared.with([](int& it) { ++it; });
+  if (shared.with([](const int& it) { return it; }) != 28)
+    return 28;
   platform::print("freestanding link probe ok\n");
   return 0;
 }

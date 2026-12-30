@@ -106,11 +106,49 @@ struct steering_stats {
   std::uint64_t dropped = 0;   // fragmented TCP (net/steering.hpp)
 };
 
+// receive_loop for a stack that does not get every frame: only one for which
+// `keeps(frame, l4_checksum_ok)` is true, a function that does with the others what is to be done.
+// It is called on this core and must not block.
+template <io::packet_device D, class Keeps>
+  requires std::is_nothrow_invocable_r_v<bool, Keeps&, std::span<const std::byte>, bool>
+vtr::task<void> sorting_receive_loop(stack& on, D& device, buffer_pool& rx_pool, Keeps keeps,
+                                     io::cancel_token stop) {
+  time::duration pool_wait = detail::rx_retry_delay;
+  while (!stop.requested()) {
+    vtr::lease into = rx_pool.try_acquire();
+    if (into.empty()) {
+      co_await on.rx_pool_backoff(pool_wait);
+      pool_wait = std::min(pool_wait * 2, detail::rx_pool_max_delay);
+      continue;
+    }
+    pool_wait = detail::rx_retry_delay;
+    io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
+    try {
+      got = co_await device.receive(std::move(into), stop);
+    } catch (const vtr::failure& failed) { // as receive_loop
+      got.status = std::unexpected(failed.code());
+    }
+    if (!got.status) {
+      if (got.status.error() == io::error::canceled || got.status.error() == io::error::closed ||
+          stop.requested())
+        co_return;
+      co_await on.device_backoff();
+      continue;
+    }
+    bool checksum_ok = false;
+    if constexpr (requires { device.rx_checksum_ok(); })
+      checksum_ok = device.rx_checksum_ok();
+    if (keeps(std::span<const std::byte>(got.buffer.bytes()), checksum_ok))
+      on.input(std::move(got.buffer), checksum_ok);
+  }
+}
+
 // receive_loop for core `self` of several stacks sharing one address (net/steering.hpp):
 // each frame `s` does not own goes to `forward(core, frame, l4_checksum_ok)`, which hands a
 // copy to that core's stack (and may drop it when that core has no room: a full queue is
 // loss, which TCP repairs, never a wait); a frame for every core goes to each other core
-// and then to `s`. `forward` is called on this core and must not block.
+// and then to `s`. `forward` is called on this core and must not block. `fs` and `stats` outlive
+// the task.
 template <io::packet_device D, class Forward>
 vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const flow_steering& fs,
                                      std::uint16_t self, Forward forward, steering_stats& stats,
@@ -119,50 +157,27 @@ vtr::task<void> steered_receive_loop(stack& s, D& d, buffer_pool& rx_pool, const
   // flows a core opens are steered to another (review P9D-7).
   VTR_ASSERT(fs.cores >= 1 && self < fs.cores && s.flow_shares() == fs.cores &&
              s.flow_share() == self);
-  time::duration pool_wait = detail::rx_retry_delay;
-  while (!t.requested()) {
-    vtr::lease l = rx_pool.try_acquire();
-    if (l.empty()) {
-      co_await s.rx_pool_backoff(pool_wait);
-      pool_wait = std::min(pool_wait * 2, detail::rx_pool_max_delay);
-      continue;
-    }
-    pool_wait = detail::rx_retry_delay;
-    io::completion<std::size_t> got{std::unexpected(io::error::io_failure), {}};
-    try {
-      got = co_await d.receive(std::move(l), t);
-    } catch (const vtr::failure& f) { // as receive_loop
-      got.status = std::unexpected(f.code());
-    }
-    if (!got.status) {
-      if (got.status.error() == io::error::canceled || got.status.error() == io::error::closed ||
-          t.requested())
-        co_return;
-      co_await s.device_backoff();
-      continue;
-    }
-    bool csum_ok = false;
-    if constexpr (requires { d.rx_checksum_ok(); })
-      csum_ok = d.rx_checksum_ok();
-    const std::span<const std::byte> frame = got.buffer.bytes();
+  const auto keeps = [&fs, &stats, self, forward = std::move(forward)](
+                         std::span<const std::byte> frame, bool checksum_ok) mutable noexcept {
     const steer_result r = steer(fs, frame);
     if (r.to == steer_to::drop) {
       ++stats.dropped;
-      continue;
+      return false;
     }
     if (r.to == steer_to::owner && r.core != self) {
       ++stats.forwarded;
-      forward(r.core, frame, csum_ok);
-      continue;
+      forward(r.core, frame, checksum_ok);
+      return false;
     }
     if (r.to == steer_to::every_core) {
       ++stats.broadcast;
       for (std::uint16_t i = 0; i < fs.cores; ++i)
         if (i != self)
-          forward(i, frame, csum_ok);
+          forward(i, frame, checksum_ok);
     }
-    s.input(std::move(got.buffer), csum_ok);
-  }
+    return true;
+  };
+  return sorting_receive_loop(s, d, rx_pool, keeps, t);
 }
 
 } // namespace vtr::net

@@ -8,6 +8,7 @@
 #include <exception>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sync/detail/listener.hpp>
+#include <vtr/sync/detail/sharing.hpp>
 #include <vtr/time/time.hpp>
 
 namespace vtr::sync::detail {
@@ -21,9 +22,6 @@ struct place {
     return {file, line};
   }
 };
-
-// An address that no other thread has that runs now.
-[[nodiscard]] const void* this_thread() noexcept;
 
 // How long an end waits for a thread before it says so, and who gets the line. For tests; read
 // on the loop's thread. The usual ones: three seconds, and the standard error.

@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `multicore_board.hpp`: `multicore<Board>`, a board for `net::run_on_every_core` out of
+  one for `net::machine` (decision 0289). A `Board` with a type `other_core` says itself
+  what the further cores have, as `hv::board` does.
 - `runtime_bench` times `memset`, and `memcpy` and `memcmp` at 18 sizes from 0 to 4 KiB,
   on a cache line and one byte past it. It also checks that `memset` writes its bytes and
   no others.
