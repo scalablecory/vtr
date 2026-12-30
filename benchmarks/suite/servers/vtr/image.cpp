@@ -6,6 +6,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/net_config/watched_board.hpp>
 #include <vtr/platform/multicore_board.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/time/time.hpp>
@@ -62,7 +63,8 @@ void print_line(std::string_view line) {
 } // namespace
 
 int vtr::platform::app_main() noexcept try {
-  static platform::multicore<pc_board<e1000::e1000e_chip, platform::mmio_again>> pc;
+  using board = pc_board<e1000::e1000e_chip, platform::mmio_again>;
+  static net::watched_board<platform::multicore<board>> pc;
   static pc_clock clock(pc.loop());
   return shop::run_image(pc, clock, &print_line);
 } catch (const std::exception& e) {

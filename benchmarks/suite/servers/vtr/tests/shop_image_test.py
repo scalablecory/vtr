@@ -150,6 +150,35 @@ class ShopImage(unittest.TestCase):
         for secret in (JOINERS, MACHINES):
             self.assertNotIn(secret.hex(), text)
 
+    def each_core_says_how_long_it_computes(self, web, cores):
+        """Little of the time while nobody calls, and more for one core while somebody does."""
+        client = http.client.HTTPConnection('127.0.0.1', web, timeout=20)
+        self.addCleanup(client.close)
+
+        def ask(path):
+            client.request('GET', path)
+            return client.getresponse().read()
+
+        def shares(meanwhile):
+            before = json.loads(ask('/counters'))['busy_ns']
+            meanwhile()
+            after = json.loads(ask('/counters'))['busy_ns']
+            self.assertEqual((len(before), len(after)), (cores, cores))
+            for (_, first), (_, last) in zip(before, after):
+                self.assertGreater(last - first, 0.9e9)  # each core's clock went on
+            return [(busy - was) / (last - first)
+                    for (was, first), (busy, last) in zip(before, after)]
+
+        def call_for_a_second():
+            until = time.monotonic() + 1
+            while time.monotonic() < until:
+                ask('/plaintext')
+
+        idle, called = shares(lambda: time.sleep(1)), shares(call_for_a_second)
+        self.assertTrue(all(0 < share < 0.3 for share in idle), idle)
+        self.assertTrue(all(0 < share <= 1 for share in called), called)
+        self.assertGreater(max(called), 2 * max(idle), (idle, called))
+
     def test_on_four_cores_each_has_a_port_for_the_joiner_and_one_word_ends_all(self):
         web, = free_ports(1)
         first = ports_in_a_row(4)
@@ -159,6 +188,7 @@ class ShopImage(unittest.TestCase):
         machine.line(r'address 10\.0\.2\.15 at \d+ ms since power-on')
         lines = [line for line in machine.said if re.match('cores|address', line)]
         self.assertEqual(lines[0], 'cores 4')
+        self.each_core_says_how_long_it_computes(web, 4)
 
         joiners = [self.call(first + core) for core in range(4)]
         for joiner in joiners:
@@ -196,6 +226,8 @@ class ShopImage(unittest.TestCase):
         last.close()
         machine.line('shop: ended', 20)
         machine.process.wait(20)
+        # All were to end, so nobody is told that others may go on.
+        self.assertNotIn('others may still serve', '\n'.join(filter(None, machine.said)))
 
     def test_without_a_joiner_it_calls_the_databases_itself(self):
         with socket.create_server(('127.0.0.1', 0)) as postgres:

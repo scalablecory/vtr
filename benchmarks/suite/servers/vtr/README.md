@@ -81,6 +81,23 @@ ports from PORT on, one for each core. It then takes eight cores at most, and a 
 49152 on: a connection there comes to the core that listens, whatever its other end is.
 The machine never takes one of these ports for a connection of its own.
 
+There is no system to ask how much an image computes, so its `/counters` say how long each
+core was busy (`net::watched_board`). Beside it, what Linux counted for the vCPU's thread
+under KVM, for 5 s each on a shared computer (2026-12-29, core 0 of 4, which has the
+network card; `/plaintext`):
+
+| Requests a second | The image says | Linux: computed | and stood in line for a processor |
+|---|---|---|---|
+| none | 0.1 % | 0.4 % | 0.1 % |
+| 1,969 | 19.5 % | 33.0 % | 0.8 % |
+| 10,033 | 82.8 % | 87.8 % | 0.3 % |
+| 14,375, all that it could | 98.2 % | 87.0 % | 0.9 % |
+
+So at low load the host computes more for the machine than the machine sees, and at full
+load the machine counts as busy some time in which its thread waited in QEMU. With one
+core, whose thread other programs kept from its processor for 41 % of the time, the
+image said 100.0 % and Linux 57.2 %.
+
 `shop_image_qemu` starts the image and plays the databases' side,
 `joined_network_test` tries `--parked` against callers of every kind, and
 `tally_in_image_test` the counters of all cores.
