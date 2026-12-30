@@ -426,6 +426,9 @@ for each core. For the owner: point it at any server and read the table.
         in the same way for each server and writes them for `suite.py --settings`.
   - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
         alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
+  - [ ] No number of TechEmpower's rows counts before it has looked over their database
+        calls for ASP.NET Core and vtr, by one rule and with 18 and 100 in its list: part
+        of the baseline. Tokio keeps its entry's, one for each processor.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
@@ -523,9 +526,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] One server after another at the same port in one run ([the case and a
           proposal](adhoc/phase-12r-details.md#one-server-after-another-at-one-port)).
-    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
-          ends its server; a line says so. Another core could take it, and until then the
-          page for a foreign name could lead to an address.
+    - [ ] The name of `web::found_as` is lost when [its core alone
+          ends](adhoc/phase-12r-details.md#when-one-core-alone-ends-its-server).
     - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
           time that all cores close and open it again (85 MiB after 1,500).
     - [ ] [What was not tried](adhoc/phase-12r-details.md#not-tried-on-every-core): four
@@ -563,11 +565,8 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
-    - [x] `http3`: an object for each request, and an end with two signals
-          (`http3_for_one_test`).
-    - [x] `web::h3` on one core, for 256 connections at once (decision 0289 items 27 to
-          29; `web_server_h3_test`). Who does not finish or has vanished gives the place
-          back (`web_server_h3_gone_test`).
+    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
+          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
     - [ ] Places that grow, with 10,000 quiet connections.
     - [ ] Forged datagrams close TCP's places too, and three smaller ones
           ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).

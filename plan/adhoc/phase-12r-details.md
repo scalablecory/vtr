@@ -26,6 +26,12 @@ server that others still have, or `serve` throws. Proposal: the n-th `serve` at 
 on one core belongs to the n-th on the others. One core's end as the end of all was built
 without that and taken out (decision 0289 item 19).
 
+## When one core alone ends its server
+
+The name of `web::found_as` goes with the core that has it when that core alone ends its
+server; a line says so. Another core could take it, and until then the page for a foreign
+name could lead to an address.
+
 ## What is open of HTTP/3 on one core
 
 Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
