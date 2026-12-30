@@ -518,11 +518,14 @@ warm-up (2026-12-30, load 5 to 7, normal priority), with the server's and Postgr
 logs read after each. Whether a busy PC brings it is not known.
 
 **The three servers** (read in the sources, not run): a call waits for a free connection
-15 s at Tokio, 15 s at ASP.NET Core (Npgsql's default) and 30 s at vtr
-(`database_config::within`), then it is a 503 for each. When one new connection cannot be
+15 s at Tokio, 15 s at ASP.NET Core and 30 s at vtr (`database_config::within`), then it
+is a 503 for each. ASP.NET Core's and vtr's are their libraries' defaults: Npgsql 11.0.0
+has `DefaultTimeout = 15`, which covers the wait for a free connection too (its source,
+`PoolingDataSource.cs`). Tokio's is our shop's (`CONNECT_PATIENCE`): it sets the pool's
+`wait_timeout`, without which deadpool has no limit. When one new connection cannot be
 made, Tokio's pool and Npgsql fail the call that asked for it. vtr's lets it wait for
-another connection as long as one is there (`pool::not_opened`). The contract names none
-of these waits. No server was changed.
+another connection as long as one is there (`pool::not_opened`). The contract makes no
+rule of it and names the three numbers (the lead, 2026-12-30). No server was changed.
 
 **What a page shows of it:** a wrong answer fails the whole start, for every server alike.
 A trial leaves the row out. A measurement makes the turn again once, and until now its
@@ -823,8 +826,9 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
 | ASP.NET Core, Linux | 2,494 | 2.26 s | 70.9 to 134 MB | 642 to 650 | 22,563 | 6.85 MB |
 | ASP.NET Core, `--windows` | 2,218 | 1.86 s | 53.8 to 107 MB | 1,073 to 1,077 | 20,052 | 6.06 MB |
 
-- **Its commands,** at a commit whose programs are built, from a quiet computer (the run
-  waits two minutes for a load under 2, then refuses):
+- **Its commands on the PC,** at a commit whose programs are built, on a quiet computer
+  (the run waits two minutes for a load under 2, then refuses). The Linux computer's is in
+  [its page](../briefs/linux-baseline.md#the-long-run):
 
   ```sh
   taskset -c 0,2,4,6,8,10,12,14 python3 -u benchmarks/suite/suite_long.py \
@@ -833,8 +837,10 @@ nothing of the servers. Each ran to the end; the programs wrote no byte of their
       build/res/long-windows --division 1/2/4 --windows
   ```
 
-  With `--servers vtr` one server alone, and with `--settings FILE` what `connections.py`
-  has found for it. About 24 minutes for each server, twice that for one with a doubt.
+  With `--servers vtr` one server alone. `--settings FILE` takes what `connections.py`
+  found for the same division; without it each server has 20 connections to PostgreSQL,
+  and the page says so. About 24 minutes for each server, twice that for one with a doubt.
+  What the servers printed is in the folder, in `said-NAME.txt`.
 - **The disk:** an order leaves 274 bytes in the tables; PostgreSQL's log keeps up to
   about 4 GB, and the customers' cold sessions take 0.6 GB. A run refuses to start with
   less than 9.6 GB free on one server processor. All of it is on the databases' disk, and

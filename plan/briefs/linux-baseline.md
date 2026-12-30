@@ -98,6 +98,9 @@ changes nothing. For the rest of the computer they change this:
 A curl with HTTP/3 has no package and is not needed: the load tool measures and checks
 HTTP/3, and `build` says once that the contract's cases by HTTP/3 are not run.
 
+**Room:** the steps after `contract` refuse to begin with less than 5 GB of free disk, and
+all of them but `check` with less than 3 GB of free memory.
+
 What vtr itself is built with is not in the list, since this computer builds vtr already.
 Tokio's build takes its `cc`.
 
@@ -131,9 +134,18 @@ send its message, and `--servers vtr,tokio` compares two meanwhile.
   between `--try` and the measurement. The old one is refused before the first step, or
   after the build when there is one.
 - **It became busy meanwhile:** the page names the programs. When its first line says that
-  its numbers say nothing, take a new folder: what is there is not measured again.
-- **A server fails in a start:** that turn is made once more at the end. When it fails
-  again, the page has the reason in place of its numbers.
+  its numbers say nothing, take a new folder: what is there is not measured again. The
+  step `connections` ends when that happens in it, and the same command makes only the
+  starts again that were not quiet.
+- **A server fails in a start:** that turn is made once more at the end, with all servers,
+  and the page names the start and the reason. When it fails again, the page has the
+  reason in place of its numbers.
+- **To see why it failed,** read `said-tokio.txt` (`said-vtr.txt`, `said-aspnet.txt`)
+  beside the page: what the server and memcached printed last in each start, and what
+  PostgreSQL called an error, under a line with the time at which that start ended. Good
+  starts are in it too, and one that printed nothing has no line. The numbers of the
+  failed start and what the load tool said are in the folder `failed` there. Send both.
+  The folders of `trial`, `check` and `connections` have such files too.
 - **A server does not do what the contract says:** `contract` ends the command, names the
   case, and has the output of all cases in its folder. Send it. `measure` begins with the
   same question for a shop that has other settings by then, a minute for each. One that
@@ -142,11 +154,27 @@ send its message, and `--servers vtr,tokio` compares two meanwhile.
 - **vtr by HTTP/3** has limits still. They stand on the page and in the check's table as
   what cannot be asked, and end no step.
 
-`python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 --settings
-build/res/baseline/connections/settings.json` is not part of it: 20 minutes of each server
-by HTTPS, for what grows or slows down. It needs the settings that `connections` found.
-With `--try` it takes a minute of each; before the measurement give it those of the trial,
-`build/res/baseline/try-connections/settings.json`.
+## The long run
+
+This is not part of the command above. It loads each server for 20 minutes by HTTPS, and
+says which became slower, kept more and more memory, stood still or filled the disk:
+
+```sh
+python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 \
+    --settings build/res/baseline/connections/settings.json
+```
+
+- **After the step `connections`,** which finds these settings, for the same division. To
+  try it before, add `--try`, take the trial's settings
+  (`build/res/baseline/try-connections/settings.json`) and another folder: a minute of
+  load for each server.
+- **About 75 minutes** on a quiet computer, 24 for each server and a little. A server with
+  a doubt runs a second time at the end, so it can be twice that. Ctrl+C and the same
+  command go on here too, with the run that was broken off from its beginning.
+- **It needs about 10 GB of free disk** with one server processor and says so when there
+  is less. The next start of any part of the suite gives that room back.
+- **The result** is `build/res/long/page.txt`, a sentence or more for each server at its
+  top. "IN BOTH RUNS" is a finding; "once in two runs" may be chance.
 
 ## How to read the page
 

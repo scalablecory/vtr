@@ -237,6 +237,10 @@ and 20 sign-ins.
 
 Both are reached over plain TCP; PostgreSQL asks for the password by SCRAM-SHA-256.
 
+How long a call may wait for a free connection to PostgreSQL is no rule here: 30 s at vtr
+and 15 s at ASP.NET Core, the defaults of their libraries, and 15 s at Tokio, set by the
+shop, since its pool has no limit of its own.
+
 ## A ninth call, for the tool alone
 
 `GET /counters`, without a token, asked before and after a run. During one the load tool
