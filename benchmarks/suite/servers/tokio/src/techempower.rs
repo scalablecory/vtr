@@ -20,7 +20,7 @@ use crate::{
     AppState,
     calls::{Answer, Query},
     error::Failure,
-    store::Store,
+    store::{Store, to_its_end},
 };
 
 const ROWS: usize = 10_000;
@@ -183,8 +183,11 @@ async fn updates(
     for world in &mut worlds {
         world.random_number = random();
     }
-    shop.store.renew(&worlds).await?;
-    Ok(Json(worlds))
+    to_its_end(async move {
+        shop.store.renew(&worlds).await?;
+        Ok(Json(worlds))
+    })
+    .await
 }
 
 async fn cached_queries(

@@ -79,7 +79,7 @@ pub async fn begin(shop: AppState, customer: Customer) -> Result<LoginAnswer, Fa
     })
 }
 
-pub async fn end(shop: AppState, token: &TokenHash) -> Result<(), Failure> {
+pub async fn end(shop: AppState, token: TokenHash) -> Result<(), Failure> {
     shop.store.sign_out(&token.0).await?;
     shop.cache.delete(&token.key()).await;
     Ok(())

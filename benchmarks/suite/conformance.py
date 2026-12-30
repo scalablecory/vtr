@@ -876,6 +876,36 @@ class Database(Case):
         self.until(5, lambda: not self.connections('idle in transaction%'))
         self.assertEqual(self.left_and_sold(401), before)
 
+    def test_a_client_that_goes_while_it_writes_holds_up_nobody(self):
+        """Its statement goes on, and nobody else's waits behind it on the same connection."""
+        gone, order = range(900, 903), {'lines': [{'product_id': 5, 'quantity': 1}]}
+
+        def password(customer):
+            return written({'email': 'customer%d@shop.test' % customer,
+                            'password': 'password-%d' % (customer % 10)})
+        customers = ', '.join(map(str, gone))
+        # With the rows whose lock holds each up: a new session asks for its customer's.
+        calls = [('customers where id in (%s)' % customers, b'POST', b'/login', password),
+                 ('sessions where customer_id in (%s)' % customers, b'POST', b'/logout')]
+        if shop.ask('GET', '/updates?queries=1').status == 200:  # a call of the other part
+            calls.append(('world', b'GET', b'/updates?queries=1'))
+        for rows, *call in calls:
+            with self.subTest(call=call[1]), shop.data.session() as other:
+                other.stdin.write('begin; select count(*) > 0 from (select from %s for update) l;\n'
+                                  % rows)
+                other.stdin.flush()
+                self.assertEqual(other.stdout.readline(), 't\n')
+                with self.asking_many(gone, *call):
+                    self.until(10, lambda: self.connections('active') == len(gone))
+                for _ in range(10):  # one after the other: a pool may lend what came back last
+                    self.assertEqual(shop.ask('POST', '/orders', token_of(910), order).status, 201)
+                self.assertLessEqual(self.connections(), 20)
+            self.until(5, lambda: not self.connections('active'))
+        # And they are signed out: the contract's call 2 deletes the row, and then the key.
+        for customer in gone:
+            self.until(5, lambda customer=customer: shop.ask(
+                'GET', '/me', token_of(customer)).status == 401)
+
     def test_no_more_connections_than_it_was_told(self):
         with concurrent.futures.ThreadPoolExecutor(40) as pool:
             answers = list(pool.map(lambda n: shop.ask('GET', '/products?category=1',

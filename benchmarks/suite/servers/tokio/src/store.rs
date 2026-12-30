@@ -280,15 +280,10 @@ impl Store {
         let (ids, quantities): (Vec<_>, Vec<_>) = wanted.into_iter().unzip();
 
         let lent = self.lend().await?;
-        // A task of its own, which goes on when the request's client has gone. PostgreSQL would
-        // go on with the statement anyway, and closing its connection would let the pool open
-        // another beside it, above the limit.
-        tokio::spawn(transact(lent, customer, ids, quantities))
-            .await
-            .expect("an order does not panic")
+        to_its_end(transact(lent, customer, ids, quantities)).await
     }
 
-    /// One statement that is a transaction by itself.
+    /// One statement that is a transaction by itself. For who calls it through [`to_its_end`].
     pub async fn write(
         &self,
         statement: &str,
@@ -324,6 +319,14 @@ impl Store {
             .fetch_add(since.elapsed().as_nanos() as u64, Relaxed);
         Ok(lent?)
     }
+}
+
+/// Work that writes, in a task of its own, which goes on when the request's client has gone.
+/// PostgreSQL would go on with the statement anyway. Its connection, back in the pool before the
+/// answer, would let the next one who writes wait behind it; closed, it would let the pool open
+/// another beside it, above the limit.
+pub async fn to_its_end<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
+    tokio::spawn(work).await.expect("what writes does not panic")
 }
 
 /// An order, whose ids are sorted.
