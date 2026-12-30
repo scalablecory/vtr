@@ -297,7 +297,9 @@ Every limit is a template argument or a config value; the defaults:
   5.1; a view with fewer starts failed). A server's connection with it and its 100 stream
   slots is 108,392 bytes (GCC 14, the usage guide's station handler over a TCP stream), in
   the connection's coroutine frame. It looks only at the places up to the last one that a
-  stream is in: with one request at a time that is one of the 100.
+  stream is in: with one request at a time that is one of the 100. That bound falls when
+  the next stream opens, so after 100 requests at once a connection looks at 100 places
+  until it is asked again.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
   32 CONTINUATION frames per block, a reset budget of 200 resets of unfinished streams,
   the peer's and those its frames make us send (CVE-2023-44487 and CVE-2025-8671; one
@@ -390,7 +392,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   connection refused in turn (6 cases of `http2_refused_frame_test`); bodies past the
   buffers, ALTSVC (7 cases of `http2_altsvc_test`), the written-stream hook (3 cases of
   `http2_told_test`) and the places that a connection looks at (5 cases of
-  `http2_places_test`).
+  `http2_places_test`), also against the plain way over random steps (3 cases of
+  `http2_places_random_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).
 - Fuzz targets `http2_connection_fuzz` and `http2_hpack_fuzz`; the usage guide's examples
