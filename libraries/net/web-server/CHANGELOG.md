@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::h3`: HTTP/3 beside the versions over TCP, on the UDP port of the same number, with
+  the same routes, limits, times and end, on one core and for 256 connections at once.
+  `examples/next_bus.cpp` and a section of the guide show it.
+- New hazards: "Over HTTP/3 a request's head has no limit on its time" and "HTTP/3 needs a
+  UDP port too".
 - `web::h2`: HTTP/2 beside HTTP/1.1 at the same port, over https and, for clients that
   begin with it, without. `web::limits::requests`
   counts each request of a connection, and a password lets in the request that has it.

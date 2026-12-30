@@ -4,8 +4,9 @@
 - Date: 2026-12-28
 - Phase: 12r (batches 7 and 8)
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
-  `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/web-server/`,
-  `hal/linux/net-linux/`, `hal/windows/net-windows/`, `hal/windows/iocp/`
+  `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/http3/`,
+  `libraries/net/web-server/`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
+  `hal/windows/iocp/`
 
 ## Context
 
@@ -157,6 +158,18 @@ HTTP/2 on it, with the option `web::h2`:
   reads and writes, so that a client which takes its answer a byte at a time cannot hold
   the server.
 
+HTTP/3 with the option `web::h3`, on one core so far:
+
+- **27.** It is served beside the versions over TCP, never alone: at the UDP port of the
+  same number, with the certificate of `web::https`, and each answer over TCP names it
+  (`Alt-Svc`, for an hour). Who finds no way through UDP, or no place, still has a server.
+  So a refusal there is short: the endpoint's, without a page.
+- **28.** Limits, times, password, refusals, lines and the end are those of the other
+  versions, and connections and requests of all count together. A request has a handler
+  object of its own (`http3`'s `for_one`), as over HTTP/2.
+- **29.** On more than one core it is refused at the start, instead of being served by one
+  of them in silence. The first form has 256 places, taken at the start.
+
 What of decision 0029 is amended, for hosted programs that run this way:
 
 - **13.** Item 1: the threads are not bound to processors. Tokio and .NET do not bind
@@ -186,7 +199,8 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/3.
+- Not built yet: HTTP/3 on several cores, places for its connections that come with them,
+  and `times::head` for its requests.
 - **Open for HTTP/3:** a new client that waits behind a core that computes, while other
   cores sleep. Over TCP one thread deals connections out, which ends that. Over UDP the
   system's hash chooses the core, and to give the client to another costs a copy for each
@@ -220,6 +234,10 @@ What of decision 0029 is amended, for hosted programs that run this way:
   versions, clients that go, take requests back or stop in the middle of the first bytes
   or of a head, no memory, and the end. In `http2`, `http2_refused_frame_test` refuses
   the frames of a connection one after another.
+- For items 27 to 29 `web_server_h3_test`, `web_server_h3_memory_test` and, over the
+  sockets of Linux and Windows, `web_server_h3_system_test`; in `http3`
+  `http3_for_one_test`. The benchmark's shop passes both parts of
+  `benchmarks/suite/conformance.py` over HTTP/3 on Linux, asked by curl.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical

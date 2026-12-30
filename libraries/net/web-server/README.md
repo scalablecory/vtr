@@ -39,6 +39,8 @@ Windows, on a network that a test makes up, and compiles for boards.
 - HTTP/2 beside HTTP/1.1 at the same port with one option, `web::h2`: over https a
   browser sends all its requests at once over one connection. Without https, clients that
   begin with HTTP/2, such as proxies, get it too.
+- HTTP/3 beside them with one option more, `web::h3`, on one core: the server's answers
+  over TCP tell clients of it, and a lost packet then holds up one answer and not all.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `at`, `called`, `limits`, `times`, `tells`, `arenas_from`),
@@ -46,7 +48,7 @@ API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `vtr/web/kept_in.hpp` (`kept_in`); `vtr/web/https.hpp` (`https`), `vtr/web/from_files.hpp`
 (`from_files`, `from_pem`), `vtr/web/kept_identity.hpp` (`kept_identity`),
 `vtr/web/https_error.hpp` (`https_error`); `vtr/web/h2.hpp` (`h2`);
-`vtr/web/password.hpp` (`password`,
+`vtr/web/h3.hpp` (`h3`); `vtr/web/password.hpp` (`password`,
 `password_over_http`), `vtr/web/kept_password.hpp` (`kept_password`),
 `vtr/web/password_error.hpp` (`password_error`); `vtr/web/found_as.hpp` (`found_as`); for
 tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
@@ -61,6 +63,7 @@ Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
 `examples/bills.cpp` (customers who are told apart by a filter),
 `examples/kettle.cpp` (a server beside the program's own work),
 `examples/greenhouse.cpp` (a page that asks for forty things at once, over HTTP/2),
+`examples/next_bus.cpp` (for telephones on a network that loses packets, over HTTP/3),
 `examples/ferry.cpp` (a server on every core),
 `examples/porch_lamp_test.cpp` (testing such a program).
 
@@ -77,6 +80,9 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
   cores count together, tell once and make once.
 - `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
 - `include/vtr/web/h2.hpp`: the option for HTTP/2.
+- `include/vtr/web/h3.hpp`: the option for HTTP/3.
+- `include/vtr/web/detail/over_quic.hpp`, `src/over_quic.cpp`: its UDP port, the places of
+  its connections, the handlers of each request there, the field that tells of it.
 - `include/vtr/web/detail/many_requests.hpp`: a connection of HTTP/2: the handlers of each
   request, and the stream that the server's end cuts.
 - `include/vtr/web/detail/first_bytes.hpp`: without https, which version a connection
@@ -107,6 +113,8 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`, `web_serve
   `.local`, that name while the server runs, and its lines.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
+- `include/vtr/web/detail/watched.hpp`: the program's handler as the server calls it: what
+  it throws, and how many run.
 - `include/vtr/web/detail/front_page.hpp`: a table's first page, and the route that leads
   there from `/`.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
@@ -141,6 +149,13 @@ for requests, and each request 8 KiB, its body and its handler's frame. A reques
 client takes back keeps its place until its handler has ended. `times::head` holds for
 each head and for the client's first settings, and ends the whole connection: nothing
 behind a head that is not whole can be read.
+
+With `web::h3` the server takes the places of 256 connections at its start, some 110 KiB
+of address space each, or fewer if `limits::connections` is less; a handshake has 25 KiB
+more, wiped at its end. A client for whom there is no place is refused at once, and comes
+over TCP; at the end a line says how many there were. `limits` count the connections and
+requests of all versions together. The end is the same as over TCP: who has no request is
+told to go, and one that is running has `times::last_answers`.
 
 With `web::https` each connection has 64 KiB of pages more, for its keys and records,
 wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
@@ -205,6 +220,10 @@ go on, and who comes waits in the system's queue: the accept is tried again each
 a second. On Linux and Windows a line for the user says so, at most once an hour for each
 of the two, with the number of open connections, the limit that is reached and what raises
 it: the network's `why_full(io::error, std::span<char>)`.
+
+With `web::h3` also `state_conflict` for a UDP port that is taken or not allowed, after a
+line that says so, `out_of_space` when there is no memory for its places, and on more than
+one core `invalid_argument` with `cores_error::h3_on_one_core`.
 
 With `web::found_as` a name that is no host name is an `invalid_argument` with an
 `mdns::text_error`. What goes wrong with the name later is a line for the user, one in
@@ -280,6 +299,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **A client that takes its answer slowly is not ended.** `times::sending` ends one that
   takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
   as it likes, in each version of HTTP.
+- **Over HTTP/3 a request's head has no limit on its time.** A client that sends a part of
+  one and stays awake keeps its place, whatever `times::head` says, and 256 of them keep
+  others from HTTP/3. Those come over TCP, where the limit holds.
+- **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
+  with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` the system chooses a
+  free port of TCP, and the one of UDP with that number can be another program's: then the
+  server does not start.
 - **A name under `.local` belongs to nobody.** Every machine on the network can say that it
   is the lamp, and take the name or its visitors. With `web::https` a browser that has the
   certificate notices.
@@ -314,7 +340,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
 
 ## Not supported
 
-- HTTP/3; TLS 1.2.
+- TLS 1.2.
+- HTTP/3 on more than one core, and more than 256 connections over it at once.
+- Over HTTP/3 the program's `answer_refusal` for a head that is too large (431), for a
+  body that is too large for a route that takes it whole (413), and for a request without
+  memory for either (503): these come without a body.
 - Without https, `Upgrade: h2c`: such a request is answered in HTTP/1.1, as RFC 9113 3.1
   wants. A client of HTTP/2 that is one connection too many gets its refusal in HTTP/1.1.
 - Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
@@ -373,6 +403,12 @@ page that asks for the password takes another 5,344 from the pool while it is an
   answered; HEAD without memory; a handler that fails, told.
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream.
+- `web_server_h3_test` (11 cases): the same pages over HTTP/3 and the field that tells of
+  it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
+  and on connections of all versions together; the end with a slow page, one that is too
+  slow, an event stream and a quiet client; a UDP port that is taken, more than one core.
+  `web_server_h3_memory_test` (2 cases): each block refused in turn.
+  `web_server_h3_system_test` (2 cases): the sockets of Linux and Windows.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes
   it, texts in place of files, other names, a chain that is missing, has a gap or another
   order, too early, soon over, and each pair of files
@@ -390,13 +426,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
   core that is late, one that throws, one whose program ends its server, what is refused.
   `web_server_together_test` (18 cases): the same counts and lines step by step.
   `web_server_threads_test` (5 cases, Linux and Windows): with real threads.
-- `web_server_refused_1` to `web_server_refused_24`: an object that no handler takes, one
-  that each core made, a global one, a request's arena or body that all cores would keep,
-  one that a handler or filter would change though it is const, an option that is there
-  twice, a name for a server that others cannot reach, a password that goes over http
-  unsaid, an `answer_refusal` that nobody would call, and `web::at` with a text that is no
-  address and port or beside `web::port` or `web::from_everywhere` do not compile.
-  Mutations: `tests/mutations.json`.
+- `web_server_refused_1` to `web_server_refused_26`: `web::h3` without `web::https`, an
+  object that no handler takes, one that each core made, a global one, a request's arena
+  or body that all cores would keep, one that a handler or filter would change though it
+  is const, an option that is there twice, a name for a server that others cannot reach, a
+  password that goes over http unsaid, an `answer_refusal` that nobody would call, and
+  `web::at` with a text that is no address and port or beside `web::port` or
+  `web::from_everywhere` do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (7 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on, and so for a stranger, for the page's form and
   for a name; no page for a buffer or for a secure connection; no memory to begin.
@@ -405,10 +441,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   https uses the processor's instructions, by its CPU time beside portable code.
 - `porch_lamp_runs`, `porch_lamp_name_runs`, `porch_lamp_https_runs`,
   `porch_lamp_home_runs`, `box_office_runs`, `kettle_runs`, `ferry_runs` and
-  `greenhouse_runs` (forty requests over one connection, and over forty), asked by
-  curl; `porch_lamp_test_runs`. `porch_lamp_signed_runs`: a root, an authority below it
-  and the server's certificate, all made by openssl, and curl, which believes the root
-  alone.
+  `greenhouse_runs` (forty requests over one connection, and over forty), asked by curl;
+  `porch_lamp_test_runs`. `next_bus_runs`: a curl with HTTP/3 (skipped without one), first
+  over TCP and then where that answer sends it. `porch_lamp_signed_runs`: a root, an
+  authority below it and the server's certificate, all made by openssl, and curl, which
+  believes the root alone.
 - `web_server_plain_footprint`, `web_server_nameless_footprint` and
   `web_server_open_footprint`: without `web::https` nothing of TLS or certificates is
   linked, without `web::found_as` nothing of multicast DNS, and without `web::password`

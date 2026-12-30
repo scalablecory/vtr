@@ -218,6 +218,27 @@ TEST_CASE("web server h3: the limit on connections is one for UDP and TCP togeth
   CHECK_EQ(at.got[2], "1");
 }
 
+TEST_CASE("web server h3: one over TCP and one over QUIC leave no room for a third of two") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller old(on.net);
+        on.got.push_back(co_await old.connect() ? "came" : "did not");
+        auto late = [](scene& of) -> task<void> {
+          (void)co_await of.sleep(500_ms);
+          second = co_await ask_over_quic(of.net, porches(1), 1_s);
+        };
+        co_await when_both(asks(on, thoughts(1), first), late(on));
+        on.stop();
+      },
+      kept, web::h3{}, web::limits{.connections = 2});
+  REQUIRE(at.got.size() == 1u);
+  CHECK_EQ(at.got[0], "came");
+  CHECK_EQ(with_status(first, 200), 1u);
+  CHECK_EQ(with_status(second, 200), 0u);
+}
+
 TEST_CASE("web server h3: at the end a slow page is still answered beside an event stream that is "
           "cut") {
   scene at;
@@ -232,6 +253,7 @@ TEST_CASE("web server h3: at the end a slow page is still answered beside an eve
   CHECK_EQ(first[1].status, 200);
   CHECK_EQ(first[1].response_body, "thought");
   CHECK(at.home.stopped);
+  CHECK(at.ended - at.stopped > 900_ms); // the page's own time
   CHECK(at.ended - at.stopped < 5_s);
 }
 
