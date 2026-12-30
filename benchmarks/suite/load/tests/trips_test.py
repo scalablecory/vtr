@@ -5,6 +5,7 @@ PostgreSQL, and a program of a few lines is the server.
 
 Usage: trips_test.py
 """
+import base64
 import contextlib
 import os
 import signal
@@ -15,6 +16,7 @@ import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 SUITE = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path[:0] = [SUITE, os.path.join(SUITE, 'machine')]
@@ -166,6 +168,14 @@ class SignIn(unittest.TestCase):
             its.arrived('c')
         self.assertEqual(its.most(), 5)
 
+    def test_nobody_waits_in_the_middle_of_a_message(self):
+        its = trips.Trips()
+        its.asked('a', ASK + ASK[:-2])
+        its.went('a', ANSWER)
+        its.arrived('a')
+        its.asked('a', ASK[-2:])
+        self.assertEqual(its.most(), 1)
+
     def test_an_answer_to_a_call_before_is_none_to_this_one(self):
         its = trips.Trips()
         for trip in (1, 2):
@@ -184,10 +194,14 @@ def frame(to_server, number, said, data=b'', flags=16, port=7):
     return bytes(14) + ip + tcp
 
 
+def file_of(frames):
+    return struct.pack('<IHHiIII', wire.PCAP, 2, 4, 0, 0, 262144, 1) + b''.join(
+        struct.pack('<IIII', 0, 0, len(each), len(each)) + each for each in frames)
+
+
 def count(*frames):
     its = trips.Trips()
-    wire.order_of(struct.pack('<IHHiIII', wire.PCAP, 2, 4, 0, 0, 262144, 1) + b''.join(
-        struct.pack('<IIII', 0, 0, len(each), len(each)) + each for each in frames), 5432, its)
+    wire.order_of(file_of(frames), 5432, its)
     return its.most()
 
 
@@ -202,6 +216,21 @@ class ByACapture(unittest.TestCase):
         # On another connection nothing tells that.
         self.assertEqual(count(asked, said, frame(False, 5, 5, ASK, port=8)), 2)
 
+    def test_the_file_comes_from_the_machine(self):
+        class Way:
+            """In place of control.Control."""
+            def run(self, *command, **_):
+                if command[0] == 'base64':
+                    return base64.b64encode(file_of([frame(False, 100, 900, ASK)])).decode()
+                return 'default via 10.0.0.1 dev eth0\n' if 'default' in command else ''
+        its = wire.Wire(Way(), 5432)
+        with mock.patch.object(wire, 'SETTLES', 0):
+            with its.counting() as counted:
+                pass
+            with its.noting() as noted:
+                pass
+        self.assertEqual((counted.most(), noted), (1, ASK))
+
     def test_what_was_sent_twice_or_came_too_early_is_asked_once(self):
         start, more = 2**32 - 5, 4  # the numbers begin again at 0 in the middle
         nothing = frame(False, start, 900)
@@ -209,8 +238,16 @@ class ByACapture(unittest.TestCase):
         said = frame(True, 900, len(ASK) - 5, ANSWER)
         again = frame(False, start, 900 + len(ANSWER), ASK)
         self.assertEqual(count(nothing, rest, first, rest, said, again), 1)
+        self.assertEqual(count(first, rest, said, again), 1)
         with self.assertRaisesRegex(control.Lost, 'missed something'):
             count(first, frame(False, more + 1, 900, ASK[10:]))
+        # What nobody saw go is told by who has it.
+        end = len(ASK) - 5
+        for lost in (first, rest, again), (first, rest, frame(True, 900, end + 5)):
+            with self.assertRaisesRegex(control.Lost, 'missed something'):
+                count(*lost)
+        self.assertEqual(count(first, rest, frame(False, end, 900, flags=17),
+                               frame(True, 900, end + 1)), 1)
 
     def test_a_connection_that_begins_there_is_signed_in(self):
         one, two = len(STARTUP), len(SIGNED_IN)

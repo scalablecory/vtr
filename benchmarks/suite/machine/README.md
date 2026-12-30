@@ -30,7 +30,9 @@ It has been tried in QEMU, and on Hyper-V as `vtr-test` with servers on Windows;
 `vtr-databases` has not run yet.
 
 Nothing stays for the next run: the machine's disks are new each time. Within one run each
-start of a server gets a new copy of the data.
+start of a server gets a new copy of the data. In QEMU, with the files in memory as in
+`vtr-test`, 20 minutes of `suite_long.py` left 0.5 of 2.9 GB of their room free, and
+another start in the same machine ran after it.
 
 A machine on Hyper-V is one program's at a time. Another that wants it says that it waits,
 and gives up after two minutes.

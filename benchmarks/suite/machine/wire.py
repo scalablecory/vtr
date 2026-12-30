@@ -50,6 +50,9 @@ OWN = 'noqueue', 'mq', 'fq_codel', 'pfifo_fast', 'fq'  # queues that a system ha
 UNIT = 'capture-%d'
 FILE = '/run/capture-%d.pcap'
 PCAP = 0xa1b2c3d4
+# Each packet takes the room of the longest until tcpdump has written it: with its own settings
+# that is room for 8, and it missed most of the 500 answers that come at once. This is for 1,000.
+ROOM = '-s', '66000', '-B', '65536'
 SETTLES = 0.3  # seconds until tcpdump has written what has arrived
 
 
@@ -94,6 +97,7 @@ class Stream:
 
     def __init__(self, first):
         self.first, self.end, self.early = first, 0, {}
+        self.there = 0  # so many bytes the other side says it has
 
     def place(self, number):
         """How many bytes went before the one of this number."""
@@ -132,13 +136,17 @@ def order_of(capture, at, trips):
         if starts:
             if not from_server:
                 gone.first = number + 1
-        elif from_server:
-            trips.arrived(line, gone.place(said))
-            if data and (new := asked.take(number, data)):
-                trips.asked(line, new)
-        elif data and (new := gone.take(number, data)):
-            trips.went(line, new)
-    if any(stream.early for _, *both in lines.values() for stream in both):
+            continue
+        other, its = (gone, asked) if from_server else (asked, gone)
+        if tcp[13] & 16:
+            other.there = max(other.there, other.place(said))
+        if from_server:
+            trips.arrived(line, gone.there)
+        if data and (new := its.take(number, data)):
+            (trips.asked if from_server else trips.went)(line, new)
+    # The end of a connection has a number too, and no byte.
+    if any(stream.early or stream.there > stream.end + 1
+           for _, *both in lines.values() for stream in both):
         raise control.Lost('tcpdump has missed something')
 
 
@@ -198,7 +206,7 @@ class Wire:
         sent = bytearray()
         with self.capturing('tcp dst port %d') as file:
             yield sent
-        sent += taken_down(file)
+        sent += taken_down(bytes(file))
 
     @contextlib.contextmanager
     def counting(self, across=True):
@@ -206,7 +214,7 @@ class Wire:
         its = trips.Trips(across)
         with self.capturing('tcp port %d') as file:
             yield its
-        order_of(file, self.at, its)
+        order_of(bytes(file), self.at, its)
 
     @contextlib.contextmanager
     def capturing(self, what):
@@ -215,7 +223,8 @@ class Wire:
         self.way.run('sh', '-c', 'rm -f "$0"; systemctl reset-failed "$1" 2>/dev/null; true', file,
                      unit)
         self.way.run('systemd-run', '--quiet', '--collect', '--unit', unit, 'tcpdump', '-i',
-                     card_of(self.way), '-n', '--immediate-mode', '-U', '-Z', 'root', '-w', file,
+                     card_of(self.way), '-n', '--immediate-mode', '-U', '-Z', 'root', *ROOM, '-w',
+                     file,
                      what % self.at)
         try:
             # Its file begins once it listens.
