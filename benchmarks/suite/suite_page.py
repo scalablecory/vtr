@@ -35,9 +35,9 @@ class Kept:
     has the reason of (server, row) for what cannot be measured; a row None is all of the
     server's."""
 
-    def __init__(self, servers, ways, division, connections):
+    def __init__(self, servers, ways, division, connections, row):
         self.servers, self.ways, self.division = servers, ways, division
-        self.connections = connections
+        self.connections, self.row = connections, row  # what they were asked (suite_rows.py)
         self.starts = {name: [] for name in servers}
         self.without = {}
         self.about = {}  # of a server the lines on its settings, and on who judged it
@@ -418,21 +418,25 @@ def reconnects(kept):
 def plain_settings(kept):
     """What the page says near its top when nobody looked for the servers' best settings."""
     return [] if kept.tuned else [
-        'NOT with their best settings: nobody looked for them, and each server has the same '
-        '(connections.py looks, and --settings takes what it finds).']
+        'NOT with their best settings: nobody looked for them (connections.py looks, and '
+        '--settings takes what it finds).']
 
 
-def page(kept):
-    """Its lines."""
-    main, rates_way = kept.ways[0], rates_by(kept.ways)
-    notes = collections.defaultdict(list)
-    pairs = pairs_of(kept, main)
+def why_no_pair(pairs):
+    """Why there is no verdict, when that is the same for all; empty: it is not."""
+    none = {pair.why_none() for pair in pairs}
+    return none.pop() if len(none) == 1 else ''
+
+
+def beginning(kept, pairs=None):
+    """The page's first lines: who answers more, and what the servers were asked."""
+    main = kept.ways[0]
+    pairs = pairs_of(kept, main) if pairs is None else pairs
     waited, loads = disturbed(kept)
     out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were on '
            'the load tool\'s processors. Measure again on a quiet computer.' % (waited, loads),
            *plain_settings(kept), ''] if waited > MOST_DISTURBED * loads else []
-    none = {pair.why_none() for pair in pairs}
-    none = none.pop() if len(none) == 1 else ''  # the same for all, and it is said once
+    none = why_no_pair(pairs)  # it is said once
     first = ['No verdict on these servers: %s.' % none] if none else [
         pair.sentence(main) for pair in reversed(pairs)] or [
             'No two servers were measured, so there is nothing to compare.']
@@ -440,9 +444,18 @@ def page(kept):
     out += ['%s is not in this comparison: %s.' % (TITLES[name], why)
             for name in kept.servers if (why := kept.why_not(name, main))]
     count = len(next(iter(kept.starts.values()), []))
-    out += ['(`browse` by %s, %d connections, %s of each server%s.)' % (
-        WAYS[main], kept.connections, 'one start' if count == 1 else '%d starts' % count,
-        '' if count == 1 else ' in turns'), '']
+    return [*out, '(`%s` by %s, %s connections%s, %s of each server%s.)' % (
+        kept.row.scenario, WAYS[main], '{:,}'.format(kept.connections),
+        ' with %d at once on each' % kept.row.at_once if kept.row.at_once > 1 else '',
+        'one start' if count == 1 else '%d starts' % count, '' if count == 1 else ' in turns')]
+
+
+def page(kept):
+    """Its lines."""
+    main, rates_way = kept.ways[0], rates_by(kept.ways)
+    notes = collections.defaultdict(list)
+    pairs = pairs_of(kept, main)
+    out = [*beginning(kept, pairs), '']
     out += full_load(kept, notes)
     out += still_faster(kept)
     out += reconnects(kept)
@@ -453,7 +466,7 @@ def page(kept):
         out += ['', 'Not measured:']
         out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
                 for (name, why), rows in notes.items()]
-    if pairs and not none:
+    if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]
         out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '

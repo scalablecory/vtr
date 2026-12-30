@@ -6,6 +6,9 @@
   suite.py FOLDER --division 1/2/4 --ways http1,https
                                     # processors of the server, the load tool and the databases;
                                     # these two ways take about two hours
+  suite.py FOLDER --rows me,db,at-once
+                                    # other requests than `browse`, each in FOLDER/ROW with a page
+                                    # of its own; --help says which there are
 
 The same command goes on in a folder that was begun: what is there is not measured again, and when
 all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
@@ -14,8 +17,8 @@ compare.py can look at any two servers.
 
 Before the first start each server has to do what contract.md says (conformance.py), and the rates
 at which it uses 25, 50 and 75 % of its processors are looked for once. Each start has a fresh
-database and a fresh server, its scenario is `browse`, and the servers take turns: A B C, C B A. A
-turn in which a server failed is repeated once at the end.
+database and a fresh server, and the servers take turns: A B C, C B A. A turn in which a server
+failed is repeated once at the end.
 
 A start begins with full load by all ways at once, until the server no longer gets faster by it
 (warming.py). That takes 40 s, for .NET some two minutes, and the page says how long it was.
@@ -49,8 +52,10 @@ import conformance  # noqa: E402
 import database  # noqa: E402
 import lock  # noqa: E402
 import processors  # noqa: E402
+import programs as programs_of  # noqa: E402
 import readable  # noqa: E402
 import suite_page  # noqa: E402
+import suite_rows  # noqa: E402
 import warming  # noqa: E402
 
 TREE = 'build/linux-clang'  # vtr's optimized build
@@ -58,8 +63,6 @@ LOAD = TREE + '/vtr/load/load'
 FORMAT = 'vtr suite 1'
 SHORT_WARM_UP = 3  # seconds before each row, for its connections; the load tool adds what it takes
 FULL_SECONDS, RATE_SECONDS = 12, 7
-FASTEST = 60_000  # requests a second that a server may answer on a processor
-NEW_SESSIONS = 0.05  # of them take a session that no cache has, each used once (contract.md)
 SESSION = 30e-6  # seconds to write one into the fresh database
 CONNECTIONS = 64
 PLAIN = {'arguments': ['--connections', '20'], 'environment': {}}  # as conformance.Shop starts one
@@ -74,18 +77,27 @@ class Cannot(Exception):
 
 
 class Server:
-    """`speaks` has the ways of asking.WAYS, and `ours` that vtr's own build makes it."""
+    """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
+    and `ours` that vtr's own build makes it. Its programs are in programs.py."""
 
-    def __init__(self, program, speaks, ours=False):
-        self.program, self.speaks, self.ours = program, speaks, ours
+    def __init__(self, speaks, lacks=(), ours=False):
+        self.speaks, self.lacks, self.ours = speaks, lacks, ours
 
 
 SERVERS = {
-    'vtr': Server(TREE + '/vtr/shop/shop', ('http1', 'https'), ours=True),
-    'tokio': Server('build/suite/tokio/release/shop', tuple(suite_page.WAYS)),
-    'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
-                     tuple(suite_page.WAYS)),
+    'vtr': Server(('http1', 'https'), lacks=('cached-queries', 'fortunes'), ours=True),
+    'tokio': Server(tuple(suite_page.WAYS)),
+    'aspnet': Server(tuple(suite_page.WAYS)),
 }
+
+
+def not_there(name, row, way):
+    """Why the server cannot be asked for a row this way; empty: it can."""
+    if way not in SERVERS[name].speaks:
+        return "%s's shop does not speak %s yet" % (suite_page.TITLES[name], suite_page.WAYS[way])
+    if row.scenario in SERVERS[name].lacks:
+        return "%s's shop has no /%s yet" % (suite_page.TITLES[name], row.scenario)
+    return ''
 
 
 def core_of(processor):
@@ -138,8 +150,8 @@ class Division:
 class Apart(database.Databases):
     """The databases, on processors of their own."""
 
-    def __init__(self, given, cold):
-        super().__init__(cold=cold)
+    def __init__(self, given, cold, more):
+        super().__init__(more, cold)
         self.given = given
 
     def start(self):
@@ -153,10 +165,11 @@ class Apart(database.Databases):
 
 class Measured(conformance.Shop):
     """A server as it is measured: right before its databases, which log nothing. The base has
-    relays between them, for its cases, so its constructor is not for this."""
+    relays between them, for its cases, so its constructor is not for this. `more` are settings of
+    PostgreSQL beside the suite's own."""
 
-    def __init__(self, command, way, division, cold):  # noqa: super().__init__ is left out
-        self.data = Apart(division.databases, cold)
+    def __init__(self, command, way, division, cold, more):  # noqa: super().__init__ is left out
+        self.data = Apart(division.databases, cold, more)
         self.command, self.way, self.on_windows, self.server = command, way, False, None
         self.relay, self.cache_relay = (types.SimpleNamespace(port=port, close=lambda: None)
                                         for port in (self.data.postgres, self.data.memcached))
@@ -322,30 +335,51 @@ def about(noted, known):
         yield 'Judged by %s on %s: %s' % (judged['by'], judged['on'], judged['says'])
 
 
-def sessions_for(requests):
-    """How many sessions that no cache has a start needs for so many requests, with some over."""
-    return max(database.COLD, math.ceil(1.2 * NEW_SESSIONS * requests / 10_000) * 10_000)
+def stale(name, its):
+    """Why a server's program (programs.py) is not of the sources that are there; empty: it is."""
+    if SERVERS[name].ours:
+        return not_built(its.program)
+    why = built.why_not(os.path.join(ROOT, its.program))
+    return '%s: %s' % (why, its.target) if why else ''
 
 
 class Suite:
-    """One folder and what is measured into it."""
+    """One folder and what is measured into it: one row of suite_rows.py. `programs` has the paths
+    of those servers that have another one than programs.py says, and `shared` is the folder of what
+    is the same for several rows."""
 
-    def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None):
+    def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None,
+                 row=suite_rows.ROWS['browse'], shared=None):
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
+        self.shared = shared or folder
         self.tuned = given is not None
         self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
-        self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
-                      for name in servers}
-        self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
+        self.starts, self.placed, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.judged = os.path.join(HERE, 'judged.json')
+        self.take(row, given)
+
+    def take(self, row, given=None):
+        """Asks the servers for this row from now on, with these settings of theirs."""
+        self.row = row
+        self.of = {name: programs_of.of_row(name, row.scenario) for name in self.servers}
+        self.programs = {name: self.placed.get(name) or os.path.join(ROOT, its.program)
+                         for name, its in self.of.items()}
+        # A program without arguments chooses by itself: what was found for the shop is not for it.
+        self.given = {name: {what: (given[name] if given else PLAIN)[what] for what in PLAIN}
+                      if its.arguments else {'arguments': [], 'environment': {}}
+                      for name, its in self.of.items()}
         # The sessions that no cache has. The longest warm-up and the search for the rates may need
         # these; the starts get as many as they will use (cold_of).
         self.cold = self.cold_for(warming.PIECE * warming.MOST + 60)
 
+    def sessions_for(self, requests):
+        """How many sessions that no cache has a start needs for so many, with some over."""
+        return max(database.COLD, math.ceil(1.2 * self.row.cold * requests / 10_000) * 10_000)
+
     def cold_for(self, seconds):
         """For so many of full load on a server that nobody knows yet."""
-        return sessions_for(seconds * FASTEST * len(self.division.server))
+        return self.sessions_for(seconds * self.row.fastest * len(self.division.server))
 
     def cold_of(self, names):
         """For a start, by what each server did when its rates were looked for. All servers get the
@@ -356,7 +390,7 @@ class Suite:
             seconds = (2 * its['seconds'] + len(self.ways) * (FULL_SECONDS + 5)
                        + (1 + len(suite_page.SHARES)) * (RATE_SECONDS + 5) / 2)
             most = max(most, seconds * max(its['rates']))
-        return sessions_for(most)
+        return self.sessions_for(most)
 
     def warmth_of(self, name):
         """How the server warmed up before its rates were looked for; None: that was not yet."""
@@ -374,7 +408,8 @@ class Suite:
     def settings(self):
         """The measure, without the programs."""
         return {'format': FORMAT, 'starts': self.starts, 'servers': self.servers,
-                'ways': self.ways, 'connections': CONNECTIONS, 'warm-up': warming.RULE,
+                'ways': self.ways, 'requests': self.row.options(CONNECTIONS),
+                'warm-up': warming.RULE,
                 'settings of the servers': [self.given[name] for name in self.servers],
                 'processors of the server': self.division.server,
                 'processors of the load tool': self.division.tool,
@@ -393,7 +428,7 @@ class Suite:
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
             about_each = {name: {
-                'sources': '' if name in self.elsewhere else built.sources(name),
+                'sources': '' if name in self.elsewhere else built.sources(self.of[name].sources),
                 'collector': collector_of(self.programs[name], len(self.division.server)),
                 **self.given[name], 'note': self.notes.get(name, ''),
                 'ours': SERVERS[name].ours} for name in self.servers}
@@ -408,7 +443,7 @@ class Suite:
                          (self.folder, ', '.join(other)))
 
     def spoken(self, name):
-        return [way for way in self.ways if way in SERVERS[name].speaks]
+        return [way for way in self.ways if not not_there(name, self.row, way)]
 
     def is_elsewhere(self, name):
         """Whether built.py knows nothing of it."""
@@ -418,14 +453,8 @@ class Suite:
 
     def look(self):
         """All that can be known to go wrong before an hour of work."""
-        problems = [not_built(LOAD)]
-        for name in self.servers:
-            if name in self.elsewhere:
-                continue
-            if SERVERS[name].ours:
-                problems.append(not_built(SERVERS[name].program))
-            elif why := built.why_not(self.programs[name]):
-                problems.append('%s: benchmarks/suite/servers/build.py %s' % (why, name))
+        problems = [not_built(LOAD), *(stale(name, self.of[name]) for name in self.servers
+                                       if name not in self.elsewhere)]
         if shutil.disk_usage(self.folder if os.path.isdir(self.folder) else ROOT).free < ROOM:
             problems.append('there are less than 5 GB of room on the disk')
         with open('/proc/meminfo', encoding='ascii') as f:
@@ -445,17 +474,26 @@ class Suite:
             (self.warmth_of(name) or {'seconds': warming.SHORTEST})['seconds'])
                                  for name in names) / 60
 
+    def conformance_note(self, name):
+        """Rows of the same part, by the same ways and settings, share it."""
+        program = read_json(self.path('suite.json'))['the program of ' + name]
+        same = json.dumps([self.spoken(name), self.given[name], program])
+        return os.path.join(self.shared, 'conformance-%s-%s-%s.json' % (
+            name, self.row.part, hashlib.sha256(same.encode()).hexdigest()[:8]))
+
     def conforms(self, name):
         """Why the server does not do what the contract says; empty: it does. Kept in the folder,
         with the output of the cases."""
-        note = self.path('conformance-%s.json' % name)
+        note = self.conformance_note(name)
         if (kept := read_json(note)) is None:
             print('%s: does it do what the contract says?' % suite_page.TITLES[name], flush=True)
             left_out = [way for way in suite_page.WAYS if way not in SERVERS[name].speaks]
-            with open(self.path('conformance-%s.txt' % name), 'w+', encoding='utf-8') as said:
+            if self.row.part == 'techempower':
+                left_out += ['/' + call for call in SERVERS[name].lacks]
+            with open(note.removesuffix('json') + 'txt', 'w+', encoding='utf-8') as said:
                 # On the server's processors: one of them may refuse more.
                 code = subprocess.run(
-                    [sys.executable, os.path.join(HERE, 'conformance.py'), '--part', 'shop',
+                    [sys.executable, os.path.join(HERE, 'conformance.py'), '--part', self.row.part,
                      '--over', ','.join(self.spoken(name)),
                      *(['--without', ','.join(left_out)] if left_out else []),
                      *(['--built-elsewhere'] if self.is_elsewhere(name) else []),
@@ -482,7 +520,7 @@ class Suite:
         os.sched_setaffinity(0, self.division.server)
         try:
             shop = Measured([self.programs[name]], 'h3' if 'h3' in speaks else 'http1',
-                            self.division, self.cold)
+                            self.division, self.cold, self.of[name].postgres)
             shop.settings = self.given[name]['arguments']
             shop.environment = self.given[name]['environment']
             try:
@@ -497,8 +535,8 @@ class Suite:
     def ask(self, name, shop, way, said, *options):
         """The load tool's exit status."""
         return self.call_load(shop, way, said, [
-            '--scenario', 'browse', '--runs', '1',
-            '--connections', str(CONNECTIONS), '--threads', str(len(self.division.tool)),
+            *self.row.options(CONNECTIONS), '--runs', '1',
+            '--threads', str(len(self.division.tool)),
             *(['--built-elsewhere'] if self.is_elsewhere(name) else []), *options])
 
     def call_load(self, shop, way, said, options, patience=None):
@@ -658,15 +696,16 @@ class Suite:
 
     def kept(self):
         """What the folder holds, for the page."""
-        out = suite_page.Kept(self.servers, self.ways, self.division.text(), CONNECTIONS)
+        connections = self.row.connections or CONNECTIONS
+        out = suite_page.Kept(self.servers, self.ways, self.division.text(), connections,
+                              self.row)
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
         out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
         for name in self.servers:
             for way in self.ways:
-                if way not in SERVERS[name].speaks:
-                    out.without[name, way] = "%s's shop does not speak %s yet" % (
-                        suite_page.TITLES[name], suite_page.WAYS[way])
-            its = read_json(self.path('conformance-%s.json' % name))
+                if why := not_there(name, self.row, way):
+                    out.without[name, way] = why
+            its = read_json(self.conformance_note(name))
             if its and its['why']:
                 out.without[name, None] = its['why']
             for share, rate in (read_json(self.path('rates-%s.json' % name)) or {}).items():
@@ -674,7 +713,8 @@ class Suite:
                     out.without[name, suite_page.share_row(int(share))] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
             out.about[name] = list(about(programs['servers'][name],
-                                         {} if name in self.elsewhere else judged.get(name, {})))
+                                         {} if name in self.elsewhere else
+                                         judged.get(self.of[name].name, {})))
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -725,6 +765,38 @@ class Suite:
         print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
         rows = [*self.ways, suite_page.COMMON, *map(suite_page.share_row, suite_page.SHARES)]
         return not any(kept.why_not(name, row) for name in self.servers for row in rows)
+
+
+class Rows:
+    """Several rows, each a Suite in a folder of its own, and a page that has the beginnings of
+    theirs. `made` has them by name."""
+
+    def __init__(self, folder, made):
+        self.folder, self.made = folder, made
+
+    def run(self):
+        """Whether each row has all its numbers. What keeps one from beginning is told, and the
+        others are measured all the same."""
+        for its in self.made.values():
+            if not its.whole():
+                its.look()  # before the first hour of work, not after it
+        os.makedirs(self.folder, exist_ok=True)
+        whole, out = True, []
+        for name, its in self.made.items():
+            print('== %s' % its.row.title, flush=True)
+            try:
+                whole = its.run() and whole
+                out += ['%s (%s):' % (its.row.title, its.path('page.txt')),
+                        *('  ' + line for line in suite_page.beginning(its.kept())), '']
+            except (Cannot, database.Missing, readable.Unreadable) as why:
+                print('%s was not measured: %s' % (name, why), flush=True)
+                out += ['%s was not measured: %s' % (its.row.title, why), '']
+                whole = False
+        text = '\n'.join(out)
+        with open(os.path.join(self.folder, 'page.txt'), 'w', encoding='utf-8') as f:
+            f.write(text)
+        print('\n%sThe page is in %s.' % (text, os.path.join(self.folder, 'page.txt')))
+        return whole
 
 
 def settings_in(name, division, servers):
@@ -784,10 +856,9 @@ def options_of(about_it):
 
 
 def made_of(said):
-    """What both take of those options: the folder, the division, the servers, their programs,
-    those of them that were built elsewhere, and their settings."""
-    programs = {name: os.path.join(ROOT, its.program) for name, its in SERVERS.items()}
-    elsewhere = []
+    """What both take of those options: the folder, the division, the servers, the programs that
+    were built elsewhere, and the servers' settings."""
+    programs, elsewhere = {}, []
     for each in said.program:
         name, _, path = each.partition('=')
         if name not in SERVERS or not os.path.isfile(path):
@@ -805,11 +876,23 @@ def asked_for(words):
     parser = options_of(__doc__)
     parser.add_argument('--ways', default=','.join(suite_page.WAYS))
     parser.add_argument('--starts', type=int, default=10)
+    parser.add_argument('--rows', help='some of these, each in a folder of its own: ' +
+                        ', '.join(suite_rows.ROWS))
     said = parser.parse_args(words)
     if said.starts < 1:
         raise Cannot('--starts takes 1 or more')
-    return Suite(ways=names_of(said.ways, suite_page.WAYS, 'ways'), starts=said.starts,
-                 **made_of(said))
+    ways, both = names_of(said.ways, suite_page.WAYS, 'ways'), made_of(said)
+    if said.rows is None:
+        return Suite(ways=ways, starts=said.starts, **both)
+    folder, made = both.pop('folder'), {}
+    for name in names_of(said.rows, suite_rows.ROWS, 'rows'):
+        row = suite_rows.ROWS[name]
+        its = [way for way in ways if way in row.ways]
+        if not its:
+            raise Cannot('--rows: %s is measured by %s alone' % (name, ', '.join(row.ways)))
+        made[name] = Suite(os.path.join(folder, name), ways=its, starts=said.starts, row=row,
+                           shared=folder, **both)
+    return Rows(folder, made)
 
 
 def main(asked=asked_for):

@@ -11,6 +11,7 @@ import json
 import os
 import random
 import re
+import shutil
 import sys
 import tempfile
 import types
@@ -19,8 +20,10 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
+import database  # noqa: E402
 import suite  # noqa: E402
 import suite_page  # noqa: E402
+import suite_rows  # noqa: E402
 
 RATES = {'vtr': 27_000, 'tokio': 38_000, 'aspnet': 17_000}
 FOUND = {'vtr': (6000, 12_000, 18_000), 'tokio': (9000, 18_000, 27_000),
@@ -54,9 +57,10 @@ class MadeUp(Warming, suite.Suite):
     """`does` changes what one row of a start has: a function of (server, turn, row, its file)."""
 
     def __init__(self, folder, starts=10, servers=('vtr', 'tokio', 'aspnet'),
-                 ways=('http1', 'https'), division='1/2/4', does=None, rates=None):
+                 ways=('http1', 'https'), division='1/2/4', does=None, rates=None, **more):
         super().__init__(folder, suite.Division(division, list(range(0, 16, 2))), list(servers),
-                         list(ways), starts, {name: __file__ for name in suite.SERVERS}, [])
+                         list(ways), starts, {name: __file__ for name in suite.SERVERS}, [],
+                         **more)
         self.load = __file__
         self.does, self.rates = does or (lambda *_: None), rates or RATES
         self.made, self.asked, self.dice = [], [], random.Random(5)
@@ -580,9 +584,122 @@ class SuiteTest(InAFolder):
 
     def test_names_that_are_unknown_or_twice_are_refused(self):
         for words in (['--servers', 'tokio,tokio'], ['--ways', 'http9'], ['--starts', '0'],
-                      ['--program', 'vtr'], ['--division', '9/9/9']):
+                      ['--program', 'vtr'], ['--division', '9/9/9'], ['--rows', 'me,nothing'],
+                      ['--rows', 'many', '--ways', 'h2c']):
             with self.assertRaises(suite.Cannot):
                 suite.asked_for([self.folder, *words])
+
+
+class RowsTest(InAFolder):
+    """The rows of suite_rows.py: what each asks, of which program, and into which folder."""
+
+    def test_each_row_asks_its_own_requests_of_its_own_program_in_its_own_folder(self):
+        file = os.path.join(self.temporary.name, 'settings.json')
+        given = {'arguments': ['--connections', '7'], 'environment': {'A': 'b'}}
+        its = suite.asked_for([self.folder, '--division', '1/1/1']).division
+        suite.keep_json(file, {'division': [its.server, its.tool, its.databases],
+                               'servers': dict.fromkeys(suite.SERVERS, {**given, 'note': ''})})
+        made = suite.asked_for([self.folder, '--rows', 'db,at-once,many', '--division', '1/1/1',
+                                '--ways', 'https,h2', '--settings', file]).made
+        self.assertEqual([(each.folder, each.shared, each.ways) for each in made.values()], [
+            (os.path.join(self.folder, name), self.folder, ways) for name, ways in (
+                ('db', ['https', 'h2']), ('at-once', ['https', 'h2']), ('many', ['h2']))])
+        self.assertEqual([os.path.basename(made['db'].programs[name]) for name in suite.SERVERS],
+                         ['shop', 'techempower', 'techempower'])
+        nothing = {'arguments': [], 'environment': {}}
+        self.assertEqual(made['db'].given, {'vtr': given, 'tokio': nothing, 'aspnet': nothing})
+        self.assertEqual(made['many'].given, dict.fromkeys(suite.SERVERS, given))
+        options = {}
+        for name, each in made.items():
+            each.call_load = lambda shop, way, said, words, name=name: options.update(
+                {name: ' '.join(words)})
+            each.ask('tokio', None, 'h2', None, '--rate', '9')
+        self.assertTrue(options['db'].startswith('--scenario db --connections 64 --runs 1'))
+        self.assertTrue(options['at-once'].startswith(
+            '--scenario browse --connections 8 --at-once 32 --runs'))
+        self.assertTrue(options['many'].startswith('--scenario browse --connections 20000 --runs'))
+        self.assertTrue(options['many'].endswith('--rate 9'))
+
+    def test_the_databases_have_the_settings_of_the_row(self):
+        seen = []
+
+        class Told(Exception):
+            pass
+
+        def measured(*given):
+            seen.append(given[-1])
+            raise Told
+        self.addCleanup(setattr, suite, 'Measured', suite.Measured)
+        self.addCleanup(os.sched_setaffinity, 0, os.sched_getaffinity(0))
+        suite.Measured = measured
+        for name in ('db', 'browse'):
+            made = MadeUp(self.folder, row=suite_rows.ROWS[name])
+            made.division.server = sorted(os.sched_getaffinity(0))[:1]
+            with self.assertRaises(Told), suite.Suite.running(made, 'tokio'):
+                pass
+        self.assertEqual(seen, [database.TECHEMPOWER, {}])
+
+    def test_there_is_a_session_for_each_request_that_takes_one(self):
+        def cold(name):
+            return MadeUp(self.folder, row=suite_rows.ROWS[name]).cold
+        self.assertEqual(cold('browse'), 1_080_000)
+        self.assertEqual(cold('logout'), 3_600_000)  # 300 s of 10,000 a second, a fifth over
+        self.assertEqual(cold('db'), database.COLD)
+
+    def test_a_call_that_a_server_lacks_is_a_row_with_the_reason(self):
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'lacks', suite.SERVERS['vtr'].lacks)
+        suite.SERVERS['vtr'].lacks = ('fortunes',)
+        page, whole = self.run_it(made := MadeUp(self.folder, starts=1,
+                                                 row=suite_rows.ROWS['fortunes']))
+        self.assertFalse(whole)
+        self.assertEqual(made.made, ['tokio', 'aspnet'])
+        self.assertIn("vtr is not in this comparison: vtr's shop has no /fortunes yet.", page)
+        self.assertIn('(`fortunes` by HTTP/1.1, 64 connections, one start of each server.)', page)
+
+    def test_rows_of_one_part_share_what_the_contract_says_of_a_server(self):
+        notes = {}
+        for name in ('me', 'at-once', 'db'):
+            made = MadeUp(os.path.join(self.folder, name), row=suite_rows.ROWS[name],
+                          shared=self.folder)
+            made.begin()
+            notes[name] = made.conformance_note('vtr')
+        self.assertEqual(notes['me'], notes['at-once'])
+        self.assertNotEqual(notes['me'], notes['db'])
+        self.assertEqual(os.path.dirname(notes['me']), self.folder)
+        other = MadeUp(os.path.join(self.folder, 'x'), ways=('http1',), shared=self.folder,
+                       row=suite_rows.ROWS['me'])
+        other.begin()
+        self.assertNotEqual(other.conformance_note('vtr'), notes['me'])
+
+    def test_a_row_that_cannot_begin_leaves_the_others_and_the_page_has_all(self):
+        def of(name):
+            return MadeUp(os.path.join(self.folder, name), starts=1, shared=self.folder,
+                          row=suite_rows.ROWS[name])
+        os.makedirs(os.path.join(self.folder, 'me'))
+        with open(os.path.join(self.folder, 'me', 'mine.txt'), 'w', encoding='utf-8'):
+            pass
+        rows = suite.Rows(self.folder, {name: of(name) for name in ('me', 'many', 'at-once')})
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertFalse(rows.run())
+        with open(os.path.join(self.folder, 'page.txt'), encoding='utf-8') as f:
+            page = f.read()
+        self.assertIn('me was not measured: ', page)
+        self.assertIn('  (`browse` by HTTP/1.1, 20,000 connections, one start of each server.)',
+                      page)
+        self.assertIn('8 connections with 32 at once on each, one', page)
+        shutil.rmtree(os.path.join(self.folder, 'me'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertTrue(suite.Rows(self.folder, {name: of(name) for name in rows.made}).run())
+
+    def test_what_has_to_be_mended_is_said_before_the_first_row(self):
+        made = {name: MadeUp(os.path.join(self.folder, name), starts=1) for name in ('me', 'db')}
+
+        def refuse():
+            raise suite.Cannot('build it again')
+        made['db'].look = refuse
+        with self.assertRaisesRegex(suite.Cannot, 'build it again'):
+            suite.Rows(self.folder, made).run()
+        self.assertEqual(made['me'].made, [])
 
 
 suite_wait = suite.wait_for_quiet

@@ -223,9 +223,11 @@ python3 benchmarks/suite/suite_check.py FOLDER
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
 set rate, at 25, 50 and 75 % of a processor, with many connections and with many requests
-at once. A table says which work, and why the others do not. It takes ten minutes, or less
-with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
-nothing.
+at once. A table says which work, and why the others do not. A server that still had
+requests to answer two seconds after the end works, and the table says how many. It takes
+ten minutes, or less with `--servers`, `--ways` and `--rows`, and may run on a busy
+computer: its numbers mean nothing. Programs that are not built from the sources that are
+there are refused, with the command that builds them.
 
 ### All servers in one command
 
@@ -240,6 +242,13 @@ program and of the databases. The same command goes on in a folder that was begu
 `--starts 1` tries everything in a few minutes. Two servers are judged by `compare.py`,
 each pair at 1 in 300, so that a page of three names a wrong difference in 1 of 100. What
 could not be measured stands there with its reason.
+
+Its requests are those of `browse`. `--rows me,db,at-once` measures others instead, each
+in a folder of its own with its own page, and FOLDER/page.txt has the first lines of all.
+The rows are in `../suite_rows.py`, which `suite_check.py` tries too: the shop's calls,
+TechEmpower's seven tests, 2,000 and 20,000 connections, and 32 requests at once on each.
+TechEmpower's tests go to the two programs that follow its entries, and to vtr's shop
+(`../programs.py`).
 
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
@@ -575,11 +584,13 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   after one that was broken off, differ between two at once, or run out; and one that
   keeps nothing, or does not ask the cache, is told as that, and not for the run after it.
 - `suite_test`: `suite.py` with servers that are made up: whose turn it is, what is done
-  again after a stop or a failure, and the page with its reasons. No real server runs.
+  again after a stop or a failure, the page with its reasons, and which program and
+  settings each row has. No real server runs.
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
-  cell needs to work, which cells a new server gets when one ended, and the table.
+  cell needs to work, which cells a new server gets when one ended, that each row of the
+  suite is tried, and the table.
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it

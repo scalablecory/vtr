@@ -18,6 +18,7 @@ import compare_test  # noqa: E402
 import database  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
+import suite_rows  # noqa: E402
 
 LANE = [0, 2], [12, 14]
 
@@ -36,14 +37,16 @@ class MadeUp(suite_check.Part):
     that fail. `does` makes the call, or leaves the result out."""
 
     def __init__(self, folder, name='tokio', dies=(), refuses=(), does=None):
-        super().__init__(folder, name, __file__, *LANE)
+        super().__init__(folder, name, {}, *LANE)
         self.dies, self.refuses, self.does = dies, refuses, does
-        self.starts, self.calls = [], []
+        self.starts, self.calls, self.programs = [], [], []
         self.made.running, self.made.call_load = self.running, self.call_load
 
     @contextlib.contextmanager
     def running(self, _):
         self.starts.append((self.made.division.server, len(self.calls)))
+        self.programs.append((os.path.basename(self.made.programs[self.name]),
+                              self.made.of[self.name].postgres))
         if len(self.starts) in self.refuses:
             raise database.Missing('the port is taken\nby whom')
         yield types.SimpleNamespace(server=types.SimpleNamespace(
@@ -208,6 +211,60 @@ class Test(unittest.TestCase):
             part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=busy)
             part.run([row], ['h2'])
             self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
+
+    def test_techempowers_rows_have_a_start_of_their_own_program(self):
+        part = MadeUp(self.folder)
+        part.run(['me', 'db', 'buy', 'json'], ['h2'])
+        self.assertEqual([scenario for _, scenario in part.calls], ['me', 'buy', 'json', 'db'])
+        self.assertEqual(part.programs, [('shop', {}), ('techempower', database.TECHEMPOWER)])
+        self.assertEqual(part.made.given, {'tokio': {'arguments': [], 'environment': {}}})
+
+    def test_a_call_that_a_server_lacks_is_said_and_not_tried(self):
+        part = MadeUp(self.folder, 'vtr')
+        lacks = suite.SERVERS['vtr'].lacks
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'lacks', lacks)
+        suite.SERVERS['vtr'].lacks = ('json',)
+        part.run(['json', 'json-rate', 'db'], ['http1'])
+        self.assertEqual(part.cells, dict.fromkeys(
+            ('json http1', 'json-rate http1'), "vtr's shop has no /json yet") | {'db http1': ''})
+        self.assertEqual(len(part.calls), 1)
+
+    def test_requests_under_way_at_the_end_are_said_in_a_cell_that_works(self):
+        def late(file):
+            its = right()
+            its['loads'][0]['runs'][0].update(unanswered=8620, asked=20_000)
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=late)
+        part.run(['many'], ['http1'])
+        why = 'answers, but 8,620 of 20,000 requests under way at the end'
+        self.assertEqual(part.cells, {'many http1': why})
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['many'], ['http1'])
+        self.assertTrue(good)
+        self.assertTrue(lines[0].startswith('WHAT WORKS: 1 of 1 cells.'), lines[0])
+        self.assertEqual((lines[-3].split()[-1], lines[-1]), ('ok1)', '1) Tokio: ' + why))
+        self.away = [7]  # and a fault still counts
+        part.run(['many'], ['http1'])
+        self.assertEqual(part.cells, {'many http1': 'a thread of the server left its processors'})
+
+    def test_each_row_of_the_suite_is_tried(self):
+        asked = {**suite_rows.ROWS, 'more': suite_rows.Row('more', 'buy', connections=30_000)}
+        rows = suite_check.rows_of(asked)
+        self.assertLessEqual(set(asked), set(rows))
+        for name, its in asked.items():
+            self.assertEqual((rows[name].options, rows[name].ways), (its.options(32), its.ways))
+        self.assertEqual([name for name, row in rows.items() if row.on == 1][-3:],
+                         ['connections', 'many', 'more'])
+
+    def test_what_is_not_of_the_sources_that_are_there_is_named(self):
+        for name in ('not_built', 'stale'):
+            self.addCleanup(setattr, suite, name, getattr(suite, name))
+        suite.not_built = lambda program: ''
+        suite.stale = lambda name, its: '' if its.name == 'aspnet' else its.name
+        self.assertEqual(suite_check.stale_of(['tokio', 'aspnet'], ['me', 'db', 'json']),
+                         ['tokio', 'tokio-techempower', 'aspnet-techempower'])
+        self.assertEqual(suite_check.stale_of(['tokio', 'aspnet'], ['me'], {'tokio': 'x'}), [])
+        suite.not_built = lambda program: 'build the load tool'
+        self.assertEqual(suite_check.stale_of(['aspnet'], ['me']), ['build the load tool'])
 
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
