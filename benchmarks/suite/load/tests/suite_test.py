@@ -560,6 +560,9 @@ class SuiteTest(InAFolder):
         self.assertTrue(page.startswith('Tokio answers'))
         self.assertIn('FAILED, 7 requests went wrong', self.said)
         self.assertTrue(os.path.exists(os.path.join(self.folder, 'failed/tokio-02.json')))
+        # Who reads the page alone hears of it, and of no other server's.
+        self.assertIn('of the last try: Tokio 2: 7 requests went wrong.\n', page)
+        self.assertNotIn('last try', self.run_it(MadeUp(self.folder + '-well'))[0])
 
     def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
         def ends(name, turn, _, its):

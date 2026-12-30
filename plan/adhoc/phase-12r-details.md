@@ -479,8 +479,8 @@ the PC (load 15 to 20). No number of these runs says how fast a server is.
 
 - **Two cells of 10,000 connections** with vtr's shop were refused: too few free ports.
   The check waited until fewer than 3,000 ports waited, and the load tool also leaves
-  4,096 to others. The check now waits for both (`suite_check_test`). The cells have not
-  run again in the check; in the trial that row worked with all three servers.
+  4,096 to others. The check now waits for both (`suite_check_test`). Both cells, HTTP/1.1
+  and HTTP/2, then worked in the check (56 s, normal priority, load 5.7 to 6.6).
 - **Shares of the CPU:** 7 cells failed, and alone 3: vtr by h2c (63.4 % at most) and by
   h3 (60.3 %, which had passed before), ASP.NET Core by HTTP/1.1 (46.9 % where 75 % was
   asked). Which cells fail changes from run to run. Suspected: the busy PC. The same
@@ -491,13 +491,43 @@ the PC (load 15 to 20). No number of these runs says how fast a server is.
   rounds (`databases_test`). The contract runs at low priority.
 - **Tokio's row `plaintext`** was left out, since the server's port was in use (error
   10048). `Beside.cs` had it from the range that Windows gives to outgoing connections,
-  and now takes one from 20000 to 49151. No test of a machine holds this: `beside_test`
-  has a made-up Windows. The row alone, at 84ae8ff7b, then worked by all five ways, after
-  a second fault: `beside.exe` was to be replaced while the server ran from it, which
-  comes after each change of `Beside.cs` (now made first, `beside_test`).
-- **Tokio with 2,000 connections by h2c** answered one request with another status, as
-  503, while it warmed up: in 1 of 4 runs, the 3 repeats with that server alone. Not
-  explained. What the server's log says at such an answer would show more.
+  and now takes one from 20000 to 49151 (`beside_test` reads the range from the source,
+  since only Windows runs it). The row alone, at 84ae8ff7b, then worked by all five ways,
+  after a second fault: `beside.exe` was to be replaced while the server ran from it,
+  which comes after each change of `Beside.cs` (now made first, `beside_test`).
+- **Tokio by h2c** answered one request with another status, as 503, while it warmed up
+  for the row of 2,000 connections: in 1 of 4 runs. Not explained; see below.
+
+### Where Tokio's shop says 503
+
+The warm-up does not use the row's 2,000 connections. It has 64 by each of the five ways
+at once, for a second, and the load tool waits 2 s more for the last answers. The shop had
+20 connections to PostgreSQL, 5 of them lent to who writes.
+
+| Why it says 503 | After | Can it have been this |
+|---|---|---|
+| No lent connection is free | 15 s | no: the load is over after 3 s |
+| A new lent connection cannot be made | at once, or 15 s | yes, at once: one call fails |
+| A statement fails, or its connection ends | at once | yes, on a lent one; on a shared one all calls that wait there fail |
+| No shared connection is left | at once | no: all 15 would be gone |
+| No random number for a token | at once | no: `browse` signs nobody in |
+
+memcached is none of them: after 1 s it counts as a miss. So the suspect is a lent
+connection that was not made or that broke. It did not come again in 33 starts of the same
+warm-up (2026-12-30, load 5 to 7, normal priority), with the server's and PostgreSQL's
+logs read after each. Whether a busy PC brings it is not known.
+
+**The three servers** (read in the sources, not run): a call waits for a free connection
+15 s at Tokio, 15 s at ASP.NET Core (Npgsql's default) and 30 s at vtr
+(`database_config::within`), then it is a 503 for each. When one new connection cannot be
+made, Tokio's pool and Npgsql fail the call that asked for it. vtr's lets it wait for
+another connection as long as one is there (`pool::not_opened`). The contract names none
+of these waits. No server was changed.
+
+**What a page shows of it:** a wrong answer fails the whole start, for every server alike.
+A trial leaves the row out. A measurement makes the turn again once, and until now its
+page did not say so: it names each such start and the reason now (`suite_test`). The
+server's own words stay in the folder, in `said-NAME.txt`.
 
 ## 10,000 connections by h2 on Hyper-V
 

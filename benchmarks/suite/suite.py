@@ -944,6 +944,12 @@ class Suite:
                     if not isinstance(rate, int):
                         out.without[name, suite_page.share_row(int(share), way)] = rate
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
+            for turn in range(self.starts):
+                old = read_json(self.path('failed/%s.json' % os.path.basename(
+                    self.base(name, turn))))
+                if old and old['failed']:
+                    out.repeated.append('%s %d: %s' % (suite_page.TITLES[name], turn + 1,
+                                                       old['failed']))
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else
                                          judged.get(self.of[name].name, {})))
