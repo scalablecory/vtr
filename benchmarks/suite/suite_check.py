@@ -77,9 +77,8 @@ def rows_of(asked):
         **{name + '-rate': Row(its, '--rate', '200', title='%s, 200 a second')
            for name, its in asked.items() if name == its.scenario and name != 'login'},
         # `me` asks the databases least: three servers share theirs here, and could not get to
-        # 75 %. The search takes half a minute, so it is made once for each version of HTTP.
-        'shares': Row(asked['me'], '--server-cpu', SHARES, title='%s at ' + SHARES + ' %',
-                      ways=('https', 'h2', 'h3')),
+        # 75 %. The search takes half a minute for each way.
+        'shares': Row(asked['me'], '--server-cpu', SHARES, title='%s at ' + SHARES + ' %'),
         # The most connections are the last of their start: a server may still answer them when the
         # load has gone.
         **dict(sorted(((name, its) for name, its in alone.items() if name != its.asked.scenario),
@@ -102,7 +101,7 @@ def take_windows():
 
 NOT_CROSSED = textwrap.wrap(
     'Not tried together, since that would take hours: a share of the processors with other calls '
-    'than `me`, or without TLS; many connections, many requests at once, or 2 processors with '
+    'than `me`; many connections, many requests at once, or 2 processors with '
     'other calls than `browse`.', 96)
 
 

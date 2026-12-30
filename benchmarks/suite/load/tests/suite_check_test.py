@@ -110,6 +110,9 @@ class Test(unittest.TestCase):
             failed=True, doubts=['the database does not have the work'])),
                          'the database does not have the work')
 
+    def test_the_shares_are_tried_by_each_way(self):
+        self.assertEqual(tuple(suite_check.ROWS['shares'].ways), tuple(suite_check.WAYS))
+
     def test_the_shares_are_all_three(self):
         file = right()
         file['loads'] = [{**file['loads'][0], 'asked': {'server_cpu': share}}

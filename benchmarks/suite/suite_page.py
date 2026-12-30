@@ -30,8 +30,12 @@ TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a s
 AT_ONE_RATE = ('P50', 'P90', 'P99', "server's CPU")
 
 
-def share_row(share):
-    return 'share%d' % share
+def share_row(share, way):
+    return 'share%d-%s' % (share, way)
+
+
+def share_rows(ways):
+    return [share_row(share, way) for way in ways for share in SHARES]
 
 
 class Kept:
@@ -72,7 +76,7 @@ class Kept:
         """Why a row at a share of the server's processors is none at that share; empty: it is, or
         it is another row."""
         wanted = next((share for share in SHARES
-                       if share_row(share) == row and not self.trial), None)
+                       if row.startswith(share_row(share, '')) and not self.trial), None)
         used = side(self, name, row).seen('server_share') if wanted else []
         if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
             return ''
@@ -334,12 +338,17 @@ def at_rates(kept, way, notes):
         [TITLES[name], *rate_row(kept, name, COMMON, notes, 'the same rate')]
         for name in kept.servers))
     yield ''
-    yield ('Times by %s at a share of the server\'s processors. The rates differ, so these say how '
-           'a server\'s times grow and not which server is faster:' % WAYS[way])
-    yield from table(['', *RATE_HEAD], *(
-        ['%s, %d %%' % (TITLES[name], share),
-         *rate_row(kept, name, share_row(share), notes, '%d %% of its processors' % share)]
-        for name in kept.servers for share in SHARES))
+    yield ('Times at a share of the server\'s processors. The rates differ, so these say how a '
+           'server\'s times grow and not which server is faster.')
+    for each in kept.ways:
+        yield 'By %s:' % WAYS[each]
+        yield from table(['', *RATE_HEAD], *(
+            ['%s, %d %%' % (TITLES[name], share), *rate_row(
+                kept, name, share_row(share, each),
+                # That a server lacks the way is said once, by the row at full load.
+                collections.defaultdict(list) if (name, each) in kept.without else notes,
+                '%d %% of its processors by %s' % (share, WAYS[each]))]
+            for name in kept.servers for share in SHARES))
 
 
 def memory(kept, way):
@@ -494,5 +503,5 @@ def page(kept):
 
 
 def rates_by(ways):
-    """The way of the rows at a rate: by TLS, as people are served, when it is there."""
+    """The way of the row at one rate for all: by TLS, as people are served, when it is there."""
     return 'https' if 'https' in ways else ways[0]
