@@ -133,6 +133,39 @@ TEST_CASE("h3 buffers: fewer bytes than one handshake takes are refused at the s
   CHECK(said.find("not even one handshake") != std::string::npos);
 }
 
+namespace {
+// Datagrams of a byte to the application's HTTP/3 port, from a socket of their own.
+task<void> crowd(net::stack& from, exec::executor& ex, std::size_t count, std::size_t* sent) {
+  auto socket = net::legacy::udp_bind(from, 0);
+  REQUIRE(socket);
+  std::array<std::byte, 1> byte{};
+  for (std::size_t i = 0; i < count; ++i) {
+    vtr::lease one = vtr::lease::borrow(byte);
+    one.commit(1);
+    const auto out = co_await socket->send_to(std::move(one), {addr(2), 443});
+    REQUIRE(out.status);
+    ++*sent;
+    if (i % 8 == 0) // one waits while the neighbor is unknown, and the card has room for some
+      (void)co_await ex.sleep_for(milliseconds(1));
+  }
+}
+} // namespace
+
+TEST_CASE("web::h3 on the native stack: its socket holds the datagrams of a crowd while nobody "
+          "reads them") {
+  net::testing::sim_network sim(7, sim::link_config{});
+  net::testing::sim_host& server = sim.add_host(2);
+  net::testing::sim_host& client = sim.add_host(4);
+  const auto socket = web_host::bind_native_h3<false>(server.net, 443);
+  REQUIRE(socket);
+  std::size_t sent = 0;
+  sim.ex.spawn(crowd(client.net, sim.ex, 100, &sent));
+  REQUIRE(sim.run_until([&] { return sent == 100; }, seconds(5)));
+  (void)sim.run_until([] { return false; }, milliseconds(20)); // the last ones arrive
+  CHECK_EQ(server.net.stats().udp_queue_drops, 0u);
+  CHECK(server.net.stats().rx_frames >= 100);
+}
+
 TEST_CASE("hello-web events h3 twin: on an IPv4-only socket a QUIC client's connection, "
           "handshake and requests name its IPv4 address") {
   twin t;
