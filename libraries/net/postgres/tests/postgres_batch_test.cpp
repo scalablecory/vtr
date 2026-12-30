@@ -175,24 +175,68 @@ TEST_CASE("postgres: a batch goes behind those that waited before it, as one cal
   run(
       [](place& here) -> task<void> {
         std::vector<outcome> strangers(200); // 64 on the connection, the others wait
-        std::size_t passed = 0;
-        const auto comes_late = [](place& at, const std::vector<outcome>& before,
-                                   std::size_t& out) -> task<void> {
+        outcome younger;                     // comes behind the batch
+        std::size_t passed = 0, passed_by = 0;
+        const auto comes_late = [&](place& at) -> task<void> {
           (void)co_await at.wait(500_ms);
           slow_batch mine(at, 500, false);
           co_await run_it(mine);
           CHECK(!mine.failure);
-          out = static_cast<std::size_t>(std::ranges::count(before, false, &outcome::over));
+          passed = static_cast<std::size_t>(std::ranges::count(strangers, false, &outcome::over));
+          passed_by = younger.over ? 1 : 0;
+        };
+        const auto comes_later = [&](place& at) -> task<void> {
+          (void)co_await at.wait(600_ms);
+          co_await note(younger, at.shop.one<std::int64_t>(count_products));
         };
         co_await exec::with_scope([&](exec::open_scope& scope) {
           for (outcome& each : strangers)
             scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
-          scope.start(comes_late(here, strangers, passed));
+          scope.start(comes_late(here));
+          scope.start(comes_later(here));
         });
         CHECK_EQ(passed, 0u);
-        CHECK_EQ(here.shop.stats().behind, 199u + 1u); // of the batch the first one alone
+        CHECK_EQ(passed_by, 0u);
+        CHECK(younger.over && !younger.failure);
+        CHECK(here.shop.stats().behind <= 199u + 1u + 1u); // of the batch the first one alone
       },
       {.connections = 1, .within = 20_min});
+}
+
+TEST_CASE("postgres: a transaction behind a batch has its connection as soon as that is sent") {
+  run(
+      [](place& here) -> task<void> {
+        std::vector<postgres::transaction> lent;
+        for (int i = 0; i != 2; ++i) {
+          lent.push_back(co_await here.shop.begin());
+          (void)co_await lent.back().execute(take_one, std::int64_t{1});
+        }
+        slow_batch fills(here, 64, false), waits(here, 3, false);
+        std::optional<time::instant> got;
+        const auto commits = [](place& at, postgres::transaction& it,
+                                time::duration after) -> task<void> {
+          (void)co_await at.wait(after);
+          co_await it.commit();
+        };
+        const auto buys = [](place& at, std::optional<time::instant>& out) -> task<void> {
+          (void)co_await at.wait(200_ms);
+          auto sale = co_await at.shop.begin();
+          out = at.net.loop().now();
+          co_await sale.commit();
+        };
+        const auto begin = here.net.loop().now();
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          scope.start(run_it(fills)); // the third connection, which is never lent
+          scope.start(run_it(waits));
+          scope.start(buys(here, got));
+          scope.start(commits(here, lent[0], 500_ms));
+          scope.start(commits(here, lent[1], 100_s));
+        });
+        REQUIRE(got);
+        CHECK(*got - begin >= 500_ms);
+        CHECK(*got - begin < 510_ms);
+      },
+      {.connections = 3, .within = 10_min});
 }
 
 TEST_CASE("postgres: a statement of a batch that is refused takes no other with it") {
@@ -318,6 +362,18 @@ TEST_CASE("postgres: a batch whose caller is destroyed leaves the connection to 
           CHECK(here.net.loop().now() - begin < 4_s);
         }
         CHECK_EQ(here.shop.stats().lent, 0u);
+        // One that nobody waits for any more, and that takes a minute, is called back.
+        CHECK_EQ(here.server.cancels, 0u);
+        {
+          arena_of_a_test mine;
+          batch asks(here.shop, mine.arena);
+          (void)asks.execute(slow_write, std::int64_t{60});
+          held caller = hold(asks.run());
+          (void)co_await here.wait(1_s);
+          caller.destroy();
+        }
+        (void)co_await here.wait(10_s);
+        CHECK_EQ(here.server.cancels, 1u);
       },
       {.connections = 1, .within = 10_min});
 }
@@ -338,6 +394,11 @@ TEST_CASE("postgres: a batch without statements asks nothing, and one is like an
     CHECK(!none.get().has_value());
     CHECK_EQ(one.get().value(), 3);
     CHECK_EQ(times(here, count_products), 1u);
+    // A failure is told by the run that had it, and by the answer.
+    const auto refused = asks.execute(take_one, std::int64_t{-1});
+    CHECK(co_await error_of(asks.run()) == error::check_failed);
+    CHECK(co_await error_of(asks.run()) == std::nullopt);
+    CHECK(error_in(refused) == error::check_failed);
   });
 }
 
@@ -355,24 +416,26 @@ TEST_CASE("postgres: the values of a batch are its own, and its answers are the 
   run(
       [](place& here) -> task<void> {
         arena_of_a_test mine;
-        std::vector<std::string> expected;
         std::optional<answer<std::span<const product>>> lamps;
         const auto add = [&](auto& asks, const std::string& text, std::vector<std::int32_t> ids,
-                             std::vector<std::string_view> words) {
+                             std::vector<std::string> words) {
+          const std::vector<std::string_view> views(words.begin(), words.end());
           return asks.execute(
               keep_these, std::string_view(text), std::span<const std::int32_t>(ids),
-              std::span<const std::string_view>(words), std::optional<std::string_view>(text));
+              std::span<const std::string_view>(views), std::optional<std::string_view>(text));
         };
         {
           batch asks(here.shop, mine.arena);
           // The bytes that they look at are gone behind the line.
-          (void)add(asks, std::string(300, 'x'), {1, 2, 3}, {"one", "two"});
+          (void)add(asks, std::string(300, 'x'), {1, 2, 3},
+                    {std::string(100, 'y'), std::string(100, 'z')});
           lamps = asks.all<product>(postgres::made_at_run_time(std::string(all_products)));
           co_await asks.run();
           const auto kept = seen;
           std::string text(300, 'x');
           std::vector<std::int32_t> ids{1, 2, 3};
-          std::vector<std::string_view> words{"one", "two"};
+          const std::string first(100, 'y'), second(100, 'z');
+          std::vector<std::string_view> words{first, second};
           (void)co_await here.shop.execute(
               keep_these, std::string_view(text), std::span<const std::int32_t>(ids),
               std::span<const std::string_view>(words), std::optional<std::string_view>(text));
@@ -406,11 +469,13 @@ TEST_CASE("postgres: an arena that is full refuses a statement, or says that an 
     batch asks(here.shop, small);
     const auto read = asks.all<product>(all_products);
     const auto write = asks.one<std::int64_t>(add_order, std::int64_t{1});
+    const auto unread = asks.all<std::int64_t>(add_order, std::int64_t{2});
     while (small.allocate(16) != nullptr) {
     }
     CHECK(co_await error_of(asks.run()) == error::no_memory);
     CHECK(error_in(read) == error::no_memory);
     CHECK_EQ(write.get().value(), 1001); // a number needs no room
+    CHECK(error_in(unread) == error::kept_unread);
   });
 }
 
@@ -459,21 +524,27 @@ TEST_CASE("postgres: a batch that is stopped at the moment of its turn gives it 
         (void)co_await buy.execute(take_one, std::int64_t{1});
         io::cancel_source stop;
         slow_batch waits(here, 5, true);
-        outcome next;
+        bool next = false;
         const auto stops = [](io::cancel_source& out) -> task<void> {
           out.request_cancel();
           co_return;
         };
+        // It gets the connection when nobody is expected before it any more.
+        const auto buys = [](place& at, bool& out) -> task<void> {
+          auto sale = co_await at.shop.begin();
+          co_await sale.rollback();
+          out = true;
+        };
         const auto begin = here.net.loop().now();
         co_await exec::with_scope([&](exec::open_scope& scope) {
           scope.start(run_it(waits, stop.token()));
-          scope.start(note(next, here.shop.one<std::int64_t>(count_products)));
+          scope.start(buys(here, next));
           // The commit gives the connection back and wakes the batch, which is stopped before it
           // runs.
           scope.start(buy.commit());
           scope.start(stops(stop));
         });
-        CHECK(!waits.gave && !next.failure);
+        CHECK(!waits.gave && next);
         CHECK_EQ(times(here, slow_write), 0u);
         CHECK(here.net.loop().now() - begin < 1_ms);
       },

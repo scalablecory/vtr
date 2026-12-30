@@ -152,8 +152,8 @@ task<bool> pool::ask_many(batched* first, alloc::arena& into, io::cancel_token s
     const bool last_expected = waited && expected_ == 0;
     sent.on = on;
     request* const last = put_all(*on, first);
-    if (last_expected || last == nullptr)
-      settle(); // somebody else may have waited for that, or have the place
+    if (last_expected)
+      settle(); // a transaction may have waited for that
     if (last == nullptr)
       break;
     (void)co_await io::within(*loop_, end - loop_->now(), stop,

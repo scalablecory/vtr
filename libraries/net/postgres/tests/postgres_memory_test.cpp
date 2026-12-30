@@ -137,6 +137,7 @@ TEST_CASE("postgres: every refused block is a failure that tells the truth, and 
 }
 
 TEST_CASE("postgres: a block that is refused under a batch is the failure of its statements") {
+  static constexpr std::size_t many = 300;
   std::size_t alone = 0, all_of_them = 0;
   for (std::size_t nth = 1;; ++nth) {
     REQUIRE(nth < 2000);
@@ -150,7 +151,8 @@ TEST_CASE("postgres: a block that is refused under a batch is the failure of its
           alloc::page_supply pages;
           alloc::arena mine(pages);
           postgres::batch asks(here.shop, mine);
-          std::array<postgres::answer<std::uint64_t>, 3> all;
+          // So many that the buffer grows in the middle of them.
+          std::array<postgres::answer<std::uint64_t>, many> all;
           for (auto& each : all)
             each = asks.execute(take_one, std::int64_t{1});
           const std::size_t before = times(here, take_one);
@@ -177,7 +179,7 @@ TEST_CASE("postgres: a block that is refused under a batch is the failure of its
           CHECK_EQ(threw, failed + unsure != 0);
           // What failed was not done, and what did not was.
           const std::size_t done = times(here, take_one) - before;
-          CHECK(done <= 3 - failed && done + unsure >= 3 - failed);
+          CHECK(done <= many - failed && done + unsure >= many - failed);
           // The place that it had is there for others.
           const auto count = co_await here.shop.one<std::int64_t>(count_products);
           CHECK_EQ(*count, 3);
@@ -186,8 +188,8 @@ TEST_CASE("postgres: a block that is refused under a batch is the failure of its
     if (!refused)
       break;
     alone += static_cast<std::size_t>(failed == 1);
-    all_of_them += static_cast<std::size_t>(failed == 3);
+    all_of_them += static_cast<std::size_t>(failed == many);
   }
-  CHECK(alone >= 3);
+  CHECK(alone > many); // each one's request, and a buffer
   CHECK(all_of_them >= 1);
 }

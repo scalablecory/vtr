@@ -134,6 +134,11 @@ passes a transaction only while no connection can be lent to that one. A batch i
 caller there and takes one place, however long it is: whoever comes later gets another
 connection as long as one has fewer than 64.
 
+With many more connections than the server has processors, a busy server is uneven: each of
+PostgreSQL's processes keeps its processor for a whole time slice while there is more to
+read. With 64 callers that each asked for 20 rows the slowest hundredth took 25 ms over 20
+connections and 9 over 4, on 4 processors, with 13 % more answers over 20.
+
 A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
 before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
 for want of places the next try is a second later.
@@ -186,7 +191,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_care_test` (22 cases): what a caller is told, against what was done.
 - `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
-- `postgres_batch_test` (18 cases): how often a batch waits, who stands behind it, and
+- `postgres_batch_test` (19 cases): how often a batch waits, who stands behind it, and
   what each answer says when one or all of them fail.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
