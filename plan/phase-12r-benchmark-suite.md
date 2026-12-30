@@ -154,9 +154,8 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The load tool no longer calls a server silent when it stood still itself.
       - [ ] That this was the one start by HTTP/3 without an answer is
             [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
-    - [x] The load tool [stands
-          still](adhoc/phase-12r-details.md#the-load-tool-stood-still-on-windows) no more
-          at each look.
+    - [x] No look [stops it](adhoc/phase-12r-details.md#the-tool-stood-still) now.
+      - [ ] Unexplained: a P99 over 5 ms in 5 of 30 runs.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too

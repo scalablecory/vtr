@@ -1040,9 +1040,9 @@ cause.
 tcpdump missed packets with its own settings, once a trip of `/updates` among them. The
 count now fails when either side says that it has more than the capture shows.
 
-## The load tool stood still on Windows
+## The tool stood still
 
-For 15 to 18 ms at the start or end of the measured time: there it asked Windows for a
+On Windows, for 15 to 18 ms at the start or end of the measured time: there it asked for a
 list of all processes and one of all threads, on the processor that makes the load. What
 falls due in 16 ms is 1.6 % of a run of 1 s, so its P99 is among it. Ten runs of 1 s each
 on 2026-12-30, vtr's `GET /me` at 12,000 a second on one processor, with other work on the
@@ -1064,8 +1064,24 @@ program measured the pace of the processor's clock there, by a sleep of 20 ms. I
 at its start now. With `--result`, as the suite asks it, that was before the runs.
 
 The threads are still found at each look, from the server's processes alone
-(`NtGetNextThread`). A process that the server starts in the run is found after it, and
-then the run has no share of the CPU, and says why.
+(`NtGetNextThread`), which takes 0.3 ms of a processor for 103 of them. A process of the
+server that began or ended in the run is found after it, and then the run has no share of
+the CPU, and says why. So has one in which Windows did not tell this program all of the
+server's work.
+
+**What the tool says of itself.** A coroutine in each thread that makes the load wants to
+be woken every millisecond. What it was late counts from 2 ms on, also when all
+connections were busy, which `tool_late` does not see. In 18 ordinary runs of 1 s on a
+busy PC, without a rate and at 1,000 and 12,000 a second, this was 0 to 0.75 % of the
+time. From 1 % on, and when the longest is over half of the P99, the report says so, and
+the suite's pages have the doubt "the tool stood still".
+
+**Not all long answers are the tool's.** With the repaired tool 2 of 10 runs, and then 3
+of 20, had a P99 over 5 ms, mostly without a late request. It was not the last change of
+the tool: by turns with the version before it, on a PC at a load of 7 to 11, 2 of 20 runs
+had one with the new version and 5 of 20 with the old. Whether the server, the databases
+in WSL or another program makes them is not known; a quiet PC would tell first whether
+they come at all.
 
 ## A statement's first use
 

@@ -26,8 +26,9 @@ class WarmUp(unittest.TestCase):
             self.assertTrue(least <= int(took[1]) <= 4 * least, done.stdout)
 
     def test_a_tool_that_stands_still_says_so(self):
-        # For 100 ms of 3 s, with all its connections busy, and by a set rate too.
-        for args in ([], ['--rate=1000']):
+        # For 100 ms of 3 s, with all its connections busy; and by a rate, a fifth of what the
+        # server can do, so that no line of its own hides them.
+        for args in ([], ['--rate=200']):
             with server(0, -1, 0, 1000) as (port, _), subprocess.Popen(
                     command(port, '--connections=4', '--seconds=3', *args),
                     stdout=subprocess.PIPE, text=True) as tool:

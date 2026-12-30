@@ -188,7 +188,7 @@ outcome one_run(const load::options& what, const bench& on, std::uint64_t seed,
     all.holds.reset();
     all.its_course = {};
     all.no_share =
-        "one of its processes began or ended in the run, and its work was not seen whole";
+        "a process of the server began or ended in the run, so its work was not seen whole";
   } else if (!all.share && on.machine) {
     all.no_share = load::said_late_text(what.seconds);
   } else if (!all.share && on.process) {
