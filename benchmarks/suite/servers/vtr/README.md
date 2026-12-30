@@ -88,18 +88,19 @@ Lines of source, without empty ones and those that hold a comment alone:
 | What | vtr | ASP.NET Core | Tokio |
 |---|---|---|---|
 | Calls, and the form of a refusal | 114 | 82 | 199 |
-| Models | 137 | 31 | 138 |
-| Sessions | 119 | 117 | 104 |
-| PostgreSQL | 170 | 210 | 434 |
-| Start, server, cache, passwords | 182 | 164 | 432 |
-| The counters of all cores | 86 | none | none |
-| All | 808 | 604 | 1,307 |
+| Models | 134 | 31 | 138 |
+| Sessions | 115 | 117 | 104 |
+| PostgreSQL | 173 | 210 | 442 |
+| Start, server, cache, passwords | 239 | 165 | 493 |
+| The counters of all cores | 85 | none | none |
+| Lists and texts in a request's arena | 49 | none | none |
+| All | 909 | 605 | 1,376 |
 
-The files with TechEmpower's calls (`cached.hpp` is one here), and Tokio's file for
-HTTP/3, are not counted. The five calls without `/fortunes` and `/cached-queries` take 110
-lines here and 162 on Tokio. The sums still do not compare like with like: the other two's
-counters for the clients are their own code. The rows for the calls and the models have
-the same work in all three.
+What serves TechEmpower's calls (`cached.hpp` is part of it here), what an image alone
+needs, and Tokio's file for HTTP/3 are not counted. The five calls without `/fortunes` and
+`/cached-queries` take 110 lines here and 162 on Tokio. The sums still do not compare like
+with like: the other two's counters for the clients are their own code. The rows for the
+calls and the models have the same work in all three.
 
 ## Where vtr made this shop write more
 
@@ -107,7 +108,8 @@ Each is a gap of a library, to be closed there.
 
 | What a visitor would stumble over | Lines here | ASP.NET Core | Tokio |
 |---|---|---|---|
-| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 86 | none, all threads share one pool | none, all threads share one pool |
+| A core cannot read what another has counted, so the counters of all are asked for by letters (`tally.hpp`) | 85 | none, all threads share one pool | none, all threads share one pool |
+| An image has no `std::vector` and no `std::string`, so a request's lists, joined texts and tasks at the same time have helpers of the shop's own (`in_arena.hpp`) | 49 | none | none |
 | The command line is read by hand: options, their texts, a number | 43 | its configuration | 23, `clap`, with a help text |
 | A moment as JSON: `timebase` writes no `T` and `Z`, and `utc_time` is no JSON member | 9, and `at()` at four places | `DateTime` is one | `DateTime` is one |
 | A whole number with bounds in a path or a query (`whole`) | 14 | a check in each call | a type of its own too |
