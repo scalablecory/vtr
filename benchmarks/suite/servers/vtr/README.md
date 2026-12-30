@@ -50,7 +50,8 @@ table of all calls is at the end of the file.
 `shop_uefi` is the same shop as an image that boots by UEFI, on every processor core of a
 PC with an Intel network card. `image.py` takes the words of the shop on Linux, writes
 them into a copy of the image and starts that in QEMU, with one core or as many as
-`--cores N` says:
+`--cores N` says, and 1,024 MB of memory or what `--memory MB` says. A thousand HTTP/3
+connections that come at once take some 180 MB:
 
 ```sh
 tools/check.py build -p kvm-x86_64 shop_uefi

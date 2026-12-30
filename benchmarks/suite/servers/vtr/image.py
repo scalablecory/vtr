@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Starts the shop that needs no operating system (image.cpp) in QEMU, by KVM.
 
-Usage: image.py shop_uefi.img [--cores N] --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 ...
+Usage: image.py shop_uefi.img [--cores N] [--memory MB] --listen 127.0.0.1:8080
+       --postgres 127.0.0.1:5432 ...
 
-The machine has one processor, or N. With --end-at 127.0.0.1:PORT the first connection to that port
-ends it.
+The machine has one processor, or N, and 1,024 MB of memory, or MB. By HTTP/3 1,024 MB are for some
+4,500 connections that come at once: 10,000 of them took 1.8 GB (2026-12-30), and with too little
+memory the rest are refused. With --end-at 127.0.0.1:PORT the first connection to that port ends it.
 
 The other words are those of the shop on Linux, and the addresses too: a connection to them goes
 into the machine, and the machine's to the databases come out of it, by QEMU's own network, or by a
@@ -30,6 +32,15 @@ HOST = '10.0.2.2'  # this machine's loopback, seen from inside
 
 class Wrong(Exception):
     """What the person who started this has to know."""
+
+
+def the_machine(words):
+    """(its processors, its MB of memory, the words that are the shop's)."""
+    has = {'--cores': 1, '--memory': 1024}
+    while len(words) > 1 and words[0] in has and words[1].isdecimal():
+        has[words[0]] = int(words[1])
+        words = words[2:]
+    return has['--cores'], has['--memory'], words
 
 
 def for_the_machine(words):
@@ -87,9 +98,7 @@ def main():
     if len(sys.argv) < 3:
         print(__doc__.strip(), file=sys.stderr)
         return 2
-    words, cores = sys.argv[2:], 1
-    if words[0] == '--cores' and len(words) > 1 and words[1].isdecimal():
-        words, cores = words[2:], int(words[1])
+    cores, memory, words = the_machine(sys.argv[2:])
     try:
         with open(sys.argv[1], 'rb') as f:
             image = f.read()
@@ -100,7 +109,7 @@ def main():
         return 1
     with open(qemu_run.vars_template('x86_64'), 'rb') as f:
         variables = in_memory('variables', f.read())
-    command = qemu_run.qemu_command(disk, variables, memory=1024, smp=cores,
+    command = qemu_run.qemu_command(disk, variables, memory=memory, smp=cores,
                                     devices=['e1000e,netdev=n0,romfile='])
     command += ['-netdev', network(ports)]
     os.execv(command[0], command)

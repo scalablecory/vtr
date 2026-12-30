@@ -143,13 +143,18 @@ class ShopImage(unittest.TestCase):
 
         def call_for_a_second():
             until = time.monotonic() + 1
-            while time.monotonic() < until:
+            while (begun := time.monotonic()) < until:
                 ask('/plaintext')
+                took.append(time.monotonic() - begun)
 
+        took = []
         idle, called = shares(lambda: time.sleep(1)), shares(call_for_a_second)
-        self.assertTrue(all(0 < share < 0.3 for share in idle), idle)
-        self.assertTrue(all(0 < share <= 1 for share in called), called)
-        self.assertGreater(max(called), 2 * max(idle), (idle, called))
+        # A call that stands still for most of the second leaves the machine idle too.
+        said = 'idle %s, called %s; %d calls, the longest %.0f ms, after %.0f ms' % (
+            idle, called, len(took), 1000 * max(took), 1000 * sum(took[:took.index(max(took))]))
+        self.assertTrue(all(0 < share < 0.3 for share in idle), said)
+        self.assertTrue(all(0 < share <= 1 for share in called), said)
+        self.assertGreater(max(called), 2 * max(idle), said)
 
     def test_on_four_cores_one_call_ends_all(self):
         web, end, postgres, memcached = free_ports(4)
@@ -186,6 +191,15 @@ class ShopImage(unittest.TestCase):
                              (b'none', ['a']), (room[:-1] + b'\2', ['a'])):
             with self.assertRaises(starter.Wrong):
                 starter.written_into(image, words)
+
+    def test_what_the_machine_has_stands_before_the_words_of_the_shop(self):
+        shop = ['--listen', '127.0.0.1:81']
+        self.assertEqual(starter.the_machine(shop), (1, 1024, shop))
+        self.assertEqual(starter.the_machine(['--cores', '4', *shop]), (4, 1024, shop))
+        self.assertEqual(starter.the_machine(['--memory', '4096', '--cores', '2', *shop]),
+                         (2, 4096, shop))
+        self.assertEqual(starter.the_machine([*shop, '--cores', '4']),
+                         (1, 1024, [*shop, '--cores', '4']))
 
     def test_the_addresses_are_those_of_the_machine(self):
         words, ports = starter.for_the_machine(

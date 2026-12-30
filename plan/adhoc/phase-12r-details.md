@@ -135,6 +135,42 @@ Once in 20 quiet bursts against the image on KVM (run 16, 2026-12-29), with no d
 `tcp_syn_dropped`. Whether the card's receive ring, the tap or the machine's own stack lost
 it is not known.
 
+## A second without calls on 4 cores
+
+`shop_image_qemu`'s case on 4 cores failed once in a merge round (2026-12-30, main's
+image, load 14; the next 4 passed): in its second of calls to `/plaintext` the busiest
+core computed 0.18 % of the time. Not explained. The test says now how many calls it made,
+and which was the longest.
+
+One client asked the image again and again, 3 to 5 s after each start, with quiet times
+between, with a capture of QEMU's wire. Main's image and the one with HTTP/3 on every core
+ran side by side, four machines at once on 8 processors:
+
+| Beside it | Starts of main's image | Slow calls | Of the other | Slow calls |
+|---|---|---|---|---|
+| builds, all at low priority | 60 | 3 | 60 | 1 |
+| 6 programs that compute, at low priority; the machines not | 40 | 0 | 38 | 0 |
+| the same, the machines at low priority too | 60 | 0 | 60 | 0 |
+| 8 programs that compute; the machines at low priority | 34 | 0 | 34 | 0 |
+
+Slow is over 150 ms in the first row and over 100 ms in the others, where the longest was
+81 ms. The four came within 48 s, in three of the four loops, and none lasted a second:
+
+- In two the image had answered within 0.3 ms, and QEMU's network or the client took that
+  up 186 and 476 ms later.
+- In two the image was late, 217 ms for a call after a quiet second and 257 ms for a SYN.
+  Nothing was sent again, so no frame had been lost.
+
+Suspected: the whole computer stood still for moments, since both sides were late in the
+same minute. It would be wrong if a slow call comes while the processors of QEMU got their
+time (`/proc/PID/task/*/schedstat`) and a program that only sleeps 5 ms at a time was not
+late. The first was watched in the last three rows, the second in the last and in half of
+the one before, and nothing was slow there. A core that
+sleeps through its interrupt would look like the last two calls and is not ruled out.
+
+A resend after 200 ms before each quiet time in such a capture is no fault: QEMU's network
+holds its acknowledgement back that long.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.

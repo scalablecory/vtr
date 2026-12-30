@@ -31,9 +31,8 @@ MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2
 DATABASES = 25432, 21211
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
-          "moment which coroutine runs, which vtr's programs for Linux and Windows leave out, and "
-          'has HTTP/3 on one processor alone. It calls the databases in WSL itself, over a network '
-          'that Windows makes between the two.')
+          "moment which coroutine runs, which vtr's programs for Linux and Windows leave out. It "
+          'calls the databases in WSL itself, over a network that Windows makes between the two.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
