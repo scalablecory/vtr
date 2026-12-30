@@ -260,11 +260,11 @@ This starts vtr's shop as a machine of its own, without an operating system, and
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
-holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
-puts it on processors of its own choice. For HTTP/3 this program opens UDP ports that are
-connected to the machine (`--h3-to-machine`). Windows may ask about its firewall then:
-`--ways http1,https,h2c,h2` leaves HTTP/3 out.
-The column needs the runner of `tools/hyperv/README.md`.
+holds cannot be seen from outside, so it has no cells for a share of a processor. It has a
+core for each processor that a server gets in the row. Hyper-V puts them on processors of
+its own choice. For HTTP/3 this program opens UDP ports that are connected to the machine
+(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
+leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its

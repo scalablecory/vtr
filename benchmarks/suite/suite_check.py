@@ -108,9 +108,8 @@ NOT_CROSSED = textwrap.wrap(
 
 
 def has_cell(name, row):
-    """Of a machine nobody outside sees how full its processor is, and it has one."""
-    return name not in suite.MACHINES or (
-        ROWS[row].on == 1 and '--server-cpu' not in ROWS[row].options)
+    """Of a machine nobody outside sees how full its processors are."""
+    return name not in suite.MACHINES or '--server-cpu' not in ROWS[row].options
 
 
 def fault_of(file, shares, stores=True, seen=True):

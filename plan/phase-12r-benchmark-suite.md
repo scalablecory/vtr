@@ -156,12 +156,12 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
           and the whole way works with it under KVM: the load tool and `beside.exe` on
           Windows.
-    - [ ] The same on Hyper-V: 141 of 177 cells work (7.4 minutes), all but these:
-      - [ ] 10,000 connections: the image had places for 4,096, and the load tool waited 5 s
-            for each of the others. It has 100,000 now. KVM, 4,096 MB: h2 in 27 s, http1 in
-            16 s, and 20,000 by h2 do not end it. Not tried on Hyper-V again.
-      - [ ] HTTP/3, which `--hyperv` asks for too (the owner's yes, 2026-12-29): `me` and
-            `browse` worked; the other rows were not tried.
+    - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
+          (`join_test.py`). Under QEMU 11 of 12 cells worked; h2c lost 2 connections there.
+    - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
+      - [ ] 2 processors: not tried.
+      - [ ] 10,000 connections by h2: 4,847 never had an answer in 14 s, while the others
+            had several. By http1 all had one. No longer the image's 4,096 places.
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.
           Not explained.

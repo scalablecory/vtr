@@ -18,6 +18,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..'))
 import beside  # noqa: E402
+import on_hyperv  # noqa: E402
 
 OURS, THEIRS = os.urandom(32), os.urandom(32)
 SECONDS = 10
@@ -55,15 +56,16 @@ def reset(connection):
 
 class Join(unittest.TestCase):
     def setUp(self):
-        self.machine, self.database = listener(), listener()
+        self.machine, self.database, self.waiting = listener(), listener(), []
         self.addCleanup(self.machine.close)
         self.addCleanup(self.database.close)
 
-    def start(self, *kinds, secrets=OURS + THEIRS):
+    def start(self, *kinds, secrets=OURS + THEIRS, machine=None):
         words = [each if '127' in each else '%s:127.0.0.1:%d' % (each, port_of(self.database))
                  for each in kinds]
         self.joiner = subprocess.Popen(
-            [beside.of_ours(), 'join', '5', '127.0.0.1:%d' % port_of(self.machine), *words],
+            [beside.of_ours(), 'join', '5', machine or '127.0.0.1:%d' % port_of(self.machine),
+             *words],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, cwd='/mnt/c')
         self.addCleanup(self.stop)
         self.joiner.stdin.write(secrets.hex().encode() + b'\n')
@@ -79,6 +81,7 @@ class Join(unittest.TestCase):
         connection, _ = self.machine.accept()
         connection.settimeout(SECONDS)
         self.addCleanup(connection.close)
+        self.waiting.append(connection)
         said = read(connection, 33)
         self.assertEqual(said[:32], OURS)
         return connection, said[32:]
@@ -112,6 +115,25 @@ class Join(unittest.TestCase):
         self.assertIn(b'all are parked', self.joiner.stdout.readline())
         self.nobody_calls(self.machine, 2)
         self.nobody_calls(self.database, 0.1)
+
+    def test_each_core_of_the_machine_has_its_own_that_wait_and_one_letter_ends_all(self):
+        first = on_hyperv.ports_in_a_row(3)
+        cores = [socket.create_server(('127.0.0.1', first + i), backlog=128) for i in range(3)]
+        for each in cores:
+            each.settimeout(SECONDS)
+            self.addCleanup(each.close)
+        self.start('p:2', 'm:1', machine='127.0.0.1:%d-%d' % (first, first + 2))
+        for self.machine in cores:
+            self.assertEqual(sorted(self.parked()[1] for _ in range(3)), [b'm', b'p', b'p'])
+        self.assertIn(b'all are parked', self.joiner.stdout.readline())
+        # What the last one took is parked there again, and not at another.
+        reset(self.waiting[-1])
+        self.assertIn(self.parked()[1], (b'm', b'p'))
+        self.joiner.stdin.close()
+        self.machine = cores[0]
+        self.assertEqual(self.parked()[1], b'e')
+        for each in cores:
+            self.nobody_calls(each, 0.5)
 
     def test_each_kind_goes_to_its_own_database(self):
         other = listener()
@@ -290,7 +312,9 @@ class Join(unittest.TestCase):
         good = 'p:1:127.0.0.1:1'
         self.assertEqual(status('127.0.0.1:1', good), 0)
         # To port 0 no system sends anything, so nobody is called when the check is broken.
-        for machine in ('172.32.0.1:0', '192.0.2.1:0', '[::1]:0', 'shop:0'):
+        for machine in ('172.32.0.1:0', '192.0.2.1:0', '[::1]:0', 'shop:0', '192.0.2.1:0-1',
+                        '127.0.0.1:9-8', '127.0.0.1:1-65', '127.0.0.1:65535-65536', '127.0.0.1:1-',
+                        '127.0.0.1:1-2-3'):
             self.assertEqual(status(machine, good), 2, machine)
         for kind in ('p:1:172.16.0.1:1', 'p:0:127.0.0.1:1', 'pp:1:127.0.0.1:1', 'p',
                      'e:1:127.0.0.1:1'):

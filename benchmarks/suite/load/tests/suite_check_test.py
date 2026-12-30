@@ -335,7 +335,11 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, 'hyperv', does=unseen)
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
-        self.assertEqual(part.cells, {'me http1': '', 'me h3': ''})
+        one = suite_check.YET + "vtr on Hyper-V's shop speaks HTTP/3 on 1 processor at most so " \
+                                'far, and has 2 here'
+        self.assertEqual(part.cells, {
+            'me http1': '', 'me h3': '', 'two http1': '', 'two h3': one, 'two-rate http1': '',
+            'two-rate h3': one})
         shop = suite.AsMachine(None, types.SimpleNamespace(databases=[0], server=[0]), None, [])
         shop.server = types.SimpleNamespace(address=lambda name: 'at' + name)
         self.assertEqual(shop.address('h2c'), ['http://at--listen-h2c', '--http2', '--elsewhere'])
@@ -357,8 +361,8 @@ class Test(unittest.TestCase):
             lines, good = suite_check.tables_of(self.folder, True, 'hyperv')
             self.assertFalse(good)  # most cells were not tried
             self.assertNotIn('ON LINUX', lines)
-            self.assertIn('Hyper-V chooses the processors of its machine, which has 1 core: no '
-                          'number of it is to be compared.', lines)
+            self.assertIn('Hyper-V chooses the processors of its machine: no number of it is to be '
+                          'compared.', lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         # Beside the others once one of these was tried, and in their own table too.
@@ -366,7 +370,10 @@ class Test(unittest.TestCase):
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
         lines, _ = suite_check.tables_of(self.folder, True)
         two = next(line for line in lines if line.startswith('browse, 2 processors'))
-        self.assertEqual(two.replace('|', '').split()[3:], ['?'] * 15 + ['-'] * 5)
+        self.assertEqual(two.replace('|', '').split()[3:],
+                         ['?'] * 15 + ['ok', '?', '?', '?', '-1)'])
+        shares = next(line for line in lines if line.startswith('me at '))
+        self.assertEqual(shares.split()[-5:], ['-'] * 5)
         # A program must still say what it computed.
         part = MadeUp(self.folder, 'tokio', does=unseen)
         part.made.strayed = lambda shop: False
