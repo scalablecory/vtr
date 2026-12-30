@@ -165,6 +165,17 @@ class Shop:
             return self.port, self.safe_port
         return self.port, self.clear_port, self.safe_port
 
+    @staticmethod
+    def is_taken(kind, port):
+        """Whether a program of this computer has the port."""
+        with socket.socket(type=kind) as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, kind == socket.SOCK_STREAM)
+            try:
+                probe.bind(('127.0.0.1', port))
+            except OSError:
+                return True
+            return False
+
     def listens(self):
         """At every port: they do not open at one moment, and MsQuic has started its threads when
         the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
@@ -178,14 +189,12 @@ class Shop:
                                                                timeout=2)) as line:
                 line.request('GET', '/')
                 line.getresponse().read()
-            if 'h3' in without:
+            # A machine beside this one has no port here, and has answered: its ports open at once.
+            if 'h3' in without or not self.is_taken(socket.SOCK_STREAM, self.safe_port):
                 return True
             for _ in range(40):
-                with socket.socket(type=socket.SOCK_DGRAM) as probe:
-                    try:
-                        probe.bind(('127.0.0.1', self.safe_port))
-                    except OSError:
-                        return True  # the server has it
+                if self.is_taken(socket.SOCK_DGRAM, self.safe_port):
+                    return True
                 time.sleep(0.05)
             return self.way != 'h3'
         return False
