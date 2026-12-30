@@ -544,6 +544,7 @@ class SuiteTest(InAFolder):
                 run['latency']['counts'] = [200]
         page, _ = self.run_it(MadeUp(self.folder, starts=1, does=few))
         self.assertRegex(page, r'  Tokio, 25 % .* that were asked +\S+ \S+ +\S+ \S+ +too few ')
+        self.assertNotIn('too few requests in a run', page)  # compare.py's reason: wide, and twice
         self.assertIn('"too few": a run had fewer requests than such a time takes: ', page)
         self.assertIn('P99 takes 1,000', page)
 
