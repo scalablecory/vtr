@@ -116,6 +116,9 @@
   deleted, in place of bringing them back. (The same.)
 - [ ] **B79.** `check.py test --repeat N` tells each run as it ends: 24 runs that a limit
   cut off said nothing. (12r suite-ends self-review, 2026-12-30.)
+- [ ] **B80.** `conformance.py` and `suite.py` say which data folder they use, and that
+  another program has it, when `VTR_BENCH` is not set. (12r card-shares self-review,
+  2026-12-30.)
 
 Done:
 
