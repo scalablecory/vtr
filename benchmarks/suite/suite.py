@@ -496,11 +496,16 @@ class Suite:
 
     def ask(self, name, shop, way, said, *options):
         """The load tool's exit status."""
-        return subprocess.run(
-            [self.load, *shop.address(way), '--scenario', 'browse', '--runs', '1',
-             '--connections', str(CONNECTIONS), '--threads', str(len(self.division.tool)),
-             *(['--built-elsewhere'] if self.is_elsewhere(name) else []), *options],
-            stdout=said, stderr=said, stdin=subprocess.DEVNULL, check=False).returncode
+        return self.call_load(shop, way, said, [
+            '--scenario', 'browse', '--runs', '1',
+            '--connections', str(CONNECTIONS), '--threads', str(len(self.division.tool)),
+            *(['--built-elsewhere'] if self.is_elsewhere(name) else []), *options])
+
+    def call_load(self, shop, way, said, options, patience=None):
+        """The load tool's exit status. Every call of it goes through here, and every start of a
+        server through running(). Raises subprocess.TimeoutExpired."""
+        return subprocess.run([self.load, *shop.address(way), *options], stdout=said, stderr=said,
+                              stdin=subprocess.DEVNULL, check=False, timeout=patience).returncode
 
     def warm(self, name, shop, ways, base):
         """Puts full load on the server, by all these ways at once, until it no longer gets faster
