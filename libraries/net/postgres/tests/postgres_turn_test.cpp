@@ -92,6 +92,64 @@ TEST_CASE("postgres: a connection that comes free goes to who waits, not to who 
       {.connections = 2, .within = 10_min});
 }
 
+TEST_CASE("postgres: whoever comes while a place is free and others wait goes behind them") {
+  run(
+      [](place& here) -> task<void> {
+        std::vector<outcome> early(100); // 64 on the connection, and each second one goes
+        std::size_t passed_by_one = 0, passed_by_all = 0;
+        const auto asks = [](place& at, const std::vector<outcome>& before,
+                             std::size_t& out) -> task<void> {
+          (void)co_await at.wait(1500_ms);
+          (void)co_await at.shop.one<std::int64_t>(count_products);
+          out = still_wait(before);
+        };
+        const auto buys = [](place& at, const std::vector<outcome>& before,
+                             std::size_t& out) -> task<void> {
+          (void)co_await at.wait(2500_ms); // the next place is free by then
+          auto buy = co_await at.shop.begin();
+          out = still_wait(before);
+          co_await buy.commit();
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          start_slow(here, scope, early);
+          scope.start(asks(here, early, passed_by_one));
+          scope.start(buys(here, early, passed_by_all));
+        });
+        CHECK_EQ(passed_by_one, 0u);
+        // It has the connection behind those that are on it.
+        CHECK(passed_by_all <= places_on_one);
+      },
+      {.connections = 1, .within = 10_min});
+}
+
+TEST_CASE("postgres: a transaction has its connection as soon as those before it are sent") {
+  run(
+      [](place& here) -> task<void> {
+        auto first = co_await open_one(here);
+        auto second = co_await open_one(here);
+        std::vector<outcome> slow(places_on_one), early(3); // on the third; in the line
+        std::optional<time::instant> lent;
+        const auto begin = here.net.loop().now();
+        const auto buys = [](place& at, std::optional<time::instant>& out) -> task<void> {
+          (void)co_await at.wait(200_ms);
+          auto buy = co_await at.shop.begin();
+          out = at.net.loop().now();
+          co_await buy.commit();
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          start_slow(here, scope, slow);
+          start_slow(here, scope, early);
+          scope.start(buys(here, lent));
+          scope.start(commit_later(here, 500_ms, first));
+          scope.start(commit_later(here, 100_s, second));
+        });
+        REQUIRE(lent);
+        CHECK(*lent - begin >= 500_ms);
+        CHECK(*lent - begin < 510_ms); // the first of the three is answered a second later
+      },
+      {.connections = 3, .within = 10_min});
+}
+
 TEST_CASE("postgres: transactions and single statements are served by the turn they came in") {
   run(
       [](place& here) -> task<void> {
@@ -209,6 +267,39 @@ TEST_CASE("postgres: when the first in the line leaves, the next one gets its tu
           scope.start(stop_after(here, 300_ms, stop));
         });
         CHECK(!gave);
+        REQUIRE(lent);
+        CHECK(*lent - begin >= 300_ms);
+        CHECK(*lent - begin < 310_ms);
+      },
+      {.connections = 2, .within = 10_min});
+}
+
+TEST_CASE("postgres: when the first in the line is destroyed, the next one gets its turn at once") {
+  run(
+      [](place& here) -> task<void> {
+        std::vector<outcome> slow(2 * places_on_one);
+        std::optional<time::instant> lent;
+        const auto begin = here.net.loop().now();
+        const auto reads = [](place& at) -> task<void> {
+          (void)co_await at.shop.one<std::int64_t>(count_products);
+        };
+        const auto buys = [](place& at, std::optional<time::instant>& out) -> task<void> {
+          (void)co_await at.wait(200_ms);
+          auto buy = co_await at.shop.begin();
+          out = at.net.loop().now();
+          co_await buy.commit();
+        };
+        const auto goes = [&reads](place& at) -> task<void> {
+          (void)co_await at.wait(100_ms);
+          held first = hold(reads(at));
+          (void)co_await at.wait(200_ms);
+          first.destroy();
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          start_slow(here, scope, slow);
+          scope.start(goes(here));
+          scope.start(buys(here, lent));
+        });
         REQUIRE(lent);
         CHECK(*lent - begin >= 300_ms);
         CHECK(*lent - begin < 310_ms);

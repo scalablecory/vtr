@@ -172,7 +172,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_database_test` (20 cases): the calls and their answers.
 - `postgres_trouble_test` (31 cases): lost connections, full and silent servers, limits.
 - `postgres_care_test` (22 cases): what a caller is told, against what was done.
-- `postgres_turn_test` (10 cases): who is served next when there are more than places, and
+- `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
