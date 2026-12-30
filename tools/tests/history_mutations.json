@@ -278,5 +278,9 @@
   "from": "                    found.update(self.module_files(base, name))",
   "to": "                    pass",
   "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"
- }
+ },
+ {"file": "tools/ci/history/pydeps.py", "why": "a module in a directory that the script puts on its path is not its input", "from": "for parts in on_the_path(tree) for b in bases]", "to": "for parts in () for b in bases]", "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"},
+ {"file": "tools/ci/history/pydeps.py", "why": "a list on the path is not seen", "from": "            added = getattr(node.value, 'elts', [])", "to": "            added = []", "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"},
+ {"file": "tools/ci/history/pydeps.py", "why": "a path of pathlib is not seen", "from": "        return last_parts(node.left) + last_parts(node.right)", "to": "        return []", "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"},
+ {"file": "tools/ci/history/pydeps.py", "why": "any call with a directory in it widens the search", "from": "        if isinstance(node, ast.Call) and is_path(node.func) and node.args:", "to": "        if isinstance(node, ast.Call) and node.args:", "cmd": "python3 -m unittest -q -f tools/tests/test_history.py"}
 ]
