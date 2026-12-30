@@ -12,6 +12,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cmake_tests  # noqa: E402  test names and sources without a configure
 
+from . import spec_text  # noqa: E402
 from . import warn  # noqa: E402
 
 
@@ -632,18 +633,43 @@ def conflicted(specs):
     return [s for s in specs if len(conflict_sides(read_text(s))) > 1]
 
 
+def merged_from(spec):
+    """The entries of `spec` where the two sides of its conflict parted, as git holds them in
+    its index; None when it holds none."""
+    done = subprocess.run(['git', 'show', ':1:./' + os.path.basename(spec)], text=True,
+                          cwd=os.path.dirname(os.path.abspath(spec)), capture_output=True,
+                          check=False)
+    return json.loads(done.stdout) if done.returncode == 0 else None
+
+
+def without(text, entries):
+    """`text` (a spec's JSON list) without `entries`, the rest of the text untouched."""
+    for i in reversed([i for i, e in enumerate(json.loads(text)) if e in entries]):
+        spans = spec_text.entry_spans(text)
+        start, end = spans[i]
+        if i + 1 < len(spans):
+            end = spans[i + 1][0]
+        elif i:  # the last one: with the comma before it
+            start = spans[i - 1][1]
+        text = text[:start] + text[end:]
+    return text
+
+
 def union(spec, others):
-    """Merges into `spec` the entries of its conflict's later sides and of `others` that its
-    first side lacks; returns the number added."""
+    """Merges into `spec` the entries of its conflict's later side and of `others` that its
+    first side lacks. An entry that one side of the conflict deleted stays out. Returns (the
+    number added, those left out, or None when git doesn't know where the sides parted)."""
     sides = conflict_sides(read_text(spec))
-    texts = sides[1:] + [read_text(o) for o in others]
-    result, added = sides[0], 0
-    json.loads(result)  # the first side must parse
-    for t in texts:
-        for e in json.loads(t):
-            new = appended(result, e)
-            if new is not None:
-                result, added = new, added + 1
+    lists = [json.loads(s) for s in sides]  # each side must parse
+    base = merged_from(spec) if len(sides) > 1 else []
+    gone = [e for e in base or () if any(e in s for s in lists) and
+            not all(e in s for s in lists)]
+    result, added = without(sides[0], gone), 0
+    for e in [e for s in lists[1:] for e in s if e not in gone] + [
+            e for o in others for e in json.loads(read_text(o))]:
+        new = appended(result, e)
+        if new is not None:
+            result, added = new, added + 1
     with open(spec, 'w', encoding='utf-8') as f:
         f.write(result)
-    return added
+    return added, None if base is None else gone

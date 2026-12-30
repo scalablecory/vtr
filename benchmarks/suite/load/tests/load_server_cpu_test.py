@@ -79,8 +79,9 @@ class ServersCpu(unittest.TestCase):
                                       r'threads computes all the time\.\n')
         rate = number(done.stdout, 'requests a second')
         self.assertTrue(MOST * 0.3 < rate < MOST * 0.65, done.stdout)
-        self.assertRegex(done.stdout, r'\n     75 %         -    full at \d+\.\d % of 2 '
-                                      r'processors\n')
+        self.assertRegex(done.stdout, r'\n     75 %         -    not reached: at most \d+\.\d % of '
+                                      r'2 processors, one of its threads full, [0-9,]+ requests a '
+                                      r'second\n')
         # At a quarter of the two, half of the one thread is busy.
         busiest = float(found(r'^its busiest thread +([0-9.]+) %$', done.stdout)[1])
         self.assertTrue(40 < busiest < 62, done.stdout)

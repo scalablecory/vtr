@@ -148,6 +148,9 @@ for each core. For the owner: point it at any server and read the table.
       - [ ] `suite.py` measures there at normal priority, and its page says so.
       - [ ] The load tool says there which run was hit.
       - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
+    - [x] The load tool no longer calls a server silent when it stood still itself.
+      - [ ] That this was the one start by HTTP/3 without an answer is
+            [suspected](adhoc/phase-12r-details.md#a-start-by-http3-that-nobody-answered).
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
@@ -428,6 +431,7 @@ for each core. For the owner: point it at any server and read the table.
   - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
   - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
         `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
+  - [x] [First use](adhoc/phase-12r-details.md#a-statements-first-use) in two round trips.
   - [ ] A long batch that nobody waits for, on a server without a cancel key
         ([details](adhoc/phase-12r-details.md#an-open-case-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
@@ -484,7 +488,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it. A run that its two answers do not cover has
         no share and says why (`load_machine_share_test`).
-    - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
+    - [x] [Its shares](adhoc/phase-12r-details.md#the-shares-of-an-image-on-kvm): all three
+          on 1 core of KVM; on 4, 25 % alone, since core 0 is full at a third of all.
+    - [ ] The shares by the machine on a real Hyper-V are not tried.
   - [ ] Unexplained: [a SYN](adhoc/phase-12r-details.md#a-syn-that-was-sent-again), [a
         second](adhoc/phase-12r-details.md#a-second-without-calls-on-4-cores).
   - [ ] That `conformance.py` sees when a machine listens has no test but its own runs.

@@ -293,12 +293,21 @@ std::uint32_t pool::places() noexcept {
 }
 line* pool::lendable() noexcept {
   const survey now = look_around();
-  if (now.idle == 0 && more_can_come(now))
-    return nullptr;
-  if (now.there >= 2)
-    return now.best;
-  // The last one, only where it is the only one and will be.
-  return count_ == 1 && !may_open() ? now.best : nullptr;
+  // The last one is kept for single statements. A transaction gets it nevertheless when no other
+  // has a line and one more can come, so that it does not wait for a sign-in beside a line that has
+  // nothing to do. Not a second one: the server may refuse the other, and then both can wait for
+  // themselves.
+  if (more_can_come(now)) {
+    const bool first = std::ranges::none_of(lines_, [](const line& one) { return one.lent(); });
+    return now.idle != 0 && (now.there >= 2 || first) ? now.best : nullptr;
+  }
+  // Where it is the only one and will be, it is lent.
+  return now.there >= 2 || count_ == 1 ? now.best : nullptr;
+}
+void pool::keep_one() noexcept {
+  const survey now = look_around();
+  if (now.there == 0 && now.coming == 0 && may_open())
+    open_one();
 }
 
 std::uint32_t pool::waiting() const noexcept {
@@ -322,6 +331,7 @@ void pool::serve_in_turn() noexcept {
       one->lend(nullptr);
       first.got = one;
       first.woken.set();
+      keep_one();
       left = places();
       continue;
     }
@@ -341,6 +351,11 @@ void pool::settle() noexcept {
   if (nobody_waits())
     return;
   serve_in_turn();
+  // A transaction can have a line as soon as those that were woken have taken their places, in the
+  // same moment: none is opened for it. The last of them comes back here, also when its caller
+  // goes.
+  if (expected_ != 0 && !transactions_.empty() && lendable() != nullptr)
+    return;
   // One more for each who still waits.
   while (true) {
     const survey now = look_around();
@@ -451,6 +466,7 @@ task<line*> pool::borrow(const char* begin, io::cancel_token stop) {
   line* one = nobody_waits() && expected_ == 0 ? lendable() : nullptr;
   if (one != nullptr) {
     one->lend(begin);
+    keep_one();
     co_return one;
   }
   ++stats_.waited;

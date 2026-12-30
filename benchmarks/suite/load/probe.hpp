@@ -30,6 +30,7 @@
 #include "http2.hpp"
 #include "http3.hpp"
 #include "options.hpp"
+#include "patience.hpp"
 #include "quic_way.hpp"
 #include "secure.hpp"
 
@@ -41,7 +42,7 @@ struct found {
   right_answer right;
 };
 
-// How long an answer may take.
+// How long an answer may take, by this program's own time (patience.hpp).
 inline constexpr vtr::time::duration probe_within = vtr::time::seconds(5);
 
 namespace detail {
@@ -258,20 +259,36 @@ vtr::task<std::vector<vtr::io::ipv6_endpoint>> addresses_of(Net& net, const targ
 }
 
 // The first of the addresses at which somebody speaks QUIC. Nobody says that nobody is there, so
-// each has its share of the time. Throws: as quic_network::connect, and connect_error
-// (nobody_answers).
+// each has its share of the time. `tried` is what it took. Throws: as quic_network::connect, and
+// connect_error (nobody_answers).
 template <vtr::net::network Net>
 vtr::task<typename quic_network<Net>::stream_type>
-first_by_quic(quic_network<Net>& net, const std::vector<vtr::io::ipv6_endpoint>& all) {
+first_by_quic(quic_network<Net>& net, const std::vector<vtr::io::ipv6_endpoint>& all,
+              datagrams& tried) {
+  const struct counted { // when connect() throws, too
+    ~counted() { *out = net->in_handshakes(); }
+    quic_network<Net>* net;
+    datagrams* out;
+  } at_the_end{&net, &tried};
   for (const vtr::io::ipv6_endpoint& each : all) {
     vtr::io::cancel_source late;
-    const vtr::exec::executor::deadline limit(
-        net.loop(), late, net.loop().now() + probe_within / static_cast<std::int64_t>(all.size()));
+    const patience limit(net.loop(), late, probe_within / static_cast<std::int64_t>(all.size()));
     auto way = co_await net.connect(each, late.token());
     if (way)
       co_return std::move(*way);
   }
   vtr::raise<vtr::connection_failure>(vtr::net::connect_error::nobody_answers);
+}
+
+// Behind "nobody answers there", or in its place when somebody did.
+inline std::string how_silent(const datagrams& tried) {
+  const std::string went =
+      std::to_string(tried.sent) + (tried.sent == 1 ? " datagram" : " datagrams");
+  const std::string within = " in " + std::to_string(probe_within.ns / 1'000'000'000) + " seconds";
+  if (tried.came == 0)
+    return "nobody answers there: " + went + " got no answer" + within;
+  return "the handshake did not end" + within + ": " + went + " went there, and " +
+         std::to_string(tried.came) + " came back";
 }
 
 // Behind "it does not speak HTTP/2".
@@ -333,7 +350,8 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
     into->of = mix;
     const call one = mix != nullptr ? mix->one_of(turn, random) : call{};
     vtr::io::cancel_source late;
-    const vtr::exec::executor::deadline limit(net.loop(), late, net.loop().now() + probe_within);
+    const patience limit(net.loop(), late, probe_within);
+    datagrams tried;
     std::string why;
     detail::one_answer came;
     bool another = false; // the server's certificate is not the one that `whom` has
@@ -347,7 +365,7 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
           co_return refused(stranger);
         quic_network<Net> by_quic(net, what.to.host, whom, 1,
                                   http3::common::most_of_one(what.to, mix != nullptr));
-        auto way = co_await detail::first_by_quic(by_quic, all);
+        auto way = co_await detail::first_by_quic(by_quic, all, tried);
         out.at = way.peer_endpoint();
         came = co_await detail::ask_by_quic(way, what.to, *into, one, late.token());
       } else {
@@ -375,8 +393,11 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
       why = e.what();
       // What a server says that speaks none of what it is offered, among other things.
       using vtr::tls::connect_error;
-      if (e.is(connect_error::refused) ||
-          (what.speaks == protocol::http3 && e.is(vtr::net::connect_error::nobody_answers)))
+      const bool silent =
+          what.speaks == protocol::http3 && e.is(vtr::net::connect_error::nobody_answers);
+      if (silent)
+        why = detail::how_silent(tried);
+      if (e.is(connect_error::refused) || (silent && tried.came == 0))
         why += perhaps;
       if (e.is(connect_error::refused) || e.is(connect_error::no_common_version))
         why += ". This program offers " + std::string(agreed_on) + " alone";
@@ -387,9 +408,8 @@ vtr::task<std::expected<found, std::string>> look(Net& net, const options& what,
       co_return refused(what.to.authority + ": " + why);
     if (!came.whole)
       co_return refused(what.to.authority + " took the connection, and gave no " +
-                        (limit.expired()
-                             ? "answer in 5 seconds"
-                             : std::string(name_of(what.speaks)) + " answer" + perhaps));
+                        (limit.ended() ? "answer in 5 seconds"
+                                       : std::string(name_of(what.speaks)) + " answer" + perhaps));
     if (what.at_once > came.most_at_once)
       co_return refused(what.to.authority + " takes " + std::to_string(came.most_at_once) +
                         " requests at once on a connection, not " + std::to_string(what.at_once) +

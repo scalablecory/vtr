@@ -5,13 +5,14 @@
 // free first serves the first who waits: a slow statement holds up nobody whom a new connection
 // can serve. When no more can come, statements go behind others, where the fewest are, and at most
 // `most_on_one` on a connection. A transaction gets a connection of its own by the same rules. One
-// connection is never lent, so that a program which asks for a single statement inside of its
-// transaction does not wait for itself; only a pool that can have no second connection lends its
-// one.
+// connection is kept for single statements, so that a program which asks for one inside of its
+// transaction does not wait for itself. A transaction that begins while no other has a connection
+// gets the last one nevertheless when it is idle and another can come, which is opened then; and
+// a pool that can have no second connection lends its one.
 //
 // All others wait here, and are served in the order in which they came, single statements and
 // transactions alike. What is on a connection already is not taken off it again: without the limit
-// thousands would stand on the one that is not lent, and whoever comes when another one is given
+// thousands would stand on the one that is kept, and whoever comes when another one is given
 // back would pass them.
 //
 // The first connection is opened alone, and so is the first one after a failure: when a server is
@@ -254,6 +255,8 @@ private:
   std::uint32_t places() noexcept;
   // The line that can be lent now, or null.
   line* lendable() noexcept;
+  // Behind a lending: opens one when none is left for single statements.
+  void keep_one() noexcept;
   // Lends lines and gives places to those that wait, by their turn, as long as there are some.
   void serve_in_turn() noexcept;
   [[nodiscard]] bool nobody_waits() const noexcept {

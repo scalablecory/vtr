@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -903,6 +904,39 @@ class CommandLine(unittest.TestCase):
         self.assertEqual(json.loads(Path(self.spec).read_text()),
                          [a, b, c, entry(why='d')])
         self.assertTrue(Path(self.spec).read_text().startswith(common + ',\n ' + json.dumps(b)))
+        self.assertIn('git does not hold where the two sides parted', p.stdout)
+
+    def test_union_leaves_out_what_one_side_of_a_merge_deleted_and_names_it(self):
+        def named(names):
+            return [entry(why=n) for n in names]
+
+        def git(*args):
+            return subprocess.run(['git', '-c', 'user.name=a', '-c', 'user.email=a', *args],
+                                  cwd=self.dir.name, capture_output=True, text=True, check=False)
+
+        def commit(names):
+            Path(self.spec).write_text('[\n %s\n]\n' % ',\n '.join(map(json.dumps, named(names))))
+            git('add', self.spec)
+            git('commit', '-qm', names)
+        # `gone` are those inside the conflict: the others git took out itself.
+        for base, ours, theirs, kept, gone in (
+                ('abcdef', 'bcdeX', 'abdefY', 'bdeXY', 'f'),
+                ('abc', 'X', 'abcY', 'XY', 'abc'), ('abc', 'abcX', 'Y', 'XY', 'abc'),
+                ('ab', 'abX', 'aY', 'aXY', 'b'), ('ab', 'abX', 'abY', 'abXY', '')):
+            with self.subTest(ours=ours, theirs=theirs):
+                git('init', '-q', '-b', 'main')
+                commit(base)
+                git('switch', '-qc', 'other')
+                commit(theirs)
+                git('switch', '-q', 'main')
+                commit(ours)
+                self.assertEqual(git('merge', 'other').returncode, 1)
+                p = self.run_tool('--union', self.spec)
+                self.assertEqual(p.returncode, 0, p.stdout + p.stderr)
+                self.assertEqual(json.loads(Path(self.spec).read_text()), named(kept))
+                self.assertEqual(p.stdout.count('one side deleted, or changed'), len(gone))
+                self.assertNotIn('does not hold', p.stdout)
+                shutil.rmtree(os.path.join(self.dir.name, '.git'))
 
 
     def test_union_of_two_conflicted_specs_changes_neither_and_says_how(self):

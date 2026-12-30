@@ -22,6 +22,9 @@ SHARES = (25, 50, 75)
 NEAR = 0.05  # of the server's processors, and a tenth of the share at most: how far a row may be
 # What the load tool doubts of a row at a share that is none at that share.
 NOT_HELD, OFF_ITS_SHARE = 'rate not held', 'not the share asked for'
+# How the load tool begins when a server is full at less than a share (not_reached_text() in
+# load/report.cpp): a result about the server, not a row that failed.
+NOT_REACHED = 'not reached: '
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',
@@ -49,6 +52,15 @@ def share_rows(ways):
     return [share_row(share, way) for way in ways for share in SHARES]
 
 
+def common_of(rates):
+    """The rate that every server holds, whose it is, and at which share of its processors that one
+    does it: (rate, name, share), or None. `rates` has {share: rate, or why there is none} of each
+    server. It is the slowest one's at 75 %, or at the highest share that was found for it."""
+    most = [max((rate, name, int(share)) for share, rate in found.items() if isinstance(rate, int))
+            for name, found in rates.items() if any(isinstance(it, int) for it in found.values())]
+    return min(most, default=None)
+
+
 class Kept:
     """What a folder holds. `starts` has a list for each server, one entry for each turn: None for
     one that was not made yet, else {'rows': {row: file}, 'failed': text, 'busy': text}. `without`
@@ -60,6 +72,7 @@ class Kept:
         self.connections, self.row = connections, row  # what they were asked (suite_rows.py)
         self.starts = {name: [] for name in servers}
         self.without = {}
+        self.common = None  # common_of()
         self.about = {}  # of a server the lines on its settings, and on who judged it
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
@@ -348,7 +361,8 @@ def rate_row(kept, name, row, notes, what):
     """P50, P90, P99, the server's CPU and the processor time for a request, at a set rate."""
     if why := kept.why_not(name, row):
         notes[name, why].append(what)
-        return ['not measured', '', '', '', '', '']
+        return ['not reached' if why.startswith(NOT_REACHED) else 'not measured',
+                '', '', '', '', '']
     its = side(kept, name, row)
     used = its.seen('server_share')
     rate = statistics.median(its.rates())
@@ -389,9 +403,13 @@ ASPNET_MOVES = (
 
 
 def rate_tables(kept, way, notes):
-    yield 'Times by %s, all servers at the same rate%s:' % (
-        WAYS[way], '' if kept.trial else
-        ', that at which the slowest of them uses 75 % of its processors')
+    whose = ''
+    if kept.common and not kept.trial:
+        _, name, share = kept.common
+        whose = ', that at which the slowest of them (%s) uses %d %% of its processors%s' % (
+            TITLES[name], share, '' if share == SHARES[-1] else
+            ', the highest share that was found for it')
+    yield 'Times by %s, all servers at the same rate%s:' % (WAYS[way], whose)
     yield from table(['', *RATE_HEAD], *(
         [kept.titled(name), *rate_row(kept, name, COMMON, notes, 'the same rate')]
         for name in kept.servers))
@@ -581,10 +599,13 @@ def page(kept):
     out += ['', *at_rates(kept, rates_way, notes)]
     out += ['', "The servers' memory at the end of the full load by %s:" % WAYS[main],
             *table(*memory(kept, main))]
-    if notes:
-        out += ['', 'Not measured:']
-        out += ['  %s, %s: %s' % (TITLES[name], ', '.join(rows), why)
-                for (name, why), rows in notes.items()]
+    said = {why: '  %s, %s: %s' % (TITLES[why[0]], ', '.join(rows),
+                                   why[1].removeprefix(NOT_REACHED))
+            for why, rows in notes.items()}
+    for title, reached in (('More than a server can use:', False), ('Not measured:', True)):
+        lines = [line for (_, why), line in said.items()
+                 if why.startswith(NOT_REACHED) != reached]
+        out += ['', title, *lines] if lines else []
     if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]

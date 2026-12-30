@@ -3,15 +3,45 @@ closure over what they import in turn:
 
   - `import a.b` and `from a.b import c` resolve to `D/a/b.py`, `D/a/b/__init__.py` and
     `D/a/b/c.py` for D the script's directory, each directory above it in the checkout,
-    and tools/ (where the tools put themselves on the path);
+    tools/ (where the tools put themselves on the path) and what the script itself puts on
+    `sys.path`: of `os.path.join(ROOT, 'benchmarks/suite')` or `ROOT / 'tools' / 'netns'`,
+    whatever ROOT is, each directory of that name in one of the others;
   - a string constant that names a .py file of the checkout, relative to the checkout or to
     one of those directories, counts as imported (`spec_from_file_location`, a script a
     test runs).
 
-Not seen: a module whose name is computed, a file read at run time by a computed name,
-and anything outside the checkout (the standard library, an installed package)."""
+Not seen: a module whose name is computed, one that is found by what another script put on
+`sys.path`, a file read at run time by a computed name, and anything outside the checkout (the
+standard library, an installed package)."""
 import ast
 import os
+
+
+def last_parts(node):
+    """The parts of a path that the expression `node` ends with, without those that go up:
+    ['tools', 'netns'] for os.path.join(ROOT, '..', 'tools/netns')."""
+    if isinstance(node, ast.Constant):
+        return [p for p in str(node.value).split('/') if p not in ('', '.', '..')]
+    if isinstance(node, ast.BinOp):
+        return last_parts(node.left) + last_parts(node.right)
+    if isinstance(node, ast.Call):  # a join, or str() and its like of one
+        return [p for a in node.args for p in last_parts(a)]
+    return []
+
+
+def on_the_path(tree):
+    """last_parts() of each directory that a script puts on sys.path."""
+    def is_path(node):
+        return ast.unparse(node).startswith('sys.path')
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call) and is_path(node.func) and node.args:
+            added = [node.args[-1]]
+        elif isinstance(node, ast.AugAssign) and is_path(node.target) or \
+                isinstance(node, ast.Assign) and is_path(node.targets[0]):
+            added = getattr(node.value, 'elts', [])
+        else:
+            continue
+        yield from filter(None, map(last_parts, added))
 
 
 class Imports:
@@ -48,6 +78,7 @@ class Imports:
             self.direct[path] = found
             return found
         bases = self.bases(path)
+        bases += [os.path.join(b, *parts) for parts in on_the_path(tree) for b in bases]
         for node in ast.walk(tree):
             names = []
             if isinstance(node, ast.Import):

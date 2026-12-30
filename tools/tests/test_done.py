@@ -105,7 +105,9 @@ class FakeHistory:
                    for it, _ in tests if it.facts.here}
         reads = {it.name: (set(files), '', False) for it, files in tests}
         self.state = types.SimpleNamespace(of=lambda p: types.SimpleNamespace(
-            inputs=reads.get, info={n: (['prog-' + n], {}, None) for n in reads}))
+            inputs=reads.get, info={n: (['prog-' + n], {}, None) for n in reads},
+            target_inputs={'shop': (frozenset({LIB + '/src/a.cpp', done.SERVERS + 'vtr/x.hpp'}),
+                                    (), False)}.get))
 
     def load(self, _kinds):
         return [it for it, _ in self.tests]
@@ -212,6 +214,16 @@ class Chosen(unittest.TestCase):
     def test_a_changed_tool_is_not_told_as_unread(self):
         self.assertEqual(self.choice([], files=['tools/a.py', 'tools/a.sh']).unread,
                          {'tools/a.sh'})
+
+    def test_the_contract_is_named_for_what_a_server_of_the_benchmark_is_made_from(self):
+        ours, each = [done.CONTRACT[0]], [done.CONTRACT[1]]
+        for files, named in (
+                ([LIB + '/src/a.cpp'], ours), ([LIB + '/src/other.cpp'], []),
+                ([done.SERVERS + 'vtr/x.hpp'], ours), ([done.SERVERS + 'vtr/image.py'], []),
+                ([done.SERVERS + 'tokio/src/main.rs'], each),
+                (['benchmarks/suite/techempower.py', LIB + '/src/a.cpp'], each),
+                (['benchmarks/suite/suite_page.py'], [])):
+            self.assertEqual(self.choice([], files=files).contracts, named, files)
 
     def test_a_document_or_a_spec_is_no_code(self):
         c = self.choice([(item('a'), [LIB + '/README.md'])],
@@ -421,7 +433,8 @@ class Whole(unittest.TestCase):
 class End(unittest.TestCase):
     def end(self, failed=(), unreached=(), missing=(), seconds=300, spent=0):
         c = types.SimpleNamespace(steps={'linux-gcc o': 'users'}, over=[item('o')], kept=0,
-                                  callers=0, unread=set(), picks=[item('p')], late=[])
+                                  callers=0, unread=set(), picks=[item('p')], late=[],
+                                  contracts=['ask it'])
         r = types.SimpleNamespace(failed=list(failed), unreached=list(unreached),
                                   seedless=['slow'])
         said = []
@@ -447,6 +460,8 @@ class End(unittest.TestCase):
     def test_what_was_left_out(self):
         self.assertTrue(self.end()[1][0].startswith(
             'left out: 1 tests (1 of users); new seeds of slow, too slow for them; linux-clang'))
+        self.assertTrue(self.end()[1][1].startswith('left to you, '))
+        self.assertTrue(self.end()[1][1].endswith(': ask it'))
 
 
 class Results(unittest.TestCase):

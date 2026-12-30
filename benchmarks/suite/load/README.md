@@ -299,7 +299,9 @@ full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1 r
 as the machine then slept until the next request reached it. The load tool has up to three
 threads and 128 connections to fill the machine, since a machine on Hyper-V waits longer
 for each request than a program on this computer. The machine has a core for each
-processor that a server gets in the row. Hyper-V puts them on processors of its own
+processor that a server gets in the row, and is alone in having the same shares of 4
+(`--rows shares,shares-four`): this shell has to have 6 cores for that, and with 8 the
+load tool has two threads. Hyper-V puts the machine's cores on processors of its own
 choice. For HTTP/3 this program opens UDP ports that are connected to the machine
 (`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
 leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
@@ -519,7 +521,8 @@ it says "at least so much longer", or nothing.
 - **Connections that never had an answer** while others did have a line: the server takes
   no more at a time, and `--connections` with the number in the line would do.
 - **A server that takes no connection** has a line with how often, and why the last time.
-  A server of HTTP/3 without room says `CONNECTION_REFUSED`.
+  A server of HTTP/3 without room says `CONNECTION_REFUSED`. One that is silent before the
+  load begins is told with the datagrams that it did not answer.
 - **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
   too, since the system keeps only so many for a socket whose program has not read them
   yet. A line says how many of those for the server went that way in the measured time,
@@ -577,8 +580,11 @@ it says "at least so much longer", or nothing.
   is then made again, twice at most.
 - **Its busiest thread** is told of one processor, in every table. A server with one
   working thread on 4 processors is full at 25 % of them: the program says so when that
-  thread is full, and answers `--server-cpu 50` with "full at 24.9 % of 4 processors".
-  That is a result about the server, not an error.
+  thread is full, and answers `--server-cpu 50` with "not reached: at most 24.9 % of 4
+  processors, one of its threads full, 8,028 requests a second". The numbers are those of
+  the look with the largest share. That is a result about the server and not an error, and
+  `suite.py` and `suite_check.py` take it so, for every server. Two looks without a set rate
+  show it, and nothing is searched then.
 - **Who was full.** Without a rate, or when one was not held, somebody can do no more. The
   report names the server when it used 85 % of its processors or one thread was full; else
   the databases when they used 85 % of theirs; else this program when its threads were
@@ -628,6 +634,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `main.cpp`: the threads of a run, and their common start.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
+- `patience.hpp`: how long that waits, without the time in which this program stood still.
 - `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
 - `worker.hpp`: one thread's run, over a plain or a secure network and by either protocol.
 - `link.hpp`: one of its connections, made anew when it ends, and the requests on it.
@@ -697,7 +704,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
-- `load_http3_test` (19 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
+- `load_http3_test` (20 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
   slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
   word, lost datagrams, broken rules, a server without room, a quiet connection, the first
   look.
@@ -730,8 +737,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   next cold session; a script's answer; and what a result tells of an address, and of runs
   that failed.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
-  the server's CPU and its lost datagrams, a server without room, and the bound on its own
-  work for a request (about 9,000 instructions and 2.7 us, as below).
+  the server's CPU and its lost datagrams, a server without room, an answer that came
+  while the program stood still for 6 seconds, and the bound on its own work for a request
+  (about 9,000 instructions and 2.7 us, as below).
 - `load_secure_test` (11 cases): who is believed by which `--trust`, by HTTP/3 too, what
   the refusals say,
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
