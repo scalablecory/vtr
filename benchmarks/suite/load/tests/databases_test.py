@@ -4,10 +4,15 @@ on which addresses ../../database.py lets them listen. No database and no server
 
 Usage: databases_test.py
 """
+import contextlib
+import http.server
+import io
 import os
 import socket
 import sys
 import tempfile
+import threading
+import time
 import types
 import unittest
 from unittest import mock
@@ -179,6 +184,65 @@ class OwnAddress(unittest.TestCase):
                 self.ask(way, its)
         with self.assertRaisesRegex(database.Missing, 'no address at eth0'):
             self.ask('nat\n', '')
+
+
+class HashesTest(unittest.TestCase):
+    """The case of the contract about password hashes, against a server that is made up here: its
+    hashes take 0.3 s together, and in the rounds that it is told every other call takes 50 ms."""
+
+    def case_with(self, *slow):
+        """Whether the case passes, and how many rounds it asked."""
+        rounds = []
+
+        class Nothing(http.server.BaseHTTPRequestHandler):
+            protocol_version = 'HTTP/1.1'
+            wbufsize = -1  # one piece, or the second waits 40 ms for the client's word
+
+            def do_GET(self):  # pylint: disable=invalid-name
+                time.sleep(0.05 if len(rounds) in slow else 0)
+                self.send_response(404)
+                self.send_header('Content-Length', '2')
+                self.end_headers()
+                self.wfile.write(b'{}')
+
+            def log_message(self, *_):
+                pass
+
+        @contextlib.contextmanager
+        def asking_many(customers, *_):
+            rounds.append(len(customers))
+            pairs = [socket.socketpair() for _ in customers]
+
+            def answer():
+                for _, there in pairs:
+                    there.sendall(b'HTTP/1.1 401 Unauthorized\r\n\r\n')
+            timer = threading.Timer(0.3, answer)
+            timer.start()
+            try:
+                yield [here for here, _ in pairs]
+            finally:
+                timer.join()
+                for each in (each for pair in pairs for each in pair):
+                    each.close()
+        with http.server.ThreadingHTTPServer(('127.0.0.1', 0), Nothing) as server:
+            threading.Thread(target=server.serve_forever).start()
+            case = conformance.Database('test_password_hashes_hold_up_no_other_call')
+            with (mock.patch.object(conformance, 'shop', types.SimpleNamespace(
+                    port=server.server_address[1])),
+                  mock.patch.object(case, 'asking_many', asking_many),
+                  contextlib.redirect_stdout(io.StringIO())):
+                result = unittest.TestResult()
+                case.run(result)
+            server.shutdown()
+        self.assertEqual(result.errors, [])
+        return not result.failures, len(rounds)
+
+    def test_a_server_whose_other_calls_wait_for_hashes_each_time_fails(self):
+        self.assertEqual(self.case_with(1, 2, 3), (False, 3))
+
+    def test_one_slow_round_is_the_computers(self):
+        self.assertEqual(self.case_with(1, 2), (True, 3))
+        self.assertEqual(self.case_with(), (True, 1))
 
 
 if __name__ == '__main__':

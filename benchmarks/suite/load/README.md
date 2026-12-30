@@ -786,7 +786,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   which addresses these listen and whom they let in, and that a port which a machine needs
   is not changed for another. `../conformance.py` alone puts a relay of its own before
   each database, to hold answers back and to count round trips. It measures nothing: no
-  number of a page passes through one.
+  number of a page passes through one. Also the contract's case about password hashes,
+  against a server that is made up.
 - `conformance_output_test`: a run of `../conformance.py` that ends without a verdict keeps
   its output and the logs of the server and the databases, also when it is killed, and one
   with a verdict keeps nothing.

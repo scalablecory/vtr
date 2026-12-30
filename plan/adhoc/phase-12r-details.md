@@ -166,8 +166,14 @@ wrong passwords at once and a new connection behind them, 2026-12-30:
 All hashes together took 543 to 661 ms. In the first two rows the connection was not yet
 taken for all but some 15 ms of its time. No measured load goes that way. The case makes
 its connection first; an old one was answered after 59 ms at most (ASP.NET Core, 50
-rounds). That ASP.NET Core failed the changed case once, on 2026-12-29, is not explained
-by this and was not seen again.
+rounds). ASP.NET Core failed the changed case once on 2026-12-29 and once on 2026-12-30:
+the second time every other call took 106 ms, 90 hashes 7.3 s, and the load was 15 to 20.
+Then it passed 12 of 12 runs (load 10 to 13), so other programs are suspected and not
+shown. The case asks up to three times now; a server that lets calls wait does so each
+time. At Windows' normal priority, where the server is no longer behind `beside.py`, the
+other calls did wait: ASP.NET Core failed 16 of 17 runs (11 to 24 ms for a call), Tokio 2
+of 5 and vtr 1 of 5. The contract is asked at the low one. Whether a call beside logins
+waits at normal priority without `beside.py`, the row `browse-login` says.
 
 **A wrong password that took more work than an unknown email,** on ASP.NET Core: .NET
 compiles its methods again beside the first calls, and that work was counted to whichever

@@ -1618,5 +1618,8 @@
  {"file": "benchmarks/suite/connections.py", "from": "not in (None, measure):", "to": "not in (None, measure) and False:", "test": "connections_test", "why": "settings are looked for with the starts of other programs", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_windows.py", "from": "connections + FOR_THE_OTHERS + MEANWHILE)", "to": "connections + FOR_THE_OTHERS)", "test": "suite_check_test", "why": "one port that a browser takes meanwhile is enough for a refusal", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/on_windows.py", "from": "for port in range(FIRST, LAST + 1) if", "to": "for port in range(FIRST, LAST) if", "test": "suite_check_test", "why": "the last port is not counted", "preset": "linux-gcc"},
- {"file": "benchmarks/suite/suite_all.py", "from": "        asked = self.ask_folders()\n", "to": "        asked = False\n", "test": "suite_all_test", "why": "a folder of other programs is refused after half an hour of steps", "preset": "linux-gcc"}
+ {"file": "benchmarks/suite/suite_all.py", "from": "        asked = self.ask_folders()\n", "to": "        asked = False\n", "test": "suite_all_test", "why": "a folder of other programs is refused after half an hour of steps", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/conformance.py", "from": "any(one_round() for _ in range(ROUNDS))", "to": "any([one_round()])", "test": "databases_test", "why": "one slow second of the computer is a fault of the server", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/conformance.py", "from": "return took < 15 or others > 2 * hashes", "to": "return took < 1500 or others > 2 * hashes", "test": "databases_test", "why": "a server that lets calls wait for hashes passes", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/conformance.py", "from": "return took < 15 or others > 2 * hashes", "to": "return False", "test": "databases_test", "why": "no server passes", "preset": "linux-gcc"}
 ]
