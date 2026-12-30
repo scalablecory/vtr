@@ -47,9 +47,11 @@ Footprint gate: `m1_footprint_uefi`
   the caller's or without, and `file_error` with its `describe`. The path is opened a name
   at a time, and the file read a mebibyte at a time, as some firmware wants it.
 - `include/vtr/uefi/memory_map.hpp`: `validate` (well-formed descriptors, the end of RAM,
-  conventional totals) and `select_conventional<N>` (the largest N conventional regions
-  above a floor, largest first, with a count of those left out); `describe` says in words
-  what `validate` refused, as those of `gop.hpp` and `rtc.hpp` do for their reasons.
+  conventional totals), `select_conventional<N>` (the largest N conventional regions above
+  a floor, largest first, with a count of those left out) and `each_ram_range` (all RAM,
+  whatever its type, with neighbours joined, for who sets up page tables); `describe` says
+  in words what `validate` refused, as those of `gop.hpp` and `rtc.hpp` do for their
+  reasons.
 - `include/vtr/uefi/console.hpp`: `firmware_console`, ConOut as a `machine::console`,
   until ExitBootServices.
 - `include/vtr/uefi/gop.hpp`: the GOP structures; `read_mode` (one mode into a

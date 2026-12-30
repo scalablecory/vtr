@@ -41,8 +41,34 @@ int vtr::platform::app_main() noexcept {
   const bool fw_ok = fw_mapped && !page_uncached(firmware + 0x3000) &&
                      !platform::detail::map_firmware(1ull << 50, 1);
   print("mmio demo: refused %d, firmware range %d (read %x)\n", refused, fw_ok, fw_word);
-  const bool ok =
-      !before && first && second && !below && !above && big_ok && far_ok && refused && fw_ok;
+  // The GiB below 4 GiB is uncached but for the RAM that map_ram is told of. No RAM is there
+  // now, and nothing touches these pages: only their entries are looked at. A range of one page,
+  // a whole 2 MiB and two pages, whose neighbours on both sides stay uncached; a range that ends
+  // at 3 GiB changes nothing there, and one over the end of the GiB stops at 4 GiB.
+  constexpr std::uint64_t devices = 0xc000'0000, top = 1ull << 32, half = 0x20'0000;
+  x86_64::map_ram(devices - (1ull << 20), 256);
+  const bool from_below = page_uncached(devices) && page_uncached(top - 0x1000);
+  x86_64::map_ram(devices + half - 0x1000, 1 + 512 + 2);
+  const bool ram_ok =
+      from_below && page_uncached(devices + half - 0x2000) &&
+      !page_uncached(devices + half - 0x1000) && !page_uncached(devices + half) &&
+      !page_uncached(devices + 2 * half - 0x1000) && !page_uncached(devices + 2 * half + 0x1000) &&
+      page_uncached(devices + 2 * half + 0x2000) && page_uncached(devices + 3 * half);
+  x86_64::map_ram(top - 2 * half, 2048);
+  const bool top_ok = page_uncached(top - 2 * half - 0x1000) && !page_uncached(top - 0x1000) &&
+                      page_uncached(devices);
+  // Devices beside that RAM are uncached already, so mapping them takes no table: there are more
+  // of them here than tables. One inside what was called RAM becomes uncached by itself.
+  bool beside = true;
+  for (std::uint64_t i = 8; i < 72; ++i)
+    beside =
+        beside && platform::map_mmio(phys_addr{devices + i * half + 0x5000}, 0x1000) != nullptr;
+  beside = beside && platform::map_mmio(phys_addr{devices + half + 0x5000}, 0x1000) != nullptr &&
+           page_uncached(devices + half + 0x5000) && !page_uncached(devices + half + 0x6000);
+  print("mmio demo: RAM among devices %d, up to 4 GiB %d, devices beside it %d\n", ram_ok, top_ok,
+        beside);
+  const bool ok = !before && first && second && !below && !above && big_ok && far_ok && refused &&
+                  fw_ok && ram_ok && top_ok && beside;
   print(ok ? "mmio demo ok\n" : "mmio demo FAILED\n");
   return ok ? 0 : 1;
 }

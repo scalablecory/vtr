@@ -190,6 +190,7 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
     vtr::panic(exited.failure);
   detail::boot.memory_map_allocations = exited.allocations;
   const uefi::memory_map m{exited.map, exited.size, exited.desc_size};
+  detail::boot.memory_map = &m; // on the firmware's stack, whose memory is not given out
   cpu::cli();
   detail::boot.tsc_exit_boot = cpu::rdtsc();
 
@@ -212,7 +213,15 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
                               reinterpret_cast<std::uint64_t>(__data_start)});
   // Firmware ranges used after boot are mapped wherever they are (above RAM and 4 GiB
   // too: ResetSystem's code, the RSDP); a runtime-services range that cannot be is fatal,
-  // as calling into it would fault. Then runtime code may execute.
+  // as calling into it would fault. Then runtime code may execute. Before that, the RAM that
+  // firmware may put beside the devices below 4 GiB, which is uncached until map_ram is told.
+  std::uint64_t uncached = 0;
+  uefi::each_ram_range(
+      m, [&](const uefi::region& r) { uncached += x86_64::map_ram(r.start, r.pages); });
+  if (uncached != 0)
+    print("vtr: warning: %llu pages of RAM below 4 GiB are not cached, and slow: the page tables "
+          "have no room for their edges\n",
+          static_cast<unsigned long long>(uncached));
   m.each([](const uefi::memory_descriptor& d) {
     if (!uefi::firmware_type(d.type))
       return;

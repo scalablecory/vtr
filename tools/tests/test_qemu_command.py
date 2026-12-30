@@ -223,6 +223,35 @@ class CountedInstructions(unittest.TestCase):
         self.assertIn('--icount is for cortex-m and riscv32', said.getvalue())
 
 
+class Memory(unittest.TestCase):
+    def memory_of(self, *args):
+        """What QEMU's -m says when main() is called with `args`."""
+        ran = []
+
+        def started(cmd, **_):
+            ran.append(cmd)
+            return mock.Mock()
+        with mock.patch.object(qemu_run.subprocess, 'Popen', started), \
+                mock.patch.object(qemu_run, 'qemu_binary', lambda name: name), \
+                mock.patch.object(qemu_run.shutil, 'copy'), \
+                mock.patch.object(qemu_run.threading, 'Thread'), \
+                mock.patch.multiple(qemu_run.Guest, wait_exit=lambda *_: qemu_run.SUCCESS,
+                                    kill=lambda guest: shutil.rmtree(guest.tmp, True)):
+            self.assertEqual(qemu_run.main(['--image', 'x', *args]), 0)
+        return ran[0][ran[0].index('-m') + 1]
+
+    def test_a_machine_has_what_is_asked_for(self):
+        self.assertEqual(self.memory_of(), '256')
+        self.assertEqual(self.memory_of('--memory', '3500'), '3500')
+        self.assertEqual(self.memory_of('--memory', '512', '--arch', 'aarch64'), '512')
+
+    def test_a_board_has_a_fixed_amount(self):
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said), self.assertRaises(SystemExit):
+            qemu_run.main(['--image', 'x', '--arch', 'riscv32', '--memory', '512'])
+        self.assertIn('--memory is for x86-64 and aarch64', said.getvalue())
+
+
 class FlashCheck(unittest.TestCase):
     """The run fails unless the guest left in the flash what it was to write."""
     MIB = 32

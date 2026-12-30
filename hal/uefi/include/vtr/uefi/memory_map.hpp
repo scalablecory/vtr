@@ -141,6 +141,35 @@ inline std::expected<map_summary, map_error> validate(const memory_map& m) noexc
 struct region {
   std::uint64_t start = 0, pages = 0;
 };
+// Calls visit(region) for each range of RAM (ram_type), the lowest first. Neighbours are one
+// range, whatever their types and wherever they stand in the map: what is done by the page or by
+// a larger unit then sees only the edges that the RAM has. Call on a validated map.
+template <class Visit>
+void each_ram_range(const memory_map& map, Visit&& visit) {
+  for (std::uint64_t from = 0;;) {
+    region range;
+    map.each([&](const memory_descriptor& d) {
+      if (ram_type(d.type) && d.pages != 0 && d.physical_start >= from &&
+          (range.pages == 0 || d.physical_start < range.start))
+        range = {d.physical_start, d.pages};
+    });
+    if (range.pages == 0)
+      return;
+    // Once through a sorted map finds all neighbours, and once more that there are no others.
+    for (bool grew = true; grew;) {
+      grew = false;
+      map.each([&](const memory_descriptor& d) {
+        if (ram_type(d.type) && d.pages != 0 &&
+            d.physical_start == range.start + (range.pages << 12)) {
+          range.pages += d.pages;
+          grew = true;
+        }
+      });
+    }
+    visit(range);
+    from = range.start + (range.pages << 12);
+  }
+}
 // The largest N conventional regions at or above `floor` and below `ceiling` (the parts
 // outside are cut off: the ceiling is the memory the platform can map), largest first;
 // `unused` counts the regions that did not fit.

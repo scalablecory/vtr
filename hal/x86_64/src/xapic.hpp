@@ -8,7 +8,8 @@
 
 namespace vtr::x86_64::detail {
 
-// The architectural address, inside the top low GiB that the page tables map uncached.
+// The architectural address, between 3 and 4 GiB, where the page tables leave all but RAM
+// uncached.
 inline constexpr std::uint64_t xapic_address = 0xfee00000;
 enum xapic_offset : std::uint64_t {
   xapic_id = 0x20, // the id in bits 31:24

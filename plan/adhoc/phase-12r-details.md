@@ -237,6 +237,17 @@ counters that say a few lines every 2 s, in three. So it has to be run again wit
 
 What is known, and what each is worth:
 
+- **RAM between 3 and 4 GiB was uncached,** by our own page tables, which took that GiB for
+  devices. A machine of 4 GiB on Hyper-V has most of a GiB of RAM there. In seven runs with
+  a profile a load took 89 ns in the runs by h2 (1,196 to 2,133 requests a second), in 8 MiB
+  as in 512 MiB, and 18.5 and 49.8 ns in the one by HTTP/1.1. Under KVM with memory laid out
+  so (`pc`, 3500 MiB) it takes 83 to 88 ns there, in 32 KiB too, and 0.9 to 1 ns elsewhere.
+  Repaired in `x86_64` (`map_ram`, `cached_ram_qemu`), and that ended the slow runs: in three
+  pairs on Hyper-V (2026-12-30, two processors, a load of 1 to 2.5) the shop did 1,875 to
+  2,014 requests a second without the repair, lost 1,891 to 2,577 in each run and had half of
+  the answers after 3.3 to 3.9 s; with it 18,806 to 19,027, none lost, half after 0.52 s. The
+  databases are then the limit, and the server has a third of its time left. Not seen yet: a
+  count of the uncached pages on Hyper-V itself, which `hyperv_cached_ram_demo` prints.
 - **memcached was given up though it answered late.** Its patience began when the question
   was asked, whatever came meanwhile. Repaired in `memcached`: a server that answers is
   not silent, and a program that was away reads before it judges.
@@ -247,10 +258,13 @@ What is known, and what each is worth:
 - **Passes up to 0.7 s under KVM were the host's,** which gives a guest its memory page by
   page and does not count that as stolen time. Give QEMU `-mem-prealloc` for a trial. What
   was ours was an accept loop: 33 to 39 ms at a time.
-- **Frames that Windows drops before our card's count** are the first suspect, and not
-  shown yet. The receive buffer of 1 MiB (`adapter_options::receive_pages`) holds some
+- **Frames that Windows drops before our card's count** were the first suspect, and were
+  never shown. The receive buffer of 1 MiB (`adapter_options::receive_pages`) holds some
   500, and 10,000 clients begin at once. At the end of three runs with 15 MiB no segment
-  had come out of order; in nine with 1 MiB it was 556 to 8,148. Windows counts the
+  had come out of order; in nine with 1 MiB it was 556 to 8,148, all of them with the
+  uncached RAM. The shop keeps 1 MiB: since that repair it loses nothing with it in four
+  runs, and 8 MiB would cost each machine 7 MiB more for no gain that anybody has measured.
+  Whether segments still come out of order was not counted since. Windows counts the
   frames, for each adapter of a machine: `typeperf.exe -si 1` with
   `\Hyper-V Virtual Network Adapter(*)\Dropped Packets Outgoing/sec`, and `Incoming`. It
   takes its list of adapters at its start, so it has to begin after the machine is there:

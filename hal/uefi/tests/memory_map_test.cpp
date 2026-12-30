@@ -1,6 +1,7 @@
 // Host tests of the memory-map rules and the firmware console.
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 #include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
@@ -121,6 +122,36 @@ TEST_CASE("uefi: regions are cut at 1 MiB and the largest are kept, largest firs
   CHECK_EQ(sel.regions[2].start, mib);
   CHECK_EQ(sel.regions[2].pages, (0x80000 + 0x100 * 4096 - mib) >> 12);
   CHECK_EQ(sel.unused, 1u); // the 16-page region gave way
+}
+
+namespace {
+using ranges = std::vector<std::pair<std::uint64_t, std::uint64_t>>; // start, pages
+ranges ram_of(const map_builder& b) {
+  ranges found;
+  each_ram_range(b.map(), [&](const region& r) { found.emplace_back(r.start, r.pages); });
+  return found;
+}
+} // namespace
+
+TEST_CASE("uefi: neighbouring RAM is one range, whatever its types and its order in the map") {
+  map_builder b;
+  b.add(loader_code, 6 * mib + 0x80 * 4096, 1) // follows the next one, and that the one after it
+      .add(boot_services_data, 6 * mib, 0x80)
+      .add(conventional, 5 * mib, 0x100)
+      .add(conventional, 6 * mib + 0x82 * 4096, 4) // a page is missing before it
+      .add(conventional, 0, 2)
+      .add(conventional, 7 * mib, 0); // empty
+  CHECK(ram_of(b) == ranges({{0, 2}, {5 * mib, 0x181}, {6 * mib + 0x82 * 4096, 4}}));
+  CHECK(ram_of(map_builder{}).empty());
+}
+
+TEST_CASE("uefi: only the types that are RAM are in its ranges, and a device parts them") {
+  // Every type that UEFI 2.10 names (table 7.10), and one that it does not, side by side.
+  map_builder b;
+  for (std::uint32_t type = 0; type < 17; ++type)
+    b.add(type, type * mib, 0x100);
+  // 1 to 4 loader and boot services, 7 conventional, 9 and 10 ACPI.
+  CHECK(ram_of(b) == ranges({{mib, 0x400}, {7 * mib, 0x100}, {9 * mib, 0x200}}));
 }
 
 TEST_CASE("uefi: a descriptor ending exactly at the floor is dropped") {

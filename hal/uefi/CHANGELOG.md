@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `each_ram_range`: the RAM of a memory map with neighbouring descriptors joined, in rising
+  order.
+  Usage guide unchanged: `x86_64-uefi` calls it, not a reader.
 - `read_file.hpp`: a whole file of the medium that the program was started from, in memory
   of the firmware's that stays the program's, or in an array of the caller's (decision
   0265), fuzzed by `uefi_read_file_fuzz`.

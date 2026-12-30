@@ -76,6 +76,10 @@ takes about 11 ms.
   named by function (`guides_panic_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.
+- `demo/cached_ram_demo.cpp`: every page of RAM in the firmware's map is write-back in the
+  page tables, on every core, and from 3 to 4 GiB nothing else is; it prints how long a
+  load takes in each 256 MiB (`cached_ram_qemu`, `cached_ram_edges_qemu`, and with
+  `hal/hyperv`'s timer `hyperv_cached_ram_qemu`).
 - `demo/hyperv_timer_demo.cpp`: when `hal/hyperv`'s idle source writes its timer, and what
   a write costs (`hyperv_timer_*_qemu`, and a real Hyper-V); `demo/timer_cases.hpp`, the
   cases it shares with `tick_demo`.
@@ -182,14 +186,16 @@ would not fit their pool (`unmappable`).
   the general heap come and go undamaged, the memory maps stay as large, and all goes
   back), `gheap_single_core_footprint` (on kvm-x86_64-1core that heap has no atomic
   instruction), `mmio_qemu` (an MMIO range in a write-back GiB gets uncached pages, its
-  neighbours stay cached), `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at
-  two sizes: OVMF's GOP takes `xres`/`yres`; the framebuffer is write-combining and the
-  screendump equals `tools/test-runner/screen_text.py`'s rendering pixel for pixel),
-  `display_none_qemu` (no display device: no GOP, no error), `no_x2apic_qemu` and
-  `no_tsc_deadline_qemu` (a CPU without either is refused by name), `no_x2apic_halts_qemu`
-  (without the debug-exit port that refusal halts, printed once), `reset_qemu`, and
-  `hal/hyperv`'s (`hyperv.cmake`), with `hyperv_vhdx_qemu` (an image converted by
-  `mkvhdx.py` boots from a SCSI disk).
+  neighbours stay cached; RAM among the devices below 4 GiB the other way round),
+  `cached_ram_qemu` (`pc` with 3500 MiB and four cores: no page of RAM is uncached) and
+  `cached_ram_edges_qemu` (3300 MiB, 16 cores, nine network cards: nor with many ranges),
+  `display_1024x768_qemu` and `display_1280x800_qemu` (q35 VGA at two sizes: OVMF's GOP
+  takes `xres`/`yres`; the framebuffer is write-combining and the screendump equals
+  `tools/test-runner/screen_text.py`'s rendering pixel for pixel), `display_none_qemu` (no
+  display device: no GOP, no error), `no_x2apic_qemu` and `no_tsc_deadline_qemu` (a CPU
+  without either is refused by name), `no_x2apic_halts_qemu` (without the debug-exit port
+  that refusal halts, printed once), `reset_qemu`, and `hal/hyperv`'s (`hyperv.cmake`),
+  with `hyperv_vhdx_qemu` (an image converted by `mkvhdx.py` boots from a SCSI disk).
 - Host tests of its parts: `exit_boot_test`, `memory_map_test` and `memory_map_fuzz`
   (`hal/uefi`), `tsc_math_test` and `x86_64_entropy_test` (`hal/x86_64`).
 - The M1 acceptance test (`m1_uefi`) and the 24-hour soak run the web app on it.

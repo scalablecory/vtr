@@ -29,6 +29,10 @@ elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
   # The formatter only: console.cpp's port I/O would fault in user mode, so a test that
   # passes shows formatting never reached the port.
   vtr_test(NAME x86_64_console_test SOURCES tests/console_test.cpp src/console.cpp DEPS x86_64)
+  # The page tables as data: the test has its own forget_translation, the one privileged
+  # instruction on that path.
+  vtr_test(NAME x86_64_page_tables_test SOURCES tests/x86_64_page_tables_test.cpp
+    src/machine.cpp src/console.cpp DEPS x86_64 random)
   vtr_benchmark(NAME tsc_math_bench SOURCES benchmarks/tsc_math_bench.cpp DEPS x86_64)
 endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")

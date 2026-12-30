@@ -136,15 +136,23 @@ struct image_layout {
   std::uint64_t text_start = 0, rodata_start = 0, data_start = 0;
 };
 // After ExitBootServices, with interrupts off: loads the GDT, TSS and IDT, builds identity
-// page tables for the low 4 GiB and RAM up to `ram_end` (the top low GiB uncached), maps the
-// image's pages by `image`, unmaps the null page and the stack guard, and enables the
-// x2APIC. Panics if the CPU lacks 1 GiB pages, no-execute pages, the x2APIC or the
-// TSC-deadline timer. RAM above max_mapped_ram is not mapped: the caller gives no memory
-// above it out (select_conventional's ceiling).
+// page tables for the low 4 GiB and RAM up to `ram_end` (3 to 4 GiB uncached, but for what
+// map_ram is told of), maps the image's pages by `image`, unmaps the null page and the stack
+// guard, and enables the x2APIC. Panics if the CPU lacks 1 GiB pages, no-execute pages, the
+// x2APIC or the TSC-deadline timer. RAM above max_mapped_ram is not mapped: the caller gives
+// no memory above it out (select_conventional's ceiling).
 void setup_cpu(std::uint64_t ram_end, const image_layout& image) noexcept;
 // The RAM the page tables can map: 8 TiB (16 of the 32 page-directory-pointer tables in
 // the pool; the rest are for 4 KiB splits and MMIO).
 inline constexpr std::uint64_t max_mapped_ram = std::uint64_t{8} << 40;
+// Says that [start, start + pages * 4 KiB) is RAM: the part from 3 to 4 GiB becomes write-back.
+// A PC has its devices there, and may have RAM beside them; RAM that nobody names here works,
+// some fifty to a hundred times slower. After setup_cpu, before other cores start, for each RAM
+// range of a memory map that was validated. Each 2 MiB page that a range covers only in part takes
+// a table from the pool while half of it is free, so join neighbours first (hal/uefi's
+// each_ram_range); after that the RAM in such pages stays uncached. Returns how many pages of the
+// range do.
+std::uint64_t map_ram(std::uint64_t start, std::uint64_t pages) noexcept;
 // Lets [start, start + pages * 4 KiB) execute (firmware runtime-services code). The range
 // must be mapped (map_firmware).
 void allow_execute(std::uint64_t start, std::uint64_t pages) noexcept;
