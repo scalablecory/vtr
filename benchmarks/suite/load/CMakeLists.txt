@@ -87,8 +87,14 @@ vtr_fuzz(NAME load_http3_fuzz SOURCES fuzz/http3_fuzz.cpp DEPS http http3 qpack 
 vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   DEPS ${load_deps} network-testing
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
+if(WIN32) # its sockets there
+  set(load_sockets machine_windows.cpp system_windows.cpp windows_calls.cpp)
+endif()
 vtr_test(NAME load_machine_times_test SOURCES tests/load_machine_times_test.cpp machine_times.cpp
-  secure.cpp options.cpp ${load_scenarios} DEPS ${load_deps} uri json)
+  secure.cpp options.cpp ${load_scenarios} ${load_sockets} DEPS ${load_deps} uri json)
+if(WIN32 AND TARGET load_machine_times_test)
+  target_link_libraries(load_machine_times_test PRIVATE iphlpapi ntdll shell32 ws2_32 advapi32)
+endif()
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
 vtr_test(NAME load_trend_test SOURCES tests/load_trend_test.cpp options.cpp report.cpp course.cpp
