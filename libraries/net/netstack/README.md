@@ -393,12 +393,17 @@ as they are read, and the frame that each came in is free at once. A block is ta
 while the source has room for others besides, 64 KiB in runs of each size from 4 to 64
 KiB. So a flood, at whatever number of sockets, leaves frames for the network card, the
 slots of a stack's first connections (one run of 64 KiB) and the buffers of two of them.
-It is room for a few more, not for as many as the limits allow: of several stacks over one
-page source, one gets its first slots. A larger request than 64 KiB is not looked after.
-The first such check cuts the runs, some 320 KiB in all: they stay free, each for requests
-of its size. With less than
-some 350 KiB free (a microcontroller) a socket holds eight; after a refusal it asks for
-memory again once its program has read.
+It is room for a few more, not for as many as the limits allow: a stack takes such a run
+for its first connection, its 33rd and so on, and of several stacks over one page source
+one gets it. A larger request than 64 KiB is not looked after. The first such check cuts
+the runs, some 320 KiB in all: they stay free, each for requests of its size. The blocks
+do too when all is read, since the page heap neither cuts nor joins free runs: until a
+chunk of 2 MiB is wholly free and goes back, fewer new connections find memory than
+before the flood. With less than some 350 KiB free (a microcontroller) a socket holds
+eight; after a refusal it asks for memory again once its program has read. What a datagram
+takes is its bytes and what is left at the end of its block, so 2,048 datagrams of 2,020
+bytes (15 to a block) take 4.3 MiB; one of more than 32 KiB has a block of its own, of 64
+or 128 KiB.
 
 Table sizes are the composition's, chosen at run time (decision 0113 item 15): construct a
 `protocol_stack<P>` with a `stack_limits` (TCP connections, listeners, UDP sockets, frames

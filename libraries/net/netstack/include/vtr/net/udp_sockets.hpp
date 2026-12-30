@@ -95,16 +95,18 @@ public:
   // IP TTL of what this socket sends (1 to 255), unicast and multicast alike; 0 goes back
   // to the defaults (stack_config::ttl for unicast and broadcast, 1 for multicast).
   void set_ttl(std::uint8_t ttl) noexcept;
-  // How many datagrams wait here for receive_from while the program is busy; what comes
-  // beyond is dropped (stack_stats::udp_queue_drops). A new socket holds 8, enough for one
-  // that talks to a few servers. One that serves many clients asks for as many as may come
-  // at once. Those past the eighth are copied into blocks of 32 KiB from `source`, taken as
-  // they come and given back as they are read. A block is taken only when `source` still has
-  // room for others besides: 64 KiB in runs of each size from a page to 64 KiB, so some
-  // 350 KiB in all. With less memory they are dropped, so a flood at any number of sockets
-  // leaves room for the network card's frames and a few connections (a request for more than
-  // 64 KiB is not looked after). A later call changes `most`. False, and all as before, without
-  // memory for the queue itself (a page), or on a closed socket. `source` outlives the socket.
+  // How many datagrams wait here for receive_from while the program is busy; what comes beyond is
+  // dropped (stack_stats::udp_queue_drops). A new socket holds 8, enough for one that talks to a
+  // few servers. One that serves many clients asks for as many as may come at once. Those past the
+  // eighth are copied into blocks of 32 KiB from `source`, taken as they come and given back as
+  // they are read. A block is taken only when `source` still has room for others besides: 64 KiB in
+  // runs of each size from a page to 64 KiB, so some 350 KiB in all. With less memory they are
+  // dropped, so a flood at any number of sockets leaves room for the network card's frames and a
+  // few connections (a request for more than 64 KiB is not looked after; a stack's first connection
+  // needs a run of 64 KiB, and its 33rd). It stays so after the flood, too: blocks that were given
+  // back serve only runs of their size until a chunk of the page heap, 2 MiB, is wholly free. A
+  // later call changes `most`. False, and all as before, without memory for the queue itself (a
+  // page), or on a closed socket. `source` outlives the socket.
   template <alloc::allocator A = alloc::pages>
   [[nodiscard]] bool hold_datagrams(std::size_t most, A source = A{}) noexcept;
   void close() noexcept;
