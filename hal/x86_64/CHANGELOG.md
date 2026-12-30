@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: RAM between 3 and 4 GiB was mapped uncached, as if only devices were there: a
+  load from it took 83 to 88 ns where the cache takes 1. `map_ram` makes it write-back; a
+  composition calls it for each RAM range after `setup_cpu`. `map_mmio` of a device beside
+  that RAM takes no page table.
+  Usage guide unchanged: `x86_64-uefi` calls it, not a reader.
 - `interrupt_sink()`: the sink that is set, for who replaces it for a while.
   Usage guide unchanged: `hyperv::machine` calls it, not a reader.
 - A backtrace from an interrupt or a fault goes on into the interrupted code, in an image

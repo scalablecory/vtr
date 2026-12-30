@@ -214,6 +214,13 @@ counters that say a few lines every 2 s, in three. So it has to be run again wit
 
 What is known, and what each is worth:
 
+- **RAM between 3 and 4 GiB was uncached,** by our own page tables, which took that GiB for
+  devices. A machine of 4 GiB on Hyper-V has most of a GiB of RAM there. In seven runs with
+  a profile a load took 89 ns in the runs by h2 (1,196 to 2,133 requests a second), in 8 MiB
+  as in 512 MiB, and 18.5 and 49.8 ns in the one by HTTP/1.1. Under KVM with memory laid out
+  so (`pc`, 3500 MiB) it takes 83 to 88 ns there, in 32 KiB too, and 0.9 to 1 ns elsewhere.
+  Repaired in `x86_64` (`map_ram`, `cached_ram_qemu`). That it is the cause of the slow runs
+  is shown only when 10,000 connections by h2 have been run with it.
 - **memcached was given up though it answered late.** Its patience began when the question
   was asked, whatever came meanwhile. Repaired in `memcached`: a server that answers is
   not silent, and a program that was away reads before it judges.

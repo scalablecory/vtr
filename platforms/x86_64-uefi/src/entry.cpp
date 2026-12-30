@@ -212,8 +212,11 @@ extern "C" __attribute__((ms_abi)) std::uint64_t efi_main(void* image,
                               reinterpret_cast<std::uint64_t>(__data_start)});
   // Firmware ranges used after boot are mapped wherever they are (above RAM and 4 GiB
   // too: ResetSystem's code, the RSDP); a runtime-services range that cannot be is fatal,
-  // as calling into it would fault. Then runtime code may execute.
+  // as calling into it would fault. Then runtime code may execute. And firmware may put RAM
+  // beside the devices below 4 GiB, which is uncached until map_ram is told of it.
   m.each([](const uefi::memory_descriptor& d) {
+    if (uefi::ram_type(d.type))
+      x86_64::map_ram(d.physical_start, d.pages);
     if (!uefi::firmware_type(d.type))
       return;
     if (!x86_64::map_firmware(d.physical_start, d.pages) &&

@@ -23,9 +23,10 @@ q35. Libraries must not depend on platforms; the platform is a composition root.
 - `platforms/x86_64-uefi` builds `vtr::x86_64-uefi`, a static library providing
   `efi_main`. It calibrates the TSC (CPUID 0x15, else firmware `Stall()`), finds the ACPI
   RSDP, takes and validates the memory map, exits boot services, then loads its own GDT,
-  IDT and identity page tables (1 GiB pages; top GiB below 4 GiB and `map_mmio` ranges
-  uncached), switches the local APIC to x2APIC with the TSC-deadline timer, masks the PICs,
-  runs static initializers and calls the application's `platform::app_main()`.
+  IDT and identity page tables (1 GiB pages; `map_mmio` ranges uncached, and from 3 to
+  4 GiB everything that the memory map does not name RAM), switches the local APIC to
+  x2APIC with the TSC-deadline timer, masks the PICs, runs static initializers and calls
+  the application's `platform::app_main()`.
 - Pieces exposed to compositions: `tsc_clock` (a `time::clock`), `idle_source` (the
   run loop's blocking source: arms TSC deadline, `cli; check pending; sti; hlt`),
   `set_interrupt_sink` + `msi_for_line` (MSI vectors 48–111 map to

@@ -160,7 +160,7 @@ for each core. For the owner: point it at any server and read the table.
           (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [ ] 10,000 connections by h2 are slow, and lost requests in 5 of the last 13 runs;
-            the card's receive buffer is suspected
+            suspected: RAM below 4 GiB was uncached
             ([counts](adhoc/phase-12r-details.md#10000-connections-by-h2-on-hyper-v)).
     - [ ] `cached-queries` by HTTPS, the first cell of that row, had no answer to 32 calls
           in 3 s from the image under QEMU, once in one run; by HTTP/2 after it, it worked.

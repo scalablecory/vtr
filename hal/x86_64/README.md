@@ -25,7 +25,8 @@ tests. The example, `examples/x86_64_strobe.cpp`, is booted by `guides_qemu`.
 
 - `include/vtr/x86_64/x86_64.hpp`: `setup_cpu` (GDT, TSS with three IST stacks, IDT,
   identity paging with no-execute data and read-only rodata, x2APIC with the TSC-deadline
-  timer), `allow_execute`, the main stack and its guard; the TSC clock and calibration
+  timer), `map_ram` (RAM beside the devices below 4 GiB), `allow_execute`, the main stack
+  and its guard; the TSC clock and calibration
   (`reported_tsc_hz`: CPUID leaf 0x15, else KVM's pvclock parameters, MSR `0x4b564d01`,
   read once and released, else Hyper-V's frequency register; `calibrate_tsc(stall)` times
   a firmware delay otherwise); `kvm_features`; the interrupt sink, MSI messages and
@@ -98,7 +99,18 @@ After `setup_cpu` this owns the GDT, IDT and identity page tables, the x2APIC an
 timer, and the serial port. Page tables come from a fixed pool of 32 in `.bss`; `map_mmio`
 maps a range uncached: a GiB page of its own where nothing is mapped, or uncached 4 KiB
 pages inside memory already mapped write-back (the low GiBs, where OVMF's 32-bit PCI
-window starts), so MMIO does not rely on the firmware's MTRRs. `map_write_combining` (a
+window starts), so MMIO does not rely on the firmware's MTRRs.
+
+From 3 to 4 GiB a PC has its devices, and some machines have RAM beside them (Hyper-V up
+to about 3.9 GiB). That GiB is uncached from the start, and `map_ram` makes write-back
+what the composition says is RAM: whole 2 MiB pages as they are, and 4 KiB pages where RAM
+ends inside one, so no device lies under a write-back page. These splits stop when half of
+the pool is taken; RAM in further such pages stays uncached: correct, and some fifty to a
+hundred times slower. Above 4 GiB each GiB up to the end of RAM is write-back whole, holes
+included, and a device there is uncached from its `map_mmio` on; in a GiB past RAM it is
+uncached whole.
+
+`map_write_combining` (a
 framebuffer) sets PAT entry 4 to write-combining once, splits the range's GiBs into 2 MiB
 pages and selects entry 4 on each page of the range; it returns nullptr for an empty,
 wrapping or out-of-reach range or one whose tables would not fit the pool, and must run

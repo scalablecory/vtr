@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: every image (hello-web too) ran uncached in the RAM that firmware puts between 3
+  and 4 GiB. Hyper-V does so with 4 GiB of memory or more, as do many PCs, and QEMU's `pc`
+  machine; q35 does not. That RAM is write-back now.
 - `multicore_board.hpp`: `multicore<Board>`, a board for `net::run_on_every_core` out of
   one for `net::machine` (decision 0289). A `Board` with a type `other_core` says itself
   what the further cores have, as `hv::board` does.
