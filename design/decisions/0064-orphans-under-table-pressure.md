@@ -11,6 +11,9 @@
   acknowledge slowly (M4RR-1). The final rule is in "Decision (as amended)" below.
   Decision 0113 item 15, step (i3): the candidates are kept in lists, and the tie-break
   among stuck orphans with equal timeouts is the first to reach that count (see there).
+  Its 2026-12-29 amendment: a listener has no accept backlog of 8 any more; as many
+  connections as the table has wait to be accepted, so the 16 slots for "two backlogs"
+  below are room, and no reserve that the stack holds.
 - Governs: `examples/web-app/`, `libraries/net/netstack/`
 
 ## Context

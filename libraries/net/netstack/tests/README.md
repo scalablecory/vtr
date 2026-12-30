@@ -65,9 +65,9 @@ from a raw peer: reassembly in reverse order, overlap rejection (the rest of an 
 datagram dropped until the timeout, then its identification free again), timeouts with
 ICMP time exceeded, slot eviction, a failed address resolution reported as host
 unreachable to a waiting ping, a UDP socket and a connect's timeout, a host unreachable
-received ending only the ping it quotes, connections that complete while the accept backlog is full
-(accepted in order as it makes room with nothing more from their peers, reset when the
-listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
+received ending only the ping it quotes, connections that wait to be accepted (as many
+as the stack has, in order, unharmed by a SYN flood, gone when their peer resets them or
+the listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
 `vtr/io/testing/listener_contract.hpp`), fragments without reassembly, option handling,
 port unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP
 errors outside the TCP window, path MTU discovery through a simulated router

@@ -61,7 +61,6 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
     c.index = i;
     c.in_use = true;
     c.attached = false;
-    c.queued = false;
     c.connecting = false;
     c.output_blocked = false;
     c.ttl = 0;
@@ -109,16 +108,15 @@ std::optional<std::uint32_t> stack::alloc_conn(bool for_syn, const tcp::config& 
     if (!orphan->in_use)
       return alloc_conn(for_syn, tc, evict);
   }
-  // A SYN is dropped (its client retransmits it, as when a backlog is full) while
-  // connections are draining: they free their slots within a round trip or a scheduling
-  // pass (an application that has yet to see EOF and close), and evicting a handshake
-  // instead would reset a client that did nothing wrong. A wave of clients that close and
-  // reconnect together meets this; a SYN flood does not, and meets eviction. A connection
-  // whose peer has stopped acknowledging is not draining (stalled(): its data or FIN has
-  // timed out, or the peer has closed its window on it): it waits on the retransmission or
-  // persist timer for as long as the peer allows (minutes), and must not switch eviction
-  // off meanwhile. (Closed ones whose peer went silent were reset above; a closed one held
-  // by a zero window whose peer answers the probes stays, MUST-37.)
+  // A SYN is dropped (its client retransmits it) while connections are draining: they free their
+  // slots within a round trip or a scheduling pass (an application that has yet to see EOF and
+  // close), and evicting a handshake instead would reset a client that did nothing wrong. A wave of
+  // clients that close and reconnect together meets this; a SYN flood does not, and meets eviction.
+  // A connection whose peer has stopped acknowledging is not draining (stalled(): its data or FIN
+  // has timed out, or the peer has closed its window on it): it waits on the retransmission or
+  // persist timer for as long as the peer allows (minutes), and must not switch eviction off
+  // meanwhile. (Closed ones whose peer went silent were reset above; a closed one held by a zero
+  // window whose peer answers the probes stays, MUST-37.)
   if (for_syn && lists.draining > 0)
     return std::nullopt;
   // Else evict the oldest half-open (SYN-RECEIVED, not yet accepted) connection, silently:
@@ -169,7 +167,7 @@ slot_kind kind_of(const Slot& c, std::uint8_t& out_silent) noexcept {
     // Closed by the application with nothing left to deliver: reclaimed at a full table.
     if (k.current() != tcp::state::fin_wait_1 && k.unsent_or_unacked() == 0)
       return slot_kind::fin_done;
-    if (c.queued || c.connecting || k.current() == tcp::state::fin_wait_2)
+    if (c.connecting || k.current() == tcp::state::fin_wait_2)
       return slot_kind::none;
     // An orphan with data or a FIN outstanding, listed by when it was closed, and by its
     // timeouts in a row while its peer is silent.
@@ -179,10 +177,9 @@ slot_kind kind_of(const Slot& c, std::uint8_t& out_silent) noexcept {
     }
     return slot_kind::orphan;
   case tcp::state::syn_received:
-    return c.queued ? slot_kind::none : slot_kind::half_open;
+    return slot_kind::half_open;
   default:
-    // Completed while its listener's backlog was full: refill_backlog queues it.
-    return c.listener >= 0 && !c.queued && k.established_once() && !k.finished()
+    return c.listener >= 0 && k.established_once() && !k.finished() // for accept() to take
                ? slot_kind::waiting
                : slot_kind::none;
   }
@@ -229,9 +226,12 @@ void stack::classify(conn_slot& c) noexcept {
     case slot_kind::fin_done:
       lists.fin_done.push_back(c);
       break;
-    case slot_kind::waiting:
-      listeners_[static_cast<std::size_t>(c.listener)].waiting.push_back(c);
+    case slot_kind::waiting: {
+      auto& listening = listeners_[static_cast<std::size_t>(c.listener)];
+      listening.waiting.push_back(c);
+      wake(listening.acceptor);
       break;
+    }
     case slot_kind::none:
       break;
     }
@@ -255,15 +255,14 @@ void stack::unlist(conn_slot& c) noexcept {
 }
 
 stack::conn_slot* stack::stuck_orphan(time::instant now) const noexcept {
-  // Closed by the application (no handle, not in a backlog, not connecting), in a closing
-  // state with data or a FIN outstanding (FIN-WAIT-1, CLOSING, LAST-ACK), and either its
-  // peer has gone silent (peer_silent), or it has been closed longer than the
-  // application's drain limit (stack_config::tcp_orphan_drain_limit, decision 0065): the
-  // application has authorized the ABORT once the limit has passed and the slot is needed,
-  // however the peer is behaving (a slow reader that acknowledges a few bytes at a time,
-  // M4RR-1). The one that has timed out most often goes first, the first to reach that
-  // count on a tie; with none timed out, the longest closed if its limit has passed, else
-  // the first whose probes went unanswered.
+  // Closed by the application (no handle, not connecting), in a closing state with data or a FIN
+  // outstanding (FIN-WAIT-1, CLOSING, LAST-ACK), and either its peer has gone silent (peer_silent),
+  // or it has been closed longer than the application's drain limit
+  // (stack_config::tcp_orphan_drain_limit, decision 0065): the application has authorized the ABORT
+  // once the limit has passed and the slot is needed, however the peer is behaving (a slow reader
+  // that acknowledges a few bytes at a time, M4RR-1). The one that has timed out most often goes
+  // first, the first to reach that count on a tie; with none timed out, the longest closed if its
+  // limit has passed, else the first whose probes went unanswered.
   const slot_lists<conn_slot>& lists = *lists_;
   for (unsigned t = silent_lists; t-- > 1;)
     if (conn_slot* c = lists.silent[t].front())
@@ -480,33 +479,12 @@ void stack::after_change(conn_slot& c) noexcept {
   }
   if (c.connector && (connection.established_once() || dead))
     wake(c.connector);
-  // Completed passive opens go to the listener's backlog.
-  if (c.listener >= 0 && !c.queued && !c.attached && connection.established_once() && !dead) {
-    auto& l = listeners_[c.listener];
-    if (l.in_use && l.count < accept_backlog) {
-      l.backlog[(l.head + l.count) % accept_backlog] = c.index;
-      ++l.count;
-      c.queued = true;
-      wake(l.acceptor);
-    }
-  }
-  if (dead && !c.attached && !c.queued && !c.connecting)
+  // A connection that ends before accept() takes it gives its slot and buffers back here.
+  if (dead && !c.attached && !c.connecting)
     release_conn(c);
   else if (!c.attached || c.kind != slot_kind::none || c.draining ||
            connection.current() >= tcp::state::fin_wait_1)
     classify(c); // else an open connection with a handle, in no list: classify's first test
-}
-
-void stack::refill_backlog(std::size_t li) noexcept {
-  // Its connections that completed while the backlog was full, in the order they did.
-  auto& l = listeners_[li];
-  while (l.count < accept_backlog && !l.waiting.empty()) {
-    conn_slot& c = *l.waiting.front();
-    l.backlog[(l.head + l.count) % accept_backlog] = c.index;
-    ++l.count;
-    c.queued = true;
-    classify(c); // out of the waiting list
-  }
 }
 
 namespace {

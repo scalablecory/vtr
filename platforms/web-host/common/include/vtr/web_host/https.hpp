@@ -79,9 +79,8 @@ struct tls_credentials {
 // The credentials of `web::https{}`: none given, so the host makes its own at start (https).
 struct self_signed_credentials {};
 
-// Both forms' `needs`: the listener, and connection slots for the two accept backlogs
-// (listener_reserve each) and for connections a flood opens past the budget while they are
-// refused and closing.
+// Both forms' `needs`: the listener, and connection slots for those that wait to be accepted
+// and those that a flood opens past the budget while they are refused and closing.
 inline constexpr web_host::option_needs https_needs{.connections = 16, .listeners = 1};
 
 // An application's request for HTTPS, a host option (options.hpp):

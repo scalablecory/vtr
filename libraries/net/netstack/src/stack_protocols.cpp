@@ -345,15 +345,8 @@ bool stack::accept_cookie(const tcp::segment& ack, std::size_t li, io::ipv4_endp
   const auto mss_index = check_cookie(local, remote, ack.sequence - 1, ack.acknowledgment - 1);
   if (!mss_index)
     return false;
-  auto& l = listeners_[li];
-  // Dropped and counted as a SYN would be: the cookie stays valid for the client's
-  // retransmission.
-  if (l.count >= accept_backlog) {
-    ++stats_.tcp_syn_dropped;
-    return true;
-  }
   auto idx = alloc_conn(true, remote.address());
-  if (!idx) {
+  if (!idx) { // counted as a SYN would be: the cookie stays valid when the client sends it again
     ++stats_.tcp_syn_dropped;
     return true;
   }
@@ -394,16 +387,10 @@ void stack::on_tcp(const ip::parsed& pk) noexcept {
   // New connection?
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
     if (const std::int32_t li = listener_on(local.port()); li >= 0) {
-      auto& l = listeners_[static_cast<std::size_t>(li)];
-      // Accepted connections waiting in the backlog cap the listener. A half-open
-      // connection may take any free slot; when none is left, alloc_conn reclaims a closed
-      // one or evicts the oldest half-open one (decision 0022, RFC 4987 3.3 "oldest
-      // drop"), or the SYN is dropped while connections are draining.
-      if (l.count >= accept_backlog) {
-        ++stats_.tcp_syn_dropped;
-        return;
-      }
-      // With SYN cookies, a SYN that would evict or wait answers without state.
+      // However many wait for accept(), a half-open connection may take any free slot; when
+      // none is left, alloc_conn reclaims a closed one or evicts the oldest half-open one
+      // (decision 0022, RFC 4987 3.3 "oldest drop"), or the SYN is dropped while connections
+      // are draining. With SYN cookies, a SYN that would evict or wait answers without state.
       auto idx = alloc_conn(true, remote.address(), !cfg_.syn_cookies);
       if (!idx && cfg_.syn_cookies) {
         send_cookie(pk, *s, local, remote);

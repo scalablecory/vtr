@@ -237,15 +237,8 @@ bool stack::accept_cookie6(const ip::v6::parsed& pk, const tcp::segment& ack, st
   if (make_cookie6(local, ack.destination_port, remote, ack.source_port, ack.sequence - 1,
                    mss_index, cookie.v >> cookie_period_shift) != cookie)
     return false;
-  auto& l = listeners_[li];
-  // Dropped and counted as a SYN would be: the cookie stays valid for the client's
-  // retransmission.
-  if (l.count >= accept_backlog) {
-    ++stats_.tcp_syn_dropped;
-    return true;
-  }
   auto idx = alloc_conn(true, tcp_config_for6(remote));
-  if (!idx) {
+  if (!idx) { // counted as a SYN would be: the cookie stays valid when the client sends it again
     ++stats_.tcp_syn_dropped;
     return true;
   }
@@ -295,11 +288,6 @@ void stack::on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) no
   if (s->has(tcp::flag::syn) && !s->has(tcp::flag::ack) && !s->has(tcp::flag::rst)) {
     const std::int32_t li = listener_on(s->destination_port);
     if (li >= 0 && listeners_[static_cast<std::size_t>(li)].v6) {
-      auto& l = listeners_[static_cast<std::size_t>(li)];
-      if (l.count >= accept_backlog) {
-        ++stats_.tcp_syn_dropped;
-        return;
-      }
       // With SYN cookies, a SYN that would evict or wait answers without state.
       auto idx = alloc_conn(true, tcp_config_for6(pk.h.source), !cfg_.syn_cookies);
       if (!idx && cfg_.syn_cookies) {

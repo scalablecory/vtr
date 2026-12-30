@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: as many connections as the stack has (`stack_limits::connections`) wait at a
+  listener to be accepted. It was 8, and a further client's SYN was dropped, so it waited
+  a second or longer for its next try. A connection that its peer resets before anybody
+  accepts it gives its slot and buffers back at once; `accept()` then waits for the next
+  instead of ending with `connection_aborted`. That is still the answer to an `accept()`
+  that was already woken for it.
+Usage guide unchanged: no call changed, and the guide names no number of waiting clients.
+
 - Added: `stack::tcp_connect(to, token, watch)`, `tcp_stream::write(lease, token, option,
   watch)` (and `tcp6_stream`'s), `tcp_stream_source::connect(to, token, watch)` and
   `tcp_stream::send_wait()` (`tcp_waits.hpp`: `tcp_wait`, `tcp_watch`), which tell what a

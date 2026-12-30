@@ -220,25 +220,26 @@ advertises `_https._tcp` on 443 beside `_http._tcp` on 80 (checked by `m1_test.p
   (RNDR on AArch64) on the image, the seed in the twin. The image has no wall clock;
   the server issues no tickets, so its clock (milliseconds since power-on) reaches no client.
 - **One connection budget.** `connection_budget`: 32 connections at once over both
-  listeners (`max_http_connections`, as in the plaintext builds), each listener
-  guaranteed 8 (`listener_reserve`). A listener takes a connection only if the other could
-  still reach its reserve afterwards (`active[i] + 1 + max(active[other], 8) <= 32`), so
-  either holds at most 24 and a flood on one port never starves the other. Over the
-  budget, a plain connection gets a 503 and a TLS one is closed. The 503 is graceful for
-  up to `lingering_rejections` (2) at once, as in the plaintext builds: the 503, FIN, the
+  listeners (`max_http_connections`, as in the plaintext builds), each listener guaranteed
+  8 (`listener_reserve`). A listener takes a connection only if the other could still
+  reach its reserve afterwards (`active[i] + 1 + max(active[other], 8) <= 32`), so either
+  holds at most 24 and a flood on one port never starves the other. Over the budget, a
+  plain connection gets a 503 and a TLS one is closed. The 503 is graceful for up to
+  `lingering_rejections` (2) at once, as in the plaintext builds: the 503, FIN, the
   request drained, so a client whose request had arrived reads the 503 rather than a reset
-  (`m1_sim_https_reject`); past them, the 503 and an immediate close. Counters: `https.plain_active`,
-  `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`, `tls_refused`, `handshakes`,
-  `handshake_failures`; `https.aes_instructions` is 1 where AES-GCM runs on the CPU's
-  instructions and 0 where it runs portable. The native stack's table has 48 connections in the TLS builds (32
-  for the budget, 16 for the accept backlogs and the connections a flood opens past the
-  budget while they are refused and closing). When the table is full, a connection the
-  app has closed is reset for a new one if its peer stopped acknowledging (a peer that
-  vanished after the handshake; decision 0064) or if it was closed more than 2 s ago and
-  still has data or its FIN unacknowledged (a peer that reads slowly; the app's drain
-  limit, `native_orphan_drain_limit`, decision 0065), counted in `tcp.orphans_reset`. So
-  peers that vanish, or read the server's flight a few bytes at a time, on one port cannot
-  fill the table against the other's reserve (`m1_sim_https_vanishing`,
+  (`m1_sim_https_reject`); past them, the 503 and an immediate close. Counters:
+  `https.plain_active`, `tls_active`, `plain_peak`, `tls_peak`, `plain_refused`,
+  `tls_refused`, `handshakes`, `handshake_failures`; `https.aes_instructions` is 1 where
+  AES-GCM runs on the CPU's instructions and 0 where it runs portable. The native stack's
+  table has 48 connections in the TLS builds (32 for the budget, 16 for those that wait to
+  be accepted and those that a flood opens past the budget while they are refused and
+  closing). When the table is full, a connection the app has closed is reset for a new one
+  if its peer stopped acknowledging (a peer that vanished after the handshake;
+  decision 0064) or if it was closed more than 2 s ago and still has data or its FIN
+  unacknowledged (a peer that reads slowly; the app's drain limit,
+  `native_orphan_drain_limit`, decision 0065), counted in `tcp.orphans_reset`. So peers
+  that vanish, or read the server's flight a few bytes at a time, on one port cannot fill
+  the table against the other's reserve (`m1_sim_https_vanishing`,
   `m1_sim_https_slow_readers`; `m1_test.py` on the compositions). A closed connection
   whose peer keeps a zero window and answers the probes is reset only past the drain
   limit, never on the stack's own initiative (RFC 9293 MUST-37).

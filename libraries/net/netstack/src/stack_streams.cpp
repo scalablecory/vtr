@@ -85,7 +85,6 @@ tcp_listener stack::tcp_listen(std::uint16_t port) {
     l.in_use = true;
     l.port = port;
     l.v6 = false;
-    l.head = l.count = 0;
     ports_.insert(port, port_kind::listener, static_cast<std::uint32_t>(i));
     return tcp_listener(this, static_cast<std::uint32_t>(i));
   }
@@ -371,20 +370,10 @@ void tcp_listener::close() noexcept {
     return;
   auto& l = s_->listeners_[index_];
   s_->wake(l.acceptor);
-  // Connections not yet accepted are reset.
-  while (l.count) {
-    auto& c = s_->conns_[l.backlog[l.head]];
-    l.head = static_cast<std::uint8_t>((l.head + 1) % accept_backlog);
-    --l.count;
-    c.queued = false;
-    c.c.abort();
-    s_->flush_conn(c);
-    s_->after_change(c);
-  }
-  // So are those that completed while the backlog was full, and the half-open ones:
-  // completing later, they would belong to no one and never be reclaimed. Every other
-  // connection of the listener's is one of the two (stack::classify's waiting and
-  // half-open kinds), so the walk takes the two lists, not the table.
+  // Connections not yet accepted are reset, and so are the half-open ones: completing later,
+  // they would belong to no one and never be reclaimed. Every connection of the listener's is
+  // one of the two (stack::classify's waiting and half-open kinds), so the walk takes the two
+  // lists, not the table.
   const auto reset = [this](stack::conn_slot& c) noexcept {
     s_->unlist(c); // out of its list before it forgets the listener
     c.listener = -1;
@@ -409,7 +398,7 @@ void tcp_listener::close() noexcept {
 tcp_listener::accept_awaiter::~accept_awaiter() { stack::unregister_waiter(w_); }
 
 bool tcp_listener::accept_awaiter::await_ready() noexcept {
-  return !s_ || !s_->listeners_[index_].in_use || s_->listeners_[index_].count > 0;
+  return !s_ || !s_->listeners_[index_].in_use || !s_->listeners_[index_].waiting.empty();
 }
 
 bool tcp_listener::accept_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
@@ -425,26 +414,15 @@ io::outcome<tcp_stream> tcp_listener::accept_awaiter::await_resume() {
 io::outcome<tcp_stream> tcp_listener::accept_awaiter::accepted() noexcept {
   if (!s_ || !s_->listeners_[index_].in_use)
     return std::unexpected(io::error::closed);
-  auto& listening = s_->listeners_[index_];
-  while (listening.count) {
-    const auto i = listening.backlog[listening.head];
-    listening.head = static_cast<std::uint8_t>((listening.head + 1) % accept_backlog);
-    --listening.count;
-    auto& c = s_->conns_[i];
-    c.queued = false;
-    if (c.c.finished()) { // reset while waiting in the backlog
-      s_->after_change(c);
-      continue;
-    }
-    c.attached = true;
-    c.listener = -1; // owned by the application from now on
-    s_->classify(c);
-    // Room in the backlog: connections that completed while it was full take it, so a
-    // client waiting for the server to speak first is not left unaccepted.
-    s_->refill_backlog(index_);
-    return tcp_stream(s_, {i, s_->conns_.generation(i)});
+  // The first that completed. One that ended meanwhile is not there: after_change released it.
+  if (stack::conn_slot* c = s_->listeners_[index_].waiting.front()) {
+    s_->unlist(*c); // out of the listener's list before it forgets the listener
+    c->attached = true;
+    c->listener = -1; // owned by the application from now on
+    s_->classify(*c);
+    return tcp_stream(s_, {c->index, s_->conns_.generation(c->index)});
   }
-  // Woken, but every queued connection was reset before it could be accepted: that is
+  // Woken, but every waiting connection was reset before it could be accepted: that is
   // ECONNABORTED (try again), not a cancellation. Reporting canceled here made accept loops
   // that stop on cancellation (http::serve) stop for good.
   if (w_.canceled || t_.requested())

@@ -648,7 +648,6 @@ private:
     bool indexed = false;                          // in the 4-tuple index
     bool in_use = false;
     bool attached = false;       // an application handle refers to it
-    bool queued = false;         // in a listener's accept backlog
     bool connecting = false;     // a connect_awaiter still refers to it
     bool output_blocked = false; // has output waiting for a frame or device room
     std::uint8_t ttl = 0;        // tcp_stream::set_ttl; 0: stack_config::ttl
@@ -677,10 +676,10 @@ private:
     std::uint16_t port = 0;
     bool in_use = false;
     bool v6 = false; // a tcp6_listener's: takes IPv6 SYNs too (padding)
-    std::uint32_t backlog[detail::accept_backlog]{}; // connection slot numbers
-    std::uint8_t head = 0, count = 0;
     wait_node* acceptor = nullptr;
-    detail::slot_list<conn_slot, &conn_slot::kind_link> waiting; // done while backlog full
+    // Completed connections that accept() has not taken, in that order: as many as the stack
+    // has connections. classify keeps it, and wakes `acceptor` for each.
+    detail::slot_list<conn_slot, &conn_slot::kind_link> waiting;
   };
   struct datagram {
     vtr::lease frame; // active region is the payload
@@ -932,8 +931,8 @@ private:
   // TCP over IPv6 (stack_tcp6.cpp), reached through the hooks below.
   void on_tcp6(const ip::v6::parsed& pk, std::span<const std::byte> seg) noexcept;
   void flush_conn6(conn_slot& c) noexcept;
-  // The connection on a four-tuple; a finished one (still held by its handle or the accept
-  // backlog) only if `finished_too`, as find_conn.
+  // The connection on a four-tuple; a finished one (still held by its handle) only if
+  // `finished_too`, as find_conn.
   conn_slot* find_conn6(const io::ipv6_address& local, std::uint16_t lport,
                         const io::ipv6_address& remote, std::uint16_t rport,
                         bool finished_too = false) noexcept;
@@ -1030,9 +1029,6 @@ private:
   void unlist(conn_slot& c) noexcept;
   conn_slot* stuck_orphan(time::instant now) const noexcept; // a full table resets it, or null
   void mark_blocked(conn_slot& c) noexcept; // its output waits for retry_blocked_output
-  // Queues connections of listener `li` that completed their handshake while its backlog
-  // was full (called when accept() makes room).
-  void refill_backlog(std::size_t li) noexcept;
   void detach_conn(detail::handle_id id, bool abortive = false) noexcept;
   tcp::seq make_isn(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;
   std::uint32_t make_ts_offset(io::ipv4_endpoint local, io::ipv4_endpoint remote) noexcept;

@@ -170,26 +170,28 @@ task<void> accept_one(net::tcp_listener& l, io::result<net::tcp_stream>* out) {
 }
 } // namespace
 
-TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end accept loops") {
+TEST_CASE("netstack-ipv4: a connection that its peer resets before anybody accepts it gives its "
+          "memory back, and accept takes the next") {
   sim_network n(23);
   auto& h = n.add_host(2);
-  auto l = h.net.tcp_listen(80);
+  auto listener = h.net.tcp_listen(80);
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
-  // Established and queued, then reset before anyone accepts it.
-  const std::uint32_t snd = handshake(n, peer, h, 40000);
-  REQUIRE(snd != 0);
-  peer.send(tcp_frame(h.port.mac(), addr(2), 40000, 1001, snd, tcp::flag::rst));
-  advance(n, milliseconds(1));
-  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
-  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
-  REQUIRE(!r.has_value());
-  CHECK(r.error() == io::error::connection_aborted); // not canceled: try again
-  // The next connection is accepted as usual.
+  // More of them than the stack has connections, one after the other.
+  for (std::uint16_t i = 0; i < 40; ++i) {
+    const auto port = static_cast<std::uint16_t>(40100 + i);
+    const std::uint32_t snd = handshake(n, peer, h, port);
+    REQUIRE(snd != 0);
+    CHECK_EQ(h.net.connections_in_use(), 1u);
+    peer.send(tcp_frame(h.port.mac(), addr(2), port, 1001, snd, tcp::flag::rst));
+    advance(n, milliseconds(1));
+    CHECK_EQ(h.net.connections_in_use(), 0u);
+  }
   REQUIRE(handshake(n, peer, h, 40001) != 0);
-  REQUIRE(n.run(accept_one(l, &r), seconds(1)));
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  REQUIRE(n.run(accept_one(listener, &r), seconds(1)));
   REQUIRE(r.has_value());
   CHECK_EQ(r->peer_endpoint().port(), 40001u);
   r->close();
@@ -198,22 +200,23 @@ TEST_CASE("netstack-ipv4: a connection reset in the accept backlog does not end 
 }
 
 namespace {
-// Ten SYNs to port 80 from ports 43000 on, then their ten handshakes completed in order:
-// eight fill the backlog, two wait for room, and their peers send nothing more. False if a
-// SYN-ACK is missing.
-bool ten_completed(sim_network& n, raw_peer& peer, net::testing::sim_host& h) {
+// So many SYNs to port 80 from ports 43000 on, all before the first handshake completes, then
+// the handshakes in order; the peers send nothing more. False if a SYN-ACK is missing.
+bool completed(sim_network& n, raw_peer& peer, net::testing::sim_host& h, std::uint16_t count) {
   peer.send(arp_reply_to(h.port.mac(), addr(2)));
   advance(n, milliseconds(1));
   peer.captured.clear();
-  for (std::uint16_t i = 0; i < 10; ++i)
+  for (std::uint16_t i = 0; i < count; ++i) {
     peer.send(syn_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1000));
+    advance(n, microseconds(100));
+  }
   advance(n, milliseconds(1));
-  std::uint32_t next[10]{};
+  std::vector<std::uint32_t> next(count);
   for (auto& f : peer.captured)
     if (f.size() >= 54 && std::to_integer<std::uint8_t>(f[23]) == ip::proto::tcp &&
-        load_be16(f.data() + 36) - 43000u < 10u)
+        load_be16(f.data() + 36) - 43000u < count)
       next[load_be16(f.data() + 36) - 43000u] = load_be32(f.data() + 38) + 1;
-  for (std::uint16_t i = 0; i < 10; ++i) {
+  for (std::uint16_t i = 0; i < count; ++i) {
     if (next[i] == 0)
       return false;
     peer.send(tcp_frame(h.port.mac(), addr(2), static_cast<std::uint16_t>(43000 + i), 1001, next[i],
@@ -224,34 +227,42 @@ bool ten_completed(sim_network& n, raw_peer& peer, net::testing::sim_host& h) {
 }
 } // namespace
 
-TEST_CASE("netstack-ipv4: connections that complete while the backlog is full are accepted "
-          "in order as it makes room, with nothing more from their peers") {
+TEST_CASE("netstack-ipv4: as many connections as the stack has wait to be accepted, none is "
+          "refused, and accept takes them in order") {
   sim_network n(25);
   auto& h = n.add_host(2);
   auto listener = h.net.tcp_listen(80);
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
-  REQUIRE(ten_completed(n, peer, h));
-  for (std::uint16_t i = 0; i < 10; ++i) {
+  // Twelve wait already when the others' SYNs come.
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  for (std::uint16_t i = 0; i < 12; ++i)
+    REQUIRE(handshake(n, peer, h, static_cast<std::uint16_t>(42988 + i)) != 0);
+  REQUIRE(completed(n, peer, h, 20));
+  CHECK_EQ(h.net.connections_in_use(), 32u);
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_sent, 0u);
+  for (std::uint16_t i = 0; i < 32; ++i) {
     io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
     REQUIRE(n.run(accept_one(listener, &r), seconds(1)));
     REQUIRE(r.has_value());
-    CHECK_EQ(r->peer_endpoint().port(), 43000u + i);
+    CHECK_EQ(r->peer_endpoint().port(), 42988u + i);
     r->close();
   }
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }
 
-TEST_CASE("netstack-ipv4: closing a listener resets the connections waiting for room in its "
-          "backlog, and their slots serve new connections") {
+TEST_CASE("netstack-ipv4: closing a listener resets the connections that wait to be accepted, and "
+          "their slots serve new connections") {
   sim_network n(26);
   auto& h = n.add_host(2);
   raw_peer peer(n.seg);
   n.ex.spawn(capture(peer));
   {
     auto listener = h.net.tcp_listen(80);
-    REQUIRE(ten_completed(n, peer, h));
+    REQUIRE(completed(n, peer, h, 10));
     CHECK_EQ(h.net.connections_in_use(), 10u);
   }
   advance(n, milliseconds(1));
@@ -865,7 +876,7 @@ void return_cookie(sim_network& n, raw_peer& peer, net::testing::sim_host& h, st
 } // namespace
 
 TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MTU estimate and "
-          "waits for room in the accept backlog") {
+          "waits only for a free connection") {
   sim_network n(29);
   auto& h = n.add_host(2);
   auto l = h.net.tcp_listen(80);
@@ -878,18 +889,22 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   lower_path_to_peer(n, peer, h);
   REQUIRE(h.net.path_mtu(addr(99)) == 576);
   syn_flood(n, peer, h, 0);
-  // Eight cookie connections fill the accept backlog; a ninth waits for room.
-  tcp::seq cookies[9];
-  for (std::uint16_t i = 0; i < 9; ++i) {
+  // 32 cookie connections, each in the place of a flood's, are all that the stack has; nobody
+  // accepts them, and a 33rd has to wait.
+  tcp::seq cookies[33];
+  for (std::uint16_t i = 0; i < 33; ++i) {
     auto c = get_cookie(n, peer, h, static_cast<std::uint16_t>(42000 + i));
     REQUIRE(c.has_value());
     cookies[i] = *c;
   }
   const std::uint64_t dropped = h.net.stats().tcp_syn_dropped;
-  for (std::uint16_t i = 0; i < 9; ++i)
+  for (std::uint16_t i = 0; i < 32; ++i)
     return_cookie(n, peer, h, static_cast<std::uint16_t>(42000 + i), cookies[i]);
-  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 8u);
-  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);          // the ninth is dropped, not reset
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 32u);
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, dropped);
+  return_cookie(n, peer, h, 42032, cookies[32]);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 32u);
+  CHECK_EQ(h.net.stats().tcp_resets_sent, 0u);          // the last is dropped, not reset
   CHECK_EQ(h.net.stats().tcp_syn_dropped, dropped + 1); // and counted
   io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
   REQUIRE(n.run(accept_one(l, &r), seconds(1)));
@@ -906,9 +921,63 @@ TEST_CASE("netstack-ipv4: a connection from a SYN cookie starts from the path MT
   }
   CHECK(total >= 536u); // the first window (the peer acknowledges nothing)
   CHECK_EQ(largest, 536u);
-  // With room in the backlog, the ninth's retransmitted ACK is taken.
-  return_cookie(n, peer, h, 42008, cookies[8]);
-  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 9u);
+  // The client of one that waits leaves, and the last one's retransmitted ACK takes its place.
+  peer.send(tcp_frame(h.port.mac(), addr(2), 42005, 7001, (cookies[5] + 1).v, tcp::flag::rst));
+  advance(n, milliseconds(1));
+  return_cookie(n, peer, h, 42032, cookies[32]);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_accepted, 33u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: an accept woken for a connection that is reset at once says so, and is "
+          "not canceled") {
+  sim_network n(23);
+  auto& h = n.add_host(2);
+  auto listener = h.net.tcp_listen(80);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(h.port.mac(), addr(2)));
+  advance(n, milliseconds(1));
+  peer.captured.clear();
+  peer.send(syn_frame(h.port.mac(), addr(2), 40000, 1000));
+  advance(n, milliseconds(1));
+  auto answers = segments_to(peer, 40000);
+  REQUIRE(answers.size() == 1u);
+  const std::uint32_t next = (answers[0].sequence + 1).v;
+  io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+  n.ex.spawn(accept_one(listener, &r));
+  advance(n, milliseconds(1));
+  peer.send(tcp_frame(h.port.mac(), addr(2), 40000, 1001, next, tcp::flag::ack));
+  peer.send(tcp_frame(h.port.mac(), addr(2), 40000, 1001, next, tcp::flag::rst));
+  advance(n, milliseconds(1));
+  REQUIRE(!r.has_value());
+  CHECK(r.error() == io::error::connection_aborted); // not canceled: try again
+  CHECK_EQ(h.net.connections_in_use(), 0u);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}
+
+TEST_CASE("netstack-ipv4: a SYN flood takes nothing from connections that wait to be accepted, and "
+          "no memory for each SYN once the table is full") {
+  sim_network n(31);
+  auto& h = n.add_host(2);
+  auto listener = h.net.tcp_listen(80);
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  REQUIRE(completed(n, peer, h, 12));
+  syn_flood(n, peer, h, 200);
+  CHECK_EQ(h.net.connections_in_use(), 32u);
+  CHECK_EQ(h.net.stats().tcp_syn_cookies_sent, 212u); // 232 SYNs, 20 free connections
+  CHECK_EQ(h.net.stats().tcp_syn_evicted, 0u);
+  CHECK_EQ(h.net.stats().tcp_syn_dropped, 0u);
+  for (std::uint16_t i = 0; i < 12; ++i) {
+    io::result<net::tcp_stream> r = std::unexpected(io::error::io_failure);
+    REQUIRE(n.run(accept_one(listener, &r), seconds(1)));
+    REQUIRE(r.has_value());
+    CHECK_EQ(r->peer_endpoint().port(), 43000u + i);
+    r->close();
+  }
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

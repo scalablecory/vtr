@@ -585,8 +585,10 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
     rest are counts the application's options and the link choose (listeners, sockets,
     groups, routes, IPv6 addresses, the caches, reassembly slots), each a few hundred
     bytes. These stay constants, as protocol or per-object bounds that no machine size
-    changes: the accept backlog of 8 a listener (`refill_backlog` queues the rest, so it
-    bounds no connection count), a UDP socket's receive queue, a connection's lent
+    changes: the accept backlog of 8 a listener (gone, 2026-12-29: it refused the SYN of
+    every client past the eighth that waited, so in a burst a client tried again after a
+    second; completed connections wait in their listener's list, as many as
+    `connections` permits), a UDP socket's receive queue, a connection's lent
     ranges (`tcp::send_buffer::max_ranges`), the ARP cache's 16 entries (an evicting cache
     of the link's neighbors: its size bounds lookup work, not what the machine holds),
     MLD's query sources. Slot numbers are 32-bit and there is no fixed ceiling on

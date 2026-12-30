@@ -336,7 +336,7 @@ entries (two or four of 8 bytes: a slot number and a tag), timer heap and scratc
 bitmaps (31 to 47 bytes); the generations outlive the chunks, so a handle never matches a
 slot of a chunk given back and taken again. Nothing per SYN, open or packet walks the
 table: free slots and chunks are found through hierarchical bitmaps, a full table's
-reclaim and eviction candidates, the connections waiting for a backlog and those whose
+reclaim and eviction candidates, the connections waiting to be accepted and those whose
 output is blocked are in intrusive lists, and an open's port is checked against the
 4-tuple index.
 
@@ -347,7 +347,7 @@ over the page source holds only what open connections lease, and `tcp_buffer_poo
 the two of them, sized from the configuration. A pool that refuses is exhaustion, as a
 full table is: a SYN is dropped (`tcp_syn_dropped`) or, with SYN cookies, answered with a
 cookie, and an open ends with `no_buffer_space`; nothing is reclaimed or evicted for it. A
-cookie's returning ACK that still finds no slot, buffer or room in the accept backlog is
+cookie's returning ACK that still finds no slot or buffer is
 dropped and counted in `tcp_syn_dropped` too; the cookie stays valid for the client's
 retransmission. The pools must outlive the stack and hold buffers of at least those sizes
 (asserted); a stack without TCP takes `{}`.
@@ -372,7 +372,7 @@ awaiters and take none; `receive_loop` is one frame per attached device, for the
 life (344 bytes with Clang and 592 with GCC in `netstack_sensor`, `tools/frames/frames.py
 list`). A server's coroutines are the program's: in `netstack_first` a visitor costs 928
 bytes of frames with Clang and 1568 with GCC, from the default frame pool. Fixed in the
-stack: an accept backlog of 8 per listener, 8 queued datagrams per UDP socket (more are
+stack: 8 queued datagrams per UDP socket (more are
 dropped, `udp_queue_drops`). Each connection's two buffers are 16 KiB each by default
 (`net::default_tcp_buffer`).
 
