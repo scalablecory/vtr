@@ -379,6 +379,14 @@ def at_rates(kept, way, notes):
     yield from tables
 
 
+# Shares of 25 seconds in a row at 700 and at 1,650 requests a second by HTTP/1.1, on one processor
+# of the project's Windows PC (WSL), 2026-12-30: a deviation of 4.1 and 4.8 points.
+ASPNET_MOVES = (
+    "ASP.NET Core's share also moves by itself when it is warm: at one rate it was some 4 to 5 "
+    'points off its mean from one second to the next (standard deviation, one processor, on a '
+    'computer that also did other work).')
+
+
 def rate_tables(kept, way, notes):
     yield 'Times by %s, all servers at the same rate%s:' % (
         WAYS[way], '' if kept.trial else
@@ -391,6 +399,11 @@ def rate_tables(kept, way, notes):
            if kept.trial else
            'Times while each server uses 25, 50 and 75 % of its own processors. Each server has '
            "its own rates, so these say how a server's times grow and not which server is faster.")
+    if not kept.trial:
+        yield ('A runtime that compiles its code while it runs, as .NET does, computes less for a '
+               'request later on. So the rates were looked for on servers that had warmed up.')
+        if 'aspnet' in kept.servers:
+            yield ASPNET_MOVES
     for each in kept.ways:
         yield 'By %s:' % WAYS[each]
         yield from table(['', *RATE_HEAD], *(

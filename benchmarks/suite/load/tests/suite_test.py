@@ -182,6 +182,7 @@ class SuiteTest(InAFolder):
         self.assertRegex(page, r'By HTTP/1\.1:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
                                r'By HTTPS:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
                                r'By h2c:\n.*\n  vtr, 25 % +5,400 .*\n')
+        self.assertNotIn('ASP.NET', page)
         # What is missing by one way is no row of the others.
         rates = made.path('rates-vtr.json')
         found = suite.read_json(rates)
@@ -358,6 +359,9 @@ class SuiteTest(InAFolder):
         self.assertIn('until the server had gained less than 3 % in 24 s. That took: vtr 32 s, '
                       'Tokio 32 s, ASP.NET Core 72 s.', page)
         self.assertNotIn('STILL GETTING FASTER', page)
+        self.assertLess(page.index('Times while each server uses 25'),
+                        page.index('looked for on servers that had warmed up'))
+        self.assertIn("ASP.NET Core's share also moves by itself", page)
         self.assertIn('requests a second by HTTP/1.1 after 72 s of warm-up,', self.said)
         self.assertFalse([name for name in os.listdir(self.folder) if name.startswith('warming')])
 
@@ -923,6 +927,7 @@ class RowsTest(InAFolder):
             self.assertIn('Times at the placeholders for 25, 50 and 75 %', page)
             self.assertNotIn('Times while each server uses 25', page)
             self.assertNotIn('Each start began with full load', page)
+            self.assertNotIn('had warmed up', page)
             self.assertEqual('the database does not have the work' in page, not works)
         self.assertTrue(suite.Trial.conforms(made, 'vtr') == '')
 
