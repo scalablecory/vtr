@@ -118,6 +118,10 @@ A fast path that rose: read its disassembly's prologue first. A slow-path call s
 the function makes it save registers on every call; moving that call out of line
 (`noinline`) is the usual fix, before any structural change.
 
+Counters added for a search print at most one line a second, and the rate is taken once
+with and once without them before anything is read from them. A counter of the host's
+devices names, in its output, the device that is meant.
+
 Code that grew: before moving a function out of line to save bytes, check with `nm` on the
 base image that it is not already a single out-of-line copy. To find what a feature costs,
 build the program with the feature disabled and diff the two ELFs

@@ -136,7 +136,12 @@ the lead's messages are lost with it. This file stays.
   linux-clang.
 - **A script of several parts** prints each part's count, a count of 0 stops it, and its
   first lines are looked at while it runs.
-- **A result counts** when the run has ended and its exit code is read.
+- **A result counts** when the run has ended and its exit code is read: its own, not that
+  of a `tail` or `echo` behind it. A background line ends with the run's own status.
+- **A cause** goes into a page, a README or a comment only after a run that counted it and
+  could have shown it wrong.
+- **A new call that wrappers must pass on** (a network, a stream) comes with the list of
+  its wrappers and a refusal at compile time where one lacks it, in the same commit.
 - **A tool of several programs** gets the command that runs them all first, with a shortest
   setting, and it runs after each part that is added. One that can do a part of its work
   (`--rows`, `--only`) has a test of its exit status when that part passes and the rest was

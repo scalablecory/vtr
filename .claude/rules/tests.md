@@ -551,7 +551,10 @@ A test over every value of an enum does not name the last one: the next value br
 is left out in silence.
 
 A contract suite for a memory provider also runs over one whose chunk is larger than its
-page, and on linux-asan at its first build. A tool test never depends on an outside
+page, and on linux-asan at its first build. Code that promises to leave memory for others
+is tested over the real page heap, small and full: an allocator that counts bytes has no
+runs of one size. A new case of a shared contract is seen to fail once for an adapter that
+does nothing, and runs in every test and image that holds the contract. A tool test never depends on an outside
 server, nor sends one anything (a child process's environment included).
 
 A new measure of a recording (sound, a capture, a trace) first runs over one whose value is

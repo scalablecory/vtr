@@ -97,6 +97,13 @@
 - [ ] **B71.** `check.py done` names, before it starts, the mutation entries of the branch
   that survived their last run, instead of failing on them after seven minutes.
   (`web::serve` with HTTP/3 on every core, self-review, 2026-12-29.)
+- [ ] **B72.** `check.py done` runs its picks before it compiles users, or keeps 30 s for
+  them, and doesn't run again what passed by name at this tree. (12r shares and queue
+  self-review, 2026-12-30.)
+- [ ] **B73.** The tests of images that run a shared contract read that all of its cases
+  hold, and not how many there are: a new case broke two of them. (The same.)
+- [ ] **B74.** The suite's `load` keeps the scratch program `burst`: so many new
+  connections in one second, repeated, and how many had no answer. (The same.)
 
 Done:
 
