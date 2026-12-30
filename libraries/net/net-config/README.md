@@ -15,6 +15,9 @@ use.
 - `machine`: a card, the stack, an address of each family and a resolver, as a
   `net::network`: a program that `net::run` starts on it is the program for Linux. It
   watches the cable, and its errors say what is wrong with the machine itself.
+- `run_on_every_core`: a program on every processor core of such a computer, as on a
+  system with threads (decision 0289): one card with one queue, one address and one name
+  for the network, and a whole `net::network` for each core.
 - `leased_address`: an IPv4 address from a DHCP server.
 - `any_address`: the same, and an address of the machine's own (169.254.x.y, RFC 3927)
   while no server gives any.
@@ -32,7 +35,7 @@ use.
 - `net-config-testing`, beside it, is a network in the program for tests, with servers of
   good or bad manners and neighbors.
 
-API: `vtr/net_config/machine.hpp`,
+API: `vtr/net_config/machine.hpp`, `vtr/net_config/every_core.hpp`,
 `vtr/net_config/leased_address.hpp`, `vtr/net_config/any_address.hpp`,
 `vtr/net_config/any_address6.hpp`, `vtr/net_config/address_state.hpp`,
 `vtr/net_config/reports.hpp`, `vtr/net_config/machine_name.hpp`,
@@ -53,6 +56,15 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 - `include/vtr/net_config/detail/machine_impl.hpp`: its member functions.
 - `include/vtr/net_config/detail/machine_stream.hpp`: its connections and listeners.
 - `include/vtr/net_config/detail/self_reach.hpp`: what the machine sends to itself.
+- `include/vtr/net_config/every_core.hpp`: `run_on_every_core`, the concept
+  `many_core_board` for what it is made from, and what is otherwise than with threads.
+- `include/vtr/net_config/detail/crew.hpp`: what the cores have together: the rings
+  between them, the ports in use, the news of the network and the end.
+- `include/vtr/net_config/detail/core_card.hpp`: the card and an address as each core has
+  them, and how a frame finds its core.
+- `include/vtr/net_config/detail/core_network.hpp`: the network of one core.
+- `include/vtr/net_config/detail/machine_sharing.hpp`: what core 0's `machine` tells the
+  others, and what they do with it.
 - `include/vtr/net_config/address_state.hpp`: `address_state`, `address_state6`,
   `address_trouble` with `describe`, `name_server_list`.
 - `include/vtr/net_config/leased_address.hpp`: `leased_address` and its config.
@@ -123,6 +135,15 @@ detached one that sleeps goes on in the next `net::run`, if there is one; what i
 the network after the end fails with `not_running`. The machine and its board must outlive
 it: at the end of `net::run` a line through the board's `tell` says when there is one.
 
+With `run_on_every_core` each core has a `machine` of its own, with all of the above for
+it alone; a connection, a listener and a socket belong to the core that made them. Core 0
+has the card, asks for the addresses and tells the others. What crosses between cores is
+copied: a frame lies in a ring of 256 for each core until that core has time, and is lost
+when the ring is full, as on a cable. A connection's core follows from a hash of its
+addresses and ports with a key from the board's entropy, and a core that does not listen
+there hands it on to the next. No core remembers anything of a stranger's frame for that.
+`between_cores()` counts the frames handed over, those that no core knew, and those lost.
+
 An address object owns its socket, its buffers and the client. The stack, the loop and the
 network card must outlive it, and its `run` must have ended before it goes. It is not
 moved or copied; the host name is copied. Its destructor takes back the stack's hooks.
@@ -165,6 +186,12 @@ allocated.
   `invalid_argument` for a place that is not this machine. `start` throws `out_of_space`,
   and nothing is begun then. A connection that the machine ends throws
   `connection_aborted`.
+- `run_on_every_core` throws what the first program threw that did, once all cores have
+  ended: the exception itself when it was core 0's, else its like, with its kind, its code
+  and as much of its text as fits (`vtr/core/failure_note.hpp`). Besides,
+  `invalid_argument` for no core at all, and what `machine`'s constructor and `start`
+  throw, on any core. `bind` throws `state_conflict` (`address_in_use`) for a UDP port
+  that another core has.
 - The constructors of the parts throw `state_conflict` (`address_in_use`) when the
   client's port is taken on this stack, by another address object for one, or, for
   `any_address6`, when somebody has the stack's `set_ipv6_events`; `out_of_space` when the
@@ -232,6 +259,9 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   the parts alone, in another network the old address may stay until its lease ends, as
   that network's server can be silent about it: call `cable_in()` when the link comes
   back.
+- **A program that computes on core 0 stops all cores' network.** With
+  `run_on_every_core`, every frame goes through core 0, once in each turn of its loop.
+  What computes for long without a `co_await` runs on another core.
 - **Whoever answers is believed**, as DHCP and router advertisements have no proof.
 - **Two reports alone on one stack.** The second `address_loss_report` or
   `router_flags_report` takes the first one's place, and whichever goes first clears it:
@@ -255,7 +285,8 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   its loopback address for a listener: nobody else is on it.
 - A fixed address: `stack::configure` is one line.
 - Keeping a DHCP lease over a restart: `dhcp::client` with a store does.
-- More than one network card.
+- More than one network card, and more than one queue of a card.
+- `run_on_every_core`: segments that the card cuts (TSO), and frames over 1,500 bytes.
 - A `machine` needs a board (`net::board`), and there is not yet a board that comes with
   the library: `examples/fridge/pc_board.hpp` is one to copy.
 - Names and services over IPv6 on the native stack, which takes no part in `ff02::fb`: a
@@ -280,6 +311,13 @@ lost, which all connect, and 900 with one in ten, of which 3 % may fail, each re
 config, and the end: what was written just before it, and 240 seeds with routers and
 servers that go on talking. In QEMU it is `fridge_network_contract_qemu`
 (`examples/fridge`).
+
+`net_every_core_test` (17 cases), on the threads of `net-config-testing`'s `office_cores`:
+one lease, one address of each kind and one answer to a ping for four cores, each of which
+has visitors; `net::network`'s contract on all of them at once; connections out, by name
+and to the machine itself; ports that are shared, taken and free again; another network;
+and each way to end. In QEMU, on four processors, it is `every_core_qemu`
+(`examples/every-core`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

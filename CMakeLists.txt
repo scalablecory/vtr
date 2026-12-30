@@ -462,6 +462,7 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt|aa
   add_subdirectory(examples/fridge "${CMAKE_BINARY_DIR}/vtr/fridge")
   add_subdirectory(examples/clipboard "${CMAKE_BINARY_DIR}/vtr/clipboard")
   add_subdirectory(examples/plant-pot "${CMAKE_BINARY_DIR}/vtr/plant-pot")
+  add_subdirectory(examples/every-core "${CMAKE_BINARY_DIR}/vtr/every-core")
   add_subdirectory(examples/multicore-http "${CMAKE_BINARY_DIR}/vtr/multicore-http")
   add_subdirectory(examples/multiqueue-echo "${CMAKE_BINARY_DIR}/vtr/multiqueue-echo")
   add_subdirectory(examples/multiqueue-http "${CMAKE_BINARY_DIR}/vtr/multiqueue-http")

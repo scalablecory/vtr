@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `multicore_board.hpp`: `multicore<Board>`, a board for `net::run_on_every_core` out of
+  one for `net::machine` (decision 0289).
 - Every image names the frames of its panics and of `print_trace()` itself, from its
   function-name table (decision 0107 item 10), unless it says `NO_TRACE_NAMES`.
 - An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic

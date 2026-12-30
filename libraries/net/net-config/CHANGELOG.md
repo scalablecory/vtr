@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `every_core.hpp`: `net::run_on_every_core` on a computer without an operating system,
+  whose cores have one card and one address (decision 0289). A `machine` on one core is as
+  it was.
+Usage guide unchanged: a program for all cores is `net-linux`'s guide's, with a board
+here.
+- Known hazards (README): A program that computes on core 0 stops all cores' network.
 - `machine::crypto_features`, where the card says what the processor has for AES-GCM
   (`knowing_card`), as a system's network has it.
 Usage guide unchanged: a library that has TLS asks, and a program does not.

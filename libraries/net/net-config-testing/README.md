@@ -19,10 +19,14 @@ up, over `net::run` or `web::client`, is tested with
 - The machine's own cable, unplugged and plugged in again.
 - `office_board`: one more machine there, for a program that runs on `net::machine`: the
   program is tested as it is, `net::run` included, until `switch_off()`.
+- `office_cores`: that machine with several processor cores, for a program on
+  `net::run_on_every_core`. They take turns, in an order that the seed draws, so it does
+  not show what two cores do in the same instant.
 - Time is a number, so an hour takes none, and the same seeds give the same run.
 
 API: `vtr/net_config/testing/office.hpp` (`net::testing::office`),
-`vtr/net_config/testing/office_board.hpp` (`net::testing::office_board`).
+`vtr/net_config/testing/office_board.hpp` (`net::testing::office_board`),
+`vtr/net_config/testing/office_cores.hpp` (`net::testing::office_cores`).
 
 Untrusted input: none
 Footprint gate: `net-config-testing_footprint`
@@ -36,6 +40,8 @@ Footprint gate: `net-config-testing_footprint`
   network card, whose cable can be out.
 - `include/vtr/net_config/testing/office_board.hpp`: `office_board`, a machine of the
   office for `net::machine`.
+- `include/vtr/net_config/testing/office_cores.hpp` and `src/office_cores.cpp`:
+  `office_cores`, the same with several processor cores.
 
 ## Ownership, cancellation, allocation
 An `office` owns its network, its servers and its neighbors; the program's objects are
@@ -81,7 +87,8 @@ not wait, a name server that says something else and later, or is refused, neigh
 go and come back or are refused, what one hears from a server that answers, breaks off,
 says nothing or is not there, numbers that are taken, the machine without its cable, each
 way, and a program on an `office_board` that never ends and one that is switched off. What
-works on that board is `net_machine_test` in `net-config`. The servers' manners are the
+works on that board is `net_machine_test` in `net-config`, and on `office_cores`
+`net_every_core_test` there. The servers' manners are the
 causes in `net_config_test`, whose cases each name one, and which fails when a server does
 something else. Mutations: `tests/mutations.json`.
 
