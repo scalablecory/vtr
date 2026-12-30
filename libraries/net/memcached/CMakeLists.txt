@@ -10,6 +10,7 @@ foreach(t memcached_cache_test memcached_cores_test memcached_orders_test memcac
           memcached_trouble_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS memcached network-testing simulation)
 endforeach()
+vtr_test(NAME memcached_line_test SOURCES tests/memcached_line_test.cpp DEPS memcached)
 vtr_test(NAME memcached_memory_test SOURCES tests/memcached_memory_test.cpp
   DEPS memcached network-testing REFUSES_NTH)
 vtr_benchmark(NAME memcached_bench SOURCES benchmarks/memcached_bench.cpp DEPS memcached net-system)

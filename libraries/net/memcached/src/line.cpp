@@ -62,8 +62,10 @@ void line::close(trouble why) noexcept {
 // --- what is asked ----------------------------------------------------------------------------
 
 bool line::is_quiet() noexcept {
-  const time::instant now = loop_->now();
-  return !owes_.empty() && owes_[0].since + within_ <= now && heard_ + within_ <= now;
+  if (owes_.empty())
+    return false;
+  const time::instant now = loop_->now(), late = owes_[0].since + within_;
+  return late <= now && (heard_ + within_ <= now || late + patience <= now);
 }
 bool line::is_stuck() const noexcept {
   if (gathers_.all().size() > largest_value_ + 65536)
@@ -231,6 +233,7 @@ bool line::take(const answer& got) noexcept {
     }
   }
   const bool nobodys = first.who == nullptr && got.what == place && good_key(got.key);
+  answered_ = heard_;
   give(first, got.what);
   owes_.pop_front();
   ++first_;
@@ -246,20 +249,30 @@ bool line::take(const answer& got) noexcept {
 void line::time_came(exec::timer* self) noexcept { static_cast<watch*>(self)->of->look(); }
 
 // The time of the oldest was over, or could be. All have the same, so those that are late are the
-// first ones, `late_` of them known already. The line ends by the age of the first alone: a server
-// that says a little from time to time would let the list grow for ever.
+// first ones, `late_` of them known already. The line ends by the last complete answer: bytes alone
+// do not keep it, or a server that never ends its answer would. A timer runs before the loop reads
+// what came meanwhile, so the line doubts first, and gives up at a second look that is on time.
 void line::look() noexcept {
   if (owes_.empty())
     return;
+  constexpr time::duration again = patience / 2;
   const time::instant now = loop_->now();
-  const time::instant end =
-      open_ ? std::max(owes_[0].since, start_) + within_ + patience : start_ + most_opening;
-  if (end <= now)
-    return close(open_ ? trouble::silent : trouble::nobody_answers);
+  const time::instant end = open_
+                                ? std::max({owes_[0].since, start_, answered_}) + within_ + patience
+                                : start_ + most_opening;
+  time::instant next = end - again;
+  if (next <= now) {
+    if (std::exchange(doubted_, end) != end || gives_up_ + again <= now)
+      gives_up_ = now + again;
+    if (gives_up_ <= now)
+      return close(open_ ? trouble::silent : trouble::nobody_answers);
+    next = gives_up_;
+  }
   while (late_ < owes_.size() && owes_[late_].since + within_ <= now)
     give(owes_[late_++], answer::kind::more);
-  const bool waits = late_ < owes_.size();
-  loop_->arm(watch_, waits ? std::min(end, owes_[late_].since + within_) : end);
+  if (late_ < owes_.size())
+    next = std::min(next, owes_[late_].since + within_);
+  loop_->arm(watch_, next);
 }
 
 } // namespace vtr::memcached::detail
