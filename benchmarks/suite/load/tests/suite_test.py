@@ -672,6 +672,24 @@ class RowsTest(InAFolder):
                 pass
         self.assertEqual(seen, [('h3', False), ('http1', True)])
 
+    def test_each_of_vtrs_programs_is_looked_for_in_the_tree_that_it_is_built_in(self):
+        for row in ('me', 'db'):
+            its = suite.programs_of.of_row('vtr', suite_rows.ROWS[row].scenario)
+            asked = []
+
+            def run(words, asked=asked, **_):
+                asked.append(words)
+                return types.SimpleNamespace(stdout='ninja: no work to do.')
+            self.addCleanup(setattr, suite, 'subprocess', suite.subprocess)
+            self.addCleanup(setattr, suite, 'ROOT', suite.ROOT)
+            suite.subprocess, suite.ROOT = types.SimpleNamespace(run=run), self.folder
+            why = suite.stale('vtr', its)
+            self.assertEqual(why, '%s is not there: %s' % (its.program, its.target))
+            os.makedirs(os.path.join(self.folder, its.program))
+            self.assertEqual(suite.stale('vtr', its), '')
+            tree = os.path.join(self.folder, *its.program.split('/')[:2])
+            self.assertEqual(asked, [['ninja', '-C', tree, '-n', 'vtr/shop/shop']])
+
     def test_there_is_a_session_for_each_request_that_takes_one(self):
         def cold(name):
             return MadeUp(self.folder, row=suite_rows.ROWS[name]).cold

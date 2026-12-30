@@ -247,7 +247,7 @@ def last_line(name):
 
 def not_built(program):
     """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
-    tree = on_windows.TREE if program.endswith('.exe') else TREE
+    tree = '/'.join(program.split('/')[:2])  # build/PRESET
     how = 'tools/check.py build -p %s %s' % (
         os.path.basename(tree), os.path.basename(program).removesuffix('.exe'))
     if not os.path.exists(os.path.join(ROOT, program)):
