@@ -197,6 +197,9 @@ public:
   // Ends one of the unproven(), for who needs its place outside this endpoint (stats: evicted):
   // one that is closed already, else the oldest handshake. `farewell`: 1200 bytes or more.
   gave_way drop_unproven(instant now, std::span<std::byte> farewell) noexcept;
+  // Closes one of its connections in the words of a server that takes no new one
+  // (CONNECTION_REFUSED), as if this end had never had it.
+  static void refuse(connection& conn) noexcept;
   // endpoint_config::require_retry from now on.
   void require_retry(bool on) noexcept { cfg_.require_retry = on; }
 

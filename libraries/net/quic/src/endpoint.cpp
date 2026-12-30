@@ -315,6 +315,8 @@ endpoint::gave_way endpoint::slot_for(bool address_validated, instant now,
   return address_validated ? end_unproven(now - unproven_for, now, farewell) : gave_way{};
 }
 
+void endpoint::refuse(connection& conn) noexcept { conn.fail(transport_error::connection_refused); }
+
 endpoint::gave_way endpoint::end_unproven(instant latest, instant now,
                                           std::span<std::byte> farewell) noexcept {
   if (list(place::unvalidated).empty())

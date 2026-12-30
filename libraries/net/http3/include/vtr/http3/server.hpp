@@ -322,6 +322,11 @@ public:
   // others: what they answer then is sent until drain_timeout, which runs from `ending`.
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut)
     requires handler_for_each<Handler>;
+  // The same with a watch, as above.
+  template <class Watch>
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token ending, io::cancel_token cut,
+                        Watch& watch)
+    requires handler_for_each<Handler>;
 
   // The pulled body and a streaming handler's response (detail/server_stream.hpp).
   class body_reader;

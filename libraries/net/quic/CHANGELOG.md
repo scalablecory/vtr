@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `endpoint::refuse(connection)`, which ends a connection as one that a server
+  takes no more (CONNECTION_REFUSED), for a limit that is known only after the handshake.
+Usage guide unchanged: a server on several cores needs it, and the guide has none.
 - Added: `connection::idle_period()`, the idle timeout in force, for whoever sends PINGs to
   keep a quiet connection open.
 - Added: an endpoint's slots can come and go while it serves (`endpoint::use_slots`,
