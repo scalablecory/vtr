@@ -251,27 +251,32 @@ void line::finish(request& one, request::end how) noexcept {
     pool_->settle();
 }
 
-std::optional<error> line::send(request& one) noexcept {
+std::optional<error> line::add(request& one, bool follows) noexcept {
   const std::uint64_t size = session_.size_of(one);
   if (size > session::most_message)
     return error::wrong_value;
   const auto room = gathers_.more(static_cast<std::size_t>(size));
   if (room.empty())
     return error::no_memory;
-  // A transaction's statements that go out together do not stand behind anybody else's.
+  // Statements that go out together, or in one transaction, do not stand behind anybody else's.
   const bool same_loan = lent_ && sent_in_ == loan_.number;
   sent_in_ = lent_ ? loan_.number : 0;
   if (under_way() == 0)
     front_since_ = loop_->now();
-  else if (pool_ != nullptr && !same_loan)
+  else if (pool_ != nullptr && !same_loan && !follows)
     pool_->count_behind();
   one.at = added_;
   message_writer out(room);
   session_.send(one, out);
   added_ += size;
   gathers_.added(static_cast<std::size_t>(size));
-  bell.ring();
   return std::nullopt;
+}
+std::optional<error> line::send(request& one) noexcept {
+  const auto wrong = add(one, false);
+  if (!wrong)
+    bell.ring();
+  return wrong;
 }
 std::span<std::byte> line::to_send() noexcept {
   if (closing() || canceling_) // the cancel request must not hit what would go out now

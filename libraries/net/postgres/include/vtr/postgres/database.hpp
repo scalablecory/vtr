@@ -82,6 +82,7 @@
 namespace vtr::postgres {
 
 class database;
+class batch;
 
 // How much a transaction sees of others that run beside it. With all but the first the server can
 // refuse a statement or the commit (`serialization`): then the whole transaction is run again.
@@ -227,6 +228,7 @@ public:
   [[nodiscard]] database_stats stats() const noexcept { return pool_.stats(); }
 
 private:
+  friend class batch; // batch.hpp
   detail::pool pool_;
 };
 

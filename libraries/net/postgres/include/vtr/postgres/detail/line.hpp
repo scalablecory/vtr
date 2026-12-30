@@ -198,6 +198,9 @@ public:
   // Sends it, now or behind what is being sent. The line takes it, or says why not, and then it
   // is still the caller's.
   std::optional<error> send(request& one) noexcept;
+  // The same without sending it yet: `bell` has to ring behind the last one. `follows`: one of the
+  // same caller stands in front of it already.
+  std::optional<error> add(request& one, bool follows) noexcept;
   // Its caller leaves. The line frees it, now or when it is over.
   void leave(request& one) noexcept;
   // The pool goes: the line ends by itself.

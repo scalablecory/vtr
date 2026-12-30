@@ -14,6 +14,7 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/postgres/batch.hpp>
 #include <vtr/postgres/database.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web/json.hpp>
@@ -64,19 +65,27 @@ inline std::span<std::int32_t> drawn_ids(services& with, count wanted, alloc::ar
   return ids;
 }
 
-inline task<void> read_world(postgres::database& db, std::int32_t id, world& out) {
-  const auto found = co_await db.one<world>("select id, randomnumber from world where id = $1", id);
-  if (!found)
-    raise<state_conflict>(errc::not_found);
-  out = *found;
-}
+inline constexpr char find_world[] = "select id, randomnumber from world where id = $1";
+inline constexpr char find_cached_world[] =
+    "select id, randomnumber from cachedworld where id = $1";
 
-// A statement for each, all of them on their way at once.
-inline task<std::span<world>> worlds_of(postgres::database& db, alloc::arena& arena,
-                                        std::span<const std::int32_t> ids) {
+// The rows of these ids, with a statement for each, all of them in one batch.
+inline task<std::span<world>>
+rows_of(postgres::database& db, alloc::arena& arena,
+        postgres::statement<postgres::runs_in::shared_connection, std::int32_t> find,
+        std::span<const std::int32_t> ids) {
+  postgres::batch asks(db, arena);
+  const auto found = list_of<postgres::answer<std::optional<world>>>(arena, ids.size());
+  std::ranges::transform(ids, found.begin(),
+                         [&](std::int32_t id) { return asks.one<world>(find, id); });
+  co_await asks.run();
   const auto out = list_of<world>(arena, ids.size());
-  co_await all_at_once(arena, ids.size(),
-                       [&](std::size_t i) { return read_world(db, ids[i], out[i]); });
+  std::ranges::transform(found, out.begin(), [](const auto& each) {
+    const std::optional<world>& row = each.get();
+    if (!row)
+      raise<state_conflict>(errc::not_found);
+    return *row;
+  });
   co_return out;
 }
 
@@ -96,25 +105,19 @@ inline task<void> renew(postgres::database& db, alloc::arena& arena, worlds chan
 
 using cached_worlds = recent_rows<world, rows>; // of `cachedworld`
 
-inline task<void> read_cached_world(postgres::database& db, std::int32_t id, world& out) {
-  const auto found =
-      co_await db.one<world>("select id, randomnumber from cachedworld where id = $1", id);
-  if (!found)
-    raise<state_conflict>(errc::not_found);
-  out = *found;
-}
-
 inline std::string_view plaintext() { return "Hello, World!"; }
 inline greeting hello() { return {"Hello, World!"}; }
 
 inline web::handler_task<world> one(services& with, web::arena&) {
-  world out{};
-  co_await read_world(with.database, drawn(with), out);
-  co_return out;
+  const auto found = co_await with.database.one<world>(find_world, drawn(with));
+  if (!found)
+    raise<state_conflict>(errc::not_found);
+  co_return *found;
 }
 
 inline web::handler_task<worlds> several(services& with, queries wanted, web::arena& arena) {
-  co_return co_await worlds_of(with.database, arena, drawn_ids(with, wanted.value, arena));
+  co_return co_await rows_of(with.database, arena, find_world,
+                             drawn_ids(with, wanted.value, arena));
 }
 
 // As many ids as wanted, all of them different.
@@ -130,7 +133,7 @@ inline std::span<std::int32_t> different_ids(services& with, count wanted, alloc
 
 inline web::handler_task<worlds> update(services& with, queries wanted, web::arena& arena) {
   const auto found =
-      co_await worlds_of(with.database, arena, different_ids(with, wanted.value, arena));
+      co_await rows_of(with.database, arena, find_world, different_ids(with, wanted.value, arena));
   for (world& each : found)
     each.randomnumber = drawn(with);
   co_await renew(with.database, arena, found);
@@ -148,10 +151,9 @@ inline web::handler_task<worlds> cached(services& with, cached_worlds& kept,
       ids, [&](const world& row) { all[found++] = row; },
       [&](std::int32_t id) { lacking[missing++] = id; });
   if (missing != 0) {
-    const auto read = all.subspan(found);
-    co_await all_at_once(arena, missing, [&](std::size_t i) {
-      return read_cached_world(with.database, lacking[i], read[i]);
-    });
+    const auto read =
+        co_await rows_of(with.database, arena, find_cached_world, lacking.first(missing));
+    std::ranges::copy(read, all.begin() + static_cast<std::ptrdiff_t>(found));
     kept.keep(read);
   }
   co_return all;

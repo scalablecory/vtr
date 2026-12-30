@@ -35,6 +35,7 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/arena/arena.hpp>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -111,6 +112,23 @@ struct question {
   std::uint32_t loan = 0; // its number there
   bool commits = false;
 };
+inline bool only_reads(const question& what) noexcept {
+  return what.said.effect == statement_effect::reads;
+}
+
+struct batched; // a statement of a batch, batch.hpp
+
+// Counts a call for as long as its frame is there.
+class inside {
+public:
+  explicit inside(std::size_t& calls) noexcept : calls_(&calls) { ++calls; }
+  inside(const inside&) = delete;
+  inside& operator=(const inside&) = delete;
+  ~inside() { --*calls_; }
+
+private:
+  std::size_t* calls_;
+};
 
 // Around what makes the task of a statement: when that throws, since there is no memory for a
 // frame, the statement is missing in its transaction, whose COMMIT may be next to it already. So
@@ -145,6 +163,11 @@ public:
   // Sends a statement and waits for its end. Empty when `stop` came first. Throws every error of
   // the list in error.hpp, but not for rows that are fewer or more than wanted.
   task<asked> ask(question what, io::cancel_token stop);
+  // Sends all of them on one connection, in one piece, and waits for the last one's answer
+  // (batch.cpp). They and `into`, which takes the answers, stay until then. False when `stop` came
+  // before it. Each is over afterwards, well or with its failure, and the first failure is thrown,
+  // but not when `stop` came first.
+  task<bool> ask_many(batched* first, alloc::arena& into, io::cancel_token stop);
   // A connection for a transaction, lent, with a share that the caller lets go; null when `stop`
   // came first. Throws: what is wrong with the way to the server; connection_failure
   // (timed_out).
@@ -249,7 +272,12 @@ private:
   static void look_at(line& in, std::uint32_t loan);
   asked put(line& on, const question& what);
   static bool undone(const question& what) noexcept;
-  static void judge(const request& one, const question& what, bool may_repeat);
+  static error why_no_use(const question& what, error why) noexcept;
+  static std::optional<error> judge(const request& one, const question& what,
+                                    bool may_repeat) noexcept;
+  // Of ask_many().
+  request* put_all(line& on, batched* first) noexcept;
+  void take_all(line& on, batched* first, alloc::arena& into, bool& forgotten) noexcept;
 
   exec::executor* loop_;
   network_calls net_;

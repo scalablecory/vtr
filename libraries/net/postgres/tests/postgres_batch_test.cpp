@@ -1,0 +1,453 @@
+// Many statements in one piece (batch.hpp): how often their caller waits, who stands behind them,
+// and what each says when something goes wrong with one or with all of them.
+#include "world.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <vector>
+#include <vtr/arena/arena.hpp>
+#include <vtr/postgres/batch.hpp>
+#include <vtr/testing/panics.hpp>
+
+namespace {
+
+using namespace world;
+using postgres::answer;
+using postgres::batch;
+
+// To the server on this machine and back.
+constexpr time::duration there_and_back = 100_us;
+
+using found_product = answer<std::optional<product>>;
+
+// The error of an answer; nothing when it is good.
+template <class T>
+std::optional<error> error_in(const answer<T>& one) {
+  try {
+    (void)one.get();
+  } catch (const failure& thrown) {
+    for (int code = 0; code <= static_cast<int>(error::kept_unread); ++code)
+      if (thrown.is(static_cast<error>(code)))
+        return static_cast<error>(code);
+    throw;
+  }
+  return std::nullopt;
+}
+
+struct arena_of_a_test {
+  alloc::page_supply pages;
+  alloc::arena arena{pages};
+};
+
+// What came of one batch.
+struct many {
+  std::optional<error> failure;
+  time::duration took{};
+  std::size_t good = 0; // answers with the right product
+};
+// Asks for the products 1 to `count` at once.
+task<void> ask_many(place& here, std::size_t count, many& out) {
+  arena_of_a_test mine;
+  batch asks(here.shop, mine.arena);
+  std::vector<found_product> found(count);
+  for (std::size_t i = 0; i != count; ++i)
+    found[i] = asks.one<product>(find_product, static_cast<std::int64_t>(i + 1));
+  const auto begin = here.net.loop().now();
+  out.failure = co_await error_of(asks.run());
+  out.took = here.net.loop().now() - begin;
+  for (std::size_t i = 0; i != count; ++i)
+    if (!error_in(found[i]) && found[i].get() &&
+        found[i].get()->name == "lamp " + std::to_string(i + 1))
+      ++out.good;
+}
+
+// A batch that a test can leave in the middle: `count` statements of a second each, all of them
+// reads or all of them writes.
+struct slow_batch {
+  arena_of_a_test mine;
+  std::vector<found_product> reads;
+  std::vector<answer<std::uint64_t>> writes;
+  std::optional<batch> asks;
+  std::optional<error> failure;
+  bool over = false, gave = true;
+
+  slow_batch(place& here, std::size_t count, bool writing) {
+    asks.emplace(here.shop, mine.arena);
+    for (std::size_t i = 0; i != count; ++i)
+      if (writing)
+        writes.push_back(asks->execute(slow_write, std::int64_t{1}));
+      else
+        reads.push_back(asks->one<product>(slow_read, std::int64_t{1}));
+  }
+  template <class T>
+  static std::size_t count(const std::vector<answer<T>>& all, std::optional<error> what) {
+    return static_cast<std::size_t>(
+        std::ranges::count_if(all, [&](const auto& each) { return error_in(each) == what; }));
+  }
+};
+task<void> run_it(slow_batch& it) {
+  it.failure = co_await error_of(it.asks->run());
+  it.over = true;
+}
+task<void> run_it(slow_batch& it, io::cancel_token stop) {
+  it.gave = co_await it.asks->run(stop);
+  it.over = true;
+}
+
+} // namespace
+
+TEST_CASE("postgres: 500 statements of a batch take one way there and back, in one piece") {
+  run([](place& here) -> task<void> {
+    many cold, warm;
+    co_await ask_many(here, 500, cold);
+    CHECK_EQ(cold.good, 500u);
+    const std::size_t writes = here.server.writes;
+    co_await ask_many(here, 100, warm);
+    CHECK_EQ(warm.good, 100u);
+    CHECK_EQ(warm.took.ns, there_and_back.ns);
+    CHECK_EQ(here.server.writes, writes + 1);
+    CHECK_EQ(here.server.connections, 1u);
+    CHECK_EQ(here.shop.stats().behind, 0u); // nobody else's are in front of them
+  });
+}
+
+TEST_CASE("postgres: several batches at once each wait once, for a connection and its answers") {
+  for (const std::uint32_t connections : {2u, 4u, 16u}) {
+    static std::uint32_t there;
+    there = connections;
+    run(
+        [](place& here) -> task<void> {
+          for (int round = 0; round != 2; ++round) { // on a cold pool, and on a warm one
+            std::vector<many> all(6);
+            co_await exec::with_scope([&](exec::open_scope& scope) {
+              for (many& each : all)
+                scope.start(ask_many(here, 500, each));
+            });
+            std::ranges::sort(all, {}, &many::took);
+            CHECK(std::ranges::all_of(all, [](const many& each) { return each.good == 500; }));
+            if (round == 0)
+              continue;
+            // Those with a connection to themselves; the others wait for one of these first.
+            CHECK_EQ(all[std::min<std::size_t>(there, 6) - 1].took.ns, there_and_back.ns);
+            CHECK(all.back().took <=
+                  there_and_back * static_cast<std::int64_t>((5 + there) / there));
+          }
+        },
+        {.connections = connections});
+  }
+}
+
+TEST_CASE("postgres: who comes behind a batch takes another connection, or goes in its turn") {
+  for (const std::uint32_t connections : {2u, 1u})
+    run(
+        [](place& here) -> task<void> {
+          slow_batch first(here, 100, false);
+          outcome stranger;
+          std::optional<time::instant> served;
+          const auto begin = here.net.loop().now();
+          const auto comes_late = [](place& at, outcome& out,
+                                     std::optional<time::instant>& when) -> task<void> {
+            (void)co_await at.wait(500_ms);
+            co_await note(out, at.shop.one<std::int64_t>(count_products));
+            when = at.net.loop().now();
+          };
+          co_await exec::with_scope([&](exec::open_scope& scope) {
+            scope.start(run_it(first));
+            scope.start(comes_late(here, stranger, served));
+          });
+          CHECK(!first.failure && !stranger.failure);
+          REQUIRE(served);
+          if (here.shop.stats().connections == 2)
+            CHECK(*served - begin < 510_ms);
+          else
+            CHECK(*served - begin < 101_s);
+        },
+        {.connections = connections, .within = 10_min});
+}
+
+TEST_CASE("postgres: a batch goes behind those that waited before it, as one caller") {
+  run(
+      [](place& here) -> task<void> {
+        std::vector<outcome> strangers(200); // 64 on the connection, the others wait
+        std::size_t passed = 0;
+        const auto comes_late = [](place& at, const std::vector<outcome>& before,
+                                   std::size_t& out) -> task<void> {
+          (void)co_await at.wait(500_ms);
+          slow_batch mine(at, 500, false);
+          co_await run_it(mine);
+          CHECK(!mine.failure);
+          out = static_cast<std::size_t>(std::ranges::count(before, false, &outcome::over));
+        };
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          for (outcome& each : strangers)
+            scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
+          scope.start(comes_late(here, strangers, passed));
+        });
+        CHECK_EQ(passed, 0u);
+        CHECK_EQ(here.shop.stats().behind, 199u + 1u); // of the batch the first one alone
+      },
+      {.connections = 1, .within = 20_min});
+}
+
+TEST_CASE("postgres: a statement of a batch that is refused takes no other with it") {
+  run([](place& here) -> task<void> {
+    arena_of_a_test mine;
+    batch asks(here.shop, mine.arena);
+    const auto first = asks.one<std::int64_t>(add_order, std::int64_t{1});
+    const auto refused = asks.execute(take_one, std::int64_t{-1});
+    const auto wrong = asks.one<std::int64_t>(postgres::made_at_run_time("begin"));
+    const auto missing = asks.one<std::int64_t>(add_order, std::int64_t{-1});
+    const auto misfit = asks.one<std::int64_t>(all_products);
+    const auto last = asks.all<product>(all_products);
+    const auto changed = asks.execute(take_one, std::int64_t{1});
+    // The first failure in their order, and not in that of the answers.
+    CHECK(co_await error_of(asks.run()) == error::check_failed);
+    CHECK_EQ(first.get().value(), 1001);
+    CHECK(error_in(refused) == error::check_failed);
+    CHECK(error_in(wrong) == error::wrong_statement);
+    CHECK(error_in(missing) == error::missing_reference);
+    CHECK(error_in(misfit) == error::unlike_struct);
+    REQUIRE(last.get().size() == 3);
+    CHECK_EQ(last.get()[2].name, "lamp 3");
+    CHECK_EQ(changed.get(), 1u);
+    CHECK_EQ(times(here, take_one), 2u);
+  });
+}
+
+TEST_CASE("postgres: when the connection of a batch is lost, each answer says what is known") {
+  run([](place& here) -> task<void> {
+    (void)co_await here.shop.one<std::int64_t>(count_products);
+    arena_of_a_test mine;
+    batch asks(here.shop, mine.arena);
+    const auto done = asks.execute(slow_write, std::int64_t{1});
+    const auto cut = asks.execute(cut_write, std::int64_t{1});
+    const auto read = asks.one<product>(find_product, std::int64_t{1});
+    const auto write = asks.execute(take_one, std::int64_t{1});
+    CHECK(co_await error_of(asks.run()) == error::maybe_done);
+    CHECK_EQ(done.get(), 1u);
+    CHECK(error_in(cut) == error::maybe_done);
+    CHECK(error_in(read) == error::connection_lost);
+    CHECK(error_in(write) == error::maybe_done);
+    CHECK_EQ(times(here, cut_write), 1u); // nothing is sent a second time that may be done
+    CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == std::nullopt);
+  });
+}
+
+TEST_CASE("postgres: a batch whose time is up keeps the answers that came") {
+  run(
+      [](place& here) -> task<void> {
+        slow_batch reads(here, 10, false), writes(here, 10, true);
+        co_await vtr::when_all(run_it(reads), run_it(writes));
+        CHECK(reads.failure == error::timed_out);
+        CHECK(writes.failure == error::maybe_done);
+        CHECK_EQ(slow_batch::count(reads.reads, std::nullopt), 3u);
+        CHECK_EQ(slow_batch::count(reads.reads, error::timed_out), 7u);
+        CHECK_EQ(slow_batch::count(writes.writes, std::nullopt), 3u);
+        CHECK_EQ(slow_batch::count(writes.writes, error::maybe_done), 7u);
+      },
+      {.connections = 4, .within = 3500_ms});
+}
+
+TEST_CASE("postgres: a batch that gets no connection in its time was not done") {
+  run(
+      [](place& here) -> task<void> {
+        auto buy = co_await here.shop.begin(); // the only connection
+        (void)co_await buy.execute(take_one, std::int64_t{1});
+        slow_batch late(here, 10, true);
+        co_await run_it(late);
+        CHECK(late.failure == error::all_in_transactions);
+        CHECK_EQ(slow_batch::count(late.writes, error::all_in_transactions), 10u);
+        CHECK_EQ(times(here, slow_write), 0u);
+        co_await buy.commit();
+        CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == std::nullopt);
+      },
+      {.connections = 1, .within = 2_s});
+}
+
+TEST_CASE("postgres: a batch is stopped while it waits, and while it is under way") {
+  run(
+      [](place& here) -> task<void> {
+        io::cancel_source stop, stop_late;
+        slow_batch runs(here, 100, true), waits(here, 5, true), next(here, 5, false);
+        const auto begin = here.net.loop().now();
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          scope.start(run_it(runs, stop_late.token()));
+          scope.start(run_it(waits, stop.token()));
+          scope.start(run_it(next));
+          scope.start(stop_after(here, 500_ms, stop));
+          scope.start(stop_after(here, 2500_ms, stop_late));
+        });
+        CHECK(!waits.gave && !runs.gave && !next.failure);
+        CHECK_EQ(slow_batch::count(waits.writes, error::timed_out), 5u); // never sent
+        CHECK_EQ(slow_batch::count(runs.writes, std::nullopt), 2u);
+        CHECK_EQ(slow_batch::count(runs.writes, error::maybe_done), 98u);
+        CHECK_EQ(slow_batch::count(next.reads, std::nullopt), 5u);
+        // The server goes on with what was sent, as long as answers come.
+        CHECK(here.net.loop().now() - begin < 106_s);
+      },
+      {.connections = 1, .within = 10_min});
+}
+
+TEST_CASE("postgres: whose caller is destroyed leaves the connection to the others") {
+  run(
+      [](place& here) -> task<void> {
+        for (const std::int64_t after : {0, 2500}) { // while it waits, and while it is under way
+          auto buy = after == 0 ? std::optional(co_await here.shop.begin()) : std::nullopt;
+          auto goes = std::make_unique<slow_batch>(here, 5, true);
+          held caller = hold(run_it(*goes));
+          (void)co_await here.wait(time::milliseconds(after));
+          caller.destroy();
+          goes.reset(); // and the arena with it
+          if (buy)
+            co_await buy->rollback();
+          const auto begin = here.net.loop().now();
+          CHECK(co_await error_of(here.shop.one<std::int64_t>(count_products)) == std::nullopt);
+          CHECK(here.net.loop().now() - begin < 4_s);
+        }
+        CHECK_EQ(here.shop.stats().lent, 0u);
+      },
+      {.connections = 1, .within = 10_min});
+}
+
+TEST_CASE("postgres: a batch without statements asks nothing, and one is like any other") {
+  run([](place& here) -> task<void> {
+    arena_of_a_test mine;
+    batch asks(here.shop, mine.arena);
+    co_await asks.run();
+    CHECK(co_await asks.run(io::cancel_token{}));
+    CHECK_EQ(here.server.connections, 0u);
+    const auto one = asks.one<std::int64_t>(count_products);
+    co_await asks.run();
+    CHECK_EQ(one.get().value(), 3);
+    // What is added later goes with the next run, and the old answers stay.
+    const auto none = asks.one<product>(find_product, std::int64_t{2'000'000});
+    CHECK(co_await asks.run(io::cancel_token{}));
+    CHECK(!none.get().has_value());
+    CHECK_EQ(one.get().value(), 3);
+    CHECK_EQ(times(here, count_products), 1u);
+  });
+}
+
+TEST_CASE("postgres: the values of a batch are its own, and its answers are the arena's") {
+  static constexpr char keep_these[] = "insert into notes (text, ids, words, spare) "
+                                       "values ($1, $2, $3, $4)";
+  static std::vector<std::string> seen;
+  made_up_database knows;
+  knows.on(keep_these, {}, [](const given_values& values) {
+    seen.clear();
+    for (std::size_t i = 0; i != 4; ++i)
+      seen.push_back(std::string(values.text(i)));
+    return reply::done("INSERT 0 1");
+  });
+  run(
+      [](place& here) -> task<void> {
+        arena_of_a_test mine;
+        std::vector<std::string> expected;
+        std::optional<answer<std::span<const product>>> lamps;
+        const auto add = [&](auto& asks, const std::string& text, std::vector<std::int32_t> ids,
+                             std::vector<std::string_view> words) {
+          return asks.execute(
+              keep_these, std::string_view(text), std::span<const std::int32_t>(ids),
+              std::span<const std::string_view>(words), std::optional<std::string_view>(text));
+        };
+        {
+          batch asks(here.shop, mine.arena);
+          // The bytes that they look at are gone behind the line.
+          (void)add(asks, std::string(300, 'x'), {1, 2, 3}, {"one", "two"});
+          lamps = asks.all<product>(postgres::made_at_run_time(std::string(all_products)));
+          co_await asks.run();
+          const auto kept = seen;
+          std::string text(300, 'x');
+          std::vector<std::int32_t> ids{1, 2, 3};
+          std::vector<std::string_view> words{"one", "two"};
+          (void)co_await here.shop.execute(
+              keep_these, std::string_view(text), std::span<const std::int32_t>(ids),
+              std::span<const std::string_view>(words), std::optional<std::string_view>(text));
+          CHECK_EQ(kept.size(), 4u);
+          CHECK(kept == seen);
+        }
+        REQUIRE(lamps->get().size() == 3); // the batch has gone
+        CHECK_EQ(lamps->get()[0].name, "lamp 1");
+      },
+      {}, knows);
+}
+
+TEST_CASE("postgres: an arena that is full refuses a statement, or says that an answer is unread") {
+  run([](place& here) -> task<void> {
+    alignas(16) std::array<std::byte, 1024> room;
+    std::size_t taken = 0;
+    {
+      alloc::arena small(room);
+      batch asks(here.shop, small);
+      try {
+        for (; taken != 1000; ++taken)
+          (void)asks.execute(take_one, std::int64_t{1});
+      } catch (const out_of_space& thrown) {
+        CHECK(thrown.is(error::no_memory));
+      }
+      CHECK(taken != 0 && taken < 20);
+      co_await asks.run(); // those that it took
+      CHECK_EQ(times(here, take_one), taken);
+    }
+    alloc::arena small(room);
+    batch asks(here.shop, small);
+    const auto read = asks.all<product>(all_products);
+    const auto write = asks.one<std::int64_t>(add_order, std::int64_t{1});
+    while (small.allocate(16) != nullptr) {
+    }
+    CHECK(co_await error_of(asks.run()) == error::no_memory);
+    CHECK(error_in(read) == error::no_memory);
+    CHECK_EQ(write.get().value(), 1001); // a number needs no room
+  });
+}
+
+TEST_CASE("postgres: statements that the server has forgotten go once more, with their batch") {
+  run([](place& here) -> task<void> {
+    many first, second;
+    co_await ask_many(here, 100, first);
+    here.server.forget_statements();
+    co_await ask_many(here, 100, second);
+    CHECK_EQ(second.good, 100u);
+    CHECK_EQ(second.took.ns, 2 * there_and_back.ns);
+  });
+}
+
+TEST_CASE("postgres: a batch without a server fails with the reason, and so does each answer") {
+  run(
+      [](place& here) -> task<void> {
+        arena_of_a_test mine;
+        batch asks(here.shop, mine.arena);
+        const auto one = asks.execute(take_one, std::int64_t{1});
+        const auto two = asks.one<std::int64_t>(count_products);
+        CHECK(co_await error_of(asks.run()) == error::all_places_taken);
+        CHECK(error_in(one) == error::all_places_taken);
+        CHECK(error_in(two) == error::all_places_taken);
+      },
+      {.places = 0});
+}
+
+TEST_CASE("postgres: an answer that is asked for before its batch ran ends the program") {
+  const auto of_none = testing::panics_with([] {
+    const found_product none;
+    (void)none.get();
+  });
+  const auto too_early = testing::panics_with([] {
+    run([](place& here) -> task<void> {
+      arena_of_a_test mine;
+      batch asks(here.shop, mine.arena);
+      const auto one = asks.one<std::int64_t>(count_products);
+      (void)one.get();
+      co_return;
+    });
+  });
+  for (const auto& [panicked, text] : {of_none, too_early}) {
+    CHECK(panicked);
+    CHECK(text.find("co_await run() first") != std::string::npos);
+  }
+}
