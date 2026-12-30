@@ -140,7 +140,7 @@ class ContractTest(unittest.TestCase):
             'division': [division.server, division.tool, division.databases],
             'servers': {name: {'arguments': ['--connections', '8'],
                                'environment': {'A_SETTING': 'found'}, 'note': ''}
-                        for name in ('vtr', 'tokio')}})
+                        for name in ('vtr', 'tokio', 'vtr-techempower')}})
         self.asked()
         made = self.measured('settings', '--settings', found)
         for _ in range(2):

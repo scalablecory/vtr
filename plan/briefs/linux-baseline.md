@@ -34,7 +34,7 @@ may run while the computer is in use.
 | `contract` | asks each server's two programs whether they do what the contract says, by each version of HTTP that a curl here speaks | 4 minutes on the PC, by all five ways |
 | `trial` | goes the whole path for each of 20 rows, with loads of a second, and looks for one rate of each program | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
-| `connections` | looks for the settings with which each server is fastest | about 40 minutes, by its own reckoning |
+| `connections` | looks for the settings with which each server is fastest, for the shop and for TechEmpower's tests; `connections/page.txt` has the rate, P50 and P99 of each start | about 75 minutes, by its own reckoning |
 | `measure` | ten starts of each server in turns, `browse` by all five ways: HTTP/1.1, HTTPS, HTTP/2, HTTP/3, and h2c (HTTP/2 without TLS) | about four hours, by reckoning |
 
 **Close what computes** before the last two: browsers, builds, other sessions. They wait

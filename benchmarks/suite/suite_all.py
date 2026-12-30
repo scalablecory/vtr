@@ -12,7 +12,7 @@
                the way to get it, before anything is built.
   contract     suite_contract.py: does each server do what the contract says, by each version of
                HTTP that a curl here speaks? The measurement does not ask this again, but for a
-               shop whose settings the step `connections` has changed.
+               program whose settings the step `connections` has changed.
   trial        suite.py --try --rows all: the whole path for each row, with loads of a second
   check        suite_check.py: each row by each version of HTTP
   connections  connections.py: with which settings each server is fastest

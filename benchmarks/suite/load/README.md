@@ -358,11 +358,15 @@ reason. A faster server also writes more orders; the page says how many.
 A server of the shop starts with `--connections 20`, and vtr's on more than ten processors
 with two for each. `--settings FILE` starts them with other arguments, and the page names
 them. Such a file, with what is fastest for each server, comes from
-`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 40 minutes: it
+`python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 75 minutes: it
 tries each server with several numbers of connections to PostgreSQL, still fewer when the
-fewest were the best, and the best two again in turns. A file that was made with another
-division, or lacks a server, is refused. Without `--settings` the page says that these are
-not the servers' best settings.
+fewest were the best, and two of them again in turns. For all servers the fastest number
+wins, and among those within 3 % of it the one with the lowest P99. `page.txt` has the
+rate, the P50 and the P99 of each start, how much starts of the same setting differed, and
+what a clearly lower P99 would have cost. vtr and ASP.NET Core get a second number for
+TechEmpower's tests, by the four that ask PostgreSQL; Tokio keeps the one of its entry. A
+file that was made with another division, or lacks a server, is refused. Without
+`--settings` the page says that these are not the servers' best settings.
 
 `--program aspnet=FILE` takes a server that was built elsewhere, for the shop's rows, and
 `--program aspnet-techempower=FILE` the one for TechEmpower's; the page says so. Copied to
@@ -764,8 +768,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it
-  tries the settings, which one it takes, what is only for some servers, and when it notes
-  another one's lower P99.
+  tries the settings, which one it takes by the rate and the P99, what is only for some
+  servers, the number for TechEmpower's tests, what its page has of each start, and when
+  it notes another one's lower P99 and the price of it.
 - `load_result_test`: the file of `--result` has what the report said, by `compare.py`'s
   own reading of the percentiles, tells two starts of a server apart, and has no query; it
   writes over nothing and leaves nothing half done.

@@ -676,7 +676,8 @@ class SuiteTest(InAFolder):
         division = [its.server, its.tool, its.databases]
 
         def keep(**servers):
-            suite.keep_json(file, {'division': division, 'servers': servers})
+            suite.keep_json(file, {'division': division, 'servers': {
+                **dict.fromkeys(suite.programs_of.LOOKED_FOR, plain), **servers}})
         keep(tokio={**ours, 'note': 'With 32 it was calmer.'}, vtr=plain, aspnet=plain)
         asked = suite.asked_for(words)
         self.assertEqual((asked.given['tokio'], asked.given['vtr']), (ours, suite.PLAIN))
@@ -693,6 +694,13 @@ class SuiteTest(InAFolder):
         with self.assertRaisesRegex(suite.Cannot, 'has no settings for aspnet: '):
             suite.asked_for(words)
         self.assertEqual(suite.asked_for([*words, '--servers', 'vtr']).given, {'vtr': suite.PLAIN})
+        # Of a file from before TechEmpower's programs had numbers of their own. Tokio's has none.
+        suite.keep_json(file, {'division': division, 'servers': dict.fromkeys(
+            suite.SERVERS, plain)})
+        with self.assertRaisesRegex(
+                suite.Cannot, 'no settings for vtr-techempower, aspnet-techempower: '):
+            suite.asked_for(words)
+        suite.asked_for([*words, '--servers', 'tokio'])
         for wrong in ({'other': plain}, {'tokio': suite.PLAIN}, {'tokio': []},
                       {'tokio': {**plain, 'note': 3}},
                       {'tokio': {**plain, 'arguments': '--connections 16'}},
@@ -806,8 +814,10 @@ class RowsTest(InAFolder):
         file = os.path.join(self.temporary.name, 'settings.json')
         given = {'arguments': ['--connections', '7'], 'environment': {'A': 'b'}}
         its = suite.asked_for([self.folder, '--division', '1/1/1']).division
-        suite.keep_json(file, {'division': [its.server, its.tool, its.databases],
-                               'servers': dict.fromkeys(suite.SERVERS, {**given, 'note': ''})})
+        fewer = {'arguments': ['--connections', '5'], 'environment': {}}
+        suite.keep_json(file, {'division': [its.server, its.tool, its.databases], 'servers': {
+            **dict.fromkeys(suite.SERVERS, {**given, 'note': 'of the shop'}),
+            **dict.fromkeys(suite.programs_of.LOOKED_FOR, {**fewer, 'note': 'of the tests'})}})
         made = suite.asked_for([self.folder, '--rows', 'db,at-once,many', '--division', '1/1/1',
                                 '--ways', 'https,h2', '--settings', file]).made
         self.assertEqual([(each.folder, each.shared, each.ways) for each in made.values()], [
@@ -816,7 +826,9 @@ class RowsTest(InAFolder):
         self.assertEqual([os.path.basename(made['db'].programs[name]) for name in suite.SERVERS],
                          ['shop', 'techempower', 'techempower'])
         nothing = {'arguments': [], 'environment': {}}
-        self.assertEqual(made['db'].given, {'vtr': given, 'tokio': nothing, 'aspnet': nothing})
+        self.assertEqual(made['db'].given, {'vtr': fewer, 'tokio': nothing, 'aspnet': fewer})
+        self.assertEqual(made['db'].notes, dict.fromkeys(('vtr', 'aspnet'), 'of the tests'))
+        self.assertEqual(made['many'].notes, dict.fromkeys(suite.SERVERS, 'of the shop'))
         self.assertEqual(made['many'].given, dict.fromkeys(suite.SERVERS, given))
         options = {}
         for name, each in made.items():

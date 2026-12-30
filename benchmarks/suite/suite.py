@@ -448,7 +448,6 @@ class Suite:
         self.folder, self.division, self.servers, self.ways = folder, division, servers, ways
         self.shared = shared or folder
         self.tuned = given is not None
-        self.notes = {name: its.get('note', '') for name, its in (given or {}).items()}
         self.starts, self.placed, self.all_elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
         self.on_windows = LOAD == on_windows.LOAD
@@ -463,8 +462,10 @@ class Suite:
         self.programs = {name: self.placed.get(its.name) or os.path.join(ROOT, its.program)
                          for name, its in self.of.items()}
         self.elsewhere = [name for name, its in self.of.items() if its.name in self.all_elsewhere]
-        # A program without arguments chooses by itself: what was found for the shop is not for it.
-        self.given = {name: {what: given[name][what] for what in PLAIN} if given and its.arguments
+        # Of the program itself: what was found for a shop is not for TechEmpower's tests.
+        found = {name: (given or {}).get(its.name) for name, its in self.of.items()}
+        self.notes = {name: its['note'] for name, its in found.items() if its}
+        self.given = {name: {what: found[name][what] for what in PLAIN} if found[name]
                       else {'arguments': its.starts_with(len(self.division.server)),
                             'environment': {}}
                       for name, its in self.of.items()}
@@ -1050,9 +1051,9 @@ class Rows:
 
 
 def settings_in(name, division, servers):
-    """What the file of --settings, as connections.py writes it, has for these servers: {server:
-    {'arguments': [text], 'environment': {name: text}, 'note': a sentence for the page or ''}}. The
-    best settings depend on the division, so the file has its own."""
+    """What the file of --settings, as connections.py writes it, has: by a program's name in
+    programs.py {'arguments': [text], 'environment': {name: text}, 'note': text for the page or ''}.
+    The best settings depend on the division, so the file has its own."""
     given = read_json(name)
     if given is None:
         raise Cannot('--settings: there is no file %s' % name)
@@ -1067,8 +1068,8 @@ def settings_in(name, division, servers):
                 and isinstance(its['environment'], dict) and texts(its['environment'].values()))
     if (not isinstance(given, dict) or set(given) != {'division', 'servers'}
             or not isinstance(given['servers'], dict)
-            or not all(server in SERVERS and right(its)
-                       for server, its in given['servers'].items())):
+            or not all(program in (*SERVERS, *programs_of.LOOKED_FOR) and right(its)
+                       for program, its in given['servers'].items())):
         raise Cannot('%s is not a file of connections.py: it has "division", three lists of '
                      'processors, and "servers", where each of %s has "arguments", "environment" '
                      'and "note"' % (name, ', '.join(SERVERS)))
@@ -1077,7 +1078,9 @@ def settings_in(name, division, servers):
         raise Cannot('%s was found with the server, the load tool and the databases on processors '
                      '%s, and here they are on %s: look again with this --division' % (
                          name, given['division'], ours))
-    if missing := [server for server in servers if server not in given['servers']]:
+    wanted = [*servers, *(name for name in map(programs_of.found_as, servers)
+                          if name in programs_of.LOOKED_FOR)]
+    if missing := [name for name in wanted if name not in given['servers']]:
         raise Cannot('%s has no settings for %s: look for them too, or leave it out with '
                      '--servers' % (name, ', '.join(missing)))
     return given['servers']
