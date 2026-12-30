@@ -51,14 +51,14 @@ WebSockets' permessage-deflate follows 12d's `compress`.
   - [ ] Many addresses that each take a little before every stall deadline still
         hold every slot (no minimum rate; a bound between writes, as nginx's).
 - From phase 12g, what a live operation waits on:
-  - [ ] `web::h3` in the images of `platforms/web-host` (`uefi` and `sim`) has 8
-        datagrams of room for all clients: their `host_h3.hpp` binds the socket and asks
-        for no more. The shop's image had the same, and of 128 connections a second to
-        it, in 28 of 30 seconds 1 to 54 had no answer in 5 s (KVM, 2026-12-29); with
-        `udp_socket::hold_datagrams` none, in 30 of 30.
-  - [ ] `web::serve` over a network without `hold_datagrams` says nothing: a wrapper that
-        forgets to pass it on has 8 datagrams of room again. A refusal at compile time in
-        `web-server`'s `detail/over_quic.hpp` costs no program anything.
+  - [x] `web::h3` in the images of `platforms/web-host` (`uefi` and `sim`) has room for
+        4 MiB of datagrams, not for eight: `bind_native_h3` asks the socket for it. On the
+        shop's image, of 128 connections a second, 1 to 54 had no answer in 5 s in 28 of
+        30 seconds with eight, and none with the longer queue (KVM, 2026-12-29). For the
+        images of `web-host` a twin sends 100 datagrams while nobody reads.
+  - [x] `web::serve` with `web::h3` over a network without `hold_datagrams` does not
+        compile, and says that a class around a network passes the call on
+        (`web_server_refused_27`).
   - [ ] HTTP/3 flow-control credit: partial, not built. The route, agreed with
         the lead:
         - a quic accessor for a stream's send credit, stream versus connection

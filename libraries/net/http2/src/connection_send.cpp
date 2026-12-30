@@ -96,7 +96,7 @@ std::size_t connection::write_control(std::span<std::byte> out) noexcept {
     }
     if (windows_owed_) {
       const std::uint32_t half = std::max<std::uint32_t>(1, local_initial_window_ / 2);
-      for (auto& s : st_.streams) {
+      for (auto& s : places()) {
         if (s.id == 0 || s.recv_unacked < half ||
             (s.state != stream_state::open && s.state != stream_state::half_closed_local))
           continue;
@@ -342,7 +342,7 @@ std::uint32_t connection::next_stream() const noexcept {
   const stream_slot* best_ni[8] = {};
   const stream_slot* best_inc[8] = {};
   int top = 8;
-  for (const auto& s : st_.streams) {
+  for (const auto& s : places()) {
     if (s.id == 0 || (s.state != stream_state::open && s.state != stream_state::half_closed_remote))
       continue;
     const bool can =

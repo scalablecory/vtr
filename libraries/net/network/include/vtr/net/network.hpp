@@ -43,8 +43,9 @@ namespace vtr::net {
 // - `bind(at)`: a UDP socket, throwing as listen does. A network that serves many clients over one
 //   also has `hold_datagrams(socket, bytes, room)`: the socket holds so many bytes of the datagrams
 //   that come while the program is busy; empty, or a line for a person, which may lie in `room`,
-//   when it holds fewer. The concept leaves it out, for a network that is made up for a test; the
-//   contract suite has a case for it, and what wraps a network passes it on.
+//   when it holds fewer. The concept leaves it out, for a network that serves nobody over UDP; the
+//   contract suite has a case for it, what wraps a network passes it on, and web::h3 does not
+//   compile without it.
 // - `entropy()`: random numbers for secrets, from a source that lives as long as the network: a
 //   secure connection asks it again later.
 // - `resolver()`: names to addresses as this machine finds them, made anew by each call. It is
