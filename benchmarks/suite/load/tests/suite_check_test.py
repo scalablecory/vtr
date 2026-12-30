@@ -319,7 +319,15 @@ class Test(unittest.TestCase):
         part.made.strayed = lambda shop: False
         part.run(['me', 'shares', 'two', 'two-rate'], ['http1', 'h3'])
         self.assertEqual(part.cells, {
-            'me http1': '', 'me h3': "vtr on Hyper-V's shop does not speak HTTP/3 yet"})
+            'me http1': '', 'me h3': ''})
+        self.assertEqual(suite.take_machine(['a', 'command']), 'machine')
+        self.addCleanup(suite.SERVERS.pop, 'machine')
+        part = MadeUp(self.folder, 'machine', does=unseen)
+        part.made.strayed = lambda shop: False
+        part.run(['me'], ['h2', 'h3'])
+        self.assertEqual(part.cells, {
+            'me h2': '', 'me h3': "vtr in a machine's shop does not speak HTTP/3 yet"})
+        os.remove(suite_check.cells_file(self.folder, 'machine', True))
         self.assertEqual(len(part.starts), 1)
 
         def titles():

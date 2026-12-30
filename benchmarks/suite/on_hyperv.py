@@ -131,10 +131,11 @@ class Here:
 class Machine:
     """A machine that runs, with the program that joins it to the databases: what the suite asks of
     beside.Server. `stores` are the databases, `files` their certificate and key."""
-    http3 = False
 
     def __init__(self, start, stores, files, settings, processors, log):
         self.machine, self.log, self.joiner = start, log, None
+        # The image's address comes when its port of UDP listens too. WSL's relay has TCP alone.
+        self.http3 = isinstance(start, HyperV)
         # New for each start: whoever knows them gets a connection to the databases.
         secrets = os.urandom(64).hex()
         words = [text for name, port in zip(NAMES, start.ports)
