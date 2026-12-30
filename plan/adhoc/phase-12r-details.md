@@ -200,13 +200,61 @@ The shop's image on one core, `browse`, 12 s, one run each on 2026-12-29:
 The machine said once that memcached says nothing, and then that it answers again. At its
 end 13 handlers still waited for PostgreSQL. Under KVM no request was lost in five runs at
 1,813 to 2,788 a second. A server that is only slow must not lose anything, so this is a
-fault, and its cause is not known. To tell apart, by counts:
+fault, and its cause is not shown yet.
 
-- the core works for so long without giving way that the time of a call to memcached or
-  PostgreSQL runs out although its answer is there;
-- the network card's ring or a pool of buffers is empty, segments get lost, and TCP gives
-  the connections up;
-- a time limit of ours ends connections that only wait for their turn.
+A run with counters on Hyper-V: 386 requests a second, 5,338 connections without an
+answer. The loop came back late seven times, by 50 to 135 ms. The card counted no lost
+frame, but 1,948 segments came out of order, 2,786 were sent again, 86 time-outs ran out,
+and the clients reset 7,084 connections. 653 questions to memcached waited up to 2.8 s,
+then it was called silent. The joiner had 16,353 bytes under way, of the 16,384 that our
+receive window lets it have. Much of this was the counters' own doing: they printed a line
+for each connection on the core that serves. Under KVM with 1,000 connections by h2 the
+image did 531 to 920 requests a second with them, in five runs, and 4,501 to 4,517 with
+counters that say a few lines every 2 s, in three. So it has to be run again with those.
+
+What is known, and what each is worth:
+
+- **memcached was given up though it answered late.** Its patience began when the question
+  was asked, whatever came meanwhile. Repaired in `memcached`: a server that answers is
+  not silent, and a program that was away reads before it judges.
+- **Long passes of `stack::poll()`** are not the cause. A bound on them was built and
+  taken out again: requests got lost with it and without it ([what it gave and
+  cost](phase-16-details.md#stackpoll-in-turns-of-a-millisecond)). Under KVM the frames go
+  when 10,000 clients begin at once, on 1,256 places, and at the end. TCP repairs all.
+- **Passes up to 0.7 s under KVM were the host's,** which gives a guest its memory page by
+  page and does not count that as stolen time. Give QEMU `-mem-prealloc` for a trial. What
+  was ours was an accept loop: 33 to 39 ms at a time.
+- **Frames that Windows drops before our card's count** are the first suspect, and not
+  shown yet. The receive buffer of 1 MiB (`adapter_options::receive_pages`) holds some
+  500, and 10,000 clients begin at once. At the end of three runs with 15 MiB no segment
+  had come out of order; in nine with 1 MiB it was 556 to 8,148. Windows counts the
+  frames, for each adapter of a machine: `typeperf.exe -si 1` with
+  `\Hyper-V Virtual Network Adapter(*)\Dropped Packets Outgoing/sec`, and `Incoming`. It
+  takes its list of adapters at its start, so it has to begin after the machine is there:
+  in seven runs it began before, and its zeros say nothing of our card.
+- **The joiner's window**: [phase 16](phase-16-details.md#a-receive-window-that-grows). 64
+  KiB for every connection was worse: 376 requests a second in one run, the last answer
+  14.2 s after the end.
+
+Thirteen runs with the quiet counters and `memcached`'s repair, 2026-12-29 and 30. Seven
+lost nothing, and it was thought to be repaired. Then came six by turns, with the bound on
+`stack::poll()` and without it:
+
+| Run | Requests/s | Lost with their connection | Connections never answered | P50 |
+|---|---|---|---|---|
+| with 1 | 1,467 | 994 | 994 | 5.2 s |
+| without 1 | 1,877 | 2,846 | 2,909 | 3.5 s |
+| with 2 | 1,446 | 0 | 0 | 6.7 s |
+| without 2 | 1,811 | 768 | 825 | 4.7 s |
+| with 3 | 2,013 | 1,742 | 1,806 | 3.6 s |
+| without 3 | 2,056 | 2,613 | 2,613 | 3.4 s |
+
+So mostly whole connections get lost that never had a first answer. Our stack's counts say
+nothing of an end until the load is over: none aborted, none timed out, 9 reset. No
+connection was made anew within the 12 s, so they were lost late. That would fit a
+client's first data that is dropped each time it is repeated, until Windows gives up. Not
+excluded: the server closes them itself for want of a buffer, which that console did not
+count.
 
 ## What fills a machine on Hyper-V
 
