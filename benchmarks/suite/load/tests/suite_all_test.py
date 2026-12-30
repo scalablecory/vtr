@@ -72,7 +72,8 @@ class AllTest(unittest.TestCase):
         self.folder = os.path.join(temporary.name, 'all')
         self.bench = os.path.join(temporary.name, 'bench')
         self.stale, self.status, self.ran, self.digests = set(), {}, [], 'one'
-        self.after_ctrl_c, self.keeps = 130, True  # how a program does that is ended in the middle
+        # How a program does that is ended in the middle, and whether it had made a start.
+        self.after_ctrl_c, self.keeps, self.makes = 130, True, True
         for where, name, new in (
                 (suite, 'not_built', lambda program: self.why('load')),
                 (suite, 'stale', lambda name, its: self.why(its.name)),
@@ -99,7 +100,7 @@ class AllTest(unittest.TestCase):
                 self.assertFalse(seen())
                 write(os.path.join(folder, 'rates-vtr.json'))  # this is no start
                 self.assertFalse(seen())
-                if self.after_ctrl_c == 130:
+                if self.makes:
                     write(start)
                     self.assertTrue(seen())
                 return self.after_ctrl_c
@@ -189,12 +190,14 @@ class AllTest(unittest.TestCase):
 
     def test_what_does_not_end_or_go_on_after_ctrl_c_ends_a_try(self):
         self.go('--try', '--only', 'contract,trial,check')
-        for status in (0, 1, -2):
+        for status, self.makes in ((0, False), (130, False), (0, True), (1, True), (-2, True)):
             self.after_ctrl_c = status
             with self.assertRaisesRegex(suite_all.Stopped, 'and ended with %d' % status) as why:
                 self.go('--try', '--only', 'connections')
             self.assertTrue(why.exception.status)
             self.assertEqual(self.names(), ['connections.py'])
+            if self.makes:
+                os.remove(os.path.join(self.ran[0][1], 'vtr --connections 4, start 1.json'))
         self.after_ctrl_c, self.keeps = 130, False
         with self.assertRaisesRegex(suite_all.Stopped, 'did not keep what it had: .*start 1.json'):
             self.go('--try', '--only', 'connections')
