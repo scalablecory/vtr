@@ -1395,5 +1395,9 @@
  {"file": "benchmarks/suite/suite_all.py", "from": "(said.rows or TRIED) if said.short", "to": "TRIED if said.short", "test": "suite_all_test", "why": "--try leaves out the rows that were asked for", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/suite_check.py", "from": "asked = names or (", "to": "asked = (", "test": "suite_check_test", "why": "a check of one server fails by those that were not asked for", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/suite_check.py", "from": "rows or list(ROWS), ways or", "to": "list(ROWS), ways or", "test": "suite_check_test", "why": "a check of some rows fails by the others", "preset": "linux-gcc"},
- {"file": "benchmarks/suite/suite_check.py", "from": "ways or list(WAYS))[1]", "to": "list(WAYS))[1]", "test": "suite_check_test", "why": "a check of one way fails by the others", "preset": "linux-gcc"}
+ {"file": "benchmarks/suite/suite_check.py", "from": "ways or list(WAYS))[1]", "to": "list(WAYS))[1]", "test": "suite_check_test", "why": "a check of one way fails by the others", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/beside.py", "from": "        if self.http3 is False:", "to": "        if not self.http3:", "test": "beside_test", "why": "a server that says nothing is told from one without a UDP port"},
+ {"file": "benchmarks/suite/beside.py", "from": "                self.http3 = body == b'\\1'", "to": "                self.http3 = True", "test": "beside_test", "why": "a server without a UDP port is said to be without one"},
+ {"file": "benchmarks/suite/beside.py", "from": "                self.listen()\n", "to": "", "test": "beside_test", "why": "the ports here answer once those of Windows are there"},
+ {"file": "benchmarks/suite/beside.py", "from": "                           (ports[-1], socket.SOCK_DGRAM)):", "to": "                           (0, socket.SOCK_DGRAM)):", "test": "beside_test", "why": "a UDP port that somebody has here ends the start"}
 ]

@@ -1,6 +1,7 @@
 // Slots that come and go while the endpoint serves: they are added and taken from inside
 // tls_factory::make, places without a connection are null, and a handshake whose client has
 // proven nothing gives way to who asks from outside.
+#include <algorithm>
 #include <memory>
 #include <vector>
 #include <vtr/quic/testing/harness.hpp>
@@ -29,6 +30,7 @@ struct growing {
   std::vector<std::unique_ptr<slot>> slots;
   std::vector<connection*> table;
   bool grows = true;
+  bool has_memory = true;   // for one more session
   int most_unproven = 1000; // with more there is no session
   int ended = 0;
   std::unique_ptr<endpoint> ep;
@@ -41,7 +43,8 @@ struct growing {
     slots.push_back(std::make_unique<slot>());
     table.push_back(&slots[0]->conn);
     ep = std::make_unique<endpoint>(
-        endpoint_config{.connection = cfg, .tls = {this, &growing::make, &growing::done}},
+        endpoint_config{.connection = cfg,
+                        .tls = {this, &growing::make, &growing::done, &growing::must_end}},
         std::span<connection* const>(table), records);
   }
   // The table moves, as it does when it has to become larger.
@@ -65,13 +68,18 @@ struct growing {
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
     auto* g = static_cast<growing*>(ctx);
-    if (static_cast<int>(g->ep->unproven()) > g->most_unproven)
+    if (!g->has_memory || must_end(ctx) != 0)
       return nullptr;
     if (g->grows && g->ep->free_slots() == 1)
       g->add();
     return &g->slots[i]->tls;
   }
   static void done(void* ctx, std::size_t) noexcept { ++static_cast<growing*>(ctx)->ended; }
+  static std::size_t must_end(void* ctx) noexcept {
+    const auto* g = static_cast<growing*>(ctx);
+    return static_cast<std::size_t>(
+        std::max(0, static_cast<int>(g->ep->unproven()) - g->most_unproven));
+  }
 
   std::array<std::byte, 1500> reply{};
   endpoint::outcome comes(std::vector<std::byte>& datagram, std::uint8_t host) {
@@ -235,46 +243,69 @@ endpoint::outcome comes_with_a_proof(growing& g, first_flight& c, std::uint8_t h
   return g.comes(again, host);
 }
 
-TEST_CASE("quic slots: as many unproven handshakes give way as it takes until there is a session") {
-  // A server with a limit of its own refuses sessions until no more than `most` are unproven.
-  for (const bool enough : {true, false}) { // whether all of them are
+TEST_CASE("quic slots: as many unproven handshakes give way as a limit takes, or none") {
+  growing server;
+  endpoint& ep = *server.ep;
+  std::vector<std::unique_ptr<first_flight>> forged;
+  for (std::uint8_t i = 0; i < 5; ++i) {
+    forged.push_back(std::make_unique<first_flight>(30u + i, server.now));
+    REQUIRE(server.comes(forged.back()->bytes, 10 + i).accepted);
+    server.now += time::milliseconds(1);
+  }
+  first_flight early(21, server.now), other(22, server.now), vain(23, server.now),
+      late(24, server.now);
+  const auto nobody_goes = [&](first_flight& who, std::uint8_t host) {
+    const auto got = comes_with_a_proof(server, who, host);
+    CHECK(!got.accepted);
+    CHECK_EQ(got.evicted.host_len, 0u);
+    CHECK_EQ(ep.unproven(), 5u);
+    CHECK_EQ(ep.statistics().evicted, 0u);
+    return got.reply;
+  };
+  server.most_unproven = 2;            // three of the five have to end
+  CHECK_EQ(nobody_goes(early, 1), 0u); // all are young: the client comes again
+  server.now += endpoint::unproven_for - time::microseconds(3500);
+  CHECK_EQ(nobody_goes(other, 2), 0u); // two are old enough
+  CHECK_EQ(ep.statistics().put_off, 2u);
+  server.now += endpoint::unproven_for;
+  server.most_unproven = -1; // without all five there is no session either
+  CHECK(nobody_goes(vain, 3) != 0);
+  CHECK_EQ(ep.statistics().refused, 1u);
+
+  server.most_unproven = 2;
+  const auto came = comes_with_a_proof(server, late, 4);
+  CHECK(came.accepted);
+  CHECK_EQ(ep.unproven(), 2u); // and no more than it takes
+  // The last one that gave way is told.
+  REQUIRE(came.reply != 0);
+  CHECK(came.evicted == addr(12, 1));
+  forged[2]->c.receive(std::span(server.reply).first(came.reply), addr(2, 443), 0, server.now);
+  CHECK(forged[2]->c.state() == conn_state::draining);
+  CHECK(ep.consistent());
+}
+
+TEST_CASE(
+    "quic slots: without memory one handshake gives way, and is told also when it is too few") {
+  for (const std::size_t before : {5u, 1u}) { // with one, nobody is left who could give way later
     growing server;
     endpoint& ep = *server.ep;
-    std::vector<std::unique_ptr<first_flight>> forged;
-    for (std::uint8_t i = 0; i < 5; ++i) {
-      forged.push_back(std::make_unique<first_flight>(30u + i, server.now));
-      REQUIRE(server.comes(forged.back()->bytes, 10 + i).accepted);
-      server.now += time::milliseconds(1);
+    std::vector<std::unique_ptr<first_flight>> there;
+    for (std::uint8_t i = 0; i < before; ++i) {
+      there.push_back(std::make_unique<first_flight>(30u + i, server.now));
+      REQUIRE(server.comes(there.back()->bytes, 10 + i).accepted);
     }
-    server.most_unproven = enough ? 2 : -1;
-    first_flight early(21, server.now), late(22, server.now), other(23, server.now);
-    // All are young: nobody gives way, and the client comes again.
-    const auto put_off = comes_with_a_proof(server, early, 1);
-    CHECK(!put_off.accepted);
-    CHECK_EQ(put_off.reply, 0u);
-    CHECK_EQ(ep.unproven(), 5u);
-    // The first two are old enough, which is too few.
-    server.now += endpoint::unproven_for - time::microseconds(3500);
-    const auto two_gone = comes_with_a_proof(server, other, 3);
-    CHECK(!two_gone.accepted);
-    CHECK_EQ(ep.unproven(), 3u);
-    CHECK_EQ(ep.statistics().put_off, 2u);
-    // The answer is for the last one that gave way.
-    REQUIRE(two_gone.reply != 0);
-    CHECK(two_gone.evicted == addr(11, 1));
-    forged[1]->c.receive(std::span(server.reply).first(two_gone.reply), addr(2, 443), 0,
-                         server.now);
-    CHECK(forged[1]->c.state() == conn_state::draining);
-
+    first_flight comes(21, server.now);
     server.now += endpoint::unproven_for;
-    const auto came = comes_with_a_proof(server, late, 2);
-    CHECK_EQ(came.accepted, enough);
-    CHECK_EQ(ep.unproven(), enough ? 2u : 0u); // and no more than it takes
-    CHECK_EQ(ep.statistics().refused, enough ? 0u : 1u);
-    if (enough)
-      CHECK(came.evicted == addr(12, 1));
-    else
-      CHECK_EQ(came.evicted.host_len, 0u); // the refusal is for who came
+    server.has_memory = false;
+    const auto got = comes_with_a_proof(server, comes, 1);
+    CHECK(!got.accepted);
+    CHECK_EQ(ep.unproven(), before - 1);
+    CHECK_EQ(ep.statistics().put_off, 1u);
+    CHECK_EQ(ep.statistics().refused, 0u);
+    REQUIRE(got.reply != 0);
+    CHECK(got.evicted == addr(10, 1));
+    there[0]->c.receive(std::span(server.reply).first(got.reply), addr(2, 443), 0, server.now);
+    CHECK(there[0]->c.state() == conn_state::draining);
     CHECK(ep.consistent());
   }
 }

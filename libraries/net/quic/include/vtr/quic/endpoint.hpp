@@ -29,6 +29,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/quic/connection.hpp>
@@ -41,8 +42,8 @@ namespace vtr::quic {
 
 // Makes the TLS session for the connection in `slot` (a fresh one each time the slot is
 // reused). Null: there is none for it now, so a client that has not proved its address is
-// asked to (a Retry). For one that has, those that have not end one after the other, the oldest
-// first, until there is a session; else it is refused.
+// asked to (a Retry). For one that has, as many of those that have not end as that takes
+// (`must_end`), the oldest first; when that cannot help, none does and it is refused.
 struct tls_factory {
   void* ctx;
   tls_session* (*make)(void* ctx, std::size_t slot) noexcept;
@@ -50,6 +51,11 @@ struct tls_factory {
   // handshake is complete, or when the connection or the endpoint ends before. Never called
   // from inside the session. Null: a session is to stay until the next make for its slot.
   void (*done)(void* ctx, std::size_t slot) noexcept = nullptr;
+  // Optional, for a factory with a limit: after `make` gave none, how many of the endpoint's
+  // unproven() have to end before the limit lets it give one; more than there are when no number
+  // of them helps. 0: it is not the limit but memory, and one handshake that ends has enough.
+  // Null: always that.
+  std::size_t (*must_end)(void* ctx) noexcept = nullptr;
 };
 
 struct endpoint_config {
@@ -82,7 +88,8 @@ struct endpoint_stats {
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
       evicted = 0,           // unproven() ones that gave their slot to another client
       put_off = 0,           // validated clients not answered, since those handshakes are younger
-                             // than endpoint::unproven_for: they send their Initial again
+                             // than endpoint::unproven_for, or the answer told one of them that it
+                             // gave way, which was not enough: they send their Initial again
       retired = 0,        // closing or draining connections moved to a record (closed_connection)
       closed_replies = 0; // datagrams a record answered with its CONNECTION_CLOSE
 };
@@ -136,8 +143,8 @@ public:
     std::size_t reply = 0;      // bytes in `reply` to send, back to the sender or to `evicted`
     bool accepted = false;      // conn is new
     // Set (host_len is not 0) when the reply is for another client, whose handshake ended so
-    // that this one has a slot: it may think that it is connected. When several had to end (the
-    // TLS factory gave no session after the first), it is for the last of them.
+    // that this one has a slot: it may think that it is connected. When several had to end
+    // (tls_factory::must_end), it is for the last of them.
     path_address evicted{};
   };
   // Handles one datagram from `from`. A reply (Version Negotiation, Retry, stateless
@@ -295,6 +302,12 @@ private:
   // drop_unproven() of a handshake that began at `latest` or before; with instant::min() only of
   // one that is closed already.
   gave_way end_unproven(instant latest, instant now, std::span<std::byte> farewell) noexcept;
+  // Whether end_unproven may end `c`, one of the unproven().
+  [[nodiscard]] bool gives_way(const connection& c, instant latest) const noexcept;
+  // Ends as many of the unproven() as a session needs after tls_factory::make gave none, or
+  // nobody: the last of them. One without a `conn`: they are too young. Nullopt: no number of
+  // them helps.
+  std::optional<gave_way> make_room(instant now, std::span<std::byte> farewell) noexcept;
   // The part of receive for a client's first Initial.
   outcome start(std::span<std::byte> d, const header& h, const path_address& from, instant now,
                 std::span<std::byte> reply) noexcept;

@@ -150,7 +150,7 @@ quic::tls_session* quic_places::make(void* self, std::size_t index) noexcept {
   quic::endpoint& ep = *it.ep_;
   // The new one is not yet among them.
   ep.require_retry(ep.unproven() + 1 >= most_unproven);
-  if (it.most_ != no_limit && it.with_others() >= it.most_) {
+  if (must_end(self) != 0) {
     it.was_full_ = true;
     return nullptr;
   }
@@ -164,6 +164,13 @@ quic::tls_session* quic_places::make(void* self, std::size_t index) noexcept {
   }
   it.peak_ = std::max(it.peak_, ep.in_use() + 1);
   return ::new (static_cast<void*>(room.storage())) session(*it.tls_);
+}
+
+std::size_t quic_places::must_end(void* self) noexcept {
+  const auto& it = *static_cast<const quic_places*>(self);
+  const std::uint64_t there = it.with_others();
+  return it.most_ == no_limit || there < it.most_ ? 0
+                                                  : static_cast<std::size_t>(there - it.most_ + 1);
 }
 
 void quic_places::done(void* self, std::size_t index) noexcept {

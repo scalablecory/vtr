@@ -153,6 +153,7 @@ TEST_CASE("web server h3 cores: who is refused at the limit had nothing done, al
   for (const std::size_t cores : {1U, 4U})
     for (const unsigned most : {1U, 3U, 5U}) {
       world at;
+      const time::instant from = at.net.loop().now();
       play_on(
           cores, at,
           [](world& on) -> task<void> {
@@ -175,6 +176,9 @@ TEST_CASE("web server h3 cores: who is refused at the limit had nothing done, al
           as_it_is, kept, web::h3{}, web::limits{.connections = most});
       CHECK_EQ(at.got.size(), std::size_t{most});
       CHECK_EQ(at.home.with([](lamps& it) { return it.asked; }), static_cast<int>(most));
+      // Each was told, and none waited until its patience was over. A client that is refused before
+      // it has measured a round trip drains its connection for three seconds.
+      CHECK(at.stopped - from < 4_s);
     }
 }
 
@@ -256,8 +260,11 @@ TEST_CASE("web server h3 cores: the limit is one for the clients over TCP and QU
           (void)co_await of.sleep(250_ms);
           caller late(of.net);
           (void)co_await late.connect();
+          const time::instant from = of.net.loop().now();
           const std::string heard = co_await late.hear();
-          of.got.push_back(heard.empty() ? "closed" : "heard");
+          // One that is in is closed too, when it has said nothing for long.
+          const bool at_once = of.net.loop().now() - from < 100_ms;
+          of.got.push_back(heard.empty() && at_once ? "closed" : "in");
         };
         std::string slow;
         co_await when_both(asks_into(on, "/slow", slow, 10_s), one_more(on));
@@ -428,6 +435,8 @@ TEST_CASE(
           (void)co_await of.sleep(200_ms);
           of.stop();
         };
+        on.senders.push_back(1); // so they are at cores 1 and 2, and without core 0's socket the
+                                 // system would exchange them
         co_await when_both(ask_at_once(on, 2, "/slow"), stops(on));
       },
       as_it_is, kept, web::h3{});
@@ -472,7 +481,7 @@ TEST_CASE("web server h3 cores: a server that ends on one core alone leaves the 
       of.got.push_back(co_await asks(of, "/which"));
       its_end.request_cancel();
       (void)co_await of.sleep(1_s);
-      of.got.push_back(co_await asks(of, "/which"));
+      of.got.push_back(co_await asks(of, "/which", 1_s));
       of.stop();
     }(at)));
   });

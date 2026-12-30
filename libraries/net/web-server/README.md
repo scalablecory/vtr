@@ -216,7 +216,7 @@ The 256 handshakes without a proven address are each core's own, so forged datag
 the memory of 256 on each core: 42 MiB with one, 336 MiB with eight (calculated from the
 165 KiB that one handshake was measured to take). When the cores together reach the limit
 while forged ones have places at a core, as many of those as it takes give way to the next
-client there.
+client there, or none when that would not be enough.
 
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
@@ -466,9 +466,10 @@ page that asks for the password takes another 5,344 from the pool while it is an
   GCC and under sanitizers), each answered again after a minute; forged first datagrams,
   which also close, beside a client over TCP and one over HTTP/3, at a limit and without
   one; and a client that gives its place away, who is told so.
-  `web_server_h3_places_test` (7 cases): the places come and go with the clients; the
+  `web_server_h3_places_test` (9 cases): the places come and go with the clients; the
   limit, 256 unproven ones, each block refused in turn, and memory that runs out and comes
-  back.
+  back; how many handshakes end for a client that proved its address: none where that
+  cannot help, and one for want of memory.
   `web_server_h3_memory_test` (4 cases): each block refused in turn, also while one that
   would give its place away has it, and on two cores.
   `web_server_h3_system_test` (3 cases): the sockets of Linux and Windows, on several
@@ -485,9 +486,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
   certificate, the lines.
 - `web_server_machine_test` (2 cases): the same on a `net::machine`, over the native
   stack, also while the program itself has the port of names.
-  `web_server_machine_cores_test` (3 cases): on four cores of one, who answers, what is
-  sold once, the lines, the end when the machine is switched off. As an image, over http
-  and https: `ferry_qemu` in `examples/every-core`.
+  `web_server_machine_cores_test` (4 cases): on four cores of one, who answers, what is
+  sold once, the lines, `web::h3` refused, the end when the machine is switched off. As an
+  image, over http and https: `ferry_qemu` in `examples/every-core`.
 - `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
   answers, in both versions, each limit, each line, the key, the password, the name, a
   core that is late, one that throws, one whose program ends its server, what is refused.

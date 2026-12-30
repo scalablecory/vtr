@@ -6,10 +6,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Added: `endpoint::refuse(connection)`, which ends a connection as one that a server
   takes no more (CONNECTION_REFUSED), for a limit that is known only after the handshake.
-- A client that has proven its address ends as many old unproven handshakes as it takes
-  until the `tls_factory` gives a session; it was one, too few for a factory whose limit
-  others had passed meanwhile. `endpoint::outcome::evicted` names the last of them, also
-  when the client itself is put off.
+- Added: `tls_factory::must_end`, for a factory with a limit: how many unproven handshakes
+  have to end before it gives a session. A client that has proven its address ends that
+  many old ones, or none when there are too few; it was one, whatever the limit.
+  `endpoint::outcome::evicted` names the last of them. When one ended and there is still
+  no memory, that one is told, and the client is put off instead of refused.
 Usage guide unchanged: a server on several cores needs these, and the guide has none.
 - Added: `connection::idle_period()`, the idle timeout in force, for whoever sends PINGs to
   keep a quiet connection open.

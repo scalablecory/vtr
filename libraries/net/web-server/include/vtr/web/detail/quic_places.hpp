@@ -19,9 +19,9 @@
 // handshakes that proved nothing are beside it, each core's its own, and get in while there is
 // room for them too; who proves its address when another core has taken the last place is refused
 // then (CONNECTION_REFUSED). When other cores take places, those here are more than there is room
-// for: as many as that takes give way to the next client who has proven its address. One datagram
-// answers that client's, so the last of them is told, and the others find out as one does whose
-// CONNECTION_CLOSE is lost.
+// for: as many as that takes give way to the next client who has proven its address, and none
+// when all of them would not be enough. One datagram answers that client's, so the last of them
+// is told, and the others find out as one does whose CONNECTION_CLOSE is lost.
 //
 // So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven
 // connections that proved nothing, closed or not, each new client is asked to prove its address
@@ -74,7 +74,7 @@ public:
   [[nodiscard]] std::span<quic::connection* const> slots() const noexcept {
     return {table_.connections, used_};
   }
-  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done}; }
+  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done, &must_end}; }
   void serves(quic::endpoint& ep) noexcept { ep_ = &ep; }
 
   // Its connections that count (this header's comment).
@@ -120,6 +120,7 @@ private:
   // limit is reached or there is no memory.
   static quic::tls_session* make(void* self, std::size_t index) noexcept;
   static void done(void* self, std::size_t index) noexcept;
+  static std::size_t must_end(void* self) noexcept;
   bool enlarge_table() noexcept;
   static void give(const table& old) noexcept;
   bool add_place() noexcept;
