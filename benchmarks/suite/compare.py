@@ -47,6 +47,10 @@ SEEN_MOSTLY = 0.84  # standard errors beyond the limit, where 4 of 5 comparisons
 UNEVEN = 2  # times as wide as the other's: from here on the odds of a wrong difference are worse
 LEAST = {500: 20, 900: 100, 990: 1000}  # requests of a run: ten are beyond the percentile
 SAME = 'no difference shown'
+STOOD = 'the tool stood still'  # what the load tool then doubts (load/report.cpp)
+LIMIT = ('"<" before a time: the server was faster than that, and nobody can say by how much, '
+         "since the load tool's own delay is over half of it. No two servers are told apart by "
+         'such a time.')
 
 Unreadable = readable.Unreadable
 
@@ -181,22 +185,53 @@ class Side:
             longer = longer or any(unfinished and time <= upper for time, unfinished in read)
         return found, longer, ''
 
+    def is_the_tools(self, per_mille, call=None):
+        """Whether times() has no more than an upper limit in one of the starts: over half of it is
+        the load tool's own delay, or that stood still for long enough to be the P99. The rule is
+        of_the_server() of load/tally.hpp."""
+        for load in self.loads:
+            if per_mille == 990 and STOOD in load['doubts']:
+                return True
+            read = []
+            for run in load['runs']:
+                its = run if call is None else next(
+                    (each for each in run['calls'] if each['name'] == call), None)
+                told = its and within(its['latency'], per_mille)
+                own = run.get('tool_late') and within(run['tool_late'], per_mille)
+                if told:
+                    read.append((told[0], bool(own) and not told[1] and 2 * own[0] > told[0]))
+            # One that is below the median all the same does not move it.
+            if read and any(limit and time >= statistics.median_low(each for each, _ in read)
+                            for time, limit in read):
+                return True
+        return False
+
+    def time_text(self, per_mille):
+        """The mean of times(), with "> " or "< " before it when the true one may be longer or
+        shorter; or why there is none."""
+        found, longer, why = self.times(per_mille)
+        return why or ('> ' if longer else '< ' if self.is_the_tools(per_mille) else ''
+                       ) + time_text(mean(found))
+
 
 class Line:
     """One row of the page: the values of each start on both sides."""
 
-    def __init__(self, name, first, second, text, words, step=0.0, longer=(False, False), why=''):
+    def __init__(self, name, first, second, text, words, step=0.0, longer=(False, False), why='',
+                 tools=(False, False)):
         self.name, self.first, self.second, self.text = name, first, second, text
         self.more, self.less = words
         self.step, self.longer = step, longer
+        self.tools = tools  # as Side.is_the_tools(): then it decides nothing
         self.main = False
         # Of judge(): the second side's part more or less, how often two equal servers do that,
         # which difference would mostly have shown, and whether one side is spread much wider.
         self.change = self.chance = self.limit = None
         self.uneven = False
         self.rare = RARE  # how rare a chance is that names a difference
-        self.why = why or ('' if first and second and min(first + second) > 0
-                           else 'not known of both')
+        self.why = why or ('not known of both'
+                           if not first or not second or min(first + second) <= 0 else
+                           SAME + " (< : mostly the load tool's own delay)" if any(tools) else '')
 
     def named(self):
         """Whether it says that the servers differ."""
@@ -222,8 +257,9 @@ class Line:
             self.more if change > 0 else self.less, rate_text(1 / self.chance))
 
     def cells(self):
-        for values, longer in zip((self.first, self.second), self.longer, strict=True):
-            yield '-' if not values else ('> ' if longer else '') + self.text(
+        for values, longer, tools in zip((self.first, self.second), self.longer, self.tools,
+                                         strict=True):
+            yield '-' if not values else ('> ' if longer else '< ' if tools else '') + self.text(
                 mean(values) if min(values) > 0 else statistics.fmean(values))
             yield '' if len(values) < 2 else '%s to %s' % (self.text(min(values)),
                                                            self.text(max(values)))
@@ -246,7 +282,8 @@ def lines_of(before, after):
         first, a, why = before.times(per_mille, call)
         second, b, why_not = after.times(per_mille, call)
         return Line(name, first, second, time_text, ('longer', 'shorter'), STEP, (a, b),
-                    why or why_not)
+                    why or why_not, tuple(side.is_the_tools(per_mille, call)
+                                          for side in (before, after)))
     for name, per_mille in (('P50', 500), ('P90', 900), ('P99', 990)):
         yield times(name, per_mille)
     calls = [call['name'] for call in before.loads[0]['runs'][0]['calls']]
@@ -725,6 +762,8 @@ def page(words):
     out += ['', 'A start\'s value is the median of its runs, of their percentiles too, and a '
             'side\'s the mean of its starts. A difference is without what the computer became '
             'slower or faster by meanwhile.']
+    if any(any(line.tools) for load in loads for line in load.lines):
+        out.append(LIMIT)
     whole = not any(load.no_verdict for load in loads)
     if whole:
         apart = any(line.main for load in loads for line in load.lines)

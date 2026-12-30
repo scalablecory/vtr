@@ -123,8 +123,11 @@ found look_for_changes(double seconds, const tally& seen, const course& its) {
                    [&](std::size_t i) { return seen.pieces[i].latency.within(place).time.ns; });
   };
   out.gap = rose(of_each(pieces, [&](std::size_t i) { return length / answers(i); }), may_rise);
-  out.middle = rose(within(500), may_rise);
-  out.tail = rose(within(990), tail_may_rise);
+  // One that is mostly the tool's own delay says nothing of the server, also when it rises.
+  if (!of_the_server(seen.latency, seen.lateness, 500).at_most)
+    out.middle = rose(within(500), may_rise);
+  if (!of_the_server(seen.latency, seen.lateness, 990).at_most)
+    out.tail = rose(within(990), tail_may_rise);
   if (!its.server)
     return out;
   const auto cost = [&](double course_look::* busy) {
@@ -186,7 +189,10 @@ void add_table(std::string& out, double seconds, const tally& seen, const course
     out += padded("to " + whole(length * static_cast<double>(until)) + " s", 12) +
            padded(whole(static_cast<double>(sum.latency.count()) / (length * count)), width);
     for (const std::uint32_t place : {500U, 990U})
-      out += padded(sum.latency.count() == 0 ? "-" : time_text(sum.latency.within(place)), width);
+      out += padded(sum.latency.count() == 0
+                        ? "-"
+                        : time_text(of_the_server(sum.latency, seen.lateness, place)),
+                    width);
     if (wrong != 0)
       out += padded(with_commas(sum.wrong), width);
     if (its.server && its.looks.size() == seen.pieces.size()) {
@@ -217,7 +223,7 @@ void add_slowest(std::string& out, double length, const tally& seen, const slowe
   out += "The fewest answers came " + when(length, in.piece) + ": " +
          whole(static_cast<double>(its.count()) / length) + " a second";
   if (its.count() != 0)
-    out += ", P99 " + time_text(its.within(990));
+    out += ", P99 " + time_text(of_the_server(its, seen.lateness, 990));
   out += ".";
   if (in.few)
     out +=

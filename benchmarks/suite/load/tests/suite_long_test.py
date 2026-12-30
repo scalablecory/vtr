@@ -170,7 +170,16 @@ class LongTest(suite_test.InAFolder):
         with open(os.path.join(HERE, '../report.cpp'), encoding='utf-8') as f:
             source = f.read()
         for noted in suite_long.NOTED:
-            self.assertIn('out.push_back("' + noted, source)
+            self.assertRegex(source, r'(out\.push_back\(|tool_stood_still = )"' + noted)
+
+    def test_a_time_that_is_the_load_tools_own_is_an_upper_limit(self):
+        def mostly_its_own(_load, run):
+            run['tool_late'] = compare_test.times(run['latency']['up_to_ns'][0] * 6 // 10, 1)
+        page, good = self.run_it(MadeUpLong(self.folder, faults={('tokio', 1): mostly_its_own}))
+        self.assertTrue(good)
+        self.assertRegex(page, r'\n  Tokio, run 1 +\S+ +< \S+ \S+ +< \S+ \S+ +[^<]*\n')
+        self.assertRegex(page, r'\n  vtr, run 1 [^<]*\n')
+        self.assertIn('\n' + suite_long.compare.LIMIT + '\n', page)
 
     def twice(self, faults=None, disks=None, doubts=None):
         """What the page says of Tokio when both of its runs had this, and of vtr whose first one

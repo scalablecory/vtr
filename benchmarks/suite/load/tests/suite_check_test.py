@@ -121,11 +121,11 @@ class Test(unittest.TestCase):
 
     def test_a_busy_computer_is_no_fault_and_a_broken_rule_is_one(self):
         self.assertEqual(self.fault(lambda load: load.update(doubts=[
-            'the tool stood in line', 'not warmed up', 'the tool was late'])), '')
+            'the tool stood in line', 'not warmed up', 'the tool stood still'])), '')
         for doubt in ('the server broke a rule', 'at most 1 at once on a connection',
                       'connections ended with an error'):
             self.assertEqual(self.fault(lambda load, doubt=doubt: load.update(
-                doubts=['the tool was late', doubt])), doubt)
+                doubts=['the tool stood still', doubt])), doubt)
         self.assertEqual(self.fault(lambda load: load.update(
             failed=True, doubts=['the database does not have the work'])),
                          'the database does not have the work')
@@ -301,7 +301,7 @@ class Test(unittest.TestCase):
             its['loads'] = []
             for share in asked[-1] or [0]:
                 used, *doubts = looks[len(asked) - 1].get(share) or [share / 100 or 0.5]
-                its['loads'].append({**load, 'doubts': ['the tool was late', *doubts],
+                its['loads'].append({**load, 'doubts': ['a thread of the server was full', *doubts],
                                      'asked': {**load['asked'], 'rate': 1000,
                                                **({'server_cpu': share, 'seconds': 4}
                                                   if share else {})},
@@ -325,6 +325,9 @@ class Test(unittest.TestCase):
         self.assertEqual(self.missing_its_mark('shares', {75: off}, {}), ('', [[25, 50, 75], [75]]))
         self.assertEqual(self.missing_its_mark('shares', {25: off, 75: off}, {25: off}),
                          ('25 % was asked for and 92.4 % measured', [[25, 50, 75], [25, 75]]))
+        stood = [*off, 'the tool stood still']
+        self.assertEqual(self.missing_its_mark('shares', {25: stood}, {25: stood})[0],
+                         '25 % was asked for and 92.4 % measured, the load tool itself stood still')
         both = self.missing_its_mark('shares', {25: off, 75: off}, {
             25: [0.3, 'not the share asked for'],
             75: [1.0, 'rate not held', 'not the share asked for', 'the tool stood in line']})[0]

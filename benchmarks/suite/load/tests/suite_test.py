@@ -741,6 +741,18 @@ class SuiteTest(InAFolder):
         self.assertIn('"too few": a run had fewer requests than such a time takes: ', page)
         self.assertIn('P99 takes 1,000', page)
 
+    def test_a_time_that_is_the_load_tools_own_is_an_upper_limit_that_the_page_explains(self):
+        def slow(name, _turn, row, its):  # tokio's P99 is twice as long, and mostly the tool's
+            run = its['loads'][0]['runs'][0]
+            if row.startswith('share25') and name == 'tokio':
+                run['latency']['up_to_ns'] = [2 * run['latency']['up_to_ns'][0]]
+                run['latency']['most_ns'] *= 2
+                run['tool_late'] = compare_test.times(run['latency']['most_ns'] * 6 // 10, 1)
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=slow))
+        self.assertRegex(page, r'  Tokio, 25 % [^<\n]*< \S+ \S+ +< \S+ \S+ +< ')
+        self.assertRegex(page, r'  vtr, 25 % [^<\n]*\n')
+        self.assertEqual(page.count(suite_page.compare.LIMIT), 1)
+
     def test_a_number_that_stands_apart_has_its_mark_beside_it_and_no_verdict(self):
         def of(name):
             return self.run_it(MadeUp(os.path.join(self.folder, name),

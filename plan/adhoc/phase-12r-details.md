@@ -1088,6 +1088,16 @@ busy PC, without a rate and at 1,000 and 12,000 a second, this was 0 to 0.75 % o
 time. From 1 % on, and when the longest is over half of the P99, the report says so, and
 the suite's pages have the doubt "the tool stood still".
 
+**A time that is mostly the tool's own.** The doubt "the tool was late" (over a tenth of a
+time) stood on 92 of 97 runs and told nobody anything: in 90 runs of the repaired tool on
+that PC the median of its own P99 was 1.0 ms and that of the whole P99 1.7 ms, and in 49
+of them its own was over half. Now each P50, P90 and P99 of which that is so has a `<`
+before it, and no page tells two servers apart by it.
+
+- [ ] A run of the tool against a server that does nothing, at the beginning of each
+      measurement, as its floor beside the numbers.
+- [ ] Fewer of the tool's own microseconds.
+
 **Not all long answers are the tool's.** With the repaired tool 2 of 10 runs, and then 3
 of 20, had a P99 over 5 ms, mostly without a late request. It was not the last change of
 the tool: by turns with the version before it, on a PC at a load of 7 to 11, 2 of 20 runs

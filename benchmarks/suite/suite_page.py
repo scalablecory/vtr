@@ -354,8 +354,9 @@ def orders(kept):
 
 
 def median_time(kept, name, row, per_mille):
-    times, longer, why = side(kept, name, row).times(per_mille)
-    return TOO_FEW if why else ('> ' if longer else '') + compare.time_text(compare.mean(times))
+    its = side(kept, name, row)
+    _, _, why = its.times(per_mille)
+    return TOO_FEW if why else its.time_text(per_mille)
 
 
 def rate_row(kept, name, row, notes, what):
@@ -391,6 +392,8 @@ def at_rates(kept, way, notes):
         yield ('"%s": a run had fewer requests than such a time takes: %s.' % (
             TOO_FEW, ', '.join('P%d takes %s' % (place / 10, '{:,}'.format(compare.LEAST[place]))
                                for place in (500, 900, 990))))
+    if any(' < ' in line for line in tables):
+        yield compare.LIMIT
     yield ''
     yield from tables
 

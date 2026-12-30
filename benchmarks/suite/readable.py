@@ -30,7 +30,7 @@ PIECE = {'done': int, 'wrong': int, 'p50_ns': int, 'p99_ns': int,
          'databases_processors': Maybe(float), 'databases_memory': Maybe(int)}
 RUN = {'asked': int, 'right': int, 'done_in_time': int, 'went_wrong': int, 'unanswered': int,
        'rest_seconds': Maybe(float), 'server_share': Maybe(float), 'databases_share': Maybe(float),
-       'server_memory': Maybe(int), 'latency': TIMES,
+       'server_memory': Maybe(int), 'latency': TIMES, 'tool_late': Maybe(TIMES),
        'calls': [{'name': str, 'latency': TIMES}], 'course': [PIECE]}
 ASKED = {'address': str, 'protocol': str, 'tls': bool, 'scenario': str, 'count': int,
          'connections': int, 'addresses': int, 'at_once': int, 'rate': float,
@@ -90,6 +90,8 @@ def check_times(times, where):
 
 def check_run(run, asked, where):
     check_times(run['latency'], where + '.latency')
+    if run.get('tool_late'):
+        check_times(run['tool_late'], where + '.tool_late')
     count = sum(run['latency']['counts'])
     if not run['right'] <= count <= run['right'] + run['unanswered']:
         raise Unreadable('%s has %d right answers and %d times' % (where, run['right'], count))
@@ -133,6 +135,8 @@ def read(name):
     try:
         check(told, FILE, 'the file')
         for i, load in enumerate(told['loads']):
+            # Of an earlier load tool, on nearly every run. The times say it, each for itself.
+            load['doubts'] = [each for each in load['doubts'] if each != 'the tool was late']
             if load['asked']['seconds'] == 0:
                 raise Unreadable('loads[%d].asked.seconds is 0' % i)
             for j, run in enumerate(load['runs']):

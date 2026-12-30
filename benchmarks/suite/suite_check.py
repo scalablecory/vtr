@@ -297,6 +297,8 @@ def missed_by(load):
             compare.rate_text(run['done_in_time'] / asked['seconds'])))
     if out and TOOL_WAITED in doubts:
         out.append('other programs ran on the load tool\'s processors')
+    if out and compare.STOOD in doubts:
+        out.append('the load tool itself stood still')
     return ', '.join(out)
 
 

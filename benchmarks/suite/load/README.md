@@ -633,10 +633,13 @@ it says "at least so much longer", or nothing.
   needs seconds for them, and that is no fault.
 - **`>` before a time:** some requests never had an answer, or none in those 30 seconds,
   so the true time is longer.
-- **The program's own delay** is told when it is over a tenth of the times, with a rate
-  and without: a request had its place and went out later. The run is marked then. The
-  program says too when it waited for a processor that another program had, and when a
-  rate was not held.
+- **`<` before a time:** over half of this P50, P90 or P99 is the program's own delay: a
+  request had its place and went out later. The server was faster than that, and nobody
+  can say by how much. `compare.py`, `suite.py` and `connections.py` decide nothing by
+  such a time. So it is with the P99 of a run in which the program itself stood still for
+  1 % of the time.
+- **The program says too** when it waited for a processor that another program had, and
+  when a rate was not held.
 
 The server and the program share one computer, so they take processors from each other. A
 result says nothing about a server that has a computer of its own.
@@ -736,12 +739,12 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (51 cases): what is typed, the first look, and every line of the
+- `load_words_test` (52 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
   fill.
-- `load_course_test` (18 cases): made-up courses and every line on them, also of a run
+- `load_course_test` (19 cases): made-up courses and every line on them, also of a run
   that was ended; the last piece's end for every length up to a day; and what a process
   holds.
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
