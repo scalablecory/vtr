@@ -179,6 +179,9 @@ time, forever. A test that fails only under load is a defect, not a timeout to r
 Moved from phase 13h on 2026-12-14 with the owner's approval (the reorganization,
 change 2), each under a line naming its old parent.
 
+- [ ] `load_course_test` failed once at load 4 beside a build (`server.tool_in_line < 0.1`,
+      2026-12-30), then passed 5 of 5: it asks that no other program takes the tool's
+      processor within 300 ms. It should compare both sides, not one with a fixed number.
 - [ ] `hello_web_link_local_qemu` failed once on the Windows PC at load 35 (2026-12-28):
       the firmware took 31.8 s to start the image, the address was on the console 2 s
       later, and the test had given up by 40 s. It counts from QEMU's start; wanted: from

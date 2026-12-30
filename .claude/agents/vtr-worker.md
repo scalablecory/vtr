@@ -286,6 +286,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A failure is reported with the step and the settings in which it came, read from the
   command, not with the name of the row. The output of one that stays unexplained is kept
   until its item is closed, and the item says where.
+- Who puts a fault on another program (a server, Windows, the network) also says what ours
+  did in that moment, read from the code. Numbers alike for unrelated programs are the
+  tool's until shown otherwise: run it against something that does nothing.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
