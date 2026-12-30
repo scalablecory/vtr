@@ -75,5 +75,8 @@ Usage guide unchanged: `web::serve` asks for these, and a program does not.
 - `run_cores.hpp`: the threads of `net::run_on_every_core` and how they begin and end, for
   each system that has threads.
 Usage guide unchanged: programs call it by the system's header.
+- `core_parts.hpp`: `core()` and the counted stream, out of `on_core.hpp`, so that a
+  machine without threads has them. `every_core.hpp` includes `on_core.hpp` no more.
+Usage guide unchanged: programs include neither.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.

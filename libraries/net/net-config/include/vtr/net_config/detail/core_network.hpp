@@ -18,7 +18,7 @@
 #include <vtr/io/address.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
-#include <vtr/net/on_core.hpp>
+#include <vtr/net/core_parts.hpp>
 #include <vtr/net/together.hpp>
 #include <vtr/net_config/detail/core_card.hpp>
 #include <vtr/net_config/detail/crew.hpp>

@@ -42,6 +42,8 @@ Footprint gate: `network_footprint`
   clocks, for those who write a neighborhood.
 - `include/vtr/net/every_core.hpp`: what a program on every core may be given (`one_each`,
   `at_most`), and what does not compile. The call itself is each system's.
+- `include/vtr/net/core_parts.hpp`: `core()` and a counted stream, whatever the cores are
+  made of; an image's cores have them too.
 - `include/vtr/net/on_core.hpp`: the network of one core, with `core()` and listeners that
   all cores share.
 - `include/vtr/net/run_cores.hpp`: the call itself, for who writes it for a system that has

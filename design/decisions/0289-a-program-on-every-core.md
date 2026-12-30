@@ -6,7 +6,8 @@
 - Governs: `libraries/core/sync/`, `libraries/net/network/`,
   `libraries/net/network-testing/`, `libraries/net/http2/`, `libraries/net/web-server/`,
   `libraries/net/netstack/`, `libraries/net/net-config/`, `hal/linux/net-linux/`,
-  `hal/windows/net-windows/`, `hal/windows/iocp/`
+  `hal/windows/net-windows/`, `hal/windows/iocp/`, `platforms/x86_64-uefi/`,
+  `platforms/aarch64-uefi/`, `examples/every-core/`
 
 ## Context
 

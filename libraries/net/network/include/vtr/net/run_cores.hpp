@@ -9,12 +9,19 @@
 #include <cstdint>
 #include <exception>
 #include <new>
+#include <optional>
 #include <tuple>
 #include <utility>
 #include <vector>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/cancel.hpp>
 #include <vtr/net/detail/doors.hpp>
 #include <vtr/net/every_core.hpp>
+#include <vtr/net/on_core.hpp>
+#include <vtr/net/run.hpp>
 
 namespace vtr::net::detail {
 
@@ -69,6 +76,57 @@ void run_on_threads(doors<System>& all, core_body body, void* with) {
     all.quit();
     keeper.join();
   }
+}
+
+template <class System, class... Given>
+using network_of_core = network_for<on_core<System>, Given...>;
+
+// One core's part, on its own thread: makes its network, and then does as net::run, but that what
+// the core has of its own ends between what was spawned and what nobody counts. What the program
+// throws is everybody's end, at once: what it spawned may wait for the stop.
+template <class System, class Program, class... Kept>
+void run_one_core(doors<System>* all, std::size_t index, const Program& program,
+                  std::tuple<Kept...>& given) {
+  using network = network_of_core<System, Kept...>;
+  static_assert(!works_beside<network>);
+  network net(all, index);
+  exec::executor& loop = net.loop();
+  std::exception_ptr failure;
+  {
+    std::optional<given_here<network, Kept...>> own;
+    std::optional<task<void>> work;
+    try {
+      own.emplace(net, given);
+      work.emplace(own->start(net, program));
+    } catch (...) {
+      failure = std::current_exception();
+    }
+    if (work) {
+      work->handle().resume();
+      exec::event_loop(loop, [&] { return work->done(); }, net);
+      failure = std::exchange(work->handle().promise().failure, nullptr);
+    }
+    const auto alone = [&] { return loop.stats().live_tasks == 0; };
+    if (!failure) {
+      exec::event_loop(loop, alone, net);
+    } else {
+      if (all != nullptr)
+        all->failed(failure);
+      net.core().end_all();
+      {
+        io::cancel_source late;
+        const exec::executor::deadline limit(loop, late, loop.now() + leave_within);
+        exec::event_loop(loop, [&] { return late.requested() || alone(); }, net);
+      }
+      if (!alone())
+        left_running(failure);
+    }
+  }
+  run(net, [&](network& /*here*/) -> task<void> {
+    if (failure)
+      std::rethrow_exception(std::exchange(failure, nullptr));
+    return []() -> task<void> { co_return; }();
+  });
 }
 
 // net::run_on_every_core of `System`, on `cores.cores` of its `usable` cores at most. `threads`
