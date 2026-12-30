@@ -313,6 +313,58 @@ TEST_CASE(
   }
 }
 
+TEST_CASE("quic slots: for want of memory a handshake of which nothing could be read ends too, "
+          "in silence") {
+  growing server;
+  endpoint& ep = *server.ep;
+  first_flight broken(30, server.now), other(31, server.now), comes(21, server.now);
+  broken.bytes.back() ^= std::byte{1};
+  connection* const its = server.comes(broken.bytes, 10).conn;
+  REQUIRE(its != nullptr);
+  REQUIRE(its->statistics().packets_received == 0u);
+  server.now += time::milliseconds(1);
+  connection* const next = server.comes(other.bytes, 11).conn;
+  REQUIRE(next != nullptr);
+  server.now += endpoint::unproven_for;
+  server.has_memory = false;
+  const auto got = comes_with_a_proof(server, comes, 1);
+  CHECK(!got.accepted);
+  CHECK_EQ(got.reply, 0u); // nobody is told: the client comes again
+  CHECK_EQ(ep.statistics().put_off, 1u);
+  CHECK_EQ(ep.statistics().evicted, 1u);
+  CHECK(its->state() == conn_state::idle);
+  CHECK(next->state() == conn_state::handshaking);
+  CHECK(ep.consistent());
+}
+
+TEST_CASE("quic slots: a handshake whose client answered from its address ends for nobody") {
+  growing g;
+  g.grows = false;
+  // The server's part is too long for one datagram, so the first answer is no Finished.
+  g.slots[0]->tls = fake_tls({.side = role::server, .seed = 7, .padding = 2000});
+  first_flight a(21, g.now), comes(22, g.now);
+  connection* const its = g.comes(a.bytes, 1).conn;
+  REQUIRE(its != nullptr);
+  std::array<std::byte, 1500> out{};
+  const auto first = its->send(out, g.now);
+  REQUIRE(first.size != 0);
+  a.c.receive(std::span(out).first(first.size), addr(2, 443), 0, g.now);
+  auto answer = a.next(g.now);
+  REQUIRE(!answer.empty());
+  CHECK_EQ(g.ep->unproven(), 1u);
+  CHECK(g.comes(answer, 1).conn == its);
+  REQUIRE(its->address_validated());
+  REQUIRE(its->state() == conn_state::handshaking);
+  CHECK_EQ(g.ep->unproven(), 0u);
+  g.now += endpoint::unproven_for;
+  const auto got = comes_with_a_proof(g, comes, 2);
+  CHECK(!got.accepted);
+  CHECK_EQ(got.evicted.host_len, 0u);
+  CHECK(its->state() == conn_state::handshaking);
+  CHECK_EQ(g.ep->statistics().evicted, 0u);
+  CHECK(g.ep->consistent());
+}
+
 TEST_CASE("quic slots: without a time for handshakes one still gives way after what has closed") {
   growing g(time::duration::zero());
   g.add();

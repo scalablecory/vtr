@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A failure to open, bind or set up a socket carries Windows' own number, as `detail()` in
+  the domain "Windows" (`windows_code`). `code()` and `what()` are as they were.
+Usage guide unchanged: a program that asks for the number has it from the failure.
 - A usage guide, `USAGE.md`, and its examples: an order desk where a browser or `curl.exe`
   orders, served on one thread, clients that say nothing, hang up or break off, work on
   another thread and Ctrl+C, what a connection takes from memory, and what the common

@@ -38,8 +38,9 @@ namespace vtr::net {
 //   stopped after it began ends with what has arrived, or with the peer's end, and as `canceled`
 //   only when there was neither: so a kept connection is asked whether it is still silent. A read
 //   whose stop was asked for before it began is `canceled` and takes nothing.
-// - `listen(at)`: a listener; `at` with the port 0 takes a free one. Throws `state_conflict`
-//   (`address_in_use`) for a port that is taken.
+// - `listen(at)`: a listener; `at` with the port 0 takes a free one, which on Linux and Windows
+//   UDP has free too (vtr/net/free_port.hpp). Throws `state_conflict` (`address_in_use`) for a
+//   port that is taken.
 // - `bind(at)`: a UDP socket, throwing as listen does. A network that serves many clients over one
 //   also has `hold_datagrams(socket, bytes, room)`: the socket holds so many bytes of the datagrams
 //   that come while the program is busy; empty, or a line for a person, which may lie in `room`,

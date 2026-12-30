@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `card::tx_places()` and `tx_in_flight()`: how many frames it has places for, and how
+  many are taken, for a machine whose cores share the card (`net::many_core_board`).
+Usage guide unchanged: the network asks, and a program does not.
 - `vtr/e1000/card.hpp` (decision 0246): `card`, with `e1000e_card` and `igb_card`, an Intel
   card that starts in one call over a `pci::host`, throws in words, sleeps until the card
   interrupts, and notices when it is gone. `vtr/e1000/testing/sim_pc.hpp` is a simulated

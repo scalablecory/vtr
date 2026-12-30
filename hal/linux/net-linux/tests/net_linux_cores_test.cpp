@@ -636,7 +636,8 @@ TEST_CASE("net-linux cores: a UDP port of all cores passes the contract suite") 
   for (const char* const name : net::testing::shared_port_case_names) {
     const auto report = net::testing::run_shared_port_case(run, name);
     if (!report.ok())
-      std::printf("%s: %s\n", name, report.expr);
+      std::printf("%s: %s: %s (%s %u)\n", name, report.expr, report.what, report.domain,
+                  report.detail);
     CHECK(report.ok());
   }
 }

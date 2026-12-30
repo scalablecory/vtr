@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `web::port{0}` with `web::h3` starts on Linux and Windows whatever UDP ports others
+  have: the port is one that is free for TCP and UDP. Windows keeps blocks of numbers back
+  for UDP, and a server that got one of them did not start.
+Usage guide unchanged: the call is the same.
 - `web::h3` on every core of a computer without an operating system. There a port from
   49152 on is refused at the start with several cores (`cores_error::h3_port_too_high`, in
   the place of `h3_on_one_core`). A network of several cores without `bind_beside` does not

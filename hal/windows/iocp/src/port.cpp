@@ -160,6 +160,13 @@ io::error from_win32(std::uint32_t code) noexcept {
     return io::error::io_failure;
   }
 }
+errc to_errc(windows_code code) noexcept {
+  const auto number = static_cast<std::uint16_t>(code);
+  return number == WSAEACCES ? errc::address_in_use : from_win32(number);
+}
+const char* describe_windows_code(std::uint16_t code) noexcept {
+  return errc_name(to_errc(static_cast<windows_code>(code)));
+}
 
 // --- addresses ----------------------------------------------------------------------------
 

@@ -368,6 +368,12 @@ public:
   [[nodiscard]] std::uint16_t tx_in_flight() const noexcept {
     return ring_count(tx_clean_, tx_tail_, txn_);
   }
+  // The same after a look at what the card has sent since, whose leases are released.
+  std::uint16_t look_in_flight() noexcept {
+    if (ready_)
+      reclaim_tx();
+    return tx_in_flight();
+  }
   // Whether init's ring memory is mapped for the device (from init until shutdown).
   [[nodiscard]] bool memory_mapped() const noexcept { return !mem_.empty(); }
 
