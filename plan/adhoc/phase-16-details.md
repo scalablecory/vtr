@@ -99,6 +99,36 @@ sender, up to a bound, and goes back when the memory is wanted. The smaller step
 for each listener and each connect. First a trial with a larger size for the whole stack,
 to see what it is worth.
 
+## What a duplicate ACK is with SACK
+
+With SACK, a duplicate ACK is one that SACKs something new, whatever else it says (RFC
+6675 2). Our TCP uses RFC 5681's definition there too: an ACK that says nothing. So three
+ACKs that report nothing new start a fast retransmit and halve the window, and one that
+SACKs new data beside another window, data or a new acknowledgment is not counted. A probe
+shows it; no real run has shown harm by it.
+
+RFC 6675's definition is built on the branch `tcp-duplicate-ack`, with tests, documents
+and matrix rows. It is not for main, since a download over a lossy line gets slower. A
+simulated megabyte, 20 ms each way, the mean seconds of the same 1,000 seeds (2026-12-30):
+
+| What counts as a duplicate ACK with SACK | 1 % lost | 3 % | 10 % |
+|---|---|---|---|
+| RFC 5681's definition (main) | 2.56 | 6.35 | 34.55 |
+| RFC 6675's | 2.71 | 6.87 | 35.89 |
+| RFC 6675's, but none that acknowledges new data | 2.56 | 6.39 | 34.50 |
+| RFC 6675's, with a larger flight to halve (76b107e5a) | 2.59 | 6.53 | 36.05 |
+
+So the ACKs that acknowledge new data and SACK more at once are what costs. The number of
+recoveries is the same, 5.4 and 5.5 at 1 %. A part of the cause is that `flight_at_dup_`
+is read at the first duplicate, here before that ACK lets new data out, and half of it is
+the new window. Counting that data brings back most of the loss at 1 % and some two thirds
+at 3 %. The rest is not explained. Not looked at: that such an ACK can start recovery
+itself, before its new data has gone, and that it counts towards limited transmit.
+
+Done when RFC 6675's definition holds and the times at 1 and 3 % are no longer than main's
+over the same seeds. The test program is `examples/tcp_loss.cpp` with 1,000 seeds, from
+100,001 on. Seven mutation entries for it have still to be written into the spec.
+
 ## `stack::poll()` in turns of a millisecond
 
 Built on 2026-12-29 (ef64c8027) and taken out on 2026-12-30: it did not cure what it was

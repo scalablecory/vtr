@@ -40,13 +40,14 @@ costs that no trace asks for stay in 12k, 12j and 17.
         ([detail](adhoc/phase-16-details.md#what-a-longer-stall-costs)).
   - [ ] The shop's image on one core answers 2,430 requests a second with 10,000
         connections by h2 on Hyper-V, and 11,000 with 32; by HTTP/1.1 14,053 with 10,000.
-        Not the handshakes, which are over before the count begins, and not TLS alone: h2c
-        is as slow. A trace to take
+        Not the handshakes, and not TLS alone. A trace to take
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
   - [ ] A receive window that grows with its reader; TCP timers due at once in turns
         ([detail](adhoc/phase-16-details.md#a-receive-window-that-grows)).
+  - [ ] RFC 6675's duplicate ACK slows a lossy line
+        ([detail](adhoc/phase-16-details.md#what-a-duplicate-ack-is-with-sack)).
   - [x] A QUIC server takes what waits at its socket into memory of its own while it works, every 0.1 ms... (done: plan/done/phase-16-performance-loop.md)
     - [ ] A client that says goodbye in a datagram that gets lost holds its place until
           the idle timeout. Whether a full server should send a PING to who has been
