@@ -20,7 +20,8 @@ the lead's messages are lost with it. This file stays.
   "done" beside what is finished. A list of what is still to run (mutation entries that a
   gate names) goes there as the tool printed it, not retold.
 - After each summary, and before a gate or the report, read it again, with `git log
-  origin/main..` and `git status`, before you go on. It wins over your memory of it.
+  origin/main..` and `git status`, before you go on. It wins over your memory of it. The
+  report answers each question that stands in it.
 
 ## Limits that always hold
 
@@ -272,7 +273,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   party's state against each event, for a remedy that changes what a call means to others
   (another core, another program, the next call), also when a finding or the lead proposed
   it. The second repair in one state machine waits for its table of states and events, with
-  a test named in each cell.
+  a test named in each cell; so does the first one that changes who gets the last of
+  something, or who goes first. When turns, flags and pauses keep failing there, divide by
+  count.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
