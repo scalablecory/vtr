@@ -15,6 +15,11 @@ Usage guide unchanged: a program sees no difference.
   silent when one answer was a second late, and so did one whose answers waited unread
   because the program had computed for that long.
 Usage guide unchanged: it says of a late answer only that it is a miss.
+- Fixed: a server that was asked for more than it could answer gave most answers too late,
+  to nobody. `get` and `find` are now a miss at once while the oldest answer is late, and
+  ask again when it has come; they sent on for a second more before. Fills and removals are
+  sent as before. A program whose server is always further away than `within` finds nothing,
+  as before, and gives a larger `within`.
 - `vtr/memcached/wire.hpp`: the meta commands of memcached 1.6 without I/O.
 - `vtr/memcached/testing/`: a made-up server, and `beside`, which runs a program next to
   it.

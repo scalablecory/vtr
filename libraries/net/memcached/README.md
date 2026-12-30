@@ -72,9 +72,20 @@ connection, where the answer is read and dropped. Once an answer is late and not
 all came for as long as a call waits, calls are a miss at once, and nothing more is sent
 until the server says something. The connection ends when the server owes an answer and
 has completed none for as long as a call waits and a second more, and one that does not
-open after five. A server that is late with each answer, but gives them, keeps it; while
-its oldest answer is a second late, calls are a miss at once, so that no line grows behind
-it. A program that computed for so long that the answers wait to be read does not take
+open after five. A server that is late with each answer, but gives them, keeps it.
+
+While its oldest answer is late, `get` and `find` are a miss at once: sent, they would
+wait behind it and come late too, and a server that is asked for more than it can do would
+give nearly every answer to nobody. `fill`, `remove` and `remove_surely` are sent all the
+same, since they do good when they come late, until the oldest answer is late by a second
+more; so no line grows behind such a server. The first `get` after that answer asks again.
+So a server that is too slow is asked about once for each answer that it gives, and one
+that has become fast is noticed with the first. When the way to the server always takes
+longer than `within`, as to another continent, nothing is ever found in time: the program
+then gives a larger one (`.within = 1_s`). `cache_stats::unanswered` shows it: it grows
+with almost every call although `connected` is true.
+
+A program that computed for so long that the answers wait to be read does not take
 that for silence: it reads first, for half a second.
 
 Each connection begins with a command of its own, whose answer shows that a memcached is
@@ -169,7 +180,7 @@ the values found; so a small value that is kept keeps 16 KiB.
 - `memcached_cache_test` (26 cases): the calls, who may fill, and what ends the program.
 - `memcached_orders_test` (2 cases): every order in which programs ask, read, change,
   remove and fill, with the server standing still for each stretch of it.
-- `memcached_trouble_test` (28 cases): a server that is away, silent, slow, full, started
+- `memcached_trouble_test` (30 cases): a server that is away, silent, slow, full, started
   again or no memcached; late answers, and callers that leave.
 - `memcached_line_test` (8 cases): when a connection is given up, also by a program that
   computed for seconds.

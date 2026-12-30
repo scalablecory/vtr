@@ -93,18 +93,22 @@ TEST_CASE("memcached-line: a server that is late with each answer, and gives the
   CHECK(!it.on.closing());
 }
 
-TEST_CASE("memcached-line: nothing more is asked while the oldest answer is late by a second") {
+TEST_CASE("memcached-line: nothing more is asked while the oldest answer is late by a second, and "
+          "no get while it is late at all") {
   driven_line it;
   for (int i = 1; i < 12; ++i)
     it.asks();
   for (int i = 1; i <= 12; ++i) {
     it.goes_on(milliseconds(250));
+    CHECK_EQ(it.on.is_late(), i >= 4);
     CHECK_EQ(it.on.is_quiet(), i >= 8); // from two seconds on, though it was heard just before
     it.answers();
   }
   CHECK(!it.on.is_quiet());
+  CHECK(!it.on.is_late());
   it.asks();
   CHECK(!it.on.is_quiet());
+  CHECK(!it.on.is_late());
 }
 
 TEST_CASE("memcached-line: a part of an answer does not keep the line") {

@@ -8,13 +8,16 @@
 // end. The call that waits for it lies in its caller's frame, and leaves the place when it goes:
 // the answer is read there and dropped, so nobody else can get it.
 //
-// What a line holds has these bounds. A call waits for `within`. Once the server owes an answer
-// for that long, and said nothing for that long, the line is quiet: the keeper sends nothing more
-// on it. It is quiet too while the oldest answer is late by `patience` as well, whatever comes: so
-// the list does not grow behind a server that says a little from time to time. The line ends when
-// no answer was completed for `within` and `patience`. A fill is not taken while a write has been
-// under way for a quarter of `within`, nor while more waits than one of the largest values. So of
-// values there are never more here than two of the largest, and as much again on its way.
+// What a line holds has these bounds. A call waits for `within`. Once the server owes an answer for
+// that long the line is late: the keeper sends no get on it, or a server that gets more than it can
+// answer would give each answer too late. What changes something is sent, since it does good when
+// it comes late. When the server also said nothing for that long the line is quiet: nothing more is
+// sent on it. It is quiet too while the oldest answer is late by `patience` as well, whatever
+// comes: so the list does not grow behind a server that says a little from time to time. The line
+// ends when no answer was completed for `within` and `patience`. A fill is not taken while a write
+// has been under way for a quarter of `within`, nor while more waits than one of the largest
+// values. So of values there are never more here than two of the largest, and as much again on its
+// way.
 //
 // An answer can be late because the program itself computed: then it is there and was not read. So
 // before the line ends it looks twice, half a `patience` apart, and a look that comes later than
@@ -123,7 +126,9 @@ public:
   [[nodiscard]] bool is_open() const noexcept { return open_; }
   // It owes the answer to a call, whether somebody waits for that or not.
   [[nodiscard]] bool is_busy() const noexcept { return owes_.size() > (proven_ ? 0U : 1U); }
-  // Whoever asks now would wait in vain, most likely.
+  // The oldest answer is late, so one to a get asked now would come late too, most likely.
+  [[nodiscard]] bool is_late() noexcept;
+  // Nothing at all is to be sent now.
   [[nodiscard]] bool is_quiet() noexcept;
   // It takes no value now: what is being written does not get away, or more waits already than one
   // of the largest values.

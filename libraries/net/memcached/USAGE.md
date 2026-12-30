@@ -287,8 +287,9 @@ could have ended in between, and would be good again for five minutes.
 - The console says so, once a minute at most, and says when the server answers again.
   `cache.stats()` counts the same for a page of yours: `unanswered`, `refused`, and
   `last_trouble` with `memcached::describe`.
-- A server far away needs more time than 100 ms: `.within = 1_s`. A page that asks ten
-  times one after the other can then take ten seconds with a slow one.
+- A server far away needs more time than 100 ms: `.within = 1_s`. Without it nothing is
+  found there, and `stats().unanswered` grows although `connected` is true. A page that
+  asks ten times one after the other can then take ten seconds with a slow one.
 - A key with a blank in it, or of more than 250 bytes, throws `vtr::invalid_argument`:
   "a key has 1 to 250 bytes, without blanks and control characters".
 - A value of more than 1 MiB is not kept, by memcached's own usual limit. Another limit is
