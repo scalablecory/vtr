@@ -170,6 +170,14 @@ public:
   task<io::outcome<machine_stream>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   machine_listener listen(const io::ipv6_endpoint& at);
   socket_type bind(const io::ipv6_endpoint& at);
+  // For a server that has one socket for all its clients: `on` holds `bytes` of the datagrams that
+  // come while the program is busy, each counted as the 2 KiB of its frame; a new socket holds
+  // eight. It can be somewhat more than `bytes`: 4.3 MiB for 4 of datagrams of 2,020 bytes, and a
+  // datagram put together from fragments takes up to 128 KiB. The memory is taken as they come, and
+  // only while there is enough for the rest of the machine (udp_socket::hold_datagrams). Empty, or
+  // a line for a person when there is none.
+  [[nodiscard]] std::string_view hold_datagrams(socket_type& on, std::size_t bytes,
+                                                std::span<char> room = {}) noexcept;
   [[nodiscard]] resolver_type resolver() { return resolver_type(*this); }
   // The processor's instructions for AES-GCM, where the card says them.
   [[nodiscard]] static auto crypto_features() noexcept

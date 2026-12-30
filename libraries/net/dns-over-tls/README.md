@@ -106,10 +106,11 @@ RFC 7858 4.2 pins them; `.exactly` takes one certificate. A server found by its 
 DNSSEC. DNS over HTTPS and QUIC.
 
 ## Verification
-`dns_over_tls_test` (16 cases) runs programs on a made-up network whose own name servers
+`dns_over_tls_test` (17 cases) runs programs on a made-up network whose own name servers
 are silent: each finished call that takes a name, what reaches `main` for each way in
 which a server cannot be had, a clock that is not set, the hosts file, wrong lists of
-servers, and that AES asks what the processor has. `dns_over_tls_connections_test` (24
+servers, that AES asks what the processor has, and that a server's socket holds what the
+network below is asked to hold. `dns_over_tls_connections_test` (24
 cases) has servers that answer late, in another order, in pieces, too long, not at all or
 to what nobody asked, that hang up, read nothing or are not there, and 300 random evenings
 with two of them, after each of which all is well again. `dns_over_tls_memory_test` (1

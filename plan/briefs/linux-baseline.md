@@ -58,6 +58,10 @@ without root, a service or a new package source. Deleting the folder removes it.
 Their files, sources and SHA-256 are in [the record of the PC's
 installs](../done/phase-12r-benchmark-suite.md#for-the-owner-alone): compare each sum
 before you take a file apart. When a library of the system is missing, `build` names it.
+A build may be stopped at any time and given again. Keep the folder where nothing cleans
+up: cargo does not see that an unpacked crate has lost files (in Windows' folder for
+temporary files it happened, and Tokio's program did not link). If Tokio's build names
+missing files, delete `cargo/registry/src` in it, and cargo unpacks the crates again.
 
 **ASP.NET Core's two programs come from the PC,** since they are built with Windows' .NET
 SDK. They bring their runtime and MsQuic. With the same commit checked out on both:

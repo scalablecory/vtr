@@ -3,7 +3,8 @@
 - Status: proposed
 - Date: 2026-12-29
 - Phase: 12r (batch 4)
-- Governs: libraries/core/cache (new), `benchmarks/suite/servers/vtr/`
+- Governs: libraries/core/cache (new), `benchmarks/suite/servers/vtr/`,
+  `benchmarks/suite/techempower.md`
 
 ## Context
 

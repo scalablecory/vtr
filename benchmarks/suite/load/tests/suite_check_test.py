@@ -5,7 +5,9 @@ tried again after a server ended, and what the table says. No server and no data
 Usage: suite_check_test.py
 """
 import contextlib
+import io
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -31,18 +33,24 @@ def right():
     out['began'] = out['shop']['began'] = '2027-01-05T10:00:30Z'
     for each in out['loads'][0]['runs']:
         each.update(server_share=0.5, databases_share=0.1, server_memory=1000)
+    for load in out['loads']:  # the load tool leaves out what was not asked for (result.cpp)
+        load['asked'] = {name: its for name, its in load['asked'].items() if its is not None}
     return out
 
 
 class MadeUp(suite_check.Part):
     """`dies` has the calls, by their number, after which the server is gone; `refuses` the starts
-    that fail. `does` makes the call, or leaves the result out."""
+    that fail. `does` makes the call, or leaves the result out. `warms` is the result of each piece
+    of a warm-up."""
+    warms = right()
 
     def __init__(self, folder, name='tokio', dies=(), refuses=(), does=None):
         super().__init__(folder, name, {}, *LANE)
         self.dies, self.refuses, self.does = dies, refuses, does
         self.starts, self.calls, self.programs = [], [], []
         self.made.running, self.made.call_load = self.running, self.call_load
+        self.warmed, self.rates = [], []  # of each piece of a warm-up: the call, and what it gave
+        self.made.until_warm = lambda piece: self.rates.extend(piece() for _ in range(2))
 
     @contextlib.contextmanager
     def running(self, _):
@@ -55,6 +63,10 @@ class MadeUp(suite_check.Part):
             pid=os.getpid(), poll=lambda: 1 if len(self.calls) in self.dies else None))
 
     def call_load(self, _, way, said, options, patience):
+        if options[options.index('--seconds') + 1] == '8':  # a piece of a warm-up
+            self.warmed.append((way, options))
+            suite.keep_json(options[-1], self.warms)
+            return
         self.calls.append((way, options[1]))
         said.write('Warming up.\nload: 127.0.0.1:2000%d has no such page\nIt needs a server.\n' %
                    len(self.calls))
@@ -101,7 +113,7 @@ class Test(unittest.TestCase):
 
     def test_a_busy_computer_is_no_fault_and_a_broken_rule_is_one(self):
         self.assertEqual(self.fault(lambda load: load.update(doubts=[
-            'the tool stood in line', 'not warmed up', 'rate not held'])), '')
+            'the tool stood in line', 'not warmed up', 'the tool was late'])), '')
         for doubt in ('the server broke a rule', 'at most 1 at once on a connection',
                       'connections ended with an error'):
             self.assertEqual(self.fault(lambda load, doubt=doubt: load.update(
@@ -223,7 +235,207 @@ class Test(unittest.TestCase):
                                        ('me', (1,), 'it was held up', 1)):
             part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=busy)
             part.run([row], ['h2'])
-            self.assertEqual((part.cells, len(part.calls)), ({row + ' h2': why}, calls))
+            self.assertEqual((part.cells[row + ' h2'], len(part.calls)), (why, calls))
+
+    def missing_its_mark(self, row, *looks):
+        """A cell whose load tool, call after call, gives for each share (or 0) what it measured, or
+        None: as it was asked. The cell's text, and the shares that each call looked for."""
+        asked = []
+
+        def measure(file):
+            its = right()
+            load = its['loads'][0]
+            its['loads'] = []
+            for share in asked[-1] or [0]:
+                used, *doubts = looks[len(asked) - 1].get(share) or [share / 100 or 0.5]
+                its['loads'].append({**load, 'doubts': ['the tool was late', *doubts],
+                                     'asked': {**load['asked'], 'rate': 1000,
+                                               **({'server_cpu': share, 'seconds': 4}
+                                                  if share else {})},
+                                     'runs': [{**load['runs'][0], 'server_share': used}]})
+            suite.keep_json(file, its)
+        part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=measure)
+        call = part.made.call_load
+
+        def noted(shop, way, said, options, patience):
+            if options[options.index('--seconds') + 1] != '8':
+                asked.append([int(share) for share in options[options.index(
+                    '--server-cpu') + 1].split(',')] if '--server-cpu' in options else [])
+            call(shop, way, said, options, patience)
+        part.made.call_load = noted
+        part.run([row], ['h2'])
+        return part.cells[row + ' h2'], asked
+
+    def test_a_share_that_missed_its_mark_is_looked_for_once_more_and_else_a_fault(self):
+        off = [0.924, 'not the share asked for']
+        # The two that were right are not looked for again.
+        self.assertEqual(self.missing_its_mark('shares', {75: off}, {}), ('', [[25, 50, 75], [75]]))
+        self.assertEqual(self.missing_its_mark('shares', {25: off, 75: off}, {25: off}),
+                         ('25 % was asked for and 92.4 % measured', [[25, 50, 75], [25, 75]]))
+        both = self.missing_its_mark('shares', {25: off, 75: off}, {
+            25: [0.3, 'not the share asked for'],
+            75: [1.0, 'rate not held', 'not the share asked for', 'the tool stood in line']})[0]
+        self.assertEqual(both, '25 % was asked for and 30.0 % measured; 75 % was asked for and '
+                               '100.0 % measured, 1,000 requests a second were asked for and 1,250 '
+                               "answered, other programs ran on the load tool's processors")
+
+    def test_before_a_share_is_looked_for_again_the_server_is_warmed_up_and_it_lasts_longer(self):
+        seen, longer = [], []
+
+        def misses(file):
+            its = right()
+            its['loads'] = [{**its['loads'][0], 'doubts': ['not the share asked for'],
+                             'asked': {**its['loads'][0]['asked'], 'server_cpu': share}}
+                            for share in (25, 50, 75)]
+            suite.keep_json(file, its)
+
+        def tried(row):
+            part = MadeUp(tempfile.mkdtemp(dir=self.folder), does=misses)
+            call = part.made.call_load
+
+            def noted(shop, way, said, options, patience):
+                longer.append('--seconds-at-most' in options and
+                              options[options.index('--seconds-at-most') + 1])
+                seen.append((options[options.index('--seconds') + 1], '--server-cpu' in options,
+                             len(part.warmed), patience))
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run([row], ['h2'])
+            return part
+        part = tried('shares')
+        # The search for one share again: 2 of two seconds at full load, 14 looks as long and 2 of
+        # eight, 8 and 5 more of these for an uneven server, the run of up to 20, and two seconds
+        # from one to the next.
+        again = 2 * 2 + 3 * (22 * 2 + 7 * 8 + 20) + 2 * (2 + 3 * (22 + 7 + 1))
+        self.assertEqual(longer, [False, False, False, '20'])
+        self.assertEqual(seen, [('1', True, 0, 177), ('8', False, 0, 90), ('8', False, 1, 90),
+                                ('4', True, 2, again)])
+        way, options = part.warmed[0]
+        self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
+        done = right()['loads'][0]['runs'][0]['done_in_time']
+        self.assertEqual(part.rates, [(done / 8, False)] * 2)
+        self.assertEqual([name for name in os.listdir(part.folder) if 'warm-up' in name],
+                         ['tokio-shares-h2-warm-up.txt'])
+        seen.clear()
+        self.assertEqual((tried('me').warmed, len(seen)), ([], 1))
+
+    def test_a_warm_up_without_a_run_leaves_the_first_reason(self):
+        self.addCleanup(setattr, MadeUp, 'warms', MadeUp.warms)
+        MadeUp.warms = {**right(), 'loads': [{**right()['loads'][0], 'runs': []}]}
+        self.assertEqual(self.missing_its_mark('shares', {75: [0.924, 'not the share asked for']}),
+                         ('75 % was asked for and 92.4 % measured', [[25, 50, 75]]))
+
+    def test_a_rate_that_was_not_held_is_asked_once_more_and_else_a_fault(self):
+        slow = [0.5, 'rate not held']
+        self.assertEqual(self.missing_its_mark('me-rate', {0: slow}, {}), ('', [[], []]))
+        self.assertEqual(self.missing_its_mark('me-rate', {0: slow}, {0: slow}), (
+            '1,000 requests a second were asked for and 500 answered', [[], []]))
+        self.assertEqual(self.missing_its_mark('shares', {50: slow}, {50: slow}), (
+            'at 50 % 1,000 requests a second were asked for and 1,250 answered',
+            [[25, 50, 75], [50]]))
+
+    def test_the_page_says_how_long_the_second_run_at_a_share_was(self):
+        def measure(file):  # 50 % misses at first, and then takes 17 s
+            its = right()
+            load, again = its['loads'][0], len(part.calls) == 2
+            its['loads'] = [
+                {**load, 'doubts': [] if again or share != 50 else ['not the share asked for'],
+                 'asked': {**load['asked'], 'server_cpu': share, 'seconds': 17 if again else 1}}
+                for share in ((50,) if again else (25, 50, 75))]
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=measure)
+        part.run(['shares'], ['h2'])
+        self.assertEqual(part.cells['shares h2'], '')
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertEqual(lines[-1], 'Tokio, shares, h2: 50 % for 17 s')
+        part = MadeUp(self.folder, does=lambda file: None)  # tried again, without a second run
+        part.run(['shares'], ['h2'])
+        self.assertNotIn('for 17 s', str(suite.read_json(part.file)))
+
+    def test_a_share_missed_in_a_longer_run_is_told_with_how_often_chance_does_it(self):
+        load = right()['loads'][0]
+
+        def said(share, seconds):
+            load.update(doubts=['not the share asked for'],
+                        asked={**load['asked'], 'server_cpu': share, 'seconds': seconds})
+            return suite_check.missed_by(load).removeprefix(
+                '%d %% was asked for and 50.0 %% measured' % share)
+        self.assertEqual(said(25, 4), '')
+        chance = (' (its share moves by itself from second to second, so a run took %d s, and by '
+                  'chance alone still misses up to %d times in 100)')
+        self.assertEqual(said(25, 5), chance % (5, 12))
+        self.assertEqual(said(75, 20), chance % (20, 4))
+
+    def test_a_fault_of_the_check_itself_ends_no_other_cell(self):
+        def strange(file):
+            its = right()
+            if len(part.calls) == 2:
+                del its['loads'][0]['doubts'], its['loads'][0]['report']
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=strange)
+        self.addCleanup(setattr, suite_check.readable, 'read', suite_check.readable.read)
+        suite_check.readable.read = suite.read_json  # which takes a file with a hole
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            part.run(['me', 'two'], ['http1', 'h2', 'h3'])
+        self.assertIn('Traceback', said.getvalue())
+        self.assertEqual(part.cells, {
+            'me http1': '', 'me h2': "the check itself failed: KeyError('doubts')", 'me h3': '',
+            'two http1': '', 'two h2': '', 'two h3': ''})
+        self.assertEqual(len(part.starts), 2)  # the server went on
+
+    def test_a_start_that_breaks_leaves_the_others_their_turn_and_is_told_at_the_end(self):
+        part = MadeUp(self.folder)
+        running = part.made.running
+
+        @contextlib.contextmanager
+        def ends_badly(name):
+            with running(name) as shop:
+                yield shop
+            if len(part.starts) == 1:
+                raise suite.Cannot('the databases did not end')
+        part.made.running = ends_badly
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertRaisesRegex(suite.Cannot, 'did not end', part.run, ['me', 'two'], ['h2'])
+        self.assertEqual(part.cells, {'me h2': '', 'two h2': ''})
+        part = MadeUp(self.folder)
+
+        @contextlib.contextmanager
+        def silent(_):
+            raise OSError
+            yield  # what makes it a generator
+        part.made.running = silent
+        with contextlib.redirect_stderr(io.StringIO()):
+            part.run(['me'], ['h2'])
+        self.assertEqual(part.cells['me h2'], 'it did not start: OSError()')
+
+    def test_a_cell_that_was_never_tried_is_no_pass_for_the_status_either(self):
+        for what, instead in (('stale_of', lambda *_: []), ('run_parts', lambda *_: whole),
+                              ('lanes', lambda *_, **__: ([[0, 2]], [4]))):
+            self.addCleanup(setattr, suite_check, what, getattr(suite_check, what))
+            setattr(suite_check, what, instead)
+        self.addCleanup(setattr, sys, 'argv', sys.argv)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
+                        {'me h2': '', 'buy h2': ''})
+        never = '%d cells that were asked for were NEVER TRIED (?), so this check is no pass.'
+        for rows, ways, whole, status in (('me,buy', 'h2', True, 0), ('me,buy', 'h2', False, 1),
+                                          ('me,buy', 'h2,h3', True, 1), ('me,db', 'h2', True, 1)):
+            sys.argv = ['suite_check.py', self.folder, '--servers', 'tokio', '--rows', rows,
+                        '--ways', ways]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(suite_check.main(), status, (rows, ways, whole))
+            many = {'me,buy h2,h3': 2, 'me,db h2': 1}.get(rows + ' ' + ways)
+            self.assertEqual('NEVER TRIED' in said.getvalue(), bool(many))
+            if many:
+                self.assertIn(never % many, said.getvalue())
+
+    def test_a_rate_that_was_not_held_is_told_where_no_share_was_asked_for(self):
+        load = right()['loads'][0]
+        self.assertNotIn('server_cpu', load['asked'])  # as the load tool writes it
+        load.update(doubts=['rate not held'], asked={**load['asked'], 'rate': 1000})
+        self.assertEqual(suite_check.missed_by(load),
+                         '1,000 requests a second were asked for and 500 answered')
 
     def test_techempowers_rows_have_a_start_of_their_own_program(self):
         part = MadeUp(self.folder)
@@ -367,9 +579,14 @@ class Test(unittest.TestCase):
             self.assertFalse(good)  # most cells were not tried
             self.assertNotIn('ON LINUX', lines)
             self.assertIn('Hyper-V chooses the processors of its machine: no number of it is to be '
-                          'compared.', lines)
+                          'compared. The machine is an image', '\n'.join(lines))
+            self.assertIn(suite_check.COUNTED[1], lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
+        lines, _ = suite_check.tables_of(self.folder, True, 'hyperv')  # its row, by its own name
+        self.assertEqual([line.split('|')[0].strip() for line in lines if '25,50,75' in line],
+                         ['cached-queries of 35 rows at 25,50,75 %'])
+        self.assertIn('`cached-queries`, not of `me`', suite_check.COUNTED[1])
         # Beside the others once one of these was tried, and in their own table too.
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', True), {'me h2': ''})
         self.assertEqual(titles(), 'vtr Tokio ASP.NET Core vtr on Hyper-V'.split())
@@ -387,6 +604,7 @@ class Test(unittest.TestCase):
         os.remove(suite_check.cells_file(self.folder, 'hyperv', True))
         lines, _ = suite_check.tables_of(self.folder, True)
         self.assertNotIn('Hyper-V', '\n'.join(lines))
+        self.assertNotIn(suite_check.COUNTED[1], lines)
 
     def test_a_machine_has_the_shares_of_its_processor_and_must_say_them(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
@@ -409,6 +627,57 @@ class Test(unittest.TestCase):
             return part.cells['shares h2']
         self.assertEqual(cell(None), 'the load tool does not say: server share')
         self.assertEqual(cell(0.75), '')
+
+    def test_only_the_shares_of_a_machine_get_all_the_tools_processors_and_more_connections(self):
+        def words(server, row):
+            its = suite_check.row_of(server, row)
+            said = its.options
+            return [*(said[said.index(what) + 1] for what in ('--scenario', '--connections')),
+                    its.fills, '25,50,75' in said]
+        self.assertEqual(words('hyperv', 'shares'), ['cached-queries', '128', True, True])
+        self.assertEqual(words('vtr', 'shares'), ['me', '32', False, True])
+        self.assertEqual(words('hyperv', 'me'), ['me', '32', False, False])
+        said = suite_check.row_of('hyperv', 'shares').options  # an answer in one segment
+        self.assertEqual(said[said.index('--count') + 1], '35')
+        self.assertNotIn('--count', suite_check.row_of('vtr', 'shares').options)
+
+    def test_the_load_tool_is_given_as_many_threads_as_it_has_processors_for_a_machine(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        suite.take_machine()
+        self.addCleanup(suite.SERVERS.pop, 'hyperv')
+        for name, threads, scenario in (('hyperv', '3', 'cached-queries'), ('tokio', '1', 'me')):
+            seen = []  # and no share is ever right
+            part = MadeUp(self.folder, name,
+                          does=lambda file: suite.keep_json(file, {**right(), 'loads': []}))
+            part.own = [0, 2, 4, 6]
+            part.made.strayed = lambda shop: False
+            call = part.call_load
+
+            def noted(shop, way, said, options, patience, call=call, seen=seen):
+                seen.append((options[options.index('--threads') + 1], options[1]))
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run(['shares'], ['h2'])
+            self.assertEqual(set(seen), {(threads, scenario)})
+            self.assertEqual(len(part.calls), 2)  # and one of them after a warm-up
+            # And the databases that this scenario has.
+            self.assertEqual([part.made.row.scenario, len(part.starts)], [scenario, 1])
+
+    def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
+        # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
+        looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
+        shares = suite_check.ROWS['shares']
+        self.assertEqual(shares.patience('http1'), seconds + looks * 2)
+        self.assertEqual(shares.patience('h3'), seconds + looks * 6)
+        self.assertEqual(suite_check.ROWS['me'].patience('h3'), 90)
+
+        def hang(file):
+            raise subprocess.TimeoutExpired('load', 1)
+        part = MadeUp(self.folder, does=hang)
+        part.run(['shares'], ['h2'])
+        self.assertEqual((part.cells, len(part.calls)),
+                         ({'shares h2': 'the load tool did not end within 177 s'}, 1))
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
@@ -508,6 +777,10 @@ class Test(unittest.TestCase):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
         self.assertEqual(suite_check.lanes([0, 1, 2, 3]), ([[0, 1]], [2, 3]))
+        # Alone: one is the server's, the others the load tool's, and the last two the databases'.
+        for there, own, stores in ((range(16), [0, 1, 2, 3], [14, 15]),
+                                   (range(8), [0, 1, 2, 3], [6, 7]), (range(4), [0, 1], [2, 3])):
+            self.assertEqual(suite_check.lanes(list(there), alone=True), ([own], stores))
         with self.assertRaises(suite.Cannot):
             suite_check.lanes([0, 1, 2])
 

@@ -142,9 +142,9 @@ for each core. For the owner: point it at any server and read the table.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] vtr's search for a share by HTTPS failed at 75 % in 2 of 2 whole tables; none
-          has been made since its repair
-          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
+    - [ ] Tokio's server stands still for some 190 ms
+          ([numbers](adhoc/phase-12r-details.md#tokio-stands-still-on-windows)).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
           ([times](adhoc/phase-12r-details.md#open-in-the-check-of-every-cell)).
   - [ ] Columns for the shop as an image.
@@ -464,7 +464,7 @@ for each core. For the owner: point it at any server and read the table.
           joiner's last connection (`joined_network_test` has the second on virtual time).
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
         `load` takes a machine's share from it.
-    - [ ] On Hyper-V the row's load reaches 36 to 67 % of one core, not 75.
+    - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
   - [ ] Windows' vtr asked through the joiner too, to see what the joiner costs. It is
         measured with the baseline.
   - [ ] [A SYN that was sent again

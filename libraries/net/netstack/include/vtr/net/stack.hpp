@@ -41,6 +41,7 @@
 #include <vtr/net/detail/held_buffer.hpp>
 #include <vtr/net/detail/igmp_tables.hpp>
 #include <vtr/net/detail/ipv6_tables.hpp>
+#include <vtr/net/detail/longer_queue.hpp>
 #include <vtr/net/detail/port_index.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/detail/slot_list.hpp>
@@ -681,14 +682,6 @@ private:
     // has connections. classify keeps it, and wakes `acceptor` for each.
     detail::slot_list<conn_slot, &conn_slot::kind_link> waiting;
   };
-  struct datagram {
-    vtr::lease frame; // active region is the payload
-    io::ipv4_endpoint source{};
-    io::ipv4_address destination{};
-    // An IPv6 datagram: its addresses are in the headroom just before the payload (in
-    // padding: no cost).
-    bool v6 = false;
-  };
   struct udp_slot {
     io::ipv4_endpoint peer{}; // udp_connect: the only source taken (any(): every source)
     std::uint16_t port = 0;
@@ -697,14 +690,17 @@ private:
     std::uint8_t ttl = 0;       // udp_socket::set_ttl; 0: the defaults (in padding: no cost)
     bool dont_fragment = false; // udp_socket::set_dont_fragment (in padding too)
     bool v6 = false;            // a udp6_socket's: takes IPv6 datagrams too (padding)
-    datagram queue[detail::udp_queue]{};
-    std::uint8_t head = 0, count = 0;
+    detail::datagram queue[detail::udp_queue]{};
+    detail::longer_queue* more = nullptr; // hold_datagrams': what comes while `queue` is full
     wait_node* reader = nullptr;
     udp_error error{};
     bool has_error = false;
     // A connected socket's peer refused a datagram (port or protocol unreachable): the next
     // receive or send reports connection_refused and clears it (padding: no cost).
     bool refused = false;
+    std::uint8_t head = 0, count = 0; // of `queue` (here, `more` costs nothing)
+
+    void drop_oldest() noexcept; // of `queue`, whose place the oldest of `more` takes
   };
   struct reasm_slot {
     vtr::lease buf; // 20-byte IPv4 header, then the payload being reassembled
@@ -994,6 +990,7 @@ private:
   // an unconnected one.
   udp_slot* find_udp(std::uint16_t port, io::ipv4_endpoint remote) noexcept;
   udp_slot* find_udp6(std::uint16_t port) noexcept;
+  void keep(udp_slot& slot, detail::datagram&& got) noexcept; // for its reader, or counts the drop
   // The slot of the listener on `port`, or -1 (one at most: tcp_listen refuses a second).
   [[nodiscard]] std::int32_t listener_on(std::uint16_t port) const noexcept;
   void on_udp6(vtr::lease& frame, const ip::v6::parsed& pk,

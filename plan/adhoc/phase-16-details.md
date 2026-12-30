@@ -60,6 +60,31 @@ machine's memory, or work that only the image does; not told apart yet. The trac
 the image's own profile on Hyper-V with 10,000 connections by h2 and by HTTP/1.1, in turn,
 for the same number of answers.
 
+## One standstill of 0.2 s
+
+Seen once, on 2026-12-29: the image with one core on Hyper-V, `me` by HTTP/1.1 over 32
+connections, at the rate for 25 % of the core. Of 15,824 requests 3,644 ended after the
+second that counts, and the longest took 232 ms. Their times are spread evenly from 120 to
+230 ms: all 32 connections stood still together, once, near the end, and what had piled up
+was then answered at some 30,000 a second. The load tool was late by 22 ms at most, so it
+was not the tool. The cause is not known.
+
+Five more runs, with counters in the image and in the joiner, did not show it again. No
+call to memcached waited over 100 ms, no retransmission timer ran out, and the network
+card dropped nothing. In two of the five there were late answers of another kind, up to
+102 and 39 ms, and there the load tool itself was late, by up to 90 and 30 ms: it had one
+processor. The counters are on the branch `standstill-search` (2ce824f58), which is not
+for main: `standstill.hpp` in the image and `Standstill.cs` in the joiner say what
+each connection had under way when a call waits for over 100 ms.
+
+The same five runs show segments that the image sent to Windows twice: 169, 197, 137, 3
+and 299 of some 620,000 to 1,030,000. In the runs whose bytes were compared, the first and
+the fourth, Windows received both copies, so the first was not lost. Under KVM it was 0 of
+175,470. That they came out of order between the image's ring and Windows' TCP is a
+reading, and not proven: Windows counts 0 out of order, and the driver has one ring that
+keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
+second at most, that with 137 answered 43,486.
+
 ## A receive window that grows
 
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
@@ -110,3 +135,20 @@ By reading, and by the trial image's counts with 10,000 connections:
 
 The executor's pass by time as well as by count costs a clock read for some resumptions,
 and it is not shown yet that a program needs it.
+
+## The tests with a database
+
+The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+    `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+    `/cached-queries`.
+- They use phase 12r's client for PostgreSQL. The tests spell out their rules on
+  pipelining.
+
+## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
+
+The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic). Unlock its
+baseline and traces.
+
+This and the next one wait: the owner, 2026-12-28, asked whether
+that computer may get the installs: "don't worry about the linux lead right now."
+Nobody asks again until the suite works on this PC.

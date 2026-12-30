@@ -609,5 +609,13 @@ typename machine<Card>::socket_type machine<Card>::bind(const io::ipv6_endpoint&
   check_place(at.address());
   return socket_type(*this, at);
 }
+template <machine_card Card>
+std::string_view machine<Card>::hold_datagrams(socket_type& on, std::size_t bytes,
+                                               std::span<char>) noexcept {
+  if (on.socket_.hold_datagrams(bytes / frames_.buffer_size()))
+    return {};
+  return "there is no memory to hold more than eight UDP datagrams while this program is busy; the "
+         "rest is lost then";
+}
 
 } // namespace vtr::net

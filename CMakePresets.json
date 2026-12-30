@@ -103,9 +103,18 @@
       }
     },
     {
+      "name": "linux-clang-shipped",
+      "inherits": ["base", "hosted-lld"],
+      "displayName": "Linux, Clang 20, optimized, as somebody gets it who builds vtr without a development preset (no async frames): what benchmarks/suite measures",
+      "cacheVariables": {
+        "CMAKE_CXX_COMPILER": "/usr/bin/clang++-20",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+      }
+    },
+    {
       "name": "linux-clang-native",
-      "inherits": "linux-clang",
-      "displayName": "linux-clang for the processor that builds it, for benchmarks/suite/techempower.md alone",
+      "inherits": "linux-clang-shipped",
+      "displayName": "linux-clang-shipped for the processor that builds it, for benchmarks/suite/techempower.md alone",
       "cacheVariables": { "CMAKE_CXX_FLAGS": "-march=native" }
     },
     {
@@ -187,6 +196,7 @@
     { "name": "linux-fuzz", "configurePreset": "linux-fuzz" },
     { "name": "linux-coverage", "configurePreset": "linux-coverage" },
     { "name": "linux-fma", "configurePreset": "linux-fma" },
+    { "name": "linux-clang-shipped", "configurePreset": "linux-clang-shipped" },
     { "name": "linux-clang-native", "configurePreset": "linux-clang-native" },
     { "name": "linux-aarch64", "configurePreset": "linux-aarch64" },
     { "name": "kvm-x86_64", "configurePreset": "kvm-x86_64" },

@@ -164,6 +164,29 @@ with an older commit):
 The case of the two passwords compares measured work, so on a busy computer it may fail by
 itself. When it does so in a quiet hour, that is a finding about the server.
 
+## Tokio stands still on Windows
+
+Seen three times in the whole table of 2026-12-30 (one processor, databases in WSL). The
+cause is not known.
+
+| Row | Asked a second | Due | Answered in time | Longest answer |
+|---|---|---|---|---|
+| `me` at 75 %, http1, second try, 4 s | 11,556 | 46,038 | 44,940 | 201 ms |
+| `me` at 50 %, h2c, 1 s | 6,265 | 6,117 | 5,185 | 272 ms |
+| `queries` at a set rate, h2c, 1 s | 200 | 194 | 150 | 390 ms |
+
+In the first row exactly the 1,098 missing answers took 180 to 201 ms, and none took 50
+to 180. So nothing was answered for some 190 ms, from about 95 ms before the end, and then
+all at once. The server used 72.8 % of its processor and the databases 22 %; the load tool
+was at most 0.7 ms late for 99 of 100 requests. So neither the tool nor a full server is
+it. The first questions:
+
+- The pool's connections to PostgreSQL go through WSL's loopback, and half of all requests
+  wait on one that is shared. Does that one stand still, or all?
+- 200 ms is what a delayed ACK or a TCP retransmission takes. Is it one?
+- Do vtr and ASP.NET Core never show it, in all result files that there are? In that table
+  neither had an answer over 150 ms at a set rate.
+
 ## Open in the check of every cell
 
 **ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
@@ -255,6 +278,23 @@ connection was made anew within the 12 s, so they were lost late. That would fit
 client's first data that is dropped each time it is repeated, until Windows gives up. Not
 excluded: the server closes them itself for want of a buffer, which that console did not
 count.
+
+## What fills a machine on Hyper-V
+
+`cached-queries` by HTTP/1.1 at full load on one core, 128 connections, 12 s, one run each
+on 2026-12-30, with other work on the PC (load 3 to 5). The machine counted, for a second:
+
+| Rows | Requests | Its core | The tool's threads | Frames in | Frames out | Halts | Mean of a halt | Interrupt to first frame |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 81,222 | 54.5 % | 61 % | 82,233 | 82,199 | 9,573 | 47 us | 13 us |
+| 35 | 99,112 | 92.7 % | 65 % | 102,775 | 102,682 | 2,198 | 33 us | 13 us |
+| 100 | 40,612 | 66.8 % | 27 % | 65,392 | 124,077 | 5,114 | 65 us | 41 us |
+
+The card never refused a frame, no segment waited to be sent, and nearly every halt was
+ended by the card, so with 1 and 100 rows the machine waited for requests. What lies
+before it is not told apart: Hyper-V's switch, Windows' TCP, or the load tool. One bound
+of so many frames a second does not explain all three rows, since 1 row passed fewer
+frames than 35. The shares were not looked for, and no other way than HTTP/1.1 was tried.
 
 ## What the first page looks like
 
@@ -355,10 +395,6 @@ also spoils the numbers.
 
 ## What the check does not show yet
 
-- vtr's search for a share by HTTPS on Windows: at 75 % "it was held up, and is not full"
-  in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known. Since
-  then a server that was clearly full gets four looks, not two, before it counts as held
-  up. No whole table has been made with that.
 - Hyper-V's machine runs on processors that Hyper-V chooses: `tools/hyperv/` cannot bind
   it. Its times are not comparable with the programs' until it can.
 - That machine ends early only by a line on its console: one that hangs stays for the 30

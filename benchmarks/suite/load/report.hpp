@@ -166,12 +166,13 @@ enum class full_one : std::uint8_t {
 
 // A set of runs at one share of the server's processors, or why there is none.
 struct share_result {
-  std::uint32_t asked = 0; // percent
-  std::string missing;     // "full at 27 % of 4 processors"; then the rest is empty
-  bool failed = false;     // the database does not have the work (server_use::not_kept)
-  bool ended = false;      // a run ended before its time, so nothing more can be measured
-  double share = 0;        // that was measured, the median of the runs
-  double busiest = 0;      // of its threads, the same
+  std::uint32_t asked = 0;   // percent
+  std::string missing;       // "full at 27 % of 4 processors"; then the rest is empty
+  bool failed = false;       // the database does not have the work (server_use::not_kept)
+  bool ended = false;        // a run ended before its time, so nothing more can be measured
+  double share = 0;          // that was measured, the median of the runs
+  double busiest = 0;        // of its threads, the same
+  std::uint32_t seconds = 0; // that each run took; 0: as long as was asked for
   std::vector<tally> runs;
   std::vector<std::string> flaws;
 };

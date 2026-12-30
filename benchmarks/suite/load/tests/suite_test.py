@@ -182,6 +182,7 @@ class SuiteTest(InAFolder):
         self.assertRegex(page, r'By HTTP/1\.1:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
                                r'By HTTPS:\n.*\n  vtr, 25 % +6,000 .*\n.*\n.*\n'
                                r'By h2c:\n.*\n  vtr, 25 % +5,400 .*\n')
+        self.assertNotIn('ASP.NET', page)
         # What is missing by one way is no row of the others.
         rates = made.path('rates-vtr.json')
         found = suite.read_json(rates)
@@ -299,24 +300,39 @@ class SuiteTest(InAFolder):
             self.assertEqual(page.startswith(
                 'vtr and Tokio: no verdict: Tokio could have done more.\n'), named, page[:200])
             self.assertEqual(bool(re.search(r'HTTP/1\.1 .*\), NOT FULL ', page)), named)
-            self.assertEqual('Tokio: by HTTP/1.1 that is NOT its full load. In 6 of 10 starts '
-                             'nobody was full, so something held it up. Of their processors '
-                             'used: the server 82.0 %, ' in page, named)
-            self.assertEqual('  In 6 of them its threads stood in line for' in page, named)
+            self.assertEqual('NOT FULL: neither the server nor' in page, named)
+            self.assertEqual(bool(re.search(
+                r'\n  Tokio, HTTP/1\.1 +82\.0 % .* 6 of 10 +6 of 10\n', page)), named)
+            self.assertNotRegex(page, r'\n  vtr, HTTP/1\.1 ')
             self.assertIn('the same rate, P50', page)  # which has its verdicts all the same
             self.assertRegex(page, r'  HTTPS, requests a second +\S')
 
     def test_a_row_far_from_its_share_is_no_row_at_that_share(self):
         def off(name, _, row, its):
             if name == 'aspnet' and row in ('share25', 'share50'):
-                its['loads'][0]['runs'][0]['server_share'] = 0.21 if row == 'share25' else 0.44
+                its['loads'][0]['runs'][0]['server_share'] = 0.23 if row == 'share25' else 0.44
+            if name == 'vtr' and row in ('share25', 'share75'):  # the width is a tenth of 25 %
+                its['loads'][0]['runs'][0]['server_share'] = 0.22 if row == 'share25' else 0.71
         page, whole = self.run_it(MadeUp(self.folder, does=off))
         self.assertFalse(whole)
         self.assertRegex(page, r'  ASP\.NET Core, 25 % +4,000 ')
         self.assertRegex(page, r'  ASP\.NET Core, 50 % +not measured\n')
+        self.assertRegex(page, r'  vtr, 25 % +not measured\n')
+        self.assertRegex(page, r'  vtr, 75 % +18,000 ')
         self.assertIn('  ASP.NET Core, 50 % of its processors by HTTP/1.1, 50 % of its processors '
                       'by HTTPS: it used 44.0 % of them in the mean of the starts, at the rate '
                       'that was found for 50 %\n', page)
+
+    def test_a_row_whose_rate_was_not_held_is_no_row_at_that_share(self):
+        def behind(name, turn, row, its):
+            if name == 'tokio' and row == 'share75' and turn == 3:
+                its['loads'][0]['doubts'] = ['rate not held']
+        page, whole = self.run_it(MadeUp(self.folder, does=behind))
+        self.assertFalse(whole)
+        self.assertRegex(page, r'  Tokio, 75 % +not measured\n')
+        self.assertIn('  Tokio, 75 % of its processors by HTTP/1.1, 75 % of its processors by '
+                      'HTTPS: in 1 of 10 starts the rate that was found for 75 % was not held\n',
+                      page)
 
     def test_the_time_that_is_announced_is_that_of_the_starts_and_their_warm_ups(self):
         made = MadeUp(self.folder)
@@ -343,6 +359,9 @@ class SuiteTest(InAFolder):
         self.assertIn('until the server had gained less than 3 % in 24 s. That took: vtr 32 s, '
                       'Tokio 32 s, ASP.NET Core 72 s.', page)
         self.assertNotIn('STILL GETTING FASTER', page)
+        self.assertLess(page.index('Times while each server uses 25'),
+                        page.index('looked for on servers that had warmed up'))
+        self.assertIn("ASP.NET Core's share also moves by itself", page)
         self.assertIn('requests a second by HTTP/1.1 after 72 s of warm-up,', self.said)
         self.assertFalse([name for name in os.listdir(self.folder) if name.startswith('warming')])
 
@@ -497,7 +516,7 @@ class SuiteTest(InAFolder):
         self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])
         self.assertTrue(whole)
         self.assertIn('Processors: the server on 0,2, the load tool on 4,6, the databases on '
-                      '8,10,12,14. A server on 2 says nothing of one on many.', page)
+                      '8,10,12,14. A server on 2 of them says nothing of one on more.', page)
 
     def test_a_way_that_a_server_does_not_speak_is_a_row_with_the_reason(self):
         self.addCleanup(setattr, suite.SERVERS['vtr'], 'speaks', suite.SERVERS['vtr'].speaks)
@@ -524,13 +543,52 @@ class SuiteTest(InAFolder):
             # A server that has it is waited for on its UDP port, whatever the row asks.
             self.assertEqual('h3' in made.speaks('vtr'), name != 'two')
 
+    def test_the_page_says_to_a_stranger_what_was_asked_of_whom_and_how(self):
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, ways=tuple(suite_page.WAYS)))
+        about = page[page.index('\nWhat was measured\n'):page.index('Requests a second at full')]
+        for text in ('Servers: vtr, Tokio, ASP.NET Core.', 'vtr is the project that made this',
+                     'Requests: a small web shop', 'The server had ', 'no network is in the',
+                     'HTTPS is HTTP/1.1 with TLS; h2c is HTTP/2 without encryption',
+                     'Full load: 64 connections, each of which asks again'):
+            self.assertIn(text, about)
+        self.assertIn('P50, P90 and P99 are the times within which 50, 90 and 99 of 100', page)
+        self.assertNotIn('"too few"', page)
+        self.assertEqual(set(suite_rows.WHAT), {row.scenario for row in suite_rows.ROWS.values()})
+
+    def test_a_time_with_too_few_requests_is_a_word_that_the_page_explains(self):
+        def few(_name, _turn, row, its):
+            if row.startswith('share25'):
+                run = its['loads'][0]['runs'][0]
+                run.update(asked=200, right=200, done_in_time=200)
+                run['latency']['counts'] = [200]
+        page, _ = self.run_it(MadeUp(self.folder, starts=1, does=few))
+        self.assertRegex(page, r'  Tokio, 25 % .* that were asked +\S+ \S+ +\S+ \S+ +too few ')
+        self.assertNotIn('too few requests in a run', page)  # compare.py's reason: wide, and twice
+        self.assertIn('"too few": a run had fewer requests than such a time takes: ', page)
+        self.assertIn('P99 takes 1,000', page)
+
+    def test_a_number_that_stands_apart_has_its_mark_beside_it_and_no_verdict(self):
+        def of(name):
+            return self.run_it(MadeUp(os.path.join(self.folder, name),
+                                      row=suite_rows.ROWS[name]))[0]
+        page = of('cached-queries')
+        self.assertTrue(page.startswith('Tokio answers '), page[:200])  # than ASP.NET Core
+        self.assertRegex(page, r'\n  HTTP/1\.1 +2\d,\d+ \(.*?\), NOT TO COMPARE +3\d,\d+ \([^,]+,')
+        self.assertRegex(page, r'\n  vtr, NOT TO COMPARE, 25 % +6,000 ')
+        self.assertRegex(page, r'\n  vtr, NOT TO COMPARE +12,000 ')
+        self.assertIn("vtr's numbers are NOT TO COMPARE with the others': this test asks for a "
+                      'cache library, and vtr has none yet.', page)
+        self.assertEqual(page.count("no verdict: vtr's number is not one to compare"), 2)
+        self.assertNotIn('NOT TO COMPARE', of('db'))
+
     def test_full_databases_take_the_verdict_away(self):
         def full(name, _, row, its):
             if name == 'tokio' and row == 'http1':
                 its['loads'][0].update(full='databases')
                 its['loads'][0]['runs'][0]['server_share'] = 0.6
         page, _ = self.run_it(MadeUp(self.folder, does=full))
-        self.assertIn('the databases were full, and the server had 40 % idle', page.splitlines()[0])
+        self.assertIn('with Tokio the databases were full, and the server had 40 % idle',
+                      page.splitlines()[0])
         self.assertRegex(page, r'HTTP/1\.1 .*vtr: the server; Tokio: the databases were full')
 
     def test_a_rate_that_was_not_held_shows_both_numbers(self):
@@ -570,9 +628,15 @@ class SuiteTest(InAFolder):
             made.judged = os.path.join(self.folder, 'judged.json')
             suite.keep_json(made.judged, {'tokio': {
                 'sources': its, 'settings': 'four of something',
-                'judged': {'by': 'a reader', 'on': '2027-01-04', 'says': 'fair, by its guide.'}}})
+                'judged': {'by': 'a reader', 'on': '2027-01-04', 'says': 'fair, by its guide.'}},
+                'vtr': {'sources': suite.built.sources('vtr'), 'settings': 'its own',
+                        'judged': {'by': 'one', 'on': '2027-01-05', 'commit': 'abc',
+                                   'says': 'fair.', 'warts': ['It is slow on Mondays.']}}})
             page, _ = self.run_it(made)
             self.assertIn(says, page)
+            self.assertIn("own authors, who made this page too\n  Is it a fair implementation? "
+                          'Judged by one on 2027-01-05, at the commit abc: fair.\n'
+                          '  - It is slow on Mondays.\n', page)
             self.assertIn('four of something', page)
             self.assertEqual('noted for sources that have changed' in page, its == 'others')
             self.assertEqual(page.count('NOT JUDGED: nobody has said yet'), 1)  # ASP.NET Core
@@ -657,14 +721,15 @@ class SuiteTest(InAFolder):
 
     def test_the_times_are_those_by_tls_when_it_was_measured(self):
         page, _ = self.run_it(made := MadeUp(self.folder, starts=1))
-        self.assertIn('\nTimes by HTTPS, all servers at the same rate:\n', page)
+        self.assertIn('\nTimes by HTTPS, all servers at the same rate, that at which the slowest '
+                      'of them uses 75 % of its processors:\n', page)
         self.assertEqual(suite.suite_page.rates_by(['http1', 'h2c']), 'http1')
         self.assertTrue(made.asked)
 
     def test_programs_that_computed_meanwhile_are_named(self):
         suite.wait_for_quiet = lambda *_: '3.2 processors of other programs (cc1plus)'
         page, _ = self.run_it(MadeUp(self.folder, starts=1))
-        self.assertIn('Other programs computed before these starts: vtr 1: 3.2 processors of '
+        self.assertIn('busy with other programs just before these starts: vtr 1: 3.2 processors of '
                       'other programs (cc1plus); Tokio 1:', page)
 
     def test_the_first_line_of_a_disturbed_measurement_says_that_it_is_worth_nothing(self):
@@ -859,7 +924,10 @@ class RowsTest(InAFolder):
             self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
             self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
             self.assertNotIn('SAY NOTHING', page)
+            self.assertIn('Times at the placeholders for 25, 50 and 75 %', page)
+            self.assertNotIn('Times while each server uses 25', page)
             self.assertNotIn('Each start began with full load', page)
+            self.assertNotIn('had warmed up', page)
             self.assertEqual('the database does not have the work' in page, not works)
         self.assertTrue(suite.Trial.conforms(made, 'vtr') == '')
 

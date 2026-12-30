@@ -295,6 +295,22 @@ per-packet state, coroutine frames on hot paths, and anything an interrupt touch
       `malloc`. Coroutine frames come from the same pool. When it is fixed, the paragraph
       "Do not free very many blocks to the pool in scattered order" of
       `libraries/core/allocators/USAGE.md` and the rows of the README's last table go.
+- [ ] The page heap cuts a larger free run before it refuses (the lead, 2026-12-30;
+      important for a server under attack). A freed run serves only its size, so an
+      allocation fails with memory free, against "they grow until the system runs out of
+      memory" (`plan/rules-memory.md`). Seen after a flood of UDP datagrams at a stack
+      with little memory, when all of them were read (the reader of
+      `udp_socket::hold_datagrams`, on the simulated network):
+
+      | The flooded socket holds | Free after the flood | Further TCP connections that open |
+      |---|---|---|
+      | eight datagrams | not noted | 85 |
+      | as many as come | 3,364 KiB, in runs of 32 KiB | 29 |
+
+      Done when after such a flood is read as many connections open as without the longer
+      queue, in a test. Part of it: the queue's blocks (`longer_queue.hpp`, `block_bytes`)
+      become runs of 64 KiB, which serve a stack's connection slots as they are; and the
+      sentences about this limit in netstack's README and at `hold_datagrams` go.
 - [ ] Native coalescing page-frame allocator (buddy or LLFree-style) replacing
       `page_heap`'s never-merging runs (decision 5); its own adversarial review.
 - [ ] Adversarial review of the phase.

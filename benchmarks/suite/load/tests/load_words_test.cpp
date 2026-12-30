@@ -599,6 +599,22 @@ TEST_CASE("load: shares of the server's processors are read as percents, one or 
   CHECK(has(refusal({"localhost", "--rate", "5", "--server-cpu", "50"}), "finds the rate itself"));
 }
 
+TEST_CASE("load: a run gets longer for a server whose share moves only when that is asked for") {
+  CHECK_EQ(typed({"localhost", "--server-cpu", "50"})->seconds_at_most, 0u);
+  const auto what =
+      typed({"localhost", "--server-cpu", "50", "--seconds", "4", "--seconds-at-most", "20"});
+  REQUIRE(what);
+  CHECK_EQ(what->seconds, 4u);
+  CHECK_EQ(what->seconds_at_most, 20u);
+  CHECK(typed({"localhost", "--server-cpu", "50", "--seconds", "4", "--seconds-at-most", "4"}));
+  CHECK(
+      has(refusal({"localhost", "--server-cpu", "50", "--seconds", "5", "--seconds-at-most", "4"}),
+          "is less than --seconds, 5"));
+  CHECK(has(refusal({"localhost", "--seconds-at-most", "20"}), "is for --server-cpu"));
+  CHECK(has(refusal({"localhost", "--server-cpu", "50", "--seconds-at-most", "0"}),
+            "takes a whole number from 1"));
+}
+
 TEST_CASE("load: the server's processes and processors can be named") {
   const auto what = typed({"localhost", "--server-pid", "4711,12", "--server-processors", "4"});
   REQUIRE(what);
@@ -854,7 +870,8 @@ TEST_CASE("load: several shares stand under each other, with what is wrong with 
        .missing = "",
        .share = 0.448,
        .busiest = 0.86,
-       .runs = {ten_seconds(12'000, 7_ms)},
+       .seconds = 20, // so the rate is of these, not of the ten that were asked for
+       .runs = {ten_seconds(24'000, 7_ms)},
        .flaws = {"12 went wrong", "rate not held"}},
       {.asked = 75, .missing = "full at 46 % of 4 processors", .runs = {}, .flaws = {}}};
   CHECK_EQ(load::summary(what, "shop (process 7)", 4, all),

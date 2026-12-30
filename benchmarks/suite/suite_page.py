@@ -18,15 +18,25 @@ TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core', 'hyperv': 'v
           'machine': 'vtr in a machine'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
-NEAR = 0.05  # of the server's processors: a row further from its share is none at that share
+NEAR = 0.05  # of the server's processors, and a tenth of the share at most: how far a row may be
+# What the load tool doubts of a row at a share that is none at that share.
+NOT_HELD, OFF_ITS_SHARE = 'rate not held', 'not the share asked for'
 COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
+WAYS_ARE = {'http1': 'HTTP/1.1 has no encryption', 'https': 'HTTPS is HTTP/1.1 with TLS',
+            'h2c': 'h2c is HTTP/2 without encryption', 'h2': 'HTTP/2 has TLS',
+            'h3': 'HTTP/3 has TLS'}
+# Rows of a server that say nothing beside the others', until what is missing is there.
+APART_MARK = 'NOT TO COMPARE'
+APART = {('vtr', 'cached-queries'): (
+    'this test asks for a cache library, and vtr has none yet. Its cache here was written by hand '
+    'for this server and this test')}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
 AT_FULL_LOAD = ('requests a second', "server's memory")
 TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
          'numbers mean nothing.',
-         'The rates below were not looked for, and nobody asked whether the servers do what the '
-         'contract says.')
+         'The rates for 25, 50 and 75 % are placeholders, the same for all servers, and it was not '
+         'checked first that all servers answer alike.')
 AT_ONE_RATE = ('P50', 'P90', 'P99', "server's CPU")
 
 
@@ -78,11 +88,25 @@ class Kept:
         wanted = next((share for share in SHARES
                        if row.startswith(share_row(share, '')) and not self.trial), None)
         used = side(self, name, row).seen('server_share') if wanted else []
-        if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
+        if not used:
+            return ''
+        if behind := sum(NOT_HELD in file['loads'][0]['doubts'] for file in self.files(name, row)):
+            return 'in %d of %d starts the rate that was found for %d %% was not held' % (
+                behind, len(used), wanted)
+        # As the load tool's share_may_move() of steady_rate.hpp has it.
+        if abs(statistics.fmean(used) - wanted / 100) <= min(wanted / 1000, NEAR):
             return ''
         return 'it used %s of them%s, at the rate that was found for %d %%' % (
             compare.share_text(statistics.fmean(used)),
             ' in the mean of the starts' if len(used) > 1 else '', wanted)
+
+    def apart(self, name):
+        """Why a server's numbers of this row are not to be compared; empty: they are."""
+        return APART.get((name, self.row.scenario), '')
+
+    def titled(self, name):
+        """Its name for the line of a table, with the mark of a number that stands apart."""
+        return TITLES[name] + (', ' + APART_MARK if self.apart(name) else '')
 
     def files(self, name, row):
         return [start['rows'][row] for start in self.starts[name]]
@@ -136,9 +160,13 @@ class Pair:
         if not self.rows:
             self.no_verdict = 'no row was measured of both'
             return
+        if apart := [name for name in self.names if kept.apart(name)]:
+            self.no_verdict = "%s's number is not one to compare" % TITLES[apart[0]]
+            return
         first, second = (merged(kept, name, self.rows) for name in self.names)
         try:
-            loads = compare.compared(first, second, PAIR_RARE, keep)
+            loads = compare.compared(first, second, PAIR_RARE, keep,
+                                     ['with ' + TITLES[name] for name in self.names])
         except compare.Unreadable as why:
             self.no_verdict = str(why)
             return
@@ -224,7 +252,9 @@ def full_load(kept, notes):
             notes[name, why].append(WAYS[row])
             return 'not measured'
         its = side(kept, name, row)
-        return of_starts(its.rates(), compare.rate_text) + (', NOT FULL' if not_full(its) else '')
+        return of_starts(its.rates(), compare.rate_text) + (
+            ', NOT FULL' if not_full(its) else '') + (
+                ', ' + APART_MARK if kept.apart(name) else '')
     yield 'Requests a second at full load%s:' % (
         ', the mean of the starts (the lowest to the highest)'
         if any(len(starts) > 1 for starts in kept.starts.values()) else '')
@@ -242,22 +272,25 @@ def of_starts(values, text):
 
 def idle_servers(kept):
     """What is known of a server that was not full, though it got as many requests as it took."""
+    parts = ('server_share', 'server_busiest_thread', 'databases_share')
+    rows = []
     for name in kept.servers:
         for row in kept.ways:
             if kept.why_not(name, row) or not (count := not_full(its := side(kept, name, row))):
                 continue
-            seen = [(what, its.seen(part)) for what, part in (
-                ('the server', 'server_share'),
-                ('the busiest of its threads', 'server_busiest_thread'),
-                ('the databases', 'databases_share'))]
-            yield ('%s: by %s that is NOT its full load. In %d of %d starts nobody was full, so '
-                   'something held it up. Of their processors used: %s.' % (
-                       TITLES[name], WAYS[row], count, len(its.loads), ', '.join(
-                           '%s %s' % (what, compare.share_text(statistics.fmean(used)))
-                           for what, used in seen if used)))
-            if lines := sum('the server stood in line' in load['doubts'] for load in its.loads):
-                yield ('  In %d of them its threads stood in line for a processor: other programs '
-                       'were there, or its own threads for each other.' % lines)
+            in_line = sum('the server stood in line' in load['doubts'] for load in its.loads)
+            rows.append(['%s, %s' % (TITLES[name], WAYS[row]),
+                         *(compare.share_text(statistics.fmean(used)) if used else '-'
+                           for used in map(its.seen, parts)),
+                         *('%d of %d' % (each, len(its.loads)) for each in (count, in_line))])
+    if rows:
+        yield ('NOT FULL: neither the server nor the databases nor the load tool used all of its '
+               'processors, so something held the server up, and it can do more than its number '
+               'says. What was used of them, in how many starts it was so, and in how many the '
+               "server's threads stood in line for a processor, behind other programs or each "
+               'other:')
+        yield from table(['', 'the server', 'its busiest thread', 'the databases', 'starts',
+                          'in line'], *rows)
 
 
 def still_faster(kept):
@@ -307,7 +340,7 @@ def orders(kept):
 
 def median_time(kept, name, row, per_mille):
     times, longer, why = side(kept, name, row).times(per_mille)
-    return why or ('> ' if longer else '') + compare.time_text(compare.mean(times))
+    return TOO_FEW if why else ('> ' if longer else '') + compare.time_text(compare.mean(times))
 
 
 def rate_row(kept, name, row, notes, what):
@@ -330,20 +363,51 @@ def rate_row(kept, name, row, notes, what):
 
 
 RATE_HEAD = ['requests a second', 'P50', 'P90', 'P99', "server's CPU", 'CPU for a request']
+TOO_FEW = 'too few'
 
 
 def at_rates(kept, way, notes):
-    yield 'Times by %s, all servers at the same rate:' % WAYS[way]
+    """All tables of times, with what their words mean."""
+    tables = list(rate_tables(kept, way, notes))
+    yield ('P50, P90 and P99 are the times within which 50, 90 and 99 of 100 requests had their '
+           'whole answer, from the moment at which each was due.')
+    if any(TOO_FEW in line for line in tables):
+        yield ('"%s": a run had fewer requests than such a time takes: %s.' % (
+            TOO_FEW, ', '.join('P%d takes %s' % (place / 10, '{:,}'.format(compare.LEAST[place]))
+                               for place in (500, 900, 990))))
+    yield ''
+    yield from tables
+
+
+# Shares of 25 seconds in a row at 700 and at 1,650 requests a second by HTTP/1.1, on one processor
+# of the project's Windows PC (WSL), 2026-12-30: a deviation of 4.1 and 4.8 points.
+ASPNET_MOVES = (
+    "ASP.NET Core's share also moves by itself when it is warm: at one rate it was some 4 to 5 "
+    'points off its mean from one second to the next (standard deviation, one processor, on a '
+    'computer that also did other work).')
+
+
+def rate_tables(kept, way, notes):
+    yield 'Times by %s, all servers at the same rate%s:' % (
+        WAYS[way], '' if kept.trial else
+        ', that at which the slowest of them uses 75 % of its processors')
     yield from table(['', *RATE_HEAD], *(
-        [TITLES[name], *rate_row(kept, name, COMMON, notes, 'the same rate')]
+        [kept.titled(name), *rate_row(kept, name, COMMON, notes, 'the same rate')]
         for name in kept.servers))
     yield ''
-    yield ('Times at a share of the server\'s processors. The rates differ, so these say how a '
-           'server\'s times grow and not which server is faster.')
+    yield ('Times at the placeholders for 25, 50 and 75 %, which are not what the servers used.'
+           if kept.trial else
+           'Times while each server uses 25, 50 and 75 % of its own processors. Each server has '
+           "its own rates, so these say how a server's times grow and not which server is faster.")
+    if not kept.trial:
+        yield ('A runtime that compiles its code while it runs, as .NET does, computes less for a '
+               'request later on. So the rates were looked for on servers that had warmed up.')
+        if 'aspnet' in kept.servers:
+            yield ASPNET_MOVES
     for each in kept.ways:
         yield 'By %s:' % WAYS[each]
         yield from table(['', *RATE_HEAD], *(
-            ['%s, %d %%' % (TITLES[name], share), *rate_row(
+            ['%s, %d %%' % (kept.titled(name), share), *rate_row(
                 kept, name, share_row(share, each),
                 # That a server lacks the way is said once, by the row at full load.
                 collections.defaultdict(list) if (name, each) in kept.without else notes,
@@ -356,7 +420,7 @@ def memory(kept, way):
         if not kept.why_not(name, way):
             seen = side(kept, name, way).seen('server_memory')
             if seen:
-                yield [TITLES[name], of_starts(seen, compare.size_text)]
+                yield [kept.titled(name), of_starts(seen, compare.size_text)]
 
 
 def verdicts(pairs, rows):
@@ -367,17 +431,18 @@ def verdicts(pairs, rows):
             yield '%s no verdict: %s.' % (title, why)
             continue
         yield title
-        cells = []
+        cells, without = [], collections.defaultdict(list)
         for row in rows:
             if row not in pair.loads:
                 continue
             what = 'the same rate' if row == COMMON else WAYS[row]
             load = pair.loads[row]
             if load.no_verdict:
-                cells.append([what, 'no verdict: ' + load.no_verdict])
+                without[load.no_verdict].append(what)
                 continue
             cells += [['%s, %s' % (what, line.name), line.verdict()] for line in load.lines]
-        yield from table(*cells)
+        yield from table(*cells, *([', '.join(those), 'no verdict: ' + why]
+                                   for why, those in without.items()))
         if pair.beside and len(beside) > 1:
             yield '  Not alike either, and may be why: %s.' % '; '.join(pair.beside)
     if len(beside) == 1 and (same := beside.pop()):
@@ -398,10 +463,11 @@ def programs(kept):
         threads = file['server']['threads']
         yield '%s: %s, %d thread%s' % (TITLES[name], '; '.join(made), threads, 's' * (threads != 1))
         yield from ('  ' + line for line in kept.about.get(name, ()))
-        shop = file.get('shop') or {}
-        told.add('%s, %d processors, %s; PostgreSQL %s, memcached %s' % (
+        shop = file.get('shop') or {}  # none of a row that asks no database
+        told.add('%s, %d processors, %s%s' % (
             file['on']['processor'], file['on']['processors'], file['on']['system'],
-            shop.get('postgres'), shop.get('memcached')))
+            '; PostgreSQL %s, memcached %s' % (shop.get('postgres'), shop.get('memcached'))
+            if shop.get('postgres') else ''))
     if kept.tree.get('commit'):
         told.add('All built from the commit %s%s.' % (
             kept.tree['commit'][:12],
@@ -459,12 +525,15 @@ def beginning(kept, pairs=None):
                'on the load tool\'s processors. Measure again on a quiet computer.' % (
                    waited, loads), *plain_settings(kept), '']
     none = why_no_pair(pairs)  # it is said once
+    told = [pair for pair in reversed(pairs) if not any(map(kept.apart, pair.names))]
     first = ['No verdict on these servers: %s.' % none] if none else [
-        pair.sentence(main) for pair in reversed(pairs)] or [
+        pair.sentence(main) for pair in told] or [
             'No two servers were measured, so there is nothing to compare.']
     out += [first[0], *([] if out else plain_settings(kept)), *first[1:]]
     out += ['%s is not in this comparison: %s.' % (TITLES[name], why)
             for name in kept.servers if (why := kept.why_not(name, main))]
+    out += ["%s's numbers are %s with the others': %s." % (TITLES[name], APART_MARK, why)
+            for name in kept.servers if (why := kept.apart(name))]
     count = len(next(iter(kept.starts.values()), []))
     return [*out, '(`%s` by %s, %s connections%s, %s of each server%s.)' % (
         kept.row.scenario, WAYS[main], '{:,}'.format(kept.connections),
@@ -472,17 +541,44 @@ def beginning(kept, pairs=None):
         'one start' if count == 1 else '%d starts' % count, '' if count == 1 else ' in turns')]
 
 
+def what_it_is(kept):
+    """For somebody who has never seen the suite: who was asked for what, where and how."""
+    file = next((file for starts in kept.starts.values() for start in starts if start
+                 for file in start['rows'].values()), None)
+    yield 'What was measured'
+    yield ('  Servers: %s. Each is a program with the same calls, written on the platform that it '
+           'is named after%s.' % (', '.join(TITLES[name] for name in kept.servers), (
+               '; vtr is the project that made this page' if 'vtr' in kept.servers else '')))
+    yield '  Requests: %s.' % kept.row.what
+    if file:
+        yield ('  Computer: %s, %s. The server had %d of its %d processors; the load tool and the '
+               'databases had others of the same computer, so no network is in the numbers. A '
+               "server's CPU in %% is of the %d that it had." % (
+                   file['on']['processor'], file['on']['system'], file['server']['processors'],
+                   file['on']['processors'], file['server']['processors']))
+    yield '  Ways to ask: %s.%s' % (
+        '; '.join(WAYS_ARE[way] for way in kept.ways), '' if len(kept.ways) == 1 else
+        ' The lines above are of %s alone, the tables of all.' % WAYS[kept.ways[0]])
+    yield ('  Full load: %s connections%s, each of which asks again as soon as it has its answer. '
+           'At a set rate the requests come at random moments, as people do.' % (
+               '{:,}'.format(kept.connections), '' if kept.row.at_once == 1 else
+               ' with %d requests at once' % kept.row.at_once))
+    yield ('  Full: who used all of its processors. Only where that was the server is its number '
+           'the most that it can do; else it can do more.')
+    yield '  Compare the servers within one line of a table, or at the same rate.'
+
+
 def page(kept):
     """Its lines."""
     main, rates_way = kept.ways[0], rates_by(kept.ways)
     notes = collections.defaultdict(list)
     pairs = pairs_of(kept, main)
-    out = [*beginning(kept, pairs), '']
+    out = [*beginning(kept, pairs), '', *what_it_is(kept), '']
     out += full_load(kept, notes)
     out += still_faster(kept)
     out += reconnects(kept)
     out += ['', *at_rates(kept, rates_way, notes)]
-    out += ['', 'Memory at the end of a run by %s:' % WAYS[main],
+    out += ['', "The servers' memory at the end of the full load by %s:" % WAYS[main],
             *table(*memory(kept, main))]
     if notes:
         out += ['', 'Not measured:']
@@ -491,13 +587,14 @@ def page(kept):
     if pairs and not why_no_pair(pairs):
         out += ['', 'Which differences are the servers\' own:',
                 *verdicts(pairs, [*kept.ways, COMMON])]
-        out += ['', 'Of 100 such pages about equal servers one at most names a difference in the '
-                'requests a second, and one at most in the other lines.']
+        out += ['', 'If the servers were equal, at most 1 of 100 such pages would name a '
+                'difference in the requests a second, and at most 1 of 100 one in the other lines.']
     busy = ['%s %d: %s' % (TITLES[name], i + 1, start['busy'])
             for name in kept.servers for i, start in enumerate(kept.starts[name])
             if start and start['busy']]
     if busy:
-        out += ['', 'Other programs computed before these starts: %s.' % '; '.join(busy)]
+        out += ['', 'The computer was busy with other programs just before these starts: %s.' % (
+            '; '.join(busy))]
     out += ['', kept.division, *warm_ups(kept), *orders(kept), *programs(kept), *kept.said]
     return out
 

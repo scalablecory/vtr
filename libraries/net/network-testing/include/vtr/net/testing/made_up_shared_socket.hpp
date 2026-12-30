@@ -15,6 +15,8 @@
 #include <list>
 #include <map>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/task.hpp>
@@ -120,6 +122,11 @@ public:
   }
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept {
     return port_->socket().local_endpoint();
+  }
+  // As made_up_network's: it holds all that comes.
+  [[nodiscard]] static std::string_view hold_datagrams(std::size_t /*bytes*/,
+                                                       std::span<char> /*room*/) noexcept {
+    return {};
   }
   void close() noexcept;
 

@@ -5,12 +5,16 @@ One program that puts a load on any server of HTTP/1.1, HTTP/2 or HTTP/3 and mea
 of it.
 
 ```sh
-tools/check.py build -p linux-clang load
-build/linux-clang/vtr/load/load http://localhost:8080/
-build/linux-clang/vtr/load/load http://localhost:8080/ --rate 10000
-build/linux-clang/vtr/load/load http://localhost:8080/ --server-cpu 25,50,75
-build/linux-clang/vtr/load/load --help
+tools/check.py build -p linux-clang-shipped load
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/ --rate 10000
+build/linux-clang-shipped/vtr/load/load http://localhost:8080/ --server-cpu 25,50,75
+build/linux-clang-shipped/vtr/load/load --help
 ```
+
+That preset is vtr as somebody gets it who builds it alone. The development presets keep
+track of each coroutine, which takes time at every step, so neither this tool nor vtr's
+server is measured with them.
 
 The first command gives the server its next request as soon as it has answered one, so it
 shows how much the server can do. The second asks for 10,000 requests a second, whatever
@@ -46,6 +50,7 @@ been told to take others alone refuses the connection.
 | `--server-processors N` | the server was given N processors: a share is of these | those that it may run on |
 | `--server-pid N` | the process that does the server's work; `N,M` for several. Their children count too | the one that listens there |
 | `--seconds N` | the measured time of a run | 10 |
+| `--seconds-at-most N` | with `--server-cpu`: when the server's share moves by itself, more looks for the rate, and a run of up to N seconds | each run takes `--seconds` |
 | `--warm-up N` | the same load for so many seconds before the first run, and up to four times as long while its last seconds still differ from those before; `0` for none | 15 |
 | `--runs N` | runs; the table has their median, the lowest and the highest | 3 |
 | `--threads N` | threads that make the load | a quarter of the processors that it may use |
@@ -224,11 +229,17 @@ python3 benchmarks/suite/suite_check.py FOLDER
 
 This tries each scenario with each server by each version of HTTP for a second, also at a
 set rate, `me` at 25, 50 and 75 % of a processor, with many connections and with many
-requests at once. A table says which work, and why the others do not. A request that got
-its answer late is no fault, and one that never got it is. It takes ten minutes, or less
-with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
-nothing. Programs that are not built from the sources that are there are refused, with the
-command that builds them.
+requests at once. A table says which work, and why the others do not. A row at a share
+works when the server used that share within a tenth of it, and within 5 points
+(`share_may_move()` in `steady_rate.hpp`), and one at a set rate when the rate was held.
+Either is tried once more before it counts as a fault, a share with a server that was
+warmed up first. Its run then takes 4 seconds, or up to 20 when the server's share moves
+by itself from second to second; the page lists how long each was. A request that got its
+answer late is no fault, and one that never got it is, as is a cell that was asked for and
+never tried. It takes a quarter of an hour or so, or less with `--servers`,
+`--ways` and `--rows`, and may run on a busy computer: its numbers mean nothing. Programs
+that are not built from the sources that are there are refused, with the command that
+builds them.
 
 ### On Windows
 
@@ -260,11 +271,19 @@ This starts vtr's shop as a machine of its own, without an operating system, and
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes it
-says itself; how much memory it uses, nobody does. It has a core for each processor that a
-server gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
-program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
-ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column
-needs the runner of `tools/hyperv/README.md`.
+says itself, and that is up to 14 points off from what its host counts
+(`../servers/vtr/README.md`): its shares are not to be compared with those of a program on
+Linux or Windows. How much memory it uses, nobody says. Its shares are those of
+`cached-queries`, not of `me` as for the programs. The machine answers `cached-queries`
+alone, while each `me` also passes the joiner. It is asked for 35 rows, which one segment
+holds: at full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1
+row 55 %, as the machine then slept until the next request reached it. The load tool has
+up to three threads and 128 connections to fill the machine, since a machine on Hyper-V
+waits longer for each request than a program on this computer. The machine has a core for
+each processor that a server gets in the row. Hyper-V puts them on processors of its own
+choice. For HTTP/3 this program opens UDP ports that are connected to the machine
+(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
+leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -322,8 +341,9 @@ Each start gets as many sessions that no cache has as the fastest of the servers
 the same number for all. When they run out in a run, the start has failed, with that
 reason. A faster server also writes more orders; the page says how many.
 
-`--settings FILE` starts the servers with other arguments than `--connections 20`, and the
-page names them. Such a file, with what is fastest for each server, comes from
+A server of the shop starts with `--connections 20`, and vtr's on more than ten processors
+with two for each. `--settings FILE` starts them with other arguments, and the page names
+them. Such a file, with what is fastest for each server, comes from
 `python3 benchmarks/suite/connections.py FOLDER --division 1/2/4` in about 40 minutes: it
 tries each server with several numbers of connections to PostgreSQL, still fewer when the
 fewest were the best, and the best two again in turns. A file that was made with another
@@ -336,8 +356,8 @@ their own places with the note beside them, both need no option (the page linked
 
 What a row has to have: at full load, that the server was full in half of its starts or
 more, else the page says NOT FULL beside the number and gives no verdict on it; at 25, 50
-or 75 % of its processors, that it used within 5 points of that in the mean of its starts,
-else it is not measured.
+or 75 % of its processors, that it used within 2.5, 5 and 5 points of that in the mean of
+its starts and held the rate in each, else it is not measured.
 
 `benchmarks/suite/suite_long.py FOLDER` runs each server for 20 minutes by HTTPS, or
 `--seconds` of them, and names those that became slower, kept more and more memory, stood
@@ -374,7 +394,9 @@ judged that its own project would call it a fair implementation. `../judged.json
 no program can tell: for each server its `settings`, `judged` with `by`, `on` (the day)
 and `says`, and `sources`, the files that this is about, as `built.sources(NAME)` of
 `../built.py` counts them. When a file of the server changes, the page says that nobody
-has judged it as it is.
+has judged it as it is. `warts` are what a reader of its numbers has to know, a line each.
+vtr's libraries are not in that count: its `commit` is the one that was judged, and the
+page has it beside the one that was built.
 
 **A start of a server is one measurement**, however many runs it had: the runs of one
 start are more alike than two starts are. So `compare.py` gives no verdict on two files.
@@ -584,6 +606,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `histogram.hpp`: the times, and the percentiles.
 - `tally.hpp`: what a run saw, and how its requests ended.
 - `share.hpp`: the search for the rate at which the server uses a share of its processors.
+- `steady_rate.hpp`: that rate by many looks, and how long a run has to be, for a server
+  whose share moves by itself.
 - `server_process.hpp`, `server_process.cpp`, `server_process_linux.cpp`: the program that
   listens on the port with its children, what they compute, and the datagrams it lost.
 - `machine_times.hpp`, `machine_times.cpp`: the same of a machine without an operating
@@ -643,7 +667,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (47 cases): what is typed, the first look, and every line of the
+- `load_words_test` (48 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
@@ -670,9 +694,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (20 cases): the search against made-up servers whose share goes with
+- `load_share_test` (25 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
-  rate beside it, and one that falls behind for three looks and comes back; what a
+  rate beside it, and one that falls behind for three looks and comes back; that it ends
+  at no rate beyond its longer looks; how often more looks and a longer run still miss a
+  share that moves by itself, in a thousand tries of each kind; what a
   server's processes and threads used, also when one ends while it is read, and what this
   program itself used; the listening socket, and what it lost; and of a server's arguments
   what is kept, with a password in nine forms that is not.
@@ -685,7 +711,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   (1.3 and 1.5 us) has a bound only where the processor does not count.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, and another program on this program's processor.
+  idle ones, a child that answers, another program on this program's processor, and the
+  length of a run that the looks chose.
 - `load_no_share_test`: the servers for which there is no rate for a share: a process
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.

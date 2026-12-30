@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `machine::hold_datagrams`, as the networks of Linux and Windows have it: a server with one
+  UDP socket for all its clients asks for more than the eight datagrams that a new socket
+  holds. `web::h3` does.
+Usage guide unchanged: `web::serve` asks, and a program does not.
 - `watched_board`, around a program's own board: how long each core was busy, for a
   program that shares out work or says how full its machine is.
 Usage guide unchanged: its programs do not ask.
