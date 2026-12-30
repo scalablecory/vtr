@@ -5,6 +5,7 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER                                  # all of it, in under ten minutes
   suite_check.py FOLDER --servers tokio --ways h2,h3     # a part of it
   suite_check.py FOLDER --rows me,buy,connections        # some rows; --list says which there are
+  suite_check.py FOLDER --windows                        # servers and load tool on Windows
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
@@ -28,7 +29,6 @@ import textwrap
 import time
 
 import database
-import processors
 import programs
 import readable
 import suite
@@ -53,7 +53,11 @@ class Row:
     def __init__(self, asked, *more, title='%s', on=1, ways=None, seconds=1):
         self.title = title.replace('%s', asked.title)
         self.asked, self.on, self.ways, self.seconds = asked, on, ways or asked.ways, seconds
-        self.options = [*asked.options(CONNECTIONS), *more]
+        self.more = more
+
+    @property
+    def options(self):
+        return [*self.asked.options(CONNECTIONS), *self.more]
 
 
 def rows_of(asked):
@@ -80,6 +84,13 @@ def rows_of(asked):
 
 
 ROWS = rows_of(suite_rows.ROWS)
+
+
+def take_windows():
+    """suite.take_windows(), and the rows as they can be there."""
+    suite.take_windows()
+    for row in ROWS.values():
+        row.asked = suite_rows.on_windows(row.asked)
 
 
 NOT_CROSSED = textwrap.wrap(
@@ -160,6 +171,11 @@ def bench_of(name):
     return own
 
 
+def cells_file(folder, name, windows):
+    """One folder can have both systems."""
+    return os.path.join(folder, 'cells-%s%s.json' % ('windows-' if windows else '', name))
+
+
 class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
     databases' folder is in its environment. `placed` has the program's path when it is another one
@@ -168,7 +184,7 @@ class Part:
     def __init__(self, folder, name, placed, own, stores):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
         self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, placed, [])
-        self.file = os.path.join(folder, 'cells-%s.json' % name)
+        self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
 
     def note(self, row, way, why):
@@ -177,7 +193,8 @@ class Part:
 
     def cell(self, shop, row, way):
         """Why it does not work, or what is to be said of it all the same (BUT); empty: it does."""
-        base = os.path.join(self.folder, '%s-%s-%s' % (self.name, row, way))
+        base = os.path.join(self.folder, '%s%s-%s-%s' % (
+            'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
@@ -210,8 +227,7 @@ class Part:
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if works(why) and processors.strays(shop.server.pid,
-                                                    set(self.made.division.server)):
+                if works(why) and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
@@ -280,15 +296,34 @@ def table_of(cells, servers, rows, ways):
 def stale_of(servers, rows, elsewhere=()):
     """What has to be built anew before these rows of these servers are tried."""
     needed = {(name, its.program): its for name in servers if name not in elsewhere
-              for its in (programs.of_row(name, ROWS[row].asked.scenario) for row in rows)}
+              for its in (programs.of_row(name, ROWS[row].asked.scenario,
+                                          windows=suite.LOAD == suite.on_windows.LOAD)
+                          for row in rows)}
     return [why for why in [suite.not_built(suite.LOAD), *(
         suite.stale(name, its) for (name, _), its in needed.items())] if why]
+
+
+def tables_of(folder, windows):
+    """A table for each system that the folder has or was asked for now, and whether all works in
+    that one."""
+    out, good = [], False
+    for there in (False, True):
+        cells = {name: suite.read_json(cells_file(folder, name, there)) or {}
+                 for name in suite.SERVERS}
+        if there != windows and not any(cells.values()):
+            continue
+        lines, whole = table_of(cells, list(suite.SERVERS), list(ROWS), list(WAYS))
+        out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
+        out += lines
+        good = whole if there == windows else good
+    return out, good
 
 
 def words_of(said, name, i):
     """The command of one part."""
     return [sys.executable, os.path.abspath(__file__), said.folder, '--part', name, '--lane',
             str(i), '--ways', said.ways, '--rows', said.rows,
+            *(['--windows'] if said.windows else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -323,11 +358,15 @@ def main():
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--ways', default=','.join(WAYS))
     parser.add_argument('--rows', default=','.join(ROWS))
+    parser.add_argument('--windows', action='store_true',
+                        help='the servers and the load tool are programs of Windows')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     said = parser.parse_args()
+    if said.windows:
+        take_windows()
     if said.list:
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0
@@ -347,9 +386,7 @@ def main():
     os.makedirs(said.folder, exist_ok=True)
     began = time.monotonic()
     whole = run_parts(said, servers, len(own))
-    cells = {name: suite.read_json(os.path.join(said.folder, 'cells-%s.json' % name)) or {}
-             for name in suite.SERVERS}
-    lines, good = table_of(cells, list(suite.SERVERS), list(ROWS), list(WAYS))
+    lines, good = tables_of(said.folder, said.windows)
     text = '\n'.join([*lines, '', 'This run took %.1f minutes.' % (
         (time.monotonic() - began) / 60)]) + '\n'
     with open(os.path.join(said.folder, 'page.txt'), 'w', encoding='utf-8') as f:

@@ -53,5 +53,12 @@ ROWS = {
     **{name: plain(name) for name in (*SHOP, *programs.TECHEMPOWER)},
     'connections': Row('browse, 2,000 connections', 'browse', connections=2000),
     'at-once': Row('browse, 32 at once on each', 'browse', connections=8, at_once=32),
-    'many': Row('browse, 20,000 connections', 'browse', connections=20_000, ways=('http1', 'h2')),
+    'many': Row('20,000 connections (Windows: 10,000)', 'browse', connections=20_000,
+                ways=('http1', 'h2')),
 }
+
+
+def on_windows(row):
+    """The same as it can be there: Windows has 16,384 ports for the connections from here, for all
+    programs together."""
+    return dataclasses.replace(row, connections=min(row.connections, 10_000))

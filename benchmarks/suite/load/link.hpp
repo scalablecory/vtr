@@ -32,6 +32,7 @@
 
 #include "answers.hpp"
 #include "http1.hpp"
+#include "system.hpp"
 
 namespace load {
 
@@ -119,7 +120,10 @@ public:
     if constexpr (counts_datagrams)
       if (knows_lost_)
         of_->seen_.datagrams_lost += way.datagrams_lost() - lost_before_;
-    way.close();
+    if constexpr (ports_are_few && requires { way.abort(); })
+      way.abort();
+    else
+      way.close();
     if (stop.requested())
       co_return; // what is under way is counted by the worker
     const bool was_current = on_->leaves(*this);

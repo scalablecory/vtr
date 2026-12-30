@@ -1,13 +1,14 @@
 // A server of the shop on Windows, for conformance.py in WSL, which 127.0.0.1 of Windows does not
-// let in (beside.py is the other half).
+// let in, and for the suite, whose load tool runs on Windows too (beside.py is the other half).
 //
 //   beside.exe serve PROCESSORS PROGRAM ARG...
+//   beside.exe run PROCESSORS PROGRAM ARG...
 //   beside.exe build PROCESSORS PROGRAM ARG...
 //
 // PROCESSORS is a mask of those that the program may use; its priority is low, and it has no
 // window. The end of our input ends us, and the job object ends the program and all that it
-// started; a server is told to end first, and has 10 seconds. "build" runs the program to its end
-// and has its exit status.
+// started; a server is told to end first, and has 10 seconds. "run" and "build" run the program to
+// its end and have its exit status; all that a build prints is an error's for our caller.
 //
 // For "serve", {http}, {clear} and {safe} in an argument become addresses of 127.0.0.1 with free
 // ports. All connections come over standard input and output, in frames: a number for the
@@ -45,11 +46,12 @@ server.StandardInput.Close();
 if (args[0] == "serve") // what carries the bytes does not wait for the server to compute
     Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal;
 var errors = Console.OpenStandardError();
-var printed = Task.WhenAll(server.StandardOutput.BaseStream.CopyToAsync(errors),
+var words = args[0] == "run" ? Console.OpenStandardOutput() : errors;
+var printed = Task.WhenAll(server.StandardOutput.BaseStream.CopyToAsync(words),
     server.StandardError.BaseStream.CopyToAsync(errors));
 
 using var input = Console.OpenStandardInput();
-if (args[0] == "build")
+if (args[0] != "serve")
 {
     var ended = server.WaitForExitAsync();
     if (await Task.WhenAny(ended, input.CopyToAsync(Stream.Null)) != ended)
@@ -88,6 +90,9 @@ while (await input.ReadAtLeastAsync(head, head.Length, throwOnEndOfStream: false
         case 'O': // how many of its threads may run outside of the processors that it was given
             server.Refresh();
             Send(number, 'O', BitConverter.GetBytes(Windows.ThreadsOutside(server, given)));
+            break;
+        case 'P': // the ports, in the order of `names`, and the server's number
+            Send(number, 'P', MemoryMarshal.AsBytes<int>([.. ports, server.Id]));
             break;
         case 'W': // how many connections wait at the port with this place while nobody accepts them
             Send(number, 'W', BitConverter.GetBytes(await Waiting(ports[body[0]])));
@@ -203,10 +208,12 @@ async Task TellEnd()
     Send(0, 'X', BitConverter.GetBytes(server.ExitCode));
 }
 
-// Once each port is there: 1 when HTTP/3's is too, which not every server has.
+// Once each port is there that the server was told: 1 when HTTP/3's is too, which not every server
+// has.
 async Task TellListening()
 {
-    foreach (var port in ports)
+    foreach (var port in names.Zip(ports).Where(one => args.Contains($"{{{one.First}}}"))
+        .Select(one => one.Second))
         while (true)
         {
             try

@@ -16,6 +16,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
 import database  # noqa: E402
+import on_windows  # noqa: E402
+import programs  # noqa: E402
 import suite  # noqa: E402
 import suite_check  # noqa: E402
 import suite_rows  # noqa: E402
@@ -67,9 +69,9 @@ class Test(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix='suite-check-test-')
         self.addCleanup(folder.cleanup)
         self.folder = folder.name
-        self.addCleanup(setattr, suite_check.processors, 'strays', suite_check.processors.strays)
+        self.addCleanup(setattr, suite.processors, 'strays', suite.processors.strays)
         self.away = []
-        suite_check.processors.strays = lambda pid, given: self.away
+        suite.processors.strays = lambda pid, given: self.away
 
     def fault(self, change, shares=False):
         file = right()
@@ -265,6 +267,51 @@ class Test(unittest.TestCase):
         self.assertEqual(suite_check.stale_of(['tokio', 'aspnet'], ['me'], {'tokio': 'x'}), [])
         suite.not_built = lambda program: 'build the load tool'
         self.assertEqual(suite_check.stale_of(['aspnet'], ['me']), ['build the load tool'])
+
+    def test_windows_has_a_table_of_its_own_and_linux_keeps_its_cells(self):
+        linux = MadeUp(self.folder, does=lambda file: None)
+        linux.run(['me'], ['h2'])
+        self.assertEqual(linux.cells['me h2'], 'it has no such page')
+
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        for row in suite_check.ROWS.values():
+            self.addCleanup(setattr, row, 'asked', row.asked)
+        self.addCleanup(setattr, programs, 'folder_on_windows', programs.folder_on_windows)
+        programs.folder_on_windows = lambda: '/there'
+        suite_check.take_windows()
+        self.assertIn('10000', suite_check.ROWS['many'].options)
+        self.assertIn('2000', suite_check.ROWS['connections'].options)
+        part = MadeUp(self.folder)
+        part.made.take(suite_rows.ROWS['many'])
+        self.assertEqual(part.made.row.connections, 10_000)
+        self.assertTrue(part.made.programs['tokio'].endswith('shop.exe'))
+        self.assertEqual(part.cells, {})
+        part.made.strayed = lambda shop: False
+        part.run(['me'], ['h2'])
+        self.assertEqual(part.cells, {'me h2': ''})
+        self.assertEqual(suite.read_json(linux.file), linux.cells)
+        lines, _ = suite_check.tables_of(self.folder, windows=True)
+        self.assertEqual(sum(line.startswith('WHAT WORKS') for line in lines), 2)
+        self.assertLess(lines.index('ON LINUX'), lines.index('ON WINDOWS'))
+
+    def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
+        beside = on_windows.beside
+        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports')):
+            self.addCleanup(setattr, what, name, getattr(what, name))
+        beside.path = lambda folder: 'W:' + folder.replace('/', '\\')
+        waiting, given = [3001, 3000], []
+        on_windows.PATIENCE, patience = 0, on_windows.PATIENCE
+        self.addCleanup(setattr, on_windows, 'PATIENCE', patience)
+        on_windows.waiting_ports = lambda: waiting.pop(0)
+        beside.run = lambda program, args, processors, **_: given.append(
+            (args, processors)) or types.SimpleNamespace(returncode=3)
+        for connections, left in (('999', 2), ('1000', 1)):
+            self.assertEqual(on_windows.call_load(
+                'load', [4], ['--connections', connections, '--trust', '/a/b.pem', '--result',
+                              '/c/not there.json'], None, 5), 3)
+            self.assertEqual(given.pop(), (['--connections', connections, '--trust', 'W:\\a\\b.pem',
+                                            '--result', 'W:\\c\\not there.json'], [4]))
+            self.assertEqual(len(waiting), left)
 
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])

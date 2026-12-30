@@ -372,10 +372,18 @@ and the last round's hardware are not in what was read. The first item settles t
   - [x] On Windows Tokio's two programs count the processors that they were given, by the
         mask of their process, and not the computer's 32: for their threads, for the
         passwords that the shop checks at once and for TechEmpower's connections. Seen
-        with 2 and 3 processors (2026-12-29); no test repeats it.
+        with 2 and 3 processors (2026-12-29); no test repeats it. With 32 threads on 2
+        processors 4 of 7 starts of the shop computed for half a minute before they
+        listened, and with 2 none of 20; what computed there is not known.
   - [x] `benchmarks/suite/programs.py` says which program answers a row and how it is
         started, and `judged.json` has both programs' settings and an independent
         reader's verdict.
+  - [x] Each row was run for a second with the load tool's own check of every answer
+        (2026-12-29): Tokio's and ASP.NET Core's programs on Linux and on Windows by all
+        five ways, `/plaintext` with 16 requests at once, and vtr's shop on Linux by all
+        but HTTP/3.
+  - [ ] vtr's shop on Windows: `/cached-queries`, `/fortunes` and HTTP/2, which came to
+        main later; its other five rows work there by HTTP/1.1 and HTTPS.
   - [ ] vtr's build with `-march=native` for these rows, a measured run before
         `database.TECHEMPOWER`, and the rows on the page.
   - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
