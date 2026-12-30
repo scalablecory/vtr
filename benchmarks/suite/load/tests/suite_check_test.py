@@ -767,20 +767,20 @@ class Test(unittest.TestCase):
 
     def test_a_port_is_taken_by_whatever_has_it(self):
         here = '127.0.0.1'
-        name = self.netstat_says((49151, here), (49152, here), (65535, here), (50000, here),
-                                 (50000, here), (50000, '[::1]'), (50001, '[::]'))
-        was = os.path.isdir('/mnt/c')
         run = subprocess.run
-        with (mock.patch.object(on_windows, 'NETSTAT', name),
-              mock.patch.object(on_windows.subprocess, 'run', lambda *args, **more: run(
-                  *args, **{**more, 'cwd': '/mnt/c' if was else '/'}))):
-            self.assertEqual(on_windows.free_ports(), 16384 - 4)
+        for taken, ports in (
+                (0, []), (0, [(49151, here)]), (2, [(49152, here), (65535, here)]),
+                (2, [(50000, here), (50000, here), (50000, '[::1]'), (50001, '[::]')])):
+            with (mock.patch.object(on_windows, 'NETSTAT', self.netstat_says(*ports)),
+                  mock.patch.object(on_windows.subprocess, 'run', lambda *args, **more: run(
+                      *args, **{**more, 'cwd': '/'}))):  # not every computer has /mnt/c
+                self.assertEqual(on_windows.free_ports(), 16384 - taken)
 
     def test_a_load_waits_for_the_ports_that_it_will_be_refused_without(self):
         """10,000 connections were refused with 9,797 ports free for them, while fewer than 3,000
         waited (Windows, 2026-12-30)."""
-        for connections, left, sleeps in ((10000, 0, [5]), (9598, 1, []), (0, 2, [])):
-            free, slept = [16384 - 2490, 10000 + 4096 + 200], []
+        for connections, left, sleeps in ((10000, 0, [5]), (9999, 1, []), (0, 2, [])):
+            free, slept = [10000 + 4096 + 199, 10000 + 4096 + 200], []
             with (mock.patch.object(on_windows, 'waiting_ports', lambda: 1599),
                   mock.patch.object(on_windows, 'free_ports', lambda free=free: free.pop(0)),
                   mock.patch.object(on_windows.time, 'sleep', slept.append)):

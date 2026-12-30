@@ -105,7 +105,7 @@ class AllTest(unittest.TestCase):
             write(os.path.join(self.folder, name, 'settings.json'))
             self.refused, self.folders = [name], []
             with self.assertRaisesRegex(suite_all.Stopped, name + ' was begun with other') as why:
-                self.go('--only', steps)
+                self.go('--only', 'connections,measure')
             self.assertEqual((why.exception.status, self.ran), (2, []))
         self.assertEqual(self.folders, [('connections', 0), ('measure', 0)])
         self.go('--only', 'build,contract')  # it is of a step that nobody wants
