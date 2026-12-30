@@ -15,8 +15,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   offered to the caller already, ended the whole connection, and in one case its body was
   lost without a word. That request alone is refused now (H3_REQUEST_REJECTED, or
   H3_INTERNAL_ERROR in a read of its body).
-- Known hazard, new in the README: "A request's head may take as long as its client
-  likes".
+- A handler with `request_times()` has a request that does not arrive in time answered 408
+  (`server_connection::expire_arriving`, `arrival_limits`), and its server sends a PING to
+  each client that has a request open and is quiet: QUIC's idle timeout then ends a client
+  that has vanished, and none that waits. A handler without it is served as before.
+- Known hazard, new in the README: "Without `request_times` a request may take as long as
+  its client likes".
 - Usage guide unchanged: its handlers keep nothing for a single request, and its server
   ends with one signal.
 - Over QUIC connections with memory on demand (`quic/connection_memory.hpp`): a response

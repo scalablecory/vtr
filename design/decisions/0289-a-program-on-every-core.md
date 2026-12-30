@@ -199,8 +199,11 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/3 on several cores, places for its connections that come with them,
-  and `times::head` for its requests.
+- Not built yet: HTTP/3 on several cores, and places for its connections that come with
+  them.
+- UDP doesn't say that a client is gone. So the server asks each quiet client that has a
+  request open, three times a minute by default, and ends the connection of one that has
+  not answered for a minute.
 - **Open for HTTP/3:** a new client that waits behind a core that computes, while other
   cores sleep. Over TCP one thread deals connections out, which ends that. Over UDP the
   system's hash chooses the core, and to give the client to another costs a copy for each

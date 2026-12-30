@@ -94,6 +94,14 @@
 // (H3_EXCESSIVE_LOAD, address_refusals). No bound asks for a minimum rate: a response that
 // keeps moving, however slowly, goes on.
 //
+// Who does not finish, or is gone: a handler with `arrival_limits request_times() const noexcept`
+// has each request answered 408 that is not whole in that time (server_connection::
+// expire_arriving; a pulled body's reads have read_timeout), and a PING sent to each client with a
+// request open, three in each idle period of its QUIC connection. So a client that vanished in the
+// middle of a request, or while a handler takes long, is noticed when that period is over
+// (quic::config::idle_timeout, which has to be set), and one that waits quietly stays. Without the
+// function neither is linked, and a client that never finishes keeps its place while it is awake.
+//
 // Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request stream
 // it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one taken goes on;
 // a connection whose handshake ends then is closed (H3_NO_ERROR). A connection is closed
@@ -371,6 +379,10 @@ private:
   static constexpr bool streamed = streaming || mixed;
   // Requests offered at their heads, bodies pulled (the header comment's "Bodies").
   static constexpr bool pulled = streaming || pulling || mixed;
+  // Requests have a time to arrive, and quiet clients are asked whether they are there.
+  static constexpr bool timed = requires(const Handler& h) {
+    { h.request_times() } noexcept -> std::same_as<arrival_limits>;
+  };
   // The object of a request, as functions take it: nothing where all have the handler.
   struct same_for_all {};
   using whose = std::conditional_t<one_each, one*, same_for_all>;
@@ -389,6 +401,7 @@ private:
   // first of all, and gives a turn to those that are due and to no other.
   [[nodiscard]] time::instant watch_stalls(session& s) noexcept;
   [[nodiscard]] time::instant watch_idle(session& s) noexcept;
+  [[nodiscard]] time::instant watch_clients(session& s) noexcept; // of a `timed` handler
   void set_alarm(session& s, time::instant at) noexcept;
   void arm_timer() noexcept;
   static void timer_fired(io::cancel_registration* r) noexcept;
@@ -472,8 +485,8 @@ private:
   [[no_unique_address]] alloc::held_allocator<Frames> frames_; // the handler tasks' frames
   // The server's one timer (arm_timer), for alarms_ and the drain's end: `timer_` cancels
   // `timer_source_` at `timer_at_`, whose registration calls timer_fired. Armed only with
-  // stall_timeout or idle_timeout set or while draining; in this order so the timer goes
-  // before the registration and its source.
+  // stall_timeout or idle_timeout set, for a `timed` handler or while draining; in this order so
+  // the timer goes before the registration and its source.
   struct alarm : io::cancel_registration {
     server* self = nullptr;
   };

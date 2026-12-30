@@ -2,6 +2,7 @@
 // TCP learns of it, the limits that all versions share, and the server's end.
 #include "http3_caller.hpp"
 #include <algorithm>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -224,7 +225,8 @@ TEST_CASE("web server h3: one over TCP and one over QUIC leave no room for a thi
       at,
       [](scene& on) -> task<void> {
         caller old(on.net);
-        on.got.push_back(co_await old.connect() ? "came" : "did not");
+        const bool came = co_await old.connect();
+        on.got.push_back(came ? "came" : "did not");
         auto late = [](scene& of) -> task<void> {
           (void)co_await of.sleep(500_ms);
           second = co_await ask_over_quic(of.net, porches(1), 1_s);
@@ -237,6 +239,28 @@ TEST_CASE("web server h3: one over TCP and one over QUIC leave no room for a thi
   CHECK_EQ(at.got[0], "came");
   CHECK_EQ(with_status(first, 200), 1u);
   CHECK_EQ(with_status(second, 200), 0u);
+}
+
+TEST_CASE(
+    "web server h3: who is refused for the program's own limit is not told to be one too many "
+    "for HTTP/3") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        std::vector<std::unique_ptr<caller>> all;
+        for (int i = 0; i < 300; ++i) {
+          all.push_back(std::make_unique<caller>(on.net));
+          (void)co_await all.back()->connect();
+        }
+        first = co_await ask_over_quic(on.net, porches(1), 1_s);
+        on.stop();
+      },
+      kept, web::h3{}, web::limits{.connections = 300});
+  CHECK_EQ(with_status(first, 200), 0u);
+  CHECK(!told(at.net, "HTTP/3"));
+  CHECK_EQ(web::detail::no_places_line(12, 256).view(),
+           "HTTP/3 had all the 256 connections that it can have at once, and refused 12");
 }
 
 TEST_CASE("web server h3: at the end a slow page is still answered beside an event stream that is "

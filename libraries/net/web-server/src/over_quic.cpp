@@ -28,8 +28,8 @@ line no_udp_port_line(serve_error why, std::uint16_t port) noexcept {
 
 line no_places_line(std::uint64_t refused, std::size_t places) noexcept {
   line out;
-  out << "HTTP/3 had no room for " << refused << (refused == 1 ? " connection" : " connections")
-      << " beside the " << std::uint64_t{places} << " that it can have at once";
+  out << "HTTP/3 had all the " << std::uint64_t{places}
+      << " connections that it can have at once, and refused " << refused;
   return out;
 }
 

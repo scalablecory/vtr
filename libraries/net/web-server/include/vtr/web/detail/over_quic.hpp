@@ -52,7 +52,7 @@ http::prepared_view announce_h3(std::uint16_t port,
                                 std::span<char, announcement_size> room) noexcept;
 // "HTTP/3 takes UDP port 8443 beside the one of TCP, and it is in use: ..."
 line no_udp_port_line(serve_error why, std::uint16_t port) noexcept;
-// "HTTP/3 had no room for 12 connections beside the 256 that it can have at once"
+// "HTTP/3 had all the 256 connections that it can have at once, and refused 12"
 line no_places_line(std::uint64_t refused, std::size_t places) noexcept;
 // How large the buffers are in which a handshake sends this chain: a power of two.
 std::size_t handshake_buffer(tls::certificate_chain chain) noexcept;
@@ -100,8 +100,11 @@ struct front_over_quic {
   {
     return server->table().unix_time();
   }
+  // web::times::head and body, and a client that is gone is noticed.
+  [[nodiscard]] http3::arrival_limits request_times() const noexcept { return times; }
 
   Server* server;
+  http3::arrival_limits times;
 };
 
 // `count` objects in a block of pages of their own.
@@ -155,6 +158,9 @@ public:
   // How many connections it can have at once: they take their places at the start, each some
   // 110 KiB.
   static constexpr unsigned most_places = 256;
+  // After how long without an answer a client counts as gone: a telephone may be without its
+  // network for less.
+  static constexpr time::duration gone_after = time::seconds(60);
   // What the system is asked to hold of the datagrams that come while the program is busy.
   static constexpr std::size_t datagrams_held = 4 * 1024 * 1024;
 
@@ -226,7 +232,9 @@ public:
     transport.max_streams_uni = one_way;
     transport.send_rings = &send_rings;
     transport.handshake_timeout = all.config.head_timeout;
-    transport.idle_timeout = {}; // http3's, which leaves a handler that takes long its time
+    // For who is gone without a word. While there is a request http3 asks the client three times in
+    // this period, and one without requests has less than it: web::times::silence, twice.
+    transport.idle_timeout = std::max(gone_after, all.config.idle_timeout * 2);
     quic::endpoint ep({.connection = transport, .tls = {&maker, &make, &done}}, connections.all(),
                       closed.all());
     const is_open here{this, &ep, &all};
@@ -237,7 +245,7 @@ public:
     http3::server<socket_type, exec::executor, Handler> server(
         socket_, net.loop(), datagrams, all.answers, handler, *all.arenas, config, stats, driven);
     co_await server.serve(ep, all.ending.token(), all.cut.token());
-    if (const std::uint64_t refused = ep.statistics().refused; refused != 0 && count == most_places)
+    if (const std::uint64_t refused = ep.statistics().refused; refused != 0 && was_full_)
       tell(no_places_line(refused, count).view());
   }
 
@@ -272,6 +280,7 @@ private:
   static quic::tls_session* make(void* self, std::size_t index) noexcept {
     auto& it = *static_cast<handshake_maker*>(self);
     // The new one is not yet among them.
+    it.port->was_full_ |= it.port->open() + 1 >= most_places;
     const std::uint64_t open = std::uint64_t{it.all->connections} + it.port->open();
     if (it.port->most_ != no_limit && open >= it.port->most_)
       return nullptr;
@@ -309,6 +318,7 @@ private:
   unsigned requests_;                        // at once, of one connection
   const quic::endpoint* endpoint_ = nullptr; // while it serves
   bool awaited_ = false;
+  bool was_full_ = false; // all of most_places were taken at some time
   std::array<char, announcement_size> text_;
   http::prepared_view fields_; // of text_
 };
@@ -336,8 +346,11 @@ public:
   template <class Server, class Network, class Tell>
   vtr::task<void> serve_quic(Server& server, quic_port<Network>& port, Network& net, serving& all,
                              Tell tell) {
-    return port.serve(net, this->who(), this->chance(), this->processor(), all,
-                      front_over_quic<Server>{&server}, tell);
+    return port.serve(
+        net, this->who(), this->chance(), this->processor(), all,
+        front_over_quic<Server>{&server,
+                                {.head = all.config.head_timeout, .body = all.config.body_timeout}},
+        tell);
   }
 };
 

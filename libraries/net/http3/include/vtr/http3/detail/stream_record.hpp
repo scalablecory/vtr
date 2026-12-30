@@ -1,5 +1,6 @@
 // Internal to http3's sources: the record a server_connection keeps per peer stream
-// (connection.hpp), shared by src/connection.cpp, src/request.cpp and src/response.cpp.
+// (connection.hpp), shared by src/connection.cpp, src/request.cpp, src/arriving.cpp and
+// src/response.cpp.
 #pragma once
 
 #include <array>
@@ -59,7 +60,13 @@ struct server_connection::stream_record {
   // The stall deadline (expire_stalled): octets of `out` QUIC has taken (flush_out), their
   // count and QUIC's unacknowledged octets of the stream when the deadline last started,
   // and the deadline ({}: none running).
-  std::uint64_t out_taken = 0, stall_mark = 0, stall_unacked = 0;
+  // The third has another use before there is a response: until when the part of the request that
+  // `timed` names has to arrive (expire_arriving).
+  std::uint64_t out_taken = 0, stall_mark = 0;
+  union {
+    std::uint64_t stall_unacked = 0;
+    time::instant arrives_until;
+  };
   time::instant stall_until{};
   bool has_content_length = false;
   std::uint64_t content_length = 0;
@@ -84,6 +91,8 @@ struct server_connection::stream_record {
   bool trailers_read = false;
   bool body_ready = false;
   bool regathered = false;
+  enum class arriving : std::uint8_t { untimed, head, body };
+  arriving timed = arriving::untimed;
   std::byte* pull_out = nullptr;
   std::size_t pull_have = 0, pull_left = 0;
 

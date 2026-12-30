@@ -78,6 +78,12 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   // to read what its QUIC stack acknowledged.
   bool acked = false;
   time::instant acked_close_at{};
+  // While a request uses the connection: when its client gets the next PING ({}: none does).
+  struct asked_part {
+    time::instant ping_at{};
+  };
+  struct not_asked {};
+  [[no_unique_address]] std::conditional_t<timed, asked_part, not_asked> asked{};
 };
 
 // One request served by a task: what the task and the turns share.
@@ -246,6 +252,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
     // Before the events: a claimed request it resets is reported by poll below.
     if (cfg_->stall_timeout != time::duration{}) [[unlikely]]
       next = watch_stalls(*state);
+    if constexpr (timed)
+      next = std::min(next, watch_clients(*state));
     event ev;
     while (state->live && state->h3.poll(ev)) {
       if (ev.kind == event_kind::request)
@@ -508,6 +516,27 @@ time::instant server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) 
     wake(s); // the resets go out
   }
   return sweep.next;
+}
+
+// Answers `s`'s late requests, and asks a client with a request open whether it is there. What the
+// PING brings back begins QUIC's idle period again; without an answer that ends the connection.
+// The next deadline.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+time::instant server<Socket, Timers, Handler, Frames>::watch_clients(session& s) noexcept {
+  const time::instant now = timers_->now();
+  const time::instant late = s.h3.expire_arriving(now, h_->request_times()).next;
+  const time::duration quiet = s.quic->idle_period();
+  if (quiet == time::duration::max() || s.h3.closed() || s.h3.idle()) {
+    s.asked.ping_at = {};
+    return late;
+  }
+  if (s.asked.ping_at != time::instant{} && now >= s.asked.ping_at) {
+    (void)s.quic->ping();
+    s.asked.ping_at = {};
+  }
+  if (s.asked.ping_at == time::instant{})
+    s.asked.ping_at = now + quiet / 3;
+  return std::min(late, s.asked.ping_at);
 }
 
 // A turn of `s` with idle_timeout set: a turn that finds a request using it stops its idle

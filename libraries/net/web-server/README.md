@@ -299,9 +299,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - **A client that takes its answer slowly is not ended.** `times::sending` ends one that
   takes nothing. One that takes a byte every 29 s keeps the answer in memory for as long
   as it likes, in each version of HTTP.
-- **Over HTTP/3 a request's head has no limit on its time.** A client that sends a part of
-  one and stays awake keeps its place, whatever `times::head` says, and 256 of them keep
-  others from HTTP/3. Those come over TCP, where the limit holds.
+- **Over HTTP/3 who vanished is noticed after a minute.** One that goes without a word in
+  the middle of a request, or from an event stream, keeps its place for up to 80 s, or
+  longer when `times::silence` is over 30 s. One that is there and waits stays.
 - **HTTP/3 needs a UDP port too.** A firewall that lets through TCP alone leaves clients
   with HTTP/2 or HTTP/1.1, and nobody is told. With `web::port{0}` the system chooses a
   free port of TCP, and the one of UDP with that number can be another program's: then the
@@ -343,8 +343,9 @@ page that asks for the password takes another 5,344 from the pool while it is an
 - TLS 1.2.
 - HTTP/3 on more than one core, and more than 256 connections over it at once.
 - Over HTTP/3 the program's `answer_refusal` for a head that is too large (431), for a
-  body that is too large for a route that takes it whole (413), and for a request without
-  memory for either (503): these come without a body.
+  body that is too large for a route that takes it whole (413), for a request that did not
+  arrive in time (408), and for one without memory for its head or body (503): these come
+  without a body.
 - Without https, `Upgrade: h2c`: such a request is answered in HTTP/1.1, as RFC 9113 3.1
   wants. A client of HTTP/2 that is one connection too many gets its refusal in HTTP/1.1.
 - Over HTTP/2, more than 100 requests at once on one connection: the client is told so,
@@ -403,10 +404,15 @@ page that asks for the password takes another 5,344 from the pool while it is an
   answered; HEAD without memory; a handler that fails, told.
 - `web_server_h2_memory_test` (3 cases): each block of a connection of HTTP/2 refused in
   turn, with a page, a slow handler and an event stream.
-- `web_server_h3_test` (11 cases): the same pages over HTTP/3 and the field that tells of
+- `web_server_h3_test` (12 cases): the same pages over HTTP/3 and the field that tells of
   it over TCP, with and without `web::h2`; refusals, a password, the limits on requests
-  and on connections of all versions together; the end with a slow page, one that is too
-  slow, an event stream and a quiet client; a UDP port that is taken, more than one core.
+  and on connections of all versions together, and what is told of them; the end with a
+  slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
+  taken, more than one core.
+  `web_server_h3_gone_test` (8 cases): clients that vanish in a head, in a body and from
+  an event stream, whose places come back; a head and a body that never end, answered 408;
+  a body that comes slowly, an event stream quiet for an hour and a handler of a minute,
+  which are waited for.
   `web_server_h3_memory_test` (2 cases): each block refused in turn.
   `web_server_h3_system_test` (2 cases): the sockets of Linux and Windows.
 - `web_server_given_test` (15 cases): an authority's certificate: a client that believes

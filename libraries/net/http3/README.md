@@ -85,6 +85,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
 - `src/connection.cpp`: start, stream records, events, the control and QPACK streams.
 - `src/request.cpp`: request streams: frames, field sections, the request head, the body
   gathered or pulled (`read_body`, `gather`).
+- `src/arriving.cpp`: the time that a request has to arrive.
 - `src/response.cpp`: responses, answers made here, stream errors, output queues.
 
 ## Ownership, cancellation, allocation
@@ -197,9 +198,13 @@ connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
   stall deadline is served for as long as it likes, and clients from as many addresses as
   there are slots, each doing so, hold them all. There is no minimum rate: nginx has
   none, and a bound between writes (nginx's `send_timeout`) never cuts a long download.
-- **A request's head may take as long as its client likes.** A client that begins one,
-  never ends it and sends PINGs keeps its connection's slot: `idle_timeout` counts it as a
-  connection in use, and `read_timeout` begins with the body.
+- **Without `request_times` a request may take as long as its client likes.** A client
+  that begins one, never ends it and sends PINGs keeps its connection's slot:
+  `idle_timeout` counts it as a connection in use, and `read_timeout` holds only for a
+  body that its handler reads. A handler that has the function sets a time for the head
+  and one for a body that is gathered; the late request is answered 408. Its clients get
+  PINGs while they have a request open, so that `quic::config::idle_timeout` ends one that
+  has vanished and none that waits.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.
@@ -243,7 +248,11 @@ What each test checks is in `tests/README.md`.
   back-pressure and its timeout, resets, stop, a lossy link.
 - `http3_server_alone_test` (6 cases, the same bench): each kind of answer, end and read
   of a handler seen by its client at once with nothing else happening at the server.
-- `http3_server_bounds_test` (14 cases, the same bench): a request giving turns to its own
+- `http3_arriving_test` (4 cases, over quic's in-memory harness): the time of a head and
+  of a body, what has none, several at once, and a head that waits on QPACK.
+- `http3_server_bounds_test` (16 cases, the same bench as `http3_server_test`): a handler
+  with `request_times`, whose late request is answered and whose quiet client is asked; a
+  request giving turns to its own
   connection alone, a head the heap refuses, a 503 the heap refuses releasing
   its request, the stall deadline (reset at it, also for a response held in QUIC's
   buffer; never for a client that keeps taking), the idle deadline (a GOAWAY, then a

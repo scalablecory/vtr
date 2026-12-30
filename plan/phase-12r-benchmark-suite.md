@@ -565,10 +565,15 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] `web::h3`: a socket for each core at one port.
     - [x] `http3`: an object for each request, and an end with two signals
           (`http3_for_one_test`).
-    - [ ] `http3`: a time for a request's head (`web::times::head`). A client that never
-          ends one and sends PINGs keeps its place.
-    - [ ] `http3`: the program's words for a 431, for a 413 of a body that is given whole
-          and for a 503 without memory for either, as over HTTP/1.1 and HTTP/2.
+    - [x] `web::h3` on one core, for 256 connections at once (decision 0289 items 27 to
+          29; `web_server_h3_test`). Who does not finish or has vanished gives the place
+          back (`web_server_h3_gone_test`).
+    - [ ] Places that grow, with 10,000 quiet connections.
+    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+          ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
+    - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
+          given whole and for a 503 without memory for either, as over HTTP/1.1 and
+          HTTP/2.
   - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 

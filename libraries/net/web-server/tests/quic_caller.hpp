@@ -6,6 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -79,20 +80,30 @@ public:
     quic::connection conn(room->memory());
     quic::config config{.entropy = random::entropy_ref(entropy_), .static_key = key};
     config.local_cid_length = 8;
-    config.idle_timeout = time::minutes(5);
+    config.idle_timeout = idle;
     quic::driver_stats stats;
     quic::driver<socket_type, exec::executor> driver(socket, net_->loop(), datagrams_, stats);
+    const auto wakes = [&] { driver.wake(); };
+    wake_ = wakes;
     if (conn.connect(config, tls, quic::to_path(io::ipv6_endpoint(here, port)), net_->loop().now()))
       co_await driver.run(conn, app, stop);
+    wake_ = nullptr;
     connected = conn.handshake_confirmed() || app.closed();
+  }
+  // Has `app` look at its requests again, for one that was added or may send on.
+  void wake() const {
+    if (wake_)
+      wake_();
   }
 
   http3::testing::client app;
+  time::duration idle = time::minutes(5); // the timeout that it names; none: {}
   bool connected = false;
 
 private:
   static inline std::uint64_t callers = 0; // each has connection IDs of its own
   Network* net_;
+  std::function<void()> wake_; // the driver's, while `run` goes on
   random::seeded_source entropy_;
   crypto::hmac_drbg drbg_ =
       *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy_)});

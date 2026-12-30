@@ -26,6 +26,18 @@ server that others still have, or `serve` throws. Proposal: the n-th `serve` at 
 on one core belongs to the n-th on the others. One core's end as the end of all was built
 without that and taken out (decision 0289 item 19).
 
+## What is open of HTTP/3 on one core
+
+Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
+
+- Handshakes that have not proved their address count against the places that TCP has too,
+  under a common `web::limits::connections`: four forged datagrams close a limit of 4 for
+  some ten seconds, about 26 a second one of 256.
+- A request that is half sent at the end holds the server up for its 5.6 s, and no line
+  says so.
+- The key of the stateless resets is not wiped at the end.
+- Behind a port mapping `Alt-Svc` names the inner port.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.
