@@ -193,7 +193,10 @@ answer. The loop came back late seven times, by 50 to 135 ms. The card counted n
 frame, but 1,948 segments came out of order, 2,786 were sent again, 86 time-outs ran out,
 and the clients reset 7,084 connections. 653 questions to memcached waited up to 2.8 s,
 then it was called silent. The joiner had 16,353 bytes under way, of the 16,384 that our
-receive window lets it have.
+receive window lets it have. Much of this was the counters' own doing: they printed a line
+for each connection on the core that serves. Under KVM with 1,000 connections by h2 the
+image did 531 to 920 requests a second with them, in five runs, and 4,501 to 4,517 with
+counters that say a few lines every 2 s, in three. So it has to be run again with those.
 
 What is known, and what each is worth:
 
