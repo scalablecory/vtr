@@ -519,7 +519,8 @@ it says "at least so much longer", or nothing.
 - **Connections that never had an answer** while others did have a line: the server takes
   no more at a time, and `--connections` with the number in the line would do.
 - **A server that takes no connection** has a line with how often, and why the last time.
-  A server of HTTP/3 without room says `CONNECTION_REFUSED`.
+  A server of HTTP/3 without room says `CONNECTION_REFUSED`. One that is silent before the
+  load begins is told with the datagrams that it did not answer.
 - **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
   too, since the system keeps only so many for a socket whose program has not read them
   yet. A line says how many of those for the server went that way in the measured time,
@@ -628,6 +629,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `main.cpp`: the threads of a run, and their common start.
 - `options.hpp`, `options.cpp`: the command line.
 - `probe.hpp`: the first look at a server, and the right answer.
+- `patience.hpp`: how long that waits, without the time in which this program stood still.
 - `secure.hpp`, `secure.cpp`: connections by TLS, and what `--trust` names.
 - `worker.hpp`: one thread's run, over a plain or a secure network and by either protocol.
 - `link.hpp`: one of its connections, made anew when it ends, and the requests on it.
@@ -697,7 +699,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   than 2 GB on one connection; whole runs on virtual time with a server's stream limit,
   also one that falls, with resets, and with ends, gentle and by an error; by TLS and
   without, and servers that do not speak it.
-- `load_http3_test` (19 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
+- `load_http3_test` (20 cases): whole runs of HTTP/3 on virtual time over vtr's own QUIC:
   slow answers, a stream limit, resets, ends with GOAWAY, with an error and without a
   word, lost datagrams, broken rules, a server without room, a quiet connection, the first
   look.
@@ -730,8 +732,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   next cold session; a script's answer; and what a result tells of an address, and of runs
   that failed.
 - `load_http3_program_test`: the program by HTTP/3 against `http3_server.cpp`: its times,
-  the server's CPU and its lost datagrams, a server without room, and the bound on its own
-  work for a request (about 9,000 instructions and 2.7 us, as below).
+  the server's CPU and its lost datagrams, a server without room, an answer that came
+  while the program stood still for 6 seconds, and the bound on its own work for a request
+  (about 9,000 instructions and 2.7 us, as below).
 - `load_secure_test` (11 cases): who is believed by which `--trust`, by HTTP/3 too, what
   the refusals say,
   the processor's own instructions for the cipher, and runs by TLS on virtual time with

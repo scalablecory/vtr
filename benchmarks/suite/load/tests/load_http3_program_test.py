@@ -8,17 +8,34 @@ import re
 import signal
 import subprocess
 import threading
+import time
 import unittest
 
 from running import PROGRAMS, alone, bound_work, main, ms, number, server
 
 
-def load(told, *args):
-    """The tool's run by HTTP/3 at the server that printed `told`, as running.load."""
+def words_for(told, *args):
+    """The tool's, for one run by HTTP/3 at the server that printed `told`."""
     port, fingerprint = told
-    words = [PROGRAMS['load'], 'https://localhost:%d/' % port, '--http3', '--trust=' + fingerprint,
-             '--threads=1', '--runs=1', '--seconds=1', '--warm-up=0', *args]
-    return subprocess.run(words, capture_output=True, text=True, timeout=30, check=False)
+    return [PROGRAMS['load'], 'https://localhost:%d/' % port, '--http3', '--trust=' + fingerprint,
+            '--threads=1', '--runs=1', '--seconds=1', '--warm-up=0', *args]
+
+
+def load(told, *args):
+    """As running.load."""
+    return subprocess.run(words_for(told, *args), capture_output=True, text=True, timeout=30,
+                          check=False)
+
+
+def waits_at(port):
+    """Whether a datagram lies unread in the socket of this UDP port."""
+    for name in ('/proc/net/udp', '/proc/net/udp6'):
+        with open(name, encoding='ascii') as f:
+            for line in f.readlines()[1:]:
+                its = line.split()
+                if int(its[1].rpartition(':')[2], 16) == port and int(its[4].split(':')[1], 16):
+                    return True
+    return False
 
 
 class Http3(unittest.TestCase):
@@ -57,6 +74,30 @@ class Http3(unittest.TestCase):
                 stub.kill()
         self.assertRegex(done.stdout,
                          r'\n[0-9,]+ datagrams that came for the server found no more room')
+
+    def test_an_answer_that_came_while_this_program_stood_still_is_read(self):
+        """Other programs had all processors for longer than the first look waits for a server."""
+        with subprocess.Popen([PROGRAMS['server'], '1000'], stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, text=True) as stub:
+            port, fingerprint = stub.stdout.readline().split()
+            stub.send_signal(signal.SIGSTOP)
+            with subprocess.Popen(words_for((int(port), fingerprint)), stdout=subprocess.PIPE,
+                                  stderr=subprocess.STDOUT, text=True) as tool:
+                try:
+                    end = time.monotonic() + 4
+                    while not waits_at(int(port)) and time.monotonic() < end:
+                        time.sleep(0.01)
+                    self.assertTrue(waits_at(int(port)), 'nothing was sent to the server')
+                    tool.send_signal(signal.SIGSTOP)
+                    stub.send_signal(signal.SIGCONT)
+                    time.sleep(6)
+                    tool.send_signal(signal.SIGCONT)
+                    said = tool.communicate(timeout=20)[0]
+                finally:
+                    tool.kill()
+                    stub.kill()
+        self.assertEqual(tool.returncode, 0, said)
+        self.assertIn('requests a second', said)
 
     def test_a_server_without_room_is_told_by_its_own_word(self):
         with server(1000, 3) as told:

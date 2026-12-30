@@ -373,6 +373,39 @@ judges a longest answer. The load tool cannot tell on Windows that a thread stoo
 (`lines_are_told()`), so many starts by turns are still needed, and one longest answer
 says nothing about its server.
 
+## A start by HTTP/3 that nobody answered
+
+Once in a table of 2026-12-30 (ASP.NET Core on Windows, `queries` at a set rate, the
+databases on Hyper-V, the PC at a load of 10 to 15) the load tool said after 5 seconds
+that nobody answers. Among 440 files of rows by HTTP/3 on Windows that lie on this PC, 169
+of them ASP.NET Core's, it is the only one.
+
+Then each server was asked anew for its first answer, at Windows' normal priority and at a
+load of 8 to 19. "Beside a load" is `json` with 32 connections, as many as are answered:
+
+| Handshakes | ASP.NET Core | Tokio | vtr |
+|---|---|---|---|
+| one after another | 17,760, longest 149 ms | 8,044, 23 ms | 9,019, 14 ms |
+| beside a load | 6,924, 403 ms | 7,567, 78 ms | 7,395, 24 ms |
+| each by a program of its own | 3,500, 36 ms | 1,500, 22 ms | 1,100, 16 ms |
+
+None of 62,809 failed, and none had to be sent twice.
+
+- **Not the port:** the same server had answered by HTTP/3 12 seconds before.
+- **Not a packet sent once:** the tool sends 4 datagrams in 5 seconds: at once, after one
+  second, and after two more.
+- **No refusal of MsQuic's was seen.** One would be told as `CONNECTION_REFUSED`.
+- **The tool gave up too early when it stood still itself:** its limit went by the clock.
+  With the tool stopped for 6 seconds while the answer lay in its socket, it gave the same
+  sentence word for word. It counts its own time now (`patience.hpp`), for each protocol.
+- **Suspected, not shown,** that this was the cause that day. The next two rows of the
+  table, by HTTP/1.1 and HTTPS, took 6.2 and 5.0 seconds where 3.2 are usual, and in the
+  second the tool was late by 173 ms (P99): the computer had no processor for it. A server
+  that stood still for 5 seconds would look the same. The sentence tells the datagrams
+  sent and received now: fewer than 4 sent would mean the tool, 4 and no answer the
+  server.
+- **Not tried:** with the databases on Hyper-V, and after a pause of ten seconds and more.
+
 ## Open in the check of every cell
 
 **ASP.NET Core with 20,000 connections by HTTP/1.1** (Linux, 2026-12-29, other work on the
