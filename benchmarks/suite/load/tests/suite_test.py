@@ -118,6 +118,10 @@ class MadeUp(Warming, suite.Suite):
         return 0
 
 
+class MadeUpTrial(MadeUp, suite.Trial):
+    rates_of = suite.Trial.rates_of
+
+
 def quiet(*_):
     return ''
 
@@ -690,6 +694,47 @@ class RowsTest(InAFolder):
         shutil.rmtree(os.path.join(self.folder, 'me'))
         with contextlib.redirect_stdout(io.StringIO()):
             self.assertTrue(suite.Rows(self.folder, {name: of(name) for name in rows.made}).run())
+
+    def test_a_trial_goes_the_whole_path_with_loads_of_a_second(self):
+        def busy(name, turn, row, its):
+            its['loads'][0].update(doubts=['the tool stood in line', 'not warmed up'])
+            its['loads'][0]['runs'][0]['server_share'] = 0.01  # nobody looked for the rates
+            if name == 'vtr' and row == 'h2' and not works:
+                its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
+        for works, name, seconds in ((True, 'me', 1), (False, 'me', 1), (True, 'many', 12)):
+            made = MadeUpTrial(tempfile.mkdtemp(dir=self.temporary.name), starts=1, does=busy,
+                               ways=('http1', 'h2'), row=suite_rows.ROWS[name])
+            page, whole = self.run_it(made)
+            self.assertEqual(whole, works)
+            self.assertEqual(made.made, ['vtr', 'tokio', 'aspnet'])  # not again after a failure
+            self.assertEqual({each[-1] for each in made.asked}, {seconds})
+            self.assertEqual({each[2] for each in made.asked}, {0, 20, 40, 60})
+            self.assertEqual(len(made.pieces), 6)
+            self.assertEqual({options[3] for *_, options in made.pieces}, {'2'})
+            self.assertTrue(page.startswith('A TRIAL (--try), '), page[:99])
+            self.assertNotIn('SAY NOTHING', page)
+            self.assertNotIn('Each start began with full load', page)
+            self.assertEqual('the database does not have the work' in page, not works)
+        self.assertTrue(suite.Trial.conforms(made, 'vtr') == '')
+
+    def test_the_next_trial_makes_a_start_again_that_failed(self):
+        def fails(name, turn, row, its):
+            if name == 'tokio' and row == 'h2':
+                its['loads'][0].update(doubts=['the database does not have the work'], failed=True)
+        ways = ('http1', 'h2')
+        self.assertFalse(self.run_it(MadeUpTrial(self.folder, 1, does=fails, ways=ways))[1])
+        again = MadeUpTrial(self.folder, 1, ways=ways)
+        self.assertTrue(self.run_it(again)[1])
+        self.assertEqual(again.made, ['tokio'])
+
+    def test_a_trial_and_a_measurement_are_never_in_one_folder(self):
+        made = suite.asked_for([self.folder, '--try', '--rows', 'all', '--starts', '10']).made
+        self.assertEqual(list(made), list(suite_rows.ROWS))
+        self.assertEqual({(type(each), each.starts) for each in made.values()},
+                         {(suite.Trial, 1)})
+        self.run_it(MadeUpTrial(self.folder, starts=1))
+        with self.assertRaisesRegex(suite.Cannot, 'Not the same: a trial'):
+            self.run_it(MadeUp(self.folder, starts=1))
 
     def test_a_warm_up_has_no_more_connections_than_usual(self):
         for name, fewer in (('many', ('--connections', '64')), ('at-once', ())):

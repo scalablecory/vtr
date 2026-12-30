@@ -50,8 +50,19 @@ python3 -u benchmarks/suite/suite.py build/res/baseline --division 1/2/4 \
     --ways http1,https --settings build/res/sweep/settings.json
 ```
 
-With ASP.NET Core's server from the PC, both of the last two also get
-`--program aspnet=...`. With two servers alone, both get `--servers vtr,tokio`.
+Before the last two, see that everything works there, on a computer that need not be
+quiet:
+
+```sh
+python3 -u benchmarks/suite/suite.py build/res/try --try --rows all --division 1/2/4
+```
+
+It takes some half an hour for three servers and goes the whole way for each row with loads
+of a second. Its page says that it is a trial; its numbers mean nothing. A row that says
+`FAILED`, or a server that is left out, is mended before you measure.
+
+With ASP.NET Core's server from the PC, each command of `suite.py` and `connections.py`
+gets `--program aspnet=...`. With two servers alone, both get `--servers vtr,tokio`.
 
 | Step | Time on the PC |
 |---|---|

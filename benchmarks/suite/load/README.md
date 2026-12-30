@@ -268,6 +268,11 @@ TechEmpower's seven tests, 2,000 and 20,000 connections, and 32 requests at once
 TechEmpower's tests go to the two programs that follow its entries, and to vtr's shop
 (`../programs.py`).
 
+`--try` goes the same way from the start to the page with loads of a second, one start of
+each server, two seconds of warm-up and rates that nobody looked for: a minute for each
+row, or half an hour for `--rows all`. It says whether everything works, on a busy computer too, and
+its page says at the top that the numbers mean nothing.
+
 A start begins with full load by all ways at once, in pieces of 8 seconds, until three in
 a row bring less than 3 % more than the best one before them (`../warming.py`). That is
 the same for all servers and takes 40 seconds, for ASP.NET Core some two minutes. After 30

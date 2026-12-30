@@ -22,6 +22,10 @@ COMMON = 'common'  # the row at one rate for all servers
 WHO = {'server': 'the server', 'databases': 'the databases', 'tool': 'the load tool'}
 # Which lines of compare.py's are judged: chosen here, before there are numbers.
 AT_FULL_LOAD = ('requests a second', "server's memory")
+TRIAL = ('A TRIAL (--try), to see whether everything works: its loads lasted a second, so its '
+         'numbers mean nothing.',
+         'The rates below were not looked for, and nobody asked whether the servers do what the '
+         'contract says.')
 AT_ONE_RATE = ('P50', 'P90', 'P99', "server's CPU")
 
 
@@ -43,6 +47,7 @@ class Kept:
         self.about = {}  # of a server the lines on its settings, and on who judged it
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
+        self.trial = False  # whether it was only to see that it works (suite.py --try)
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -65,7 +70,8 @@ class Kept:
     def other_share(self, name, row):
         """Why a row at a share of the server's processors is none at that share; empty: it is, or
         it is another row."""
-        wanted = next((share for share in SHARES if share_row(share) == row), None)
+        wanted = next((share for share in SHARES
+                       if share_row(share) == row and not self.trial), None)
         used = side(self, name, row).seen('server_share') if wanted else []
         if not used or abs(statistics.fmean(used) - wanted / 100) <= NEAR:
             return ''
@@ -261,6 +267,8 @@ def still_faster(kept):
 
 def warm_ups(kept):
     """How long each server took to become as fast as it is."""
+    if kept.trial:
+        return
     took = {name: [start['warm-up']['seconds'] for start in kept.starts[name]
                    if start and 'warm-up' in start] for name in kept.servers}
     if any(took.values()):
@@ -433,9 +441,13 @@ def beginning(kept, pairs=None):
     main = kept.ways[0]
     pairs = pairs_of(kept, main) if pairs is None else pairs
     waited, loads = disturbed(kept)
-    out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were on '
-           'the load tool\'s processors. Measure again on a quiet computer.' % (waited, loads),
-           *plain_settings(kept), ''] if waited > MOST_DISTURBED * loads else []
+    out = []
+    if kept.trial:
+        out = [*TRIAL, '']
+    elif waited > MOST_DISTURBED * loads:
+        out = ['THESE NUMBERS SAY NOTHING ABOUT THE SERVERS: in %d of %d runs other programs were '
+               'on the load tool\'s processors. Measure again on a quiet computer.' % (
+                   waited, loads), *plain_settings(kept), '']
     none = why_no_pair(pairs)  # it is said once
     first = ['No verdict on these servers: %s.' % none] if none else [
         pair.sentence(main) for pair in reversed(pairs)] or [

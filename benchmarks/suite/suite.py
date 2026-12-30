@@ -362,6 +362,9 @@ class Suite:
     """One folder and what is measured into it: one row of suite_rows.py. `programs` has the paths
     of those servers that have another one than programs.py says, and `shared` is the folder of what
     is the same for several rows."""
+    piece, until_warm = warming.PIECE, staticmethod(warming.until_steady)  # of the warm-up
+    settles = SHORT_WARM_UP
+    trial = False
 
     def __init__(self, folder, division, servers, ways, starts, programs, elsewhere, given=None,
                  row=suite_rows.ROWS['browse'], shared=None):
@@ -425,7 +428,8 @@ class Suite:
 
     def settings(self):
         """The measure, without the programs."""
-        return {'format': FORMAT, 'starts': self.starts, 'servers': self.servers,
+        return {'format': FORMAT, 'a trial': self.trial, 'starts': self.starts,
+                'servers': self.servers,
                 'ways': self.ways, 'requests': self.row.options(CONNECTIONS),
                 'warm-up': warming.RULE,
                 'settings of the servers': [self.given[name] for name in self.servers],
@@ -585,7 +589,7 @@ class Suite:
             remove(file)
             with open(text, 'a', encoding='utf-8') as said:
                 self.ask(name, shop, way, said, '--warm-up', '0',
-                         '--seconds', str(warming.PIECE), '--result', file, *fewer)
+                         '--seconds', str(self.piece), '--result', file, *fewer)
             why = 'there was no result: ' + last_line(text)
             if os.path.exists(file):
                 load = readable.read(file)['loads'][0]
@@ -594,7 +598,7 @@ class Suite:
                 why = ended_or_wrong(load) or ('' if load['runs'] else 'no run ended')
             if why:
                 raise Cannot('while it warmed up by %s, %s' % (suite_page.WAYS[way], why))
-            return (load['runs'][0]['done_in_time'] / warming.PIECE,
+            return (load['runs'][0]['done_in_time'] / self.piece,
                     'the tool stood in line' in load['doubts'])
 
         def piece():
@@ -602,7 +606,7 @@ class Suite:
             return round(sum(rate for rate, _ in done)), any(waited for _, waited in done)
         remove(*('%s-warm-up-%s.txt' % (base, way) for way in ways))
         with concurrent.futures.ThreadPoolExecutor(len(ways)) as together:
-            return warming.until_steady(piece)
+            return self.until_warm(piece)
 
     def rates_of(self, name):
         """At which rates the server uses each share of its processors: {share: rate or why
@@ -673,7 +677,7 @@ class Suite:
     def one_row(self, name, shop, file, way, rate):
         """Why it failed; empty: it did not."""
         with open(file + '.txt', 'w', encoding='utf-8') as said:
-            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
+            self.ask(name, shop, way, said, '--warm-up', str(self.settles), '--seconds',
                      str(self.seconds_of(rate)),
                      *(['--rate', str(rate)] if rate else []), '--result', file + '.json')
         if not os.path.exists(file + '.json'):
@@ -731,6 +735,7 @@ class Suite:
                               self.row)
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
         out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
+        out.trial = self.trial
         for name in self.servers:
             for way in self.ways:
                 if why := not_there(name, self.row, way):
@@ -806,6 +811,38 @@ class Suite:
         print('\n%s\nThe page is in %s.' % (text, self.path('page.txt')))
         rows = [*self.ways, suite_page.COMMON, *map(suite_page.share_row, suite_page.SHARES)]
         return not any(kept.why_not(name, row) for name in self.servers for row in rows)
+
+
+class Trial(Suite):
+    """The same path from the start to the page with loads of a second, to see whether it works.
+    What takes minutes is left out: the contract, the search for the rates, and warming up."""
+    piece, settles, trial = 2, 0, True
+    held = {'25': 20, '50': 40, '75': 60}  # rates that each server holds, also at `login`
+
+    @staticmethod
+    def until_warm(piece):
+        rate, disturbed = piece()
+        return {'seconds': Trial.piece, 'steady': True, 'rate': rate, 'disturbed': disturbed,
+                'rates': [rate]}
+
+    def conforms(self, name):
+        return ''
+
+    def rates_of(self, name):
+        return self.held
+
+    def seconds_of(self, rate):
+        # The first answer of each of 10,000 takes a slow server several seconds.
+        return 12 if self.row.connections >= 10_000 else 1
+
+    def minutes(self, names):
+        many = len(self.ways) + len(self.held) + 1
+        return len(names) * (10 + many * (1 + self.seconds_of(0))) / 60
+
+    def measure(self, rows):
+        self.set_aside(0, [name for name in rows  # of an earlier command
+                           if (read_json(self.base(name, 0) + '.json') or {}).get('failed')])
+        self.one_turn(0, rows)
 
 
 class Rows:
@@ -921,22 +958,26 @@ def asked_for(words):
     parser = options_of(__doc__)
     parser.add_argument('--ways', default=','.join(suite_page.WAYS))
     parser.add_argument('--starts', type=int, default=10)
-    parser.add_argument('--rows', help='some of these, each in a folder of its own: ' +
+    parser.add_argument('--rows', help='all, or some of these, each in a folder of its own: ' +
                         ', '.join(suite_rows.ROWS))
+    parser.add_argument('--try', action='store_true', dest='trial',
+                        help='one start with loads of a second: whether it works')
     said = parser.parse_args(words)
     if said.starts < 1:
         raise Cannot('--starts takes 1 or more')
     ways, both = names_of(said.ways, suite_page.WAYS, 'ways'), made_of(said)
+    kind, starts = (Trial, 1) if said.trial else (Suite, said.starts)
     if said.rows is None:
-        return Suite(ways=ways, starts=said.starts, **both)
+        return kind(ways=ways, starts=starts, **both)
     folder, made = both.pop('folder'), {}
-    for name in names_of(said.rows, suite_rows.ROWS, 'rows'):
+    rows = ','.join(suite_rows.ROWS) if said.rows == 'all' else said.rows
+    for name in names_of(rows, suite_rows.ROWS, 'rows'):
         row = suite_rows.ROWS[name]
         its = [way for way in ways if way in row.ways]
         if not its:
             raise Cannot('--rows: %s is measured by %s alone' % (name, ', '.join(row.ways)))
-        made[name] = Suite(os.path.join(folder, name), ways=its, starts=said.starts, row=row,
-                           shared=folder, **both)
+        made[name] = kind(os.path.join(folder, name), ways=its, starts=starts, row=row,
+                          shared=folder, **both)
     return Rows(folder, made)
 
 
