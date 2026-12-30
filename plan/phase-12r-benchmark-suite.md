@@ -565,17 +565,7 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 9. The rest of the two clients
 
-- [ ] What decision 0285 items 7 and 8 name and the shop does not use; guides, examples and
-      benchmarks of both.
-  - [x] postgres: statements are given up at the server; guide, examples, `postgres_bench`.
-  - [x] memcached: guide, examples, `memcached_bench`.
-  - [ ] postgres, memcached: the benchmarks' numbers, on a quiet machine.
-  - [ ] postgres: `words_into(why)` with a call, for the server's words of a refusal. (A
-        number in `core::failure` costs hello_web 96 bytes without being used.)
-  - [ ] postgres: TLS to the database; arrays in answers; numeric, uuid, date and time in
-        their own forms.
-  - [ ] TCP keepalive in the networks: a machine that loses its power under a statement is
-        noticed only at the call's limit.
+In [plan/phase-12d-application-libraries.md](phase-12d-application-libraries.md).
 
 ### 10. Hyper-V on every core
 
@@ -583,19 +573,8 @@ for each core. For the owner: point it at any server and read the table.
       30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
   - [x] `ferry_hyperv_uefi` on a real Hyper-V (2026-12-29): every core answers, with 4
         processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
-        HTTPS) and with 8, and each seat is sold once.
-    - [ ] Not tried there: "Shut Down", which the runner can't ask for; a flood; thousands
-          of connections.
-  - [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
-        `core_address` and the ports of `crew.hpp` go to headers of their own.
-  - [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
-        looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on this PC without
-        `VTR_CURL_H3`.
-  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
-        5353, so a browser on another finds it a second later.
-  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
-- [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
-      then on the real one. Begun only if a page shows that the one channel was the limit.
+        HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
+        in phase 13g, "Every core of an image, beyond the benchmark".
 
 ### Later, by itself
 
@@ -609,8 +588,6 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] Whether there is a second computer for the tool and the database. Without one,
       nothing can be said about a server that has a whole machine.
-- [ ] For batch 5: a way for the VM to reach the database, which opens a port of this PC
-      to its virtual switch and needs a rule in the firewall.
 - [ ] When a page is wanted as a result (first after batch 2): a time at which the suite
       may have the whole PC for some minutes. The owner can start it, or say yes to an
       agent's run.
