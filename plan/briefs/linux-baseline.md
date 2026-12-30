@@ -77,21 +77,22 @@ sudo apt install /tmp/packages-microsoft-prod.deb
 sudo apt update
 sudo apt install libmsquic
 
-# apt starts both databases as services; the suite starts its own, on its own ports, and
-# works beside them too. Leave this out where something else on the computer uses them.
-sudo systemctl disable --now postgresql memcached
-
 # without sudo, as the user who gives the command: apt's own Rust (1.75) is too old
 rustup toolchain install 1.101.0
 ```
 
 On 2026-12-30 these lines and then the whole command with `--try` went through in a fresh
-Ubuntu 24.04 in a virtual machine. The lines take about three minutes, and apt asks once
-whether to go on. Two things change for the rest of the computer:
+Ubuntu 24.04 in a virtual machine. The lines take about three minutes, apt asks once
+whether to go on, and to give them a second time changes nothing. For the rest of the
+computer they change this:
 
+- **PostgreSQL and memcached run as services,** on 127.0.0.1 at ports 5432 and 11211, now
+  and after each start of the computer. The suite does not need them: it starts its own,
+  on its own ports, and works beside them. Where nothing else uses them, turn them off:
+  `sudo systemctl disable --now postgresql memcached`.
 - **`rustup` takes the place of apt's `cargo` and `rustc`,** which apt removes, and it
-  says so before. Rust 1.101.0 is then the one that `cargo` runs, unless rustup had
-  another.
+  says so before. Rust 1.101.0 is then the one that `cargo` runs. Where rustup has a
+  default already, that stays.
 - **Microsoft's source stays,** and later updates of `libmsquic` come from it. It has no
   .NET 10 for Ubuntu 24.04, so the SDK and its updates stay Ubuntu's.
 
