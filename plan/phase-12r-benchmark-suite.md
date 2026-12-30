@@ -182,15 +182,17 @@ for each core. For the owner: point it at any server and read the table.
           full length (on the PC: `--try`).
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
-- [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
-      item 12), in WSL and on Windows, each with a test
-      ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
-  - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
+- [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
+      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
+      ([cells](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
+  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
         Windows on no more than as many;
-  - [ ] server, tool and databases are on threads of their own, and where they cannot be
-        the page says so; what will be used is printed first;
-  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the run, no
-        program that it started is left on either side.
+  - [x] server, tool and databases are on threads of their own; with fewer than four cores
+        the suite refuses, and for Windows the page says where the databases are; what
+        will be used is printed first;
+  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
+        of the run, no program that it started is left on either side.
+  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -299,6 +301,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
+  - [ ] Two tests fail on a busy computer, run with `nice` (2026-12-30, load 6 to 37):
+        `load_no_share_test` 6 of 12, its server without a processor for 74 to 97 % of the
+        time, as the tool says rightly; `load_machine_share_test` 0 of 12, before that 3.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
@@ -412,8 +417,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] A real PostgreSQL, killed and started under 60 callers (`postgres_outage_test`).
   - [x] `when_all` over a list of tasks (`coro_when_all_range_test`), and
         `postgres::batch`: `/queries`' 500 rows with one wait (`postgres_batch_test`).
-  - [ ] Two open cases of a batch that nobody waits for, or never ran
-        ([details](adhoc/phase-12r-details.md#two-open-cases-of-a-batch)).
+  - [ ] A long batch that nobody waits for, on a server without a cancel key
+        ([details](adhoc/phase-12r-details.md#an-open-case-of-a-batch)).
   - [ ] A real pgbouncer in between, in its transaction and its statement mode. It is not
         installed here; a made-up server tests the names.
 - [x] libraries/net/memcached (0285 item 8) with get, fill, find and remove over one connection for... (done: plan/done/phase-12r-benchmark-suite.md)
@@ -467,7 +472,8 @@ for each core. For the owner: point it at any server and read the table.
         the end by a call, on 1 core and on 4.
     - [ ] Its wait of 60 s without an address has no test there.
   - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
-        `load` takes a machine's share from it.
+        `load` takes a machine's share from it. A run that its two answers do not cover has
+        no share and says why (`load_machine_share_test`).
     - [ ] The shares of its 35 rows are not tried yet; by HTTP/1.1 they fill 93 %.
   - [ ] [A SYN that was sent again
         once](adhoc/phase-12r-details.md#a-syn-that-was-sent-again): not explained.

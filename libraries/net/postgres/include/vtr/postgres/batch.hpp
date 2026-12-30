@@ -31,16 +31,18 @@
 //
 // Memory. The statements, copies of their values with texts and lists, and the answers lie in the
 // arena, which a web server has for each request. An answer is good for as long as the arena keeps
-// it, also when the batch has gone. The arena has to outlive the batch, and the task of its run()
-// too. A batch belongs to one task.
+// it, also when the batch has gone. The arena and the database have to outlive the batch, and the
+// task of its run() too. A batch belongs to one task.
 //
-// A batch that goes with statements which no run() has sent ends the program with a line that says
-// so, unless an exception takes it along: they would be lost without a word. So add them when it
-// is clear that they are to be asked.
+// A batch may go before its run(): a handler that adds a row for each line of a request's body
+// gives up when the client leaves, and nothing of it is sent. Nobody can tell that from a run()
+// that was forgotten, or not awaited, so the program goes on either way, and database_stats
+// counts these statements as `unsent`. A test of the program's own finds a forgotten one there.
 #pragma once
 
 #include <cstddef>
 #include <cstdint>
+#include <exception>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -82,6 +84,26 @@ inline void fail(batched& one, const opening_failure& why) noexcept {
   one.failed = why;
   one.over = true;
 }
+// The statements of a batch, or of a run() that nobody has awaited yet. Those that go with it are
+// counted, unless an exception takes it along, which says more.
+class unsent_ones {
+public:
+  unsent_ones(pool& of, batched* first) noexcept : of_(&of), first_(first) {}
+  unsent_ones(unsent_ones&& from) noexcept
+      : of_(from.of_), first_(std::exchange(from.first_, nullptr)) {}
+  unsent_ones& operator=(unsent_ones&&) = delete;
+  ~unsent_ones() {
+    if (std::uncaught_exceptions() == 0)
+      for (const batched* each = first_; each != nullptr; each = each->next)
+        of_->count_unsent();
+  }
+  // They are asked now.
+  batched* taken() noexcept { return std::exchange(first_, nullptr); }
+
+private:
+  pool* of_;
+  batched* first_;
+};
 // When run() has no memory for its own frame, that is the failure of each of its statements.
 struct failed_unless_asked {
   explicit failed_unless_asked(batched* those) noexcept : first(those) {}
@@ -164,10 +186,7 @@ public:
   batch(database& of, alloc::arena& into) noexcept : pool_(&of.pool_), arena_(&into) {}
   batch(const batch&) = delete;
   batch& operator=(const batch&) = delete;
-  ~batch() {
-    if (first_ != nullptr)
-      (void)has_to_run();
-  }
+  ~batch() { const detail::unsent_ones gone(*pool_, first_); }
 
   // As those of a database, but that they only add the statement. Each throws: out_of_space
   // (no_memory), when the arena is full.
@@ -208,7 +227,7 @@ public:
   // Throws: what the first of them failed with that did, when all are over.
   [[nodiscard("nothing is sent until run() has been awaited")]] task<void> run() {
     detail::failed_unless_asked begins(taken());
-    auto out = without_answer(pool_->ask_many(begins.first, *arena_, {}, has_to_run()));
+    auto out = without_answer(pool_->ask_many({*pool_, begins.first}, *arena_, {}));
     begins.first = nullptr;
     return out;
   }
@@ -218,7 +237,7 @@ public:
   [[nodiscard("nothing is sent until run() has been awaited")]] task<bool>
   run(io::cancel_token stop) {
     detail::failed_unless_asked begins(taken());
-    auto out = pool_->ask_many(begins.first, *arena_, stop, has_to_run());
+    auto out = pool_->ask_many({*pool_, begins.first}, *arena_, stop);
     begins.first = nullptr;
     return out;
   }
@@ -226,10 +245,6 @@ public:
 private:
   static constexpr std::span<const detail::wanted_column> no_columns{};
 
-  static detail::has_to_be_awaited has_to_run() noexcept {
-    return detail::has_to_be_awaited("postgres: a batch has gone and its statements were never "
-                                     "sent: write co_await in front of its run()");
-  }
   // Those that this run() asks.
   detail::batched* taken() noexcept {
     last_ = nullptr;

@@ -93,7 +93,8 @@
   every core of an image, self-review, 2026-12-29.)
 - [ ] **B70.** `check.py done` names the command of `conformance.py` when sources under
   `benchmarks/suite/servers/` changed. (12r suite in one command, self-review,
-  2026-12-29.)
+  2026-12-29.) And when a library that `shop` links changed. (12r databases and batch,
+  2026-12-30.)
 - [ ] **B71.** `check.py done` names, before it starts, the mutation entries of the branch
   that survived their last run, instead of failing on them after seven minutes.
   (`web::serve` with HTTP/3 on every core, self-review, 2026-12-29.)
@@ -109,6 +110,13 @@
   same, its section on HTTP/3 and the duplicate ACK.)
 - [ ] **B76.** A benchmark of `tcp`: a megabyte over a lossy line, 1,000 seeds, the mean
   and the spread at 1, 3 and 10 %, to compare two revisions. (The same.)
+- [ ] **B77.** `check.py done` finds the tests that a changed Python module reaches through
+  the scripts that import it: `database.py`'s change broke seven of the clients' tests for
+  two hours. (12r databases and batch self-review, 2026-12-30.)
+- [ ] **B78.** `mutate.py --union` takes the merge base and names the entries that one side
+  deleted, in place of bringing them back. (The same.)
+- [ ] **B79.** `check.py test --repeat N` tells each run as it ends: 24 runs that a limit
+  cut off said nothing. (12r suite-ends self-review, 2026-12-30.)
 
 Done:
 

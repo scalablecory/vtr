@@ -19,7 +19,8 @@ Usage guide unchanged: it does not show the counts.
 Usage guide unchanged: a program calls it as before.
 - `postgres::batch`: many statements that one caller sends in one piece and waits for
   once. 500 of them by `when_all` wait three times or more, since a connection takes 64 at
-  once. A batch that goes with statements that were never sent ends the program.
+  once. When a batch goes with statements that were never sent, `database_stats::unsent`
+  counts them.
 - A connection with more than 64 statements that nobody waits for any more is closed after
   a second.
 - `vtr/postgres/session.hpp`, `startup.hpp`, `sign_in.hpp` and `message.hpp`: the protocol

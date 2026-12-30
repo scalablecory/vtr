@@ -1,9 +1,11 @@
 // What a machine without an operating system says of its cores, read as a server's times.
 #include "../machine_times.hpp"
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vtr/testing/testing.hpp>
+#include <vtr/time/time.hpp>
 
 namespace {
 
@@ -33,4 +35,20 @@ TEST_CASE("load: what says nothing of cores, or what cannot be, is no machine's 
   CHECK(!load::read_machine_times("Not Found"));
   CHECK(!load::read_machine_times("{}"));
   CHECK(load::read_machine_times(answer("[[5,5]]")).has_value());
+}
+
+TEST_CASE("load: a machine's two answers tell of a run when enough of it lies between them") {
+  using vtr::time::milliseconds;
+  const auto tell = [](std::int64_t first_came, std::int64_t last_asked, std::int64_t last_came) {
+    return load::in_the_run(milliseconds(1000), milliseconds(first_came), milliseconds(last_asked),
+                            milliseconds(last_came));
+  };
+  CHECK(tell(1, 999, 1000));
+  CHECK(tell(450, 550, 1000)); // a tenth of the run
+  CHECK(!tell(451, 550, 1000));
+  CHECK(!tell(1037, 1037, 1039)); // the first one was lost and asked for again
+  CHECK(tell(0, 1000, 1050));     // late by a twentieth of the time between them
+  CHECK(!tell(0, 1000, 1051));
+  CHECK(tell(300, 700, 1020));
+  CHECK(!tell(300, 700, 1021));
 }
