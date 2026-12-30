@@ -77,7 +77,8 @@ struct core_seen {
   std::uint64_t empty_seen = 0; // steps with an empty place before one in use
   std::uint64_t fewer = 0;      // steps after which it looks at fewer places than before
   std::uint64_t priorities = 0; // steps with a place that has only a priority
-  std::uint64_t failed = 0;     // runs that the connection ended for an error
+  std::uint64_t runs = 0;
+  std::uint64_t failed = 0; // runs that the connection ended for an error
 };
 
 struct core_twins {
@@ -151,21 +152,23 @@ void look(sim::trial& t, core_twins& twins, core_seen& seen) {
 
 // The dice of one run, and what they need to know.
 struct core_run {
-  sim::trial& t;
+  sim::trial& checks;
   core_twins& twins;
   h2t::peer client{};
   bool server = true;
-  std::uint32_t next = 1; // the stream that opens next
+  std::uint32_t limit = 8; // the streams that the connection allows at once
+  std::uint32_t next = 1;  // the stream that opens next
 
-  std::uint32_t upto(std::uint32_t n) { return static_cast<std::uint32_t>(t.dice().below(n)); }
+  std::uint32_t upto(std::uint32_t n) { return static_cast<std::uint32_t>(checks.dice().below(n)); }
   bool one_in(std::uint32_t n) { return upto(n) == 0; }
-  // A stream that has a place, or now and then any other.
+  // A stream that has a place, or now and then any that has been. One that never was is an error
+  // that ends the connection, so it is seldom.
   std::uint32_t some() {
     if (!one_in(5))
       for (int tries = 0; tries < 12; ++tries)
-        if (const std::uint32_t id = twins.places()[upto(8)].id; id != 0)
+        if (const std::uint32_t id = twins.places()[upto(8)].id; id != 0 && id < next)
           return id;
-    return 1 + 2 * upto(next / 2 + 3);
+    return 1 + 2 * upto(one_in(100) ? next / 2 + 3 : std::max(next / 2, 1u));
   }
 
   void opens() {
@@ -178,7 +181,7 @@ struct core_run {
     }
     const http::field request[] = {
         {":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "x"}};
-    const std::uint32_t id = twins.both(t, [&](auto& e, std::span<std::byte> out) {
+    const std::uint32_t id = twins.both(checks, [&](auto& e, std::span<std::byte> out) {
       std::uint32_t opened = 0;
       (void)e.c.write_request({request, {}, {}}, end, out, opened);
       return opened;
@@ -189,24 +192,27 @@ struct core_run {
   void hears_of() { // what a client sends for a stream that it has, or a server answers
     const std::uint32_t id = some();
     const bool end = one_in(3);
-    const std::string body(upto(500), 'x');
-    if (!server) {
-      if (one_in(2))
-        client.headers(id, {{":status", "200"}}, end);
-      else
-        client.data(id, body, end);
-      return;
-    }
     const http2::stream_slot* s = twins.is.c.find(id);
-    if (s != nullptr && s->state == http2::stream_state::open)
-      client.data(id, body, end);
+    if (s == nullptr || s->state == http2::stream_state::half_closed_remote)
+      return; // the peer has ended it: more would end the connection
+    if (!server && one_in(2))
+      client.headers(id, {{":status", "200"}}, end);
+    else
+      client.data(id, std::string(upto(500), 'x'), end);
+  }
+  // A priority for a stream that has not begun takes a place, and one without a place is an error
+  // that ends the connection.
+  void prioritizes() {
+    const auto usable = twins.places().first(std::min<std::size_t>(8, limit));
+    if (server && std::ranges::count(usable, 0u, &http2::stream_slot::id) > 1)
+      client.priority_update(0, next + 2 * upto(6), one_in(2) ? "u=1" : "u=5, i");
   }
   void answers() {
     const std::uint32_t id = some(), size = upto(3000);
     const bool end = one_in(3), ends = !one_in(4);
     if (server && twins.is.c.find(id) == nullptr)
       return;
-    twins.both(t, [&](auto& e, std::span<std::byte> out) {
+    twins.both(checks, [&](auto& e, std::span<std::byte> out) {
       if (server) {
         const http::field head[] = {{":status", "200"}};
         const bool wrote = e.c.write_headers(id, {head, {}, {}}, end, out).has_value();
@@ -221,10 +227,10 @@ struct core_run {
     static const std::string body(700, 'b');
     for (int i = 0; i < 4; ++i) {
       const std::uint32_t id =
-          twins.both(t, [](auto& e, std::span<std::byte>) { return e.c.next_stream(); });
+          twins.both(checks, [](auto& e, std::span<std::byte>) { return e.c.next_stream(); });
       if (id == 0)
         return;
-      twins.both(t, [&](auto& e, std::span<std::byte> out) {
+      twins.both(checks, [&](auto& e, std::span<std::byte> out) {
         const http2::stream_slot* s = e.c.find(id);
         const std::size_t size = std::min<std::size_t>(s->pending, body.size());
         const auto w = e.c.write_data(id, std::as_bytes(std::span(body.data(), size)),
@@ -246,7 +252,7 @@ struct core_run {
     if (one_in(2))
       client.rst(id, http2::error_code::cancel);
     else
-      twins.both(t, [&](auto& e, std::span<std::byte>) {
+      twins.both(checks, [&](auto& e, std::span<std::byte>) {
         e.c.reset(id, http2::error_code::cancel);
         return true;
       });
@@ -257,7 +263,7 @@ struct core_run {
     if (one_in(2))
       client.goaway(upto(next + 2), http2::error_code::no_error);
     else
-      twins.both(t, [](auto& e, std::span<std::byte>) {
+      twins.both(checks, [](auto& e, std::span<std::byte>) {
         e.c.shutdown();
         return true;
       });
@@ -281,12 +287,10 @@ struct core_run {
     case 9:
       return ends_something();
     case 10:
-      if (server && one_in(2))
-        client.priority_update(0, next + 2 * upto(6), one_in(2) ? "u=1" : "u=5, i");
-      return;
+      return prioritizes();
     default: {
       const std::uint32_t id = some(), size = upto(900);
-      twins.both(t, [&](auto& e, std::span<std::byte>) {
+      twins.both(checks, [&](auto& e, std::span<std::byte>) {
         e.c.consume(id, size);
         return true;
       });
@@ -303,9 +307,11 @@ void core_does_the_same(sim::trial& t, core_seen& seen) {
     c.initial_window_size = static_cast<std::uint32_t>(1000 + t.dice().below(3000));
   if (t.dice().below(4) == 0)
     c.max_concurrent_streams = static_cast<std::uint32_t>(1 + t.dice().below(12));
+  c.reset_budget = 10'000; // the client takes back more than an honest one
   const auto twins = std::make_unique<core_twins>(c);
   const auto run = std::make_unique<core_run>(t, *twins);
   run->server = server;
+  run->limit = c.max_concurrent_streams;
   if (server)
     run->client.preface();
   run->client.settings();
@@ -323,6 +329,7 @@ void core_does_the_same(sim::trial& t, core_seen& seen) {
     before = now;
   }
   seen.refused += twins->is.counts.streams_refused;
+  ++seen.runs;
   seen.failed += twins->is.c.failed();
 }
 
@@ -335,7 +342,7 @@ TEST_CASE("h2 places: whatever comes, a connection does what one does that looks
   CHECK(seen.empty_seen > 1000);
   CHECK(seen.fewer > 1000);
   CHECK(seen.priorities > 1000);
-  CHECK(seen.failed < 1500 / 2); // most runs go on to their end
+  CHECK(seen.failed < seen.runs / 2); // most go on to their end
 }
 
 namespace {
@@ -426,8 +433,8 @@ struct served : stream_fixture<Handler> {
   using storage = http2::connection_storage<4>;
   using server = http2::server_connection<sim::legacy::stream, exec::executor, Handler, storage>;
 
-  served(sim::trial& trial, bool all, server_seen& s) : t(trial), plain(all), seen(s) {}
-  sim::trial& t;
+  served(sim::trial& t, bool all, server_seen& s) : checks(t), plain(all), seen(s) {}
+  sim::trial& checks;
   bool plain;
   server_seen& seen;
   server* now = nullptr;
@@ -454,7 +461,7 @@ struct served : stream_fixture<Handler> {
       return;
     const std::vector<std::uint32_t> held = server_access::held(*now);
     for (std::size_t i = server_access::looked_at(*now); i < held.size(); ++i)
-      t.must(server_access::empty(*now, i), "slot {}, which nobody looks at, is empty", i);
+      checks.must(server_access::empty(*now, i), "slot {}, which nobody looks at, is empty", i);
     if (held != last) {
       story.push_back(static_cast<std::uint64_t>((this->w.now() - instant{}).count_ms()));
       story.insert(story.end(), held.begin(), held.end());
@@ -493,61 +500,66 @@ struct served : stream_fixture<Handler> {
 template <class Handler>
 std::vector<std::uint64_t> evening(sim::trial& t, sim::rng dice, bool plain, server_seen& seen) {
   const auto upto = [&](std::uint32_t n) { return static_cast<std::uint32_t>(dice.below(n)); };
-  const auto f = std::make_unique<served<Handler>>(t, plain, seen);
-  f->scfg.protocol.reset_budget = 1000;
+  const auto world = std::make_unique<served<Handler>>(t, plain, seen);
+  world->scfg.protocol.reset_budget = 1000;
   if (upto(3) == 0)
-    f->scfg.window_timeout = milliseconds(20 + upto(200));
+    world->scfg.window_timeout = milliseconds(20 + upto(200));
   http2::config client;
   if (upto(2) == 0)
     client.initial_window_size = 500 + upto(6000);
-  f->begin(client);
-  for (std::uint32_t steps = 20 + upto(60); steps != 0 && !f->st.closed; --steps) {
+  world->begin(client);
+  auto& asked = world->st;
+  for (std::uint32_t steps = 20 + upto(60); steps != 0 && !asked.closed; --steps) {
+    const auto& peer = *world->peer;
     if (upto(3) != 0) {
+      if (peer.c.active_streams() >= peer.c.peer_max_concurrent_streams() ||
+          world->peer->spare().size() < 1000)
+        continue;
       std::string path = "/" + std::to_string(upto(upto(3) == 0 ? 300 : 30)) + "/" +
                          std::to_string(upto(upto(4) == 0 ? 40000 : 2000)) + "/";
       for (const auto& [flag, seldom] :
            {std::pair('d', 2u), std::pair('x', 8u), std::pair('a', 8u)})
         if (upto(seldom) == 0)
           path += flag;
-      open(f->st, "GET", path, 0);
-    } else if (!f->st.streams.empty()) {
+      open(asked, "GET", path, 0);
+    } else if (!asked.streams.empty()) {
       const std::size_t back =
-          upto(std::min<std::uint32_t>(4, static_cast<std::uint32_t>(f->st.streams.size())));
-      peer_stream& s = f->st.streams[f->st.streams.size() - 1 - back];
+          upto(std::min<std::uint32_t>(4, static_cast<std::uint32_t>(asked.streams.size())));
+      peer_stream& s = asked.streams[asked.streams.size() - 1 - back];
       if (!s.ended) {
-        f->peer->c.reset(s.id, http2::error_code::cancel);
+        world->peer->c.reset(s.id, http2::error_code::cancel);
         s.reset = s.ended = true;
-        ++f->st.ended;
-        f->st.wake();
+        ++asked.ended;
+        asked.wake();
       }
     }
     if (upto(2) == 0) {
-      const instant until = f->w.now() + milliseconds(upto(3) == 0 ? upto(120) : upto(8));
-      bool rang = false;
-      f->goes_on(until - f->w.now(), [&] { return rang = f->w.now() >= until; });
+      const instant until = world->w.now() + milliseconds(upto(3) == 0 ? upto(120) : upto(8));
+      world->goes_on(until - world->w.now(), [&] { return world->w.now() >= until; });
     }
   }
   if (upto(2) == 0)
-    f->stop.request_cancel();
+    world->stop.request_cancel();
   else
-    f->client->close();
-  t.must(f->goes_on(seconds(400), [&] { return f->now == nullptr; }), "the connection ends");
-  t.must(f->h.running == 0, "no handler is left, {} are", f->h.running);
-  t.must(f->conn_pool.in_use() == 0 && f->resp_pool.in_use() == 0, "every buffer is back");
-  std::vector<std::uint64_t> story = std::move(f->story);
-  for (const peer_stream& s : f->st.streams)
+    world->client->close();
+  t.must(world->goes_on(seconds(400), [&] { return world->now == nullptr; }),
+         "the connection ends");
+  t.must(world->h.running == 0, "no handler is left, {} are", world->h.running);
+  t.must(world->conn_pool.in_use() == 0 && world->resp_pool.in_use() == 0, "every buffer is back");
+  std::vector<std::uint64_t> story = std::move(world->story);
+  for (const peer_stream& s : asked.streams)
     for (const std::uint64_t part :
          {std::uint64_t{s.id}, std::uint64_t{s.status}, std::uint64_t{s.got.size()},
           std::uint64_t(s.code), std::uint64_t{s.reset}, std::uint64_t(s.order)})
       story.push_back(part);
+  const auto& stats = world->sstats;
   for (const std::uint64_t part :
-       {f->sstats.requests, f->sstats.responses, f->sstats.refused_no_slot,
-        f->sstats.handler_failures, f->sstats.window_timeouts,
-        static_cast<std::uint64_t>((f->w.now() - instant{}).count_ms())})
+       {stats.requests, stats.responses, stats.refused_no_slot, stats.handler_failures,
+        stats.window_timeouts, static_cast<std::uint64_t>((world->w.now() - instant{}).count_ms())})
     story.push_back(part);
   if (!plain) {
-    seen.answered += f->sstats.responses;
-    seen.refused += f->sstats.refused_no_slot;
+    seen.answered += stats.responses;
+    seen.refused += stats.refused_no_slot;
   }
   return story;
 }
