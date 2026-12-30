@@ -249,6 +249,13 @@ run_install
 check 'it says so' ($said -match 'S-1-5-11 has other rights.*is back')
 check_old_stays
 
+place 'the first of three that were installed is refused'
+run_install
+$global:fake.more_rights = '(A;;FA;;;AU)'
+run_install
+check 'it says so' ($said -match 'S-1-5-11 has other rights.*is back')
+check 'all three tasks can be started again' (@($global:fake.tasks.Values | Where-Object { $_.enabled }).Count -eq 3)
+
 place 'a step back fails'
 old_one
 $global:fake.answers = $global:fake.keeps = 'hyperv-databases'

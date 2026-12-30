@@ -63,7 +63,7 @@ New-Module -Name 'Hyper-V' -ScriptBlock {
     if (-not $Id) { other_vm }
     if ($global:fake.state -ne 'None') { vm }
   }
-  function Get-VMSwitch { param($Name) $Name }
+  function Get-VMSwitch { param($Name) if (-not $global:fake.no_switch) { $Name } }
   function New-VM {
     param($Name, $Generation, $MemoryStartupBytes, [switch]$NoVHD, $Path)
     if ($Name -cne $global:fake.name) { ++$global:fake.harmed }
@@ -305,7 +305,7 @@ $fake.free = 100GB
 
 # An image says of itself what it is.
 $good = $fake.vhd
-$fake.vhd = $good + @{}; $fake.vhd.Size = 60GB
+$fake.vhd = $good + @{}; $fake.vhd.Size = 69MB # its file has 68
 fails 'an image called fixed that can grow' @{ id = 'grows'; image = 'i.vhdx' } 'larger than its file'
 $fake.vhd.Size = $fake.vhd.FileSize = 1GB + 2MB
 fails 'an image that is larger than any may be' @{ id = 'large'; image = 'i.vhdx' } 'larger than its file'
@@ -359,6 +359,9 @@ $fake.calls.Clear()
 & (Join-Path $Folder 'runner.ps1') | Out-Null
 $asked = Get-Content -LiteralPath (Join-Path $Folder 'out\asked\result.json') -Raw | ConvertFrom-Json
 check 'a request for an answer gets one, and no VM' ($asked.ok -and $asked.ended -ceq 'checked' -and -not $fake.calls.Count)
+$fake.no_switch = $true
+fails 'nor a yes where a run could not begin' @{ id = 'no-switch'; check = $true } 'no Default Switch'
+$fake.no_switch = $false
 refuses 'check' 1 'not true or false'
 
 # PowerShell looks for a command's module in the user's folder until the first line is done.
