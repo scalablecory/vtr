@@ -524,16 +524,16 @@ TEST_CASE("postgres: a batch that is stopped at the moment of its turn gives it 
         (void)co_await buy.execute(take_one, std::int64_t{1});
         io::cancel_source stop;
         slow_batch waits(here, 5, true);
-        bool next = false;
+        std::optional<time::instant> next;
         const auto stops = [](io::cancel_source& out) -> task<void> {
           out.request_cancel();
           co_return;
         };
         // It gets the connection when nobody is expected before it any more.
-        const auto buys = [](place& at, bool& out) -> task<void> {
+        const auto buys = [](place& at, std::optional<time::instant>& out) -> task<void> {
           auto sale = co_await at.shop.begin();
+          out = at.net.loop().now();
           co_await sale.rollback();
-          out = true;
         };
         const auto begin = here.net.loop().now();
         co_await exec::with_scope([&](exec::open_scope& scope) {
@@ -544,9 +544,10 @@ TEST_CASE("postgres: a batch that is stopped at the moment of its turn gives it 
           scope.start(buy.commit());
           scope.start(stops(stop));
         });
-        CHECK(!waits.gave && next);
+        CHECK(!waits.gave);
         CHECK_EQ(times(here, slow_write), 0u);
-        CHECK(here.net.loop().now() - begin < 1_ms);
+        REQUIRE(next);
+        CHECK_EQ((*next - begin).ns, 0); // and not when the commit is answered
       },
       {.connections = 1});
 }
