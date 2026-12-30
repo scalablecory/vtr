@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `network_adapter` passes on `tx_places()` and `tx_in_flight()` of its `kept_adapter`.
+Usage guide unchanged: the network asks, and a program does not.
 - `platform::multicore<hv::board>` runs a program on every processor of the machine
   (`net::run_on_every_core`, decision 0289): `other_core.hpp` has what each further one
   sleeps on, and `board::clock()` the clock that all read.

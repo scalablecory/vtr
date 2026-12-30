@@ -183,10 +183,18 @@ On a computer without an operating system:
 - **31.** Core 0 has the card and all that is about the address: DHCP, the check that
   nobody else has it, the look at the cable. The others take what it tells. Each core has
   a TCP/IP stack of its own, and frames go between the cores as copies in rings of fixed
-  size; a full one loses frames, as a cable does, and counts them. After each frame of its
-  own core 0 sends one for each other core. A full card gives its next place to core 0,
-  whose TCP is told to try again then, and after 2 ms at most the others have a turn. The
-  end waits for what the others have sent, within the time that a network has to leave.
+  size; a full one loses frames, as a cable does, and counts them. Before each frame of
+  its own core 0 sends one for each other core. The card's places for frames to send are
+  divided by the number of cores: the others together never have the last core's part, and
+  core 0 has no more than one part while others wait. Whose place comes free follows from
+  the order in which the card got the frames, a bit for each, and the card says how many
+  it still has. The alternative was turns at a full card, by flags and pauses: it starved
+  core 0 twice and the others once, since each side's chance hung on when the other came
+  back. A card that is done with its frames in another order makes the division wrong for
+  a moment, never the sum. `stack::retry_output` stays: the stack's own pause doubles
+  after each retry that does not send all, which a busy connection never does, so core 0
+  tells its stack when half of its frames have left, or after a millisecond. The end waits
+  for what the others have sent, within the time that a network has to leave.
 - **32.** `net::steer` names the core for a frame by a keyed hash, or by the port for what
   a core opened itself. A core that does not know the frame passes it on, and the last one
   answers for the machine. So there is no table of connections that a stranger could fill,
