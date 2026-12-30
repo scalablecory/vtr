@@ -73,7 +73,8 @@ chose for these tests. The shop has none of their settings.
 
 Both have this page's `renew`, its failures, the shop's limits, and the shop's ways other
 than HTTP/1.1, which no entry has. vtr's build for these rows is for the same processor
-(`-march=native`), as .NET's compiler does by itself.
+(`-march=native`, the presets `linux-clang-native` and `windows-clang-native`), as .NET's
+compiler does by itself.
 
 - **Tokio's threads share the port and nothing else on Linux**: the system gives each
   connection to one of them for good (`SO_REUSEPORT`), and a thread with little to do

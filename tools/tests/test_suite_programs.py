@@ -33,8 +33,18 @@ class Programs(unittest.TestCase):
 
     def test_vtrs_shop_answers_techempowers_tests_from_the_same_database_settings(self):
         shop, row = (programs.of_row('vtr', name) for name in ('browse', 'fortunes'))
-        self.assertEqual((row.program, row.arguments), (shop.program, shop.arguments))
+        self.assertEqual((row.name, row.arguments), (shop.name, shop.arguments))
         self.assertEqual(row.postgres, database.TECHEMPOWER)
+
+    def test_vtrs_programs_are_built_by_presets_and_for_this_processor_in_techempowers_rows(self):
+        presets = {each['name']: each for each in json.loads(
+            (ROOT / 'CMakePresets.json').read_text(encoding='utf-8'))['configurePresets']}
+        for scenario, native in (('browse', False), ('db', True)):
+            for windows in (False, True):
+                row = programs.of_row('vtr', scenario, windows)
+                preset = row.program.split('/')[1]
+                self.assertEqual(row.target, 'tools/check.py build -p %s shop' % preset)
+                self.assertEqual('-march=native' in json.dumps(presets[preset]), native)
 
     def test_the_load_tool_has_each_test_by_this_name(self):
         text = (SUITE / 'load/scenario.cpp').read_text(encoding='utf-8')
@@ -57,16 +67,16 @@ class Programs(unittest.TestCase):
         with mock.patch.object(programs, 'folder_on_windows', lambda: '/there'):
             rows = [programs.of_row(server, 'json', windows=True) for server in ('vtr', *OPPONENTS)]
         self.assertEqual([row.program for row in rows], [
-            'build/windows-clang/vtr/shop/shop.exe',
+            'build/windows-clang-native/vtr/shop/shop.exe',
             '/there/tokio/release/techempower.exe',
             '/there/aspnet-techempower/publish/techempower/release_win-x64/techempower.exe'])
         self.assertEqual([row.postgres for row in rows], 3 * [database.TECHEMPOWER])
-        self.assertEqual(rows[0].target, 'tools/check.py build -p windows-clang shop')
 
     def test_each_program_has_a_name_and_sources_of_its_own(self):
         rows = [programs.of_row(server, scenario) for server in ('vtr', *OPPONENTS)
                 for scenario in ('browse', 'db')]
-        self.assertEqual(len({row.name for row in rows}), len({row.program for row in rows}))
+        # vtr's one shop is built twice.
+        self.assertEqual(len({row.name for row in rows}) + 1, len({row.program for row in rows}))
         for row in rows:
             self.assertTrue((SUITE / 'servers' / row.sources).is_dir())
 

@@ -7,6 +7,7 @@ argv. Both pin the workload, warm up, take the machine lock and save hardware ho
 with stacks. show reads a bounded view of saved reports without rerunning VTune.
 """
 import argparse
+import csv
 import json
 import math
 import os
@@ -133,21 +134,54 @@ def perform(args, output, manifest, env, pinned):
         run['collection'] = checked(collector, directory, 'collection', args, env)
         with (directory / 'collection.stderr').open(errors='replace') as stream:
             run['warnings'] = [line.strip()[:240] for line in stream if 'Warning:' in line][:8]
-        for kind in ('summary', 'hotspots'):
-            report = [manifest['vtune'], '-report', kind, '-r', str(directory / 'result'),
-                      '-format', 'csv', '-csv-delimiter', 'comma']
-            report += ['-filter', f'process={Path(manifest["workload"][0]).name}']
-            if kind == 'summary':
-                report += ['-report-knob', 'show-issues=false']
-            else:
-                # Filter out other processes from system-wide Perf collection.
-                report += ['-limit', '1000']
+        for kind, report in reports(manifest['vtune'], directory,
+                                    Path(manifest['workload'][0]).name):
             checked(report, directory, kind, args, env)
             (directory / (kind + '.csv')).write_bytes(
                 (directory / (kind + '.stdout')).read_bytes())
         run['metrics'] = support.read_summary(directory / 'summary.csv')
         support.validate_hotspots(directory / 'hotspots.csv')
         support.save(output / 'manifest.json', manifest)
+
+
+def reports(vtune, directory, program):
+    """[(kind, command)] for a result in `directory`, of the processes of that name alone: Perf
+    collects the whole system."""
+    common = [vtune, '-report', 'KIND', '-r', str(directory / 'result'), '-format', 'csv',
+              '-csv-delimiter', 'comma', '-filter', f'process={program}']
+    more = {'summary': ['-report-knob', 'show-issues=false'], 'hotspots': ['-limit', '1000']}
+    return [(kind, [kind if word == 'KIND' else word for word in common] + its)
+            for kind, its in more.items()]
+
+
+def watching(vtune, pid, program, seconds, directory):
+    """[(name, command)] that profile a program which runs already, in their order."""
+    return [('collection', [vtune, '-collect', 'hotspots', '-knob', 'sampling-mode=hw',
+                            '-knob', 'enable-stack-collection=true', '-knob',
+                            'sampling-interval=1', '-target-pid', str(pid), '-duration',
+                            str(seconds), '-result-dir', str(directory / 'result')]),
+            *reports(vtune, directory, program)]
+
+
+def watch(vtune, pid, program, seconds, directory, over=lambda: None):
+    """({'seconds': of processor time, ...}, [(function, seconds, module)] with the longest
+    first) of a running program, whatever processors it has; the raw result stays. `over` is
+    called when nothing more is collected."""
+    for name, command in watching(vtune, pid, program, seconds, directory):
+        done = support.execute(command, directory, name, seconds + 120,
+                               dict(os.environ, **FIXED_ENV), directory)
+        if done['returncode']:
+            raise ValueError(f'VTune: {name} exited {done["returncode"]}; '
+                             f'see {directory}/{name}.stderr')
+        if name == 'collection':
+            over()
+    support.validate_hotspots(directory / 'hotspots.stdout')
+    metrics = support.read_summary(directory / 'summary.stdout')
+    with (directory / 'hotspots.stdout').open(newline='') as stream:
+        functions = [(row['Function'], float(row['CPU Time'] or 0), row.get('Module') or '')
+                     for row in csv.DictReader(stream)]
+    return dict(metrics, seconds=float(metrics['CPU Time'])), sorted(
+        functions, key=lambda each: -each[1])
 
 
 def capture(args):
