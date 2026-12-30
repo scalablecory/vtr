@@ -5,7 +5,9 @@ by the programs that follow the entries of the projects themselves, and by vtr's
 the seven calls too. For these all three have PostgreSQL with TechEmpower's settings.
 """
 import dataclasses
+import functools
 import os
+import sys
 
 import built
 import database
@@ -24,8 +26,8 @@ class Program:
     sources: str
     program: str
     target: str
-    # Without a better number from a search. A program that has none here chooses by itself, as the
-    # entry does that it follows, and is given none.
+    # Until a search has found better ones. A program that has none here chooses by itself: Tokio's
+    # as its entry does, and ASP.NET Core's for trials alone (techempower.md, "Its PostgreSQL").
     arguments: list = dataclasses.field(default_factory=lambda: ['--connections', '20'])
     postgres: dict = dataclasses.field(default_factory=dict)  # `more` of database.Databases
 
@@ -58,6 +60,26 @@ def of_techempower(server):
     }[server], arguments=[], postgres=database.TECHEMPOWER)
 
 
-def of_row(server, scenario):
+@functools.cache
+def folder_on_windows():
+    """Where servers/build.py puts this checkout's programs there."""
+    sys.path.insert(0, built.SERVERS)
+    import build  # noqa: PLC0415 - Windows alone needs it
+    return build.windows_out()
+
+
+def on_windows(row):
+    """The same as a program of Windows; `program` is the whole path but for vtr's."""
+    if row.name == 'vtr':
+        program, target = (text.replace('linux-clang', 'windows-clang')
+                           for text in (row.program + '.exe', row.target))
+        return dataclasses.replace(row, program=program, target=target)
+    place = row.program.removeprefix('build/suite/').replace('linux-x64', 'win-x64') + '.exe'
+    return dataclasses.replace(row, program=os.path.join(folder_on_windows(), place),
+                               target=row.target + '-windows')
+
+
+def of_row(server, scenario, windows=False):
     """`server` is 'vtr', 'tokio' or 'aspnet', and `scenario` a name of the load tool."""
-    return of_techempower(server) if scenario in TECHEMPOWER else of_shop(server)
+    row = of_techempower(server) if scenario in TECHEMPOWER else of_shop(server)
+    return on_windows(row) if windows else row

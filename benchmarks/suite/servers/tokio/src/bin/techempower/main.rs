@@ -22,6 +22,7 @@ use clap::Parser;
 use rustls::ServerConfig;
 use shop::{
     error::Failure,
+    processors,
     serve::{self, Settings},
 };
 use tokio::{runtime, sync::Barrier};
@@ -97,7 +98,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     #[cfg(unix)]
     rlimit::increase_nofile_limit(u64::MAX)?;
 
-    let processors = thread::available_parallelism()?.get();
+    let processors = processors::given()?;
     let connections = options.connections.unwrap_or(processors);
     let runtimes = if RUNTIME_FOR_EACH_THREAD {
         processors
@@ -132,7 +133,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
 
     if !RUNTIME_FOR_EACH_THREAD {
-        return runtime::Runtime::new()?.block_on(plan.run(connections));
+        return runtime::Builder::new_multi_thread()
+            .worker_threads(processors)
+            .enable_all()
+            .build()?
+            .block_on(plan.run(connections));
     }
     thread::scope(|all| {
         for n in 0..processors {
