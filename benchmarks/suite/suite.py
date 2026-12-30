@@ -231,6 +231,17 @@ class Measured(conformance.Shop):
     def start(self):
         self.look_at_databases()
         super().start()
+        self.look_at_settings()
+
+    def look_at_settings(self):
+        """Asks PostgreSQL itself. Raises database.Missing when it runs as for conformance.py, which
+        logs each statement and waits for no disk."""
+        its = self.data.sql('select name from (values %s) its (name, value)'
+                            ' where current_setting(name) = value' % ', '.join(
+                                "('%s', '%s')" % each for each in conformance.OF_THE_CASES.items()))
+        if its:
+            raise database.Missing('PostgreSQL has settings of the contract\'s cases, and is not to'
+                                   ' be measured with them: ' + ', '.join(its.split()))
 
     @staticmethod
     def look_at_databases():
@@ -260,6 +271,7 @@ class AsMachine(Measured):
     def start(self):
         self.look_at_databases()
         self.data.start()
+        self.look_at_settings()
         key = self.key_file()
         self.certify(key)
         with open(os.path.join(self.data.sockets, 'server.log'), 'wb') as log:

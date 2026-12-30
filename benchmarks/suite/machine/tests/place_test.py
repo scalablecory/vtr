@@ -253,11 +253,11 @@ class Taking(unittest.TestCase):
         self.enterContext(mock.patch.object(place.atexit, 'register'))
         self.enterContext(contextlib.redirect_stderr(io.StringIO()))
         for name, data, sets in (('vtr-test', 'memory', 1), ('vtr-databases', '/dev/sdb', 2)):
-            OnHyperV.data = data
+            OnHyperV.data = data  # and the memory is what the machine says, not what was asked
             place.take(name, True, self.folder)
             note = json.loads(pathlib.Path(os.environ[place.NOTE]).read_text(encoding='utf-8'))
             self.assertEqual((note['sets'], note['data'], note['kernel']), (sets, data, '6.8.0-9'))
-            self.assertEqual(note['memory'], made[-1][1])
+            self.assertEqual((note['cores'], note['memory']), (3, 3072))
             place.held.pop().close()
         self.assertEqual(made, [(2, 4096, 3600, 'vtr-test'), (2, 2048, 43200, 'vtr-databases')])
 
@@ -329,7 +329,7 @@ class Machine:
         return self.way
 
     def console(self):
-        return ('databases: kernel 6.8.0-9, 2 cores, 3900 MiB, data on %s\n'
+        return ('databases: kernel 6.8.0-9, 3 cores, 2901 MiB, data on %s\n'
                 'databases: address 172.20.0.7\n' % self.data)
 
     def console_file(self):

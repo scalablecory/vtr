@@ -16,6 +16,7 @@ Both end with this process, however it ends: the kernel tells them. They run on 
 this process may use.
 """
 import argparse
+import collections
 import contextlib
 import ctypes
 import fcntl
@@ -134,11 +135,18 @@ def lock(name, what):
             time.sleep(0.5)
 
 
+given = collections.deque(maxlen=1000)  # by free_port(), the last ones: a long run has many starts
+
+
 def free_port():
     """One for TCP and UDP, which its program takes a few seconds later. Until then no connection of
-    another program gets it: the system gives them ports from 32768 up (ip_local_port_range)."""
+    another program gets it: the system gives them ports from 32768 up (ip_local_port_range). Nor
+    does this program give it to somebody else."""
     while True:
         port = random.randrange(20000, 32768)
+        if port in given:
+            continue
+        given.append(port)
         with (contextlib.suppress(OSError), socket.socket() as one,
               socket.socket(type=socket.SOCK_DGRAM) as other):
             one.bind(('127.0.0.1', port))
@@ -484,6 +492,9 @@ class Databases:
     def stop(self):
         self.stop_memcached()
         self.stop_postgres()
+        if self.more.get('fsync') == 'off' and os.path.exists(self.cluster):
+            # A later start keeps this cluster and may rely on it.
+            self.run('initdb', '--sync-only', '-D', self.cluster)
         self.let_go()
 
     def let_go(self):

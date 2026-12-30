@@ -685,15 +685,25 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
 6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
    and the text on forwarding.
 
-Open: with the machine in QEMU, 4 of 7 whole http1 contracts of ASP.NET Core failed on
-2026-12-30, in the cases that count round trips to PostgreSQL (two where one is allowed).
-Tokio's two did not, the one on Hyper-V did not, and `test_four_that_ask` alone did not in
-12 runs. The cause is not known. It is not only this fault, which was found on the way: a
-delay that ends while the server still asks takes the card's queue away and what lies in
-it, 3 to 5 segments in each of four runs, and the connections then send less at once. With
-a queue that stays nothing was lost in three runs, and the cases failed all the same.
-Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
-capture of one failed call would show it, or that it is wrong.
+Round trips that were none (2026-12-30): with the machine in QEMU, 4 of 7 whole http1
+contracts of ASP.NET Core failed in the cases that count round trips to PostgreSQL. The
+counting was wrong, not the server. Its 500 queries are 23 KB in one batch. A capture of a
+failed call shows QEMU's TCP, which stands for the server's there, sending the first 1460
+bytes and waiting for word of them; the machine gave that word with its answer, and the
+answer is what is held back. Now the machine acknowledges at once while a case holds its
+answers (`quickack`, `machine/wire.py`). Three more things were in the count:
+
+- A delay that ended while the server still asked took the card's queue away and what lay
+  in it, 3 to 5 segments in each of four runs. The queue now stays for the whole contract.
+- One commit took 0.48 s on the trial's disk, which is a round trip by the clock. The
+  contract's PostgreSQL waits for no disk now (`fsync = off`), and a measured start with
+  that setting is refused.
+- vtr alone in the case failed 12 of 12: after 30 rounds in a row not every connection had
+  every statement prepared. Now PostgreSQL's log says when each has (`warmed.py`). Tokio
+  passed alone before too (3 of 3).
+
+vtr from before its batches, which does wait for its first 64 answers, fails in 2 of 2
+whole contracts, so the count still finds a server that waits too often.
 
 ## An open case of a batch
 

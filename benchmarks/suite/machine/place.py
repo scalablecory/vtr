@@ -32,7 +32,7 @@ CORES = 2
 MACHINES = {'vtr-test': (3600, 4096), 'vtr-databases': (43200, 2048)}
 QEMU = 'qemu'  # a trial without Windows, for servers in WSL
 LOCKS = '/tmp'  # one for all checkouts, whatever VTR_BENCH says
-SYSTEM = re.compile(r'(\S+), \d+ cores, \d+ MiB, data on (.+)')  # as machine.py says it
+SYSTEM = re.compile(r'(\S+), (\d+) cores, (\d+) MiB, data on (.+)')  # as machine.py says it
 held = []  # the lock of the machine, until this program has ended
 SETS = 2  # of the databases at once, by the machine's memory; one where they are in it
 
@@ -170,9 +170,10 @@ def take(name, windows, folder=FOLDER):
     way = its.control()
     said = control.told(its.console())
     address = said['address']
-    kernel, data = SYSTEM.fullmatch(said['kernel']).groups()
-    note = {'title': 'in QEMU' if name == QEMU else name + ' on Hyper-V', 'cores': CORES,
-            'memory': MACHINES.get(name, (0, 2048))[1], 'kernel': kernel, 'address': address,
+    kernel, cores, memory, data = SYSTEM.fullmatch(said['kernel']).groups()
+    note = {'title': 'in QEMU' if name == QEMU else name + ' on Hyper-V', 'cores': int(cores),
+            # Linux says what it has left beside itself: 3909 of 4096, a little else each time.
+            'memory': -(-int(memory) // 256) * 256, 'kernel': kernel, 'address': address,
             'data': data, 'sets': 1 if data == 'memory' else SETS,
             'at': database.LOCAL if name == QEMU else address, 'ports': pairs,
             'key': way.key, 'host key': way.host_key, 'way': way.way, 'console': its.console_file()}

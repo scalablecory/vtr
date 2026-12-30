@@ -63,7 +63,7 @@ STEPS = {
 }
 TRIED = 'me,db,connections'  # a call of the shop, one of TechEmpower's tests, and many connections
 INSTALLS = 'plan/briefs/linux-baseline.md, "What it needs"'
-CONTRACT = [os.path.join(HERE, file) for file in ('conformance.py', 'techempower.py')]
+CONTRACT = [os.path.join(HERE, file) for file in ('conformance.py', 'techempower.py', 'warmed.py')]
 # What suite.py and connections.py leave when they made a start; what they leave last has no number.
 A_START = re.compile(r'(-\d\d|, start 1)\.json$')
 ENDS_IN = 120  # seconds that a program may take to end its servers and databases

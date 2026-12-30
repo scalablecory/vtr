@@ -61,6 +61,7 @@ import on_windows
 import processors
 import programs
 import techempower
+import warmed
 
 sys.path.insert(1, os.path.join(database.HERE, 'machine'))
 import place  # noqa: E402
@@ -70,6 +71,12 @@ LARGEST = 2**53 - 1
 
 shop = None  # the running Shop
 without = ()  # what the server does not have, as --without names it
+# PostgreSQL's settings for the cases alone; suite.py refuses a measured start that has one. The
+# statements are logged as they arrive, with their names. The log of changes is written when
+# somebody waits for that, not five times a second, and nobody waits for the disk: a commit that
+# took 0.48 s there looked like a round trip more.
+OF_THE_CASES = {'log_statement': 'all', 'log_line_prefix': '%c|', 'wal_writer_delay': '10s',
+                'fsync': 'off'}
 
 
 class Shop:
@@ -84,10 +91,7 @@ class Shop:
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
-        # The statements as they arrive, with their names. No measured run logs them. And the log of
-        # changes goes to the disk only when somebody waits for that, not five times a second.
-        self.data = place.here({**(settings or {}), 'log_statement': 'all',
-                                'log_line_prefix': '%c|', 'wal_writer_delay': '10s'})
+        self.data = place.here({**(settings or {}), **OF_THE_CASES})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
@@ -725,11 +729,24 @@ class Database(Case):
         self.assertEqual(after['postgres']['behind'], value['postgres']['behind'])
 
     def test_no_call_waits_for_postgresql_more_often_than_it_has_to(self):
-        for _ in range(30):  # each connection has its statements prepared
-            self.assertEqual(self.place_one(), 201)
-            for path in ('/products?category=1', '/products/1', '/orders', '/orders/70'):
-                self.assertEqual(shop.ask('GET', path, token_of(70)).status, 200)
+        def comes_and_goes(_):
             token, _ = self.login(71)
+            self.assertLess(shop.ask('POST', '/logout', token).status, 300)
+
+        def places(number):  # pieces that no other call wants just then
+            line = {'product_id': 1000 + number % 8000, 'quantity': 1}
+            self.assertEqual(shop.ask('POST', '/orders', token_of(70), {'lines': [line]}).status,
+                             201)
+
+        def gets(path, token):
+            return lambda number: self.assertEqual(
+                shop.ask('GET', path, token(number)).status, 200)
+        opened = warmed.warm(shop, [comes_and_goes, places, *(gets(path, lambda _: token_of(70))
+                                    for path in ('/products?category=1', '/products/1', '/orders',
+                                                 '/orders/70')),
+                                    gets('/me', lambda number: cold_token_of(1000 + number))])
+        token, _ = self.login(71)
+        begun = shop.data.log_size()
         line = {'lines': [{'product_id': 5, 'quantity': 1}]}
         password = {'email': 'customer71@shop.test', 'password': 'password-1'}
         calls = ((3, 0, 'GET', '/me', token), (4, 1, 'GET', '/products?category=1', token),
@@ -741,21 +758,15 @@ class Database(Case):
         print('\n  round trips to PostgreSQL:')
         with shop.relay.holding(held):
             for call, most, *request in calls:
-                # A disk that was slow for once looks like a round trip more (0.48 s were seen for
-                # one commit), but not each time. So a call that took too many is asked twice more.
                 with self.subTest(call=call):
-                    for more in (2, 1, 0):
-                        start = time.monotonic()
-                        answer = shop.ask(*request)
-                        took = time.monotonic() - start
-                        trips = int(took / held)
-                        self.assertLess(answer.status, 300)
-                        print('    call %s: %d (%.2f s)' % (call, trips, took))
-                        if trips <= most:
-                            break
-                        self.assertTrue(more, 'three times more than %d round trips' % most)
-                        if call == 2:  # its token is no longer one
-                            request[2] = self.login(71)[0]
+                    start = time.monotonic()
+                    answer = shop.ask(*request)
+                    took = time.monotonic() - start
+                    trips = int(took / held)
+                    self.assertLess(answer.status, 300)
+                    print('    call %s: %d (%.2f s)' % (call, trips, took))
+                    self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+        warmed.tell_strangers(shop.data.log_from(begun), opened)
 
     @staticmethod
     @contextlib.contextmanager

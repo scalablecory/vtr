@@ -16,6 +16,7 @@ import time
 
 import asking
 import database
+import warmed
 
 LAST = 10000  # of the ids, and of the numbers
 
@@ -267,9 +268,7 @@ class Once(Asking):
         calls = {'/db': 1, '/queries?queries=20': 1, '/queries?queries=500': 1, '/fortunes': 1,
                  '/updates?queries=20': 2, '/plaintext': 0, '/json': 0}
         calls = {path: most for path, most in calls.items() if path not in self.without}
-        for _ in range(30):  # each connection has its statements prepared
-            for path in calls:
-                self.assertEqual(self.shop.ask('GET', path).status, 200)
+        opened, begun = self.warm(*calls), self.shop.data.log_size()
         held = 0.4
         print('\n  round trips to PostgreSQL:')
         with self.shop.relay.holding(held):
@@ -281,6 +280,13 @@ class Once(Asking):
                     trips = int(took / held)
                     print('    %s: %d' % (path, trips))
                     self.assertLessEqual(trips, most, 'it took %.2f s' % took)
+        warmed.tell_strangers(self.shop.data.log_from(begun), opened)
+
+    def warm(self, *paths):
+        """The server's connections, each of which has every statement of these calls prepared."""
+        return warmed.warm(self.shop, [
+            lambda _, path=path: self.assertEqual(self.shop.ask('GET', path).status, 200)
+            for path in paths])
 
     def test_four_that_ask_for_500_rows_at_once_each_wait_for_postgresql_once(self):
         """What one alone gets, a client among others gets too."""
@@ -293,9 +299,7 @@ class Once(Asking):
             return list(many.map(one, range(4)))
         held = 0.4
         with concurrent.futures.ThreadPoolExecutor(4) as many:
-            with self.shop.relay.holding(0.1):  # so all four are there at the same time
-                for _ in range(20):  # each has a connection, and its statement prepared
-                    four()
+            self.warm('/queries?queries=500')
             with self.shop.relay.holding(held):
                 took = four()
         print('\n  round trips of four at once:', [int(each / held) for each in took])
