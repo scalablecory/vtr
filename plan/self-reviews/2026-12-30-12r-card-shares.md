@@ -28,10 +28,10 @@ have led to the count after the first:
 - **One place at a time.** My card freed 64 places in a pass, so there was always one for
   each side. The faults lie where about one comes free in a pass. That is the case to
   begin with when several want one thing.
-- **I did not look whether counting was cheap.** I took it for granted that whose place
-  comes free would need a byte for each descriptor in each driver. The ring's order tells
-  it, with one bit and two getters. Twenty minutes of looking, which the lead then asked
-  for, settled what two rounds had gone around.
+- **I did not look whether counting was cheap.** Neither repair's notes weigh it. The
+  ring's order tells whose place comes free, with one bit for each and two getters in a
+  driver. Twenty minutes of looking, which the lead then asked for, settled what two
+  rounds had gone around.
 
 ## Rework
 
@@ -40,7 +40,7 @@ have led to the count after the first:
   and ASan, and precheck found it four commits later.
 - **Two old mutants survived the new code.** The whole machine's test let a connection
   pass that was not told of its free places: 2,070 frames, with a bound of 2,000 and 2,583
-  in a good run. I had set the bound without knowing what the fault gives. And the last
+  in a good run. With the old division the same bound had killed that mutant. And the last
   frame at the end no longer waited where the old test looked. Both would have shown at
   once if the old entries had run right after the change, before the commit went to the
   reader.
