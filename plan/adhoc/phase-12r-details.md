@@ -26,6 +26,24 @@ server that others still have, or `serve` throws. Proposal: the n-th `serve` at 
 on one core belongs to the n-th on the others. One core's end as the end of all was built
 without that and taken out (decision 0289 item 19).
 
+## When one core alone ends its server
+
+The name of `web::found_as` goes with the core that has it when that core alone ends its
+server; a line says so. Another core could take it, and until then the page for a foreign
+name could lead to an address.
+
+## What is open of HTTP/3 on one core
+
+Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
+
+- Handshakes that have not proved their address count against the places that TCP has too,
+  under a common `web::limits::connections`: four forged datagrams close a limit of 4 for
+  some ten seconds, about 26 a second one of 256.
+- A request that is half sent at the end holds the server up for its 5.6 s, and no line
+  says so.
+- The key of the stateless resets is not wiped at the end.
+- Behind a port mapping `Alt-Svc` names the inner port.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.
@@ -280,3 +298,50 @@ for all our work together.
   has 2 cores, and what 16 would do it cannot say.
 - Claude's reading: a run by an agent on more than these waits for the owner's word, since
   it can make the desktop lag.
+
+## What a run takes of the computer
+
+A thread here is one of the 32 processors that Windows counts, two for each core.
+
+- **The default is every thread that the suite was started with:** a quarter for the
+  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
+  result, and a server is measured best with as much as the others leave it. That the
+  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
+  and `--database` set each number, `--memory` a limit; there is none without it.
+- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
+  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
+- **It never widens** the set of threads that it was started with. It passes the set on:
+  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
+  threads beside a systemd with all 32); to Windows as a number of threads, since the two
+  systems do not share affinities; to a VM as its number of processors.
+- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
+  cache, and 19 MiB for each login at once. When the computer has less free, the suite
+  says so and does not start.
+- **One run at a time,** by the measurement lock.
+- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
+  terminal ends all that it started, the databases too. In WSL all of it is one systemd
+  unit of the user, without root, whose end is the end of every program in it; on Windows
+  a job object does the same, and ends itself when it has not heard from the WSL side for
+  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
+  its time is over. So the image turns itself off when nobody has asked it anything for 10
+  seconds.
+
+## How each server reaches its databases
+
+Found by the intent check: a client that sends statements behind others on one connection
+needs few connections; one that lends a connection to a request makes the others wait. A
+small number for all would have let vtr win by that alone. So:
+
+- **PostgreSQL.** Tokio's `tokio-postgres` sends statements behind each other by itself
+  when a client is shared: its server shares some for single statements and lends others
+  (`deadpool-postgres`) for transactions. `Npgsql` 11 has removed its multiplexing mode,
+  since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
+  makers' choice. vtr does as Tokio.
+- **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
+  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
+- **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
+  connection between requests, so each may have as many as there are requests at once, up
+  to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
+  look like a miss: its pool is made as large as the load.
+- **The page** shows for each server the connections in use, the statements sent behind
+  another, and the requests that waited for a connection.

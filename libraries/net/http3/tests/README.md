@@ -48,7 +48,9 @@ What each test checks; the README's Verification is the summary.
   stream at SETTINGS_QPACK_BLOCKED_STREAMS 1 served, the connection open); a blocked
   section's inserts delivered an octet at a time take no more of the heap than a twin with
   nothing blocked; a request whose trailers wait on QPACK, stopped by the peer, reset by
-  the peer while its caller holds it, or reset by its caller, cancelled at once and once.
+  the peer while its caller holds it, or reset by its caller, cancelled at once and once;
+  a body kept behind a blocked head, or offered with its head, refused each take in turn:
+  whole or its request alone rejected, never shorter in silence.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused
@@ -74,6 +76,15 @@ What each test checks; the README's Verification is the summary.
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
   mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
   timeout, a peer's reset, stop, a lossy link at three seeds.
+- `http3_for_one_test`: a handler with `for_one`, awaited, streaming and buffered:
+  requests open at once have an object each and every call about one comes to its own;
+  each block of memory refused in turn, alone, in pairs and in eights, costs one request
+  and leaves no object; an object that cannot be made is a 500, more often than there are
+  streams; an object stays until QUIC has the last octet, and until its handler has
+  returned when the connection ends first; the end stops streams at once and the others at
+  the cut; the refusals in the handler's words, never as a success; a handler that streams
+  some requests and pulls no bodies gets the others' whole, on an object made for the
+  call.
 - `http3_refused_frame_test`: with every coroutine's memory refused for a millisecond, in
   which the server has a turn, sends and waits, it asks for none; and with each request
   refused in turn, alone and with all later ones, the server, its connection and the

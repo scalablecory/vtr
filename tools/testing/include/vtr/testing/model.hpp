@@ -118,8 +118,8 @@ struct atomics {
 
 // Total store order (see the top): stores other than seq_cst wait in the thread's buffer;
 // loads see the thread's own newest buffered store of the variable, else memory;
-// exchange, compare-exchange, a seq_cst store and a fence drain the buffer first (x86's
-// locked instructions and MFENCE).
+// exchange, compare-exchange, fetch_add, a seq_cst store and a fence drain the buffer first
+// (x86's locked instructions and MFENCE).
 template <class T>
 struct tso_atomic {
   static_assert(sizeof(T) <= sizeof(std::uint64_t) && std::is_trivially_copyable_v<T>);
@@ -153,6 +153,15 @@ struct tso_atomic {
     drain_stores();
     const T old = value;
     set(next);
+    return old;
+  }
+  T fetch_add(T amount, std::memory_order = std::memory_order_seq_cst)
+    requires std::is_integral_v<T>
+  {
+    const around a;
+    drain_stores();
+    const T old = value;
+    set(static_cast<T>(old + amount));
     return old;
   }
   bool compare_exchange_weak(T& expected, T desired,

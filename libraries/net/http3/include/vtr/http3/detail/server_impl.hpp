@@ -78,6 +78,12 @@ struct server<Socket, Timers, Handler, Frames>::session final : quic::connection
   // to read what its QUIC stack acknowledged.
   bool acked = false;
   time::instant acked_close_at{};
+  // While a request uses the connection: when its client gets the next PING ({}: none does).
+  struct asked_part {
+    time::instant ping_at{};
+  };
+  struct not_asked {};
+  [[no_unique_address]] std::conditional_t<timed, asked_part, not_asked> asked{};
 };
 
 // One request served by a task: what the task and the turns share.
@@ -99,6 +105,14 @@ struct server<Socket, Timers, Handler, Frames>::run {
   };
   struct no_pull {};
   [[no_unique_address]] std::conditional_t<pulled, pull_part, no_pull> pull{};
+  // The request's own object (`for_one`), which outlives its task.
+  struct own_part {
+    std::optional<one> object;
+    bool streams = false;  // served by `stream`: a server's end asks it to stop at once
+    bool returned = false; // its handler has: the rest of its response goes out (drop_written)
+  };
+  struct no_own {};
+  [[no_unique_address]] std::conditional_t<one_each, own_part, no_own> own{};
 };
 
 // The quic driver's handler: one turn of one connection.
@@ -238,6 +252,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
     // Before the events: a claimed request it resets is reported by poll below.
     if (cfg_->stall_timeout != time::duration{}) [[unlikely]]
       next = watch_stalls(*state);
+    if constexpr (timed)
+      next = std::min(next, watch_clients(*state));
     event ev;
     while (state->live && state->h3.poll(ev)) {
       if (ev.kind == event_kind::request)
@@ -252,6 +268,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
         close_session(*state);
     }
     count_answers(*state);
+    if constexpr (one_each)
+      drop_written(*state);
     if (state->live) {
       wake_writers(*state);
       if (draining_) [[unlikely]]
@@ -308,6 +326,8 @@ time::instant server<Socket, Timers, Handler, Frames>::drain(session& s) noexcep
   if (!open(*s.quic))
     return time::instant::max();
   s.h3.shutdown(); // once: it sends GOAWAY at most once
+  if constexpr (one_each)
+    stop_streams(s);
   // Every answer acknowledged: nothing the client has not received is dropped. A closing
   // period's grace lets a client stack that drops unread data at CONNECTION_CLOSE hand its
   // application the rest; a client that closes first ends it.
@@ -432,6 +452,8 @@ void server<Socket, Timers, Handler, Frames>::close_session(session& s) noexcept
     if (r->waiting != nullptr)
       r->waiting->request_cancel();
   }
+  if constexpr (one_each)
+    drop_written(s);
 }
 
 // Of one that is no longer live and has no handler left.
@@ -494,6 +516,27 @@ time::instant server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) 
     wake(s); // the resets go out
   }
   return sweep.next;
+}
+
+// Answers `s`'s late requests, and asks a client with a request open whether it is there. What the
+// PING brings back begins QUIC's idle period again; without an answer that ends the connection.
+// The next deadline.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+time::instant server<Socket, Timers, Handler, Frames>::watch_clients(session& s) noexcept {
+  const time::instant now = timers_->now();
+  const time::instant late = s.h3.expire_arriving(now, h_->request_times()).next;
+  const time::duration quiet = s.quic->idle_period();
+  if (quiet == time::duration::max() || s.h3.closed() || s.h3.idle()) {
+    s.asked.ping_at = {};
+    return late;
+  }
+  if (s.asked.ping_at != time::instant{} && now >= s.asked.ping_at) {
+    (void)s.quic->ping();
+    s.asked.ping_at = {};
+  }
+  if (s.asked.ping_at == time::instant{})
+    s.asked.ping_at = now + quiet / 3;
+  return std::min(late, s.asked.ping_at);
 }
 
 // A turn of `s` with idle_timeout set: a turn that finds a request using it stops its idle
@@ -607,43 +650,75 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
   if constexpr (mixed && !pulling) {
     // A request it does not stream is awaited with its body whole: gathered first, then
     // offered (and started) again at its stream's end.
-    if (s.h3.body_pulled(id) && !h_->streams(*head))
-      return s.h3.gather(id);
+    if constexpr (one_each) {
+      if (s.h3.body_pulled(id) && awaits_whole(s, *head))
+        return s.h3.gather(id);
+    } else {
+      if (s.h3.body_pulled(id) && !h_->streams(*head))
+        return s.h3.gather(id);
+    }
   }
   const std::span<const std::byte> body = s.h3.request_body(id);
   ++stats_->requests;
   if constexpr (requires(const quic::connection& c) { h_->stream_started(c, id); })
     h_->stream_started(static_cast<const quic::connection&>(*s.quic), id);
-  if constexpr (!tasked) {
-    call_buffered(s, id, *head, body, *arena);
-  } else {
-    bool streams = streaming;
-    if constexpr (mixed)
-      streams = h_->streams(*head);
-    run* r = add_run(s, id);
-    if (r == nullptr) {
+  run* held = nullptr;
+  if constexpr (one_each) {
+    held = add_run(s, id);
+    if (held == nullptr) {
       ++stats_->refused_requests;
       return refuse_unserved(s, id, 503);
+    }
+    if (!make_one(s, *held)) {
+      drop_run(*held);
+      return refuse_unserved(s, id, 500);
+    }
+  }
+  if constexpr (!tasked && one_each) {
+    call_buffered(s, id, *head, body, *arena, object_of(*held));
+    held->own.returned = true; // this turn's end gives it back, or a later one's
+  } else if constexpr (!tasked) {
+    call_buffered(s, id, *head, body, *arena, {});
+  } else {
+    bool streams = streaming;
+    if constexpr (one_each) {
+      if constexpr (mixed)
+        streams = held->own.object->streams(*head);
+      held->own.streams = streams;
+    } else {
+      if constexpr (mixed)
+        streams = h_->streams(*head);
+      held = add_run(s, id);
+      if (held == nullptr) {
+        ++stats_->refused_requests;
+        return refuse_unserved(s, id, 503);
+      }
     }
     detail::request_run<Frames> task{};
     if (streams) {
       if constexpr (streamed)
-        task = run_streamed(*this, *r, *head, body, *arena, stop_);
+        task = run_streamed(*this, *held, *head, body, *arena, stop_);
     } else if constexpr (awaited) {
       vtr::lease rb = responses_->try_acquire();
       if (rb.empty()) {
-        drop_run(*r);
+        drop_run(*held);
         ++stats_->no_response_buffer;
         return refuse_unserved(s, id, 503);
       }
-      task = run_awaited(*this, *r, *head, body, *arena, std::move(rb), stop_);
+      task = run_awaited(*this, *held, *head, body, *arena, std::move(rb), stop_);
     }
     if (!task.handle) { // no frame (the response buffer went back with the argument)
-      drop_run(*r);
       ++stats_->no_frame;
-      return refuse_unserved(s, id, 503);
+      if constexpr (one_each) {
+        refuse_run(*held, 503);
+        held->own.returned = true; // this turn's end gives it back, or a later one's
+        return s.h3.release(id);
+      } else {
+        drop_run(*held);
+        return refuse_unserved(s, id, 503);
+      }
     }
-    r->task = task.handle;
+    held->task = task.handle;
     ++s.running;
     if (++running_ > stats_->running_peak)
       stats_->running_peak = running_;
@@ -683,8 +758,15 @@ std::coroutine_handle<> server<Socket, Timers, Handler, Frames>::run_ended(run& 
   session& s = *r.owner;
   s.h3.release(r.stream);
   const std::coroutine_handle<> task = r.task;
-  drop_run(r);
-  task.destroy(); // the frame: its response and buffers go back
+  if constexpr (one_each) {
+    task.destroy(); // before the object, which the handler's own frame may refer to
+    r.own.returned = true;
+    if (!s.live || s.h3.pending_output(r.stream) == 0)
+      drop_run(r);
+  } else {
+    drop_run(r);
+    task.destroy(); // the frame: its response and buffers go back
+  }
   --s.running;
   --running_;
   wake(s);
@@ -699,7 +781,8 @@ template <io::datagram_socket Socket, io::timer_service Timers, class Handler, c
 void server<Socket, Timers, Handler, Frames>::call_buffered(session& s, quic::stream_id id,
                                                             const http::request_head& head,
                                                             std::span<const std::byte> body,
-                                                            alloc::arena& arena) noexcept {
+                                                            alloc::arena& arena,
+                                                            whose request) noexcept {
   vtr::lease rb = responses_->try_acquire();
   if (rb.empty()) {
     ++stats_->no_response_buffer;
@@ -709,11 +792,11 @@ void server<Socket, Timers, Handler, Frames>::call_buffered(session& s, quic::st
   bool taken = false;
   try {
     const http::request rq(head, body, nullptr, arena, stop_, &taken);
-    http::detail::call_handler(*h_, rq, rs, s);
+    http::detail::call_handler(handler_of(request), rq, rs, s);
   } catch (const std::exception& e) {
-    handler_failed(taken ? http::request_head{} : head, &e, rs, rb);
+    handler_failed(request, taken ? http::request_head{} : head, &e, rs, rb);
   } catch (...) {
-    handler_failed(taken ? http::request_head{} : head, nullptr, rs, rb);
+    handler_failed(request, taken ? http::request_head{} : head, nullptr, rs, rb);
   }
   answer(s, id, rs, rb);
   s.h3.release(id);
@@ -740,15 +823,15 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
                                    .stream = head.body == http::framing::none ? nullptr : &source,
                                    .gathered = true};
       const http::request rq(head, {}, &d, arena, handler_stop.token(), &r.taken);
-      co_await http::detail::call_handler(*self.h_, rq, rs, *r.owner);
+      co_await http::detail::call_handler(self.handler_of(object_of(r)), rq, rs, *r.owner);
     } else {
       const http::request rq(head, body, nullptr, arena, handler_stop.token(), &r.taken);
-      co_await http::detail::call_handler(*self.h_, rq, rs, *r.owner);
+      co_await http::detail::call_handler(self.handler_of(object_of(r)), rq, rs, *r.owner);
     }
   } catch (const std::exception& e) {
-    self.handler_failed(r.taken ? http::request_head{} : head, &e, rs, rb);
+    self.handler_failed(object_of(r), r.taken ? http::request_head{} : head, &e, rs, rb);
   } catch (...) {
-    self.handler_failed(r.taken ? http::request_head{} : head, nullptr, rs, rb);
+    self.handler_failed(object_of(r), r.taken ? http::request_head{} : head, nullptr, rs, rb);
   }
   r.stop = nullptr;
   if (!r.gone) {
@@ -756,7 +839,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_awaited
     if constexpr (pulled)
       refused = r.pull.failed_status;
     if (refused != 0)
-      self.refuse(*r.owner, r.stream, refused);
+      self.refuse_run(r, refused);
     else
       self.answer(*r.owner, r.stream, rs, rb);
   }
@@ -856,30 +939,32 @@ bool server<Socket, Timers, Handler, Frames>::send_head(session& s, quic::stream
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::handler_failed(const http::request_head& head,
+void server<Socket, Timers, Handler, Frames>::handler_failed(whose request,
+                                                             const http::request_head& head,
                                                              const std::exception* what) noexcept {
   // Mirrored in libraries/net/http2/include/vtr/http2/detail/server_impl.hpp's
   // handler_failed: change both.
   ++stats_->handler_failures;
-  if constexpr (requires { h_->on_failure(head, what); }) {
-    static_assert(noexcept(h_->on_failure(head, what)),
+  if constexpr (requires(one& h) { h.on_failure(head, what); }) {
+    static_assert(noexcept(handler_of(request).on_failure(head, what)),
                   "a handler's on_failure is noexcept (decision 0096 item 19)");
-    h_->on_failure(head, what);
+    handler_of(request).on_failure(head, what);
   }
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
-void server<Socket, Timers, Handler, Frames>::handler_failed(const http::request_head& head,
+void server<Socket, Timers, Handler, Frames>::handler_failed(whose request,
+                                                             const http::request_head& head,
                                                              const std::exception* what,
                                                              response& rs,
                                                              vtr::lease& rb) noexcept {
-  handler_failed(head, what);
+  handler_failed(request, head, what);
   (void)rb;
   rs.discard(); // a bare 500, unless failure_response answers
-  if constexpr (requires { h_->failure_response(head, what, rs); }) {
-    static_assert(noexcept(h_->failure_response(head, what, rs)),
+  if constexpr (requires(one& h) { h.failure_response(head, what, rs); }) {
+    static_assert(noexcept(handler_of(request).failure_response(head, what, rs)),
                   "a handler's failure_response is noexcept (decision 0105)");
-    h_->failure_response(head, what, rs);
+    handler_of(request).failure_response(head, what, rs);
   }
 }
 

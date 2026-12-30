@@ -49,6 +49,10 @@ late by the time that the backlog takes, and by no more, however long a flood la
 5. **A look that did not empty the socket** (16 calls of 16, or a full backlog) leaves
    datagrams in the system that came before it. The bound for these is the next look that
    empties it; whether they count is to be decided.
+6. **Another core's datagrams** (decision 0289). A datagram passed between cores has no
+   time of arrival; the ring's entry gets it with this item (`net/detail/passing.hpp` has
+   the field, `quic/side_entrance.hpp` does not hand it on). It goes into the same blocks
+   and may have come before the look that bounds its block: then its time is the block's.
 
 A socket that cannot hand out what waits (an image's, Windows') has the same question for
 its own queue, and no answer here. A driver without a backlog must not change by a byte.

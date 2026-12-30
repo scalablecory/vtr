@@ -160,6 +160,19 @@ struct stall_sweep {
   time::instant next = time::instant::max();
 };
 
+// How long a request may take to arrive (expire_arriving): `head` from its stream's first octet
+// to the end of its fields, and `body` from there to the stream's end.
+struct arrival_limits {
+  time::duration head = time::seconds(10);
+  time::duration body = time::seconds(30);
+};
+// What one expire_arriving call did: the requests it answered 408, and the earliest deadline
+// still running (time::instant::max(): none).
+struct late_sweep {
+  std::size_t expired = 0;
+  time::instant next = time::instant::max();
+};
+
 // What the connection did; written only by its own calls.
 struct stats {
   std::uint64_t requests = 0;        // requests offered to the caller
@@ -289,6 +302,12 @@ public:
   // an answered request's record is kept until the peer has acknowledged all of it, so what
   // QUIC's own stream buffer holds of a response is timed with the rest.
   stall_sweep expire_stalled(time::instant now, time::duration limit) noexcept;
+  // The time for requests to arrive, asked in the same way: after each input, and by the deadline
+  // returned. A request that is late is answered 408 without content and read no further; the
+  // others on the connection go on. A pulled body is not timed here but for the head before it:
+  // whoever reads it knows how long to wait. Beside expire_stalled, which is asked first, a body's
+  // time begins when the client has acknowledged the 100 (Continue) that it asked for.
+  late_sweep expire_arriving(time::instant now, const arrival_limits& limits) noexcept;
 
   // Sends GOAWAY: requests on streams the peer opens afterwards are rejected
   // (H3_REQUEST_REJECTED); those already open are served.
@@ -379,6 +398,7 @@ private:
   // is gone (a stream error) or the connection failed.
   enum class head_result : std::uint8_t { ok, malformed, no_memory };
   void read_request(stream_record& s) noexcept;
+  bool hold(stream_record& s, std::span<const std::byte> in) noexcept;
   bool request_frames(stream_record& s, std::span<const std::byte> in) noexcept;
   bool headers_payload(stream_record& s, std::span<const std::byte> payload, bool last) noexcept;
   bool decode_section(stream_record& s) noexcept;

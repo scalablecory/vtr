@@ -291,6 +291,9 @@ protected:
     return line_owner<Stream>(::new (room)
                                   line_type(*chance_, who, cpu_, std::move(below), protocols...));
   }
+  // For web::h3, once the server has begun (vtr/web/detail/over_quic.hpp).
+  [[nodiscard]] crypto::hmac_drbg& chance() noexcept { return *chance_; }
+  [[nodiscard]] crypto::cpu_features processor() const noexcept { return cpu_; }
 
 private:
   std::optional<crypto::hmac_drbg> chance_; // of all connections
@@ -358,6 +361,9 @@ public:
   line_owner<Stream> open(Stream below, std::span<const std::string_view> protocols) {
     return open_as(who_, std::move(below), protocols);
   }
+
+protected:
+  [[nodiscard]] const own_identity& who() const noexcept { return who_; }
 
 private:
   template <class Network, class Tell>
@@ -433,6 +439,9 @@ public:
   line_owner<Stream> open(Stream below, std::span<const std::string_view> protocols) {
     return open_as(*who_, std::move(below), protocols);
   }
+
+protected:
+  [[nodiscard]] const given_identity& who() const noexcept { return *who_; }
 
 private:
   template <class Network, class Tell>
