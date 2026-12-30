@@ -288,6 +288,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
         no network adapter on its VMBus): its mutation entry is an expected
         survivor in `platforms/hyperv-x86_64/tests/mutations.json`.
 
+### Every core of an image, beyond the benchmark (from phase 12r, 2026-12-30)
+
+- [ ] What `ferry` was not asked on a real Hyper-V: "Shut Down", which the runner can't ask
+      for; a flood; thousands of connections.
+- [ ] A queue for each core with virtio, so that core 0 hands nothing on. With it,
+      `core_address` and the ports of `crew.hpp` go to headers of their own.
+- [ ] `h3_fetch.py`, `http3_first.py` and `next_bus.py` find curl by one function, which
+      looks in `~/.local/opt/vtr-bench` too: they skip HTTP/3 on the PC without `VTR_CURL_H3`.
+- [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
+      5353, so a browser on another finds it a second later.
+- [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
+- [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
+      then on the real one. Begun only if a page shows that the one channel was the limit.
+
 ### On the owner's Windows machine (from phase 15)
 
 The Hyper-V bring-up and the Windows VM runs. Like the hardware phases, they write no new

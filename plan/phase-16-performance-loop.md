@@ -398,10 +398,11 @@ and the last round's hardware are not in what was read. The first item settles t
   - [ ] A measured run before `database.TECHEMPOWER`, and the rows on the page.
   - [x] Closed without the change: the shop's own seven calls of these tests in Tokio's
         and ASP.NET Core's shop programs stay (the lead, 2026-12-29).
-  - [ ] vtr's and ASP.NET Core's number of connections in these rows, by the search of
-        `benchmarks/suite/connections.py` over the database calls of these tests and not
-        over `browse`. Until then the shop's, and the entry's 18, which goes with the
-        multiplexing that we had to turn off: only to see that the rows work.
+  - [x] vtr's and ASP.NET Core's number of connections in these rows comes from the search
+        of `benchmarks/suite/connections.py` over the database calls of these tests and
+        not over `browse`.
+    - [ ] That search on a quiet computer, with the baseline. Until then the rows have 20
+          and the entry's 18, only to see that they work.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

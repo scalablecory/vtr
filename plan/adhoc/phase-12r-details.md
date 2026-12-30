@@ -744,7 +744,12 @@ small number for all would have let vtr win by that alone. So:
   since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
   makers' choice. vtr does as Tokio.
 - **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
-  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
+  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it. The fastest
+  is taken, and among those within 3 % of it the one with the lowest P99. The 3 % are
+  chosen. On 2026-12-30 three starts of the same setting differed by 13 % (vtr), 43 %
+  (Tokio) and 13 % (ASP.NET Core), with other programs on the same processors in all nine,
+  so that says nothing of a quiet computer. `connections.py`'s page has this difference
+  of its own starts, and says when it is more than 3 %.
 - **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
   connection between requests, so each may have as many as there are requests at once, up
   to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would

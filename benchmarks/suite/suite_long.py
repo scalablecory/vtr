@@ -225,6 +225,7 @@ def asked_for(words):
     seconds = said.seconds if said.seconds is not None else TRIAL if said.trial else SECONDS
     if seconds < LEAST_SECONDS:
         raise suite.Cannot('--seconds takes %d or more' % LEAST_SECONDS)
+    suite.on_windows.beside.at_normal_priority = said.windows and not said.trial
     return (LongTrial if said.trial else Long)(said.way, seconds, **suite.made_of(said))
 
 
