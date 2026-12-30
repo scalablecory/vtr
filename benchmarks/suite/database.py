@@ -252,7 +252,8 @@ class Databases:
                 preexec_fn=ends_with_us(signal.SIGKILL)) as psql:
             yield psql
 
-    def start(self):
+    def take_lock(self):
+        """One program at a time has the databases of a folder."""
         os.makedirs(self.sockets, mode=0o700, exist_ok=True)
         os.chmod(self.sockets, 0o700)
         self.lock = open(os.path.join(self.sockets, 'lock'), 'w', encoding='utf-8')
@@ -271,6 +272,9 @@ class Databases:
                           % PATIENCE, file=sys.stderr, flush=True)
                     told = True
                 time.sleep(0.5)
+
+    def start(self):
+        self.take_lock()
         if self.fixed:
             refuse_taken(self.host, (self.postgres, self.memcached))
         if not os.path.exists(self.cluster):
@@ -278,6 +282,11 @@ class Databases:
         self.start_postgres()
         self.fresh()
         self.start_memcached()
+        self.tell_load()
+
+    def tell_load(self):
+        """What the load tool and --counts find beside the databases."""
+        self.write(self.cold_file, struct.pack(COLD_FILE, 1, self.cold))
         self.write(self.ports_file, json.dumps([self.postgres, self.memcached]).encode())
 
     def make(self):
@@ -308,7 +317,6 @@ class Databases:
                  'postgres')
         if self.cold > COLD:
             self.add_cold()
-        self.write(self.cold_file, struct.pack(COLD_FILE, 1, self.cold))
 
     def add_cold(self):
         """Sessions COLD + 1 up to self.cold, by data.sql's own statement with other numbers."""
@@ -429,9 +437,16 @@ class Databases:
     def stop_memcached(self):
         self.end('memcached', signal.SIGTERM)
 
+    def send_signal(self, name, sig):
+        """To "postgres" or "memcached" while it runs."""
+        self.running[name].send_signal(sig)
+
     def stop(self):
         self.stop_memcached()
         self.stop_postgres()
+        self.let_go()
+
+    def let_go(self):
         if self.lock is not None:
             # Without the lock they are another program's.
             for name in (self.ports_file, self.cold_file) if self.holds_lock else ():

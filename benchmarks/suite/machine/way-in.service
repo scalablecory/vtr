@@ -1,0 +1,8 @@
+[Unit]
+Description=ssh, by the key of the disk alone; machine.py starts it once its own key is made
+
+[Service]
+# Ubuntu's own service wants a socket that listens before there is a key.
+ExecStart=/usr/sbin/sshd -D -e
+RuntimeDirectory=sshd
+KillMode=process

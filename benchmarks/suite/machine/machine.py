@@ -113,7 +113,7 @@ def main():
         say('no address in %d s' % ADDRESS)
         return 1
     let_in(OWN_SUBNET % address.network)
-    run('systemctl', 'start', 'ssh.service')
+    run('systemctl', 'start', 'way-in.service')
     say('kernel %s, %d cores, %d MiB, data on %s' % (
         platform.release(), os.cpu_count(),
         os.sysconf('SC_PAGE_SIZE') * os.sysconf('SC_PHYS_PAGES') >> 20, data))

@@ -562,6 +562,27 @@ small number for all would have let vtr win by that alone. So:
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
 
+## The databases' own machine
+
+The servers on Windows and vtr on Hyper-V are to ask PostgreSQL and memcached in one
+machine beside `vtr-test`, at its own address; those in WSL serve the Linux servers alone
+(`benchmarks/suite/machine/README.md`). In this order:
+
+1. The disk and its control in QEMU. Measured there on 2026-12-30: 1008 MiB of disk with
+   391 free; its address 5 s after the start; the shop's data made in 13 to 30 s and
+   started again in under 3 s; with TechEmpower's settings and no load, 581 MiB of its
+   2 GB used. What it needs under load is not measured.
+2. The same disk started as `vtr-test`, with the runner as it is installed.
+3. The runner for two machines, its installer that keeps the old one until the new one is
+   there, and the fakes; a fresh reader before the owner installs it, once.
+4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
+   them.
+5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the
+   machine, a measured start refuses when either is active, and the page names the
+   databases' place, cores, memory and kernel.
+6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
+   and the text on forwarding.
+
 ## Why the batches have their order
 
 ASP.NET Core comes first of the servers: its clients are proven, so what fails then is the

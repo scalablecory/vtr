@@ -66,20 +66,19 @@ fi
 rm -f /new/etc/ssh/ssh_host_*  # made at each start
 install -m 644 "$files/sshd.conf" /new/etc/ssh/sshd_config.d/00-machine.conf
 install -m 755 "$files/machine.py" /new/usr/local/sbin/machine
-install -m 644 "$files/machine.service" /new/etc/systemd/system/machine.service
+install -m 644 "$files/machine.service" "$files/way-in.service" /new/etc/systemd/system/
 install -m 644 "$files/machine.network" /new/etc/systemd/network/machine.network
 echo databases > /new/etc/hostname
 echo 'LABEL=machine / ext4 rw,noatime 0 1' > /new/etc/fstab
 : > /new/etc/machine-id
 
 # No work of its own while something is measured, and no service of the packages.
-chroot /new systemctl mask -q postgresql.service memcached.service getty@tty1.service \
-  serial-getty@ttyS0.service systemd-networkd-wait-online.service ssh.socket cron.service \
+chroot /new systemctl mask -q postgresql.service memcached.service getty.target \
+  getty@.service serial-getty@.service getty-static.service systemd-logind.service systemd-networkd-wait-online.service ssh.socket ssh.service cron.service \
   nftables.service systemd-timesyncd.service systemd-tmpfiles-clean.timer
 for timer in /new/usr/lib/systemd/system/*.timer; do
   chroot /new systemctl mask -q "$(basename "$timer")"
 done
-chroot /new systemctl disable -q ssh.service
 chroot /new systemctl enable -q systemd-networkd.service machine.service
 
 rm -rf /new/var/lib/apt/lists/* /new/var/cache/* /new/tmp/* /new/usr/share/perl/*/unicore/lib/*/*.pl.bak

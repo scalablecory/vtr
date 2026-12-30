@@ -751,6 +751,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   is not changed for another. `../conformance.py` alone puts a relay of its own before
   each database, to hold answers back and to count round trips. It measures nothing: no
   number of a page passes through one.
+- `databases_machine_test`, `databases_there_test`: the machine that the databases have to
+  themselves (`../machine/README.md`).
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it

@@ -1,6 +1,5 @@
 [Unit]
 Description=Opens this machine to its suite, and ends it when nobody controls it
-Before=ssh.service
 
 [Service]
 ExecStart=/usr/local/sbin/machine

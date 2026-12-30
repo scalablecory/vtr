@@ -1,0 +1,18 @@
+[
+ {"file": "benchmarks/suite/machine/machine.py", "from": "not disk['fstype']", "to": "True", "test": "databases_machine_test", "why": "a disk with a file system on it is formatted"},
+ {"file": "benchmarks/suite/machine/machine.py", "from": "and not disk['pttype'] and", "to": "and", "test": "databases_machine_test", "why": "a disk with a partition table is formatted"},
+ {"file": "benchmarks/suite/machine/machine.py", "from": "if len(blank) == 1 else None", "to": "if blank else None", "test": "databases_machine_test", "why": "of two empty disks one is taken by chance"},
+ {"file": "benchmarks/suite/machine/machine.py", "from": "        if controlled():\n            last = clock()", "to": "        if controlled():\n            last = last", "test": "databases_machine_test", "why": "the databases go away in the middle of a long run"},
+ {"file": "benchmarks/suite/machine/machine.py", "from": "PATIENCE = 600 ", "to": "PATIENCE = 120 ", "test": "databases_machine_test", "why": "a stalled ssh ends the databases under a measurement"},
+ {"file": "benchmarks/suite/machine/control.py", "from": "?(.*?)\\r?\\n'", "to": "?(.*?)\\r?(?:\\n|$)'", "test": "databases_machine_test", "why": "half an address is called"},
+ {"file": "benchmarks/suite/machine/control.py", "from": "        if ended() or time", "to": "        if time", "test": "databases_machine_test", "why": "a machine that has ended is waited for"},
+ {"file": "benchmarks/suite/machine/control.py", "from": "            os.unlink(self.path('master'))", "to": "            pass", "test": "databases_there_test", "why": "after ssh was killed no call reaches the machine again"},
+ {"file": "benchmarks/suite/machine/control.py", "from": "*itertools.chain(*self.forwards),", "to": "*itertools.chain(),", "test": "databases_there_test", "why": "after a break psql and memcached are out of reach"},
+ {"file": "benchmarks/suite/machine/control.py", "from": "        self.forwards.remove(words)\n", "to": "", "test": "databases_there_test", "why": "a new connection takes ports that were given back"},
+ {"file": "benchmarks/suite/machine/make_disk.py", "from": "        if (found := digest(name + '.part')) != wanted:", "to": "        if (found := digest(name + '.part')) != wanted and False:", "test": "databases_machine_test", "why": "any image that the server sends is started"},
+ {"file": "benchmarks/suite/machine/there.py", "from": "            if said:\n", "to": "            if True:\n", "test": "databases_there_test", "why": "the first call fails, since its service has not begun to listen"},
+ {"file": "benchmarks/suite/machine/there.py", "from": "        if 'why' in said:", "to": "        if False:", "test": "databases_there_test", "why": "nobody hears why a database did not start"},
+ {"file": "benchmarks/suite/machine/serve.py", "from": "        if name not in CALLS:", "to": "        if False:", "test": "databases_there_test", "why": "any method is called by a word from outside"},
+ {"file": "benchmarks/suite/machine/serve.py", "from": "            self.its.host = self.address\n", "to": "", "test": "databases_there_test", "why": "they listen where no server reaches them"},
+ {"file": "benchmarks/suite/machine/serve.py", "from": "            if name == 'start':\n                self.its.stop()\n            raise", "to": "            raise", "test": "databases_there_test", "why": "PostgreSQL stays when memcached did not start"}
+]

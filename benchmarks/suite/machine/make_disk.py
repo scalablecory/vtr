@@ -31,7 +31,8 @@ SHA256 = '998917f30f02a11770923b651ee0b8526b54096b375981b4b3d1fbf232e59b60'
 MIB = 1 << 20
 DISK = 1008  # MiB; as a VHDX it stays below the 1 GiB that the runner on Windows takes
 LONGEST = 1500  # seconds for the whole installation
-FILES = 'in_builder.sh', 'machine.py', 'machine.service', 'machine.network', 'sshd.conf'
+FILES = 'in_builder.sh', 'machine.py', 'machine.service', 'machine.network', 'way-in.service', \
+    'sshd.conf'
 MADE = '== the disk is made'
 # The builder's own first start: it runs the script and turns itself off, whatever came of it. The
 # script has the second serial port for itself: a login prompt cuts off who writes to the first.

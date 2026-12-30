@@ -7,6 +7,8 @@ The machine says on its console who it is (machine.py). Its key is new at each s
 else is believed. When a connection breaks, the next call makes another one: the databases go on
 meanwhile, and the machine ends only after ten minutes without any.
 """
+import contextlib
+import itertools
 import os
 import re
 import shlex
@@ -59,8 +61,11 @@ class Control:
         """Once for all calls, and again when it broke."""
         if self.ssh('-O', 'check', 'databases').returncode == 0:
             return
-        done = self.ssh('-M', '-N', '-f', *self.way, *self.forwards, 'root@databases',
-                        stdin=subprocess.DEVNULL, timeout=PATIENCE + 10)
+        # The socket of an ssh that was killed: a new one would run without its own.
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(self.path('master'))
+        done = self.ssh('-M', '-N', '-f', *self.way, *itertools.chain(*self.forwards),
+                        'root@databases', stdin=subprocess.DEVNULL, timeout=PATIENCE + 10)
         if done.returncode != 0:
             raise Lost('the databases\' machine lets nobody in: %s'
                        % done.stderr.decode(errors='replace').strip())
@@ -87,16 +92,23 @@ class Control:
         if done.returncode != 0:
             raise Lost('the files were not sent: ' + done.stderr.decode(errors='replace').strip())
 
-    def forward(self, name, there):
-        """A socket of this computer that leads to a socket in the machine, a file or HOST:PORT."""
-        here = self.path(name)
+    def forward(self, here, there):
+        """Whoever connects to `here` reaches `there` in the machine. Each is a socket's file or
+        ADDRESS:PORT."""
         words = ['-L', '%s:%s' % (here, there)]
         self.connect()
         done = self.ssh('-O', 'forward', *words, 'databases')
         if done.returncode != 0:
             raise Lost('no way to %s: %s' % (there, done.stderr.decode(errors='replace').strip()))
-        self.forwards += words
-        return here
+        self.forwards.append(words)
+
+    def end_forward(self, here, there):
+        words = ['-L', '%s:%s' % (here, there)]
+        self.forwards.remove(words)
+        self.ssh('-O', 'cancel', *words, 'databases')
+        if here.startswith('/'):
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(here)
 
     def close(self, turn_off=False):
         """`turn_off` ends the machine too."""
