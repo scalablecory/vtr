@@ -123,6 +123,9 @@
   of the commit without a `build/` too, and names by name the users of a change that it
   leaves out: four of seven such tests failed after the merge. (12r suite-contract and
   round-trips self-reviews, 2026-12-30.)
+- [ ] **B82.** `check.py test` prints the number and the names of the unittest cases that
+  skipped: a new case skipped in three runs and counted as passed. (12r more-connections
+  self-review, 2026-12-30.)
 
 Done:
 
