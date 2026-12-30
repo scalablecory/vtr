@@ -231,6 +231,16 @@ class Test(unittest.TestCase):
             ('json http1', 'json-rate http1'), "vtr's shop has no /json yet") | {'db http1': ''})
         self.assertEqual(len(part.calls), 1)
 
+    def test_a_row_past_a_ways_limit_is_said_and_not_tried(self):
+        part = MadeUp(self.folder, 'vtr')
+        part.run(['browse', 'connections', 'two'], ['h3'])
+        self.assertEqual(part.cells, {
+            'browse h3': '',
+            'connections h3': "vtr's shop takes 256 connections by HTTP/3 at most so far, and "
+                              'these are 2,000',
+            'two h3': "vtr's shop speaks HTTP/3 on 1 processor at most so far, and has 2 here"})
+        self.assertEqual(len(part.calls), 1)
+
     def test_requests_under_way_at_the_end_are_said_in_a_cell_that_works(self):
         def late(file):
             its = right()

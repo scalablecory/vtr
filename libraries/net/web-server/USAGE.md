@@ -812,6 +812,58 @@ $ fg
 - **A connection takes more memory:** about 110 KiB while it is open, beside what https
   needs.
 
+## Answer people whose network loses packets
+
+Somebody on the way to a bus has a telephone with a bad connection. Over TCP a packet that
+is lost holds up every answer behind it, over HTTP/3 the one that it belongs to. With
+`web::h3{}` in the call (`vtr/web/h3.hpp`) the server speaks that too. From
+[`next_bus.cpp`](examples/next_bus.cpp):
+
+<!-- example: examples/next_bus.cpp#serve -->
+```cpp
+struct bus_api : web::routes<web::get<"/stops/{id}", leaves>> {};
+
+int main(int argc, char** argv) try {
+  if (argc != 4)
+    return std::puts("usage: next_bus NAME fullchain.pem privkey.pem"), 1;
+  const timetable today;
+  net::run([&](auto& net) {
+    return web::serve<bus_api>(net, today, web::h2{}, web::h3{}, web::from_everywhere{},
+                               web::called{argv[1]},
+                               web::https{.credentials = web::from_files(argv[2], argv[3])});
+  });
+```
+
+<!-- output: examples/next_bus.out -->
+```text
+$ ./next_bus bus.example.org fullchain.pem privkey.pem &
+its certificate is for bus.example.org, until ...
+serving on https://127.0.0.1:8080/ and for other machines
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --alt-svc seen https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/2
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --alt-svc seen https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/3
+$ curl --cacert root.pem --resolve bus.example.org:8080:10.0.0.7 --http3-only https://bus.example.org:8080/stops/1 -w ' over HTTP/%{http_version}\n'
+{"line":17,"minutes":5} over HTTP/3
+$ fg
+./next_bus bus.example.org fullchain.pem privkey.pem
+^C
+```
+
+- **A client comes over TCP first.** That answer tells it of HTTP/3, and its next
+  connection goes there. One that doesn't know HTTP/3, or finds no way through, stays with
+  HTTP/2 or HTTP/1.1.
+- **Let UDP through your firewall,** at the same number as the TCP port. If it doesn't,
+  everything works and nobody gets HTTP/3. The last command above shows which it is.
+- **Browsers want a certificate that an authority signed.** With the server's own they
+  stay with HTTP/2, also after somebody has told them to go on. You can try HTTP/3 with
+  such a server all the same: `curl --http3-only --insecure` and its address.
+- **curl needs HTTP/3 built in,** which the one of many systems has not: `curl --version`
+  lists `HTTP3` among its features when it has.
+- **On one core for now,** and for 256 connections at once; more clients than that stay
+  with TCP. The places for them are taken at the start, 28 MB of address space.
+  `web::limits{.connections = 50}` makes it 50, for all versions together.
+
 ## Use every core
 
 One core is enough for most programs. When your handlers compute, or very many people ask,
@@ -1006,13 +1058,13 @@ same calls without the password. `told()` has the lines about handlers that fail
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 It is good for a device, a tool or a service on your own network. It speaks HTTP/1.1, and
-HTTP/2 when you ask for it. One password for everybody comes with it; accounts are yours
-to write, with a filter.
+HTTP/2 and HTTP/3 when you ask for them. One password for everybody comes with it;
+accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/3; TLS 1.2." breaks 4: on a network that loses packets, one
-  that is lost holds up all answers of its connection.
+- "HTTP/3 on more than one core, and more than 256 connections" breaks 4: a server for
+  many people has to choose between HTTP/3 and its other cores. Wanted: both.
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full

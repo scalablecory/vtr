@@ -44,6 +44,7 @@ import programs
 import readable
 import suite
 import suite_page
+import suite_rows
 
 sys.path.insert(0, os.path.join(suite.ROOT, 'tools/perf'))
 import lock  # noqa: E402
@@ -160,6 +161,9 @@ class Trace:
     def look(self):
         """All that can be known to go wrong before anything starts."""
         said = self.said
+        asked = suite_rows.Row(said.scenario, said.scenario, connections=said.connections)
+        if why := suite.not_there(said.server, asked, said.way, len(self.division.server)):
+            raise suite.Cannot(why)
         if (self.by == 'uprof') != said.windows:
             raise suite.Cannot('uProf sees the servers on Windows alone, and the others those on '
                                'Linux: leave out --with, or change --windows')
@@ -208,9 +212,8 @@ class Trace:
     @contextlib.contextmanager
     def running(self):
         """The databases and the server, with this program on the load tool's processors."""
-        speaks = suite.SERVERS[self.said.server].speaks
-        conformance.without = [way for way in suite_page.WAYS
-                               if way not in (*speaks, self.said.way)]
+        speaks = suite.SERVERS[self.said.server].speaks_on(len(self.division.server))
+        conformance.without = [way for way in suite_page.WAYS if way not in speaks]
         allowed = os.sched_getaffinity(0)
         os.sched_setaffinity(0, self.division.server)
         try:

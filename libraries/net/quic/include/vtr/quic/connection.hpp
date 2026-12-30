@@ -296,6 +296,9 @@ public:
   // idle period, keeps a quiet connection open. False (and nothing sent) unless the
   // connection is established.
   bool ping() noexcept;
+  // The idle timeout in force: the smaller of ours and the peer's, and at least three PTOs
+  // (10.1); duration::max() when neither has one.
+  [[nodiscard]] duration idle_period() const noexcept;
 
   // Who uses the connection, or null. Its user sets it and clears it before its own end; the
   // connection clears it at reset() and in its destructor, and tells the user then
@@ -817,9 +820,6 @@ private:
   // Closed: wipes every key.
   void finish() noexcept;
   void restart_idle(instant now) noexcept;
-  // The idle timeout in force: the smaller of ours and the peer's, zero meaning none
-  // (10.1).
-  duration idle_period() const noexcept;
   // The AEAD limits of RFC 9001 6.6 for the suite in use, or the config's override.
   std::uint64_t confidentiality_limit() const noexcept;
   std::uint64_t integrity_limit() const noexcept;

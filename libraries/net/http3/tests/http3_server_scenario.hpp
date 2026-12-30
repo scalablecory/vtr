@@ -140,6 +140,14 @@ task<void> serve_watched(Server& s, quic::endpoint& ep, io::cancel_token stop, b
   ended = true;
 }
 
+// With a time for the last answers, for a handler with an object for each request.
+template <class Server>
+task<void> serve_to_cut(Server& s, quic::endpoint& ep, io::cancel_token stop, io::cancel_token cut,
+                        bool& ended) {
+  co_await s.serve(ep, stop, cut);
+  ended = true;
+}
+
 inline task<void> fetch(fixture& f, socket_t& sock, quic::connection& c,
                         quic::testing::fake_tls& tls, h3::testing::client& app, bool& done) {
   quic::driver_stats st;
@@ -163,7 +171,9 @@ struct scenario {
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
                frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
-    if (watch != nullptr)
+    if constexpr (h3::handler_for_each<Handler>)
+      fx.ex.spawn(serve_to_cut(server, ep, halt.token(), cut.token(), served));
+    else if (watch != nullptr)
       fx.ex.spawn(serve_watched(server, ep, halt.token(), served, *watch));
     else
       fx.ex.spawn(serve(server, ep, halt.token(), served));
@@ -178,6 +188,7 @@ struct scenario {
   // The server's stop: the fixture's (every task's), or this one's alone (`stop_server`).
   io::linked_cancel_source halt{fx.stop.token()};
   void stop_server() noexcept { halt.source().request_cancel(); }
+  io::cancel_source cut; // of serve_to_cut
   h3::server_config config;
   std::unique_ptr<server_side<Slots>> srv;
   quic::endpoint ep;

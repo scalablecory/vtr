@@ -237,7 +237,7 @@ class Part:
             for way in ways if row in rows else ():
                 if way not in ROWS[row].ways:
                     continue
-                if why := suite.not_there(self.name, ROWS[row].asked, way):
+                if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
                     self.note(row, way, why)
                 else:
                     asked.setdefault((ROWS[row].on, ROWS[row].asked.part), []).append((row, way))

@@ -149,8 +149,7 @@ io::result<int> open_bound(int type, const Address& a, bool reuse, bool reuse_po
   }
   return fd;
 }
-io::result<int> make_socket(int type, io::ipv4_endpoint ep, bool reuse,
-                            bool reuse_port = false) noexcept {
+io::result<int> make_socket(int type, io::ipv4_endpoint ep, bool reuse, bool reuse_port) noexcept {
   return open_bound(type, to_sockaddr(ep), reuse, reuse_port);
 }
 // The endpoint getsockname reports, as an `Address` (the socket's family).
@@ -182,7 +181,7 @@ tcp_listener tcp_listener::listen(ring& r, io::ipv4_endpoint ep, int backlog,
 io::ipv4_endpoint tcp_listener::local_endpoint() const noexcept { return local_of(h_.fd()); }
 
 udp_socket udp_socket::bind(ring& r, io::ipv4_endpoint ep, const udp_options& o) {
-  auto fd = make_socket(SOCK_DGRAM, ep, o.reuse_address);
+  auto fd = make_socket(SOCK_DGRAM, ep, o.reuse_address, o.reuse_port);
   if (!fd)
     io::raise_failure(fd.error());
   udp_socket s;
@@ -386,7 +385,7 @@ io::ipv6_endpoint tcp6_listener::local_endpoint() const noexcept {
 }
 
 udp6_socket udp6_socket::bind(ring& r, const io::ipv6_endpoint& ep, const udp6_options& o) {
-  auto fd = open_bound(SOCK_DGRAM, to_sockaddr(ep), o.reuse_address, false);
+  auto fd = open_bound(SOCK_DGRAM, to_sockaddr(ep), o.reuse_address, o.reuse_port);
   if (!fd)
     io::raise_failure(fd.error());
   udp6_socket s;

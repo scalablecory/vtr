@@ -161,3 +161,28 @@ TEST_CASE("sync model: additions and both forms of compare-exchange are atomic s
       1'000'000, &violation);
   CHECK(!violation);
 }
+
+TEST_CASE("sync model: under total store order an addition is one step, after earlier stores") {
+  scheduler search;
+  bool violation = false;
+  search.explore(
+      [](scheduler& all) {
+        struct state {
+          tso_atomic<bool> here[2];
+          tso_atomic<unsigned> sum{0};
+          bool saw_other[2]{};
+        };
+        auto shared = std::make_shared<state>();
+        for (int i = 0; i < 2; ++i)
+          all.spawn([=] {
+            shared->here[i].store(true, std::memory_order_relaxed);
+            shared->sum.fetch_add(1, std::memory_order_relaxed);
+            shared->saw_other[i] = shared->here[1 - i].load(std::memory_order_relaxed);
+          });
+        return [=] {
+          return shared->sum.load() == 2 && (shared->saw_other[0] || shared->saw_other[1]);
+        };
+      },
+      1'000'000, &violation);
+  CHECK(!violation);
+}

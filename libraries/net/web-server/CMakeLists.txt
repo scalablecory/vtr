@@ -4,10 +4,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http http2
-    network web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
+    http3 quic network web uri crypto tls tls-stream x509 x509-crypto mdns neighbors sync
   SOURCES src/serving.cpp src/called.cpp src/own_text.cpp src/kept_file.cpp src/own_identity.cpp
     src/given_identity.cpp src/own_password.cpp src/sign_in.cpp src/guarded.cpp src/found_as.cpp
-    src/many_cores.cpp)
+    src/many_cores.cpp src/over_quic.cpp)
 foreach(t web_server_test web_server_at_test web_server_front_page_test web_server_end_test
     web_server_clients_test web_server_caller_test web_server_password_test
     web_server_sign_in_test web_server_together_test)
@@ -18,6 +18,10 @@ vtr_test(NAME web_server_refusals_test SOURCES tests/web_server_refusals_test.cp
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
 vtr_test(NAME web_server_h2_test SOURCES tests/web_server_h2_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h3_test SOURCES tests/web_server_h3_test.cpp
+  DEPS web-server tls-connect network-testing random)
+vtr_test(NAME web_server_h3_gone_test SOURCES tests/web_server_h3_gone_test.cpp
   DEPS web-server tls-connect network-testing random)
 vtr_test(NAME web_server_h2c_test SOURCES tests/web_server_h2c_test.cpp
   DEPS web-server tls-connect network-testing random)
@@ -55,8 +59,9 @@ if(TARGET web_server_https_test AND VTR_COMPILE_TESTS)
     "two state objects have answer_refusal" "web::at has the port already"
     "web::at names one address" "web_at_takes_an_address_and_a_port"
     "leads others to every address of this machine"
-    "over http others on the network can read the password")
-  foreach(n RANGE 24)
+    "over http others on the network can read the password"
+    "HTTP/3 is always encrypted" "an option is there twice")
+  foreach(n RANGE 26)
     add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
     set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
@@ -76,7 +81,9 @@ if(TARGET web_server_memory_test)
 endif()
 vtr_test(NAME web_server_h2_memory_test SOURCES tests/web_server_h2_memory_test.cpp
   DEPS web-server network-testing REFUSES_NTH)
-foreach(test web_server_memory_test web_server_h2_memory_test)
+vtr_test(NAME web_server_h3_memory_test SOURCES tests/web_server_h3_memory_test.cpp
+  DEPS web-server tls-connect network-testing random REFUSES_NTH)
+foreach(test web_server_memory_test web_server_h2_memory_test web_server_h3_memory_test)
   if(TARGET ${test})
     # throw-trace stays an archive: compiled in, its src/uncaught.cpp takes the place of
     # coro's weak escaped_detached and needs the capture, which this program does not have. So
@@ -89,6 +96,8 @@ endforeach()
 # Its client makes the system's resolver, and asks it nothing: the server has an address.
 vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)
+vtr_test(NAME web_server_h3_system_test SOURCES tests/web_server_h3_system_test.cpp
+  DEPS web-server net-system random)
 # Linux's descriptors, which Windows has no limit of.
 vtr_test(NAME web_server_descriptors_test SOURCES tests/web_server_descriptors_test.cpp
   DEPS web-server net-linux uring)
@@ -136,6 +145,9 @@ vtr_example(NAME box_office SOURCES examples/box_office.cpp
 vtr_example(NAME greenhouse SOURCES examples/greenhouse.cpp
   DEPS web-server web-json net-linux uring
   OUTPUT examples/greenhouse.out DRIVER examples/greenhouse.py)
+vtr_example(NAME next_bus SOURCES examples/next_bus.cpp
+  DEPS web-server web-json net-linux uring
+  OUTPUT examples/next_bus.out DRIVER examples/next_bus.py)
 vtr_example(NAME ferry SOURCES examples/ferry.cpp
   DEPS web-server web-json net-linux uring sync
   OUTPUT examples/ferry.out DRIVER examples/ferry.py)

@@ -417,10 +417,29 @@ class SuiteTest(InAFolder):
                       '8,10,12,14. A server on 2 says nothing of one on many.', page)
 
     def test_a_way_that_a_server_does_not_speak_is_a_row_with_the_reason(self):
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'speaks', suite.SERVERS['vtr'].speaks)
+        suite.SERVERS['vtr'].speaks = ('http1', 'https')
         page, whole = self.run_it(MadeUp(self.folder, starts=1, ways=('http1', 'https', 'h3')))
         self.assertFalse(whole)
         self.assertIn("vtr, HTTP/3: vtr's shop does not speak HTTP/3 yet", page)
         self.assertRegex(page, r'HTTP/3 +not measured +38')
+
+    def test_a_way_with_a_limit_is_asked_up_to_it_and_has_the_reason_past_it(self):
+        def of(name, division, connections):
+            return MadeUp(os.path.join(self.folder, name), starts=1, division=division,
+                          ways=('http1', 'h3'), row=suite_rows.Row(name, 'browse', connections))
+        for name, division, connections, why in (
+                ('all', '1/1/2', 0, ''), ('last', '1/1/2', 256, ''),
+                ('more', '1/1/2', 257, "vtr's shop takes 256 connections by HTTP/3 at most so "
+                                       'far, and these are 257'),
+                ('two', '2/2/4', 0, "vtr's shop speaks HTTP/3 on 1 processor at most so far, and "
+                                    'has 2 here')):
+            page, whole = self.run_it(made := of(name, division, connections))
+            self.assertEqual((whole, 'vtr, HTTP/3: ' in page), (not why, bool(why)), name)
+            self.assertIn(why, page)
+            self.assertEqual(made.spoken('tokio'), ['http1', 'h3'])
+            # A server that has it is waited for on its UDP port, whatever the row asks.
+            self.assertEqual('h3' in made.speaks('vtr'), name != 'two')
 
     def test_full_databases_take_the_verdict_away(self):
         def full(name, _, row, its):
@@ -642,6 +661,16 @@ class RowsTest(InAFolder):
             with self.assertRaises(Told), suite.Suite.running(made, 'tokio'):
                 pass
         self.assertEqual(seen, [database.TECHEMPOWER, {}])
+
+        def waits_for(_, way, *__):
+            seen.append((way, 'h3' in suite.conformance.without))
+            raise Told
+        suite.Measured, seen[:] = waits_for, []
+        for processors in (1, 2):  # vtr's shop opens no UDP port on two
+            made.division.server = processors * sorted(os.sched_getaffinity(0))[:1]
+            with self.assertRaises(Told), suite.Suite.running(made, 'vtr'):
+                pass
+        self.assertEqual(seen, [('h3', False), ('http1', True)])
 
     def test_there_is_a_session_for_each_request_that_takes_one(self):
         def cold(name):

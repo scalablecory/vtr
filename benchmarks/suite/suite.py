@@ -82,25 +82,38 @@ class Cannot(Exception):
 
 class Server:
     """`speaks` has the ways of asking.WAYS, `lacks` the scenarios whose call it has not got yet,
-    and `ours` that vtr's own build makes it. Its programs are in programs.py."""
+    and `ours` that vtr's own build makes it. `most` has the processors and the connections that a
+    way takes, {way: (processors, connections)}: on more processors the server starts without it.
+    Its programs are in programs.py."""
 
-    def __init__(self, speaks, lacks=(), ours=False):
-        self.speaks, self.lacks, self.ours = speaks, lacks, ours
+    def __init__(self, speaks, lacks=(), ours=False, most=()):
+        self.speaks, self.lacks, self.ours, self.most = speaks, lacks, ours, dict(most)
+
+    def speaks_on(self, processors):
+        return tuple(way for way in self.speaks
+                     if way not in self.most or processors <= self.most[way][0])
 
 
 SERVERS = {
-    'vtr': Server(('http1', 'https', 'h2c', 'h2'), ours=True),
+    'vtr': Server(tuple(suite_page.WAYS), ours=True, most={'h3': (1, 256)}),
     'tokio': Server(tuple(suite_page.WAYS)),
     'aspnet': Server(tuple(suite_page.WAYS)),
 }
 
 
-def not_there(name, row, way):
-    """Why the server cannot be asked for a row this way; empty: it can."""
-    if way not in SERVERS[name].speaks:
-        return "%s's shop does not speak %s yet" % (suite_page.TITLES[name], suite_page.WAYS[way])
-    if row.scenario in SERVERS[name].lacks:
-        return "%s's shop has no /%s yet" % (suite_page.TITLES[name], row.scenario)
+def not_there(name, row, way, processors):
+    """Why the server, on so many processors, cannot be asked for a row this way; empty: it can."""
+    its, title, spoken = SERVERS[name], suite_page.TITLES[name], suite_page.WAYS[way]
+    if way not in its.speaks:
+        return "%s's shop does not speak %s yet" % (title, spoken)
+    if way not in its.speaks_on(processors):
+        return "%s's shop speaks %s on %d processor%s at most so far, and has %d here" % (
+            title, spoken, its.most[way][0], 's' * (its.most[way][0] > 1), processors)
+    if way in its.most and row.connections > its.most[way][1]:
+        return "%s's shop takes %d connections by %s at most so far, and these are %s" % (
+            title, its.most[way][1], spoken, '{:,}'.format(row.connections))
+    if row.scenario in its.lacks:
+        return "%s's shop has no /%s yet" % (title, row.scenario)
     return ''
 
 
@@ -465,7 +478,14 @@ class Suite:
                          (self.folder, ', '.join(other)))
 
     def spoken(self, name):
-        return [way for way in self.ways if not not_there(name, self.row, way)]
+        return [way for way in self.ways if not self.not_there(name, way)]
+
+    def not_there(self, name, way):
+        return not_there(name, self.row, way, len(self.division.server))
+
+    def speaks(self, name):
+        """The ways that it has on its processors, whatever the row."""
+        return SERVERS[name].speaks_on(len(self.division.server))
 
     def is_elsewhere(self, name):
         """Whether built.py knows nothing of it."""
@@ -509,7 +529,7 @@ class Suite:
         note = self.conformance_note(name)
         if (kept := read_json(note)) is None:
             print('%s: does it do what the contract says?' % suite_page.TITLES[name], flush=True)
-            left_out = [way for way in suite_page.WAYS if way not in SERVERS[name].speaks]
+            left_out = [way for way in suite_page.WAYS if way not in self.speaks(name)]
             if self.row.part == 'techempower':
                 left_out += ['/' + call for call in SERVERS[name].lacks]
             with open(note.removesuffix('json') + 'txt', 'w+', encoding='utf-8') as said:
@@ -536,7 +556,7 @@ class Suite:
     @contextlib.contextmanager
     def running(self, name):
         """A fresh server before fresh databases, with this program on the tool's processors."""
-        speaks = SERVERS[name].speaks
+        speaks = self.speaks(name)
         conformance.without = [way for way in suite_page.WAYS if way not in speaks]
         allowed = os.sched_getaffinity(0)
         os.sched_setaffinity(0, self.division.server)
@@ -738,7 +758,7 @@ class Suite:
         out.trial = self.trial
         for name in self.servers:
             for way in self.ways:
-                if why := not_there(name, self.row, way):
+                if why := self.not_there(name, way):
                     out.without[name, way] = why
             its = read_json(self.conformance_note(name))
             if its and its['why']:
