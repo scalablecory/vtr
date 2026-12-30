@@ -107,16 +107,15 @@ NOT_CROSSED = textwrap.wrap(
 
 
 def has_cell(name, row):
-    """Of a machine nobody outside sees how full its processor is, and it has one."""
-    return name not in suite.MACHINES or (
-        ROWS[row].on == 1 and '--server-cpu' not in ROWS[row].options)
+    """A machine has one processor."""
+    return name not in suite.MACHINES or ROWS[row].on == 1
 
 
 def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
     are. `stores`: its requests ask PostgreSQL. `seen`: the server is a program that the load tool
-    can look at."""
-    needed = [*(['server_share', 'server_memory'] if seen else []),
+    can look at. A machine says itself how much it computed, and nothing of its memory."""
+    needed = ['server_share', *(['server_memory'] if seen else []),
               *(['databases_share'] if stores else [])]
     loads = file['loads']
     if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):

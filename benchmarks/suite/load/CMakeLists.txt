@@ -15,7 +15,8 @@ else()
     server_process_linux.cpp system_linux.cpp)
 endif()
 vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
-  secure.cpp server_process.cpp result.cpp kept_work.cpp ${load_scenarios} ${load_system}
+  secure.cpp server_process.cpp machine_times.cpp result.cpp kept_work.cpp ${load_scenarios}
+  ${load_system}
   DEPS ${load_deps} uri json ASKS_NAMES)
 # On Windows too these are the paths of WSL, where the build is made and the scripts run.
 set_source_files_properties(built_linux.cpp built_windows.cpp PROPERTIES COMPILE_DEFINITIONS
@@ -55,7 +56,8 @@ if(NOT WIN32)
 endif()
 if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILING)
   foreach(name load_program_test load_warm_up_test load_https_test load_server_cpu_test
-      load_no_share_test load_long_run_test load_built_test load_scenario_program_test load_result_test)
+      load_no_share_test load_machine_share_test load_long_run_test load_built_test
+      load_scenario_program_test load_result_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py
       $<TARGET_FILE:load> $<TARGET_FILE:load_plain_server>)
@@ -85,6 +87,8 @@ vtr_fuzz(NAME load_http3_fuzz SOURCES fuzz/http3_fuzz.cpp DEPS http http3 qpack 
 vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   DEPS ${load_deps} network-testing
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
+vtr_test(NAME load_machine_times_test SOURCES tests/load_machine_times_test.cpp machine_times.cpp
+  secure.cpp options.cpp ${load_scenarios} DEPS ${load_deps} uri json)
 vtr_test(NAME load_histogram_test SOURCES tests/load_histogram_test.cpp
   DEPS http arena time random)
 vtr_test(NAME load_trend_test SOURCES tests/load_trend_test.cpp options.cpp report.cpp course.cpp

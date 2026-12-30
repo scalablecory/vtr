@@ -31,6 +31,7 @@ struct bench {
   found server;
   belief whom;                                   // for https
   std::optional<server_process> process;         // when this computer shows it
+  bool machine = false;                          // else: it has no system, and says it itself
   std::optional<server_process> databases = {};  // the shop's, when they are the same user's
   std::size_t databases_processors = 0;          // on which those may run
   std::size_t processors = 0;                    // that the server was given, from the start on
@@ -39,6 +40,11 @@ struct bench {
   std::vector<kept::load_runs>* loads = nullptr; // for --result
   // Of the last load, warm-up or run: tally::left_open. Only the thread of main() uses it.
   mutable std::uint64_t left_open = 0;
+
+  // "vtr-shop (process 4711)"; empty: nobody knows who serves.
+  [[nodiscard]] std::string name() const;
+  // What the server computed so far. Nothing: it has ended, or nobody knows.
+  [[nodiscard]] std::optional<server_times> until_now(const options& what) const;
 };
 
 // What the threads of a long run tell while they work, what ends it before its time, and in every

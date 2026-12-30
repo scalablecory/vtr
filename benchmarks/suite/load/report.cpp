@@ -679,6 +679,10 @@ std::string report(const options& what, std::size_t threads, bool same_content,
                                         : ", on which it may run.") +
            " Its busiest thread is told of one processor: near 100 % its requests wait for that "
            "thread, however idle the other processors are.\n";
+  if (server.machine)
+    out += "It has no operating system, and says itself how long each of its cores computed: a "
+           "core is what is called a thread here. What the hypervisor does for it, as to pass on "
+           "its packets, nobody tells, and how much memory it has in use neither.\n";
   if (server.hidden != 0)
     out += "Beside it " + with_commas(server.hidden) +
            " more sockets listen there, of processes of another user, whose work is not in it.\n";
