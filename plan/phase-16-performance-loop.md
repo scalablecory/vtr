@@ -238,16 +238,21 @@ costs that no trace asks for stay in 12k, 12j and 17.
         its slot until its handler has ended. So the budget may come back with time, some
         100 a second, and is left against the cost of the frames alone. To be measured
         first: what one request that is taken back at once costs.
-- [ ] A program on every core of an image (0289):
-  - [ ] A frame that no core knows goes round all of them: 100 SYNs to a closed port made
-        458 passes between 4 cores. Where all cores listen at the port, the first one
-        asked could answer.
-  - [ ] About 5,000 ACKs a second without a connection nearly stop an image, one with a
-        single core too (0 to 22 visitors a second); with a bad checksum they don't. So it
-        is the resets, or QEMU's user network. First: the same over a tap.
-  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
-        5353, so a browser on another finds it a second later.
-  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
+- [ ] 18. From the reader of netstack's listener (2026-12-29), which holds any number of
+      waiting clients now:
+  - [ ] Closing a listener with thousands waiting tells only as many clients as the device
+        takes frames (256 of 39,700 resets left the simulated card), and holds the core in
+        one piece: 13 ms for 39,700 with Clang here, 454 ms in the reader's slow build. In
+        portions, and an aborted connection stays until its reset has gone.
+  - [ ] A pending `accept` whose listener is closed, and another opened in the same slot
+        at the same port before the wait resumes, looks at the new one: a generation in
+        `listener_slot`. Found by reading, no test shows it yet.
+- [ ] 19. Every core of an image (0289), what a stranger costs it:
+  - [ ] A frame that no core knows goes round all: 100 SYNs to a closed port are 458
+        passes between 4 cores. If all listen at the port, the first could answer.
+  - [ ] About 5,000 ACKs a second without a connection nearly stop an image, on one core
+        too (0 to 22 visitors a second), but not with a bad checksum: the resets, or
+        QEMU's user network. First: the same over a tap.
 
 ### Resources grow at run time (decision 0124; first in M6) (from phase 12h)
 
@@ -370,27 +375,29 @@ and the last round's hardware are not in what was read. The first item settles t
       `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
       there: packages and versions, data access, page, cache, build flags and settings.
       The page names the entry and its revision, and what differs from the shop's mode.
-      PostgreSQL has TechEmpower's settings for these rows, and each server its entry's
-      own number of connections. What they do, and a proposal for each difference: [the
-      two entries](adhoc/techempower-entries.md).
-  - [x] ASP.NET Core's and Tokio's programs (`aspnet-techempower` and `tokio-techempower`
-        of `benchmarks/suite/servers/build.py`) pass `conformance.py --part techempower`
-        by all five ways on Linux and on Windows, before PostgreSQL with TechEmpower's
-        settings, with a Sync behind each statement of `/queries`. ASP.NET Core's is
-        without its entry's multiplexing, with which some requests were never answered
-        (the design note).
-  - [ ] On Windows Tokio's two programs count the processors of the computer and not
-        those that they were given (`available_parallelism` does not see the mask of a
-        job): 32 threads, and in the shop as many passwords at once, on 8 of them. No
-        numbers of theirs there before that is repaired; `TOKIO_WORKER_THREADS`, set by
-        who starts them, would do for the threads.
-  - [ ] vtr's build with `-march=native` for these rows, a measured run before
-        `database.TECHEMPOWER`, and the rows on the page.
-  - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
-        programs go, now that the two others pass.
-  - [ ] vtr's number of connections in these rows, by the search of
+      PostgreSQL has TechEmpower's settings for these rows, and Tokio its entry's own
+      number of connections; the other two's is looked for. What they do, and a proposal
+      for each difference: [the two entries](adhoc/techempower-entries.md).
+  - [x] ASP.NET Core's and Tokio's programs (aspnet-techempower and tokio-techempower
+    of... (done: plan/done/phase-16-performance-loop.md)
+  - [x] On Windows Tokio's two programs count the processors that they were given, by the
+    mask of their... (done: plan/done/phase-16-performance-loop.md)
+  - [x] `benchmarks/suite/programs.py` says which program answers a row and how it is
+        started, and `judged.json` has both programs' settings and an independent
+        reader's verdict.
+  - [x] Each row was run for a second with the load tool's own check of every answer
+    (2026-12-29): (done: plan/done/phase-16-performance-loop.md)
+  - [ ] vtr's shop on Windows: `/cached-queries`, `/fortunes` and HTTP/2, which came to
+        main later; its other five rows work there by HTTP/1.1 and HTTPS.
+  - [x] vtr's build with `-march=native` for these rows: the presets `linux-clang-native`
+        and `windows-clang-native` (`programs.py`).
+  - [ ] A measured run before `database.TECHEMPOWER`, and the rows on the page.
+  - [x] Closed without the change: the shop's own seven calls of these tests in Tokio's
+        and ASP.NET Core's shop programs stay (the lead, 2026-12-29).
+  - [ ] vtr's and ASP.NET Core's number of connections in these rows, by the search of
         `benchmarks/suite/connections.py` over the database calls of these tests and not
-        over `browse`. Until then the shop's, and the page says where it is from.
+        over `browse`. Until then the shop's, and the entry's 18, which goes with the
+        multiplexing that we had to turn off: only to see that the rows work.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in

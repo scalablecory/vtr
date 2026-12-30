@@ -54,6 +54,7 @@ import beside
 import built
 import database
 import processors
+import programs
 import techempower
 
 LARGEST = 2**53 - 1
@@ -67,6 +68,8 @@ class Shop:
     settings = ('--connections', '20')  # of a server whose command has no --connections
     environment = {}  # more for the server's own
     lacks_rows = False  # at the server's start, 50 of those that it may keep then
+    processors_there = None  # on Windows, by its numbers; None: as many as this program has
+    key = None  # the server's, a file's name
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
@@ -84,6 +87,13 @@ class Shop:
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
         self.home = os.path.join(self.data.sockets, 'home')
 
+    def certify(self, key):
+        """A new key, and the certificate that goes with it."""
+        subprocess.run(
+            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
+             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
+             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+
     def start(self):
         self.data.start()
         if self.lacks_rows:
@@ -93,11 +103,8 @@ class Shop:
         shutil.rmtree(self.home, ignore_errors=True)  # an earlier run's
         os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
-        key = os.path.join(self.data.sockets, 'server.key')
-        subprocess.run(
-            ['openssl', 'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256',
-             '-nodes', '-keyout', key, '-out', self.certificate, '-days', '2', '-subj', '/CN=shop',
-             '-addext', 'subjectAltName=IP:127.0.0.1'], check=True, capture_output=True)
+        self.key = key = self.key_file()
+        self.certify(key)
         ports = self.ports()
         with open(path, 'wb') as log:
             if self.on_windows:
@@ -112,10 +119,11 @@ class Shop:
                        *(() if '--connections' in self.command else self.settings),
                        '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
-            if self.clear_port in ports:
+            if 'h2c' not in without:
                 command += ['--listen-h2c', clear]
             if self.on_windows:
-                self.server = beside.Server(command, ports, log, environment)
+                self.server = beside.Server(command, ports, log, environment,
+                                            self.processors_there)
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
@@ -141,6 +149,16 @@ class Shop:
             'the server did not start, or does not listen at all of its ports %s; its output is in'
             ' %s, and ends:' % (ports, path), *said, 'at these ports are:', *who]))
 
+    def key_file(self):
+        """Where the key goes. To Windows a file in WSL is everybody's, and vtr's shop takes no key
+        that others can read: there it is on its disk, for the user alone, until the server ends."""
+        if not self.on_windows:
+            return os.path.join(self.data.sockets, 'server.key')
+        whose = hashlib.sha256(self.data.sockets.encode()).hexdigest()[:12]
+        name = os.path.join(programs.folder_on_windows(), 'server-%s.key' % whose)
+        beside.for_the_user_alone(name)
+        return name
+
     def ports(self):
         """For TCP. On Windows what is beside the server has one for each {name} of a port."""
         if 'h2c' in without and not self.on_windows:
@@ -152,9 +170,14 @@ class Shop:
         the last one is there, the UDP port. A server without HTTP/3 is asked over the others."""
         if self.on_windows:
             return self.server.http3 or (self.server.http3 is False and self.way != 'h3')
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, http.client.HTTPException):
             for port in self.ports():
                 socket.create_connection(('127.0.0.1', port), 1).close()
+            # QEMU takes connections to a machine before that listens, and closes them.
+            with contextlib.closing(http.client.HTTPConnection('127.0.0.1', self.port,
+                                                               timeout=2)) as line:
+                line.request('GET', '/')
+                line.getresponse().read()
             if 'h3' in without:
                 return True
             for _ in range(40):
@@ -180,6 +203,9 @@ class Shop:
         if self.server is not None and (self.on_windows or self.server.poll() is None):
             self.server.kill()
             self.server.wait()
+        if self.on_windows and self.key:
+            with contextlib.suppress(FileNotFoundError):
+                os.remove(self.key)
         self.relay.close()
         self.cache_relay.close()
         self.data.stop()
@@ -870,6 +896,8 @@ class Ports(Case):
         for port in shop.ports():
             said = subprocess.run(['ss', '-Hltn', 'sport = :%d' % port], capture_output=True,
                                   text=True, check=True)
+            if not said.stdout:  # it answered, so it is a machine of its own that listens
+                self.skipTest('no program of this computer listens at port %d' % port)
             self.assertEqual(int(said.stdout.split()[2]), most)
 
     def test_http2_takes_the_contracts_number_of_requests_at_once(self):

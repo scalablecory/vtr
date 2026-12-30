@@ -28,6 +28,7 @@
 #include <vtr/web/cores_error.hpp>
 #include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/serving.hpp>
+#include <vtr/web/detail/watched.hpp>
 #include <vtr/web/router.hpp>
 #include <vtr/web/serve_options.hpp>
 
@@ -71,82 +72,6 @@ consteval bool has_loopback() noexcept {
 }
 inline constexpr io::ipv6_address loopback =
     io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1));
-
-// The router as one connection's handler: it refuses what the server refuses, says when a
-// request is answered, and tells of failures: `Tell` takes the head and what was thrown.
-template <class Router, class Tell>
-class watched_handler {
-  using request_type = typename request_of<Tell>::type;
-
-public:
-  watched_handler(Router& router, request_type& of, Tell& tell) noexcept
-      : router_(&router), of_(&of), tell_(&tell) {}
-
-  static constexpr bool pulls_body = http::pulling_handler<Router>;
-  using prepared_heads = http::heads_of_t<Router>;
-
-  // Throws: what the router's handler throws.
-  decltype(auto) operator()(const http::request& rq, http::response& rs) {
-    using answer = decltype((*router_)(rq, rs));
-    if (const refusal* const no = of_->admit(rq.head)) {
-      rs.status = no->status;
-      if (no->status == 503)
-        (void)rs.add_field("Retry-After", "1");
-      if constexpr (http::refusing_handler<Router>) {
-        router_->refusal_response(&rq.head, no->text, rs);
-      } else {
-        rs.content_type = no->type;
-        (void)rs.write(no->text);
-      }
-      return answer();
-    }
-    return (*router_)(rq, rs);
-  }
-
-  // An events route's request; a refused one goes through the call above.
-  bool streams(const http::request_head& head) const noexcept
-    requires(http::mixed_handler<Router>)
-  {
-    return router_->streams(head) && of_->refuses(head) == nullptr;
-  }
-  template <class Body, class Out>
-  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
-    requires(http::mixed_handler<Router>)
-  {
-    (void)of_->admit(head);
-    of_->streams();
-    return router_->stream(head, body, out);
-  }
-
-  void on_failure(const http::request_head& head, const std::exception* thrown) noexcept {
-    router_->on_failure(head, thrown);
-    (*tell_)(head, thrown);
-  }
-  void failure_response(const http::request_head& head, const std::exception* thrown,
-                        http::response& rs) noexcept
-    requires requires(Router& r) { r.failure_response(head, thrown, rs); }
-  {
-    router_->failure_response(head, thrown, rs);
-  }
-  void refusal_response(const http::request_head* head, std::string_view why,
-                        http::response& rs) noexcept
-    requires(http::refusing_handler<Router>)
-  {
-    router_->refusal_response(head, why, rs);
-  }
-  [[nodiscard]] auto unix_time() const noexcept
-    requires requires(const Router& r) { r.unix_time(); }
-  {
-    return router_->unix_time();
-  }
-  // http's call when an answer is written whole, or given up.
-  void response_written() noexcept { of_->answered(); }
-
-private:
-  Router* router_;
-  request_type* of_;
-  Tell* tell_;
-};
 
 // Nobody was named to be told, so the network is, if it has a console.
 struct tells_network {};
@@ -234,6 +159,30 @@ struct not_guarded {
   using guarded_by = open_to_all;
 };
 
+// What web::h3 adds to a server whose connections `Secured` secures: its UDP port, and a handler
+// over TCP that tells of it (vtr/web/detail/over_quic.hpp). Without it neither is there.
+struct no_quic_port {
+  template <class Bind>
+  no_quic_port(const web::limits&, std::uint16_t, Bind) noexcept {}
+};
+template <class Secured>
+concept over_quic_too = requires { Secured::speaks_http3; };
+template <class Secured, class Network>
+struct beside_tcp {
+  using port_type = no_quic_port;
+  template <class Handler>
+  using announced = Handler;
+};
+template <over_quic_too Secured, class Network>
+struct beside_tcp<Secured, Network> {
+  using port_type = typename Secured::template port_type<Network>;
+  template <class Handler>
+  using announced = typename Secured::template announced<Handler>;
+};
+template <class Server>
+struct front_over_quic;
+line no_udp_port_line(serve_error why, std::uint16_t port) noexcept;
+
 // Where a server without web::at listens; this stands in the place of that option.
 struct usual_place {
   std::uint16_t port;
@@ -248,6 +197,7 @@ class server {
   using stream_type = typename listener_type::stream_type;
   static constexpr bool in_secret = !std::derived_from<Secured, in_the_clear>;
   static constexpr bool speaks_http2 = requires { Secured::speaks_http2; }; // web::h2
+  static constexpr bool speaks_http3 = over_quic_too<Secured>;              // web::h3
   static constexpr bool has_name = !std::same_as<Name, without_name>;
   static constexpr bool has_password = !std::same_as<Guard, open_to_all>;
   static constexpr bool on_many = has_cores<Network>; // it is a part of one server (`many_`)
@@ -264,13 +214,21 @@ public:
       : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
         all_(with_room(most), waits, arenas), listener_(listen(net, place)),
         at_{.scheme = Secured::scheme, .page = page, .port = listener_->local_endpoint().port()},
+        quic_(most, at_.port,
+              [&, this] {
+                if constexpr (speaks_http3)
+                  return bind(net, place);
+                else
+                  (void)this;
+              }),
         many_(*listener_, {this, &hears}, most.requests), name_(net, named, at_), guard_(guarding) {
     all_.for_everybody = lets_in_others(place);
     if constexpr (has_address)
       address_ = place.where.address();
     if constexpr (on_many) {
       all_.most_requests = no_limit; // counted_handler counts those of all
-      if (most.connections != no_limit && listener_->most(most.connections))
+      // With web::h3 there is one core, and those over UDP count too.
+      if (!speaks_http3 && most.connections != no_limit && listener_->most(most.connections))
         all_.most_connections = no_limit; // the listener does
       if constexpr (has_name) {
         name_.joins(many_.mine);
@@ -289,6 +247,7 @@ public:
   server& operator=(const server&) = delete;
 
   [[nodiscard]] serving& all() noexcept { return all_; }
+  [[nodiscard]] Router& table() const noexcept { return *router_; }
 
   // Serves until `stop`, or Ctrl-C where the network hears of it, and to the end of the last
   // connection. Throws: out_of_space when there is not even memory to begin; what the key and
@@ -336,6 +295,9 @@ public:
   }
 
 private:
+  template <class Server>
+  friend struct front_over_quic;
+
   decltype(auto) with_room(const web::limits& most) noexcept {
     if constexpr (speaks_http2)
       return secured_.with_room(most);
@@ -372,6 +334,25 @@ private:
           tell_no_listener(net, no_address_line(where.address()));
           raise<state_conflict>(serve_error::no_such_address);
         }
+      }
+      throw;
+    }
+  }
+  // For the constructor: the UDP port with the number of the listener's.
+  auto bind(Network& net, const Place& place) {
+    if constexpr (on_many) {
+      if (net.core().count() > 1) {
+        if (net.core().tells_mistake())
+          hears(this, "web::h3 serves on one core so far, and this program runs on more");
+        raise<invalid_argument>(cores_error::h3_on_one_core);
+      }
+    }
+    try {
+      return net.bind({endpoint_for(place).address(), at_.port});
+    } catch (const failure& below) {
+      if (const auto why = why_no_listener(below, at_.port)) {
+        tell_no_listener(net, no_udp_port_line(*why, at_.port));
+        raise<state_conflict>(*why);
       }
       throw;
     }
@@ -463,6 +444,9 @@ private:
       scope.start(name_.run(all_.ending.token(), tells));
       scope.start(name_.tell_changes(all_.ending.token(), tells));
     }
+    if constexpr (speaks_http3)
+      scope.start(secured_.serve_quic(*this, quic_, *net_, all_,
+                                      [this](std::string_view text) noexcept { tell(text); }));
     if constexpr (explains_full<Network>) {
       entrance door{this};
       co_await io::accept_loop(door, loop, admission{this, &scope}, scope.token());
@@ -474,6 +458,8 @@ private:
         end_alone();
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
+    if constexpr (speaks_http3)
+      quic_.is_awaited(all_);
     all_.ending.request_cancel();
     const unsigned awaited = all_.running - all_.streaming, arriving = all_.begun - all_.running;
     if constexpr (on_many)
@@ -655,7 +641,9 @@ private:
     [[gnu::always_inline]] io::admission admit(stream_type& accepted, io::cancel_token) {
       serving& all = to->all_;
       bool has_room = all.connections < all.most_connections;
-      if constexpr (on_many)
+      if constexpr (speaks_http3)
+        has_room = all.connections + std::uint64_t{to->quic_.open()} < all.most_connections;
+      else if constexpr (on_many)
         has_room = has_room && !accepted.one_too_many();
       if (has_room) {
         if (started([&] {
@@ -828,7 +816,8 @@ private:
   // Who is at the other end, for the line that tells of a wrong password; a server without one asks
   // nobody.
   struct nobody {};
-  static auto visitor_of(const stream_type& accepted) noexcept {
+  template <class Connection>
+  static auto visitor_of(const Connection& accepted) noexcept {
     if constexpr (!has_password)
       return nobody{};
     else if constexpr (requires { accepted.peer_endpoint().address(); })
@@ -837,26 +826,44 @@ private:
       return std::optional<io::ipv6_address>();
   }
 
+  // The handler that a connection over TCP is given, around all others: with web::h3 it tells of
+  // HTTP/3.
+  template <class Handler>
+  using outermost = typename beside_tcp<Secured, Network>::template announced<Handler>;
+  // `Handler`, which is the outermost one where there is no password.
+  template <class Handler, bool = has_password>
+  struct if_outermost {
+    using type = Handler;
+  };
+  template <class Handler>
+  struct if_outermost<Handler, false> {
+    using type = outermost<Handler>;
+  };
+
   template <class Stream, class Visitor>
   vtr::task<void> answer(Stream& stream, visit& of, Visitor from) {
     const auto failed = [this](const http::request_head& head,
                                const std::exception* thrown) noexcept {
       tell_failure(head, thrown);
     };
-    using watched = watched_handler<Router, decltype(failed)>;
+    using watched = typename if_outermost<watched_handler<Router, decltype(failed)>>::type;
     watched handler(*router_, of, failed);
     if constexpr (has_password) {
       auto wrong = [this, from]() noexcept {
         guard_.wrong_password(from, net_->loop().now(),
                               [this](std::string_view text) noexcept { tell(text); });
       };
-      typename Guard::template handler<watched, decltype(wrong)> guarded(handler, of, guard_.who(),
-                                                                         wrong);
+      outermost<typename Guard::template handler<watched, decltype(wrong)>> guarded(
+          handler, of, guard_.who(), wrong);
+      if constexpr (speaks_http3)
+        guarded.fields = quic_.always();
       http::connection<Stream, exec::executor, decltype(guarded)> connection(
           stream, net_->loop(), all_.requests, all_.answers, guarded, all_.config, all_.stats,
           vtr::default_frames, *all_.arenas);
       co_await connection.run(of.hard.token());
     } else {
+      if constexpr (speaks_http3)
+        handler.fields = quic_.always();
       http::connection<Stream, exec::executor, watched> connection(
           stream, net_->loop(), all_.requests, all_.answers, handler, all_.config, all_.stats,
           vtr::default_frames, *all_.arenas);
@@ -872,7 +879,7 @@ private:
       tell_failure(head, thrown);
     };
     using watched = watched_handler<Router, decltype(failed)>;
-    using counted = counted_handler<watched>;
+    using counted = typename if_outermost<counted_handler<watched>>::type;
     watched handler(*router_, of, failed);
     counted within(handler, of, *many_.all, many_.most_requests);
     auto wrong = [this, from]() noexcept {
@@ -885,22 +892,36 @@ private:
     };
     auto&& front = [&]() -> decltype(auto) {
       if constexpr (has_password)
-        return typename Guard::template handler<counted, decltype(wrong)>(within, of, guard_.who(),
-                                                                          wrong);
+        return outermost<typename Guard::template handler<counted, decltype(wrong)>>(
+            within, of, guard_.who(), wrong);
       else
         return (within);
     }();
+    if constexpr (speaks_http3)
+      front.fields = quic_.always();
     http::connection<Stream, exec::executor, std::remove_cvref_t<decltype(front)>> connection(
         stream, net_->loop(), all_.requests, all_.answers, front, all_.config, all_.stats,
         vtr::default_frames, *all_.arenas);
     co_await connection.run(of.hard.token());
   }
 
-  // One connection of HTTP/2 (web::h2), with many requests at once: each has its own handlers,
-  // which `Secured::front` makes. Its frame is a block of its own: inlined, all that HTTP/2 holds
-  // for a connection would lie in that of one of HTTP/1.1 too.
+  // One connection of HTTP/2 (web::h2), with many requests at once. Its frame is a block of its
+  // own: inlined, all that HTTP/2 holds for a connection would lie in that of one of HTTP/1.1 too.
   template <class Below, class Visitor>
   [[gnu::noinline]] vtr::task<void> answer_many(Below below, Visitor from) {
+    if constexpr (speaks_http3) {
+      using front_type = decltype(front_for(from));
+      typename Secured::template announced_front<front_type> front{front_for(from), quic_.always()};
+      co_await secured_.serve_many(std::move(below), net_->loop(), front);
+    } else {
+      auto front = front_for(from);
+      co_await secured_.serve_many(std::move(below), net_->loop(), front);
+    }
+  }
+  // What the handlers of each request on a connection from there are made from, with web::h2 and
+  // web::h3.
+  template <class Visitor>
+  auto front_for(Visitor from) noexcept {
     const for_each_request failed{
         [this](const http::request_head& head, const std::exception* thrown) noexcept {
           tell_failure(head, thrown);
@@ -920,7 +941,7 @@ private:
       front.of_all = &*many_.all;
       front.most = many_.most_requests;
     }
-    co_await secured_.serve_many(std::move(below), net_->loop(), front);
+    return front;
   }
 
   // Says that there is no room, and reads on for a moment: a close with a request unread is a
@@ -961,6 +982,7 @@ private:
   struct no_address {};
   // web::at's, for the first line.
   [[no_unique_address]] std::conditional_t<has_address, io::ipv6_address, no_address> address_;
+  [[no_unique_address]] typename beside_tcp<Secured, Network>::port_type quic_;
   [[no_unique_address]] std::conditional_t<on_many, among_others<Secured, Guard>, alone> many_;
   [[no_unique_address]] Name name_;
   [[no_unique_address]] Guard guard_;

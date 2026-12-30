@@ -18,7 +18,7 @@ use axum::{
 };
 use clap::Parser;
 use shop::{
-    error,
+    error, processors,
     serve::{self, Settings},
 };
 use tokio::runtime;
@@ -104,7 +104,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     } else {
         runtime::Builder::new_multi_thread() // as #[tokio::main] has it
     };
-    runtime.enable_all().build()?.block_on(serve(options))
+    runtime
+        .worker_threads(processors::given()?)
+        .enable_all()
+        .build()?
+        .block_on(serve(options))
 }
 
 async fn serve(options: Options) -> Result<(), Box<dyn Error>> {

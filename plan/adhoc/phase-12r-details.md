@@ -26,6 +26,24 @@ server that others still have, or `serve` throws. Proposal: the n-th `serve` at 
 on one core belongs to the n-th on the others. One core's end as the end of all was built
 without that and taken out (decision 0289 item 19).
 
+## When one core alone ends its server
+
+The name of `web::found_as` goes with the core that has it when that core alone ends its
+server; a line says so. Another core could take it, and until then the page for a foreign
+name could lead to an address.
+
+## What is open of HTTP/3 on one core
+
+Found by a reader on 2026-12-29, who ran the first; for step "places that grow" or later.
+
+- Handshakes that have not proved their address count against the places that TCP has too,
+  under a common `web::limits::connections`: four forged datagrams close a limit of 4 for
+  some ten seconds, about 26 a second one of 256.
+- A request that is half sent at the end holds the server up for its 5.6 s, and no line
+  says so.
+- The key of the stateless resets is not wiped at the end.
+- Behind a port mapping `Alt-Svc` names the inner port.
+
 ## Not tried on every core
 
 `web::serve` and `net::run_on_every_core`; a reader's list and the author's.
@@ -207,6 +225,20 @@ also spoils the numbers.
   the machine meets all of them alike. It goes through `tools/perf/lock.py`, as every
   measurement does.
 
+## What the check does not show yet
+
+- vtr's search for a share by HTTPS on Windows: at 75 % "it was held up, and is not full"
+  in 2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known. Since
+  then a server that was clearly full gets four looks, not two, before it counts as held
+  up. No whole table has been made with that.
+- Hyper-V's machine runs on processors that Hyper-V chooses: `tools/hyperv/` cannot bind
+  it. Its times are not comparable with the programs' until it can.
+- That machine ends early only by a line on its console: one that hangs stays for the 30
+  minutes that it was started for.
+- Without a test: `beside.exe join` ends a connection when nobody confirmed its bytes for
+  10 s; it ends itself with a message after a fault of its own; and it ends the connection
+  that ends the machine plainly, since a reset can overtake the letter.
+
 ## How every program is to end with the suite
 
 What there is (2026-12-29): on Linux the kernel ends the server and the databases when the
@@ -263,3 +295,86 @@ largest gap is every core, and it is different work on each:
 | Hyper-V | at most 16 cores in an image (`VTR_MAX_CORES`), 8 processors and 4 GiB in the installed runner | `cmake/`, `tools/hyperv` | the first is a number; the second needs the owner |
 | all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
 | HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |
+
+## While it is developed on this PC
+
+The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
+(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
+for all our work together.
+
+- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
+  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
+  databases 8 to 14, since with fewer the databases are full first ([the
+  numbers](phase-12r-details.md#who-gets-which-processors)). The result file has the
+  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
+- Its builds use 4 jobs, and it runs with `nice`.
+- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
+  has 2 cores, and what 16 would do it cannot say.
+- Claude's reading: a run by an agent on more than these waits for the owner's word, since
+  it can make the desktop lag.
+
+## What a run takes of the computer
+
+A thread here is one of the 32 processors that Windows counts, two for each core.
+
+- **The default is every thread that the suite was started with:** a quarter for the
+  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
+  result, and a server is measured best with as much as the others leave it. That the
+  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
+  and `--database` set each number, `--memory` a limit; there is none without it.
+- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
+  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
+- **It never widens** the set of threads that it was started with. It passes the set on:
+  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
+  threads beside a systemd with all 32); to Windows as a number of threads, since the two
+  systems do not share affinities; to a VM as its number of processors.
+- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
+  cache, and 19 MiB for each login at once. When the computer has less free, the suite
+  says so and does not start.
+- **One run at a time,** by the measurement lock.
+- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
+  terminal ends all that it started, the databases too. In WSL all of it is one systemd
+  unit of the user, without root, whose end is the end of every program in it; on Windows
+  a job object does the same, and ends itself when it has not heard from the WSL side for
+  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
+  its time is over. So the image turns itself off when nobody has asked it anything for 10
+  seconds.
+
+## How each server reaches its databases
+
+Found by the intent check: a client that sends statements behind others on one connection
+needs few connections; one that lends a connection to a request makes the others wait. A
+small number for all would have let vtr win by that alone. So:
+
+- **PostgreSQL.** Tokio's `tokio-postgres` sends statements behind each other by itself
+  when a client is shared: its server shares some for single statements and lends others
+  (`deadpool-postgres`) for transactions. `Npgsql` 11 has removed its multiplexing mode,
+  since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
+  makers' choice. vtr does as Tokio.
+- **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
+  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
+- **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
+  connection between requests, so each may have as many as there are requests at once, up
+  to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
+  look like a miss: its pool is made as large as the load.
+- **The page** shows for each server the connections in use, the statements sent behind
+  another, and the requests that waited for a connection.
+
+## What is never claimed from one machine
+
+The tool, the database, memcached and the server share this PC's 32 threads.
+
+- **"Every core of the machine."** The server gets some threads and uses all of those. The
+  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
+- **How fast a server is,** when the database or the tool was the limit. Such a row says
+  so and is no comparison. It will happen on many threads: each call but one asks the
+  database. `GET /me` alone needs memcached alone.
+- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
+  threads and .NET's server garbage collector are made for many; .NET does not even use
+  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
+  thread may flatter it.
+- **What a network does.** Loopback has no wire, no loss and no adapter.
+- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
+  processors move over the real ones, and nothing in it can pin them. For Windows and
+  Hyper-V the database is across a virtual switch. Rows are compared within one system.
+- **"The fastest."** Three servers, one application, one PC, one day.

@@ -5,6 +5,11 @@ what works. Its numbers mean nothing: it is for a busy computer, before anybody 
   suite_check.py FOLDER                                  # all of it, in under ten minutes
   suite_check.py FOLDER --servers tokio --ways h2,h3     # a part of it
   suite_check.py FOLDER --rows me,buy,connections        # some rows; --list says which there are
+  suite_check.py FOLDER --windows                        # servers and load tool on Windows
+  suite_check.py FOLDER --hyperv                         # vtr's shop as a machine on Hyper-V
+
+--hyperv adds a column to the table for Windows. How much such a machine computes and holds cannot
+be seen from outside, so its cells do not ask for that, and it has none for a share of processors.
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
@@ -20,6 +25,7 @@ import concurrent.futures
 import contextlib
 import os
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -28,7 +34,7 @@ import textwrap
 import time
 
 import database
-import processors
+import on_hyperv
 import readable
 import suite
 import suite_page
@@ -68,11 +74,19 @@ ROWS = {
                    '--at-once', '32'),
     # The last one of its start: a server may still answer them when the load has gone. The first
     # answer of each takes a slow server on a full processor several seconds.
-    'many': Row('browse, 20,000 connections', '--scenario', 'browse', '--connections', '20000',
-                ways=('http1', 'h2'), seconds=12),
+    'many': Row('20,000 connections (Windows: 10,000)', '--scenario', 'browse',
+                '--connections', '20000', ways=('http1', 'h2'), seconds=12),
     'two': Row('browse, 2 processors', '--scenario', 'browse', *FEW, on=2),
     'two-rate': Row('the same, 200 a second', '--scenario', 'browse', *FEW, '--rate', '200', on=2),
 }
+
+
+def take_windows():
+    """suite.take_windows(), and the rows as they can be there: Windows has 16,384 ports for
+    connections from here, for all programs together."""
+    suite.take_windows()
+    many = ROWS['many']
+    many.options = tuple('10000' if word == '20000' else word for word in many.options)
 
 
 NOT_CROSSED = textwrap.wrap(
@@ -81,9 +95,18 @@ NOT_CROSSED = textwrap.wrap(
     'other calls than `browse`.', 96)
 
 
-def fault_of(file, shares, stores=True):
+def has_cell(name, row):
+    """Of a machine nobody outside sees how full its processor is, and it has one."""
+    return name not in suite.MACHINES or (
+        ROWS[row].on == 1 and '--server-cpu' not in ROWS[row].options)
+
+
+def fault_of(file, shares, stores=True, seen=True):
     """Why the numbers in a file of the load tool are not all there or not right; empty: they
-    are. `stores`: its requests ask PostgreSQL."""
+    are. `stores`: its requests ask PostgreSQL. `seen`: the server is a program that the load tool
+    can look at."""
+    needed = [*(['server_share', 'server_memory'] if seen else []),
+              *(['databases_share'] if stores else [])]
     loads = file['loads']
     if shares and [load['asked']['server_cpu'] for load in loads] != list(suite_page.SHARES):
         return 'not each share was measured'
@@ -100,7 +123,7 @@ def fault_of(file, shares, stores=True):
                 return 'no answer'
             if any(compare.within(run['latency'], place) is None for place in (500, 900, 990)):
                 return 'no P50, P90 and P99'
-            for what in ('server_share', 'server_memory', *(['databases_share'] if stores else [])):
+            for what in needed:
                 if run.get(what) is None:
                     return 'the load tool does not say: ' + what.replace('_', ' ')
     return ''
@@ -109,7 +132,7 @@ def fault_of(file, shares, stores=True):
 def why_none(name):
     """What the load tool complained of, by the file with all that it said."""
     with open(name, encoding='utf-8', errors='replace') as f:
-        lines = re.sub(r'127\.0\.0\.1:\d+', 'it', f.read()).splitlines()  # so that equals are one
+        lines = re.sub(r'\d+\.\d+\.\d+\.\d+:\d+', 'it', f.read()).splitlines()  # equals are one so
     return next((line[len('load: '):] for line in lines if line.startswith('load: ')),
                 lines[-1] if lines else 'the load tool said nothing')
 
@@ -141,6 +164,11 @@ def bench_of(name):
     return own
 
 
+def cells_file(folder, name, windows):
+    """One folder can have both systems."""
+    return os.path.join(folder, 'cells-%s%s.json' % ('windows-' if windows else '', name))
+
+
 class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
     databases' folder is in its environment."""
@@ -148,7 +176,7 @@ class Part:
     def __init__(self, folder, name, program, own, stores):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
         self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, {name: program}, [])
-        self.file = os.path.join(folder, 'cells-%s.json' % name)
+        self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
 
     def note(self, row, way, why):
@@ -157,7 +185,8 @@ class Part:
 
     def cell(self, shop, row, way):
         """Why it does not work; empty: it does."""
-        base = os.path.join(self.folder, '%s-%s-%s' % (self.name, row, way))
+        base = os.path.join(self.folder, '%s%s-%s-%s' % (
+            'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
@@ -169,9 +198,10 @@ class Part:
                 return 'the load tool did not end within %d s' % PATIENCE
         if not os.path.exists(base + '.json'):
             return why_none(base + '.txt')
+        stores = ROWS[row].options[1] not in ('plaintext', 'json', 'cached-queries')
         try:
             return fault_of(readable.read(base + '.json'), '--server-cpu' in ROWS[row].options,
-                            ROWS[row].options[1] not in ('plaintext', 'json', 'cached-queries'))
+                            stores, seen=self.name not in suite.MACHINES)
         except readable.Unreadable as why:
             return str(why)
 
@@ -187,14 +217,14 @@ class Part:
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if not why and processors.strays(shop.server.pid, set(self.made.division.server)):
+                if not why and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
     def run(self, rows, ways):
         speaks = suite.SERVERS[self.name].speaks
         asked = [(row, way) for row in ROWS if row in rows for way in ways
-                 if way in ROWS[row].ways]
+                 if way in ROWS[row].ways and has_cell(self.name, row)]
         for row, way in asked:
             if way not in speaks:
                 self.note(row, way, "%s's shop does not speak %s yet" % (
@@ -218,7 +248,7 @@ def table_of(cells, servers, rows, ways):
     whys = []
 
     def text(name, row, way):
-        if way not in ROWS[row].ways:
+        if way not in ROWS[row].ways or not has_cell(name, row):
             return '-'
         why = cells[name].get('%s %s' % (row, way))
         if not why:
@@ -252,10 +282,33 @@ def table_of(cells, servers, rows, ways):
     return out, all(cell == 'ok' for cell in each)
 
 
+def tables_of(folder, windows, machine=None):
+    """A table for each system that the folder has or was asked for now, and whether all works in
+    that one; with the name of a `machine`, whether all does in its column. A machine has one in
+    Windows' table when it was tried, and is alone there when nothing else was."""
+    out, good = [], False
+    programs = [name for name in suite.SERVERS if name not in suite.MACHINES]
+    for there in (False, True):
+        cells = {name: suite.read_json(cells_file(folder, name, there)) or {}
+                 for name in [*programs, *(suite.MACHINES if there else ())]}
+        others = not machine or any(cells[name] for name in programs)
+        servers = [name for name in cells
+                   if cells[name] or name == machine or name in programs and others]
+        if there != windows and not any(cells.values()):
+            continue
+        out += ['', 'ON WINDOWS', ''] if there else ['ON LINUX', '']
+        out += table_of(cells, servers, list(ROWS), list(WAYS))[0]
+        if there == windows:
+            good = table_of(cells, [machine] if machine else programs, list(ROWS), list(WAYS))[1]
+    return out, good
+
+
 def words_of(said, name, i):
     """The command of one part."""
     return [sys.executable, os.path.abspath(__file__), said.folder, '--part', name, '--lane',
             str(i), '--ways', said.ways, '--rows', said.rows,
+            *(['--windows'] if said.windows else []), *(['--hyperv'] if said.hyperv else []),
+            *(['--machine', said.machine] if said.machine else []),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -290,11 +343,25 @@ def main():
     parser.add_argument('--servers', default=','.join(suite.SERVERS))
     parser.add_argument('--ways', default=','.join(WAYS))
     parser.add_argument('--rows', default=','.join(ROWS))
+    parser.add_argument('--windows', action='store_true',
+                        help='the servers and the load tool are programs of Windows')
+    machines = parser.add_mutually_exclusive_group()
+    machines.add_argument('--hyperv', action='store_true',
+                          help="vtr's shop as a machine on Hyper-V, and the load tool on Windows")
+    machines.add_argument('--machine', metavar='COMMAND',
+                          help='the same with a machine that this command starts in WSL, as '
+                               'servers/vtr/image.py does')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
     parser.add_argument('--lane', type=int, help=argparse.SUPPRESS)
     said = parser.parse_args()
+    machine = None
+    if said.windows or said.hyperv or said.machine:
+        said.windows = True
+        take_windows()
+    if said.hyperv or said.machine:
+        said.servers = machine = suite.take_machine(shlex.split(said.machine or ''))
     if said.list:
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0
@@ -309,16 +376,15 @@ def main():
                 program = os.path.abspath(each.partition('=')[2])
         Part(said.folder, said.part, program, own[said.lane], stores).run(rows, ways)
         return 0
-    if why := suite.not_built(suite.LOAD):
-        raise suite.Cannot(why)
+    for program in (suite.LOAD, *([on_hyperv.IMAGE] if said.hyperv else [])):
+        if why := suite.not_built(program):
+            raise suite.Cannot(why)
     if shutil.disk_usage(suite.ROOT).free < suite.ROOM:
         raise suite.Cannot('there are less than 5 GB of room on the disk')
     os.makedirs(said.folder, exist_ok=True)
     began = time.monotonic()
     whole = run_parts(said, servers, len(own))
-    cells = {name: suite.read_json(os.path.join(said.folder, 'cells-%s.json' % name)) or {}
-             for name in suite.SERVERS}
-    lines, good = table_of(cells, list(suite.SERVERS), list(ROWS), list(WAYS))
+    lines, good = tables_of(said.folder, said.windows, machine)
     text = '\n'.join([*lines, '', 'This run took %.1f minutes.' % (
         (time.monotonic() - began) / 60)]) + '\n'
     with open(os.path.join(said.folder, 'page.txt'), 'w', encoding='utf-8') as f:

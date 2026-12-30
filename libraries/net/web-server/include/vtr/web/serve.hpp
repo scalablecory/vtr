@@ -235,7 +235,8 @@ const auto& secured_with(const std::tuple<Option...>& options) noexcept {
     return std::get<at>(options);
 }
 
-// What secures the connections (`Secured`), with the version of HTTP that an option adds (web::h2).
+// What secures the connections (`Secured`), with the versions of HTTP that options add (web::h2,
+// web::h3).
 template <class Option>
 concept adds_version = requires { typename Option::template speaks_too<not_secured>; };
 template <class Secured, class... Option>
@@ -245,9 +246,8 @@ struct with_versions {
 template <class Secured, class First, class... Option>
 struct with_versions<Secured, First, Option...> : with_versions<Secured, Option...> {};
 template <class Secured, adds_version First, class... Option>
-struct with_versions<Secured, First, Option...> {
-  using type = typename First::template speaks_too<Secured>;
-};
+struct with_versions<Secured, First, Option...>
+    : with_versions<typename First::template speaks_too<Secured>, Option...> {};
 
 // The same of the name under .local (web::found_as).
 template <class Option>

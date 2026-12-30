@@ -122,6 +122,7 @@ struct sendmsg6_ops : sendmsg_ops {
 // Options for udp6_socket::bind, each set before the socket is returned.
 struct udp6_options {
   bool reuse_address = false; // SO_REUSEADDR
+  bool reuse_port = false;    // SO_REUSEPORT, as udp_options'
 };
 
 // A bound dual-stack kernel UDP socket: io::datagram_socket over io::ipv6_endpoint,

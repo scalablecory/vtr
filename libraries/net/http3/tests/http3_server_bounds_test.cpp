@@ -395,6 +395,49 @@ TEST_CASE("http3 server: a request still arriving keeps its connection from the 
   CHECK(!sc.app.requests[0].done);
 }
 
+namespace {
+
+// The same two handlers with times for their requests.
+struct timed_buffered : buffered_handler {
+  [[nodiscard]] h3::arrival_limits request_times() const noexcept {
+    return {.head = time::seconds(1), .body = time::seconds(5)};
+  }
+};
+struct timed_awaited : awaited_handler {
+  [[nodiscard]] h3::arrival_limits request_times() const noexcept { return {}; }
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a handler with request_times has an unfinished body answered 408 in its "
+          "time, though nothing else wakes the server") {
+  timed_buffered h;
+  scenario<timed_buffered> sc(h);
+  h3::testing::exchange post = get("/open");
+  post.method = "POST";
+  post.body = "part";
+  post.open_ended = true;
+  sc.app.requests.push_back(post);
+  const time::instant start = sc.fx.ex.now();
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 408);
+  CHECK(sc.fx.ex.now() - start >= time::seconds(5));
+  CHECK(sc.fx.ex.now() - start < time::seconds(6));
+}
+
+TEST_CASE("http3 server: a handler with request_times may take longer than QUIC's idle timeout: "
+          "the server asks its client meanwhile") {
+  const auto status_from = [](auto handler) {
+    scenario<decltype(handler)> sc(handler, {.latency = time::milliseconds(5)});
+    handler.ex = &sc.fx.ex;
+    sc.app.requests.push_back(get("/slow"));
+    (void)sc.run();
+    return sc.app.requests[0].status;
+  };
+  CHECK_EQ(status_from(timed_awaited{{nullptr, time::seconds(100)}}), 200);
+  CHECK_EQ(status_from(awaited_handler{nullptr, time::seconds(100)}), 0); // its client went
+}
+
 TEST_CASE("http3 server: a slow download, part of it in QUIC's stream buffer for longer than "
           "the idle deadline, is never cut by it") {
   // Half a stream window a second against a one-second idle deadline: the last ring's worth

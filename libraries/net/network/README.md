@@ -53,6 +53,8 @@ Footprint gate: `network_footprint`
 - `include/vtr/net/detail/doors.hpp`: what the cores of one run share, and the thread that
   accepts for them.
 - `include/vtr/net/detail/dealing.hpp`: how that thread deals connections out.
+- `include/vtr/net/detail/passing.hpp`: the way of a datagram from the core whose socket it
+  came to, to the one that it belongs to.
 - `include/vtr/net/detail/one_core.hpp`: which types belong to one core, also inside of
   others.
 - `include/vtr/net/testing/neighborhood_contract.hpp`: its contract suite, 5 cases.
@@ -143,6 +145,8 @@ could not tell them from a sleeping coroutine of the program's.
   thread that accepts sleeps, the port that its line names, and a port that cannot be
   opened. `network_doors_memory_test` (2 cases): memory
   refused at each step of opening one, and a thread that accepts without asking for any.
+- `network_passing_test` (8 cases) and `network_passing_model_test` (3 cases): datagrams
+  between cores arrive once and whole, or are dropped and counted, and wake who sleeps.
 - `network_first_runs`: the example, whose server starts late.
 - The contract suite runs on both networks (`net_linux_test`, `net_windows_test`).
 - Mutations: `tests/mutations.json`.

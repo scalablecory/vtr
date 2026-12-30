@@ -33,6 +33,9 @@ struct exchange {
   // Sent after the body as a trailing HEADERS frame (none when empty).
   std::vector<std::pair<std::string, std::string>> trailers;
   bool open_ended = false; // the request's stream is left open after its frames (no FIN)
+  // How many octets of its stream go (frames included): a client that sends slowly, or stops in
+  // the middle. The caller raises it to send on.
+  std::size_t send_budget = ~std::size_t{0};
   // What came back: the status (0 until a HEADERS frame decoded), the response's fields,
   // its body; `done` at the stream's end or reset (`reset`, `reset_code`), or at the
   // server's STOP_SENDING with a code other than H3_NO_ERROR, whose code `stop_code` keeps
@@ -122,6 +125,7 @@ private:
     quic::stream_id id;
     std::vector<std::byte> bytes;
     bool fin;
+    exchange* of = nullptr; // whose send_budget bounds it; null for our own streams
   };
 
   static void put_varint(std::vector<std::byte>& out, std::uint64_t v) {
@@ -186,7 +190,7 @@ private:
         lines.emplace_back(n, v);
       put_frame(out, frame_type::headers, encode(*id, lines));
     }
-    queue_.push_back({*id, std::move(out), !x.open_ended});
+    queue_.push_back({*id, std::move(out), !x.open_ended, &x});
     open_.emplace_back(*id, &x);
     flush(c);
   }
@@ -213,13 +217,23 @@ private:
 
   void flush(quic::connection& c) {
     for (auto it = queue_.begin(); it != queue_.end();) {
-      const auto w =
-          c.write(it->id, it->bytes,
-                  it->fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
+      std::span<const std::byte> now = it->bytes;
+      if (it->of != nullptr && it->of->send_budget < now.size())
+        now = now.first(it->of->send_budget);
+      const bool rest = now.size() < it->bytes.size();
+      if (rest && now.empty()) {
+        ++it;
+        continue;
+      }
+      const auto w = c.write(it->id, now,
+                             it->fin && !rest ? io::write_option::flush_and_shutdown_write
+                                              : io::write_option::flush);
       if (!w) {
         ++it;
         continue;
       }
+      if (it->of != nullptr)
+        it->of->send_budget -= *w;
       it->bytes.erase(it->bytes.begin(), it->bytes.begin() + static_cast<std::ptrdiff_t>(*w));
       if (it->bytes.empty())
         it = queue_.erase(it);

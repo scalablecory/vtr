@@ -13,6 +13,10 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/testing/testing.hpp>
 
+#include <signal.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
 using namespace vtr;
 using state = load::share_search::state;
 
@@ -192,7 +196,7 @@ TEST_CASE("load: one look at a full server with too small a share is not believe
 }
 
 TEST_CASE("load: one look at which the server fell behind does not end the search, two do") {
-  load::share_search it(0.75, 1000, 1.0);
+  load::share_search it(0.75, 1000, 0.78);
   const double first = it.rate();
   it.looked(0.4, false);
   CHECK(it.now() == state::looking);
@@ -203,6 +207,25 @@ TEST_CASE("load: one look at which the server fell behind does not end the searc
   CHECK(it.now() == state::looking);
   it.looked(0.4, false);
   CHECK(it.now() == state::too_little);
+}
+
+TEST_CASE("load: a server that was clearly over the share is looked at again for longer") {
+  // As it went on a busy computer: full at 91 %, near the share, then two looks that fell behind.
+  load::share_search it(0.75, 28'251, 0.91);
+  it.looked(0.832, true);
+  it.looked(0.762, true);
+  for (const double share : {0.508, 0.642, 0.55}) {
+    it.looked(share, false);
+    REQUIRE(it.now() == state::looking);
+  }
+  it.looked(0.74, true); // alone again
+  CHECK(it.now() == state::found);
+  load::share_search never(0.75, 28'251, 0.91);
+  for (int i = 0; i < 4; ++i) {
+    REQUIRE(never.now() == state::looking);
+    never.looked(0.5, false);
+  }
+  CHECK(never.now() == state::too_little);
 }
 
 TEST_CASE("load: a share that jumps ends the search with the rate at which it does") {
@@ -265,6 +288,37 @@ TEST_CASE("load: the processors that a server was given are those on which its t
   CHECK_EQ(told({}, {}), "0 of 0");
 }
 
+TEST_CASE("load: what a script in WSL says of the databases is read as Linux tells it") {
+  const auto seen = load::read_look("at 5000\n"
+                                    "process 7 100 30 4096 1000 5\n"
+                                    "thread 7 7 60 9 0,2\n"
+                                    "thread 8 7 40 0 0,2,1023\n"
+                                    "process 9 200 0 8192 3000 6\n"
+                                    "thread 9 9 200 1 4\n");
+  REQUIRE(seen);
+  CHECK_EQ(seen->times.at_ns, 5000);
+  CHECK_EQ(seen->times.processes.at(7).computed.ns, 100);
+  CHECK_EQ(seen->times.processes.at(7).children.ns, 30);
+  CHECK_EQ(seen->times.processes.at(9).computed.ns, 200);
+  CHECK_EQ(seen->times.threads.at(8).computed.ns, 40);
+  CHECK_EQ(seen->times.threads.at(7).waited.ns, 9);
+  CHECK_EQ(seen->holds.memory, 4096U + 8192U + 3000U); // what they share counts once
+  CHECK_EQ(seen->holds.files, 11U);
+  REQUIRE(seen->first.size() == 2);
+  CHECK_EQ(load::numbers_text(seen->first[0]), "0,2");
+  CHECK_EQ(load::numbers_text(seen->first[1]), "4");
+  REQUIRE(seen->others.size() == 1);
+  CHECK_EQ(load::numbers_text(seen->others[0]), "0,2,1023");
+
+  const std::string good = "at 5\nprocess 7 1 1 1 1 1\nthread 7 7 1 1 0\n";
+  CHECK(load::read_look(good).has_value());
+  for (const char* const more : {"thread 8 7 1 1\n", "thread 8 7 1 1 1024\n", "thread 8 7 1 1 x\n",
+                                 "process 8 1 1 1 1\n", "at x\n", "Traceback\n", "\n"})
+    CHECK(!load::read_look(good + more));
+  CHECK(!load::read_look("at 5\n"));
+  CHECK(!load::read_look(good.substr(good.find('\n') + 1)));
+}
+
 TEST_CASE("load: a set of processors is written by its numbers") {
   CHECK_EQ(load::numbers_text({}), "");
   CHECK_EQ(load::numbers_text(load::processor_set(0b1)), "0");
@@ -314,6 +368,36 @@ TEST_CASE("load: this program is a process with a start of its own") {
   REQUIRE(!own.arguments().empty());
   CHECK(own.arguments()[0].contains("load_share_test"));
   CHECK(own.start().ends_with(" s after the computer's"));
+}
+
+TEST_CASE("load: this program's own work and its time in line are seen, without its children's") {
+  const ::pid_t child = ::fork();
+  if (child == 0) {
+    ::alarm(20); // it ends also when this test does not end it
+    ::pause();
+    ::_exit(0);
+  }
+  REQUIRE(child > 0);
+  const load::server_process own = load::server_process::this_one();
+  const auto before = own.until_now();
+  volatile unsigned turns = 0;
+  while (turns < 20'000'000) {
+    const unsigned now = turns;
+    turns = now + 1;
+  }
+  const auto after = own.until_now();
+  const auto others = load::server_process::named({::getppid()});
+  ::kill(child, SIGKILL);
+  ::waitpid(child, nullptr, 0);
+  REQUIRE(before);
+  REQUIRE(after);
+  CHECK_EQ(after->processes.size(), 1u);
+  CHECK(after->processes.contains(::getpid()));
+  CHECK(after->threads.contains(::getpid()));
+  CHECK(load::work_between(*before, *after).computed > 1_ms);
+  // Of the program that started this one it is no part.
+  REQUIRE(others);
+  CHECK(!std::ranges::contains(others->numbers(), ::getpid()));
 }
 
 TEST_CASE("load: a file that opens and cannot be read ends no measurement") {

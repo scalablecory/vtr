@@ -215,8 +215,9 @@ each in the frame of its task. `run_with_copies` allocates once.
 - `sync_rings_test` (three shards): the real ring, wake-flag and bell code under the model
   checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
   real threads, and under TSan on linux-tsan.
-- `sync_model_test` (6 cases): the checker itself finds a lost update and a deadlock, its
-  search ends when threads wait in a loop, and it refuses a scenario it cannot replay.
+- `sync_model_test` (7 cases): the checker itself finds a lost update and a deadlock, its
+  search ends when threads wait in a loop, it refuses a scenario it cannot replay, and its
+  additions are single steps.
 - `sync_mailbox_test` (18 cases) and `sync_workers_test` (21 cases): each end, stop and
   failure of a box and of a crew at each moment, with real threads, also under TSan.
 - `sync_mail_model_test` (6 cases, three shards): the block that a box shares with two

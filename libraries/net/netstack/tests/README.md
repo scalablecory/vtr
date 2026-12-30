@@ -65,9 +65,9 @@ from a raw peer: reassembly in reverse order, overlap rejection (the rest of an 
 datagram dropped until the timeout, then its identification free again), timeouts with
 ICMP time exceeded, slot eviction, a failed address resolution reported as host
 unreachable to a waiting ping, a UDP socket and a connect's timeout, a host unreachable
-received ending only the ping it quotes, connections that complete while the accept backlog is full
-(accepted in order as it makes room with nothing more from their peers, reset when the
-listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
+received ending only the ping it quotes, connections that wait to be accepted (as many
+as the stack has, in order, unharmed by a SYN flood, gone when their peer resets them or
+the listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
 `vtr/io/testing/listener_contract.hpp`), fragments without reassembly, option handling,
 port unreachable delivered to the sender's socket, the ICMP token bucket, forged ICMP
 errors outside the TCP window, path MTU discovery through a simulated router
@@ -113,6 +113,13 @@ returning the receive buffer; with SYN cookies a cookie sent, its ACK dropped (c
 `tcp_syn_dropped`) while refused and accepted once not, over IPv6 too; an open's
 `no_buffer_space` for either refusal; and a stack whose pools are missing or too small
 refused at construction.
+
+`tests/netstack_room_test.cpp` and `tests/netstack_ipv6_room_test.cpp` cover who gives way
+when the table or the buffers are full (decision 0064): a port whose program does not
+accept fills the table, and another port still serves its clients, the longest waiting one
+reset for each; the same where the buffers end first, for a SYN and for an ACK that
+returns a cookie; a port takes a place only where more clients wait than at itself; and an
+open takes one from the port with the most.
 
 `tests/netstack_readdress_test.cpp` gives the host another hardware address. With its IPv4
 address: announced twice, the frame that waited for a resolution sent from the new one,

@@ -78,66 +78,15 @@ In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What is never claimed from one machine
 
-The tool, the database, memcached and the server share this PC's 32 threads.
-
-- **"Every core of the machine."** The server gets some threads and uses all of those. The
-  page says how many. How servers grow is shown for 1, 2, 4, 8 and 16 threads of one PC.
-- **How fast a server is,** when the database or the tool was the limit. Such a row says
-  so and is no comparison. It will happen on many threads: each call but one asks the
-  database. `GET /me` alone needs memcached alone.
-- **Anything of a server with many threads, from a run with one.** Tokio's work-stealing
-  threads and .NET's server garbage collector are made for many; .NET does not even use
-  the latter on one (Microsoft's guide). vtr is made of loops of one thread each, so one
-  thread may flatter it.
-- **What a network does.** Loopback has no wire, no loss and no adapter.
-- **Windows against Linux, or either against Hyper-V.** WSL is a virtual machine: its
-  processors move over the real ones, and nothing in it can pin them. For Windows and
-  Hyper-V the database is across a virtual switch. Rows are compared within one system.
-- **"The fastest."** Three servers, one application, one PC, one day.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## What a run takes of the computer
 
-A thread here is one of the 32 processors that Windows counts, two for each core.
-
-- **The default is every thread that the suite was started with:** a quarter for the
-  server, a quarter for the tool, half for PostgreSQL and memcached. Who runs it wants a
-  result, and a server is measured best with as much as the others leave it. That the
-  database needs the most is a guess until batch 2 has measured it. `--server`, `--tool`
-  and `--database` set each number, `--memory` a limit; there is none without it.
-- **Before it starts** it prints what it will use and for how long: "32 threads of 32:
-  server 8, tool 8, databases 16; about 6 GB; 9 minutes".
-- **It never widens** the set of threads that it was started with. It passes the set on:
-  to its systemd unit, which does not inherit it (seen on 2026-12-28: a shell bound to 4
-  threads beside a systemd with all 32); to Windows as a number of threads, since the two
-  systems do not share affinities; to a VM as its number of processors.
-- **Memory** is reckoned before the start: connections, PostgreSQL's processes and its
-  cache, and 19 MiB for each login at once. When the computer has less free, the suite
-  says so and does not start.
-- **One run at a time,** by the measurement lock.
-- **A stop leaves nothing running:** Ctrl+C, a crash or `kill -9` of the tool, or a lost
-  terminal ends all that it started, the databases too. In WSL all of it is one systemd
-  unit of the user, without root, whose end is the end of every program in it; on Windows
-  a job object does the same, and ends itself when it has not heard from the WSL side for
-  5 seconds. A VM is different: the installed runner takes no stop and turns it off when
-  its time is over. So the image turns itself off when nobody has asked it anything for 10
-  seconds.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## While it is developed on this PC
 
-The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
-(2026-12-29; 4 threads before). That is one thread of each core, processors 0, 2, 4 to 14,
-for all our work together.
-
-- An agent starts the suite, and all else, from a shell that is bound to them. In a quiet
-  window the suite divides them, never two parts on one core: server 0, 2; tool 4, 6;
-  databases 8 to 14, since with fewer the databases are full first ([the
-  numbers](adhoc/phase-12r-details.md#who-gets-which-processors)). The result file has the
-  processors of all three. Beside other work it takes fewer, and tests in ctest take 2.
-- Its builds use 4 jobs, and it runs with `nice`.
-- The page of such a run says by itself that it was bound to 8 of 32 threads: the server
-  has 2 cores, and what 16 would do it cannot say.
-- Claude's reading: a run by an agent on more than these waits for the owner's word, since
-  it can make the desktop lag.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How a run is placed on this PC
 
@@ -149,23 +98,7 @@ In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## How each server reaches its databases
 
-Found by the intent check: a client that sends statements behind others on one connection
-needs few connections; one that lends a connection to a request makes the others wait. A
-small number for all would have let vtr win by that alone. So:
-
-- **PostgreSQL.** Tokio's `tokio-postgres` sends statements behind each other by itself
-  when a client is shared: its server shares some for single statements and lends others
-  (`deadpool-postgres`) for transactions. `Npgsql` 11 has removed its multiplexing mode,
-  since it "did not scale well with high concurrency", so ASP.NET Core lends, by its own
-  makers' choice. vtr does as Tokio.
-- **The number of connections** is each server's own, up to 100, `Npgsql`'s default. Short
-  runs with 8, 16, 32, 64 and 100 find what suits each, and the page shows it.
-- **memcached.** Neither `memcache-async` nor `EnyimMemcachedCore` is known to share a
-  connection between requests, so each may have as many as there are requests at once, up
-  to 1,024. `EnyimMemcachedCore` gives up after 100 ms without a free one, which would
-  look like a miss: its pool is made as large as the load.
-- **The page** shows for each server the connections in use, the statements sent behind
-  another, and the requests that waited for a connection.
+In [plan/adhoc/phase-12r-details.md](adhoc/phase-12r-details.md).
 
 ## Batches
 
@@ -212,12 +145,28 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
       table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by HTTP/1.1 and HTTPS on vtr.
-  - [ ] vtr's shop by h2c, HTTP/2 and HTTP/3; its `/fortunes` and `/cached-queries`.
+      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
+  - [ ] vtr's shop by HTTP/3.
   - [ ] TechEmpower's rows against the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
-  - [ ] Columns for Windows, and for the shop as an image.
+  - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] vtr's search for a share by HTTPS failed at 75 % in 2 of 2 whole tables; none
+          has been made since its repair
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
+          by two ways, and vtr's by four took 11.9 alone.
+  - [ ] Columns for the shop as an image.
+    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+          `beside.exe join` calls both, and two secrets come before a database is called
+          (`join_test.py`, against a machine that is made up).
+    - [x] suite_check.py --hyperv starts the machine, joins it, tries all but shares and 2
+      processors, and... (done: plan/done/phase-12r-benchmark-suite.md)
+    - [ ] The same with the image: it takes no parked connections yet. Nothing has run on
+          Hyper-V, and the image's path in `on_hyperv.py` is a guess until it is built.
+    - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
+          ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
+    - [ ] Three things of `beside.exe join` have no test (the same detail).
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
@@ -239,15 +188,12 @@ for each core. For the owner: point it at any server and read the table.
         times as fast in 100 s, and the rule above let it go after 16.
     - [ ] TechEmpower's tests get it too, each before its first row, once the suite
           measures them.
-  - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
-        Linux alone.
-    - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was
-          closed first on this side waits two minutes: a test used up 15,279 of them
-          (2026-12-29), and a browser could then have been refused. Before a load the tool
-          counts what is free. A load with a new connection for each request, and the end
-          of thousands of connections, ends them by a reset once the protocol's end has
-          been seen, or spreads them over addresses of 127/8 (`--addresses`), or stops
-          with a clear line before the ports run out.
+  - [x] It on Windows, as a program of its own there by all five ways. (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [ ] Its half for Windows has no test that a machine runs: `suite_check.py --windows`
+          is what tries it.
+    - [ ] It does not know how long a server's threads stood in line for a processor, nor
+          which datagrams were lost: Windows tells neither.
     - [ ] The same line on Linux, for a server on another computer. On loopback Linux
           holds without it: 28,232 ports for each address of a server, one that waits is
           given again after a second or two (`tcp_tw_reuse` 2, loopback alone), and a
@@ -380,7 +326,7 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 2. The contract, the database and the first two servers
 
-*3 done: [in full](done/phase-12r-benchmark-suite.md).*
+*4 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
@@ -388,8 +334,6 @@ for each core. For the owner: point it at any server and read the table.
         first, and has a fresh database for each start.
   - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
     are.
-- [ ] A server that is started on Windows for load runs in a job object with a limit on
-      its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
       so, or the owner is asked for one version before the two systems are compared.
 - [ ] The server on ASP.NET Core, for Windows and Linux.
@@ -411,6 +355,8 @@ for each core. For the owner: point it at any server and read the table.
         there.
   - [ ] That is 1.96, and Linux has 1.101: the page says so, or the owner is asked for the
         same version before the two are compared.
+  - [ ] No test sees that all UDP sockets are open before the first request (tried by
+    hand).
 - [ ] Not explained, on Windows
   ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
   - [ ] a call beside the password hashes that took as long as they;
@@ -426,6 +372,9 @@ for each core. For the owner: point it at any server and read the table.
         in the same way for each server and writes them for `suite.py --settings`.
   - [ ] It looks by `browse` alone. For Tokio also `--lent` for each mix: with orders
         alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
+  - [ ] No number of TechEmpower's rows counts before it has looked over their database
+        calls for ASP.NET Core and vtr, by one rule and with 18 and 100 in its list: part
+        of the baseline. Tokio keeps its entry's, one for each processor.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
@@ -466,10 +415,9 @@ for each core. For the owner: point it at any server and read the table.
       database and a cache that are made up.
   - [x] On every core of Linux, its counters too (`shop_test`; ThreadSanitizer on 8).
     - [ ] The same with ThreadSanitizer for `/cached-queries`, whose rows all cores share.
-  - [x] On Linux over HTTP/2 too, by TLS and without it, both parts of `conformance.py`
-        (exit code 3: all four ways passed, without HTTP/3).
-  - [ ] On Windows: the same run with `beside.py`.
-  - [ ] HTTP/3.
+  - [x] On Linux and on Windows both parts of `conformance.py`, all five ways, on one
+        processor (2026-12-29; on Windows on three too, without HTTP/3).
+  - [ ] HTTP/3 on several processors.
 - [ ] What `web` and `web-server` lack for it is built.
   - [ ] Where vtr needs more lines than the other two: the list is in
         `benchmarks/suite/servers/vtr/README.md`.
@@ -493,16 +441,28 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] The shop as an image, against the database, beside the two other platforms' numbers
       of Windows. It turns itself off when nobody asks it anything for 10 seconds.
+  - [ ] A SYN that was sent again once in 20 quiet bursts against the image on KVM (run
+        16, 2026-12-29), with no drop in `tcp_syn_dropped`: not explained. Whether the
+        card's receive ring, the tap or the machine's own stack lost it is not known.
 
 ### 6. A profile in one command
 
-- [ ] `suite trace vtr --rate 50% --with uprof`: starts everything, brings the load to its
-      rate, collects for ten seconds, and leaves the profile and the result side by side.
-      `uprof.py` and `vtune.py` run a program that ends by itself, on one processor: both
-      learn to watch one that serves, on several.
-  - [ ] Windows: uProf's functions, and its counters. Linux: VTune on the Linux lead's
-        machine; `perf` in WSL if it can be had (it is not installed, and its counters
-        there are not tried).
+- [ ] `benchmarks/suite/suite_trace.py vtr --windows --rate 50%` starts everything, brings
+      the load to its rate, collects for ten seconds, and leaves the profile and the
+      result side by side, for each of the three servers (`test_suite_trace.py`,
+      `test_perf_watch.py`).
+  - [x] Windows: uProf's functions of the running server, and its counters by the runner
+        that is installed.
+    - [ ] uProf's timer saw 0.4 to 0.8 s of 0.6 to 1.3 s of the servers' own code, and why
+          is not known. The page takes the seconds from Windows and only the shares from
+          uProf, so a function that it misses more often than others would look too small.
+    - [ ] ASP.NET Core is refused there: uProf has no names for what .NET compiles while
+          it runs. On Linux they are there.
+  - [x] Linux without an install, WSL too: the kernel's own samples
+        (`tools/perf/sampling.py`), of the program's code; the kernel's part is one line.
+  - [ ] VTune: `--with vtune` attaches to the server by `vtune.watch()`. It was run over a
+        stand-in alone (`test_perf_watch.py`): the first run on the Linux lead's machine
+        tells whether VTune takes these options with `-target-pid`.
   - [ ] An image without an operating system: each core's busy share and vtr's own
         counters.
 
@@ -523,9 +483,8 @@ for each core. For the owner: point it at any server and read the table.
   - [x] web::serve on it, with HTTP/1.1 and HTTPS, on Linux: (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] One server after another at the same port in one run ([the case and a
           proposal](adhoc/phase-12r-details.md#one-server-after-another-at-one-port)).
-    - [ ] The name of `web::found_as` goes with the core that has it when that core alone
-          ends its server; a line says so. Another core could take it, and until then the
-          page for a foreign name could lead to an address.
+    - [ ] The name of `web::found_as` is lost when [its core alone
+          ends](adhoc/phase-12r-details.md#when-one-core-alone-ends-its-server).
     - [ ] A port that is closed keeps its memory until the run ends, about 54 KiB for each
           time that all cores close and open it again (85 MiB after 1,500).
     - [ ] [What was not tried](adhoc/phase-12r-details.md#not-tried-on-every-core): four
@@ -563,6 +522,14 @@ for each core. For the owner: point it at any server and read the table.
           opens the connection's loop: one function for its next deadline then.
     - [ ] Its numbers, on a quiet machine, and of how many connections at once.
   - [ ] `web::h3`: a socket for each core at one port.
+    - [x] On one core, for 256 connections at once (decision 0289 items 27 to 29;
+          `web_server_h3_test`, `web_server_h3_gone_test`, `http3_for_one_test`).
+    - [ ] Places that grow, with 10,000 quiet connections.
+    - [ ] Forged datagrams close TCP's places too, and three smaller ones
+          ([list](adhoc/phase-12r-details.md#what-is-open-of-http3-on-one-core)).
+    - [ ] `http3`: the program's words for a 431, for a 408, for a 413 of a body that is
+          given whole and for a 503 without memory for either, as over HTTP/1.1 and
+          HTTP/2.
   - [ ] The shop with both.
 - [ ] The three versions on one page for each server.
 
@@ -583,10 +550,13 @@ for each core. For the owner: point it at any server and read the table.
 ### 10. Hyper-V on every core
 
 - [x] On every core with one channel, its core handing frames to their owners (0289, items
-      27 to 31; `ferry_qemu`, `hyperv_board_cores_test`).
+      30 to 34; `ferry_qemu`, `hyperv_board_cores_test`).
   - [ ] `ferry_hyperv_uefi` on a real Hyper-V with 4 processors: every core answers,
         HTTPS, "Shut Down".
   - [ ] A queue for each core with virtio, so that core 0 hands nothing on.
+  - [ ] A neighbor's mDNS answer to this machine alone reaches one of the cores with port
+        5353, so a browser on another finds it a second later.
+  - [ ] `pc_board` does not say what the processor has for AES-GCM, so its HTTPS is slow.
 - [ ] Subchannels in `hal/hyperv`, a channel for each core, tried on the simulated host,
       then on the real one. Begun only if a page shows that the one channel was the limit.
 

@@ -51,9 +51,9 @@ HTTP. No call has a token.
 - Ask PostgreSQL to sort the fortunes, or make the list as long as it knows the table is.
 - Build the page of `/fortunes` without a template, or trust a message.
 
-ASP.NET Core's program has Dapper, a small ORM, as its entry at TechEmpower does
-(decision 0285 item 2). vtr and Tokio have none, which TechEmpower called "raw", and the
-page says which is which.
+ASP.NET Core's program has Dapper, a small ORM, as its entry at TechEmpower does (decision
+0285 item 2), but for the reads of `/queries` and `/updates`. vtr and Tokio have none,
+which TechEmpower called "raw", and the page says which is which.
 
 On reads that go out together the project's rules say (general requirement 7): "If using
 PostgreSQL's extended query protocol, each query must be separated by a Sync message."
@@ -69,17 +69,19 @@ chose for these tests. The shop has none of their settings.
 |---|---|---|
 | Entry | `frameworks/CSharp/aspnetcore/src/Minimal`. Its other one, Platform, answers without routes and is faster | `frameworks/Rust/axum`, its programs `axum`, `axum-pg` and, for the cache, `axum-sqlx` |
 | Taken from it | Npgsql 10.0.0, Dapper 2.1.66, RazorSlices 0.9.5 with its encoder, no logging, its connection string but for multiplexing (below), its 18 connections and the three settings of .NET (`environment.json`) | a runtime of one thread for each processor, one connection to PostgreSQL for each, `pipeline_flush` for every call, yarte 0.15.7, quick_cache, `target-cpu=native` |
-| Different here | `/queries` sends its reads together, with a Sync behind each, where the entry waits for each; `/cached-queries` is Platform's; a statement is prepared at its first use | newer versions of the same crates; tokio-postgres for the cache too; twice the rows as the limit of the cache, since quick_cache divides it unevenly and would drop some |
+| Different here | `/queries` and the reads of `/updates` go out together, with a Sync behind each and by Npgsql alone, since Dapper has nothing for this; the entry waits for each. `/cached-queries` is Platform's, with a limit of the cache's size; a statement is prepared at its first use; no connection is reset between two requests (`No Reset On Close`), as with multiplexing; .NET itself goes with the program on Linux | newer versions of the same crates; `/cached-queries` too has a runtime for each processor, where `axum-sqlx` has one for all, and tokio-postgres; twice the rows as the limit of the cache, since quick_cache divides it unevenly and would drop some |
 
 Both have this page's `renew`, its failures, the shop's limits, and the shop's ways other
 than HTTP/1.1, which no entry has. vtr's build for these rows is for the same processor
-(`-march=native`), as .NET's compiler does by itself.
+(`-march=native`, the presets `linux-clang-native` and `windows-clang-native`), as .NET's
+compiler does by itself.
 
 - **Tokio's threads share the port and nothing else on Linux**: the system gives each
   connection to one of them for good (`SO_REUSEPORT`), and a thread with little to do
   takes no work from another. Over HTTP/3 a client whose address changes on its way loses
   its connection, since the system may then choose another thread. Windows cannot share a
-  port so, and there the program has one runtime with Tokio's usual threads.
+  port so, and there the program has one runtime with a thread for each processor that it
+  is given: an ordinary server on Tokio, not the entry's design.
 - **ASP.NET Core's program has no multiplexing**, Npgsql's way to send the statements of
   many requests over one connection. With the entry's own code and setting some requests
   were never answered here: 1 of 5 runs of `/queries` and 2 of 5 of `/updates` stopped
@@ -190,10 +192,12 @@ settings of the whole computer, and PostgreSQL starts without them. `jit` is off
 on there, by PostgreSQL's own default; these statements cost far less than what it begins
 at.
 
-**Tokio and ASP.NET Core have their entry's own number of connections**: one for each
-processor, and 18. vtr has no entry, so a search over these database calls is to find its
-number. Until there is one it has the number that was found for the shop, and the page
-says so.
+**Tokio has its entry's own number of connections**, one for each processor. For ASP.NET
+Core and vtr a search over these database calls is to find it, by one rule for both and
+with 18 and 100 in its list. ASP.NET Core's entry has 18, but with multiplexing, by which
+many requests share a connection; without it no more requests than that are in PostgreSQL
+at once. 100 is Npgsql's default. Until the search has run, ASP.NET Core starts with 18
+and vtr with the shop's number, only to see that the rows work: no number counts before.
 
 ## What differs from the project's own runs
 

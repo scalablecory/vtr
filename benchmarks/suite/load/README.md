@@ -227,6 +227,42 @@ at once. A table says which work, and why the others do not. It takes ten minute
 with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
 nothing.
 
+### On Windows
+
+```sh
+tools/check.py build -p windows-clang load,shop
+python3 benchmarks/suite/servers/build.py tokio-windows     # and aspnet-windows
+python3 benchmarks/suite/suite_check.py FOLDER --windows
+```
+
+`suite.py` has `--windows` too. Both are typed in WSL and run the servers and this program
+as programs of Windows, each in a job object on its own processors, without a window, over
+127.0.0.1. PostgreSQL and memcached stay in WSL, where a script (`../looks.py`) tells this
+program how much they compute.
+
+Windows has 16,384 ports for the connections of all programs together, a browser's too.
+So this program ends its connections there with a reset, which gives the port back at
+once, and refuses a load for which too few are free. The check tries 10,000 connections
+and not 20,000, and has one such load at a time.
+
+### vtr's shop on Hyper-V
+
+```sh
+python3 benchmarks/suite/suite_check.py FOLDER --hyperv
+```
+
+This starts vtr's shop as a machine of its own, without an operating system, and adds a
+column to the table for Windows. This program runs on Windows and asks the machine over
+Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
+`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes and
+holds cannot be seen from outside, so it has no cells for a share of a processor. Hyper-V
+puts it on processors of its own choice. It needs the runner of `tools/hyperv/README.md`,
+and an image that takes such connections, which vtr's shop does not build yet.
+
+`--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
+without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
+databases by the same road.
+
 ### All servers in one command
 
 ```sh
@@ -268,6 +304,29 @@ else it is not measured.
 still or ended. A server with a doubt runs once more at the end, on a fresh database, and
 the page says whether it came in both runs. Three servers take 72 minutes, and as much
 again when each has a doubt.
+
+### Where does a server spend its time?
+
+```sh
+python3 benchmarks/suite/suite_trace.py vtr --windows --counters core
+python3 benchmarks/suite/suite_trace.py vtr --rate 50% --scenario buy --way https
+```
+
+This starts fresh databases and one server, warms it up, finds the rate at which it uses
+half of its processors, and collects for ten seconds under that load. A folder below
+`build/suite-traces/` then has the functions with their time and, beside them, what this
+program measured meanwhile (`page.txt`). It takes one to three minutes, ASP.NET Core's
+five, and may run on a busy computer: where the time goes still shows, how fast the server
+is does not. While somebody holds the measurement lock it refuses to start.
+
+On Windows AMD's uProf names the functions, and `--counters` adds instructions, cycles and
+misses. On Linux it is Intel's VTune where that is installed; else the kernel itself says
+where each thread is (`tools/perf/sampling.py`), which needs nothing installed. With uProf
+and with the kernel's samples, all that the kernel does for the server is one line.
+ASP.NET Core is traced on Linux alone: uProf has no names for what .NET compiles while it
+runs.
+
+### How is the page kept fair?
 
 **Who says that it is fair.** The page names each server's versions and settings, and who
 judged that its own project would call it a fair implementation. `../judged.json` has what
@@ -490,6 +549,10 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `computer.hpp`, `computer_linux.cpp`: what such a file says of the computer.
 - `system.hpp`, `system_linux.cpp`: processors, open files, ports, a thread's time, what a
   UDP socket holds and lost.
+- `built_windows.cpp`, `cold_windows.cpp`, `computer_windows.cpp`, `python_windows.cpp`,
+  `server_process_windows.cpp`, `system_windows.cpp`: the same on Windows, where what lies
+  in WSL is asked for there.
+- `windows_calls.hpp`, `windows_calls.cpp`: what several of these ask of Windows and WSL.
 - `tests/`: `stub_server.hpp`, `stub_http2.hpp` and `stub_http3.hpp` are servers on a
   made-up network, `plain_server.cpp` and `http3_server.cpp` on the system's sockets, all
   with a set delay. `http3_runs.hpp` makes whole runs against the third, and `running.py`
@@ -554,16 +617,19 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (17 cases): the search against made-up servers whose share goes with
+- `load_share_test` (20 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
-  rate beside it; what a server's processes and threads used, also when one ends while it
-  is read; the listening socket, and what it lost; and of a server's arguments what is
-  kept, with a password in nine forms that is not.
+  rate beside it, and one that falls behind for three looks and comes back; what a
+  server's processes and threads used, also when one ends while it is read, and what this
+  program itself used; the listening socket, and what it lost; and of a server's arguments
+  what is kept, with a password in nine forms that is not.
 - `load_program_test`: the program against `plain_server.cpp`, on Linux, with 10,000
   connections too, and with a server on two addresses. By HTTP/1.1 and by HTTP/2 it counts
-  the program's own instructions and processor time for a request (about 3,200 and 7,800
-  of GCC's build, 1.1 and 1.5 us, with 8 at once on 8 connections) and has a bound for
-  each.
+  the program's own instructions for a request (about 3,400 and 6,900 of GCC's build, with
+  8 at once on 8 connections) and has a bound for them. For that the server answers each
+  connection's 8 in one piece, and the test sees no other processes: then the counts stay
+  within 2 %, also with five other programs on the same two processors. The processor time
+  (1.3 and 1.5 us) has a bound only where the processor does not count.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
   idle ones, a child that answers, and another program on this program's processor.
@@ -579,7 +645,11 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
-  cell needs to work, which cells a new server gets when one ended, and the table.
+  cell needs to work, which cells a new server gets when one ended, and the table of each
+  system. `looks_test`: `looks.py` beside a program with a child that computes and ends.
+- `on_hyperv_test`: `on_hyperv.py` with a runner, a joiner and an image that are made up:
+  who learns the secrets, which run's address counts, how a start fails, and that the
+  machine is told to end.
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it

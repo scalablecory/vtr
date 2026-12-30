@@ -272,7 +272,7 @@ TEST_CASE("netstack-ipv6: a reset, unaccepted connection's 4-tuple answers a str
   send_tcp6(t, ack6(41001, tcp::seq{7001}, out[0].sequence + 1)); // established, queued
   tcp::segment rst = ack6(41001, tcp::seq{7001}, out[0].sequence + 1);
   rst.flags = tcp::flag::rst;
-  send_tcp6(t, rst); // closed; it stays in the backlog until accepted
+  send_tcp6(t, rst); // closed: gone before anybody accepted it
   from = t.peer.captured.size();
   send_tcp6(t, ack6(41001, tcp::seq{7001}, out[0].sequence + 1)); // a stray segment
   auto reset = tcp6_to(t.peer, 41001, from);

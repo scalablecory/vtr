@@ -80,5 +80,8 @@ Usage guide unchanged: programs call it by the system's header.
 - `core_parts.hpp`: `core()` and the counted stream, out of `on_core.hpp`, so that a
   machine without threads has them. `every_core.hpp` includes `on_core.hpp` no more.
 Usage guide unchanged: programs include neither.
+- `detail/passing.hpp`: a ring by which cores pass each other the datagrams of connections
+  that another one has. HTTP/3 on every core will use it.
+Usage guide unchanged: no program sees it.
 - Known hazards (README): A service that never ends keeps `run` from returning. A task
   that nobody waits for can outlive what it uses.

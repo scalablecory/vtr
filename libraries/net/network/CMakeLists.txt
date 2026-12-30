@@ -19,6 +19,15 @@ if(TARGET network_dealing_model_test)
     target_compile_definitions(network_dealing_model_test PRIVATE VTR_THINGS=1)
   endif()
 endif()
+vtr_test(NAME network_passing_test SOURCES tests/network_passing_test.cpp DEPS network)
+vtr_test(NAME network_passing_model_test SOURCES tests/network_passing_model_test.cpp DEPS network
+  TIMEOUT 60)
+if(TARGET network_passing_model_test)
+  target_compile_options(network_passing_model_test PRIVATE -O2)
+  if(CMAKE_CXX_FLAGS MATCHES "-fsanitize")
+    target_compile_definitions(network_passing_model_test PRIVATE VTR_PREEMPTIONS=1)
+  endif()
+endif()
 # On the network of the system that is built for. http, mdns and ntp: that needs_network knows
 # their classes (sync: a list for http's).
 vtr_test(NAME network_test SOURCES tests/network_test.cpp

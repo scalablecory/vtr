@@ -33,6 +33,29 @@ def enter(address=None, card=False):
         netns.sh('ip', 'link', 'set', 'lo', 'up')
 
 
+# What a certificate says of itself that signs others.
+AUTHORITY = 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n'
+
+
+def openssl(*args):
+    subprocess.run(['openssl', *args], check=True, capture_output=True, timeout=20)
+
+
+def make_key(name):
+    openssl('genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256', '-out', name)
+    os.chmod(name, 0o600)
+
+
+def sign(name, subject, by, extensions):
+    """NAME.pem for NAME.key, signed by BY's key, or by its own."""
+    pathlib.Path('extensions').write_text(extensions)
+    make_key(name + '.key')
+    openssl('req', '-new', '-key', name + '.key', '-subj', '/CN=' + subject, '-out', 'request')
+    signer = ['-CA', by + '.pem', '-CAkey', by + '.key'] if by else ['-signkey', name + '.key']
+    openssl('x509', '-req', '-in', 'request', '-days', '90', '-extfile', 'extensions', *signer,
+            '-set_serial', str(len(name)), '-out', name + '.pem')
+
+
 def start(*args):
     """The server, once it says that it serves."""
     print(' '.join(['$ ./' + NAME, *args, '&']), flush=True)

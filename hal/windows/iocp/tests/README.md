@@ -29,6 +29,9 @@ clients and server are two programs has to see to it alone.
 - `iocp_doorbell_test` (12 cases): rings before, during and after a wait and from other
   threads, cancellation, a doorbell destroyed with its packet at each stage, and a ringer
   that is there before its port and after it.
+- `iocp_processor_test` (4 cases): UDP sockets of one port that each name a processor: who
+  gets in beside them, over both families, and where 512 senders come with a socket for
+  each processor of the computer.
 - `iocp_unattached_test` (10 cases): the listener without a port: a client that another
   thread's port serves, its event, IPv4, a client that gave up, and what an accepted
   socket has of it; and the guard's count of ports.

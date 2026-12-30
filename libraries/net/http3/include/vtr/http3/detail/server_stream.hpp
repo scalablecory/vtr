@@ -332,7 +332,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
   // The one place the handler is awaited, so the one catch (decision 0096 item 19).
   bool ended = false;
   try {
-    co_await http::detail::call_stream(*self.h_, head, reader, out, *r.owner);
+    co_await http::detail::call_stream(self.handler_of(object_of(r)), head, reader, out, *r.owner);
     ended = true;
   } catch (const std::exception& e) {
     self.stream_failed(r, r.taken ? http::request_head{} : head, &e, out);
@@ -346,7 +346,7 @@ detail::request_run<Frames> server<Socket, Timers, Handler, Frames>::run_streame
     } else if (!out.started() && !r.gone) {
       out.finished_ = true;
       out.failed_ = true;
-      self.refuse(*r.owner, r.stream, refused);
+      self.refuse_run(r, refused);
     } else if (!out.finished_) {
       out.abort();
     }
@@ -365,21 +365,21 @@ void server<Socket, Timers, Handler, Frames>::stream_failed(run& r, const http::
   out.finished_ = true;
   out.failed_ = true;
   if (out.head_sent_ || r.gone) {
-    handler_failed(head, what);
+    handler_failed(object_of(r), head, what);
     r.owner->h3.reset(r.stream, error_code::internal_error);
     wake(*r.owner);
     return;
   }
   vtr::lease rb = responses_->try_acquire();
   if (rb.empty()) {
-    handler_failed(head, what);
+    handler_failed(object_of(r), head, what);
     ++stats_->no_response_buffer;
     r.owner->h3.reset(r.stream, error_code::internal_error);
     wake(*r.owner);
     return;
   }
   response rs(rb, responses_, memory_);
-  handler_failed(head, what, rs, rb);
+  handler_failed(object_of(r), head, what, rs, rb);
   answer(*r.owner, r.stream, rs, rb);
 }
 

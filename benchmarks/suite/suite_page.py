@@ -14,7 +14,8 @@ import warming
 
 PAIR_RARE = 1 / 300
 MOST_DISTURBED = 0.1  # of all runs; in quiet hours the load tool's threads waited in none of 12
-TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core'}
+TITLES = {'vtr': 'vtr', 'tokio': 'Tokio', 'aspnet': 'ASP.NET Core', 'hyperv': 'vtr on Hyper-V',
+          'machine': 'vtr in a machine'}
 WAYS = {'http1': 'HTTP/1.1', 'https': 'HTTPS', 'h2c': 'h2c', 'h2': 'HTTP/2', 'h3': 'HTTP/3'}
 SHARES = (25, 50, 75)
 NEAR = 0.05  # of the server's processors: a row further from its share is none at that share

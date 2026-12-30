@@ -177,8 +177,13 @@ decision 0064): a peer that vanishes after our FIN cannot hold the table for the
 its retransmissions take. A closed one whose peer still answers, however slowly, is reset
 only once it has been closed longer than the application's
 `stack_config::tcp_orphan_drain_limit` (decision 0065; none by default, so a zero window
-the peer answers may stay as long as it likes, RFC 9293 MUST-37). With SYN cookies, a SYN
-on a full table gets a cookie and resets nothing; the cookie's ACK may.
+the peer answers may stay as long as it likes, RFC 9293 MUST-37). After these goes the
+oldest half-open connection. Last comes a client that waits to be accepted: the longest
+waiting one of the listener with the most, by a reset, and only if more wait there than at
+the newcomer's own listener. So a port whose program does not accept cannot keep the other
+ports from serving, and an accepted connection is never taken (`tcp_syn_evicted` counts
+both). The same order runs when a buffer or a slot chunk is refused. With SYN cookies, a
+SYN that finds no place gets a cookie and resets nothing; the cookie's ACK may.
 
 Received UDP datagrams keep their receive frame lease until read (8 per socket). A TCP
 read that waits lends its lease's spare region to the connection, so in-order data
@@ -339,7 +344,7 @@ entries (two or four of 8 bytes: a slot number and a tag), timer heap and scratc
 bitmaps (31 to 47 bytes); the generations outlive the chunks, so a handle never matches a
 slot of a chunk given back and taken again. Nothing per SYN, open or packet walks the
 table: free slots and chunks are found through hierarchical bitmaps, a full table's
-reclaim and eviction candidates, the connections waiting for a backlog and those whose
+reclaim and eviction candidates, the connections waiting to be accepted and those whose
 output is blocked are in intrusive lists, and an open's port is checked against the
 4-tuple index.
 
@@ -348,9 +353,9 @@ Each connection leases a receive and a send buffer (`stack_config::tcp_rx_buffer
 when its slot is taken and returns them when the slot is freed; a `paged_buffer_pool`
 over the page source holds only what open connections lease, and `tcp_buffer_pools<A>` is
 the two of them, sized from the configuration. A pool that refuses is exhaustion, as a
-full table is: a SYN is dropped (`tcp_syn_dropped`) or, with SYN cookies, answered with a
-cookie, and an open ends with `no_buffer_space`; nothing is reclaimed or evicted for it. A
-cookie's returning ACK that still finds no slot, buffer or room in the accept backlog is
+full table is: a SYN is answered with a cookie, or without SYN cookies takes a place back
+as above. When nobody gives way, a SYN is dropped (`tcp_syn_dropped`) and an open ends
+with `no_buffer_space`. A cookie's returning ACK that finds no slot or buffer then is
 dropped and counted in `tcp_syn_dropped` too; the cookie stays valid for the client's
 retransmission. The pools must outlive the stack and hold buffers of at least those sizes
 (asserted); a stack without TCP takes `{}`.
@@ -375,7 +380,7 @@ awaiters and take none; `receive_loop` is one frame per attached device, for the
 life (344 bytes with Clang and 592 with GCC in `netstack_sensor`, `tools/frames/frames.py
 list`). A server's coroutines are the program's: in `netstack_first` a visitor costs 928
 bytes of frames with Clang and 1568 with GCC, from the default frame pool. Fixed in the
-stack: an accept backlog of 8 per listener, 8 queued datagrams per UDP socket (more are
+stack: 8 queued datagrams per UDP socket (more are
 dropped, `udp_queue_drops`). Each connection's two buffers are 16 KiB each by default
 (`net::default_tcp_buffer`).
 

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <expected>
 #include <map>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -15,6 +16,9 @@
 #include <vtr/time/time.hpp>
 
 namespace load {
+namespace windows {
+class wsl_script;
+}
 
 // What a server had computed at a moment: its processes and their children.
 struct server_times {
@@ -38,6 +42,9 @@ struct server_work {
   double in_line = 0;    // of the time in which its threads wanted a processor
   vtr::time::duration computed{};
 };
+// Whether this system tells how long a thread stood in line for a processor. Where it does not, as
+// on Windows, each `waited` and `in_line` is 0 and says nothing.
+[[nodiscard]] bool lines_are_told() noexcept;
 // Children that began and ended in between are in it once their parent has taken note.
 [[nodiscard]] server_work work_between(const server_times& before, const server_times& after);
 
@@ -45,9 +52,10 @@ struct server_work {
 struct holding {
   // Bytes that are its own, in memory or swapped out: not the pages of its program's file, which
   // the system can throw away. What its processes share counts once, as the largest share of one.
-  // What the system keeps for it, as the buffers of its sockets, is not in it.
+  // What the system keeps for it, as the buffers of its sockets, is not in it. On Windows it is
+  // what the system has promised them, also where nothing was written yet.
   std::uint64_t memory = 0;
-  std::uint64_t files = 0; // that are open, sockets among them
+  std::uint64_t files = 0; // that are open, sockets among them; on Windows all handles
 };
 
 // The processors on which a thread may run, by their numbers.
@@ -63,6 +71,16 @@ struct allowance {
 // processors of its own or the same as another, as in a server that binds a thread to each.
 [[nodiscard]] allowance allowance_of(std::span<const processor_set> first,
                                      std::span<const processor_set> others);
+
+// What ../looks.py says of programs in WSL to one on Windows, up to its "end".
+struct look_from_wsl {
+  server_times times;
+  holding holds;
+  std::vector<processor_set> first;  // the first threads of the processes
+  std::vector<processor_set> others; // the other threads
+};
+// Nothing when a line has another form than that script gives it.
+[[nodiscard]] std::optional<look_from_wsl> read_look(std::string_view text);
 
 // "0-3,8": the processors of a set by their numbers.
 [[nodiscard]] std::string numbers_text(const processor_set& which);
@@ -90,6 +108,10 @@ public:
   // program of somebody else, into which this one cannot look.
   [[nodiscard]] static std::expected<server_process, std::string>
   behind(const vtr::io::ipv6_endpoint& at, port_kind kind = port_kind::tcp);
+  // The programs that listen at these ports of 127.0.0.1, as one. Nothing when one of them is not
+  // seen. On Windows they are looked for in WSL, by a script that stays there as long as this
+  // object, and what is told of such a one is until_now(), holds(), processors() and given().
+  [[nodiscard]] static std::optional<server_process> at_all(std::span<const std::uint16_t> ports);
   // The error: which of the numbers is no process.
   [[nodiscard]] static std::expected<server_process, std::string> named(std::vector<int> numbers);
   // This program.
@@ -118,7 +140,8 @@ public:
   [[nodiscard]] processor_set given() const;
 
   // Of its first process: its arguments_to_keep(), with the program itself, and which
-  // start of a program that was, "4711, 158230.12 s after the computer's". Empty when it has ended.
+  // start of a program that was, "4711, 158230.12 s after the computer's", or on Windows
+  // "4711, 2030-01-31T12:00:00.123Z". Empty when it has ended.
   [[nodiscard]] std::vector<std::string> arguments() const;
   [[nodiscard]] std::string start() const;
 
@@ -128,10 +151,12 @@ private:
   std::vector<int> processes_; // without their children
   std::string name_;
   std::size_t hidden_ = 0;
+  std::shared_ptr<windows::wsl_script> in_wsl_; // who looks at them there; on Windows alone
 };
 
 // The sockets that listen at `at`, by their numbers in the kernel's lists /proc/net/tcp and tcp6,
 // or udp and udp6: those bound to that very address, or if there are none those bound to all.
+// On Linux only.
 [[nodiscard]] std::vector<std::uint64_t> listening_at(const vtr::io::ipv6_endpoint& at,
                                                       std::string_view list, std::string_view list6,
                                                       port_kind kind = port_kind::tcp);
@@ -139,7 +164,7 @@ private:
 // The datagrams that the system threw away since a socket began, as the socket had no room for
 // them, by the socket's number: of all on this port of UDP, whatever address each is bound to.
 using datagram_losses = std::map<std::uint64_t, std::uint64_t>;
-// By the kernel's lists /proc/net/udp and udp6.
+// By the kernel's lists /proc/net/udp and udp6. On Linux only.
 [[nodiscard]] datagram_losses losses_in(std::uint16_t port, std::string_view list,
                                         std::string_view list6);
 // Those of now. Empty where this system has no such socket, or tells nobody.

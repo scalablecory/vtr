@@ -13,6 +13,8 @@
 // operation pending at close() throwing state_conflict (closed).
 #pragma once
 
+#include <cstdint>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vtr/coro/task.hpp>
@@ -267,12 +269,21 @@ struct udp_options {
   // (Linux's IP_RECVERR). Off, as on Linux: any host can send such errors, and a server's
   // loop that waits after each failure would answer its other clients late.
   bool report_unreachable = false;
+  // The socket shares the port with those that name other processors of the computer, counted
+  // from 0 over all its groups (SIO_CPU_AFFINITY): Linux's SO_REUSEPORT, of a kind. Windows
+  // gives each sender to one processor by a hash of the addresses, wherever sender and receiver
+  // run, and the first socket has the senders of all processors that no socket names; so there is
+  // one for each processor, of which a core may have several. Any program that names one gets
+  // in, without a word to the first: a program that is to find out whether another one has the
+  // port binds it once without this. Not with reuse_address.
+  std::optional<std::uint16_t> processor{};
 };
 // The same for udp6_socket::bind.
 struct udp6_options {
-  bool reuse_address = false;      // as udp_options'
-  bool registered_io = false;      // as udp_options'
-  bool report_unreachable = false; // as udp_options'
+  bool reuse_address = false;               // as udp_options'
+  bool registered_io = false;               // as udp_options'
+  bool report_unreachable = false;          // as udp_options'
+  std::optional<std::uint16_t> processor{}; // as udp_options'
 };
 
 // A bound UDP socket: io::datagram_socket. Received datagrams carry their destination
@@ -291,8 +302,8 @@ public:
   using recv_ops = detail::raising<receive_message_ops<E>, &io::is_datagram_outcome>;
   using send_ops = detail::raising<send_message_ops, &io::is_datagram_outcome>;
   basic_udp_socket() noexcept = default;
-  // Binds to `ep` with the options, holding the port exclusively unless reuse_address says
-  // otherwise. Port 0 picks one at random (SO_RANDOMIZE_PORT; RFC 6056).
+  // Binds to `ep` with the options, holding the port exclusively unless reuse_address or
+  // processor says otherwise. Port 0 picks one at random (SO_RANDOMIZE_PORT; RFC 6056).
   // Throws: state_conflict (address_in_use) for an endpoint taken; invalid_argument
   // (address_unavailable) for an address not ours; out_of_space when Windows finds no port
   // for port 0 in several tries; io_failure for the rest. The socket is closed when one is

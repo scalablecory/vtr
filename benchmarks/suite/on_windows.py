@@ -1,0 +1,82 @@
+"""The suite with the servers and the load tool as programs of Windows (suite.py --windows).
+
+PostgreSQL and memcached stay in WSL, as does this script; Windows' programs reach them there. Each
+server and the load tool run in a job object, on the processors that the division gives them, by
+Windows' numbers (servers/beside/Beside.cs). WSL is a virtual machine whose processors Windows puts
+where it likes, so the databases can be on any of them.
+"""
+import contextlib
+import fcntl
+import os
+import subprocess
+import tempfile
+import time
+
+import beside
+
+TREE = 'build/windows-clang'
+LOAD = TREE + '/vtr/load/load.exe'
+PLACE = ('The databases ran in WSL, whose processors Windows puts where it likes: at times they '
+         'may have stood in the way of the server or the load tool.')
+# Options of the load tool whose value is a file's name.
+FILES = ('--trust', '--result')
+NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'
+MANY = 1000  # connections of one load
+MOST_WAITING = 3000  # ports
+PATIENCE = 150  # seconds; Windows gives a port back after 120
+
+
+def path(name):
+    """As Windows has it, of a file that need not be there."""
+    folder, name = os.path.split(os.path.abspath(name))
+    return beside.path(folder) + '\\' + name
+
+
+def words_for(options):
+    """The same options for the load tool on Windows."""
+    return [path(word) if before in FILES else word
+            for before, word in zip(['', *options], options)]
+
+
+def address(shop, way):
+    """What the load tool is told to ask a server there this way (suite.Measured.address)."""
+    ports, _ = shop.server.there()
+    return words_to_ask(*('127.0.0.1:%d' % port for port in ports), shop.certificate, way)
+
+
+def words_to_ask(http, clear, safe, certificate, way):
+    """The same for a server at these addresses."""
+    tls = ['https://' + safe, '--trust', certificate]
+    return {'http1': ['http://' + http], 'https': tls, 'h2c': ['http://' + clear, '--http2'],
+            'h2': [*tls, '--http2'], 'h3': [*tls, '--http3']}[way]
+
+
+def waiting_ports():
+    """How many ports Windows keeps from everybody because their connection ended just now."""
+    said = subprocess.run([NETSTAT, '-an', '-p', 'tcp'], stdin=subprocess.DEVNULL,
+                          capture_output=True, check=False, cwd='/mnt/c')
+    return said.stdout.count(b'TIME_WAIT')
+
+
+@contextlib.contextmanager
+def ports():
+    """While this is held, one load alone takes ports by the thousand: there are 16,384 for all
+    programs of this computer, a person's browser among them."""
+    with open(os.path.join(tempfile.gettempdir(), 'vtr-suite-ports.lock'), 'w',
+              encoding='ascii') as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        end = time.monotonic() + PATIENCE
+        while waiting_ports() > MOST_WAITING and time.monotonic() < end:
+            time.sleep(5)
+        yield
+
+
+def takes_many(words):
+    return '--connections' in words and int(words[words.index('--connections') + 1]) >= MANY
+
+
+def call_load(load, processors, words, said, patience):
+    """Its exit status. Raises subprocess.TimeoutExpired."""
+    with ports() if takes_many(words) else contextlib.nullcontext():
+        return beside.run(load, words_for(words), processors, stdout=said, stderr=said,
+                          timeout=patience).returncode
