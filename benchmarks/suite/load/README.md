@@ -806,7 +806,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   each database, to hold answers back and to count round trips. It measures nothing: no
   number of a page passes through one. Its PostgreSQL logs each statement, and a measured
   start with such a setting is refused. It counts once each connection has used every
-  statement of its kind (`../warmed.py`), by PostgreSQL's log.
+  statement of its kind (`../warmed.py`), by PostgreSQL's log. Also the contract's case
+  about password hashes, against a server that is made up.
 - `trips_test`: the round trips are counted by the order of messages (`../trips.py`), by
   the relay and by a capture of the databases' machine. A server that waits once more is
   found, and one that is stopped for a while, also in the middle of what it sends, has not

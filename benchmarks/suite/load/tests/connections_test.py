@@ -362,6 +362,11 @@ class Test(unittest.TestCase):
         self.run_it(by_table({}))
         with self.assertRaisesRegex(suite.Cannot, 'take a new folder'):
             self.run_it(by_table({}), division='2/2/4')
+        with self.assertRaisesRegex(suite.Cannot, 'take a new folder'):
+            MadeUp(self.folder, by_table({}), division='2/2/4').check_folder()
+        other = os.path.join(self.folder, 'none')
+        MadeUp(other, by_table({})).check_folder()
+        self.assertFalse(os.path.exists(other))  # it only asks
 
     def test_a_try_has_the_fewest_and_the_most_and_one_start_at_the_end(self):
         for shops in (True, False):

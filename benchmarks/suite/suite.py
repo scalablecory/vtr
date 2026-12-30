@@ -547,32 +547,45 @@ class Suite:
                 'seconds': [SHORT_WARM_UP, FULL_SECONDS, RATE_SECONDS],
                 **({MACHINE_OF_DATABASES: its.settings()} if (its := place.of()) else {})}
 
-    def begin(self):
-        """Refuses a folder of another measurement: a page never mixes two."""
-        now = {**self.settings(), 'the load tool': digest(self.load),
-               **{'the program of ' + name: digest(self.programs[name])
-                  for name in self.servers}}
-        kept = read_json(self.path('suite.json'))
+    def of_now(self):
+        """What all starts of a folder have to have in common."""
+        return {**self.settings(), 'the load tool': digest(self.load),
+                **{'the program of ' + name: digest(self.programs[name])
+                   for name in self.servers}}
+
+    def was_begun(self):
+        """Refuses a folder of another measurement: a page never mixes two. Writes nothing."""
+        now, kept = self.of_now(), read_json(self.path('suite.json'))
         if kept is None:
-            os.makedirs(self.folder, exist_ok=True)
-            if os.listdir(self.folder):
+            if os.path.isdir(self.folder) and os.listdir(self.folder):
                 raise Cannot('%s has other files, and no suite.json: take a new folder' %
                              self.folder)
-            about_each = {name: {
-                'sources': '' if name in self.elsewhere else built.sources(self.of[name].sources),
-                'collector': collector_of(self.programs[name], len(self.division.server)),
-                **self.given[name], 'note': self.notes.get(name, ''),
-                'ours': SERVERS[name].ours} for name in self.servers}
-            keep_json(self.path('programs.json'), {
-                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
-                'normal priority': on_windows.beside.at_normal_priority})
-            keep_json(self.path('suite.json'), now)
-            return
+            return False
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
         if other:
             raise Cannot('%s was begun with another measure, and one page never mixes two. Not '
                          'the same: %s. Take a new folder, or the options that it was begun with' %
                          (self.folder, ', '.join(other)))
+        return True
+
+    def check_folder(self):
+        """Raises Cannot when run() would, for what is in the folder."""
+        if not self.whole():
+            self.was_begun()
+
+    def begin(self):
+        if self.was_begun():
+            return
+        os.makedirs(self.folder, exist_ok=True)
+        about_each = {name: {
+            'sources': '' if name in self.elsewhere else built.sources(self.of[name].sources),
+            'collector': collector_of(self.programs[name], len(self.division.server)),
+            **self.given[name], 'note': self.notes.get(name, ''),
+            'ours': SERVERS[name].ours} for name in self.servers}
+        keep_json(self.path('programs.json'), {
+            'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
+            'normal priority': on_windows.beside.at_normal_priority})
+        keep_json(self.path('suite.json'), self.of_now())
 
     def spoken(self, name):
         return [way for way in self.ways if not self.not_there(name, way)]
@@ -1068,6 +1081,10 @@ class Rows:
 
     def __init__(self, folder, made):
         self.folder, self.made = folder, made
+
+    def check_folder(self):
+        for its in self.made.values():
+            its.check_folder()
 
     def run(self):
         """Whether each row has all its numbers. What keeps one from beginning is told, and the

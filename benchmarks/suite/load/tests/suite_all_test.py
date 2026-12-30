@@ -81,6 +81,46 @@ class AllTest(unittest.TestCase):
                 (suite_all, 'missing', lambda *_: [])):
             self.addCleanup(setattr, where, name, getattr(where, name))
             setattr(where, name, new)
+        self.refused, self.folders = [], []  # by its name, and those that were asked
+        patch = mock.patch.dict(suite_all.ASKED_FOR, {
+            file: self.made_of for file in suite_all.ASKED_FOR})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def made_of(self, words):
+        """What suite.py and connections.py make of their words, for a folder that was begun."""
+        name = os.path.basename(words[0])
+
+        def check_folder():
+            self.folders.append((name, len(self.ran)))
+            if name in self.refused:
+                raise suite.Cannot('%s was begun with other programs' % words[0])
+        return mock.Mock(check_folder=check_folder)
+
+    def test_a_folder_of_other_programs_is_refused_before_the_first_step(self):
+        self.go()
+        self.assertEqual(self.folders, [])  # there was none
+        steps = 'build,contract,connections,measure'
+        for name in ('connections', 'measure'):
+            write(os.path.join(self.folder, name, 'settings.json'))
+            self.refused, self.folders = [name], []
+            with self.assertRaisesRegex(suite_all.Stopped, name + ' was begun with other') as why:
+                self.go('--only', 'connections,measure')
+            self.assertEqual((why.exception.status, self.ran), (2, []))
+        self.assertEqual(self.folders, [('connections', 0), ('measure', 0)])
+        self.go('--only', 'build,contract')  # it is of a step that nobody wants
+        self.stale = {'tokio'}
+        with self.assertRaisesRegex(suite_all.Stopped, 'measure was begun with other'):
+            self.go('--only', steps)
+        self.assertEqual(len(self.ran), 1)  # the build, before which nobody can know
+
+    def test_a_measurement_whose_settings_are_yet_to_be_found_is_not_refused(self):
+        write(os.path.join(self.folder, 'measure/suite.json'))
+        self.refused = ['measure']
+        self.go('--only', 'connections,measure')
+        self.assertEqual(self.folders, [])
+        with self.assertRaises(suite_all.Stopped):
+            self.go('--only', 'measure')
 
     def why(self, name):
         return name + ' is old' if name in self.stale else ''
@@ -196,8 +236,14 @@ class AllTest(unittest.TestCase):
                 self.go('--try', '--only', 'connections')
             self.assertTrue(why.exception.status)
             self.assertEqual(self.names(), ['connections.py'])
+            self.assertIn('after Ctrl', str(why.exception))
             if self.makes:
                 os.remove(os.path.join(self.ran[0][1], 'vtr --connections 4, start 1.json'))
+        self.after_ctrl_c, self.makes = 2, False  # it refused, and Ctrl+C had no part in it
+        with self.assertRaisesRegex(suite_all.Stopped, 'ended with 2. What it says is') as why:
+            self.go('--try', '--only', 'connections')
+        self.assertEqual(why.exception.status, 2)
+        self.makes = True
         self.after_ctrl_c, self.keeps = 130, False
         with self.assertRaisesRegex(suite_all.Stopped, 'did not keep what it had: .*start 1.json'):
             self.go('--try', '--only', 'connections')

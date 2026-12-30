@@ -68,6 +68,7 @@ import place  # noqa: E402
 import wire  # noqa: E402
 
 LARGEST = 2**53 - 1
+ROUNDS = 3  # of password hashes, at most
 
 shop = None  # the running Shop
 without = ()  # what the server does not have, as --without names it
@@ -826,20 +827,27 @@ class Database(Case):
             # by a thread of ours (beside.py), one after the other: on a busy computer one behind
             # 100 others was taken after up to half a second, and then answered within 15 ms.
             ask()
-            others, hashes, begun = 0, 90, time.monotonic()
-            with self.asking_many(range(100), b'POST', b'/login', password) as lines:
-                while len(select.select(lines, [], [], 0)[0]) < hashes:
-                    ask()
-                    others += 1
-                # A hash computes for about 20 ms, and a call that waits for one takes longer. On a
-                # busy computer every call can; but then there are no more calls than hashes that
-                # ended.
-                took = 1000 * (time.monotonic() - begun) / others
-                print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
-                self.assertTrue(took < 15 or others > 2 * hashes, (took, others))
-                for line in lines:
-                    line.settimeout(asking.SECONDS)
-                    self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
+
+            def one_round():
+                """Whether the other calls went on beside the hashes."""
+                others, hashes, begun = 0, 90, time.monotonic()
+                with self.asking_many(range(100), b'POST', b'/login', password) as lines:
+                    while len(select.select(lines, [], [], 0)[0]) < hashes:
+                        ask()
+                        others += 1
+                    # A hash computes for about 20 ms, and a call that waits for one takes longer.
+                    # On a busy computer every call can; but then there are no more calls than
+                    # hashes that ended.
+                    took = 1000 * (time.monotonic() - begun) / max(others, 1)
+                    print('%.1f ms for each of %d other calls' % (took, others), end=' ... ')
+                    for line in lines:
+                        line.settimeout(asking.SECONDS)
+                        self.assertTrue(line.recv(4096).startswith(b'HTTP/1.1 401 '))
+                return took < 15 or others > 2 * hashes
+            # A server that lets calls wait for hashes does it in each round. Other programs did it
+            # in one: every call took 106 ms and every hash seven times as long as it computes.
+            self.assertTrue(any(one_round() for _ in range(ROUNDS)),
+                            'in %d rounds the other calls waited for hashes' % ROUNDS)
 
     @staticmethod
     def left_and_sold(product):

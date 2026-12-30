@@ -199,11 +199,11 @@ for each core. For the owner: point it at any server and read the table.
           computer paused, since the case takes the time for the number of round trips; to
           count them would show it, or that it is wrong.
     - [ ] On a second computer, and both measuring steps at full length.
-    - [ ] A folder of an older commit is refused only at `connections`, after 30 minutes
-          of `contract`, `trial` and `check`, and `--try` says there that the step "was to
-          end with 130 after Ctrl+C". `suite_all.py` should ask before its first step.
+    - [x] `suite_all.py` refuses a folder of an older commit before its first step, or
+          right after its build, in the step's own words (`suite_all_test`).
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
-    - [ ] `suite.py --try --windows` over all rows.
+    - [ ] `suite.py --try --windows` over all rows in one run: 18 of 20 whole, the others
+          alone ([open](adhoc/phase-12r-details.md#windows-from-a-fresh-checkout)).
 - [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
   and on... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] Not tried with `wsl --shutdown`, which would end everybody's work.

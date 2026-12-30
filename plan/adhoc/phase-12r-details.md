@@ -306,8 +306,14 @@ wrong passwords at once and a new connection behind them, 2026-12-30:
 All hashes together took 543 to 661 ms. In the first two rows the connection was not yet
 taken for all but some 15 ms of its time. No measured load goes that way. The case makes
 its connection first; an old one was answered after 59 ms at most (ASP.NET Core, 50
-rounds). That ASP.NET Core failed the changed case once, on 2026-12-29, is not explained
-by this and was not seen again.
+rounds). ASP.NET Core failed the changed case once on 2026-12-29 and once on 2026-12-30:
+the second time every other call took 106 ms, 90 hashes 7.3 s, and the load was 15 to 20.
+Then it passed 12 of 12 runs (load 10 to 13), so other programs are suspected and not
+shown. The case asks up to three times now; a server that lets calls wait does so each
+time. At Windows' normal priority, where the server is no longer behind `beside.py`, the
+other calls did wait: ASP.NET Core failed 16 of 17 runs (11 to 24 ms for a call), Tokio 2
+of 5 and vtr 1 of 5. The contract is asked at the low one. Whether a call beside logins
+waits at normal priority without `beside.py`, the row `browse-login` says.
 
 **A wrong password that took more work than an unknown email,** on ASP.NET Core: .NET
 compiles its methods again beside the first calls, and that work was counted to whichever
@@ -458,6 +464,40 @@ refused before, 0 of 4 after. What is left:
 **How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
 vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
 by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
+
+## Windows from a fresh checkout
+
+2026-12-30, from a clone built from nothing, with the databases in WSL and other work on
+the PC (load 15 to 20). No number of these runs says how fast a server is.
+
+| Run | At | Result |
+|---|---|---|
+| `suite_check.py --windows`, two at once | b489a35f5 | 567 of 576 cells |
+| its cells for shares again, one at a time | b489a35f5 | with these, 571 of 576 |
+| `suite_contract.py --windows`, five ways | b489a35f5 | one case failed, once |
+| `suite.py --try --windows --rows all` | c9a8f70f9 | 18 of 20 rows whole |
+
+- **Two cells of 10,000 connections** with vtr's shop were refused: too few free ports.
+  The check waited until fewer than 3,000 ports waited, and the load tool also leaves
+  4,096 to others. The check now waits for both (`suite_check_test`). The cells have not
+  run again in the check; in the trial that row worked with all three servers.
+- **Shares of the CPU:** 7 cells failed, and alone 3: vtr by h2c (63.4 % at most) and by
+  h3 (60.3 %, which had passed before), ASP.NET Core by HTTP/1.1 (46.9 % where 75 % was
+  asked). Which cells fail changes from run to run. Suspected: the busy PC. The same
+  cells on a quiet one would show it, or that it is wrong.
+- **The contract's case about password hashes** failed with ASP.NET Core's shop at normal
+  priority in 11 of 12 repeats and at low priority in none of 12; Tokio's failed there in
+  2 of 5 and vtr's in 1 of 5. It now fails when the other calls wait in each of three
+  rounds (`databases_test`). The contract runs at low priority.
+- **Tokio's row `plaintext`** was left out, since the server's port was in use (error
+  10048). `Beside.cs` had it from the range that Windows gives to outgoing connections,
+  and now takes one from 20000 to 49151. No test of a machine holds this: `beside_test`
+  has a made-up Windows. The row alone, at 84ae8ff7b, then worked by all five ways, after
+  a second fault: `beside.exe` was to be replaced while the server ran from it, which
+  comes after each change of `Beside.cs` (now made first, `beside_test`).
+- **Tokio with 2,000 connections by h2c** answered one request with another status, as
+  503, while it warmed up: in 1 of 4 runs, the 3 repeats with that server alone. Not
+  explained. What the server's log says at such an answer would show more.
 
 ## 10,000 connections by h2 on Hyper-V
 

@@ -525,8 +525,18 @@ class SuiteTest(InAFolder):
         changed = MadeUp(self.folder, starts=1)
         changed.programs['tokio'] = compare_test.__file__
         os.remove(changed.base('tokio', 0) + '.json')
-        with self.assertRaisesRegex(suite.Cannot, 'the program of tokio'):
-            changed.run()
+        for refuses in (changed.run, changed.check_folder,
+                        suite.Rows(self.folder, {'me': changed}).check_folder):
+            with self.assertRaisesRegex(suite.Cannot, 'the program of tokio'):
+                refuses()
+
+    def test_a_folder_is_asked_without_a_trace(self):
+        MadeUp(self.folder, starts=1).check_folder()
+        self.assertFalse(os.path.exists(self.folder))
+        self.run_it(MadeUp(self.folder, starts=1))
+        whole = MadeUp(self.folder, starts=1)
+        whole.programs['tokio'] = compare_test.__file__
+        whole.check_folder()  # nothing is left to measure, so run() shows its page as well
 
     def test_a_folder_with_other_files_is_refused(self):
         os.makedirs(self.folder)
