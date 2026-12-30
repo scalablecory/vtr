@@ -76,6 +76,7 @@ class ContractTest(unittest.TestCase):
         rows = suite.asked_for([os.path.join(self.place, name), *self.words, '--contract',
                                 self.folder, '--rows', 'me,at-once,db', *more])
         for its in rows.made.values():
+            its.load = os.path.join(self.place, 'conformance.py')  # any file: no load is made
             its.begin()
         return rows.made
 
