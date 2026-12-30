@@ -4,9 +4,12 @@ server of stub_http3.hpp (http3_server.cpp). The exact figures are those of load
 
 Usage: load_http3_program_test.py LOAD HTTP3_SERVER
 """
+import json
+import os
 import re
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import unittest
@@ -100,10 +103,24 @@ class Http3(unittest.TestCase):
         self.assertIn('requests a second', said)
 
     def test_a_server_without_room_is_told_by_its_own_word(self):
-        with server(1000, 3) as told:
-            done = load(told, '--connections=8')
+        with server(1000, 3) as told, tempfile.TemporaryDirectory() as folder:
+            file = os.path.join(folder, 'one.json')
+            done = load(told, '--connections=8', '--result', file)
+            with open(file, encoding='utf-8') as f:
+                self.assertEqual(json.load(f)['loads'][0]['runs'][0]['not_open'], 5)
         self.assertRegex(done.stdout, r'[0-9]+ times the server did not take a connection\. Why, '
                                       r'the last time: CONNECTION_REFUSED\.\n')
+        self.assertIn('\n5 connections were not open when the load began: ', done.stdout)
+
+    def test_a_server_that_refuses_at_first_is_asked_again(self):
+        with server(1000, 8, 1500) as told:
+            done = load(told, '--connections=8')
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn('not open', done.stdout)
+        with server(1000, 8, 20000) as told:
+            done = load(told, '--connections=8')
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(': CONNECTION_REFUSED', done.stderr)
 
     def test_the_work_for_a_request(self):
         bound_work(self, 14000, 5, server,

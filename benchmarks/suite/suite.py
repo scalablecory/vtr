@@ -406,7 +406,8 @@ def load_failed(file):
     """Why the numbers of a load are no measurement of the server; empty: they are, or the load
     says itself why it has none."""
     load = file['loads'][0]
-    if why := ended_or_wrong(load):
+    # First, since requests get lost for want of these connections.
+    if why := suite_page.compare.not_all_open(load) or ended_or_wrong(load):
         return why
     if load['failed']:
         return 'the load tool found: ' + ('; '.join(load['doubts']) or 'a failure')

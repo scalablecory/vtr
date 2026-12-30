@@ -529,6 +529,11 @@ it says "at least so much longer", or nothing.
 - **A server that takes no connection** has a line with how often, and why the last time.
   A server of HTTP/3 without room says `CONNECTION_REFUSED`. One that is silent before the
   load begins is told with the datagrams that it did not answer.
+- **The load begins when all connections are open.** They open 64 at a time on each thread,
+  and what the server refuses is asked for again, so that the numbers are of a server with
+  that many connections and not of one that is still taking them. When 3 seconds brought
+  none more, or 30 not all, the load begins without the others, and a line has their
+  number. `suite.py` counts such a start as failed.
 - **With HTTP/3 lost datagrams cost time**, and no request. They get lost on one computer
   too, since the system keeps only so many for a socket whose program has not read them
   yet. A line says how many of those for the server went that way in the measured time,
