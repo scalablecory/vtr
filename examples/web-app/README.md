@@ -433,8 +433,8 @@ devices, firmware or KVM.
   segmentation (large frame) pools empty (without large frames /stats still arrives
   whole, in ordinary frames), the device's transmit ring full (the device model stops
   consuming it), every page of the app host refused (`_application_pages`: each pool held
-  to the slabs it has, so SYNs are dropped or answered with a cookie and receive buffers
-  go unposted) and the request arenas' heap refused (`_request_arena`: every request read
+  to the slabs it has, so a new connection takes the buffers of one that ended, and no
+  client is turned away) and the request arenas' heap refused (`_request_arena`: every request read
   is answered 503, and the clients count the 503s). An empty connection or response pool
   is answered 503 at once (the first counted in `no_buffer`). Every board's pools grow, as the
   images' do, over one `sim::faulty_allocator` per app host (`sim/host.hpp`'s

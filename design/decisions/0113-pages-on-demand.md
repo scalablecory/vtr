@@ -443,8 +443,9 @@ A2, B3, C3, D2, E2, F2 (F3 is an open question below). In order:
   `faulty_allocator` per app host (`examples/web-app/sim/host.hpp`'s `host_pages`), each
   pool through a `twin_pages` view that can also refuse that pool alone (the twin's
   `starve`, which a shared allocator cannot tell from another pool's take); the arenas'
-  heap through another. Their `_application_pages` and `_request_arena` shortages show the
-  dropped SYNs and the 503s, and the host back at its quiet point's pages after.
+  heap through another. Their `_application_pages` shortage shows new clients served with
+  the buffers of connections that ended, `_request_arena` the 503s, and both the host back
+  at its quiet point's pages after.
 - **12. What stays static, and why**: the page tables (`table_pool`, built before any
   provider exists and needed to map what the provider gives), the main stack and its
   guard, the IST stacks, the IDT, the GDT and TSS (the CPU needs them before memory
