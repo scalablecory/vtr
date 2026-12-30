@@ -215,6 +215,18 @@ A file that is there already is never written over, and whether one can be made 
 before the runs. One in which the server ended has the runs before that and is marked as
 failed; without any answer to measure there is no file.
 
+### Does everything work?
+
+```sh
+python3 benchmarks/suite/suite_check.py FOLDER
+```
+
+This tries each scenario with each server by each version of HTTP for a second, also at a
+set rate, at 25, 50 and 75 % of a processor, with many connections and with many requests
+at once. A table says which work, and why the others do not. It takes ten minutes, or less
+with `--servers`, `--ways` and `--rows`, and may run on a busy computer: its numbers mean
+nothing.
+
 ### All servers in one command
 
 ```sh
@@ -526,7 +538,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_long_run_test`: a run of 20 seconds has its course in the report and the file,
   also when the server is killed in the next one; what Ctrl+C leaves; and that a program
   which was started deaf to it goes on.
-- `load_scenario_test` (13 cases): each scenario's requests, their shares, and its
+- `load_scenario_test` (14 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
 - `load_kept_work_test` (15 cases): what the databases may hold after a run by its
@@ -566,6 +578,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   again after a stop or a failure, and the page with its reasons. No real server runs.
 - `suite_long_test`: `suite_long.py` with the same: which server runs again, and what the
   page says of a doubt that came in one run or in both, or on a busy computer.
+- `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
+  cell needs to work, which cells a new server gets when one ended, and the table.
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it
