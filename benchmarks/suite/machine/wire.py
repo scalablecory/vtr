@@ -50,10 +50,10 @@ OWN = 'noqueue', 'mq', 'fq_codel', 'pfifo_fast', 'fq'  # queues that a system ha
 UNIT = 'capture-%d'
 FILE = '/run/capture-%d.pcap'
 PCAP = 0xa1b2c3d4
-# Each packet takes the room of the longest until tcpdump has written it: with its own settings
-# that is room for 8, and it missed most of the 500 answers that come at once. This is for 1,000.
+# 64 MB for what tcpdump has not written yet: 2,000 answers can come at once. With --immediate-mode
+# each of them would take the room of the longest packet, and it missed some even so.
 ROOM = '-s', '66000', '-B', '65536'
-SETTLES = 0.3  # seconds until tcpdump has written what has arrived
+SETTLES = 1.5  # seconds: tcpdump looks at least once a second whether something has arrived
 
 
 @functools.lru_cache
@@ -224,8 +224,7 @@ class Wire:
         self.way.run('sh', '-c', 'rm -f "$0"; systemctl reset-failed "$1" 2>/dev/null; true', file,
                      unit)
         self.way.run('systemd-run', '--quiet', '--collect', '--unit', unit, 'tcpdump', '-i',
-                     card_of(self.way), '-n', '--immediate-mode', '-U', '-Z', 'root', *ROOM, '-w',
-                     file,
+                     card_of(self.way), '-n', '-U', '-Z', 'root', *ROOM, '-w', file,
                      what % self.at)
         try:
             # Its file begins once it listens.
