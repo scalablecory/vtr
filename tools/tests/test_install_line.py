@@ -68,6 +68,17 @@ class Line(unittest.TestCase):
         self.assertTrue(asked)
         self.assertLessEqual({'-' + name for name in asked}, set(words))
 
+    def test_both_runners_open_what_the_user_put_there_in_one_way(self):
+        shared = re.compile(r"^# Windows' own calls.*?(?=^function read_request)", re.M | re.S)
+        parts = [shared.search(runner.read_text())[0] for _, _, runner in install_line.RUNNERS]
+        self.assertEqual(len(parts), 2)
+        self.assertIn('function open_put', parts[0])
+        self.assertTrue(parts[0] == parts[1])
+        for _, _, runner in install_line.RUNNERS:  # and nothing else opens a file there
+            text = runner.read_text().partition(parts[0])[2]
+            # Of this one only whether it is there is asked.
+            self.assertLessEqual(set(re.findall(r'\bin\\\S*', text)), {'in\\$($request.id).stop"'})
+
     def test_nothing_runs_before_the_place_of_modules_is_set(self):
         command, _ = self.inner(self.line())
         first, second = command.split('; ')[:2]

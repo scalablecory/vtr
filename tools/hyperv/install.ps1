@@ -11,8 +11,9 @@
 # fails, what was there before is put back. Results are kept. Starting this again does no harm.
 param(
   [Parameter(Mandatory, ParameterSetName = 'install')][string]$User,  # DOMAIN\name, who may start them
-  [Parameter(Mandatory, ParameterSetName = 'install')][string]$HyperV, # the sha256 of runner.ps1, as it was reviewed
-  [Parameter(ParameterSetName = 'install')][string]$From = $PSScriptRoot, # where it is
+  [Parameter(Mandatory, ParameterSetName = 'install')][string]$HyperV, # the sha256 of tools/hyperv/runner.ps1, as it was reviewed
+  [Parameter(Mandatory, ParameterSetName = 'install')][string]$Counters, # that of tools/perf/counters/runner.ps1
+  [Parameter(ParameterSetName = 'install')][string]$From = $PSScriptRoot, # has them as runner.ps1 and counters-runner.ps1
   [Parameter(Mandatory, ParameterSetName = 'remove')][switch]$Remove, # results too
   [string]$Into # another place than C:\Program Files, for install_check.ps1 alone
 )
@@ -24,12 +25,16 @@ if (-not $Into) { $Into = [Environment]::GetFolderPath('ProgramFiles') }
 $powershell = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\powershell.exe"
 
 # minutes: the longest run that the runner allows, and time to clean up. work: who may read that
-# folder beside administrators: the machines of Hyper-V, whose disks lie there.
+# folder beside administrators: the machines of Hyper-V, whose disks lie there. A trace of
+# vtr-counters has every program's threads and command lines. words: what its runner is told
+# beside -Clear and -Ready.
 $copies = @(
-  @{ vm = 'vtr-test'; root = "$Into\vtr-hyperv"; task = 'hyperv-runner'; minutes = 75; work = '(A;OICI;0x1200a9;;;S-1-5-83-0)'
+  @{ name = 'vtr-test'; file = 'runner.ps1'; words = @{ Machine = 'vtr-test' }; root = "$Into\vtr-hyperv"; task = 'hyperv-runner'; minutes = 75; work = '(A;OICI;0x1200a9;;;S-1-5-83-0)'
      does = 'Runs a vtr image in the Hyper-V VM vtr-test and deletes the VM. On demand only.' }
-  @{ vm = 'vtr-databases'; root = "$Into\vtr-hyperv-databases"; task = 'hyperv-databases'; minutes = 735; work = '(A;OICI;0x1200a9;;;S-1-5-83-0)'
+  @{ name = 'vtr-databases'; file = 'runner.ps1'; words = @{ Machine = 'vtr-databases' }; root = "$Into\vtr-hyperv-databases"; task = 'hyperv-databases'; minutes = 735; work = '(A;OICI;0x1200a9;;;S-1-5-83-0)'
      does = 'Runs a vtr image in the Hyper-V VM vtr-databases and deletes the VM. On demand only.' }
+  @{ name = 'vtr-counters'; file = 'counters-runner.ps1'; words = @{}; root = "$Into\vtr-counters"; task = 'counters-runner'; minutes = 20; work = ''
+     does = 'Counts hardware events of one vtr program with Windows tracing. On demand only.' }
 )
 foreach ($copy in $copies) { $copy.before = $null; $copy.placed = $false; $copy.aside = $false }
 
@@ -64,7 +69,7 @@ function make_root($root, $copy, $text) {
   (New-Object IO.FileStream "$root\in\keep", 'CreateNew', 'Write', 'None', 4096, 'None', $security).Dispose()
   [IO.File]::WriteAllBytes("$root\runner.ps1", $text)
   # Where the half in WSL looks for the folder.
-  @{ inbox = "$($copy.root)\in"; vm = $copy.vm } | ConvertTo-Json | Set-Content -LiteralPath "$root\config.json" -Encoding UTF8
+  @{ inbox = "$($copy.root)\in"; vm = $copy.name } | ConvertTo-Json | Set-Content -LiteralPath "$root\config.json" -Encoding UTF8
 }
 
 # The results of an earlier installation, next to those that are there already.
@@ -145,11 +150,11 @@ function try_it($copy) {
   $waited = [Diagnostics.Stopwatch]::StartNew()
   $answers = "$($copy.root)\out\$id\result.json", "$($copy.root)\out\result.json" # the second when it was refused
   while (-not ($answer = @($answers | Where-Object { Test-Path -LiteralPath $_ })).Count) {
-    if ($waited.Elapsed.TotalSeconds -gt 90) { throw "$($copy.vm): its task gave no answer in 90 s" }
+    if ($waited.Elapsed.TotalSeconds -gt 90) { throw "$($copy.name): its task gave no answer in 90 s" }
     Start-Sleep -Milliseconds 200
   }
   $said = Get-Content -LiteralPath $answer[0] -Raw | ConvertFrom-Json
-  if (-not $said.ok -or $said.ended -ne 'checked') { throw "$($copy.vm): its task answered: $($said.error)" }
+  if (-not $said.ok -or $said.ended -ne 'checked') { throw "$($copy.name): its task answered: $($said.error)" }
   # Its last step is the answer, and then it ends.
   while ((goes_on $copy) -and $waited.Elapsed.TotalSeconds -le 90) { Start-Sleep -Milliseconds 200 }
   Remove-Item -LiteralPath "$($copy.root)\in\request.json" -Force
@@ -167,15 +172,18 @@ if ($Remove) {
       }
       $runner = "$($copy.root)\runner.ps1"
       if (Test-Path -LiteralPath $runner) {
-        # Its VM, if a run was cut off. A runner of an earlier kind does not know the words, and
-        # would start a run: PowerShell does not refuse a word that such a script does not name.
-        if ((Get-Command -Name $runner).Parameters.ContainsKey('Machine')) { & $runner -Clear -Machine $copy.vm }
-        else { "  a VM named $($copy.vm) was not looked for: this runner is an older one" }
+        # Its VM or its recording, if a run was cut off. A runner of an earlier kind does not
+        # know the words, and would start a run: PowerShell does not refuse a word that such a
+        # script does not name.
+        $known = (Get-Command -Name $runner).Parameters
+        $words = $copy.words
+        if (@(@('Clear') + @($words.Keys) | Where-Object { -not $known.ContainsKey($_) }).Count) { "  $($copy.name): what a run may have left was not looked for: this runner is an older one" }
+        else { & $runner -Clear @words }
       }
       foreach ($folder in $copy.root, "$($copy.root).new", "$($copy.root).old") {
         if (Test-Path -LiteralPath $folder) { delete $folder; "removed $folder" }
       }
-    } catch { ++$failed; "NOT removed: $($copy.vm): $($_.Exception.Message)" }
+    } catch { ++$failed; "NOT removed: $($copy.name): $($_.Exception.Message)" }
   }
   if ($tasks) { try { $scheduler.GetFolder('\').DeleteFolder('vtr', 0) } catch { } } # it stays while it has tasks of others
   # No exit: it would close the window in which somebody reads this.
@@ -188,9 +196,12 @@ if ($Remove) {
 $sid = (New-Object Security.Principal.NTAccount $User).Translate([Security.Principal.SecurityIdentifier]).Value
 # An account of this computer, of a domain, or of the cloud: never a group like Everyone.
 if ($sid -notmatch '\AS-1-(5-21|12-1)-') { throw "$User is not a person's account" }
-$bytes = [IO.File]::ReadAllBytes((Join-Path $From 'runner.ps1'))
-$hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) -replace '-'
-if ($hash -ne $HyperV) { throw 'runner.ps1 is not the file that was reviewed. Nothing was changed.' }
+$texts = @{}
+foreach ($pair in @('runner.ps1', $HyperV), @('counters-runner.ps1', $Counters)) {
+  $bytes = $texts[$pair[0]] = [IO.File]::ReadAllBytes((Join-Path $From $pair[0]))
+  $hash = [BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($bytes)) -replace '-'
+  if ($hash -ne $pair[1]) { throw "$($pair[0]) is not the file that was reviewed. Nothing was changed." }
+}
 
 # 2. From here on nobody starts a run. One that goes on is not disturbed.
 foreach ($copy in $copies) {
@@ -202,16 +213,17 @@ function let_go {
 try {
   foreach ($copy in $copies) { if ($copy.before) { (task_of $copy).Enabled = $false } }
   foreach ($copy in $copies) {
-    if ($copy.before -and (goes_on $copy)) { throw "a run of $($copy.vm) goes on: start this again when it has ended" }
+    if ($copy.before -and (goes_on $copy)) { throw "a run of $($copy.name) goes on: start this again when it has ended" }
   }
 
   # 3. The new runners beside the old ones, and whether they could run.
   foreach ($copy in $copies) { tidy $copy }
   foreach ($copy in $copies) {
     $new = "$($copy.root).new"
-    make_root $new $copy $bytes
-    & "$new\runner.ps1" -Clear -Machine $copy.vm # a VM of ours that a run left, since none goes on
-    & "$new\runner.ps1" -Ready -Machine $copy.vm
+    make_root $new $copy $texts[$copy.file]
+    $words = $copy.words
+    & "$new\runner.ps1" -Clear @words # what a run left, since none goes on
+    & "$new\runner.ps1" -Ready @words
   }
 } catch {
   $why = $_.Exception.Message
@@ -259,7 +271,7 @@ try {
 
 # 5. The old results go to the new one. This is not worth a way back: the runner works already.
 foreach ($copy in $copies) {
-  "$($copy.vm): installed in $($copy.root), started by \vtr\$($copy.task), at most $($copy.minutes) minutes a run"
+  "$($copy.name): installed in $($copy.root), started by \vtr\$($copy.task), at most $($copy.minutes) minutes a run"
   try { tidy $copy } catch { "  $($copy.root).old is still there ($($_.Exception.Message)); starting this again tidies it" }
 }
-'done: both were started by their tasks, and answered'
+'done: all three were started by their tasks, and answered'

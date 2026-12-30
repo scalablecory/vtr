@@ -17,7 +17,13 @@ if ((Test-Path -LiteralPath $Folder) -and (Get-ChildItem -LiteralPath $Folder -F
 $Folder = (Resolve-Path -LiteralPath $Folder).ProviderPath
 $mark = 'made by vtr hyperv-runner; deleted after each run'
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
-$sha = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Algorithm SHA256).Hash
+# As install_line.py copies them.
+$from = Join-Path $Folder 'files'
+[void](New-Item -ItemType Directory -Path $from)
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'runner.ps1') -Destination $from
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot '..\perf\counters\runner.ps1') -Destination "$from\counters-runner.ps1"
+$sha = (Get-FileHash -LiteralPath "$from\runner.ps1" -Algorithm SHA256).Hash
+$counters_sha = (Get-FileHash -LiteralPath "$from\counters-runner.ps1" -Algorithm SHA256).Hash
 $real = New-Object -ComObject Schedule.Service
 $real.Connect()
 
@@ -119,7 +125,7 @@ function old_one($root = "$into\vtr-hyperv") {
   $global:fake.tasks['hyperv-runner'] = @{ xml = $old_task; rights = 'D:old'; enabled = $true; running = 0; as = '' }
 }
 function run_install($words = @{}) {
-  $all = @{ User = $me.Name; HyperV = $sha; Into = $into }
+  $all = @{ User = $me.Name; HyperV = $sha; Counters = $counters_sha; From = $from; Into = $into }
   if ($words.ContainsKey('Remove')) { $all = @{ Into = $into } }
   foreach ($key in $words.Keys) { $all[$key] = $words[$key] }
   $said = @()
@@ -128,20 +134,21 @@ function run_install($words = @{}) {
   $said | ForEach-Object { "       $_" }
   $script:names = @(Get-ChildItem -LiteralPath $into -Force | ForEach-Object { $_.Name } | Sort-Object) -join ' '
 }
-function is_new($folder) { (Get-FileHash -LiteralPath "$into\$folder\runner.ps1" -Algorithm SHA256).Hash -eq $sha }
+# Its folder, its name, and the hash of its runner.
+$three = @('vtr-hyperv', 'vtr-test', $sha), @('vtr-hyperv-databases', 'vtr-databases', $sha), @('vtr-counters', 'vtr-counters', $counters_sha)
 function check_installed {
-  check 'it says so' ($said -match 'done: both')
-  check 'both folders and no other' ($names -eq 'vtr-hyperv vtr-hyperv-databases')
-  check 'with the reviewed runner' ((is_new 'vtr-hyperv') -and (is_new 'vtr-hyperv-databases'))
-  $first = Get-Content -LiteralPath "$into\vtr-hyperv\config.json" -Raw | ConvertFrom-Json
-  $second = Get-Content -LiteralPath "$into\vtr-hyperv-databases\config.json" -Raw | ConvertFrom-Json
-  check 'each with its machine and its own folder for requests' ("$($first.vm) $($first.inbox) $($second.vm) $($second.inbox)" -eq "vtr-test $into\vtr-hyperv\in vtr-databases $into\vtr-hyperv-databases\in")
-  foreach ($one in 'vtr-hyperv', 'vtr-hyperv-databases') {
+  check 'it says so' ($said -match 'done: all three')
+  check 'three folders and no other' ($names -eq 'vtr-counters vtr-hyperv vtr-hyperv-databases')
+  foreach ($its in $three) {
+    $one = $its[0]
+    check "$one has the reviewed runner" ((Get-FileHash -LiteralPath "$into\$one\runner.ps1" -Algorithm SHA256).Hash -eq $its[2])
+    $config = Get-Content -LiteralPath "$into\$one\config.json" -Raw | ConvertFrom-Json
+    check 'its name, and its own folder for requests' ("$($config.vm) $($config.inbox)" -eq "$($its[1]) $into\$one\in")
     check "$one was tried, and keeps nothing of that but the answer" (@(Get-ChildItem "$into\$one\in").Name -eq 'keep' -and @(Get-ChildItem "$into\$one\out" -Filter 'install-*').Count -ge 1)
   }
   $its = $global:fake.tasks
-  check 'two tasks' ((@($its.Keys | Sort-Object) -join ' ') -eq 'hyperv-databases hyperv-runner')
-  foreach ($pair in @('hyperv-runner', 'vtr-hyperv', 75), @('hyperv-databases', 'vtr-hyperv-databases', 735)) {
+  check 'three tasks' ((@($its.Keys | Sort-Object) -join ' ') -eq 'counters-runner hyperv-databases hyperv-runner')
+  foreach ($pair in @('hyperv-runner', 'vtr-hyperv', 75), @('hyperv-databases', 'vtr-hyperv-databases', 735), @('counters-runner', 'vtr-counters', 20)) {
     $task = $its[$pair[0]]
     $xml = [xml]$task.xml
     check "$($pair[0]): the system runs its own copy, for its time" ($task.as -eq 'SYSTEM 5' -and $task.enabled -and $xml.Task.Actions.Exec.Arguments.EndsWith("-File `"$into\$($pair[1])\runner.ps1`"") -and $xml.Task.Settings.ExecutionTimeLimit -eq "PT$($pair[2])M")
@@ -161,8 +168,9 @@ function check_old_stays {
 function has_results { (Test-Path "$into\vtr-hyperv\out\r2") -and (Get-Content -LiteralPath "$into\vtr-hyperv\out\r1\console.txt") -eq 'said long ago' }
 
 # As in runner_check.ps1: what is looked for in the user's folders before the system's is named.
-foreach ($name in 'install.ps1', 'runner.ps1') {
-  $tree = [Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot $name), [ref]$null, [ref]$null)
+foreach ($name in 'install.ps1', 'files\runner.ps1', 'files\counters-runner.ps1') {
+  $path = $(if ($name -match 'files') { Join-Path $Folder $name } else { Join-Path $PSScriptRoot $name })
+  $tree = [Management.Automation.Language.Parser]::ParseFile($path, [ref]$null, [ref]$null)
   $set = $tree.Find({ $args[0] -is [Management.Automation.Language.AssignmentStatementAst] -and $args[0].Left.Extent.Text -eq '$env:PSModulePath' }, $true)
   $before = @($tree.FindAll({ $args[0] -is [Management.Automation.Language.CommandAst] -and $args[0].Extent.StartOffset -lt $set.Extent.EndOffset }, $true))
   check "$name`: no command before the folder of its modules is set" ($set -and -not $before.Count)
@@ -188,6 +196,8 @@ old_one "$into\vtr-hyperv.old"
 run_install @{ HyperV = 'ab' * 32 }
 check 'it says so' ($said -match 'not the file that was reviewed. Nothing was changed')
 check 'and that is true' ($names -eq 'vtr-hyperv.old' -and $global:fake.tasks['hyperv-runner'].enabled)
+run_install @{ Counters = 'ab' * 32 }
+check 'so for the counters'' runner' ($said -match 'counters-runner.ps1 is not the file' -and $names -eq 'vtr-hyperv.old')
 
 place 'for everybody'
 old_one
@@ -217,7 +227,7 @@ run_install
 check 'it says so before anything is changed' ($said -match 'no Default Switch.*is as it was')
 check_old_stays
 
-foreach ($task in 'hyperv-runner', 'hyperv-databases') {
+foreach ($task in 'hyperv-runner', 'hyperv-databases', 'counters-runner') {
   place "the scheduler refuses $task"
   old_one
   $global:fake.refuse = $task

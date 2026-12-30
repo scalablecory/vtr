@@ -102,8 +102,8 @@ What installing it gives away:
 
 It is no wall against a program of that user that wants an administrator's rights. While
 somebody says yes to Windows' question, whatever already runs as that user can meddle with
-what then starts, and Windows itself does not call that question a security boundary. What
-is kept is that nobody gets such rights by way of the runner, once it is installed.
+what then starts, and Windows itself does not call that question a security boundary. The
+runner is written so as not to be one way more.
 
 ## What the installed runner cannot do
 
@@ -131,16 +131,18 @@ line in the host's event log. Let it wait before each, and give the run a short
 
 ## Installing it
 
-Read `runner.ps1` and `install.ps1`. Then, in WSL:
+One line installs these two and the counters' runner of `tools/perf/uprof.py`
+(`.claude/skills/profile-uprof/setup.md` says what that one gives away). Read
+`runner.ps1`, `tools/perf/counters/runner.ps1` and `install.ps1`. Then, in WSL:
 
 ```sh
 tools/hyperv/install_line.py
 ```
 
-It copies both to `%LOCALAPPDATA%\vtr-install` and prints one line. Paste that into a
+It copies the three to `%LOCALAPPDATA%\vtr-install` and prints one line. Paste that into a
 PowerShell window of the user who will run images, and say yes when Windows asks. A second
 window installs, says what it did, and stays open until Enter. The line has the sha256 of
-both files, so a copy that was changed meanwhile does not run.
+each file, so a copy that was changed meanwhile does not run.
 
 A new version is installed the same way. It puts the new copies beside what is there, asks
 each whether it could run here, and only then lets them take the old ones' place. Then it
@@ -151,8 +153,8 @@ again does no harm. It refuses while a run goes on.
 Afterwards, as the user, `hv_run.py --check` and `hv_run.py --check --machine
 vtr-databases` ask the same and start no VM.
 
-`tools/hyperv/install_line.py --remove` prints the line that takes both tasks and both
-folders away, results included, and a VM of the runner's that a cut-off run left.
+`tools/hyperv/install_line.py --remove` prints the line that takes all three tasks and
+folders away, results included, and a VM or a recording that a cut-off run left.
 
 An installation from before 2026-12-30 read its requests from a folder of the user's,
 which nothing reads any more and which can be deleted.
@@ -177,7 +179,7 @@ which nothing reads any more and which can be deleted.
 - `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
   fake console: the order of the events, the console's resets and stalls, the clean-up. It
   does not show whether the real Hyper-V accepts each command.
-- `install.ps1`: installs both copies of it or removes them.
+- `install.ps1`: installs both copies of it and the counters' runner, or removes them.
 - `install_line.py`: prints the line that runs it. Tests:
   `tools/tests/test_install_line.py`.
 - `install_check.ps1`: runs that unelevated on Windows, by hand, against a fake scheduler

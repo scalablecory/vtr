@@ -27,7 +27,8 @@ WHO = ('[Console]::OutputEncoding=[Text.Encoding]::UTF8;'
        '[Security.Principal.WindowsIdentity]::GetCurrent().Name;'
        "[Environment]::GetFolderPath('LocalApplicationData')")
 # The installer's word for the hash of each runner, the name of its copy, and the runner.
-RUNNERS = (('-HyperV', 'runner.ps1', HERE / 'runner.ps1'),)
+RUNNERS = (('-HyperV', 'runner.ps1', HERE / 'runner.ps1'),
+           ('-Counters', 'counters-runner.ps1', HERE.parent / 'perf/counters/runner.ps1'))
 # First of all where modules come from, since the user's settings say so too. The bytes that were
 # compared are the ones that run. The window waits for Enter by itself: with -NoExit PowerShell
 # would load what the user has for typing in it.
