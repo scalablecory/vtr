@@ -346,30 +346,25 @@ count.
 
 What a program on Windows says to 127.0.0.1 of WSL goes through a relay of WSL's own. When
 much goes both ways at once on one connection, it stands still for good. A program with
-nothing of vtr's in it shows that (`benchmarks/suite/servers/beside/relay_try.py`, 3.6
-million questions to memcached, 2026-12-30). Runs that stood still, by the questions of 89
+nothing of vtr's in it showed that (`relay_try.py` at d24616f74, 3.6 million questions to
+memcached on one connection, 2026-12-30). Runs that stood still, by the questions of 89
 bytes that had no answer yet:
 
-| Without an answer at most | One connection | One for each way |
+| Without an answer at most | Windows' 127.0.0.1 | WSL's own address |
 |---|---|---|
 | 4,000 | 0 of 4 | not tried |
 | 10,000 | 1 of 4 | not tried |
-| 18,000 | 4 of 4 | 0 of 4 |
-| 40,000 | 4 of 4 | 0 of 4 |
+| 18,000 | 6 of 6 | 0 of 2 (3.3 s for all) |
+| 40,000 | 6 of 6 | 0 of 2 (1.9 and 2.0 s) |
 
-A program at WSL's end alone, on one connection, did not help (4 of 4 and 4 of 4). So on
-Hyper-V the joiner has a connection for each way, and `each_way.py` puts them together.
+One question alone took 99 to 121 us at WSL's own address and 168 to 183 us at Windows'
+127.0.0.1. So the databases listen on that address when servers on Windows or a machine
+use them, and every server calls them there itself.
 
-- **Its price.** One question alone takes 250 us and not 165. For 270,000 questions in 12
-  s it computed 0.8 s when 32 came together, 3.6 s by fives and 8.2 s one by one;
-  memcached itself 0.6, 1.7 and 3.5 s. All of it counts to the databases.
-- **PostgreSQL's connections** stay as they are: vtr has at most 64 statements under way
-  on one (`libraries/net/postgres/README.md`), far below the 4,000 that passed.
-- **The servers on Windows** call WSL over the same relay. Of the three only vtr's shares
-  one connection to memcached among all requests, and its row with 10,000 connections
-  passed. If a run there says "not the cache's usual work": give it `each_way.py` too, by
-  a joiner on Windows for all three servers alike, or by a connection for each way in the
-  shop itself.
+Until 2026-12-30 programs of the suite stood on that way for the machine on Hyper-V: a
+joiner on Windows and `each_way.py` in WSL. They were taken out by the owner's word of
+that day: "i don't want a proxy. don't do that.", and "this is a benchmark, i can't
+believe you would taint it like that."
 
 ## What fills a machine on Hyper-V
 
@@ -491,9 +486,6 @@ also spoils the numbers.
   it. Its times are not comparable with the programs' until it can.
 - That machine ends early only by a line on its console: one that hangs stays for the 30
   minutes that it was started for.
-- Without a test: `beside.exe join` ends a connection when nobody confirmed its bytes for
-  10 s; it ends itself with a message after a fault of its own; and it ends the connection
-  that ends the machine plainly, since a reset can overtake the letter.
 
 ## How every program is to end with the suite
 

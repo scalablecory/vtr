@@ -70,6 +70,7 @@ class Shop:
     lacks_rows = False  # at the server's start, 50 of those that it may keep then
     processors_there = None  # on Windows, by its numbers; None: as many as this program has
     key = None  # the server's, a file's name
+    relays = ()  # before PostgreSQL and memcached; none: the server calls those themselves
 
     def __init__(self, command, way='http1', settings=None):
         """`settings` are PostgreSQL's, beside the suite's own."""
@@ -80,8 +81,11 @@ class Shop:
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
-        self.relay = asking.Relay(self.data.postgres)
-        self.cache_relay = asking.Relay(self.data.memcached)
+        if self.on_windows:
+            self.data.open_to_windows()
+        self.relay = asking.Relay(self.data.postgres, self.data.host)
+        self.cache_relay = asking.Relay(self.data.memcached, self.data.host)
+        self.relays = self.relay, self.cache_relay
         self.port, self.safe_port = database.free_port(), database.free_port()
         self.clear_port = database.free_port()
         self.certificate = os.path.join(self.data.sockets, 'server.pem')
@@ -115,7 +119,7 @@ class Shop:
                                      (self.port, self.clear_port, self.safe_port))
                 files = self.certificate, key
             command = [*self.command, '--listen', http,
-                       *self.data.for_a_server(self.relay.port, self.cache_relay.port),
+                       *self.data.for_a_server(*(relay.port for relay in self.relays)),
                        *(() if '--connections' in self.command else self.settings),
                        '--listen-tls', safe,
                        '--certificate', files[0], '--key', files[1]]
@@ -223,8 +227,8 @@ class Shop:
         if self.on_windows and self.key:
             with contextlib.suppress(FileNotFoundError):
                 os.remove(self.key)
-        self.relay.close()
-        self.cache_relay.close()
+        for relay in self.relays:
+            relay.close()
         self.data.stop()
 
     def ask(self, method, path, token=None, body=None, head=None):

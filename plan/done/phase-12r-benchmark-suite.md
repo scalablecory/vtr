@@ -136,6 +136,12 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         Windows.
   - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
         (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
+  - [x] The joiner asked memcached over a connection for each way (`each_way_test`), since
+        [WSL's relay stands
+        still](../adhoc/phase-12r-details.md#wsls-relay-stands-still).
+  - The joiner, its tests, `each_way.py`, `--parked` and `made_up_machine.py` were taken
+    out on 2026-12-30, by the owner's word of that day: "i don't want a proxy. don't do
+    that." The machine calls the databases itself.
 - Under "Every server, way and call works once":
   - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
         whole way with each on Linux.

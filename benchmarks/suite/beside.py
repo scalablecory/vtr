@@ -2,8 +2,8 @@
 
 It listens on 127.0.0.1 of Windows, which WSL cannot reach, and no port is opened for it. So
 servers/beside/Beside.cs starts it there and carries every connection over its own standard input
-and output; here they are ports of 127.0.0.1 again. The other way needs nothing: Windows lets its
-programs reach what listens on 127.0.0.1 of WSL.
+and output; here they are ports of 127.0.0.1 again. The other way needs nothing: Windows' programs
+reach what listens on WSL's own address, as the databases do then (database.open_to_windows).
 
 That is for what a server answers, never for how fast: a measured one is asked on Windows itself,
 at its own ports (Server.there), by the load tool that run() starts there.
