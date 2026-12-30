@@ -303,8 +303,8 @@ private:
       return nullptr;
   }
 
-  // Has the socket hold `datagrams_held`, and tells the person when it holds fewer: a new socket has
-  // room for a few, and all clients share this one. Each core's own socket is asked itself, any
+  // Has the socket hold `datagrams_held`, and tells the person when it holds fewer: a new socket
+  // has room for a few, and all clients share this one. Each core's own socket is asked itself, any
   // other by its network. One that has no such call does not compile, since nothing else would say
   // why the clients of a crowd find nobody.
   template <class Tell>
@@ -314,10 +314,11 @@ private:
     if constexpr (requires { socket_.hold_datagrams(datagrams_held, room); }) {
       fewer = socket_.hold_datagrams(datagrams_held, room);
     } else {
-      static_assert(requires { net.hold_datagrams(socket_, datagrams_held, room); },
-                    "web::h3: this network has no hold_datagrams(socket, bytes, room) "
-                    "(vtr/net/network.hpp), so its socket would lose most clients of a crowd; a "
-                    "class around a network passes the call on");
+      static_assert(
+          requires { net.hold_datagrams(socket_, datagrams_held, room); },
+          "web::h3: this network has no hold_datagrams(socket, bytes, room) "
+          "(vtr/net/network.hpp), so its socket would lose most clients of a crowd; a "
+          "class around a network passes the call on");
       fewer = net.hold_datagrams(socket_, datagrams_held, room);
     }
     if (!fewer.empty())
