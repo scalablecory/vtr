@@ -5,7 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - The contract suite has a case for `hold_datagrams`, which every network with sockets of
-  its own has: 100 datagrams that come while the program is busy are all there, in order.
+  its own has: 300 datagrams that come while the program is busy, more than a new socket
+  holds on any system, are all there, in order, or the network has said that it holds
+  fewer.
 Usage guide unchanged: a server's library asks, and a program does not.
 - `on_core::bind_beside`: a UDP socket for each core at the port of a listener that all
   have. `testing/shared_port_contract.hpp` is the suite of such sockets.
