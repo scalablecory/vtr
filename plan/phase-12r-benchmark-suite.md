@@ -175,7 +175,9 @@ for each core. For the owner: point it at any server and read the table.
           went wrong in the 16 cells tried, 2,000 connections among them.
     - [ ] `tools/hyperv/` cannot bind the machine to processors, nor end one that hangs
           ([detail](adhoc/phase-12r-details.md#what-the-check-does-not-show-yet)).
-  - [x] The long run, as one of a minute (`suite_long.py --try`), with all three servers.
+  - [x] The long run, as a trial of 3 minutes (`suite_long.py --try`), with each server on
+        Linux and Windows ([what it saw](adhoc/phase-12r-details.md#the-long-run-before-its-20-minutes)).
+    - [ ] Its 20 minutes with each server, without `--try`.
   - [x] One command from a fresh checkout to the page: `suite_all.py`
         ([the page for the Linux computer](briefs/linux-baseline.md)).
     - [ ] On a second computer, with a .NET SDK of Linux, and both measuring steps at
@@ -192,7 +194,8 @@ for each core. For the owner: point it at any server and read the table.
         will be used is printed first;
   - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
         of the run, no program that it started is left on either side.
-  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
+  - [x] with Tokio's and ASP.NET Core's server too, on both systems.
+  - [ ] Not tried with `wsl --shutdown`, which would end everybody's work.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.

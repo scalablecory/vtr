@@ -75,8 +75,13 @@ def on_windows():
     said = subprocess.run([SYSTEM + 'WindowsPowerShell/v1.0/powershell.exe', '-NoProfile',
                            '-Command', ASK_WINDOWS], stdin=subprocess.DEVNULL, text=True,
                           capture_output=True, check=True, cwd='/mnt/c', errors='replace').stdout
-    lines = [line.split(None, 2) for line in said.splitlines() if line.strip()]
-    return {int(number): (int(given), path) for number, given, path in lines}
+    return those_that_run(said)
+
+
+def those_that_run(said):
+    """One that ends while it is asked has a line without its processors or its path."""
+    lines = [re.fullmatch(r'(\d+) (\d+) (\S.*)', line.strip()) for line in said.splitlines()]
+    return {int(its[1]): (int(its[2]), its[3]) for its in lines if its}
 
 
 def outside(threads, given):

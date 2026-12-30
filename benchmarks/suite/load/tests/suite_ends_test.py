@@ -117,6 +117,11 @@ class Test(unittest.TestCase):
         self.assertTrue(suite_ends.runs('/a/shop --listen 1', '/a/shop'))
         self.assertFalse(suite_ends.runs('suite.py --program tokio=/a/shop', '/a/shop'))
 
+    def test_a_program_of_windows_that_ends_while_it_is_asked_is_left_out(self):
+        self.assertEqual(suite_ends.those_that_run(
+            '12 85 C:\\a b\\shop.exe\r\n\r\n13  C:\\Program Files\\x.exe\r\n14 5 \r\n'
+            '15 1 C:\\load.exe\r\n'), {12: (85, 'C:\\a b\\shop.exe'), 15: (1, 'C:\\load.exe')})
+
     def test_a_shell_with_too_few_processors_is_told_so_at_the_start(self):
         done = subprocess.run(
             [*self.words('load')['words']], capture_output=True, text=True, check=False,
