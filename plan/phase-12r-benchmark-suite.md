@@ -207,9 +207,17 @@ for each core. For the owner: point it at any server and read the table.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
           2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
+          Since then a server that was clearly full gets four looks, not two, before it
+          counts as held up. No whole table has been made with that.
     - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
           by two ways, and vtr's by four took 11.9 alone.
   - [ ] Columns for the shop as an image.
+    - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+          `beside.exe join` calls both, and two secrets come before a database is called
+          (`join_test.py`, against a machine that is made up).
+    - [ ] The same with the image: it takes no parked connections yet.
+    - [ ] Without a test: `beside.exe join` ends a connection when nobody confirmed its
+          bytes for 10 s, and ends itself with a message after a fault of its own.
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
