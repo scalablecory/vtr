@@ -196,11 +196,12 @@ TEST_CASE(
 }
 
 TEST_CASE("every core: neither starves at a card with more places than are counted") {
-  static constexpr std::array passes{100_us};
   for (const std::size_t places : {card_shares::most, card_shares::most + 1, std::size_t{6000}})
     for (const std::size_t cores : {std::size_t{2}, std::size_t{4}, std::size_t{8}})
-      runs_fairly(cores, {.promised = places, .on_cable = 1200_ns, .room = places},
-                  sends::datagrams, passes, 100_ms, 5_ms);
+      for (const sends what : {sends::tcp, sends::datagrams})
+        for (const time::duration every : {13_us, 100_us, 250_us})
+          runs_fairly(cores, {.promised = places, .on_cable = 1200_ns, .room = places}, what,
+                      {&every, 1}, 100_ms, 5_ms); // a full card has work for 4.9 ms
 }
 
 TEST_CASE("every core: neither starves at a card that sends all it has in a third of a "
