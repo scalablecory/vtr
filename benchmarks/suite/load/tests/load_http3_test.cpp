@@ -433,6 +433,24 @@ TEST_CASE("load: the first look by HTTP/3 sends the page's address and headers")
   CHECK_EQ(seen.fields, "x-me: 1\n");
 }
 
+TEST_CASE("load: silence by QUIC is told with the datagrams that had no answer, sent again too") {
+  http3_behaviour how;
+  how.loses_each = 1; // it hears all, and nothing that it says arrives
+  http3_served seen;
+  const looked told = look({"https://localhost:8443/", "--http3"}, how, seen);
+  REQUIRE(!told);
+  // At once, after a second and after two more, two of them each time but the first (RFC 9002 6.2).
+  CHECK(has(told.error(), "localhost:8443: nobody answers there: "));
+  CHECK(has(told.error(), " datagrams got no answer in 5 seconds. Perhaps it does not speak HTTP/3 "
+                          "here. Without --http3 "));
+  CHECK(!has(told.error(), "there: 0 "));
+  CHECK(!has(told.error(), "there: 1 "));
+  CHECK_EQ(load::detail::how_silent({.sent = 1, .came = 0}),
+           "nobody answers there: 1 datagram got no answer in 5 seconds");
+  CHECK_EQ(load::detail::how_silent({.sent = 3, .came = 2}),
+           "the handshake did not end in 5 seconds: 3 datagrams went there, and 2 came back");
+}
+
 TEST_CASE("load: more at once than a server of HTTP/3 takes is refused with its number") {
   http3_served seen;
   http3_behaviour how;
