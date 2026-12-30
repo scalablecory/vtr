@@ -143,8 +143,11 @@ for each core. For the owner: point it at any server and read the table.
     on Tokio and ASP.NET Core, each on one processor.
   - [x] A table for Windows (--windows). (done: plan/done/phase-12r-benchmark-suite.md)
     - [x] vtr's shares by HTTPS all worked in the whole table of 2026-12-30.
-    - [ ] Tokio's server stands still for some 190 ms
-          ([numbers](adhoc/phase-12r-details.md#tokio-stands-still-on-windows)).
+    - [x] The standstill of some 190 ms at Tokio's server is
+          [Windows'](adhoc/phase-12r-details.md#tokio-stands-still-on-windows).
+      - [ ] `suite.py` measures there at normal priority, and its page says so.
+      - [ ] The load tool says there which run was hit.
+      - [ ] One run of ASP.NET Core with an answer of 768 ms is not explained.
     - [x] The servers call the databases at WSL's own address, since [WSL's relay stands
           still](adhoc/phase-12r-details.md#wsls-relay-stands-still).
     - [ ] The whole table takes more than its limit of ten minutes, on Linux too
@@ -367,11 +370,12 @@ for each core. For the owner: point it at any server and read the table.
         same version before the two are compared.
   - [ ] No test sees that all UDP sockets are open before the first request (tried by
     hand).
-- [ ] Not explained, on Windows
-  ([rates](adhoc/phase-12r-details.md#open-in-the-two-servers)):
-  - [ ] a call beside the password hashes that took as long as they;
-  - [ ] a wrong password that took more work than an unknown email;
-  - [ ] a run of that case without a verdict.
+- [ ] Faults of the cases on Windows
+  ([numbers](adhoc/phase-12r-details.md#open-in-the-two-servers)):
+  - [x] a call beside the password hashes waited in our own `beside.py`;
+  - [ ] ASP.NET Core failed that case once after its repair: not explained;
+  - [x] a wrong password took more work: .NET compiled beside it;
+  - [x] a run without a verdict leaves its output (`conformance_output_test`).
 - [x] Each of the two read once by somebody who has not written it (2026-12-28), with the questions... (done: plan/done/phase-12r-benchmark-suite.md)
   - [ ] The load tool's side of the last: whoever starts ASP.NET Core's server for a run
         calls `processors.py` with its number once it listens and again after the first
@@ -379,21 +383,18 @@ for each core. For the owner: point it at any server and read the table.
 - [ ] The number of connections of each found ("How each server reaches its databases"),
       and the three counts of it on the page.
   - [x] The search for the settings of each: `benchmarks/suite/connections.py` tries them
-        in the same way for each server and writes them for `suite.py --settings`.
-  - [ ] The shops' search goes by `browse` alone. For Tokio also `--lent` for each mix: with
+        by one rule for each server, over TechEmpower's calls too
+        ([details](adhoc/phase-12r-details.md#how-each-server-reaches-its-databases)).
+    - [ ] The rule's 3 % are chosen: see on the first quiet run how much equal starts differ.
+    - [ ] The search itself on a quiet computer, before any number of TechEmpower's rows.
+  - [ ] The shops' goes by `browse` alone. For Tokio also `--lent` for each mix: with
         orders alone ASP.NET Core uses all 100, and Tokio's server a quarter or half.
-  - [x] It looks over TechEmpower's four calls that ask PostgreSQL for ASP.NET Core and
-        vtr, with 18 and 100 in its list. Tokio keeps its entry's, one for each processor.
-  - [x] One rule for all: the fastest, and among those within 3 % of it the lowest P99.
-    - [ ] The 3 % are chosen: see on the first quiet run how much equal starts differ
-          ([details](adhoc/phase-12r-details.md#how-each-server-reaches-its-databases)).
-  - [ ] The search itself, on a quiet computer: part of the baseline, and no number of
-        TechEmpower's rows counts before it.
   - [x] Tokio's sign-ins and sign-outs are written on the lent connections, since their
         commits held up the reads that shared one with them (a reader's finding,
         2026-12-29; not measured against the other way).
-  - [ ] A client that leaves Tokio's server while it writes: its lent connection
+  - [x] A client that leaves Tokio's server while it writes holds up nobody
         ([details](adhoc/phase-12r-details.md#open-in-the-two-servers)).
+    - [ ] At the other two, who left before its turn takes it.
 - [ ] The page of these two, on Linux and on Windows, by TLS and in plain HTTP, with 5 %
       of sessions that memcached does not have, and the share that it measured.
   - [ ] A call without a token beside `/me`, which shows what
