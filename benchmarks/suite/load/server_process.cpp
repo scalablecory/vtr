@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <sstream>
 
 namespace load {
 namespace {
@@ -36,6 +37,56 @@ bool tells_nothing(std::string_view value) {
 }
 
 } // namespace
+
+std::optional<look_from_wsl> read_look(std::string_view text) {
+  look_from_wsl out;
+  std::uint64_t shared = 0; // counts once, as the largest of them
+  std::istringstream lines{std::string(text)};
+  for (std::string line; std::getline(lines, line);) {
+    std::istringstream words(line);
+    std::string kind;
+    words >> kind;
+    int number = 0;
+    std::int64_t computed = 0;
+    std::int64_t more = 0;
+    if (kind == "at") {
+      words >> out.times.at_ns;
+    } else if (kind == "process") {
+      std::uint64_t memory = 0;
+      std::uint64_t shares = 0;
+      std::uint64_t files = 0;
+      words >> number >> computed >> more >> memory >> shares >> files;
+      out.times.processes[number] = {vtr::time::nanoseconds(computed),
+                                     vtr::time::nanoseconds(more)};
+      out.holds.memory += memory;
+      out.holds.files += files;
+      shared = std::max(shared, shares);
+    } else if (kind == "thread") {
+      int process = 0;
+      words >> number >> process >> computed >> more;
+      out.times.threads[number] = {vtr::time::nanoseconds(computed), vtr::time::nanoseconds(more)};
+      std::string all;
+      words >> all;
+      processor_set may;
+      std::istringstream each(all);
+      for (std::string one; std::getline(each, one, ',');) {
+        std::size_t processor = may.size();
+        if (!(std::istringstream(one) >> processor) || processor >= may.size())
+          return std::nullopt;
+        may[processor] = true;
+      }
+      (number == process ? out.first : out.others).push_back(may);
+    } else {
+      return std::nullopt;
+    }
+    if (words.fail())
+      return std::nullopt;
+  }
+  if (out.times.at_ns == 0 || out.first.empty())
+    return std::nullopt;
+  out.holds.memory += shared;
+  return out;
+}
 
 std::string numbers_text(const processor_set& which) {
   std::string out;

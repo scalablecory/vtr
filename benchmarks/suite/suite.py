@@ -6,6 +6,7 @@
   suite.py FOLDER --division 1/2/4 --ways http1,https
                                     # processors of the server, the load tool and the databases;
                                     # these two ways take about two hours
+  suite.py FOLDER --windows         # servers and load tool as programs of Windows (on_windows.py)
 
 The same command goes on in a folder that was begun: what is there is not measured again, and when
 all is there it only makes the page (FOLDER/page.txt, and on the screen). Ctrl+C ends it with all
@@ -48,7 +49,9 @@ import built  # noqa: E402
 import conformance  # noqa: E402
 import database  # noqa: E402
 import lock  # noqa: E402
+import on_windows  # noqa: E402
 import processors  # noqa: E402
+import programs  # noqa: E402
 import readable  # noqa: E402
 import suite_page  # noqa: E402
 import warming  # noqa: E402
@@ -86,6 +89,14 @@ SERVERS = {
     'aspnet': Server('build/suite/aspnet/publish/shop/release_linux-x64/shop',
                      tuple(suite_page.WAYS)),
 }
+
+
+def take_windows():
+    """From here on the load tool and the servers are the programs of Windows."""
+    global LOAD  # noqa: PLW0603 - one run of this program has one system
+    LOAD = on_windows.LOAD
+    for name, its in SERVERS.items():
+        its.program = programs.of_row(name, 'browse', windows=True).program
 
 
 def core_of(processor):
@@ -157,7 +168,8 @@ class Measured(conformance.Shop):
 
     def __init__(self, command, way, division, cold):  # noqa: super().__init__ is left out
         self.data = Apart(division.databases, cold)
-        self.command, self.way, self.on_windows, self.server = command, way, False, None
+        self.command, self.way, self.server = command, way, None
+        self.on_windows, self.processors_there = command[0].endswith('.exe'), division.server
         self.relay, self.cache_relay = (types.SimpleNamespace(port=port, close=lambda: None)
                                         for port in (self.data.postgres, self.data.memcached))
         self.port, self.safe_port, self.clear_port = (database.free_port() for _ in range(3))
@@ -166,6 +178,8 @@ class Measured(conformance.Shop):
 
     def address(self, way):
         """What the load tool is told to ask it this way."""
+        if self.on_windows:
+            return on_windows.address(self, way)
         safe = ['https://127.0.0.1:%d' % self.safe_port, '--trust', self.certificate]
         return {'http1': ['http://127.0.0.1:%d' % self.port], 'https': safe,
                 'h2c': ['http://127.0.0.1:%d' % self.clear_port, '--http2'],
@@ -208,11 +222,13 @@ def last_line(name):
 
 def not_built(program):
     """Why a program of vtr's own build is not of the sources that are there; empty: it is."""
-    how = 'tools/check.py build -p linux-clang ' + os.path.basename(program)
+    tree = on_windows.TREE if program.endswith('.exe') else TREE
+    how = 'tools/check.py build -p %s %s' % (
+        os.path.basename(tree), os.path.basename(program).removesuffix('.exe'))
     if not os.path.exists(os.path.join(ROOT, program)):
         return '%s is not there: %s' % (program, how)
-    said = subprocess.run(['ninja', '-C', os.path.join(ROOT, TREE), '-n',
-                           os.path.relpath(program, TREE)],
+    said = subprocess.run(['ninja', '-C', os.path.join(ROOT, tree), '-n',
+                           os.path.relpath(program, tree)],
                           capture_output=True, text=True, check=False)
     return '' if 'no work to do' in said.stdout else (
         '%s is not of the sources that are there now: %s' % (program, how))
@@ -338,6 +354,7 @@ class Suite:
                       for name in servers}
         self.starts, self.programs, self.elsewhere = starts, programs, elsewhere
         self.load = os.path.join(ROOT, LOAD)
+        self.on_windows = LOAD == on_windows.LOAD
         self.judged = os.path.join(HERE, 'judged.json')
         # The sessions that no cache has. The longest warm-up and the search for the rates may need
         # these; the starts get as many as they will use (cold_of).
@@ -504,8 +521,17 @@ class Suite:
     def call_load(self, shop, way, said, options, patience=None):
         """The load tool's exit status. Every call of it goes through here, and every start of a
         server through running(). Raises subprocess.TimeoutExpired."""
+        if self.on_windows:
+            return on_windows.call_load(self.load, self.division.tool,
+                                        [*shop.address(way), *options], said, patience)
         return subprocess.run([self.load, *shop.address(way), *options], stdout=said, stderr=said,
                               stdin=subprocess.DEVNULL, check=False, timeout=patience).returncode
+
+    def strayed(self, shop):
+        """Whether a thread of the server may run on processors that it was not given."""
+        if self.on_windows:
+            return shop.server.strays() != 0
+        return bool(processors.strays(shop.server.pid, set(self.division.server)))
 
     def warm(self, name, shop, ways, base):
         """Puts full load on the server, by all these ways at once, until it no longer gets faster
@@ -588,8 +614,7 @@ class Suite:
                     if why := self.one_row(name, shop, '%s-%s' % (base, row), way, rate):
                         note['failed'] = why
                         break
-                if not note['failed'] and processors.strays(shop.server.pid,
-                                                            set(self.division.server)):
+                if not note['failed'] and self.strayed(shop):
                     note['failed'] = 'a thread of it left its processors'
         except database.Missing as why:
             note['failed'] = 'it did not start: %s' % str(why).splitlines()[0]
@@ -675,6 +700,8 @@ class Suite:
             out.starts[name] = [self.start_of(name, turn) for turn in range(self.starts)]
             out.about[name] = list(about(programs['servers'][name],
                                          {} if name in self.elsewhere else judged.get(name, {})))
+        if self.on_windows:
+            out.said.append(on_windows.PLACE)
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -780,12 +807,16 @@ def options_of(about_it):
                         help='a server that was built elsewhere')
     parser.add_argument('--settings', metavar='FILE',
                         help='the arguments and environment of each server, as JSON')
+    parser.add_argument('--windows', action='store_true',
+                        help='the servers and the load tool are programs of Windows')
     return parser
 
 
 def made_of(said):
     """What both take of those options: the folder, the division, the servers, their programs,
     those of them that were built elsewhere, and their settings."""
+    if said.windows:
+        take_windows()
     programs = {name: os.path.join(ROOT, its.program) for name, its in SERVERS.items()}
     elsewhere = []
     for each in said.program:

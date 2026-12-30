@@ -60,6 +60,8 @@ if(WIN32)
   endif()
   add_subdirectory(tests/windows)
   add_subdirectory(tests/consumer)
+  add_subdirectory(benchmarks/suite/load "${CMAKE_BINARY_DIR}/vtr/load")
+  add_subdirectory(benchmarks/suite/servers/vtr "${CMAKE_BINARY_DIR}/vtr/shop")
   return()
 endif()
 

@@ -27,9 +27,19 @@ struct most_connections {
 void wake_on_time() noexcept;
 
 // A UDP socket is to hold up to 4 MB of datagrams that nobody has read yet, or as much as the
-// system lets a program have.
-void hold_more(int socket) noexcept;
-// Datagrams that came to it when it was full, since it was opened.
-[[nodiscard]] std::uint64_t dropped_by(int socket) noexcept;
+// system lets a program have. `socket` is its number, a file's on Linux and a handle's on Windows.
+void hold_more(std::intptr_t socket) noexcept;
+// Datagrams that came to it when it was full, since it was opened. 0 on Windows, which tells
+// nobody.
+[[nodiscard]] std::uint64_t dropped_by(std::intptr_t socket) noexcept;
+
+// Whether connections that this side closes leave the system without ports for a while. Windows
+// has 16,384, and gives one again after two minutes, to a browser too. There the tool ends its
+// connections by a reset, once all that it asked for on them was answered or given up.
+#ifdef _WIN32
+inline constexpr bool ports_are_few = true;
+#else
+inline constexpr bool ports_are_few = false;
+#endif
 
 } // namespace load
