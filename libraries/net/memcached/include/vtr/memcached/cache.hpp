@@ -38,8 +38,10 @@
 // answer for that long and said nothing, no call waits until it says something: who asks ten times
 // one after the other waits once for a server that stands still. When it has completed no answer
 // for a second more its connection is ended, and another one is tried every second or two, for
-// which nobody waits. One that is only slow keeps it; it is asked nothing while it is a second
-// behind.
+// which nobody waits. One that is only slow keeps it. While its oldest answer is late, `get` and
+// `find` are a miss at once, since their answers would be late too; they ask again as soon as that
+// one has come. A fill and a removal are sent until it is a second later still. So a cache whose
+// server is always further away than `within` hardly ever finds anything: give it more.
 //
 // All calls of a core share one connection, on which many are on their way at once, each answered
 // by itself. The first call opens it. A cache belongs to one core. It ends before its network and
