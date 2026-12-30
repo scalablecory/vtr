@@ -550,6 +550,22 @@ def at_once(own):
     return min(len(own), place.SETS) if place.of() else len(own)
 
 
+def run_part(command, name, more):
+    """Its exit status; what it says goes into the file `name`. A person also hears at once that it
+    waits for another program."""
+    with open(name, 'w', encoding='utf-8') as out, open(name, encoding='utf-8') as said:
+        with subprocess.Popen(command, stdout=out, stderr=out, stdin=subprocess.DEVNULL,
+                              env={**os.environ, **more}) as part:
+            while True:
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    part.wait(1)
+                for line in said:
+                    if line.startswith(database.WAITS):
+                        print(line, end='', file=sys.stderr, flush=True)
+                if part.returncode is not None:
+                    return part.returncode
+
+
 def run_parts(said, servers, many):
     """All servers, as many beside each other as there are lanes."""
     free = list(range(many))
@@ -557,15 +573,12 @@ def run_parts(said, servers, many):
     def one(name):
         i = free.pop()
         try:
-            with open(os.path.join(said.folder, 'part-%s.txt' % name), 'w',
-                      encoding='utf-8') as out:
-                began = time.monotonic()
-                code = subprocess.run(
-                    words_of(said, name, i), stdout=out, stderr=out, stdin=subprocess.DEVNULL,
-                    env={**os.environ, 'VTR_BENCH': bench_of(name)}, check=False).returncode
+            out = os.path.join(said.folder, 'part-%s.txt' % name)
+            began = time.monotonic()
+            code = run_part(words_of(said, name, i), out, {'VTR_BENCH': bench_of(name)})
             print('%s: %.0f s%s' % (
                 suite_page.TITLES[name], time.monotonic() - began, '' if code == 0 else
-                ', and it broke off: ' + suite.last_line(out.name)), flush=True)
+                ', and it broke off: ' + suite.last_line(out)), flush=True)
             return code == 0
         finally:
             free.append(i)

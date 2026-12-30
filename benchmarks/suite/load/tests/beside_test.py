@@ -42,7 +42,7 @@ class Test(unittest.TestCase):
         self.started, real = [], subprocess.Popen
 
         def start(words, **options):
-            self.words = words
+            self.words, self.passed_on = words, options['env']['WSLENV']
             self.started.append(real([sys.executable, '-c', self.program],
                                      **{**options, 'cwd': None}))
             return self.started[-1]
@@ -103,6 +103,11 @@ class Test(unittest.TestCase):
             self.program = 'pass'
             beside.run('load.exe', [], [4, 6], timeout=20)
             self.assertEqual(self.words[1:3], ['run', says])
+
+    def test_what_the_tool_asks_here_again_finds_the_databases_of_this_run(self):
+        self.program = 'pass'
+        beside.run('load.exe', [], [4], timeout=20)
+        self.assertEqual(self.passed_on, 'VTR_BENCH:VTR_DATABASES')
 
 
 if __name__ == '__main__':

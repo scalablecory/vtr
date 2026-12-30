@@ -4,6 +4,8 @@ on which addresses ../../database.py lets them listen. No database and no server
 
 Usage: databases_test.py
 """
+import contextlib
+import io
 import os
 import socket
 import sys
@@ -160,6 +162,32 @@ class Test(unittest.TestCase):
                 self.assertEqual(both.memcached, port)
                 both.stop()
             database.refuse_taken(ELSEWHERE, (port,))  # free again
+
+
+class Lock(unittest.TestCase):
+    def test_who_waits_says_so_once_and_gets_it_when_the_other_has_ended(self):
+        name = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), 'lock')
+        other, said = database.lock(name, 'it'), io.StringIO()
+        with (mock.patch.object(database.time, 'sleep') as slept,
+              contextlib.redirect_stderr(said)):
+            slept.side_effect = lambda _: slept.call_count == 2 and other.close()
+            database.lock(name, 'it').close()
+        self.assertEqual(slept.call_count, 2)
+        self.assertEqual(said.getvalue(),
+                         'waiting for another program: it has it; 120 s at most\n')
+
+    def test_it_waits_as_long_as_it_says_and_no_longer(self):
+        name = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), 'lock')
+        now = [1000]
+
+        def sleep(seconds):
+            now[0] += seconds
+        with (mock.patch.object(database, 'time', types.SimpleNamespace(
+                monotonic=lambda: now[0], sleep=sleep)), database.lock(name, 'it'),
+              contextlib.redirect_stderr(io.StringIO()),
+              self.assertRaisesRegex(database.Missing, 'has it, and had for 120 s')):
+            database.lock(name, 'it')
+        self.assertEqual(now[0], 1120.5)  # the first look after them
 
 
 class OwnAddress(unittest.TestCase):

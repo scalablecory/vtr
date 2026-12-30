@@ -136,6 +136,7 @@ class Taking(unittest.TestCase):
         self.folder = self.enterContext(tempfile.TemporaryDirectory(prefix='place-test-'))
         self.enterContext(mock.patch.dict(os.environ))
         os.environ.pop(place.NOTE, None)
+        self.enterContext(mock.patch.object(place, 'LOCKS', self.folder))
 
     def test_a_machine_that_the_servers_cannot_reach_is_refused(self):
         for name, windows, words in (
@@ -158,6 +159,29 @@ class Taking(unittest.TestCase):
         self.assertEqual(said.stdout.splitlines(), [
             'started vtr-databases', 'at 172.20.0.7 with Linux 6.8', 'ended with a fault'],
             said.stderr)
+
+    def test_a_machine_that_another_program_has_is_waited_for_by_its_name(self):
+        pathlib.Path(self.folder, 'databases.vhdx').touch()
+        self.enterContext(mock.patch.object(database, 'PATIENCE', 0))
+        started = self.enterContext(mock.patch.object(place, 'machine_of', side_effect=OSError))
+        name = 'vtr-%d-vtr-test.lock' % os.getuid()
+        with database.lock(os.path.join(self.folder, name), 'it'), contextlib.redirect_stderr(
+                io.StringIO()):
+            with self.assertRaisesRegex(database.Missing, 'another program has the machine vtr-t'):
+                place.take('vtr-test', True, self.folder)
+            started.assert_not_called()
+            for other, windows in (('vtr-databases', True), ('qemu', False)):
+                with self.assertRaises(OSError):
+                    place.take(other, windows, self.folder)
+        for each in place.held:
+            each.close()
+        place.held.clear()
+
+    def test_nobody_waits_there_for_the_databases_in_wsl(self):
+        self.enterContext(mock.patch.dict(os.environ, VTR_BENCH='/bench/check-tokio'))
+        self.assertEqual(database.run_folder(), '/bench/check-tokio/run')
+        self.note()
+        self.assertEqual(database.run_folder(), os.path.join(self.folder, 'run-check-tokio'))
 
     def note(self, **more):
         """As take() leaves one."""
@@ -264,6 +288,7 @@ def machine_of(name, folder):
     print('started', name, flush=True)
     return Machine(), None
 place.machine_of = machine_of
+place.LOCKS = sys.argv[1]
 place.take('vtr-databases', True, sys.argv[1])
 subprocess.run([sys.executable, '-c', """
 import place

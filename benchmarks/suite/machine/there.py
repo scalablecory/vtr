@@ -44,7 +44,7 @@ class Databases(database.Databases):
         return '%s,%s' % (database.LOCAL, self.address)
 
     def start(self):
-        """Where another program has this folder's databases, it waits as for those in WSL."""
+        """Nobody else has them: the machine is this run's, and the set this folder's."""
         self.take_lock()
         self.serve()
         if self.host != database.LOCAL:  # else this computer reaches that port without us

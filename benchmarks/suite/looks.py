@@ -127,7 +127,7 @@ def main():
     if len(sys.argv) < 2 or not all(map(str.isdecimal, sys.argv[1:])):
         sys.exit(__doc__)
     with contextlib.suppress(FileNotFoundError):
-        command = json.loads(read(os.path.join(database.folder(), 'run', 'looks')))
+        command = json.loads(read(os.path.join(database.run_folder(), 'looks')))
         os.execvp(command[0], [*command, *sys.argv[1:]])
     programs = who_listens(list(map(int, sys.argv[1:])))
     if not programs:

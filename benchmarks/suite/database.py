@@ -47,6 +47,8 @@ host %s %s all scram-sha-256
 """ % (NAME, NAME)
 PR_SET_PDEATHSIG = 1
 PATIENCE = 120  # seconds, for another program that has the databases
+WAITS = 'waiting for another program'  # begins the line that says so
+NOTE = 'VTR_DATABASES'  # in the environment: the file about their machine (machine/place.py)
 COLD = 200_000  # sessions that no cache has, as data.sql makes them
 MOST_COLD = 100_000_000  # 15 GB
 # The next of these sessions, and the last. The load tool maps the file and counts the first number
@@ -101,6 +103,35 @@ class Missing(Exception):
 
 def folder():
     return os.environ.get('VTR_BENCH') or os.path.expanduser('~/.local/opt/vtr-bench')
+
+
+def run_folder():
+    """What one run has here: sockets, ports, logs. That of databases in a machine goes with it, and
+    so nobody waits there for a program that has those in WSL."""
+    if note := os.environ.get(NOTE):
+        return os.path.join(os.path.dirname(note), 'run-' + os.path.basename(folder()))
+    return os.path.join(folder(), 'run')
+
+
+def lock(name, what):
+    """The open file, whose lock is this program's until it is closed. Says that it waits, and
+    raises Missing after PATIENCE seconds."""
+    file = open(name, 'w', encoding='utf-8')
+    end, told = time.monotonic() + PATIENCE, False
+    while True:
+        try:
+            fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return file
+        except OSError:
+            if time.monotonic() > end:
+                file.close()
+                raise Missing('another program has %s, and had for %d s' % (what, PATIENCE)
+                              ) from None
+            if not told:
+                print('%s: it has %s; %d s at most' % (WAITS, what, PATIENCE), file=sys.stderr,
+                      flush=True)
+                told = True
+            time.sleep(0.5)
 
 
 def free_port():
@@ -198,7 +229,7 @@ class Databases:
         # Another PostgreSQL does not read what 16 made.
         self.cluster = os.path.join(root, 'shop-' + self.made_from + (
             '' if self.its.version == 16 else '-%d' % self.its.version))
-        self.sockets = os.path.join(root, 'run')
+        self.sockets = run_folder()
         self.postgres, self.memcached = free_port(), free_port()
         self.host, self.fixed = LOCAL, False  # where a server finds them; ports that others chose
         self.running = {}
@@ -256,22 +287,9 @@ class Databases:
         """One program at a time has the databases of a folder."""
         os.makedirs(self.sockets, mode=0o700, exist_ok=True)
         os.chmod(self.sockets, 0o700)
-        self.lock = open(os.path.join(self.sockets, 'lock'), 'w', encoding='utf-8')
-        end, told = time.monotonic() + PATIENCE, False
-        while True:
-            try:
-                fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                self.holds_lock = True
-                break
-            except OSError:
-                if time.monotonic() > end:
-                    raise Missing('the shop\'s databases run already, for another program, and did'
-                                  ' so for %d s' % PATIENCE) from None
-                if not told:
-                    print('another program has the shop\'s databases: waiting for it, %d s at most'
-                          % PATIENCE, file=sys.stderr, flush=True)
-                    told = True
-                time.sleep(0.5)
+        self.lock = lock(os.path.join(self.sockets, 'lock'),
+                         'the shop\'s databases of ' + folder())
+        self.holds_lock = True
 
     def start(self):
         self.take_lock()

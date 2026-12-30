@@ -20,7 +20,11 @@ servers in WSL, with QEMU's own network: no measurement, since QEMU then passes 
 goes between a server and the databases.
 
 The whole machine has 2 processors and 2 GB: room for two sets of the databases, of which
-a measurement uses one. It has been tried in QEMU, and on Hyper-V without a server.
+a measurement uses one. It has been tried in QEMU, and on Hyper-V as `vtr-test` with
+servers on Windows; `vtr-databases` has not run yet.
+
+A machine on Hyper-V is one program's at a time. Another that wants it says that it waits,
+and gives up after two minutes.
 
 `conformance.py` holds answers back and reads what a server sends. It has the machine's
 own kernel do that (`wire.py`), so the server's connections go straight to the databases
@@ -68,9 +72,10 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases), `databases_there_test` (12 cases) and
-`databases_place_test` (21 cases) run no machine: which disk is formatted, when the
+`databases_machine_test` (10 cases), `databases_there_test` (13 cases) and
+`databases_place_test` (23 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a lost control is said before anybody waits for the machine, which calls are taken,
-how a capture is read, and that a start with a delay or a capture is refused.
-`tests/mutations.json` has the faults they were seen to find.
+how a capture is read, that a start with a delay or a capture is refused, and that two
+programs do not start one machine at once. `tests/mutations.json` has the faults they were
+seen to find.
