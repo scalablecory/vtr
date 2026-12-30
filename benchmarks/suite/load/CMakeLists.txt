@@ -7,29 +7,39 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
   time crypto tls tls-connect x509 net-system)
 set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
+if(WIN32)
+  set(load_system built_windows.cpp cold_windows.cpp computer_windows.cpp python_windows.cpp
+    server_process_windows.cpp system_windows.cpp windows_calls.cpp)
+else()
+  set(load_system built_linux.cpp cold_linux.cpp computer_linux.cpp python_linux.cpp
+    server_process_linux.cpp system_linux.cpp)
+endif()
+vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
+  secure.cpp server_process.cpp result.cpp kept_work.cpp ${load_scenarios} ${load_system}
+  DEPS ${load_deps} uri json ASKS_NAMES)
+# On Windows too these are the paths of WSL, where the build is made and the scripts run.
+set_source_files_properties(built_linux.cpp built_windows.cpp PROPERTIES COMPILE_DEFINITIONS
+  VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
+set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
+  VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
+set_source_files_properties(server_process_windows.cpp PROPERTIES COMPILE_DEFINITIONS
+  VTR_SUITE_LOOKS="${CMAKE_CURRENT_SOURCE_DIR}/../looks.py")
+if(TARGET load) # what a result says of the program that measured
+  string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
+  add_custom_command(TARGET load POST_BUILD
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../built.py --note
+      $<TARGET_FILE:load>
+      "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${load_build}}"
+    VERBATIM)
+  if(WIN32)
+    target_link_libraries(load PRIVATE iphlpapi ntdll shell32 ws2_32 advapi32)
+  endif()
+endif()
 if(NOT WIN32)
-  vtr_example(NAME load SOURCES main.cpp run_watch.cpp options.cpp report.cpp course.cpp trend.cpp
-    secure.cpp ${load_scenarios}
-    system_linux.cpp
-    server_process.cpp server_process_linux.cpp built_linux.cpp result.cpp
-    computer_linux.cpp cold_linux.cpp kept_work.cpp python_linux.cpp
-    DEPS ${load_deps} uri json)
-  set_source_files_properties(built_linux.cpp PROPERTIES COMPILE_DEFINITIONS
-    VTR_SUITE_BUILT="${CMAKE_CURRENT_SOURCE_DIR}/../built.py")
-  set_source_files_properties(kept_work.cpp PROPERTIES COMPILE_DEFINITIONS
-    VTR_SUITE_DATABASE="${CMAKE_CURRENT_SOURCE_DIR}/../database.py")
   vtr_test(NAME load_kept_work_test SOURCES tests/load_kept_work_test.cpp kept_work.cpp
     python_linux.cpp cold_linux.cpp report.cpp course.cpp trend.cpp options.cpp result.cpp
     ${load_scenarios}
     DEPS ${load_deps} uri json)
-  if(TARGET load) # what a result says of the program that measured
-    string(TOUPPER "${CMAKE_BUILD_TYPE}" load_build)
-    add_custom_command(TARGET load POST_BUILD
-      COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/../built.py --note
-        $<TARGET_FILE:load>
-        "${CMAKE_CXX_COMPILER_ID} ${CMAKE_CXX_COMPILER_VERSION} ${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${load_build}}"
-      VERBATIM)
-  endif()
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
     server_process_linux.cpp DEPS async-io time random)
@@ -48,8 +58,8 @@ if(TARGET load AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND NOT CMAKE_CROSSCOMPILI
     set_tests_properties(${name} PROPERTIES TIMEOUT 60 RUN_SERIAL TRUE
       LABELS "build-target:load;build-target:load_plain_server")
   endforeach()
-  foreach(name compare_test compare_odds_test connections_test suite_test suite_long_test
-      warming_test)
+  foreach(name compare_test compare_odds_test connections_test looks_test suite_test suite_long_test
+      suite_check_test warming_test)
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.py)
     set_tests_properties(${name} PROPERTIES TIMEOUT 120 LABELS "build-nothing")

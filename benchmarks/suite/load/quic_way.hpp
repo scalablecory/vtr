@@ -332,6 +332,8 @@ public:
                                        vtr::tls::clock_ref(net_->wall_clock()), name_);
     if constexpr (requires { all->socket.fd(); })
       hold_more(all->socket.fd());
+    else if constexpr (requires { all->socket.socket(); }) // Windows'
+      hold_more(static_cast<std::intptr_t>(all->socket.socket()));
     vtr::quic::connection& one = all->connection;
     if (!one.connect(how, all->tls, vtr::quic::to_path(to), loop().now()))
       vtr::tls::detail::raise_error(vtr::tls::connect_error::no_random_numbers);

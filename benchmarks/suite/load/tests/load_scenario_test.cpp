@@ -380,6 +380,12 @@ TEST_CASE("load: a first look has one of each call that the scenario makes") {
   CHECK(named("brows") == nullptr);
 }
 
+TEST_CASE("load: what the databases computed is told for each scenario that asks them") {
+  const std::set<std::string_view> asks_nothing = {"plaintext", "json", "cached-queries"};
+  for (const load::scenario_line& each : load::scenarios())
+    CHECK_EQ(each.uses_database, !asks_nothing.contains(each.name));
+}
+
 TEST_CASE("load: TechEmpower's tests take as many rows as were asked for, and numbers in range") {
   const auto check = [](std::string_view name, std::uint32_t count, std::string_view content) {
     const auto its = named(name, count);

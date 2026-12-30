@@ -370,8 +370,8 @@ and the last round's hardware are not in what was read. The first item settles t
       `frameworks/CSharp/aspnetcore` (its Minimal application) and `frameworks/Rust/axum`
       there: packages and versions, data access, page, cache, build flags and settings.
       The page names the entry and its revision, and what differs from the shop's mode.
-      PostgreSQL has TechEmpower's settings for these rows, and each server its entry's
-      own number of connections. What they do, and a proposal for each difference: [the
+      PostgreSQL has TechEmpower's settings for these rows, and Tokio its entry's own
+      number of connections; the other two's is looked for. What they do, and a proposal for each difference: [the
       two entries](adhoc/techempower-entries.md).
   - [x] ASP.NET Core's and Tokio's programs (`aspnet-techempower` and `tokio-techempower`
         of `benchmarks/suite/servers/build.py`) pass `conformance.py --part techempower`
@@ -379,18 +379,30 @@ and the last round's hardware are not in what was read. The first item settles t
         settings, with a Sync behind each statement of `/queries`. ASP.NET Core's is
         without its entry's multiplexing, with which some requests were never answered
         (the design note).
-  - [ ] On Windows Tokio's two programs count the processors of the computer and not
-        those that they were given (`available_parallelism` does not see the mask of a
-        job): 32 threads, and in the shop as many passwords at once, on 8 of them. No
-        numbers of theirs there before that is repaired; `TOKIO_WORKER_THREADS`, set by
-        who starts them, would do for the threads.
-  - [ ] vtr's build with `-march=native` for these rows, a measured run before
-        `database.TECHEMPOWER`, and the rows on the page.
-  - [ ] The shop's own seven calls of these tests in Tokio's and ASP.NET Core's shop
-        programs go, now that the two others pass.
-  - [ ] vtr's number of connections in these rows, by the search of
+  - [x] On Windows Tokio's two programs count the processors that they were given, by the
+        mask of their process, and not the computer's 32: for their threads, for the
+        passwords that the shop checks at once and for TechEmpower's connections. Seen
+        with 2 and 3 processors (2026-12-29); no test repeats it. With 32 threads on 2
+        processors 4 of 7 starts of the shop computed for half a minute before they
+        listened, and with 2 none of 20; what computed there is not known.
+  - [x] `benchmarks/suite/programs.py` says which program answers a row and how it is
+        started, and `judged.json` has both programs' settings and an independent
+        reader's verdict.
+  - [x] Each row was run for a second with the load tool's own check of every answer
+        (2026-12-29): Tokio's and ASP.NET Core's programs on Linux and on Windows by all
+        five ways, `/plaintext` with 16 requests at once, and vtr's shop on Linux by all
+        but HTTP/3.
+  - [ ] vtr's shop on Windows: `/cached-queries`, `/fortunes` and HTTP/2, which came to
+        main later; its other five rows work there by HTTP/1.1 and HTTPS.
+  - [x] vtr's build with `-march=native` for these rows: the presets `linux-clang-native`
+        and `windows-clang-native` (`programs.py`).
+  - [ ] A measured run before `database.TECHEMPOWER`, and the rows on the page.
+  - [x] Closed without the change: the shop's own seven calls of these tests in Tokio's
+        and ASP.NET Core's shop programs stay (the lead, 2026-12-29).
+  - [ ] vtr's and ASP.NET Core's number of connections in these rows, by the search of
         `benchmarks/suite/connections.py` over the database calls of these tests and not
-        over `browse`. Until then the shop's, and the page says where it is from.
+        over `browse`. Until then the shop's, and the entry's 18, which goes with the
+        multiplexing that we had to turn off: only to see that the rows work.
 - [ ] One application in `examples/`, on the framework as any user would write it, for
       every host: Linux sockets, the native stack and an image. A server tuned for the
       test alone would show nothing about vtr. Its twin and its answers' checks run in
