@@ -114,6 +114,8 @@ public:
   // Throws: out_of_space.
   template <class... Args>
   explicit paged_array(std::size_t count, Args&... args)
+      // One T is a pointer: the slots of the endpoint's connections.
+      // NOLINTNEXTLINE(bugprone-sizeof-expression)
       : bytes_(count * sizeof(T)),
         first_(static_cast<T*>(alloc::pages::allocate(bytes_, alignof(T)))) {
     if (first_ == nullptr)
