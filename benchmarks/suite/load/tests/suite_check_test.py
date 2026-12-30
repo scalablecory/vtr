@@ -807,6 +807,25 @@ class Test(unittest.TestCase):
         for name in ('shop.img', 'shop.elf'):
             self.assertIn('not of the sources', suite.not_built('build/some-preset/' + name))
 
+    def test_a_part_that_waits_for_another_program_says_so_while_it_waits(self):
+        go, page = (os.path.join(self.folder, name) for name in ('go', 'part.txt'))
+
+        class Person(io.StringIO):
+            def write(self, text):
+                with open(go, 'w', encoding='ascii'):  # the part ends only once this was read
+                    return super().write(text)
+        # Ends by itself with another status when nobody hears it.
+        part = ('import os, sys, time\nprint(sys.argv[2] + ": it", file=sys.stderr, flush=True)\n'
+                'print("a", os.environ["OF"], flush=True)\nend = time.monotonic() + 10\n'
+                'while not os.path.exists(sys.argv[1]):\n'
+                '    time.sleep(0.05)\n    assert time.monotonic() < end\nsys.exit(7)')
+        with contextlib.redirect_stderr(Person()) as heard:
+            self.assertEqual(suite_check.run_part(
+                [sys.executable, '-c', part, go, database.WAITS], page, {'OF': 'b'}), 7)
+        self.assertEqual(heard.getvalue(), database.WAITS + ': it\n')
+        with open(page, encoding='utf-8') as f:
+            self.assertEqual(f.read(), database.WAITS + ': it\na b\n')
+
     def test_each_lane_has_its_own_processors(self):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))

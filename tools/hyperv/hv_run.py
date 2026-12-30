@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
-"""Boot a VHDX in the Hyper-V VM vtr-test from WSL, and print what its console said.
+"""Boot a VHDX in one of the runner's Hyper-V VMs from WSL, and print what its console said.
 
 The elevated half is runner.ps1, installed once by install.ps1 (tools/hyperv/README.md).
 This half copies the image to the runner's inbox, writes the request, starts the scheduled
-task and waits for its result. The inbox is the one the runner was installed with.
+task and waits for its result. The runner's config.json says where its inbox is.
 
 usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [--network]
                  [--memory MB] [--cores N] [--event SECONDS:ACTION]... [--console-closed]
-                 [--screens FOLDER] [--runner FOLDER]
+                 [--screens FOLDER] [--machine NAME] [--runner FOLDER]
+       hv_run.py --check [--machine NAME] [--runner FOLDER]
+--machine is vtr-test, or vtr-databases, which can run beside it.
+--check starts no VM: the runner only says whether it could.
 --screens writes the pictures that the action screenshot took to FOLDER, as PNG files.
 Exit status: 0 if the run ended as it should, every --expect was said and the bytes of every
 picture were understood, else 1.
@@ -24,9 +27,12 @@ import sys
 import time
 import zlib
 
-RUNNER = pathlib.Path('/mnt/c/Program Files/vtr-hyperv')
+# Each machine's folder and task, as install.ps1's $copies has them.
+MACHINES = {
+    'vtr-test': (pathlib.Path('/mnt/c/Program Files/vtr-hyperv'), r'\vtr\hyperv-runner'),
+    'vtr-databases': (pathlib.Path('/mnt/c/Program Files/vtr-hyperv-databases'),
+                      r'\vtr\hyperv-databases')}
 SCHTASKS = '/mnt/c/Windows/System32/schtasks.exe'
-TASK = r'\vtr\hyperv-runner'
 RUN_MARGIN_S = 90  # to make the VM, and to delete it
 
 
@@ -47,7 +53,8 @@ def event(text):
 
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('image', type=pathlib.Path)
+    ap.add_argument('image', type=pathlib.Path, nargs='?')
+    ap.add_argument('--check', action='store_true')
     ap.add_argument('--seconds', type=int, default=30)
     ap.add_argument('--until', action='append', default=[])
     ap.add_argument('--expect', action='append', default=[])
@@ -59,8 +66,13 @@ def parse(argv):
     ap.add_argument('--console-closed', action='store_true',
                     help='connect nothing to the console until the event open-console')
     ap.add_argument('--screens', type=pathlib.Path)
-    ap.add_argument('--runner', type=pathlib.Path, default=RUNNER)
-    return ap.parse_args(argv)
+    ap.add_argument('--machine', choices=MACHINES, default='vtr-test')
+    ap.add_argument('--runner', type=pathlib.Path, help='its folder, where it is another one')
+    args = ap.parse_args(argv)
+    if bool(args.image) == args.check:
+        ap.error('an image, or --check')
+    args.runner = args.runner or MACHINES[args.machine][0]
+    return args
 
 
 def png(width, height, pixels):
@@ -123,8 +135,9 @@ def save_screens(files, folder):
     return good
 
 
-def start_task():
-    subprocess.run([SCHTASKS, '/run', '/tn', TASK], check=True, stdout=subprocess.DEVNULL)
+def start_task(machine):
+    subprocess.run([SCHTASKS, '/run', '/tn', MACHINES[machine][1]], check=True,
+                   stdout=subprocess.DEVNULL)
 
 
 def run(args, inbox, start):
@@ -136,15 +149,17 @@ def run(args, inbox, start):
     refused = out / 'result.json'  # a refused request has no folder of its own
     before = refused.stat().st_mtime_ns if refused.exists() else None
     try:
-        shutil.copyfile(args.image, image)
-        request = {
-            'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
-            'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
-            'events': args.event}
+        request = {'id': name, 'check': True}
+        if args.image:
+            shutil.copyfile(args.image, image)
+            request = {
+                'id': name, 'image': image.name, 'seconds': args.seconds, 'until': args.until,
+                'network': args.network, 'memory_mb': args.memory, 'cores': args.cores,
+                'events': args.event}
         if args.console_closed:  # a runner that does not know the field refuses it
             request['console_closed'] = True
         (inbox / 'request.json').write_text(json.dumps(request))
-        start()
+        start(args.machine)
         deadline = time.monotonic() + args.seconds + RUN_MARGIN_S
         result = out / name / 'result.json'
         while not result.exists():
@@ -164,7 +179,10 @@ def main(argv=None, start=start_task):
     config = args.runner / 'config.json'
     if not config.exists():
         sys.exit('hv_run: no runner in %s (tools/hyperv/README.md installs it)' % args.runner)
-    inbox = wsl_path(json.loads(config.read_text(encoding='utf-8-sig'))['inbox'])
+    installed = json.loads(config.read_text(encoding='utf-8-sig'))
+    if installed.get('vm', 'vtr-test') != args.machine:
+        sys.exit('hv_run: the runner in %s is for %s' % (args.runner, installed.get('vm')))
+    inbox = wsl_path(installed['inbox'])
     ended, files = run(args, inbox, start)
 
     console = files / 'console.txt'

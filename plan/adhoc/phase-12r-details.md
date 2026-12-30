@@ -655,6 +655,46 @@ small number for all would have let vtr win by that alone. So:
 - **The page** shows for each server the connections in use, the statements sent behind
   another, and the requests that waited for a connection.
 
+## The databases' own machine
+
+The servers on Windows and vtr on Hyper-V are to ask PostgreSQL and memcached in one
+machine beside `vtr-test`, at its own address; those in WSL serve the Linux servers alone
+(`benchmarks/suite/machine/README.md`). In this order:
+
+1. The disk and its control in QEMU. Measured there on 2026-12-30: 1008 MiB of disk with
+   391 free; its address 5 s after the start; the shop's data made in 13 to 30 s and
+   started again in under 3 s; with TechEmpower's settings and no load, 581 MiB of its
+   2 GB used. What it needs under load is not measured.
+2. The same disk started as `vtr-test`, with the runner as it is installed. On 2026-12-30:
+   its address after 16 to 21 s, two queues of hv_netvsc, the shop's data made in 10.7 s
+   and started again in 0.3 s; left alone, it turned itself off after ten minutes.
+3. The runner for two machines, its installer, and the fakes for both
+   (`tools/hyperv/runner_check.ps1` and `tools/hyperv/install_check.ps1`, which need
+   Windows and no Hyper-V); a fresh reader before the owner installs it, once. Its first
+   look (2026-12-30) had nine findings: the runner is a task of the system's now, and
+   reads its requests in a folder of its own. Its second look found that putting back what
+   was installed before was itself a way to an administrator's rights: the installer
+   deletes the old ones first, and everything when a step fails.
+4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
+   them.
+5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the
+   machine, a measured start refuses when either is active, and the page names the
+   databases' place, cores, memory and kernel. On 2026-12-30, as `vtr-test`, the contract
+   passed for the three servers on Windows over all five ways, both parts, each with one
+   skip. A whole table of `suite_check.py` there, and vtr on Hyper-V beside it, are open.
+6. After a whole check has passed, the old path goes: WSL's address, its two fixed ports
+   and the text on forwarding.
+
+Open: with the machine in QEMU, 4 of 7 whole http1 contracts of ASP.NET Core failed on
+2026-12-30, in the cases that count round trips to PostgreSQL (two where one is allowed).
+Tokio's two did not, the one on Hyper-V did not, and `test_four_that_ask` alone did not in
+12 runs. The cause is not known. It is not only this fault, which was found on the way: a
+delay that ends while the server still asks takes the card's queue away and what lies in
+it, 3 to 5 segments in each of four runs, and the connections then send less at once. With
+a queue that stays nothing was lost in three runs, and the cases failed all the same.
+Suspected: QEMU's own TCP sends a long request in pieces and waits for word of each; a
+capture of one failed call would show it, or that it is wrong.
+
 ## An open case of a batch
 
 A server or pooler that gives no key for cancel requests: 500 long statements whose caller
