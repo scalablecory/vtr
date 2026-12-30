@@ -176,6 +176,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
         holds in memory, against the handshake that it needs when it comes back.
   - [ ] `memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks
         for a key that it has just drawn, so that it may fill it: one command too many.
+  - [ ] `memcached`: try [a second
+        connection](adhoc/phase-16-details.md#one-connection-to-memcached) for each core.
   - [ ] `arena`: a `copy` that throws `out_of_space`. Today each use has an `if` and a
         `raise`, at three places of the shop.
   - [ ] `json`: a moment (`utc_time`) as a member, with `T` and `Z`.

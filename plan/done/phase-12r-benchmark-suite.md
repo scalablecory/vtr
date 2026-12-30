@@ -310,3 +310,12 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         processors (46, 46, 57 and 51 of 200 visitors over HTTP; 60, 44, 51 and 45 over
         HTTPS) and with 8, and each seat is sold once. What no server of the suite needs is
         in phase 13g, "Every core of an image, beyond the benchmark".
+
+## 5. Hyper-V without an operating system, on one core
+
+- Under "The shop as an image, against the database, beside the two other platforms' numbers of Windows":
+  - [x] `busy_ns` of `/counters` has each core's busy time (`net::watched_board`), and
+        `load` takes a machine's share from it. A run that its two answers do not cover has
+        no share and says why (`load_machine_share_test`).
+    - [x] [Its shares](../adhoc/phase-12r-details.md#the-shares-of-an-image-on-kvm): all three
+          on 1 core of KVM; on 4, 25 % alone, since core 0 is full at a third of all.
