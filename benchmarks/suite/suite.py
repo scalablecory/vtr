@@ -712,9 +712,10 @@ class Suite:
         result, text = (self.path('found-%s-%s.%s' % (name, way, end)) for end in ('json', 'txt'))
         remove(result, text)
         with open(text, 'w', encoding='utf-8') as said:
-            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds',
-                     '5', '--server-cpu', ','.join(map(str, suite_page.SHARES)),
-                     '--result', result)
+            self.ask(name, shop, way, said, '--warm-up', str(SHORT_WARM_UP), '--seconds', '5',
+                     # All starts use these rates, and an uneven server's need more looks.
+                     '--seconds-at-most', '20',
+                     '--server-cpu', ','.join(map(str, suite_page.SHARES)), '--result', result)
         if not os.path.exists(result):
             raise Cannot('the rates of %s by %s were not found: %s' % (
                 name, suite_page.WAYS[way], last_line(text)))

@@ -205,7 +205,8 @@ class SuiteTest(InAFolder):
             def ask(self, name, shop, way, said, *options):
                 if '--server-cpu' not in options:
                     return super().ask(name, shop, way, said, *options)
-                self.looked.append((way, options[options.index('--server-cpu') + 1]))
+                self.looked.append((way, *(options[options.index(each) + 1] for each in (
+                    '--server-cpu', '--seconds', '--seconds-at-most'))))
                 if way == gone:
                     said.write('load: it gave no answer\n')
                     return 1
@@ -225,7 +226,8 @@ class SuiteTest(InAFolder):
             self.assertEqual(made.rates_of('vtr'), {
                 'http1': {'25': 375, '50': 750, '75': 'no rate was found: too slow'},
                 'h2c': {'25': 325, '50': 650, '75': 'no rate was found: too slow'}})
-            self.assertEqual(made.looked, [('http1', '25,50,75'), ('h2c', '25,50,75')])
+            self.assertEqual(made.looked, [('http1', '25,50,75', '5', '20'),
+                                           ('h2c', '25,50,75', '5', '20')])
             self.assertEqual(made.made, ['vtr'])
             made.rates_of('vtr')  # it is kept
             self.assertEqual(len(made.looked), 2)

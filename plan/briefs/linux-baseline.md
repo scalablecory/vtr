@@ -26,7 +26,7 @@ two minutes for a quiet computer and then end.
 
 **Where the four hours go,** reckoned: 80 minutes for the times at 25, 50 and 75 % by each
 way, 40 for full load, 35 for fresh servers and databases, 35 for warming them up, 5 for
-the one rate for all, and once at the beginning 30 to 40 to look for the rates.
+the one rate for all, and once at the beginning 45 to 55 to look for the rates.
 
 **With less time at once:**
 
