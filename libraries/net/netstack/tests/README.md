@@ -35,14 +35,6 @@ initialization.
 late-data loss to its peer; `shutdown_write` retains reads. `tests/ipv4_test.hpp` provides
 accept and connect over the simulated Ethernet network.
 
-## netstack_turns_test
-
-`tests/netstack_turns_test.cpp` (7 cases), on virtual time that each resumed coroutine
-moves on by what it computes. 2,000 who compute for 100 us each are served in 200 turns of
-a millisecond, while a card with room for 64 frames gets 50,000 a second and drops none.
-Who is left when a turn is over keeps the place in line, or leaves it when destroyed; an
-accept loop with 40 clients in line, 250 us each, takes four and lets another one in.
-
 ## netstack_unpinged_test
 
 `tests/netstack_unpinged_test.cpp` (3 cases, IPv4) and `tests/netstack_unpinged6_test.cpp`

@@ -52,13 +52,32 @@ sender, up to a bound, and goes back when the memory is wanted. The smaller step
 for each listener and each connect. First a trial with a larger size for the whole stack,
 to see what it is worth.
 
+## `stack::poll()` in turns of a millisecond
+
+Built on 2026-12-29 (ef64c8027) and taken out on 2026-12-30: it did not cure what it was
+made for, the requests lost with 10,000 connections by h2 on Hyper-V. One `poll()` resumed
+64 at most, and none after the first millisecond; an accept loop gave way as well.
+
+- **What it is good for:** a bound on how long the network card stays unread. With 10,000
+  clients in line an accept loop takes 33 to 39 ms at a time without it.
+- **What it costs:** with 10,000 connections by h2, three runs each by turns, 1,642
+  against 1,915 requests a second on Hyper-V and 3,342 against 3,939 under KVM, on the
+  mean. An idle poll takes 85.1 instructions in place of 84.1, and `hello_web` for
+  kvm-x86_64 has 368 bytes of code more.
+- **What it did not change:** frames lost at the tap under KVM were 20,549, 17,585 and
+  34,527 without it, and 22,398, 34,264 and 21,120 with it. On Hyper-V two of three runs
+  lost requests with it, and three of three without it.
+
+Why it costs so much is not known. A program that must read its card in time can take it
+up again; the commit has the code, its seven tests and six mutants.
+
 ## Who else lets everybody go on at once
 
-`stack::poll()` and `accept()` go in turns of a millisecond. The others, by reading and by
-the trial image's counts with 10,000 connections:
+By reading, and by the trial image's counts with 10,000 connections:
 
 | Who | Bound | |
 |---|---|---|
+| `stack::poll()` and `accept()` | none | 33 to 39 ms for an accept loop |
 | netstack's TCP timers due at once | none | 17 to 20 ms for some 82 due, on a computer in use; not shown alone |
 | Output that waited for the card | none | each one that still finds no room is cheap |
 | The executor's queue | 64, not by time | 16 to 25 ms seen in one pass |

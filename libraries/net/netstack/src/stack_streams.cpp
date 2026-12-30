@@ -397,21 +397,12 @@ void tcp_listener::close() noexcept {
 
 tcp_listener::accept_awaiter::~accept_awaiter() { stack::unregister_waiter(w_); }
 
-// An accept loop goes on at once while the turn of poll() lasts. Then it goes behind those that
-// wait there: thousands of clients can stand in line, and what each begins takes its time.
 bool tcp_listener::accept_awaiter::await_ready() noexcept {
-  if (!s_ || !s_->listeners_[index_].in_use)
-    return true;
-  return !s_->listeners_[index_].waiting.empty() &&
-         s_->clock_.now() - s_->turn_began_ < longest_turn;
+  return !s_ || !s_->listeners_[index_].in_use || !s_->listeners_[index_].waiting.empty();
 }
 
 bool tcp_listener::accept_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
-  if (s_->listeners_[index_].waiting.empty())
-    return s_->register_waiter(w_, s_->listeners_[index_].acceptor, h, t_);
-  w_.handle = h;
-  s_->wake_list_.push_back(w_);
-  return true;
+  return s_->register_waiter(w_, s_->listeners_[index_].acceptor, h, t_);
 }
 
 // Every code accept_awaiter::await_resume can meet is one of io::is_accept_outcome's values,
