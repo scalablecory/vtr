@@ -324,7 +324,7 @@ TEST_CASE("load: a share that moves by itself is measured by more looks and a lo
     int misses;
     double shortest, longest;
   };
-  for (const bound& each : {bound{0.25, 0.045, 160, 16, 20}, bound{0.5, 0.045, 50, 6, 11},
+  for (const bound& each : {bound{0.25, 0.045, 125, 16, 20}, bound{0.5, 0.045, 50, 6, 11},
                             bound{0.75, 0.045, 50, 6, 11}, bound{0.25, 0.005, 1, 4, 4.1}})
     for (const double power : {0.7, 1.0, 1.5}) {
       int misses = 0, before = 0;
