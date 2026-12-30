@@ -403,6 +403,7 @@ public:
   static constexpr time::duration room_wait = time::milliseconds(100);
 
 private:
+  friend struct server_test_access; // the count of slots in use, which nobody outside sees
   enum class read_result : std::uint8_t { data, eof, timeout, failed };
   // What serves a request: the handler, or an object of its own (the header comment's "One for
   // each request").
@@ -575,8 +576,7 @@ private:
     }
     slots(const slots&) = delete;
     slots& operator=(const slots&) = delete;
-    ~slots() {
-      used = count;
+    ~slots() { // the slots behind the range own nothing: clear() emptied them, or no stream came
       for (stream_ctx& c : *this)
         c.~stream_ctx();
     }
