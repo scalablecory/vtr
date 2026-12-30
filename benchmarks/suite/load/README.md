@@ -254,6 +254,11 @@ as programs of Windows, each in a job object on its own processors, without a wi
 127.0.0.1. PostgreSQL and memcached stay in WSL, where a script (`../looks.py`) tells this
 program how much they compute.
 
+A server's connection to memcached can stand still for good there: what a program on
+Windows says to 127.0.0.1 of WSL goes through a relay of WSL's own, which stops when much
+goes both ways on one connection (`../servers/beside/relay_try.py` shows it). The run then
+says "not the cache's usual work", and is no measure of the server.
+
 Windows has 16,384 ports for the connections of all programs together, a browser's too.
 So this program ends its connections there with a reset, which gives the port back at
 once, and refuses a load for which too few are free. The check tries 10,000 connections
@@ -270,20 +275,23 @@ python3 benchmarks/suite/suite_check.py FOLDER --hyperv
 This starts vtr's shop as a machine of its own, without an operating system, and adds a
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
-`../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes it
-says itself, and that is up to 14 points off from what its host counts
-(`../servers/vtr/README.md`): its shares are not to be compared with those of a program on
-Linux or Windows. How much memory it uses, nobody says. Its shares are those of
-`cached-queries`, not of `me` as for the programs. The machine answers `cached-queries`
-alone, while each `me` also passes the joiner. It is asked for 35 rows, which one segment
-holds: at full load over HTTP/1.1 they filled 93 % of its processor, 100 rows 67 % and 1
-row 55 %, as the machine then slept until the next request reached it. The load tool has
-up to three threads and 128 connections to fill the machine, since a machine on Hyper-V
-waits longer for each request than a program on this computer. The machine has a core for
-each processor that a server gets in the row. Hyper-V puts them on processors of its own
-choice. For HTTP/3 this program opens UDP ports that are connected to the machine
-(`--h3-to-machine`). Windows may ask about its firewall then: `--ways http1,https,h2c,h2`
-leaves HTTP/3 out. The column needs the runner of `tools/hyperv/README.md`.
+`../servers/beside/Joiner.cs` calls both and joins them. To memcached it has two
+connections for each one, for the questions and for the answers, and `../each_way.py` puts
+them together in WSL: so WSL's relay does not stop. That script runs on the databases'
+processors and counts as one of them. How much the machine computes it says itself, and
+that is up to 14 points off from what its host counts (`../servers/vtr/README.md`): its
+shares are not to be compared with those of a program on Linux or Windows. How much memory
+it uses, nobody says. Its shares are those of `cached-queries`, not of `me` as for the
+programs. The machine answers `cached-queries` alone, while each `me` also passes the
+joiner. It is asked for 35 rows, which one segment holds: at full load over HTTP/1.1 they
+filled 93 % of its processor, 100 rows 67 % and 1 row 55 %, as the machine then slept
+until the next request reached it. The load tool has up to three threads and 128
+connections to fill the machine, since a machine on Hyper-V waits longer for each request
+than a program on this computer. The machine has a core for each processor that a server
+gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
+program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
+ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column
+needs the runner of `tools/hyperv/README.md`.
 
 `--machine COMMAND` does the same with a machine that a command starts in WSL, for a trial
 without Hyper-V. `tests/made_up_machine.py SHOP` is one: the shop of Linux, which gets its
@@ -740,6 +748,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `on_hyperv_test`: `on_hyperv.py` with a runner, a joiner and an image that are made up:
   who learns the secrets, which run's address counts, how a start fails, and that the
   machine is told to end.
+- `each_way_test`: `each_way.py` between a client and a memcached that are made up: which
+  two connections belong together, that every byte arrives, how much it holds, and each
+  end.
 - `warming_test`: the suite's rule for the warm-up, on the course that ASP.NET Core had,
   on others that climb or only vary, and at its longest time.
 - `connections_test`: `connections.py` with rates that are made up: the order in which it

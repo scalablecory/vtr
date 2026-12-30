@@ -49,7 +49,7 @@ print('join: all are parked', flush=True)
 sys.stdin.read()
 open(base + '/stop', 'w').close()
 ''' % sys.executable
-STORES = types.SimpleNamespace(postgres=5001, memcached=5002)
+STORES = types.SimpleNamespace(postgres=5001, memcached=5002, each_way=5003)
 ADDRESS = 'Hello\naddress 172.20.1.9 at 812 ms since power-on\n'
 
 
@@ -113,7 +113,7 @@ class Test(unittest.TestCase):
             'KEY\n', '--connections', '20'])
         # It got two processors, 0 and 2: a core for each, and connections that wait at each.
         self.assertEqual(joined, ['join', '5', '172.20.1.9:49152-49153', 'p:50:127.0.0.1:5001',
-                                  'm:2:127.0.0.1:5002'])
+                                  'm:2:127.0.0.1:5003/each-way'])
         self.assertIn('--network', options)
         self.assertEqual(options[options.index('--cores') + 1], '2')
         self.assertEqual(options[options.index('--until') + 1], 'shop: ended')

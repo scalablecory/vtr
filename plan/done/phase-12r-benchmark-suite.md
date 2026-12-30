@@ -128,6 +128,14 @@ Moved word for word from [the open file](../phase-12r-benchmark-suite.md).
         `made_up_machine.py` 47 of 48 cells of eleven rows worked in two runs. The one
         that failed was a fault of `looks.py`, which a PostgreSQL process that was just
         ending stopped; with that repaired it worked.
+  - [x] Windows joins the machine on Hyper-V with the databases in WSL:
+        `beside.exe join` calls both, and two secrets come before a database is called
+        (`join_test.py`, against a machine that is made up).
+  - [x] The image takes the joiner's connections (`--parked`, `joined_network_test`),
+        and the whole way works with it under KVM: the load tool and `beside.exe` on
+        Windows.
+  - [x] The rows for 2 processors: a machine of as many cores, the joiner at a port of each
+        (`join_test.py`). They work on Hyper-V too, by all but HTTP/3 (2026-12-29).
 - Under "Every server, way and call works once":
   - [x] `suite.py` takes each row of the check (`suite_rows.py`), and `--try` goes the
         whole way with each on Linux.

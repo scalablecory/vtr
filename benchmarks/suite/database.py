@@ -152,6 +152,8 @@ class Databases:
         self.cluster = os.path.join(root, 'shop-' + self.made_from)
         self.sockets = os.path.join(root, 'run')
         self.postgres, self.memcached = free_port(), free_port()
+        # The port of each_way.py, for who sets it before start(). It counts as a database.
+        self.each_way = None
         self.running = {}
         self.lock, self.holds_lock = None, False
         # The ports, for --counts; and which cold session is the next (COLD_FILE).
@@ -219,7 +221,13 @@ class Databases:
         self.start_postgres()
         self.fresh()
         self.start_memcached()
-        self.write(self.ports_file, json.dumps([self.postgres, self.memcached]).encode())
+        if self.each_way:
+            self.start_each_way()
+        self.write(self.ports_file, json.dumps(self.ports()).encode())
+
+    def ports(self):
+        """Of all that count as databases: PostgreSQL's and memcached's are the first two."""
+        return [self.postgres, self.memcached, *([self.each_way] if self.each_way else [])]
 
     def make(self):
         """The cluster with the database `start`, which every run copies."""
@@ -276,7 +284,7 @@ class Databases:
         its = cls()
         try:
             with open(its.ports_file, encoding='utf-8') as f:
-                its.postgres, its.memcached = json.load(f)
+                its.postgres, its.memcached, its.each_way = [*json.load(f), None][:3]
         except (OSError, ValueError):
             raise Missing('the shop\'s databases do not run: benchmarks/suite/database.py starts'
                           ' them') from None
@@ -298,7 +306,7 @@ class Databases:
                 elif words[1] == b'version':
                     counts['memcached'] = words[2].decode('ascii', 'replace')
         return {**counts, 'cold_file': self.cold_file, 'contract': contract_version(),
-                'data': self.made_from, 'ports': [self.postgres, self.memcached]}
+                'data': self.made_from, 'ports': self.ports()}
 
     def spawn(self, name, args, sig):
         log = open(os.path.join(self.sockets, name + '.log'), 'wb')
@@ -337,13 +345,19 @@ class Databases:
         self.spawn('memcached', [self.memcached_program, '-l', '127.0.0.1', '-p',
                                  str(self.memcached), '-U', '0', '-t', '2', '-m', '256', '-c',
                                  '1024'], signal.SIGTERM)
+        self.wait_for('memcached', lambda: self.listens(self.memcached))
 
-        def there():
-            with contextlib.suppress(OSError):
-                socket.create_connection(('127.0.0.1', self.memcached), 1).close()
-                return True
-            return False
-        self.wait_for('memcached', there)
+    def start_each_way(self):
+        self.spawn('each_way', [sys.executable, os.path.join(HERE, 'each_way.py'),
+                                str(self.each_way), str(self.memcached)], signal.SIGTERM)
+        self.wait_for('each_way', lambda: self.listens(self.each_way))
+
+    @staticmethod
+    def listens(port):
+        with contextlib.suppress(OSError):
+            socket.create_connection(('127.0.0.1', port), 1).close()
+            return True
+        return False
 
     def end(self, name, sig):
         process = self.running.pop(name, None)
@@ -363,6 +377,7 @@ class Databases:
         self.end('memcached', signal.SIGTERM)
 
     def stop(self):
+        self.end('each_way', signal.SIGTERM)
         self.stop_memcached()
         self.stop_postgres()
         if self.lock is not None:

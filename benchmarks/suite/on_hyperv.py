@@ -2,8 +2,8 @@
 
 The shop's image needs no operating system. On Hyper-V, tools/hyperv/hv_run.py starts it. Windows
 reaches that machine, and WSL does not; the machine reaches neither PostgreSQL nor memcached, which
-stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), and the load tool
-runs on Windows too.
+stay in WSL. So beside.exe joins connections to both (servers/beside/Joiner.cs), with each_way.py
+in front of memcached, and the load tool runs on Windows too.
 
 The machine says itself how much it computes; how much memory it uses cannot be seen from outside.
 And Windows puts its processors where it likes: hv_run.py has no way to bind them.
@@ -31,7 +31,8 @@ MEMORY = 4096  # MB, the most that hv_run.py gives; 10,000 connections of HTTP/2
 PLACED = ('Hyper-V chooses the processors of its machine: no number of it is to be compared. The '
           'machine is an image without an operating system, as vtr builds one: it knows at each '
           "moment which coroutine runs, which vtr's programs for Linux and Windows leave out, and "
-          'has HTTP/3 on one processor alone.')
+          'has HTTP/3 on one processor alone. What it says to memcached passes two programs of the '
+          'suite, and the processor time of the one in WSL counts to the databases.')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
 START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
@@ -158,8 +159,8 @@ class Here:
 
 class Machine:
     """A machine that runs, with the program that joins it to the databases: what the suite asks of
-    beside.Server. `stores` are the databases, `files` their certificate and key. It gets a core for
-    each of the `processors`, on which the joiner runs."""
+    beside.Server. `stores` are the databases, with each_way.py before memcached, `files` their
+    certificate and key. It gets a core for each of the `processors`, on which the joiner runs."""
 
     def __init__(self, start, stores, files, settings, processors, log):
         self.machine, self.log, self.joiner = start, log, None
@@ -195,8 +196,8 @@ class Machine:
             time.sleep(0.1)
 
     def join(self, secrets, stores, processors):
-        places = ['%s:%d:127.0.0.1:%d' % (kind, count, port) for (kind, count), port in zip(
-            parked(len(processors)).items(), (stores.postgres, stores.memcached))]
+        places = ['%s:%d:127.0.0.1:%s' % (kind, count, port) for (kind, count), port in zip(
+            parked(len(processors)).items(), (stores.postgres, '%d/each-way' % stores.each_way))]
         first = self.machine.ports[-1]
         self.joiner = subprocess.Popen(
             [beside.of_ours(), 'join', beside.mask(processors),

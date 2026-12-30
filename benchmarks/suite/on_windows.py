@@ -17,7 +17,9 @@ import beside
 TREE = 'build/windows-clang'
 LOAD = TREE + '/vtr/load/load.exe'
 PLACE = ('The databases ran in WSL, whose processors Windows puts where it likes: at times they '
-         'may have stood in the way of the server or the load tool.')
+         'may have stood in the way of the server or the load tool. When much goes both ways on '
+         'one connection, WSL can hold it up for good: where a run says "not the cache\'s '
+         'usual work", the misses may be from that, and not the server\'s.')
 # Options of the load tool whose value is a file's name.
 FILES = ('--trust', '--result')
 NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'

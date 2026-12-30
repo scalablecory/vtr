@@ -239,7 +239,7 @@ class AsMachine(Measured):
 
     def __init__(self, machine, division, cold, more):
         super().__init__(['no command'], 'http1', division, cold, more)
-        self.machine = machine
+        self.machine, self.data.each_way = machine, database.free_port()
 
     def start(self):
         self.data.start()

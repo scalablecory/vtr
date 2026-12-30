@@ -6,6 +6,9 @@
 //   ... join 5 172.20.1.2:49152-49153 p:50:127.0.0.1:5432 m:2:127.0.0.1:11211
 //   beside.exe through PROCESSORS ADDRESS:PORT...     for a server on Windows (Listen, below)
 //
+// With "/each-way" behind PORT, ../../each_way.py listens there, and gets two connections for each
+// one: a connection for both ways can stand still for good on its way into WSL (relay_try.py).
+//
 // The first line of our input has two secrets of 32 bytes in hex digits, new for each start of the
 // machine. The end of our input ends us: who started the machine ends it when the machine ends. We
 // print one line when COUNT connections of every kind have been parked once at each port from PORT to
@@ -29,6 +32,7 @@ using System.Security.Cryptography;
 sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
 {
     const byte Connected = (byte)'K', End = (byte)'e';
+    const string EachWay = "/each-way";
     static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
     static readonly TaskCompletionSource<Exception> Broken = new();
 
@@ -66,7 +70,8 @@ sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
         var kinds = new List<(Kind Kind, int Count)>();
         foreach (var word in words[1..])
         {
-            var parts = word.Split(':', 3);
+            var eachWay = word.EndsWith(EachWay);
+            var parts = (eachWay ? word[..^EachWay.Length] : word).Split(':', 3);
             if (parts.Length != 3 || parts[0].Length != 1 || !char.IsAscii(parts[0][0])
                 || !int.TryParse(parts[1], out var count) || count is < 1 or > 1000
                 || !IPEndPoint.TryParse(parts[2], out var database) || !IsHere(database))
@@ -74,7 +79,7 @@ sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
                 Console.Error.WriteLine($"join: not KIND:COUNT:127.0.0.1:PORT: {word}");
                 return 2;
             }
-            kinds.Add((new Kind((byte)parts[0][0], database), count));
+            kinds.Add((new Kind((byte)parts[0][0], database, eachWay), count));
         }
         joiner.unparked = places.Length * kinds.Sum(one => one.Count);
         foreach (var place in places)
@@ -153,13 +158,15 @@ sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
 
     /// <summary>A database, and when it may be called for again. A machine asks for the next
     /// connection as soon as the last one ended, so the pause is here.</summary>
-    sealed class Kind(byte letter, IPEndPoint database)
+    sealed class Kind(byte letter, IPEndPoint database, bool eachWay = false)
     {
         static readonly TimeSpan ShortestRest = TimeSpan.FromMilliseconds(100);
         static readonly TimeSpan LongestRest = TimeSpan.FromSeconds(1);
 
         public byte Letter => letter;
         public IPEndPoint Database => database;
+        /// <summary>There each_way.py listens, for the database.</summary>
+        public bool EachWay => eachWay;
 
         readonly Lock guard = new();
         TimeSpan rest = ShortestRest;
@@ -287,12 +294,14 @@ sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
     static async Task<Task?> Call(Socket taken, Kind kind, bool tell)
     {
         var database = NewSocket();
+        var answers = kind.EachWay ? NewSocket() : database;
         try
         {
             using var stop = new CancellationTokenSource(Patience);
             var here = new byte[65536];
             var first = taken.ReceiveAsync(here.AsMemory()).AsTask();
-            var called = database.ConnectAsync(kind.Database, stop.Token).AsTask();
+            var called = kind.EachWay ? CallEachWay(database, answers, kind.Database, stop.Token)
+                : database.ConnectAsync(kind.Database, stop.Token).AsTask();
             // Nobody has to call for one that has gone, or that does not keep to the order.
             if (await Task.WhenAny(called, first) == first && (tell || await first == 0))
             {
@@ -303,40 +312,59 @@ sealed class Joiner(string machine, IPAddress? from, byte[] ours, byte[] theirs)
             await called;
             if (tell)
                 await SendAll(taken, (byte[])[Connected], stop.Token);
-            return Join(taken, database, kind, here, first);
+            return Join(taken, database, answers, kind, here, first);
         }
         catch (Exception why) when (IsAnEnd(why))
         {
             Reset(taken);
             Reset(database);
+            Reset(answers);
             kind.Failed();
             return null;
         }
+    }
+
+    /// <summary>Both are there, and the database, once each_way.py says so.</summary>
+    static async Task CallEachWay(Socket asks, Socket answers, IPEndPoint at,
+        CancellationToken stop)
+    {
+        var word = RandomNumberGenerator.GetBytes(8);
+        foreach (var (line, way) in new[] { (asks, (byte)'Q'), (answers, (byte)'A') })
+        {
+            await line.ConnectAsync(at, stop);
+            await SendAll(line, (byte[])[way, .. word], stop);
+        }
+        var said = new byte[1];
+        if (await answers.ReceiveAsync(said, stop) != 1 || said[0] != Connected)
+            throw new SocketException((int)SocketError.ConnectionRefused);
     }
 
     static bool IsAnEnd(Exception why) =>
         why is SocketException or OperationCanceledException or ObjectDisposedException;
 
     /// <summary>Carries the bytes both ways until both have ended. `first` reads into `here`.
-    /// </summary>
-    static async Task Join(Socket taken, Socket database, Kind kind, byte[] here, Task<int> first)
+    /// `answers` is `database` itself when one connection has both ways.</summary>
+    static async Task Join(Socket taken, Socket database, Socket answers, Kind kind, byte[] here,
+        Task<int> first)
     {
         var spoke = false;
         try
         {
             await Task.WhenAll(Carry(taken, database, here, first, null),
-                Carry(database, taken, new byte[65536], null, () =>
+                Carry(answers, taken, new byte[65536], null, () =>
                 {
                     spoke = true;
                     kind.Works();
                 }));
             taken.Dispose();
             database.Dispose();
+            answers.Dispose();
         }
         catch (Exception why) when (IsAnEnd(why))
         {
             Reset(taken);
             Reset(database);
+            Reset(answers);
         }
         // For a while Windows takes calls for a port that WSL has closed, and ends them.
         if (!spoke)

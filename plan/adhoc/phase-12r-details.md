@@ -296,6 +296,35 @@ client's first data that is dropped each time it is repeated, until Windows give
 excluded: the server closes them itself for want of a buffer, which that console did not
 count.
 
+## WSL's relay stands still
+
+What a program on Windows says to 127.0.0.1 of WSL goes through a relay of WSL's own. When
+much goes both ways at once on one connection, it stands still for good. A program with
+nothing of vtr's in it shows that (`benchmarks/suite/servers/beside/relay_try.py`, 3.6
+million questions to memcached, 2026-12-30). Runs that stood still, by the questions of 89
+bytes that had no answer yet:
+
+| Without an answer at most | One connection | One for each way |
+|---|---|---|
+| 4,000 | 0 of 4 | not tried |
+| 10,000 | 1 of 4 | not tried |
+| 18,000 | 4 of 4 | 0 of 4 |
+| 40,000 | 4 of 4 | 0 of 4 |
+
+A program at WSL's end alone, on one connection, did not help (4 of 4 and 4 of 4). So on
+Hyper-V the joiner has a connection for each way, and `each_way.py` puts them together.
+
+- **Its price.** One question alone takes 250 us and not 165. For 270,000 questions in 12
+  s it computed 0.8 s when 32 came together, 3.6 s by fives and 8.2 s one by one;
+  memcached itself 0.6, 1.7 and 3.5 s. All of it counts to the databases.
+- **PostgreSQL's connections** stay as they are: vtr has at most 64 statements under way
+  on one (`libraries/net/postgres/README.md`), far below the 4,000 that passed.
+- **The servers on Windows** call WSL over the same relay. Of the three only vtr's shares
+  one connection to memcached among all requests, and its row with 10,000 connections
+  passed. If a run there says "not the cache's usual work": give it `each_way.py` too, by
+  a joiner on Windows for all three servers alike, or by a connection for each way in the
+  shop itself.
+
 ## What fills a machine on Hyper-V
 
 `cached-queries` by HTTP/1.1 at full load on one core, 128 connections, 12 s, one run each
