@@ -565,7 +565,8 @@ private:
   };
   // The connection's stream slots, each built over the same memory in a loop (an arena
   // takes its memory when built and never moves, so a std::array of them would be built
-  // element by element in code). Iterated as a range.
+  // element by element in code). As a range it is those that a stream may be in (`used`); what is
+  // behind them is empty, and a connection with one stream at a time does not read its memory.
   struct slots {
     static constexpr std::size_t count = Storage::max_streams;
     explicit slots(alloc::arena_memory& memory) noexcept {
@@ -575,16 +576,25 @@ private:
     slots(const slots&) = delete;
     slots& operator=(const slots&) = delete;
     ~slots() {
+      used = count;
       for (stream_ctx& c : *this)
         c.~stream_ctx();
     }
+    // One slot more in the range, empty; null when it has all.
+    stream_ctx* another() noexcept { return used == count ? nullptr : begin() + used++; }
+    // The empty slots at the end leave the range.
+    void trim() noexcept {
+      while (used != 0 && begin()[used - 1].id == 0)
+        --used;
+    }
     stream_ctx* begin() noexcept { return std::launder(reinterpret_cast<stream_ctx*>(raw)); }
-    stream_ctx* end() noexcept { return begin() + count; }
+    stream_ctx* end() noexcept { return begin() + used; }
     const stream_ctx* begin() const noexcept {
       return std::launder(reinterpret_cast<const stream_ctx*>(raw));
     }
-    const stream_ctx* end() const noexcept { return begin() + count; }
+    const stream_ctx* end() const noexcept { return begin() + used; }
 
+    std::size_t used = 0;
     alignas(stream_ctx) std::byte raw[count * sizeof(stream_ctx)];
   };
 

@@ -239,7 +239,7 @@ event connection::request_headers(stream_slot* s, std::uint32_t id,
   if (id > last_peer_stream_) {
     last_peer_stream_ = id;
     // Opening a stream closes the peer's idle streams below it (5.1.1), prioritized ones too.
-    for (auto& x : st_.streams)
+    for (auto& x : places())
       if (x.id != 0 && x.id < id && x.state == stream_state::idle_prioritized)
         x = {};
   }
