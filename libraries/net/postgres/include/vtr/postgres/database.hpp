@@ -149,10 +149,7 @@ public:
   // finds only at the end (missing_reference, serialization, ...); then nothing is kept.
   // connection_failure (connection_lost): nothing is kept; (maybe_done): nobody knows.
   [[nodiscard("nothing is kept until commit() has been awaited")]] task<void> commit() {
-    return detail::commit(
-        *pool_, in(),
-        detail::has_to_be_awaited("postgres: commit() was called and not awaited, so nothing "
-                                  "would be kept: write co_await in front of it"));
+    return detail::commit(*pool_, in(), {});
   }
   // Undoes all of it, and waits until others can have what it had locked; a statement of it that
   // was stopped and still runs is given up. Does not throw but for memory.

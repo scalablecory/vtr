@@ -266,9 +266,11 @@ can run behind it, with both answers good. What depends on an order belongs in a
 transaction, which is the next section. Each statement ends by itself, and one that the
 server refuses takes no other with it. `run()` waits for all of them and then throws what
 the first of those failed with that did; who wants to know more catches that, and asks
-each answer: `get()` gives what its statement gave, or throws its failure. A batch that
-goes with statements and no `run()` ends the program with a line that says so, so add them
-when they are to be asked. The arena has to outlive the batch and the task of its `run()`.
+each answer: `get()` gives what its statement gave, or throws its failure. A batch may
+go before its `run()`, as when a client leaves in the middle of the rows that it sends:
+then nothing of it is sent. A forgotten `run()` looks the same, so look in a test whether
+`shop.stats().unsent` is still 0. The arena has to outlive the batch and the task of its
+`run()`.
 
 What it costs:
 

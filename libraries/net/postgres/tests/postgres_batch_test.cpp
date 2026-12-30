@@ -640,38 +640,59 @@ TEST_CASE("postgres: a batch without a server fails with the reason, and so does
       {.places = 0});
 }
 
-TEST_CASE("postgres: a batch that goes without being sent ends the program") {
-  const auto forgotten = testing::panics_with([] {
-    run([](place& here) -> task<void> {
-      arena_of_a_test mine;
-      batch asks(here.shop, mine.arena);
-      (void)asks.execute(take_one, std::int64_t{1});
+namespace {
+
+// As a handler that adds a row for each line of a body and gives up when no more can come.
+task<void> adds_until(place& here, io::cancel_token gone) {
+  arena_of_a_test mine;
+  batch asks(here.shop, mine.arena);
+  for (std::int64_t i = 1; i != 1000; ++i) {
+    (void)asks.execute(take_one, i);
+    const bool came = (co_await here.net.loop().sleep_for(1_ms, gone)).has_value();
+    if (!came)
       co_return;
-    });
-  });
-  const auto not_awaited = testing::panics_with([] {
-    run([](place& here) -> task<void> {
-      arena_of_a_test mine;
+  }
+  co_await asks.run();
+}
+
+} // namespace
+
+TEST_CASE("postgres: a batch that goes before its run() is counted, and the program goes on") {
+  run([](place& here) -> task<void> {
+    // Its caller gives up, or is destroyed while it waits.
+    io::cancel_source leaves;
+    held caller = hold(adds_until(here, leaves.token()));
+    (void)co_await here.wait(2500_us);
+    CHECK_EQ(here.shop.stats().unsent, 0u);
+    leaves.request_cancel();
+    (void)co_await here.wait(1_ms);
+    CHECK_EQ(here.shop.stats().unsent, 3u);
+    held other = hold(adds_until(here, {}));
+    (void)co_await here.wait(1500_us);
+    other.destroy();
+    CHECK_EQ(here.shop.stats().unsent, 5u);
+    caller.destroy();
+
+    // run() was called, and nobody awaited it.
+    arena_of_a_test mine;
+    {
       batch asks(here.shop, mine.arena);
       (void)asks.execute(take_one, std::int64_t{1});
       (void)asks.run();
-      co_return;
-    });
-  });
-  const auto not_awaited_either = testing::panics_with([] {
-    run([](place& here) -> task<void> {
-      arena_of_a_test mine;
-      batch asks(here.shop, mine.arena);
+      CHECK_EQ(here.shop.stats().unsent, 6u);
       (void)asks.execute(take_one, std::int64_t{1});
       (void)asks.run(io::cancel_token{});
-      co_return;
-    });
+      CHECK_EQ(here.shop.stats().unsent, 7u);
+    }
+    CHECK_EQ(here.shop.stats().unsent, 7u);
+    // Those that were sent are not counted, and the database serves as before.
+    batch asks(here.shop, mine.arena);
+    const auto one = asks.one<std::int64_t>(count_products);
+    co_await asks.run();
+    CHECK(!error_in(one));
+    CHECK_EQ(here.shop.stats().unsent, 7u);
   });
-  for (const auto& [panicked, text] : {forgotten, not_awaited, not_awaited_either}) {
-    CHECK(panicked);
-    CHECK(text.find("its statements were never sent") != std::string::npos);
-  }
-  // Not when an exception takes it along, which says more.
+  // An exception that takes it along says more.
   run([](place& here) -> task<void> {
     bool caught = false;
     try {
@@ -683,6 +704,7 @@ TEST_CASE("postgres: a batch that goes without being sent ends the program") {
       caught = true;
     }
     CHECK(caught);
+    CHECK_EQ(here.shop.stats().unsent, 0u);
     co_return;
   });
 }

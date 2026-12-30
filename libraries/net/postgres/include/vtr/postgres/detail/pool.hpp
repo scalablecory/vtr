@@ -31,14 +31,12 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <exception>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vtr/arena/arena.hpp>
 #include <vtr/core/intrusive.hpp>
-#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/exec/quiet_timer.hpp>
@@ -118,7 +116,8 @@ inline bool only_reads(const question& what) noexcept {
   return what.said.effect == statement_effect::reads;
 }
 
-struct batched; // a statement of a batch, batch.hpp
+struct batched;    // a statement of a batch, batch.hpp
+class unsent_ones; // all of a batch, there too
 
 // Counts a call for as long as its frame is there.
 class inside {
@@ -152,24 +151,6 @@ private:
   std::uint32_t loan_;
 };
 
-// Ends the program with these words when its task has gone and nobody has awaited it. Not while an
-// exception takes the task along.
-class has_to_be_awaited {
-public:
-  explicit has_to_be_awaited(const char* words) noexcept : words_(words) {}
-  has_to_be_awaited(has_to_be_awaited&& from) noexcept
-      : words_(std::exchange(from.words_, nullptr)) {}
-  has_to_be_awaited& operator=(has_to_be_awaited&&) = delete;
-  ~has_to_be_awaited() {
-    if (words_ != nullptr && std::uncaught_exceptions() == 0)
-      panic(words_);
-  }
-  void is_awaited() noexcept { words_ = nullptr; }
-
-private:
-  const char* words_;
-};
-
 class pool {
 public:
   // Throws: as credentials::make; invalid_argument (bad_config) for a config that asks for no
@@ -187,8 +168,7 @@ public:
   // (batch.cpp). They and `into`, which takes the answers, stay until then. False when `stop` came
   // before it. Each is over afterwards, well or with its failure, and the first failure is thrown,
   // but not when `stop` came first.
-  task<bool> ask_many(batched* first, alloc::arena& into, io::cancel_token stop,
-                      has_to_be_awaited by);
+  task<bool> ask_many(unsent_ones all, alloc::arena& into, io::cancel_token stop);
   // A connection for a transaction, lent, with a share that the caller lets go; null when `stop`
   // came first. Throws: what is wrong with the way to the server; connection_failure
   // (timed_out).
@@ -230,6 +210,7 @@ public:
   void count_behind() noexcept { ++stats_.behind; }
   void count_notice() noexcept { ++stats_.notices; }
   void count_left() noexcept { ++stats_.left_in_transaction; }
+  void count_unsent() noexcept { ++stats_.unsent; }
   // Keeps a line of words for a while; gives its number, never 0 but without memory.
   std::uint32_t tell(std::string_view words) noexcept;
   // The words that were kept last; empty when nothing went wrong yet.
