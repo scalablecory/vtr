@@ -383,6 +383,22 @@ class FingerprintTest(unittest.TestCase):
         self.assertNotEqual(before['c_test'], after['c_test'])
         self.assertEqual(before['a_test'], after['a_test'])
 
+    def test_a_module_in_a_directory_that_the_script_names_is_its_input(self):
+        write(self.f.root, 'far/off/far_one.py', 'X = 1\n')
+        write(self.f.root, 'lib/a/tests/own.py', 'import far_one\n')
+        for how, seen in (
+                ("sys.path.insert(0, os.path.join(ROOT, '..', 'far/off'))", True),
+                ("sys.path[:0] = [HERE, str(ROOT / 'far' / 'off')]", True),
+                ("sys.path += [ROOT + '/far/off']", True),
+                ("sys.path.append('far/other')", False), ("os.path.join(ROOT, 'far/off')", False)):
+            with self.subTest(how):
+                self.edit('lib/a/tests/own.py', how + '\nimport far_one\n')
+                self.edit('lib/c/c_test.py',
+                          "sys.path.insert(0, os.path.join(HERE, '../a/tests'))\nimport own\n")
+                got = self.f.state().tests['linux-gcc'].inputs('c_test')[0]
+                self.assertIn('lib/a/tests/own.py', got)
+                self.assertEqual('far/off/far_one.py' in got, seen)
+
     def test_a_recorded_snapshot_gives_the_fingerprint_it_had(self):
         old = self.f.fps()
         snap = snapshot.take(self.f.root)

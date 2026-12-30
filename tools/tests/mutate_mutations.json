@@ -141,7 +141,7 @@
   "from": "            sides = [s + line for s in sides]", "to": "            sides[0] += line",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/spec.py", "why": "--union ignores the other specs",
-  "from": "    texts = sides[1:] + [read_text(o) for o in others]", "to": "    texts = sides[1:]",
+  "from": "            e for o in others for e in json.loads(read_text(o))]:", "to": "            e for o in others[:0] for e in json.loads(read_text(o))]:",
   "cmd": "python3 -m unittest -q tools/tests/test_mutate_*.py"},
  {"file": "tools/mutate/cli.py", "why": "--at runs in this checkout",
   "from": "        tree = apply.Tree(at)", "to": "        tree = apply.Tree(tree.root, os.path.join(at, 'build', 'mutate'))",
@@ -1210,5 +1210,9 @@
  {"file": "tools/mutate/selection.py", "why": "a changed line that looks like a diff's own is taken for one", "from": "        if skip:  # a", "to": "        if False:  # a", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_selection.py"},
  {"file": "tools/mutate/selection.py", "why": "a file that was moved has only its changed lines", "from": "'--no-renames',", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_selection.py"},
  {"file": "tools/mutate/selection.py", "why": "a file that went has no changed line", "from": "(was if name == '/dev/null' else name)[2:]", "to": "name[2:]", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_selection.py"},
- {"file": "tools/mutate/selection.py", "why": "a name with an umlaut is another name", "from": "'-c', 'core.quotePath=false', ", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_selection.py"}
+ {"file": "tools/mutate/selection.py", "why": "a name with an umlaut is another name", "from": "'-c', 'core.quotePath=false', ", "to": "", "cmd": "python3 -m unittest -q -f tools/tests/test_mutate_selection.py"},
+ {"file": "tools/mutate/spec.py", "why": "an entry that our side deleted is back", "from": "for s in lists[1:] for e in s if e not in gone]", "to": "for s in lists[1:] for e in s]", "cmd": "python3 -m unittest -q -f -k union tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/spec.py", "why": "an entry that the other side deleted stays", "from": "result, added = without(sides[0], gone), 0", "to": "result, added = sides[0], 0", "cmd": "python3 -m unittest -q -f -k union tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/spec.py", "why": "without the commit where the sides parted nobody is told", "from": "return added, None if base is None else gone", "to": "return added, gone", "cmd": "python3 -m unittest -q -f -k union tools/tests/test_mutate_cli.py"},
+ {"file": "tools/mutate/cli.py", "why": "what is left out is not named", "from": "        for m in gone or ():", "to": "        for m in ():", "cmd": "python3 -m unittest -q -f -k union tools/tests/test_mutate_cli.py"}
 ]

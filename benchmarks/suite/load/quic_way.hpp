@@ -64,6 +64,12 @@ struct quic_end {
                              // that the server has not yet said it has
 };
 
+// How many went to the server and came from it.
+struct datagrams {
+  std::uint32_t sent = 0;
+  std::uint32_t came = 0;
+};
+
 // The server's name for why it ends a connection (RFC 9000 20.1), a static string. Empty for 0,
 // which is no error.
 [[nodiscard]] constexpr const char* name_of_quic(std::uint64_t code) noexcept {
@@ -185,6 +191,7 @@ struct quic_block {
                                          .requests_held = quic_memory::requests(at_once)} {}
 
   Socket socket;
+  datagrams handshake{};
   vtr::io::ipv6_endpoint to;
   quic_memory memory;
   trust checks;
@@ -319,6 +326,8 @@ public:
   quic_network& operator=(const quic_network&) = delete;
 
   [[nodiscard]] vtr::exec::executor& loop() noexcept { return net_->loop(); }
+  // Of all handshakes that have ended, in whatever way.
+  [[nodiscard]] const datagrams& in_handshakes() const noexcept { return in_handshakes_; }
 
   // Empty when it was stopped. Throws: as the network's bind, and connect_error: why the server's
   // certificate, or the connection, is refused.
@@ -344,6 +353,8 @@ public:
     if (!one.connect(how, all->tls, vtr::quic::to_path(to), loop().now()))
       vtr::tls::detail::raise_error(vtr::tls::connect_error::no_random_numbers);
     const bool goes_on = co_await shake_hands(*all, stop);
+    in_handshakes_.sent += all->handshake.sent;
+    in_handshakes_.came += all->handshake.came;
     if (!goes_on)
       co_return std::nullopt;
     if (one.state() != vtr::quic::conn_state::established)
@@ -385,12 +396,14 @@ private:
         vtr::lease bytes = vtr::lease::borrow(out);
         bytes.commit(static_cast<std::uint32_t>(next.size));
         (void)co_await all.socket.send_to(std::move(bytes), all.to, stop);
+        ++all.handshake.sent;
       }
       if (one.state() != state::handshaking)
         break;
       vtr::io::linked_cancel_source late(stop);
       const vtr::exec::executor::deadline limit(loop(), late.source(), one.next_timeout());
       auto got = co_await all.socket.receive_from(vtr::lease::borrow(in), late.token());
+      all.handshake.came += got.status ? 1U : 0U;
       if (got.status)
         one.receive(got.buffer.bytes(), vtr::quic::to_path(got.status->source), 0, loop().now());
       else if (!late.token().requested()) // an ICMP message, or no memory: not again at once
@@ -406,6 +419,7 @@ private:
   std::size_t request_;
   std::expected<vtr::crypto::hmac_drbg, vtr::crypto::error> chance_;
   std::array<std::byte, 32> reset_key_{};
+  datagrams in_handshakes_{};
 };
 
 } // namespace load

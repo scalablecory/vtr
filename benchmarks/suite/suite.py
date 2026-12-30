@@ -777,6 +777,7 @@ class Suite:
                 name, suite_page.WAYS[way], last_line(text)))
         return {str(load['asked']['server_cpu']):
                 round(load['asked']['rate']) if load['runs'] and not load['missing']
+                else load['missing'] if load['missing'].startswith(suite_page.NOT_REACHED)
                 else 'no rate was found: ' + (load['missing'] or 'no run ended')
                 for load in readable.read(result)['loads']}
 
@@ -883,6 +884,8 @@ class Suite:
         judged, programs = read_json(self.judged) or {}, read_json(self.path('programs.json'))
         out.tree, out.tuned = programs['tree'], programs.get('tuned', False)
         out.trial = self.trial
+        rates = {name: read_json(self.path('rates-%s.json' % name)) or {} for name in self.servers}
+        out.common = suite_page.common_of(self.of_the_main_way(rates))
         for name in self.servers:
             for way in self.ways:
                 if why := self.not_there(name, way):
@@ -892,7 +895,7 @@ class Suite:
                 out.without[name, None] = its['why']
             elif name in self.unfound:
                 out.without[name, None] = self.unfound[name]
-            for way, found in (read_json(self.path('rates-%s.json' % name)) or {}).items():
+            for way, found in rates[name].items():
                 for share, rate in found.items():
                     if not isinstance(rate, int):
                         out.without[name, suite_page.share_row(int(share), way)] = rate
@@ -952,14 +955,15 @@ class Suite:
                         self.unfound[name] = str(why).splitlines()[0]
                         print('%s is left out: %s' % (suite_page.TITLES[name], why), flush=True)
                 names = list(rates)
-                found = [its.get(suite_page.rates_by(self.ways), {}) for its in rates.values()]
-                common = min((its['75'] for its in found if isinstance(its.get('75'), int)),
-                             default=None)
+                common, *_ = suite_page.common_of(self.of_the_main_way(rates)) or [None]
                 self.cold = self.cold_of(names)
                 print('%d starts, about %.1f minutes when none is there yet' % (
                     self.starts * len(names), self.minutes(names)), flush=True)
                 self.measure({name: self.rows_of(name, rates[name], common) for name in names})
         return self.write_page()
+
+    def of_the_main_way(self, rates):
+        return {name: its.get(suite_page.rates_by(self.ways), {}) for name, its in rates.items()}
 
     def write_page(self):
         kept = self.kept()
@@ -967,8 +971,9 @@ class Suite:
         with open(self.path('page.txt'), 'w', encoding='utf-8') as f:
             f.write(text)
         rows = [*self.ways, suite_page.COMMON, *suite_page.share_rows(self.ways)]
-        whole = not any(kept.why_not(name, row) for name in self.servers for row in rows
-                        if not self.excused(name, row))
+        whole = not any(why and not why.startswith(suite_page.NOT_REACHED)
+                        for name in self.servers for row in rows if not self.excused(name, row)
+                        for why in [kept.why_not(name, row)])
         # Among several rows only one with a fault is printed whole.
         print('%sThe page is in %s.' % (
             '' if whole and self.one_of_several else '\n%s\n' % text, self.path('page.txt')))

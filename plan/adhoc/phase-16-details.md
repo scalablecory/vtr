@@ -232,6 +232,23 @@ connections right after, 2 s: 95.4, 6.7, 6.8 and 5.8 % on 4 cores, 97.1 % on 1. 
 tool shared the 8 processors and waited for one for 23 % (4 cores) and 53 % (1 core) of
 its time.
 
+The same limit with other protocols (KVM and QEMU's Intel card, 128 connections, 35 rows of
+`/cached-queries`, 2026-12-30, the computer in use): at full load the 4 cores were busy for
+at most a third of their time, core 0 all of it. So 50 and 75 % of 4 processors are not
+reached, whatever the way:
+
+| Way | At most, of 4 processors | Requests a second then |
+|---|---|---|
+| HTTP/1.1 | 34.0 % | 7,599 |
+| HTTPS | 33.5 % | 7,964 |
+| h2c | 28.7 % | 4,670 |
+| HTTP/2 | 33.8 % | 7,523 |
+| HTTP/3 | 32.6 % | 11,735 |
+
+By HTTP/1.1 `/plaintext`, one row and 35 rows gave 5,600 to 8,700 requests a second, so it
+is not what the shop computes for a request. HTTP/3's row is from the load tool on Linux,
+the others from the one on Windows.
+
 ## The tests with a database
 
 The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),

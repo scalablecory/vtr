@@ -444,6 +444,15 @@ std::string full_text(std::uint32_t wanted, double share, std::size_t processors
          (why == limit::thread ? ", since one of its threads computes all the time.\n" : ".\n");
 }
 
+std::string not_reached_text(double share, std::size_t processors, double rate, limit why,
+                             std::optional<int> core) {
+  const std::string full = why != limit::thread ? "all full"
+                           : core               ? "core " + std::to_string(*core) + " full"
+                                                : "one of its threads full";
+  return "not reached: at most " + percent(share) + " of " + processors_text(processors) + ", " +
+         full + ", " + with_commas(static_cast<std::uint64_t>(rate)) + " requests a second";
+}
+
 std::string held_up_text(std::uint32_t wanted, double share, std::size_t processors) {
   return "the server did not hold a rate for " + std::to_string(wanted) + " %, and it has used " +
          percent(share) + " of " + processors_text(processors) +
