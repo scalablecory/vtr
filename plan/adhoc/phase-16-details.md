@@ -54,11 +54,11 @@ not either. netstack alone, a pure ACK to a connection drawn at random, takes 10
 all connections are for `stats()`, a lost address, a changed path MTU and the end;
 `stats()` takes 0.31 ms with 10,000.
 
-So some 90,000 cycles of a request are the program's, and on Hyper-V the machine is busy
-for 0.5 ms with each. What is left is the card's driver, frames that come again, the
-machine's memory, or work that only the image does; not told apart yet. The trace to take:
-the image's own profile on Hyper-V with 10,000 connections by h2 and by HTTP/1.1, in turn,
-for the same number of answers.
+What was left was the machine's memory. The image's own profile showed it on Hyper-V: RAM
+between 3 and 4 GiB was uncached, and a load there took 89 ns. Since the repair h2 with
+10,000 connections does 18,806 to 19,027 requests a second there ([the
+runs](phase-12r-details.md#10000-connections-by-h2-on-hyper-v)). The table above is from
+before it, and its row of 32 connections has not been measured again.
 
 ## One standstill of 0.2 s
 

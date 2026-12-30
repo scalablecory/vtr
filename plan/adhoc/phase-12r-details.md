@@ -237,17 +237,20 @@ counters that say a few lines every 2 s, in three. So it has to be run again wit
 
 What is known, and what each is worth:
 
-- **RAM between 3 and 4 GiB was uncached,** by our own page tables, which took that GiB for
-  devices. A machine of 4 GiB on Hyper-V has most of a GiB of RAM there. In seven runs with
-  a profile a load took 89 ns in the runs by h2 (1,196 to 2,133 requests a second), in 8 MiB
-  as in 512 MiB, and 18.5 and 49.8 ns in the one by HTTP/1.1. Under KVM with memory laid out
-  so (`pc`, 3500 MiB) it takes 83 to 88 ns there, in 32 KiB too, and 0.9 to 1 ns elsewhere.
-  Repaired in `x86_64` (`map_ram`, `cached_ram_qemu`), and that ended the slow runs: in three
-  pairs on Hyper-V (2026-12-30, two processors, a load of 1 to 2.5) the shop did 1,875 to
-  2,014 requests a second without the repair, lost 1,891 to 2,577 in each run and had half of
-  the answers after 3.3 to 3.9 s; with it 18,806 to 19,027, none lost, half after 0.52 s. The
-  databases are then the limit, and the server has a third of its time left. Not seen yet: a
-  count of the uncached pages on Hyper-V itself, which `hyperv_cached_ram_demo` prints.
+- **RAM between 3 and 4 GiB was uncached,** by our own page tables, which took that GiB
+  for devices. A machine of 4 GiB on Hyper-V has most of a GiB of RAM there. In seven runs
+  with a profile a load took 89 ns in the runs by h2 (1,196 to 2,133 requests a second),
+  in 8 MiB as in 512 MiB, and 18.5 and 49.8 ns in the one by HTTP/1.1. Under KVM with
+  memory laid out so (`pc`, 3500 MiB) it takes 83 to 88 ns there, in 32 KiB too, and 0.9
+  to 1 ns elsewhere. Repaired in `x86_64` (`map_ram`, `cached_ram_qemu`), and that ended
+  the slow runs: in three pairs on Hyper-V (2026-12-30, two processors, a load of 1 to
+  2.5) the shop did 1,875 to 2,014 requests a second without the repair, lost 1,891 to
+  2,577 in each run and had half of the answers after 3.3 to 3.9 s; with it 18,806 to
+  19,027, none lost, half after 0.52 s. The databases are then the limit, and the server
+  has a third of its time left. The count on Hyper-V itself, by `hyperv_cached_ram_demo`
+  with 4 GiB (2026-12-30): of 1,048,348 pages of RAM in 28 ranges none is uncached,
+  229,244 of them are between 3 and 4 GiB, and a load in 32 KiB takes 0.87 to 1.01 ns
+  wherever it was tried. Nothing warned of a lack of tables.
 - **memcached was given up though it answered late.** Its patience began when the question
   was asked, whatever came meanwhile. Repaired in `memcached`: a server that answers is
   not silent, and a program that was away reads before it judges.

@@ -38,9 +38,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
   - [ ] What a longer stall costs: stopped for 0.5 s, a server of 3,000 connections lost
         no datagram; stopped for 2 s some 2,400, and clients waited 2 s and more
         ([detail](adhoc/phase-16-details.md#what-a-longer-stall-costs)).
-  - [ ] The shop's image on one core answers 2,430 requests a second with 10,000
-        connections by h2 on Hyper-V, and 11,000 with 32; by HTTP/1.1 14,053 with 10,000.
-        Not the handshakes, and not TLS alone. A trace to take
+  - [x] The shop's image on one core answers 19,000 requests a second with 10,000
+        connections by h2 on Hyper-V, 2,430 before: its RAM below 4 GiB was uncached
         ([numbers](adhoc/phase-16-details.md#the-shops-image-with-10000-connections-by-http2)).
   - [ ] Once in six runs on Hyper-V the image stood still for 0.2 s
         ([detail](adhoc/phase-16-details.md#one-standstill-of-02-s)).
