@@ -142,7 +142,7 @@ class Long(suite.Suite):
         self.seconds = seconds
         # And a minute and a half for the warm-up: a server that takes longer to become as fast as
         # it is, is not one of the fastest.
-        self.cold = round(suite.NEW_SESSIONS * suite.FASTEST * len(self.division.server)
+        self.cold = round(self.row.cold * self.row.fastest * len(self.division.server)
                           * (seconds + 90))
 
     def cold_of(self, names):

@@ -44,14 +44,27 @@ Close what computes: browsers, builds, other sessions. From one checkout:
 
 ```sh
 tools/check.py build -p linux-clang load,shop
+tools/check.py build -p linux-clang-native shop                  # for TechEmpower's rows
 python3 benchmarks/suite/servers/build.py tokio
+python3 benchmarks/suite/servers/build.py tokio-techempower      # for them too
 python3 -u benchmarks/suite/connections.py build/res/sweep --division 1/2/4
 python3 -u benchmarks/suite/suite.py build/res/baseline --division 1/2/4 \
     --ways http1,https --settings build/res/sweep/settings.json
 ```
 
-With ASP.NET Core's server from the PC, both of the last two also get
-`--program aspnet=...`. With two servers alone, both get `--servers vtr,tokio`.
+Before the last two, see that everything works there, on a computer that need not be
+quiet:
+
+```sh
+python3 -u benchmarks/suite/suite.py build/res/try --try --rows all --division 1/2/4
+```
+
+It takes some half an hour for three servers and goes the whole way for each row with loads
+of a second. Its page says that it is a trial; its numbers mean nothing. A row that says
+`FAILED`, or a server that is left out, is mended before you measure.
+
+With ASP.NET Core's server from the PC, each command of `suite.py` and `connections.py`
+gets `--program aspnet=...`. With two servers alone, both get `--servers vtr,tokio`.
 
 | Step | Time on the PC |
 |---|---|
@@ -122,5 +135,6 @@ with it. Traces of the same rows come after it (phase 16, item 3).
 - [ ] ASP.NET Core's server for a computer without Windows: one of the two ways, tried.
 - [ ] The number of cores of the Linux computer, and the division that follows.
 - [ ] The owner's yes to the installs.
-- [ ] The commands of the rows that are not there yet (vtr by HTTP/2 and HTTP/3, more
-      cores), and the 20 minutes of each server (`benchmarks/suite/suite_long.py`).
+- [ ] vtr by HTTP/3 on more than one core or with more than 256 connections, and the
+      commands for more cores and for the 20 minutes of each server
+      (`benchmarks/suite/suite_long.py`).

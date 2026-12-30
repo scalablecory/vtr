@@ -13,9 +13,9 @@ be seen from outside, so its cells do not ask for that, and it has none for a sh
 
 A cell works when the load tool got right answers alone, the database has the work that was
 answered, P50, P90 and P99 are there, and so are the server's and the databases' processors and
-memory. Whether other programs were in the way is not asked, nor how many requests were still under
-way at the end. What is there from an earlier run of
-the same folder stays in the table, until it is tried again.
+memory. Whether other programs were in the way is not asked. When requests were still under way two
+seconds after the end, the cell works and says how many. What is there from an earlier run of the
+same folder stays in the table, until it is tried again.
 
 The servers run beside each other, each before databases of its own (folders check-SERVER in the
 one of database.py, made once). It ends with 0 when every cell works.
@@ -34,59 +34,67 @@ import textwrap
 import time
 
 import database
-import on_hyperv
 import readable
 import suite
 import suite_page
+import suite_rows
 
 compare = suite_page.compare
 WAYS = suite_page.WAYS
-SHOP = ('browse', 'browse-login', 'login', 'logout', 'me', 'products', 'product', 'buy', 'orders',
-        'order')
-WEB = ('plaintext', 'json', 'db', 'queries', 'updates', 'cached-queries', 'fortunes')
 SHARES = ','.join(map(str, suite_page.SHARES))
-FEW = ('--connections', '32')
+CONNECTIONS = 32
+BUT = 'answers, but '  # the beginning of what is said of a cell that works
 PATIENCE = 90  # seconds for one call of the load tool
 # What the load tool doubts that is a fault and no busy computer.
 FAULTS = ('connections ended with an error', 'the server broke a rule', 'at most ')
 
 
 class Row:
-    """`options` are the load tool's, `on` is how many processors the server has, and `ways` are
-    those that it is tried by, for so many `seconds`."""
+    """`asked` is a row of suite_rows.py, and `more` are options of the load tool beside its own.
+    `on` is how many processors the server has, and `ways` are those that it is tried by, for so
+    many `seconds`."""
 
-    def __init__(self, title, *options, on=1, ways=tuple(WAYS), seconds=1):
-        self.title, self.options, self.on, self.ways = title, options, on, ways
-        self.seconds = seconds
+    def __init__(self, asked, *more, title='%s', on=1, ways=None, seconds=1):
+        self.title = title.replace('%s', asked.title)
+        self.asked, self.on, self.ways, self.seconds = asked, on, ways or asked.ways, seconds
+        self.more = more
+
+    @property
+    def options(self):
+        return [*self.asked.options(CONNECTIONS), *self.more]
 
 
-ROWS = {
-    **{name: Row(name, '--scenario', name, *FEW) for name in (*SHOP, *WEB)},
-    **{name + '-rate': Row(name + ', 200 a second', '--scenario', name, *FEW, '--rate', '200')
-       for name in (*SHOP, *WEB) if name != 'login'},
-    # `me` asks the databases least: three servers share theirs here, and could not get to 75 %.
-    # The search takes half a minute, so it is made once for each version of HTTP.
-    'shares': Row('me at %s %%' % SHARES, '--scenario', 'me', *FEW, '--server-cpu', SHARES,
-                  ways=('https', 'h2', 'h3')),
-    'connections': Row('browse, 2,000 connections', '--scenario', 'browse', '--connections',
-                       '2000'),
-    'at-once': Row('browse, 32 at once on each', '--scenario', 'browse', '--connections', '8',
-                   '--at-once', '32'),
-    # The last one of its start: a server may still answer them when the load has gone. The first
-    # answer of each takes a slow server on a full processor several seconds.
-    'many': Row('20,000 connections (Windows: 10,000)', '--scenario', 'browse',
-                '--connections', '20000', ways=('http1', 'h2'), seconds=12),
-    'two': Row('browse, 2 processors', '--scenario', 'browse', *FEW, on=2),
-    'two-rate': Row('the same, 200 a second', '--scenario', 'browse', *FEW, '--rate', '200', on=2),
-}
+def rows_of(asked):
+    """All that is tried, by name: each row that suite.py measures, and those at a set rate."""
+    # The first answer of each of 20,000 takes a slow server on a full processor several seconds.
+    alone = {name: Row(its, seconds=12 if its.connections >= 20_000 else 1)
+             for name, its in asked.items()}
+    out = {
+        **{name: its for name, its in alone.items() if name == its.asked.scenario},
+        **{name + '-rate': Row(its, '--rate', '200', title='%s, 200 a second')
+           for name, its in asked.items() if name == its.scenario and name != 'login'},
+        # `me` asks the databases least: three servers share theirs here, and could not get to
+        # 75 %. The search takes half a minute, so it is made once for each version of HTTP.
+        'shares': Row(asked['me'], '--server-cpu', SHARES, title='%s at ' + SHARES + ' %',
+                      ways=('https', 'h2', 'h3')),
+        # The most connections are the last of their start: a server may still answer them when the
+        # load has gone.
+        **dict(sorted(((name, its) for name, its in alone.items() if name != its.asked.scenario),
+                      key=lambda each: each[1].asked.connections * (each[1].asked.at_once == 1)))}
+    return {**out,
+            'two': Row(asked['browse'], title='%s, 2 processors', on=2),
+            'two-rate': Row(asked['browse'], '--rate', '200', title='the same, 200 a second',
+                            on=2)}
+
+
+ROWS = rows_of(suite_rows.ROWS)
 
 
 def take_windows():
-    """suite.take_windows(), and the rows as they can be there: Windows has 16,384 ports for
-    connections from here, for all programs together."""
+    """suite.take_windows(), and the rows as they can be there."""
     suite.take_windows()
-    many = ROWS['many']
-    many.options = tuple('10000' if word == '20000' else word for word in many.options)
+    for row in ROWS.values():
+        row.asked = suite_rows.on_windows(row.asked)
 
 
 NOT_CROSSED = textwrap.wrap(
@@ -127,6 +135,18 @@ def fault_of(file, shares, stores=True, seen=True):
                 if run.get(what) is None:
                     return 'the load tool does not say: ' + what.replace('_', ' ')
     return ''
+
+
+def left_over(file):
+    """What is said of a cell that works when requests had no answer at the end; else empty."""
+    runs = [run for load in file['loads'] for run in load['runs']]
+    many = sum(run['unanswered'] for run in runs)
+    return '%s%s of %s requests under way at the end' % (
+        BUT, '{:,}'.format(many), '{:,}'.format(sum(run['asked'] for run in runs))) if many else ''
+
+
+def works(why):
+    return why == '' or (why or '').startswith(BUT)
 
 
 def why_none(name):
@@ -171,11 +191,12 @@ def cells_file(folder, name, windows):
 
 class Part:
     """One server's cells, in a process of its own: it binds itself to processors, and the
-    databases' folder is in its environment."""
+    databases' folder is in its environment. `placed` has the program's path when it is another one
+    than programs.py says."""
 
-    def __init__(self, folder, name, program, own, stores):
+    def __init__(self, folder, name, placed, own, stores):
         self.folder, self.name, self.own, self.stores = folder, name, own, stores
-        self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, {name: program}, [])
+        self.made = suite.Suite(folder, Lane(own, stores, 1), [name], [], 1, placed, [])
         self.file = cells_file(folder, name, self.made.on_windows)
         self.cells = suite.read_json(self.file) or {}
 
@@ -184,7 +205,7 @@ class Part:
         suite.keep_json(self.file, self.cells)
 
     def cell(self, shop, row, way):
-        """Why it does not work; empty: it does."""
+        """Why it does not work, or what is to be said of it all the same (BUT); empty: it does."""
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
@@ -198,39 +219,42 @@ class Part:
                 return 'the load tool did not end within %d s' % PATIENCE
         if not os.path.exists(base + '.json'):
             return why_none(base + '.txt')
-        stores = ROWS[row].options[1] not in ('plaintext', 'json', 'cached-queries')
         try:
-            return fault_of(readable.read(base + '.json'), '--server-cpu' in ROWS[row].options,
-                            stores, seen=self.name not in suite.MACHINES)
+            file = readable.read(base + '.json')
+            return fault_of(file, '--server-cpu' in ROWS[row].options, ROWS[row].asked.stores,
+                            seen=self.name not in suite.MACHINES) or left_over(file)
         except readable.Unreadable as why:
             return str(why)
 
     def start(self, on, cells):
         """One start of the server, and these cells; those are left that it ended before."""
         self.made.division = Lane(self.own, self.stores, on)
+        self.made.take(ROWS[cells[0][0]].asked)
         with self.made.running(self.name) as shop:
             while cells:
                 row, way = cells.pop(0)
                 why = self.cell(shop, row, way)
-                if why and '--server-cpu' in ROWS[row].options and shop.server.poll() is None:
+                if not works(why) and '--server-cpu' in ROWS[row].options and (
+                        shop.server.poll() is None):
                     why = self.cell(shop, row, way)  # other programs can hide the rate
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
                     return
-                if not why and self.made.strayed(shop):
+                if works(why) and self.made.strayed(shop):
                     why = 'a thread of the server left its processors'
                 self.note(row, way, why)
 
     def run(self, rows, ways):
-        speaks = suite.SERVERS[self.name].speaks
-        asked = [(row, way) for row in ROWS if row in rows for way in ways
-                 if way in ROWS[row].ways and has_cell(self.name, row)]
-        for row, way in asked:
-            if way not in speaks:
-                self.note(row, way, "%s's shop does not speak %s yet" % (
-                    suite_page.TITLES[self.name], WAYS[way]))
-        for on in (1, 2):
-            left = [(row, way) for row, way in asked if ROWS[row].on == on and way in speaks]
+        asked = {}  # what one start can answer: the same program on as many processors
+        for row in ROWS:
+            for way in ways if row in rows and has_cell(self.name, row) else ():
+                if way not in ROWS[row].ways:
+                    continue
+                if why := suite.not_there(self.name, ROWS[row].asked, way, ROWS[row].on):
+                    self.note(row, way, why)
+                else:
+                    asked.setdefault((ROWS[row].on, ROWS[row].asked.part), []).append((row, way))
+        for (on, _), left in asked.items():
             while left:
                 many = len(left)
                 try:
@@ -255,7 +279,7 @@ def table_of(cells, servers, rows, ways):
             return '?' if why is None else 'ok'
         if (name, why) not in whys:
             whys.append((name, why))
-        return '%d)' % (whys.index((name, why)) + 1)
+        return '%s%d)' % ('ok' if works(why) else '', whys.index((name, why)) + 1)
 
     lines = [[ROWS[row].title, *(text(name, row, way) for name in servers for way in ways)]
              for row in rows]
@@ -264,7 +288,7 @@ def table_of(cells, servers, rows, ways):
     column = max(5, *map(len, ways)) + 1
     group = len(ways) * column
     out = ['WHAT WORKS: %d of %d cells. ok: right answers alone, the database has the work, and '
-           'P50, P90, P99,' % (each.count('ok'), len(each)),
+           'P50, P90, P99,' % (sum(cell.startswith('ok') for cell in each), len(each)),
            'processors and memory are there. ?: not tried yet. -: no cell. The numbers themselves '
            'mean nothing.', *NOT_CROSSED, '',
            ' ' * wide + ''.join(' |' + suite_page.TITLES[name].center(group) for name in servers),
@@ -281,7 +305,18 @@ def table_of(cells, servers, rows, ways):
                 for i, (name, why) in enumerate(whys)]
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
-    return out, all(cell == 'ok' for cell in each)
+    return out, all(cell.startswith('ok') for cell in each)
+
+
+def stale_of(servers, rows, elsewhere=()):
+    """What has to be built anew before these rows of these servers are tried."""
+    windows = suite.LOAD == suite.on_windows.LOAD
+    needed = {(name, its.program): its for name in servers if name not in elsewhere
+              if name != suite.MACHINES[1]  # its command brings the image
+              for its in (suite.program_of(name, ROWS[row].asked.scenario, windows)
+                          for row in rows)}
+    return [why for why in [suite.not_built(suite.LOAD), *(
+        suite.stale(name, its) for (name, _), its in needed.items())] if why]
 
 
 def tables_of(folder, windows, machine=None):
@@ -371,16 +406,13 @@ def main():
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)))
+    placed = {name: os.path.abspath(path)
+              for name, _, path in (each.partition('=') for each in said.program)}
     if said.part:
-        program = os.path.join(suite.ROOT, suite.SERVERS[said.part].program)
-        for each in said.program:
-            if each.startswith(said.part + '='):
-                program = os.path.abspath(each.partition('=')[2])
-        Part(said.folder, said.part, program, own[said.lane], stores).run(rows, ways)
+        Part(said.folder, said.part, placed, own[said.lane], stores).run(rows, ways)
         return 0
-    for program in (suite.LOAD, *([on_hyperv.IMAGE] if said.hyperv else [])):
-        if why := suite.not_built(program):
-            raise suite.Cannot(why)
+    if why := stale_of(servers, rows, placed):
+        raise suite.Cannot('\n  '.join(['this has to be mended first:', *why]))
     if shutil.disk_usage(suite.ROOT).free < suite.ROOM:
         raise suite.Cannot('there are less than 5 GB of room on the disk')
     os.makedirs(said.folder, exist_ok=True)
