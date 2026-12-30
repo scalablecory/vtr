@@ -259,6 +259,8 @@ class Test(unittest.TestCase):
             lines, good = suite_check.tables_of(self.folder, True, 'hyperv')
             self.assertFalse(good)  # most cells were not tried
             self.assertNotIn('ON LINUX', lines)
+            self.assertIn('Hyper-V chooses the processors of its machine, which has 1 core: no '
+                          'number of it is to be compared.', lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         # Beside the others once one of these was tried, and in their own table too.
@@ -272,6 +274,9 @@ class Test(unittest.TestCase):
         part.made.strayed = lambda shop: False
         part.run(['me'], ['h2'])
         self.assertEqual(part.cells['me h2'], 'the load tool does not say: server share')
+        os.remove(suite_check.cells_file(self.folder, 'hyperv', True))
+        lines, _ = suite_check.tables_of(self.folder, True)
+        self.assertNotIn('Hyper-V', '\n'.join(lines))
 
     def test_only_the_asked_column_has_to_work_for_a_machine(self):
         cells = {'%s %s' % (row, way): '' for row in suite_check.ROWS for way in suite_check.WAYS}

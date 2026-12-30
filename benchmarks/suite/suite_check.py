@@ -279,6 +279,8 @@ def table_of(cells, servers, rows, ways):
         out.append('')
         out += ['%d) %s: %s' % (i + 1, suite_page.TITLES[name], why)
                 for i, (name, why) in enumerate(whys)]
+    if suite.MACHINES[0] in servers:
+        out += ['', suite.on_hyperv.PLACED]
     return out, all(cell == 'ok' for cell in each)
 
 

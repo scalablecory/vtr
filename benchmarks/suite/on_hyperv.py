@@ -21,12 +21,15 @@ import beside
 import database
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-IMAGE = 'build/hyperv-x86_64/vtr/shop/shop_hyperv.img'
+IMAGE = 'build/kvm-x86_64/vtr/shop/shop_hyperv.img'
 WINDOWS = '/mnt/c'  # a program of Windows wants a folder that Windows has
 RUNNER = '/mnt/c/Program Files/vtr-hyperv'
 MEMORY = 1024  # MB, as servers/vtr/image.py gives it under QEMU
+CORES = 1  # vtr's shop is for one
+PLACED = 'Hyper-V chooses the processors of its machine, which has %d core%s: no number of it is ' \
+         'to be compared.' % (CORES, 's' if CORES > 1 else '')
 LONGEST = 1800  # seconds; then Hyper-V ends the machine, whatever became of this program
-START, END = 60, 30  # seconds
+START, END = 90, 30  # seconds; the image itself waits 60 for an address, and says that it has none
 ADDRESS = re.compile(r'^address (\S+) at \d+ ms', re.M)  # once all its ports listen
 FAILED = re.compile(r'^shop: (?!ended)(.*)', re.M)
 ENDED = 'shop: ended'
@@ -70,7 +73,7 @@ class HyperV:
                 f.write(mkvhdx.fixed_vhdx(mkvhdx.gpt_disk(esp)))
             self.process = subprocess.Popen(
                 [*self.command, '/proc/self/fd/%d' % disk, '--network', '--memory', str(MEMORY),
-                 '--seconds', str(LONGEST), '--until', ENDED],
+                 '--cores', str(CORES), '--seconds', str(LONGEST), '--until', ENDED],
                 stdin=subprocess.DEVNULL, stdout=log, stderr=log, pass_fds=[disk],
                 # Not ended with us by a signal: it deletes the copy of the image. The joiner's
                 # end ends the machine, and so hv_run.py too.
