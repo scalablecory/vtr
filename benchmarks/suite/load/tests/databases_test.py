@@ -94,6 +94,28 @@ class Test(unittest.TestCase):
                 self.assertNotIn(relay.port, (shop.data.postgres, shop.data.memcached))
                 socket.create_connection((host, relay.port), 5).close()
 
+    def test_the_conformance_test_waits_for_the_ports_of_windows_before_each_way(self):
+        for program, expected in {'shop.exe': [3001, 3000, 'http1', 2, 'https'],
+                                  'shop': ['http1', 'https']}.items():
+            waiting, seen = [3001, 3000, 2], []
+
+            def ports(waiting=waiting, seen=seen):
+                seen.append(waiting.pop(0))
+                return seen[-1]
+
+            def passes(way, *_, seen=seen):
+                seen.append(way)
+                return True, 0
+            with (mock.patch.object(conformance.on_windows, 'waiting_ports', ports),
+                  mock.patch.object(conformance.on_windows.time, 'sleep', lambda _: None),
+                  mock.patch.object(conformance, 'passes', passes),
+                  mock.patch.object(conformance.asking, 'can', lambda way: True),
+                  mock.patch.object(conformance.signal, 'signal', lambda *_: None),
+                  mock.patch.object(sys, 'argv', ['', '--over', 'http1,https',
+                                                  '--built-elsewhere', program])):
+                self.assertEqual(conformance.main(), 0)
+            self.assertEqual(seen, expected)
+
     def started(self, both):
         """The words of PostgreSQL and of memcached."""
         words = {}

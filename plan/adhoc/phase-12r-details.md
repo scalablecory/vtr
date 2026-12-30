@@ -445,7 +445,8 @@ also spoils the numbers.
   run, 7,789 behind it, nearly all on loopback, 6,237 of them to three neighboring ports).
   Suspected: `Beside.cs`, which carries each connection to the server, closes first; the
   programs behind the ports were not looked up. If so, it should end with a reset where no
-  case asks how a connection ends. Until then, two minutes between two such runs.
+  case asks how a connection ends. Until then `conformance.py` waits before each way while
+  more than 3,000 ports are taken.
 
 ## How every program is to end with the suite
 
