@@ -33,11 +33,11 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import signal
 import subprocess
 import sys
 
+import dotnet_sdk
 import suite
 import suite_page
 import suite_rows
@@ -54,9 +54,9 @@ STEPS = {
 TRIED = 'me,db,connections'  # a call of the shop, one of TechEmpower's tests, and many connections
 LIBRARIES = 'debs/usr/lib/x86_64-linux-gnu'
 INSTALLS = 'plan/briefs/linux-baseline.md, "What it needs"'
-# From where the shops on .NET are copied: build.py makes them on a computer with Windows alone.
-COPY = '''copy both shops from the PC, where the same commit is checked out and
-      benchmarks/suite/servers/build.py aspnet and aspnet-techempower have built them:
+# What a computer without a .NET SDK that builds them does for the shops on .NET.
+COPY = '''install a newer SDK, or copy both shops from the PC, where the same commit is checked
+      out and benchmarks/suite/servers/build.py aspnet and aspnet-techempower have built them:
         there: tar -C build/suite -czf dotnet-shops.tar.gz %s
         here:  mkdir -p build/suite && tar -C build/suite -xzf dotnet-shops.tar.gz
       or leave the server out with --servers vtr,tokio'''
@@ -81,10 +81,6 @@ def how_to_copy():
     return COPY % ' '.join(folders)
 
 
-def is_windows_here():
-    return shutil.which('cmd.exe') is not None
-
-
 def missing(servers, ways, todo):
     """What this command cannot make, each with the way to get it. `todo` is what is to be built."""
     bench = suite.database.folder()
@@ -105,9 +101,11 @@ def missing(servers, ways, todo):
     names = {its.name for its, _ in todo}
     if any(name.startswith('tokio') for name in names):
         needs("Tokio's server", os.path.join(bench, 'cargo/bin/cargo'))
-    if any(name.startswith('aspnet') for name in names) and not is_windows_here():
-        out.append("ASP.NET Core's server is built on Windows alone, and it is not there, or not "
-                   'of these sources:\n      ' + how_to_copy())
+    if any(name.startswith('aspnet') for name in names):
+        if why := dotnet_sdk.why_not():
+            out.append('%s: %s' % (why, how_to_copy()))
+        else:  # which build.py puts beside the program
+            needs("ASP.NET Core's server by HTTP/3", os.path.join(libraries, 'libmsquic.so.2'))
     elif 'aspnet' in servers and not names & {'aspnet', 'aspnet-techempower'}:
         for _, its in programs_for(['aspnet']):
             quic = os.path.join(ROOT, os.path.dirname(its.program), 'libmsquic.so.2')

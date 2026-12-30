@@ -4,6 +4,7 @@ tools/tests/suite_built_mutations.json."""
 import contextlib
 import importlib.util
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -153,6 +154,145 @@ class OnWindows(unittest.TestCase):
             program = build.tokio_windows()
         self.assertFalse(package.exists())
         self.assertEqual(self.builds[-1], program)
+
+
+# It names the SDKs that ../sdks has, and notes how it was asked to publish. Where it writes the
+# program and what it says of the runtime is what the SDK of Windows did; none of Linux was tried.
+DOTNET = '''#!%s
+import json, os, sys
+base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if sys.argv[1:] == ['--list-sdks']:
+    print(open(base + '/sdks').read(), end='')
+    sys.exit(0)
+with open(base + '/asked', 'w') as out:
+    json.dump([sys.argv[1:], dict(os.environ), sorted(os.sched_getaffinity(0))], out)
+if os.path.exists(base + '/fails'):
+    sys.exit(1)
+name = os.path.basename(sys.argv[2])[:-len('.csproj')]
+folder = '%%s/out/%%s/publish/%%s/release_linux-x64/' %% (
+    base, os.path.basename(os.path.dirname(sys.argv[2])), name)
+os.makedirs(folder, exist_ok=True)
+with open(folder + name, 'w') as out:
+    out.write('a program')
+with open(folder + name + '.runtimeconfig.json', 'w') as out:
+    json.dump({'runtimeOptions': {'includedFrameworks': [
+        {'name': 'Microsoft.NETCore.App', 'version': '10.0.99'}]}}, out)
+''' % sys.executable
+
+
+class WithTheSdkOfThisSystem(unittest.TestCase):
+    """No program of Windows is on the PATH, and a `dotnet` that is made up stands there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        for name in ('bin', 'bench/debs/usr/lib/x86_64-linux-gnu', 'other'):
+            (self.base / name).mkdir(parents=True)
+        self.quic = self.base / 'bench/debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2'
+        self.quic.write_text('MsQuic')
+        self.dotnet = self.base / 'bin/dotnet'
+        self.dotnet.write_text(DOTNET)
+        self.dotnet.chmod(0o755)
+        self.sdks('8.0.404', '10.0.302')
+        for tool in ('nice', 'taskset'):
+            (self.base / 'other' / tool).symlink_to(shutil.which(tool))
+        self.patch(mock.patch.dict(os.environ, {
+            'PATH': '%s:%s' % (self.base / 'bin', self.base / 'other'),
+            'VTR_BENCH': str(self.base / 'bench')}))
+        self.patch(mock.patch.object(build, 'OUT', str(self.base / 'out')))
+
+    def patch(self, its):
+        its.start()
+        self.addCleanup(its.stop)
+
+    def sdks(self, *versions):
+        (self.base / 'sdks').write_text(''.join(
+            '%s [/usr/lib/dotnet/sdk]\n' % each for each in versions))
+
+    def build(self, name='aspnet'):
+        """Its exit status, and what it says."""
+        with mock.patch.object(sys, 'argv', ['build.py', name]), \
+                contextlib.redirect_stdout(io.StringIO()) as said, \
+                contextlib.redirect_stderr(said):
+            return build.main(), said.getvalue().strip()
+
+    def asked(self):
+        with open(self.base / 'asked', encoding='utf-8') as f:
+            return json.load(f)
+
+    def test_both_programs_are_published_and_noted_with_the_runtime_that_they_have(self):
+        for name, program in (('aspnet', 'shop'), ('aspnet-techempower', 'techempower')):
+            status, said = self.build(name)
+            its = self.base / 'out' / name / 'publish' / program / 'release_linux-x64' / program
+            self.assertEqual((status, said), (0, str(its)))
+            self.assertIsNone(build.built.why_not(said))
+            note = json.loads((its.parent / (program + '.sources')).read_text())
+            self.assertEqual(note['compilers'], ['Microsoft.NETCore.App 10.0.99'])
+            self.assertEqual((its.parent / 'libmsquic.so.2').read_text(), 'MsQuic')
+
+    def test_it_is_asked_with_the_options_that_the_sdk_of_windows_gets(self):
+        self.build()
+        words, more, processors = self.asked()
+        theirs = []
+
+        def on_windows(command, program, _):
+            theirs.append(command)
+            Path(program).parent.mkdir(parents=True, exist_ok=True)
+        with mock.patch.object(build, 'on_windows', on_windows), \
+                mock.patch.object(build, 'path', str), \
+                mock.patch.object(build, 'beside', lambda: 'beside.exe'), \
+                mock.patch.object(build.dotnet_sdk, 'is_of_windows', lambda: True):
+            build.aspnet()
+        self.assertEqual(theirs, [['beside.exe', 'build', '3', build.DOTNET, *words]])
+        for option in ('--self-contained', '-p:RestoreLockedMode=true', 'linux-x64'):
+            self.assertIn(option, words)
+        self.assertLessEqual(len(processors), 2)
+        self.assertLessEqual(build.QUIET.items(), more.items())
+
+    def test_what_it_fetches_goes_into_the_folder_of_the_installs(self):
+        self.build()
+        more = self.asked()[1]
+        for name in ('DOTNET_CLI_HOME', 'NUGET_PACKAGES', 'NUGET_HTTP_CACHE_PATH'):
+            self.assertTrue(more[name].startswith(str(self.base / 'bench/dotnet')), name)
+
+    def test_without_an_sdk_that_is_new_enough_it_says_what_is_there(self):
+        needs = "ASP.NET Core's server takes an SDK of .NET 10 or newer to build, and "
+        for versions, found in (((), '`dotnet --list-sdks` names none'),
+                                (('8.0.404', '9.0.310'),
+                                 '`dotnet --list-sdks` names only 8.0.404, 9.0.310')):
+            self.sdks(*versions)
+            self.assertEqual(build.dotnet_sdk.why_not(), needs + found)
+            self.assertEqual(self.build(), (1, 'build: ' + needs + found))
+        for version in ('10.0.100', '11.0.100-preview.1'):
+            self.sdks(version)
+            self.assertEqual(build.dotnet_sdk.why_not(), '')
+        self.dotnet.unlink()
+        self.assertEqual(build.dotnet_sdk.why_not(),
+                         needs + 'there is no `dotnet` on the PATH')
+        self.assertFalse((self.base / 'asked').exists())
+
+    def test_the_sdk_of_windows_is_taken_where_both_are_there(self):
+        (self.base / 'bin/cmd.exe').symlink_to(self.dotnet)
+        self.sdks()
+        with mock.patch.object(build.dotnet_sdk, 'WINDOWS', str(self.dotnet)):
+            self.assertTrue(build.dotnet_sdk.is_of_windows())
+            self.assertEqual(build.dotnet_sdk.why_not(), '')
+        with mock.patch.object(build.dotnet_sdk, 'WINDOWS', str(self.base / 'none')):
+            self.assertFalse(build.dotnet_sdk.is_of_windows())  # Windows, without an SDK
+
+    def test_without_msquic_nothing_is_built(self):
+        self.quic.unlink()
+        self.assertEqual(self.build(), (1, 'build: %s is not there, which HTTP/3 takes'
+                                        % self.quic))
+        self.assertFalse((self.base / 'asked').exists())
+
+    def test_a_build_that_fails_leaves_no_program_that_passes(self):
+        _, program = self.build()
+        (self.base / 'fails').write_text('')
+        self.assertEqual(self.build()[0], 1)
+        self.assertIsNotNone(build.built.why_not(program))
+        self.assertFalse(os.path.exists(program))
 
 
 class Built(unittest.TestCase):
