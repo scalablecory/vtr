@@ -8,10 +8,18 @@ One command does it, from a fresh checkout to a page of text:
 python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
 ```
 
+**In this order:**
+
+1. Install what ["What it needs"](#what-it-needs) names, and copy ASP.NET Core's two
+   programs from the PC, as it says there.
+2. Give the command with `--try` at its end. It builds the programs, and then goes through
+   all steps in 12 minutes, with three rows and loads of a second. "All steps ended well"
+   at the end says that everything works here. Its numbers mean nothing.
+3. Give the command as it stands above, on a quiet computer.
+
 It has five steps. One that fails ends it, says what to mend, and the same command goes on
 there. `--without STEP,STEP` leaves some out, `--only build,trial,check` is what may run
-while the computer is in use. Give it `--try` first: that takes 12 minutes for all steps,
-with three rows and loads of a second, and says whether everything works there.
+while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|

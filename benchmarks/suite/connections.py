@@ -291,7 +291,7 @@ class Sweep:
                 name, text((its['arguments'], its['environment'].items()))))
             if its['note']:
                 print('       ', its['note'])
-        print('%.0f minutes' % ((time.monotonic() - began) / 60))
+        print('This took %.1f minutes.' % ((time.monotonic() - began) / 60))
         if self.short:
             print('A TRIAL (--try), to see whether it works: these settings mean nothing.')
         elif self.busy:
