@@ -13,6 +13,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
@@ -732,8 +733,10 @@ class Test(unittest.TestCase):
 
     def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
         beside = on_windows.beside
-        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports')):
+        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports'),
+                           (on_windows, 'free_ports')):
             self.addCleanup(setattr, what, name, getattr(what, name))
+        on_windows.free_ports = lambda: 16384
         beside.path = lambda folder: 'W:' + folder.replace('/', '\\')
         waiting, given = [3001, 3000], []
         on_windows.PATIENCE, patience = 0, on_windows.PATIENCE
@@ -750,6 +753,40 @@ class Test(unittest.TestCase):
                                             '--result', 'W:\\c\\not there.json'], [4]))
             self.assertEqual(given, [])  # a load that failed is not made again
             self.assertEqual(len(waiting), left)
+
+    def netstat_says(self, *ports):
+        """One that prints a connection at each of them, and both ends of what a server has."""
+        name = os.path.join(self.folder, 'netstat')
+        with open(name, 'w', encoding='ascii') as f:
+            f.write('#!/bin/sh\necho "Active Connections"\nprintf "\\n"\n' + ''.join(
+                'echo "  TCP    %s:%d     127.0.0.1:80     ESTABLISHED"\n' % (at, port)
+                for port, at in ports))
+            f.write('echo "  UDP    0.0.0.0:60000          *:*"\n')
+        os.chmod(name, 0o755)
+        return name
+
+    def test_a_port_is_taken_by_whatever_has_it(self):
+        here = '127.0.0.1'
+        name = self.netstat_says((49151, here), (49152, here), (65535, here), (50000, here),
+                                 (50000, here), (50000, '[::1]'), (50001, '[::]'))
+        was = os.path.isdir('/mnt/c')
+        run = subprocess.run
+        with (mock.patch.object(on_windows, 'NETSTAT', name),
+              mock.patch.object(on_windows.subprocess, 'run', lambda *args, **more: run(
+                  *args, **{**more, 'cwd': '/mnt/c' if was else '/'}))):
+            self.assertEqual(on_windows.free_ports(), 16384 - 4)
+
+    def test_a_load_waits_for_the_ports_that_it_will_be_refused_without(self):
+        """10,000 connections were refused with 9,797 ports free for them, while fewer than 3,000
+        waited (Windows, 2026-12-30)."""
+        for connections, left, sleeps in ((10000, 0, [5]), (9598, 1, []), (0, 2, [])):
+            free, slept = [16384 - 2490, 10000 + 4096 + 200], []
+            with (mock.patch.object(on_windows, 'waiting_ports', lambda: 1599),
+                  mock.patch.object(on_windows, 'free_ports', lambda free=free: free.pop(0)),
+                  mock.patch.object(on_windows.time, 'sleep', slept.append)):
+                with on_windows.ports(connections):
+                    pass
+            self.assertEqual((len(free), slept), (left, sleeps))
 
     def test_a_load_tool_that_windows_did_not_start_is_started_once_more(self):
         for what, name in ((on_windows.beside, 'run'), (on_windows, 'PAUSE')):
