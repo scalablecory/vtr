@@ -46,6 +46,12 @@ compare = suite_page.compare
 WAYS = suite_page.WAYS
 SHARES = ','.join(map(str, suite_page.SHARES))
 CONNECTIONS = 32
+# An answer of a machine on Hyper-V passes the switch and the joiner, and with 32 under way the
+# machine waited for them: it was 36 to 67 % full.
+TO_FILL_A_MACHINE = 128
+COUNTED = (  # the difference is measured in servers/vtr/README.md
+    'A machine counts itself how busy its processors are, up to 14 points off from what its host',
+    'counts. Its shares are not to be compared with those of a program on Linux or Windows.')
 YET = 'cannot be asked: '  # said of a cell that the server is known not to have; it is no fault
 PATIENCE = 90  # seconds for one call of the load tool
 # What the load tool doubts that is a fault and no busy computer.
@@ -65,6 +71,17 @@ class Row:
     @property
     def options(self):
         return [*self.asked.options(CONNECTIONS), *self.more]
+
+    @property
+    def shares(self):
+        """Whether it is at shares of the server's processors."""
+        return '--server-cpu' in self.more
+
+    def load(self, machine, processors):
+        """The load tool's options with so many threads as it takes; it has so many processors."""
+        if not (self.shares and machine):
+            return [*self.options, '--threads', '1']
+        return [*self.asked.options(TO_FILL_A_MACHINE), *self.more, '--threads', str(processors)]
 
 
 def rows_of(asked):
@@ -146,11 +163,14 @@ def why_none(name):
                 lines[-1] if lines else 'the load tool said nothing')
 
 
-def lanes(there):
+def lanes(there, alone=False):
     """For each server that runs beside the others: two processors of its own, the second one the
-    load tool's too; and those of all databases."""
+    load tool's too; and those of all databases. For one that runs `alone`: as many as four, all but
+    the first the load tool's."""
     if len(there) < 4:
         raise suite.Cannot('this shell may use %d cores, and it takes 4' % len(there))
+    if alone:
+        return [there[:-2][:4]], there[-2:]
     many = min(len(suite.SERVERS), (len(there) - 2) // 2)
     return [there[2 * i:2 * i + 2] for i in range(many)], there[2 * many:]
 
@@ -198,11 +218,12 @@ class Part:
         base = os.path.join(self.folder, '%s%s-%s-%s' % (
             'windows-' if self.made.on_windows else '', self.name, row, way))
         suite.remove(base + '.json')
+        machine = self.name in suite.MACHINES
         with open(base + '.txt', 'w', encoding='utf-8') as said:
             try:
                 self.made.call_load(shop, way, said, [
-                    *ROWS[row].options, '--runs', '1', '--threads', '1', '--warm-up', '0',
-                    '--seconds', str(ROWS[row].seconds), '--built-elsewhere',
+                    *ROWS[row].load(machine, len(self.made.division.tool)), '--runs', '1',
+                    '--warm-up', '0', '--seconds', str(ROWS[row].seconds), '--built-elsewhere',
                     '--result', base + '.json'], PATIENCE)
             except subprocess.TimeoutExpired:
                 return 'the load tool did not end within %d s' % PATIENCE
@@ -210,8 +231,7 @@ class Part:
             return why_none(base + '.txt')
         try:
             file = readable.read(base + '.json')
-            return fault_of(file, '--server-cpu' in ROWS[row].options, ROWS[row].asked.stores,
-                            seen=self.name not in suite.MACHINES)
+            return fault_of(file, ROWS[row].shares, ROWS[row].asked.stores, seen=not machine)
         except readable.Unreadable as why:
             return str(why)
 
@@ -223,8 +243,7 @@ class Part:
             while cells:
                 row, way = cells.pop(0)
                 why = self.cell(shop, row, way)
-                if why and '--server-cpu' in ROWS[row].options and (
-                        shop.server.poll() is None):
+                if why and ROWS[row].shares and shop.server.poll() is None:
                     why = self.cell(shop, row, way)  # other programs can hide the rate
                 if shop.server.poll() is not None:
                     self.note(row, way, 'the server ended: ' + (why or 'after its last answer'))
@@ -294,6 +313,8 @@ def table_of(cells, servers, rows, ways):
                 for i, (name, why) in enumerate(whys)]
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
+    if any(name in suite.MACHINES for name in servers):
+        out += ['', *COUNTED]
     return out, all(cell.startswith('ok') for cell in each)
 
 
@@ -398,7 +419,7 @@ def main():
     said.folder = os.path.abspath(said.folder)
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
-    own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)))
+    own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine)
     placed = suite.placed_by(said.program)
     if said.part:
         Part(said.folder, said.part, placed, own[said.lane], stores).run(rows, ways)

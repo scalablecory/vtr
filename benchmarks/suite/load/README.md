@@ -260,7 +260,11 @@ This starts vtr's shop as a machine of its own, without an operating system, and
 column to the table for Windows. This program runs on Windows and asks the machine over
 Hyper-V's Default Switch. The machine cannot reach the databases in WSL, so
 `../servers/beside/Joiner.cs` calls both and joins them. How much the machine computes it
-says itself; how much memory it uses, nobody does. It has a core for each processor that a
+says itself, and that is up to 14 points off from what its host counts
+(`../servers/vtr/README.md`): its shares are not to be compared with those of a program on
+Linux or Windows. How much memory it uses, nobody says. For the shares the load tool has
+up to three threads and 128 connections, since a machine on Hyper-V waits longer for each
+request than a program on this computer. The machine has a core for each processor that a
 server gets in the row. Hyper-V puts them on processors of its own choice. For HTTP/3 this
 program opens UDP ports that are connected to the machine (`--h3-to-machine`). Windows may
 ask about its firewall then: `--ways http1,https,h2c,h2` leaves HTTP/3 out. The column

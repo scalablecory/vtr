@@ -366,6 +366,7 @@ class Test(unittest.TestCase):
             self.assertNotIn('ON LINUX', lines)
             self.assertIn('Hyper-V chooses the processors of its machine: no number of it is to be '
                           'compared.', lines)
+            self.assertIn(suite_check.COUNTED[1], lines)
             return next(line for line in lines if 'vtr on Hyper-V' in line).replace('|', '').split()
         self.assertEqual(titles(), 'vtr on Hyper-V'.split())
         # Beside the others once one of these was tried, and in their own table too.
@@ -385,6 +386,7 @@ class Test(unittest.TestCase):
         os.remove(suite_check.cells_file(self.folder, 'hyperv', True))
         lines, _ = suite_check.tables_of(self.folder, True)
         self.assertNotIn('Hyper-V', '\n'.join(lines))
+        self.assertNotIn(suite_check.COUNTED[1], lines)
 
     def test_a_machine_has_the_shares_of_its_processor_and_must_say_them(self):
         self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
@@ -407,6 +409,33 @@ class Test(unittest.TestCase):
             return part.cells['shares h2']
         self.assertEqual(cell(None), 'the load tool does not say: server share')
         self.assertEqual(cell(0.75), '')
+
+    def test_only_the_shares_of_a_machine_get_all_the_tools_processors_and_more_connections(self):
+        def words(row, machine):
+            said = suite_check.ROWS[row].load(machine, 3)
+            return [said[said.index(what) + 1] for what in ('--connections', '--threads')]
+        self.assertEqual(words('shares', True), ['128', '3'])
+        self.assertEqual(words('shares', False), ['32', '1'])
+        self.assertEqual(words('me', True), ['32', '1'])
+        self.assertIn('25,50,75', suite_check.ROWS['shares'].load(True, 3))
+
+    def test_the_load_tool_is_given_as_many_threads_as_it_has_processors_for_a_machine(self):
+        self.addCleanup(setattr, suite, 'LOAD', suite.LOAD)
+        suite.LOAD = on_windows.LOAD
+        suite.take_machine()
+        self.addCleanup(suite.SERVERS.pop, 'hyperv')
+        for name, threads in (('hyperv', '3'), ('tokio', '1')):
+            part, seen = MadeUp(self.folder, name), []
+            part.own = [0, 2, 4, 6]
+            part.made.strayed = lambda shop: False
+            call = part.call_load
+
+            def noted(shop, way, said, options, patience, call=call, seen=seen):
+                seen.append(options[options.index('--threads') + 1])
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run(['shares'], ['h2'])
+            self.assertEqual(set(seen), {threads})
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
@@ -506,6 +535,10 @@ class Test(unittest.TestCase):
         own, stores = suite_check.lanes([0, 2, 4, 6, 8, 10, 12, 14])
         self.assertEqual((own, stores), ([[0, 2], [4, 6], [8, 10]], [12, 14]))
         self.assertEqual(suite_check.lanes([0, 1, 2, 3]), ([[0, 1]], [2, 3]))
+        # Alone: one is the server's, the others the load tool's, and the last two the databases'.
+        for there, own, stores in ((range(16), [0, 1, 2, 3], [14, 15]),
+                                   (range(8), [0, 1, 2, 3], [6, 7]), (range(4), [0, 1], [2, 3])):
+            self.assertEqual(suite_check.lanes(list(there), alone=True), ([own], stores))
         with self.assertRaises(suite.Cannot):
             suite_check.lanes([0, 1, 2])
 
