@@ -17,6 +17,9 @@ Usage guide unchanged: it does not show the counts.
   could stand on the one connection that is never lent, while those that came later got
   the others. A connection has 64 at most now, and the rest wait in the pool.
 Usage guide unchanged: a program calls it as before.
+- `postgres::batch`: many statements that one caller sends in one piece and waits for
+  once. 500 of them by `when_all` wait three times or more, since a connection takes 64 at
+  once.
 - `vtr/postgres/session.hpp`, `startup.hpp`, `sign_in.hpp` and `message.hpp`: the protocol
   without I/O, and SCRAM-SHA-256.
 - `vtr/postgres/testing/`: a made-up server, and `beside`, which runs a program next to

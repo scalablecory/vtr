@@ -204,6 +204,7 @@ TEST_CASE("postgres: a statement of a batch that is refused takes no other with 
     const auto wrong = asks.one<std::int64_t>(postgres::made_at_run_time("begin"));
     const auto missing = asks.one<std::int64_t>(add_order, std::int64_t{-1});
     const auto misfit = asks.one<std::int64_t>(all_products);
+    const auto many_rows = asks.one<product>(all_products);
     const auto last = asks.all<product>(all_products);
     const auto changed = asks.execute(take_one, std::int64_t{1});
     // The first failure in their order, and not in that of the answers.
@@ -213,6 +214,7 @@ TEST_CASE("postgres: a statement of a batch that is refused takes no other with 
     CHECK(error_in(wrong) == error::wrong_statement);
     CHECK(error_in(missing) == error::missing_reference);
     CHECK(error_in(misfit) == error::unlike_struct);
+    CHECK(error_in(many_rows) == error::too_many_rows);
     REQUIRE(last.get().size() == 3);
     CHECK_EQ(last.get()[2].name, "lamp 3");
     CHECK_EQ(changed.get(), 1u);
@@ -421,6 +423,61 @@ TEST_CASE("postgres: statements that the server has forgotten go once more, with
     CHECK_EQ(second.good, 100u);
     CHECK_EQ(second.took.ns, 2 * there_and_back.ns);
   });
+}
+
+TEST_CASE("postgres: a server that forgets every time is asked twice, and not for ever") {
+  static constexpr char never_kept[] = "select id from things where id = $1";
+  static server_type* forgets;
+  made_up_database knows;
+  knows.on(never_kept, {{"id", 20}}, [](const given_values& values) {
+    reply made = reply::of({{whole_number(values.whole(0))}});
+    made.does = [](char) { forgets->forget_statements(); }; // so the next one finds no plan
+    return made;
+  });
+  run(
+      [](place& here) -> task<void> {
+        forgets = &here.server;
+        arena_of_a_test mine;
+        batch asks(here.shop, mine.arena);
+        std::array<answer<std::optional<std::int64_t>>, 4> all;
+        for (auto& each : all)
+          each = asks.one<std::int64_t>(never_kept, std::int64_t{1});
+        CHECK(co_await error_of(asks.run()) == error::refused);
+        // One is answered each time, and the others fail when they were asked twice.
+        CHECK_EQ(times(here, never_kept), 2u);
+        CHECK(!error_in(all[0]) && !error_in(all[1]));
+        CHECK(error_in(all[2]) == error::refused);
+        CHECK(error_in(all[3]) == error::refused);
+      },
+      {}, knows);
+}
+
+TEST_CASE("postgres: a batch that is stopped at the moment of its turn gives it to the next one") {
+  run(
+      [](place& here) -> task<void> {
+        auto buy = co_await here.shop.begin(); // the only connection
+        (void)co_await buy.execute(take_one, std::int64_t{1});
+        io::cancel_source stop;
+        slow_batch waits(here, 5, true);
+        outcome next;
+        const auto stops = [](io::cancel_source& out) -> task<void> {
+          out.request_cancel();
+          co_return;
+        };
+        const auto begin = here.net.loop().now();
+        co_await exec::with_scope([&](exec::open_scope& scope) {
+          scope.start(run_it(waits, stop.token()));
+          scope.start(note(next, here.shop.one<std::int64_t>(count_products)));
+          // The commit gives the connection back and wakes the batch, which is stopped before it
+          // runs.
+          scope.start(buy.commit());
+          scope.start(stops(stop));
+        });
+        CHECK(!waits.gave && !next.failure);
+        CHECK_EQ(times(here, slow_write), 0u);
+        CHECK(here.net.loop().now() - begin < 1_ms);
+      },
+      {.connections = 1});
 }
 
 TEST_CASE("postgres: a batch without a server fails with the reason, and so does each answer") {

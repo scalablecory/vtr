@@ -17,6 +17,7 @@ share a few connections. It is no mapper of objects and builds no SQL. It runs o
   the caller's arena.
 - Transactions that keep all or nothing, whose statements and commit can leave in one
   write.
+- Batches: many statements that one caller sends in one piece, each with its own answer.
 - A pool for one core: single statements share connections, a transaction has its own.
 - A limit in time for every call, and a token that stops it.
 - Errors by name, and the truth about what may have been done when a connection breaks.
@@ -24,6 +25,7 @@ share a few connections. It is no mapper of objects and builds no SQL. It runs o
 - The protocol without I/O, for programs with a stream of their own.
 
 API: `vtr/postgres/database.hpp` (`database`, `transaction`, `isolation`),
+`vtr/postgres/batch.hpp` (`batch`, `answer`),
 `vtr/postgres/config.hpp` (`database_config`, `database_stats`),
 `vtr/postgres/answer.hpp` (`row`, `rows`), `vtr/postgres/value.hpp` (the types),
 `vtr/postgres/statement.hpp` (`made_at_run_time`), `vtr/postgres/error.hpp`; below it
@@ -39,6 +41,7 @@ Footprint gate: `postgres_footprint`
 ## Files
 
 - `include/vtr/postgres/database.hpp`: the database and its transactions.
+- `include/vtr/postgres/batch.hpp`, `src/batch.cpp`: many statements in one piece.
 - `include/vtr/postgres/answer.hpp`: rows that own the bytes they look into.
 - `include/vtr/postgres/statement.hpp`: a statement as the compiler reads it.
 - `include/vtr/postgres/value.hpp`: which C++ types stand for which of PostgreSQL's.
@@ -80,6 +83,11 @@ answers that look into them; a row that does not fit into one gets a block of it
 The last one to let go gives a block back, so one row that is kept keeps 16 KiB.
 `keep(arena)` and `all(arena, ...)` copy.
 
+A batch copies its values, texts too, into the caller's arena, and its answers lie there:
+they are good for as long as the arena keeps them, and a batch that ends before may go.
+One that is stopped or destroyed leaves the connection as a call does, but the server is
+not asked to cancel while answers still come.
+
 A call that is stopped, comes too late or is destroyed leaves its statement on the
 connection. When everything on the connection is given up, and for a second nothing came,
 the server is asked to cancel; while that request is under way nothing new goes out on the
@@ -102,8 +110,9 @@ Everything is thrown as `postgres::error`; `error.hpp` lists the kinds. Values a
 A failed call leaves the database usable. A failure of a statement in a transaction ends
 the transaction: it can only be undone. `connection_lost`, `timed_out` and
 `all_in_transactions` say that nothing was changed, `maybe_done` that it is not known,
-`kept_unread` that it was. `commit()` throws what the server finds only at the end, and
-then nothing is kept.
+`kept_unread` that it was. A batch's `run()` throws the first failure of its statements
+when all are over, and each `answer::get()` its own. `commit()` throws what the server
+finds only at the end, and then nothing is kept.
 
 What a server sends is checked before a row reaches the program. A message that makes no
 sense closes the connection, and those who wait on it get `broken_protocol`, or
@@ -121,7 +130,9 @@ the memory. A single row can have 1 GiB, as in PostgreSQL.
 
 A connection that many share has 64 statements under way at most. All others wait in the
 pool, and are served in the order in which they came, transactions too. A single statement
-passes a transaction only while no connection can be lent to that one.
+passes a transaction only while no connection can be lent to that one. A batch is one
+caller there and takes one place, however long it is: whoever comes later gets another
+connection as long as one has fewer than 64.
 
 A connection on which nothing came for 30 seconds has to answer a look, within 2 seconds,
 before it gets a statement. One that nobody uses for 5 minutes is closed. After a refusal
@@ -155,6 +166,7 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 
 - TLS: what goes to the server and back can be read by who is in between. Passwords by
   MD5 or in clear are refused; there is no channel binding.
+- A batch in a transaction: `when_all` over a list of its calls sends them together.
 - `copy`, `listen` and `notify`, cursors, savepoints by name through an interface of their
   own (the statement `savepoint` works in a transaction).
 - numeric, uuid, date, time and interval in their own forms: they go as texts. Arrays go
@@ -174,9 +186,11 @@ at rest has its frames, 3 to 4 KiB, and a block of 16 KiB; while it opens, a fra
 - `postgres_care_test` (22 cases): what a caller is told, against what was done.
 - `postgres_turn_test` (13 cases): who is served next when there are more than places, and
   that nobody waits for ever, whatever happens to callers and connections by chance.
+- `postgres_batch_test` (18 cases): how often a batch waits, who stands behind it, and
+  what each answer says when one or all of them fail.
 - `postgres_random_test` (1 case): many callers under faults by chance; each caller's
   words against what the server kept.
-- `postgres_memory_test` (1 case): each allocation refused in turn.
+- `postgres_memory_test` (2 cases): each allocation refused in turn.
 - `postgres_peer_test`: every type and error with a real PostgreSQL 16, and a request to
   give up that comes late. `postgres_outage_test`: that server killed, stopped and started
   under 60 callers, each of whom is served again after every one of these.
