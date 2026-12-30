@@ -176,27 +176,30 @@ TEST_CASE("postgres: a batch goes behind those that waited before it, as one cal
       [](place& here) -> task<void> {
         std::vector<outcome> strangers(200); // 64 on the connection, the others wait
         outcome younger;                     // comes behind the batch
-        std::size_t passed = 0, passed_by = 0;
-        const auto comes_late = [&](place& at) -> task<void> {
+        std::size_t passed = 0;
+        bool passed_by = false;
+        const auto comes_late = [](place& at, const std::vector<outcome>& before,
+                                   const outcome& behind, std::size_t& out_passed,
+                                   bool& out_passed_by) -> task<void> {
           (void)co_await at.wait(500_ms);
           slow_batch mine(at, 500, false);
           co_await run_it(mine);
           CHECK(!mine.failure);
-          passed = static_cast<std::size_t>(std::ranges::count(strangers, false, &outcome::over));
-          passed_by = younger.over ? 1 : 0;
+          out_passed = static_cast<std::size_t>(std::ranges::count(before, false, &outcome::over));
+          out_passed_by = behind.over;
         };
-        const auto comes_later = [&](place& at) -> task<void> {
+        const auto comes_later = [](place& at, outcome& out) -> task<void> {
           (void)co_await at.wait(600_ms);
-          co_await note(younger, at.shop.one<std::int64_t>(count_products));
+          co_await note(out, at.shop.one<std::int64_t>(count_products));
         };
         co_await exec::with_scope([&](exec::open_scope& scope) {
           for (outcome& each : strangers)
             scope.start(note(each, here.shop.one<product>(slow_read, std::int64_t{1})));
-          scope.start(comes_late(here));
-          scope.start(comes_later(here));
+          scope.start(comes_late(here, strangers, younger, passed, passed_by));
+          scope.start(comes_later(here, younger));
         });
         CHECK_EQ(passed, 0u);
-        CHECK_EQ(passed_by, 0u);
+        CHECK(!passed_by);
         CHECK(younger.over && !younger.failure);
         CHECK(here.shop.stats().behind <= 199u + 1u + 1u); // of the batch the first one alone
       },
