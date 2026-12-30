@@ -534,7 +534,8 @@ class Suite:
                 **self.given[name], 'note': self.notes.get(name, ''),
                 'ours': SERVERS[name].ours} for name in self.servers}
             keep_json(self.path('programs.json'), {
-                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each})
+                'tree': built.checked_out(), 'tuned': self.tuned, 'servers': about_each,
+                'normal priority': on_windows.beside.at_normal_priority})
             keep_json(self.path('suite.json'), now)
             return
         other = [name for name in sorted({*kept, *now}) if kept.get(name) != now.get(name)]
@@ -880,6 +881,8 @@ class Suite:
                                          judged.get(self.of[name].name, {})))
         if self.on_windows:
             out.said.append(on_windows.PLACE)
+            if programs.get('normal priority'):  # of the start of this folder, not of today
+                out.said.append(on_windows.PRIORITY)
         if self.elsewhere:
             out.said.append('Built elsewhere, so nothing here knows its sources: %s.' % ', '.join(
                 suite_page.TITLES[name] for name in self.elsewhere))
@@ -1150,6 +1153,7 @@ def asked_for(words):
                         help='one start with loads of a second: whether it works')
     said = parser.parse_args(words)
     kind, starts = (Trial, 1) if said.trial else (Suite, 10)
+    on_windows.beside.at_normal_priority = said.windows and not said.trial
     starts = starts if said.starts is None else said.starts
     if starts < 1:
         raise Cannot('--starts takes 1 or more')

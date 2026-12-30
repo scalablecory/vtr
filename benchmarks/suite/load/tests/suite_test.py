@@ -21,8 +21,10 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
 import compare_test  # noqa: E402
+import connections  # noqa: E402
 import database  # noqa: E402
 import suite  # noqa: E402
+import suite_long  # noqa: E402
 import suite_page  # noqa: E402
 import suite_rows  # noqa: E402
 
@@ -712,6 +714,32 @@ class SuiteTest(InAFolder):
             suite.keep_json(file, wrong)
             with self.assertRaisesRegex(suite.Cannot, 'is not a file of connections.py'):
                 suite.asked_for(words)
+
+    def test_what_measures_on_windows_runs_at_normal_priority_and_a_trial_does_not(self):
+        beside = suite.on_windows.beside
+        for where, name in ((beside, 'at_normal_priority'), (suite, 'LOAD'),
+                            (suite.programs_of, 'folder_on_windows')):
+            self.addCleanup(setattr, where, name, getattr(where, name))
+        suite.programs_of.folder_on_windows = lambda: '/there'
+        for asked_for in (suite.asked_for, connections.asked_for, suite_long.asked_for):
+            for words, normal in ((['--windows'], True), ([], False),
+                                  (['--windows', '--try'], False)):
+                beside.at_normal_priority = not normal
+                asked_for([self.folder, *words])
+                self.assertIs(beside.at_normal_priority, normal, (asked_for.__module__, words))
+
+    def test_the_page_says_at_which_priority_its_own_starts_ran(self):
+        beside = suite.on_windows.beside
+        self.addCleanup(setattr, beside, 'at_normal_priority', beside.at_normal_priority)
+        for on_windows, normal, says in ((True, True, 1), (True, False, 0), (False, False, 0)):
+            folder = os.path.join(self.folder, '%s-%s' % (on_windows, normal))
+            for beside.at_normal_priority in (normal, not normal):  # the page made once more
+                made = MadeUp(folder, starts=1)
+                made.on_windows, made.strayed = on_windows, lambda shop: False
+                page, _ = self.run_it(made)
+                self.assertEqual(page.count(
+                    "The servers and the load tool ran at Windows' normal priority: at a low one "
+                    'Windows left them without a processor for up to half a second.'), says)
 
     def test_settings_that_were_found_on_other_processors_are_refused(self):
         file = os.path.join(self.temporary.name, 'settings.json')

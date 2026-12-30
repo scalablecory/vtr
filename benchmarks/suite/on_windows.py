@@ -21,6 +21,8 @@ LOAD = TREE + '/vtr/load/load.exe'
 PLACE = ('The databases ran in WSL, and each server called them there itself, at the address that '
          'WSL has on its own network with Windows. Windows puts the processors of WSL where it '
          'likes: at times the databases may have stood in the way of the server or the load tool.')
+PRIORITY = ("The servers and the load tool ran at Windows' normal priority: at a low one Windows "
+            'left them without a processor for up to half a second.')
 # Options of the load tool whose value is a file's name.
 FILES = ('--trust', '--result')
 NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'

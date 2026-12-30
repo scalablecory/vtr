@@ -429,6 +429,7 @@ def asked_for(words):
     if said.settings:
         raise suite.Cannot('--settings is what this program looks for')
     kind = suite.Trial if said.short else suite.Suite
+    suite.on_windows.beside.at_normal_priority = said.windows and not said.short
     return Sweep(kind(ways=['http1'], starts=1, **suite.made_of(said)), said.short)
 
 
