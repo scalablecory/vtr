@@ -104,7 +104,7 @@ the check.
 | [12q](plan/phase-12q-website.md) | The website | Browser | In progress |
 | [11d](plan/phase-11d-encrypted-dns.md) | Encrypted DNS | Host, QEMU | In progress |
 | [11c](plan/phase-11c-io-backends.md) | Linux epoll as another I/O backend | Host | Not started |
-| [11e](plan/phase-11e-http-after-showcase.md) | Pooled connections, WebSockets, BBR | Host | Not started |
+| [11e](plan/phase-11e-http-after-showcase.md) | Pooled connections, WebSockets, BBR | Host | In progress |
 | [12b](plan/phase-12b-operability.md) | Operability, hardening, signed updates | Host, QEMU | Not started |
 | [12c](plan/phase-12c-local-network.md) | The local link and several interfaces | Host | In progress |
 | [12d](plan/phase-12d-application-libraries.md) | `compress`, `json`, `charconv`, `web`: the rest | Host | In progress |
@@ -169,7 +169,7 @@ the check.
 - 12q: 7 + 32
 - 11d: 5 + 9
 - 11c: 1 + 0
-- 11e: 6 + 5; the status row says "Not started"
+- 11e: 6 + 5
 - 12b: 10 + 10
 - 12c: 10 + 29
 - 12d: 5 + 38
