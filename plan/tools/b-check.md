@@ -115,6 +115,8 @@
   two hours. (12r databases and batch self-review, 2026-12-30.)
 - [ ] **B78.** `mutate.py --union` takes the merge base and names the entries that one side
   deleted, in place of bringing them back. (The same.)
+- [ ] **B79.** `check.py test --repeat N` tells each run as it ends: 24 runs that a limit
+  cut off said nothing. (12r suite-ends self-review, 2026-12-30.)
 
 Done:
 

@@ -92,9 +92,10 @@ the lead's messages are lost with it. This file stays.
   says so. Before the first item, also run the QEMU tests of every component the batch
   changes (`check.py list --users NAME` names those outside it, the root CMakeLists'
   among them).
-- **A test that failed once** is run 12 times, at the commit before your change too, before
+- **A test that failed once** is run 12 times, at the commit before your change too (unless
+  the diff shows that neither the test nor what it runs changed), before
   the plan or a report says "once" or "passed alone": the line gives both rates (4 of 12
-  and 4 of 12). A failure that is main's too is found, not left out.
+  and 4 of 12). Multiply its time by the runs before you give the job a limit. A failure that is main's too is found, not left out.
 - **A test of threads bounds every wait,** so that a mutant is a failed check and not a run
   without a verdict. A pause that code asks for is measured on each system at its first
   build (Windows' default timer turns 1 ms into 15.6).
