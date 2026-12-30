@@ -212,12 +212,20 @@ for each core. For the owner: point it at any server and read the table.
 
 - [ ] Every server, way and call works once: `benchmarks/suite/suite_check.py`, whose
       table has the holes. On 2026-12-29 the shop's calls worked by all five ways on Tokio
-      and ASP.NET Core, and by HTTP/1.1 and HTTPS on vtr.
-  - [ ] vtr's shop by h2c, HTTP/2 and HTTP/3; its `/fortunes` and `/cached-queries`.
+      and ASP.NET Core, and by all but HTTP/3 on vtr (tried on Windows).
+  - [ ] vtr's shop by HTTP/3.
   - [ ] TechEmpower's rows against the two programs that were made for them.
   - [x] 20,000 connections stand and are answered, by HTTP/1.1 on all three and by HTTP/2
     on Tokio and ASP.NET Core, each on one processor.
-  - [ ] Columns for Windows, and for the shop as an image.
+  - [x] A table for Windows (`--windows`). On 2026-12-29 531 of its 570 cells worked: all
+        of Tokio and ASP.NET Core, and of vtr all but HTTP/3 and the search for a share by
+        HTTPS.
+        `conformance.py` passes for vtr's shop there by the four ways that it speaks.
+    - [ ] vtr's search for a share by HTTPS: at 75 % "it was held up, and is not full" in
+          2 of 2 whole tables, and in none of 3 runs of its own. The cause is not known.
+    - [ ] The whole table takes more than its limit of ten minutes: 13.5 with vtr's shop
+          by two ways, and vtr's by four took 11.9 alone.
+  - [ ] Columns for the shop as an image.
   - [ ] The long run, as one of a minute.
   - [ ] `suite.py` measures each row that the check has, from one list of rows.
 - [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
@@ -239,15 +247,12 @@ for each core. For the owner: point it at any server and read the table.
         times as fast in 100 s, and the rule above let it go after 16.
     - [ ] TechEmpower's tests get it too, each before its first row, once the suite
           measures them.
-  - [ ] It on Windows: the parts are portable, and what it asks of the system is there for
-        Linux alone.
-    - [ ] It leaves the computer its outgoing ports. Windows has 16,384, and one that was
-          closed first on this side waits two minutes: a test used up 15,279 of them
-          (2026-12-29), and a browser could then have been refused. Before a load the tool
-          counts what is free. A load with a new connection for each request, and the end
-          of thousands of connections, ends them by a reset once the protocol's end has
-          been seen, or spreads them over addresses of 127/8 (`--addresses`), or stops
-          with a clear line before the ports run out.
+  - [x] It on Windows, as a program of its own there by all five ways. (done:
+    plan/done/phase-12r-benchmark-suite.md)
+    - [ ] Its half for Windows has no test that a machine runs: `suite_check.py --windows`
+          is what tries it.
+    - [ ] It does not know how long a server's threads stood in line for a processor, nor
+          which datagrams were lost: Windows tells neither.
     - [ ] The same line on Linux, for a server on another computer. On loopback Linux
           holds without it: 28,232 ports for each address of a server, one that waits is
           given again after a second or two (`tcp_tw_reuse` 2, loopback alone), and a
@@ -380,7 +385,7 @@ for each core. For the owner: point it at any server and read the table.
 
 ### 2. The contract, the database and the first two servers
 
-*3 done: [in full](done/phase-12r-benchmark-suite.md).*
+*4 done: [in full](done/phase-12r-benchmark-suite.md).*
 
 - [x] A server that was not built from the sources that are there is refused (built.py):
   (done: plan/done/phase-12r-benchmark-suite.md)
@@ -388,8 +393,6 @@ for each core. For the owner: point it at any server and read the table.
         first, and has a fresh database for each start.
   - [ ] What TechEmpower's `/updates` wrote is counted after a run, as the shop's orders
     are.
-- [ ] A server that is started on Windows for load runs in a job object with a limit on
-      its processors, never under a mask alone: 40 threads of MsQuic left the mask.
 - [ ] Tokio's compiler is the nightly 1.96 on Windows and 1.101 on Linux: the page says
       so, or the owner is asked for one version before the two systems are compared.
 - [ ] The server on ASP.NET Core, for Windows and Linux.

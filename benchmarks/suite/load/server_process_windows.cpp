@@ -1,0 +1,431 @@
+// What Windows tells of a server's processes: which of them listens, its threads, and where they
+// may run. Of what Linux tells it does not know how long a thread stood in line for a processor,
+// what a process that has ended had computed, and which datagrams were lost for want of room.
+#include "server_process.hpp"
+#include "windows_calls.hpp"
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <winsock2.h>
+
+#include <ws2tcpip.h>
+
+#include <Windows.h>
+
+#include <TlHelp32.h>
+#include <iphlpapi.h>
+#include <psapi.h>
+#include <shellapi.h>
+#include <winternl.h>
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <set>
+#include <utility>
+
+namespace load {
+namespace {
+
+using windows::handle;
+
+handle look_into(int process) {
+  return windows::own(
+      ::OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(process)));
+}
+bool runs(const handle& process) {
+  DWORD status = 0;
+  return process && ::GetExitCodeProcess(process.get(), &status) && status == STILL_ACTIVE;
+}
+
+std::uint64_t number_of(const FILETIME& time) {
+  return (std::uint64_t{time.dwHighDateTime} << 32) | time.dwLowDateTime;
+}
+// When it began, in steps of 100 ns since 1601; 0: it has ended, or is not to be looked into.
+std::uint64_t start_of(const handle& process) {
+  FILETIME began{};
+  FILETIME ended{};
+  FILETIME system{};
+  FILETIME own{};
+  return process && ::GetProcessTimes(process.get(), &began, &ended, &system, &own)
+             ? number_of(began)
+             : 0;
+}
+
+struct process_entry {
+  int number;
+  int parent;
+  std::wstring program;
+};
+std::vector<process_entry> all_processes() {
+  std::vector<process_entry> out;
+  const handle list = windows::own(::CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0));
+  PROCESSENTRY32W each{};
+  each.dwSize = sizeof each;
+  for (BOOL more = list && ::Process32FirstW(list.get(), &each); more;
+       more = ::Process32NextW(list.get(), &each))
+    out.push_back({static_cast<int>(each.th32ProcessID), static_cast<int>(each.th32ParentProcessID),
+                   each.szExeFile});
+  return out;
+}
+
+// These processes with their children and those of the children, but for this program: what starts
+// it may be the server itself. The console that Windows gives a program is none of its work.
+// Windows gives a number again, so a child is younger than its parent.
+std::set<int> family_of(const std::vector<int>& processes) {
+  const std::vector<process_entry> all = all_processes();
+  const auto own = static_cast<int>(::GetCurrentProcessId());
+  std::set<int> out;
+  std::vector<int> next = processes;
+  while (!next.empty()) {
+    const int one = next.back();
+    next.pop_back();
+    const handle its = look_into(one);
+    if (one == own || !runs(its) || !out.insert(one).second)
+      continue;
+    const std::uint64_t began = start_of(its);
+    for (const process_entry& each : all)
+      if (each.parent == one && each.number != one && each.program != L"conhost.exe" &&
+          start_of(look_into(each.number)) >= began)
+        next.push_back(each.number);
+  }
+  return out;
+}
+bool all_run(const std::vector<int>& processes, const std::set<int>& family) {
+  return std::ranges::all_of(processes, [&](int each) { return family.contains(each); });
+}
+
+struct thread_entry {
+  int number;
+  int process;
+  handle its;
+  std::uint64_t began;
+};
+// The threads of these processes, the first one of each process before its others.
+std::vector<thread_entry> threads_of(const std::set<int>& family) {
+  std::vector<thread_entry> out;
+  const handle list = windows::own(::CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
+  THREADENTRY32 each{};
+  each.dwSize = sizeof each;
+  for (BOOL more = list && ::Thread32First(list.get(), &each); more;
+       more = ::Thread32Next(list.get(), &each)) {
+    const auto process = static_cast<int>(each.th32OwnerProcessID);
+    if (!family.contains(process))
+      continue;
+    handle its =
+        windows::own(::OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, each.th32ThreadID));
+    FILETIME began{};
+    FILETIME ended{};
+    FILETIME system{};
+    FILETIME own{};
+    if (its && ::GetThreadTimes(its.get(), &began, &ended, &system, &own))
+      out.push_back(
+          {static_cast<int>(each.th32ThreadID), process, std::move(its), number_of(began)});
+  }
+  std::ranges::sort(out, [](const thread_entry& a, const thread_entry& b) {
+    return std::pair(a.process, a.began) < std::pair(b.process, b.began);
+  });
+  return out;
+}
+
+// The processors on which a thread may run. A job object's limit is in it.
+processor_set allowed(const thread_entry& thread) {
+  GROUP_AFFINITY its{};
+  processor_set out;
+  if (::GetThreadGroupAffinity(thread.its.get(), &its))
+    for (std::size_t i = 0; i < 64; ++i)
+      if (const std::size_t at = std::size_t{its.Group} * 64 + i; at < out.size())
+        out[at] = ((its.Mask >> i) & 1) != 0;
+  return out;
+}
+
+// One of the four lists of sockets with their processes, as `Table` has it.
+template <class Table, class Ask>
+std::vector<std::uint32_t> list_by(Ask ask) {
+  std::vector<std::uint32_t> room(4'096);
+  for (;;) {
+    auto size = static_cast<ULONG>(room.size() * sizeof(std::uint32_t));
+    const ULONG said = ask(room.data(), &size);
+    if (said == NO_ERROR)
+      return room;
+    if (said != ERROR_INSUFFICIENT_BUFFER)
+      return std::vector<std::uint32_t>(sizeof(Table) / sizeof(std::uint32_t) + 1); // none in it
+    room.resize(size / sizeof(std::uint32_t) + 1'024); // more come meanwhile
+  }
+}
+
+struct listener {
+  vtr::io::ipv6_endpoint bound;
+  int process;
+};
+template <class Row>
+vtr::io::ipv6_endpoint address_in(const Row& row) {
+  const std::uint16_t port = ::ntohs(static_cast<u_short>(row.dwLocalPort));
+  if constexpr (requires { row.dwLocalAddr; }) {
+    std::array<std::uint8_t, 4> its{};
+    std::memcpy(its.data(), &row.dwLocalAddr, its.size());
+    return vtr::io::ipv6_endpoint(vtr::io::ipv4_endpoint(
+        vtr::io::ipv4_address::from_octets(its[0], its[1], its[2], its[3]), port));
+  } else {
+    std::array<std::uint8_t, 16> its{};
+    std::memcpy(its.data(), &row.ucLocalAddr, its.size());
+    return vtr::io::ipv6_endpoint(vtr::io::ipv6_address{its}, port);
+  }
+}
+template <class Table, class Ask>
+void add_listeners(std::vector<listener>& out, Ask ask) {
+  const std::vector<std::uint32_t> room = list_by<Table>(ask);
+  const auto* const table = reinterpret_cast<const Table*>(room.data());
+  for (DWORD i = 0; i < table->dwNumEntries; ++i)
+    out.push_back({address_in(table->table[i]), static_cast<int>(table->table[i].dwOwningPid)});
+}
+std::vector<listener> all_listeners(port_kind kind) {
+  std::vector<listener> out;
+  const auto by_tcp = [](ULONG family) {
+    return [family](void* room, ULONG* size) {
+      return ::GetExtendedTcpTable(room, size, FALSE, family, TCP_TABLE_OWNER_PID_LISTENER, 0);
+    };
+  };
+  const auto by_udp = [](ULONG family) {
+    return [family](void* room, ULONG* size) {
+      return ::GetExtendedUdpTable(room, size, FALSE, family, UDP_TABLE_OWNER_PID, 0);
+    };
+  };
+  if (kind == port_kind::tcp) {
+    add_listeners<MIB_TCPTABLE_OWNER_PID>(out, by_tcp(AF_INET));
+    add_listeners<MIB_TCP6TABLE_OWNER_PID>(out, by_tcp(AF_INET6));
+  } else {
+    add_listeners<MIB_UDPTABLE_OWNER_PID>(out, by_udp(AF_INET));
+    add_listeners<MIB_UDP6TABLE_OWNER_PID>(out, by_udp(AF_INET6));
+  }
+  return out;
+}
+
+// Those that Windows gives a connection to `at`: of the very address, else of all of its family,
+// else of all of both.
+std::set<int> listening_programs(const vtr::io::ipv6_endpoint& at, port_kind kind) {
+  std::array<std::set<int>, 3> found;
+  const vtr::io::ipv6_address all_v4 = vtr::io::ipv6_address::mapped(vtr::io::ipv4_address::any());
+  for (const listener& each : all_listeners(kind)) {
+    if (each.bound.port() != at.port())
+      continue;
+    if (each.bound.address() == at.address())
+      found[0].insert(each.process);
+    else if (at.is_v4() && each.bound.address() == all_v4)
+      found[1].insert(each.process);
+    else if (each.bound.address().is_any())
+      found[2].insert(each.process);
+  }
+  for (std::set<int>& each : found)
+    if (!each.empty())
+      return std::move(each);
+  return {};
+}
+
+std::string file_name(const std::string& path) { return path.substr(path.rfind('\\') + 1); }
+
+std::optional<look_from_wsl> look_there(windows::wsl_script& script) {
+  const std::optional<std::string> said = script.ask();
+  return said ? read_look(*said) : std::nullopt;
+}
+
+} // namespace
+
+std::string text_of(const std::string& path) {
+  std::ifstream in(std::filesystem::path(windows::wide(path)), std::ios::binary);
+  return {std::istreambuf_iterator<char>(in), {}};
+}
+
+datagram_losses losses_until_now(std::uint16_t) { return {}; }
+
+std::expected<server_process, std::string> server_process::behind(const vtr::io::ipv6_endpoint& at,
+                                                                  port_kind kind) {
+  const std::string port = std::to_string(at.port());
+  server_process out;
+  for (const int each : listening_programs(at, kind)) {
+    const std::string program = file_name(windows::program_of(each));
+    if (program == "wslrelay.exe")
+      return std::unexpected("the server on port " + port +
+                             " runs in WSL, so nobody here knows how much it computes");
+    if (program.empty())
+      ++out.hidden_;
+    else
+      out.processes_.push_back(each);
+  }
+  if (out.processes_.empty())
+    return std::unexpected(out.hidden_ == 0
+                               ? "no program of Windows listens on port " + port +
+                                     ", so nobody knows how much its server computes. It may run "
+                                     "in a virtual machine or in WSL"
+                               : "the server on port " + port +
+                                     " belongs to another user, so this program cannot see how "
+                                     "much it computes. Start both as the same user");
+  out.call_it_by_its_processes();
+  return out;
+}
+
+std::optional<server_process> server_process::at_all(std::span<const std::uint16_t> ports) {
+  std::vector<std::string> command = {"python3", VTR_SUITE_LOOKS};
+  for (const std::uint16_t each : ports)
+    command.push_back(std::to_string(each));
+  server_process out;
+  out.in_wsl_ = std::make_shared<windows::wsl_script>(command);
+  out.name_ = "programs in WSL";
+  if (!out.in_wsl_->ready())
+    return std::nullopt;
+  return out;
+}
+
+std::expected<server_process, std::string> server_process::named(std::vector<int> numbers) {
+  for (const int each : numbers)
+    if (!runs(look_into(each)))
+      return std::unexpected("there is no process " + std::to_string(each) +
+                             " that this program can look into");
+  server_process out;
+  out.processes_ = std::move(numbers);
+  out.call_it_by_its_processes();
+  return out;
+}
+
+server_process server_process::this_one() {
+  server_process out;
+  out.processes_.push_back(static_cast<int>(::GetCurrentProcessId()));
+  out.call_it_by_its_processes();
+  return out;
+}
+
+processor_set server_process::given() const {
+  processor_set out;
+  if (in_wsl_) {
+    if (const auto seen = look_there(*in_wsl_))
+      for (const processor_set& each : seen->first)
+        out |= each;
+    return out;
+  }
+  int last = 0;
+  for (const thread_entry& each : threads_of({processes_.begin(), processes_.end()}))
+    if (std::exchange(last, each.process) != each.process) // the first of a process
+      out |= allowed(each);
+  return out;
+}
+
+std::vector<std::string> server_process::arguments() const {
+  const handle its = look_into(processes_.front());
+  std::vector<std::byte> room(65'536 + sizeof(UNICODE_STRING));
+  PROCESSINFOCLASS command_line{};
+  constexpr int its_number = 60; // ProcessCommandLineInformation, which the header does not have
+  std::memcpy(&command_line, &its_number, sizeof command_line);
+  if (!its || ::NtQueryInformationProcess(its.get(), command_line, room.data(),
+                                          static_cast<ULONG>(room.size()), nullptr) < 0)
+    return {};
+  UNICODE_STRING text{};
+  std::memcpy(&text, room.data(), sizeof text);
+  const std::wstring line(text.Buffer, text.Length / sizeof(wchar_t));
+  int count = 0;
+  wchar_t** const words = line.empty() ? nullptr : ::CommandLineToArgvW(line.c_str(), &count);
+  if (words == nullptr)
+    return {};
+  std::vector<std::string> out;
+  for (int i = 0; i < count; ++i)
+    out.push_back(i == 0 ? windows::program_of(processes_.front()) : windows::narrow(words[i]));
+  ::LocalFree(static_cast<void*>(words));
+  std::array<wchar_t, MAX_PATH> home{};
+  ::GetEnvironmentVariableW(L"USERPROFILE", home.data(), static_cast<DWORD>(home.size()));
+  return arguments_to_keep(out, windows::narrow(home.data()));
+}
+
+std::string server_process::start() const {
+  const std::uint64_t began = start_of(look_into(processes_.front()));
+  if (began == 0)
+    return "";
+  FILETIME file{static_cast<DWORD>(began), static_cast<DWORD>(began >> 32)};
+  SYSTEMTIME utc{};
+  ::FileTimeToSystemTime(&file, &utc);
+  std::array<char, 80> text{};
+  std::snprintf(text.data(), text.size(), "%d, %04u-%02u-%02uT%02u:%02u:%02u.%03uZ",
+                processes_.front(), utc.wYear, utc.wMonth, utc.wDay, utc.wHour, utc.wMinute,
+                utc.wSecond, utc.wMilliseconds);
+  return text.data();
+}
+
+void server_process::call_it_by_its_processes() {
+  const std::size_t all = std::max(family_of(processes_).size(), processes_.size());
+  name_ = file_name(windows::program_of(processes_.front())) +
+          (all == 1 ? " (process " + std::to_string(processes_.front()) + ")"
+                    : " (" + std::to_string(all) + " processes)");
+}
+
+std::vector<int> server_process::numbers() const {
+  const std::set<int> family = family_of(processes_);
+  return {family.begin(), family.end()};
+}
+
+std::optional<server_times> server_process::until_now() const {
+  if (in_wsl_) {
+    auto seen = look_there(*in_wsl_);
+    return seen ? std::optional(std::move(seen->times)) : std::nullopt;
+  }
+  const std::set<int> family = family_of(processes_);
+  if (!all_run(processes_, family))
+    return std::nullopt;
+  server_times all;
+  for (const int each : family) {
+    ULONG64 cycles = 0;
+    if (const handle its = look_into(each); its && ::QueryProcessCycleTime(its.get(), &cycles))
+      all.processes[each] = {windows::time_of(cycles), {}};
+  }
+  all.at_ns = std::chrono::steady_clock::now().time_since_epoch() / std::chrono::nanoseconds(1);
+  for (const thread_entry& each : threads_of(family)) {
+    ULONG64 cycles = 0;
+    if (::QueryThreadCycleTime(each.its.get(), &cycles))
+      all.threads[each.number] = {windows::time_of(cycles), {}};
+  }
+  return all;
+}
+
+std::optional<holding> server_process::holds() const {
+  if (in_wsl_) {
+    const auto seen = look_there(*in_wsl_);
+    return seen ? std::optional(seen->holds) : std::nullopt;
+  }
+  const std::set<int> family = family_of(processes_);
+  if (!all_run(processes_, family))
+    return std::nullopt;
+  holding out;
+  for (const int each : family) {
+    const handle its = look_into(each);
+    PROCESS_MEMORY_COUNTERS_EX memory{};
+    // What Windows has promised it, in memory or not, also where it has not written yet.
+    if (its && ::K32GetProcessMemoryInfo(
+                   its.get(), reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&memory), sizeof memory))
+      out.memory += memory.PrivateUsage;
+    DWORD open = 0;
+    if (its && ::GetProcessHandleCount(its.get(), &open))
+      out.files += open;
+  }
+  return out;
+}
+
+void server_process::join(const server_process& other) {
+  processes_.insert(processes_.end(), other.processes_.begin(), other.processes_.end());
+}
+
+allowance server_process::processors() const {
+  if (in_wsl_) {
+    const auto seen = look_there(*in_wsl_);
+    return seen ? allowance_of(seen->first, seen->others) : allowance{};
+  }
+  std::vector<processor_set> first;
+  std::vector<processor_set> others;
+  int last = 0;
+  for (const thread_entry& each : threads_of(family_of(processes_)))
+    (std::exchange(last, each.process) != each.process ? first : others).push_back(allowed(each));
+  return allowance_of(first, others);
+}
+
+} // namespace load

@@ -712,23 +712,6 @@ std::string now_text() {
   return text.data();
 }
 
-// The programs that listen at these ports of this computer, as one. Nothing when one of them is
-// not seen.
-std::optional<load::server_process> databases_at(const std::vector<std::uint16_t>& ports) {
-  std::optional<load::server_process> all;
-  for (const std::uint16_t port : ports) {
-    const auto one = load::server_process::behind(
-        io::ipv6_endpoint(io::ipv4_endpoint(io::ipv4_address::from_octets(127, 0, 0, 1), port)));
-    if (!one)
-      return std::nullopt;
-    if (all)
-      all->join(*one);
-    else
-      all = *one;
-  }
-  return all;
-}
-
 int measure(const load::options& what) {
   // Before anything else makes the computer busy, or a run is made whose result has no place.
   load::kept::file result;
@@ -743,12 +726,12 @@ int measure(const load::options& what) {
   if (line != nullptr && line->shop) {
     const load::shop_counts now = counts();
     cold.emplace(now.cold_file);
-    databases = databases_at(now.ports);
+    databases = load::server_process::at_all(now.ports);
     result.shop = databases_of(now, cold->line(), databases ? &*databases : nullptr);
   } else if (line != nullptr && line->uses_database) {
     // The suite's own databases, or others that this program cannot see: then it tells nothing.
     if (const auto now = load::count_shop()) {
-      databases = databases_at(now->ports);
+      databases = load::server_process::at_all(now->ports);
       result.shop = databases_of(*now, {.next = 1, .last = 0}, databases ? &*databases : nullptr);
     }
   }
