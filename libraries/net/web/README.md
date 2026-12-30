@@ -239,6 +239,15 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `include/vtr/web/detail/refuse.hpp`: how its answer is written.
 - `include/vtr/web/html.hpp`: `html`, static HTML text as a handler result (text/html; a
   page with no buffer left for it is a 500; decision 0116 item 2).
+- `include/vtr/web/page.hpp`: `page`, HTML made from pieces as a handler result, with what
+  is put in escaped by its place (decision 0290); `src/page.cpp`: what it writes.
+- `include/vtr/web/detail/page_piece.hpp`: reads a piece while compiling: the place of
+  each name in it, and what is refused.
+- `include/vtr/web/detail/page_words.hpp`: the tags and attributes of HTML, and what a
+  value in each may do.
+- `include/vtr/web/detail/page_address.hpp`: the same for an address in a piece.
+- `include/vtr/web/detail/page_fault.hpp`: what is refused, and the compiler's sentences.
+- `include/vtr/web/detail/page_values.hpp`: the members of a struct that a piece names.
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
 - `include/vtr/web/style.hpp`: `style`, a static style sheet as a handler result (text/css,
@@ -417,6 +426,9 @@ in this component.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
+- A page's piece has 8 KB at most, a compile error above: split it into two pieces. Twice
+  as much, full of short tags, would meet Clang's own limit for constants
+  (`-fconstexpr-steps`).
 - Compile time grows with the table: 6 to 8 s for 200 routes ("Benchmarks").
 
 ## Known hazards
@@ -463,6 +475,12 @@ in this component.
 - A filter guards the routes in its group and no others: a route for the same data that is
   written outside of the group is open. It compiles as long as its handler does not ask
   for what the filter passes.
+- A page (`page.hpp`) escapes for the browser, not for the page's scripts: a script that
+  puts an attribute's text into `innerHTML`, or a library that runs `data-...` attributes
+  as programs, takes a stranger's text for more than text.
+- A page has the response that it is written into to itself: it drops what stands there
+  when it begins, another page too, which then writes nothing more. One that a handler
+  does not return is taken out again, and so is all that the handler wrote beside it.
 
 ## Not supported
 
@@ -472,6 +490,10 @@ in this component.
   HEAD takes it only spelled as written (an escaped spelling is answered 404).
 - Capture type annotations in the pattern (`{id:u32}`): refused as an invalid capture
   name; the type is the handler's parameter.
+- HTML from a stranger in a page (a comment with bold words), a link to an address that a
+  stranger typed, and values in a page's scripts and styles; nor a `nonce` for a script,
+  which a content security policy may ask for.
+- A refusal's body as a page (`refusals.hpp`): it is written before there is a page.
 - Something that runs after a group's handlers.
 - A filter that redirects, to a page to sign in on say: it refuses with a 4xx or 5xx.
 - An events route behind a filter: a compile error. Its function takes the request's head
@@ -500,8 +522,12 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - An outcome's word, and refusals in the program's own form (4 cases of
   `web_refusals_test`, and `web-server`'s `web_server_refusals_test`).
 - Filters and `web::field` (26 cases of `web_filter_test`), and behind the servers of
-  HTTP/1.1, HTTP/2 and HTTP/3 (7 cases of `web_filter_served_test`).
-- Compile-time refusals: `web_refused_*`, `web_filter_refused_*`,
+  HTTP/1.1, HTTP/2 and HTTP/3, a page there too (9 cases of `web_filter_served_test`).
+- Pages: how a piece is read (26 cases of `web_page_pieces_test`), what is written for a
+  value and what becomes of a page (16 cases of `web_page_test`), and in a real browser
+  each attribute of HTML and 4,000 pages drawn at random, all with hostile values
+  (`web_page_browser_test`).
+- Compile-time refusals: `web_refused_*`, `web_page_refused_*`, `web_filter_refused_*`,
   `web_filter_nobody_refused_*`, `web_version_refused_*`,
   `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
@@ -582,3 +608,16 @@ provisional):
 | none | 3.09 s | 31,994 B | 3.01 s | 25,967 B |
 | 1 | 4.84 s | 100,256 B | 5.44 s | 91,753 B |
 | 3 | 6.07 s | 121,917 B | 8.29 s | 119,885 B |
+
+A page of twelve rows with a number and a text in each (`benchmarks/web_page_bench.cpp`,
+1,117 bytes), beside the same page written by hand with a function that escapes
+(linux-clang, 2026-12-29, the same machine, three runs of each, 1-minute load 9,
+provisional):
+
+| | Time | Instructions (callgrind) |
+|---|---|---|
+| from pieces | 446 to 449 ns | 8,256 |
+| by hand | 552 to 560 ns | 8,475 |
+
+The hand-written one took 440 to 447 ns before another commit that left it as it is, so
+its time says that the two are alike, not that pieces are faster.

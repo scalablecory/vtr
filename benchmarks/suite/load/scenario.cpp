@@ -48,11 +48,11 @@ std::span<const scenario_line> scenarios() noexcept {
       {"order", "GET /orders/{id} alone", 0, true},
       {"plaintext", "TechEmpower's test: a short text", 0, false},
       {"json", "TechEmpower's test: an object as JSON", 0, false},
-      {"db", "TechEmpower's test: one row of the database", 0, false},
-      {"queries", "TechEmpower's test: --count rows, each a query (20)", 20, false},
-      {"updates", "TechEmpower's test: --count rows, read and written (20)", 20, false},
+      {"db", "TechEmpower's test: one row of the database", 0, false, true},
+      {"queries", "TechEmpower's test: --count rows, each a query (20)", 20, false, true},
+      {"updates", "TechEmpower's test: --count rows, read and written (20)", 20, false, true},
       {"cached-queries", "TechEmpower's test: --count rows from a cache (100)", 100, false},
-      {"fortunes", "TechEmpower's test: a page from a template", 0, false},
+      {"fortunes", "TechEmpower's test: a page from a template", 0, false, true},
   }};
   return all;
 }

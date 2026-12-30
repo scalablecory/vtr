@@ -51,6 +51,24 @@ What each test covers, the evidence behind the README's Verification.
   every delimiter), none for an empty location, a 500 for each kind of byte no
   URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',
   '<', '\') and for no room, a body type's 500 (5 cases).
+- `web_page_pieces_test`: a page's pieces as the compiler reads them: a name's place
+  between tags, in attributes and in addresses, each kind of place that is refused, HTML
+  that a browser would mend, braces, where a piece may end, and the compiler's sentence
+  (26 cases). Every attribute of HTML's index has the kind that `web_page_attributes.hpp`
+  gives it. `web_page_refused_*` has the compiler say fifteen of the refusals.
+- `web_page_test`: what is written for a text, a number and a bool at each place, words
+  that would lead to another folder, site, mailbox or number, a layout; a page as a
+  handler's result, one that is given up, one that another takes the place of, one that
+  finds no buffer, and misuse (16 cases).
+- `web_page_browser_test`: every attribute of `web_page_attributes.hpp` with 28 hostile
+  values, and 4,000 pages of one to three pieces drawn at random from tags, attributes,
+  addresses and fragments of them (`web_page_browser.cpp`), each place with a value of its
+  own. A headless browser reads each with harmless values and with the hostile ones, and
+  finds the same tags, attributes and addresses, with the value itself in its place; and
+  with the booleans all true and some false. It also shows pages whose values name a
+  server of another site, which counts what is asked of it. It is first shown pages that
+  escape too little and one that does ask, and has to find them out. Skipped without a
+  browser.
 - `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
   name and an id, an empty id), a name or id that would start a line refused before a
   byte is written, a buffer one short, comments and `retry` (7 cases).
@@ -89,7 +107,8 @@ What each test covers, the evidence behind the README's Verification.
 - `web_filter_served_test`: filters behind each version's server, 16 to 24 requests in
   them at once, each answer with the finding of its own request (a finding shared between
   requests fails all three); over HTTP/1.1, 18 forms of a target, OPTIONS, a predicate, a
-  refused body that is itself a request, and `Expect: 100-continue` (7 cases).
+  refused body that is itself a request, and `Expect: 100-continue`; and a page over each
+  version, one that takes another's place too (9 cases).
 - `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
   whole into the arena (one block for a declared length, grown in place or copied when
   chunked; copied at every growth, under four times its size), 413 when the arena's memory

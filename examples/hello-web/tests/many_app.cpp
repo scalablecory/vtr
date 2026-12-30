@@ -1,8 +1,7 @@
-// hello_web_many: a test program of the Linux host with a connection limit past a thousand
-// (web::connection_limit{LIMIT}), built for the Linux host only, so hello_web_many_linux
-// (tests/many_linux_test.py) sees that many connections served at once: the ring's table,
-// completion queue and buffers grow with them (decision 0124), and the one past the limit
-// is answered 503.
+// hello_web_many: a test program of the Linux host that names no connection limit, built for
+// the Linux host only, so hello_web_many_linux (tests/many_linux_test.py) sees what decides
+// then how many connections it serves at once: its descriptors, and no number of the host's
+// (decision 0124).
 #include <string_view>
 #include <vtr/web/app.hpp>
 
@@ -16,7 +15,4 @@ using api = web::routes<web::get<"/", hello>>;
 
 } // namespace
 
-int vtr::platform::app_main() noexcept {
-  // many_linux_test.py's LIMIT: change both.
-  return web::run<api>(web::connection_limit{1200});
-}
+int vtr::platform::app_main() noexcept { return web::run<api>(); }

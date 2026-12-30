@@ -315,7 +315,8 @@ namespace {
 // numbers free past the queue's. A first accept takes one connection (and closes it), then
 // `queue` connect with no accept waiting, then one more. The exit status: 0 when the queue
 // filled, the last connection was closed as overflow and the request is still in the
-// kernel; 10 when the kernel ended the request (no descriptor for the last); else a step's.
+// kernel; 10 when the kernel ended the request (no descriptor for the last), and the accept
+// after the queued ones took the last by a second request; else a step's.
 int fill_queue_within(std::uint32_t queue, int spare) {
   const ::pid_t pid = ::fork();
   if (pid < 0)
@@ -357,15 +358,18 @@ int fill_queue_within(std::uint32_t queue, int spare) {
       vtr::testing::exit_child(7);
     if (wait_for(ring, [&] { return listener.stats()->overflow == 1; }))
       vtr::testing::exit_child(listener.stats()->submissions == 1 ? 0 : 8);
-    // No overflow: the queued connections come first, then the request's end.
+    // No overflow: the queued connections come first, and closing them frees descriptors, so
+    // the accept after them takes the last one by a new request.
     for (std::uint32_t i = 0; i <= queue; ++i) {
       accept_seen next_seen;
       start_detached(accept_one(listener, {}, &next_seen));
       if (!wait_for(ring, [&] { return next_seen.done; }))
         vtr::testing::exit_child(9);
-      if (i == queue)
-        vtr::testing::exit_child(next_seen.code == io::error::no_descriptors ? 10 : 11);
+      if (next_seen.peer != port_of(clients[i + 1]))
+        vtr::testing::exit_child(11);
     }
+    if (listener.stats()->submissions == 2)
+      vtr::testing::exit_child(10);
     vtr::testing::exit_child(12);
   }
   int status = 0;
@@ -379,7 +383,8 @@ TEST_CASE("uring multishot: a queue of `limit` connections needs `limit` descrip
           "more for the connection it closes as overflow, or the kernel ends the request") {
   // web::app's reserve_descriptors counts each served listener's queue so (its limit, plus
   // one for the overflow closed at once): with them the request lives on; without the one,
-  // EMFILE ends it.
+  // EMFILE ends it, and is not told after the queue's connections, whose descriptors are free
+  // by then: a server would wait for a close that has already happened.
   CHECK_EQ(fill_queue_within(4, 1), 0);
   CHECK_EQ(fill_queue_within(4, 0), 10);
 }

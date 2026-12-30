@@ -92,7 +92,7 @@ options from the state.
 | `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0244), and the carrier's changes (below); what a live operation waits on, with its timer's deadline (amendment A4: on UEFI the lease's wait for an offer, an answer or the address check's and renewal's timers; with `mdns`, on every host, the claim's probe interval; the NTP part's lookups, each server's answer with the resolver's deadline, the fetcher's not), an aside that `/log` and the display show and the console does not, one per wait, whose end the operation's next record writes | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::zoned_display{config}` | `<vtr/web/zoned_display.hpp>` | with `event_log`, the display drawn as canvas's zoned sink instead of a text grid: a status bar (with the core's busy share: the run loop times its idle waits), a waterfall of the last seconds with a lane per category, zones of evolving operations (an activity ring, then a check or a cross); the console says `display: WxH, zoned, scale S, N lanes, zones W:W:W`; with the config's `scan_code`, a QR code of `http://` and the leased IPv4 address in the waterfall's corner (encoded again when the lease changes; with `ipv6` and no lease, of the global or ULA address in brackets; none with no address), captioned with the name mDNS answers for now (with `mdns`), and the line ends `, code W` (the corner's width); the boot's steps as `boot` records, each at the instant it happened (the platform ready with its memory, the NIC up, the listeners, the first address, with `ntp` the clock synchronized), asides that `/log` and the display show and the console, which printed those steps already, does not: one each per boot | UEFI (no display elsewhere) |
-| `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
+| `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port; without it 32, and on Linux as many as there are descriptors for (below); 0 panics | all |
 
 ```cpp
 return web::run<api>(store{}, web::mdns("vtr"));
@@ -201,7 +201,8 @@ offer reaches a host whose address is link-local. The twin has no DHCP client:
 ### The connection limit
 
 `web::connection_limit{N}` (decision 0113 item 15) is the connections a host serves at
-once over every port; without it, `web_host::default_connection_limit` (32). A further
+once over every port. Without it the Linux host serves as many as the process may have
+descriptors for, and every other host `web_host::default_connection_limit` (32). A further
 plain connection gets 503 with `Retry-After` and is closed, a TLS one is closed. With
 `web::https` each port keeps `reserve_for(N)` of them. It has no ceiling of its own: on a
 native stack (UEFI, the twin) the TCP connection table holds N and each option's own
@@ -224,9 +225,14 @@ Where it is set:
   HTTP/3's datagram buffers and request streams.
 - Linux: the same option; the kernel owns the TCP tables. `hello_web_services_linux` (the
   plain server) and `hello_web_events_linux` (the HTTPS budget) hold a limit's connections
-  and see the next answered 503; `hello_web_many_linux` does so with 1200, past the 1024
-  operations the ring once held. The ring's completion queue is sized for twice the
-  limit (`uring::ring::init`).
+  and see the next answered 503. The ring's completion queue is sized for twice the limit
+  (`uring::ring::init`), and a limit that needs more descriptors than RLIMIT_NOFILE's hard
+  limit allows ends the process at its start (exit 2). Without the option nothing is
+  reserved: the host raises the soft limit to the hard one and serves that many less 130
+  (64 for its own files and sockets, 64 on which newcomers are told 503, two listeners);
+  `ulimit -Hn` says how many that is, often 1,048,576 or 524,288. Memory is taken as they
+  come. `hello_web_many_linux` holds 3,000, all with a request at the same moment, and
+  then, with 300 descriptors, 170 while a burst of 400 more is told 503.
 - The twin: `environment::connections` replaces the application's.
 
 ### HTTPS
@@ -679,12 +685,14 @@ an image on this host for a file that calls `run_services` itself.
 - `linux/include/vtr/web_host/host_log.hpp`, `uefi/include/vtr/web_host/host_log.hpp`,
   `sim/include/vtr/web_host/host_log.hpp`: each host's event-log part and its sinks.
 - `linux/src/main.cpp`: `main` (`--port`, `--https-port`, `--interface`, `--arena-page`,
-  `--dns-timeout-ms`, `--h3-connections`), the descriptor limit (`reserve_descriptors`:
-  RLIMIT_NOFILE's soft limit raised to its hard one, and a connection limit it cannot hold
-  refused, exit 2; the count, `descriptors_needed` in `linux/include/vtr/web/app.hpp`,
-  includes each served listener's multishot accept queue, so the connections it queues
-  besides those served do not reach EMFILE either), the signals, getrandom(2), the
-  realtime clock, `/etc/resolv.conf`.
+  `--dns-timeout-ms`, `--h3-connections`), the descriptor limit (RLIMIT_NOFILE's soft
+  limit raised to its hard one: `connections_by_descriptors` says how many connections it
+  holds, which is the limit of a program without `web::connection_limit`;
+  `reserve_descriptors` refuses a `web::connection_limit` that it cannot hold, exit 2; the
+  count, `descriptors_needed` in `linux/include/vtr/web/app.hpp`, includes each served
+  listener's multishot accept queue, so the connections it queues besides those served do
+  not reach EMFILE either), the signals, getrandom(2), the realtime clock,
+  `/etc/resolv.conf`.
 - `uefi/include/vtr/web/app.hpp`: the UEFI host's `run`, on `route_nic`.
 - `uefi/include/vtr/web_host/route_nic.hpp`: `route_nic`, the NIC `run` serves on:
   virtio-net (an image that finds its NIC at boot has its own file of this name).

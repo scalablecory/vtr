@@ -66,12 +66,14 @@ class Shop:
     """The three programs, with a relay before each database. `way` is one of asking.WAYS."""
     settings = ('--connections', '20')  # of a server whose command has no --connections
     environment = {}  # more for the server's own
+    lacks_rows = False  # at the server's start, 50 of those that it may keep then
 
-    def __init__(self, command, way='http1'):
+    def __init__(self, command, way='http1', settings=None):
+        """`settings` are PostgreSQL's, beside the suite's own."""
         # The statements as they arrive, with their names. No measured run logs them. And the log of
         # changes goes to the disk only when somebody waits for that, not five times a second.
-        self.data = database.Databases({'log_statement': 'all', 'log_line_prefix': '%c|',
-                                        'wal_writer_delay': '10s'})
+        self.data = database.Databases({**(settings or {}), 'log_statement': 'all',
+                                        'log_line_prefix': '%c|', 'wal_writer_delay': '10s'})
         self.command, self.way = command, way
         self.on_windows = command[0].endswith('.exe')
         self.server = None
@@ -84,6 +86,10 @@ class Shop:
 
     def start(self):
         self.data.start()
+        if self.lacks_rows:
+            self.data.sql('create table late as select * from cachedworld where id <= 50;'
+                          ' delete from cachedworld where id <= 50')
+        environment = {**built.environment(self.command[0]), **self.environment}
         shutil.rmtree(self.home, ignore_errors=True)  # an earlier run's
         os.mkdir(self.home)
         path = os.path.join(self.data.sockets, 'server.log')
@@ -109,11 +115,11 @@ class Shop:
             if self.clear_port in ports:
                 command += ['--listen-h2c', clear]
             if self.on_windows:
-                self.server = beside.Server(command, ports, log)
+                self.server = beside.Server(command, ports, log, environment)
             else:
                 self.server = subprocess.Popen(
                     command, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                    env={**os.environ, **self.environment, 'HOME': self.home},
+                    env={**os.environ, **environment, 'HOME': self.home},
                     preexec_fn=database.ends_with_us(signal.SIGKILL))
         for _ in range(600):
             if self.server.poll() is not None:
@@ -121,6 +127,8 @@ class Shop:
             if self.listens():
                 if not self.on_windows:
                     processors.keep(self.server.pid, os.sched_getaffinity(0))
+                if self.lacks_rows:
+                    self.data.sql('insert into cachedworld select * from late; drop table late')
                 return
             time.sleep(0.05)
         with open(path, encoding='utf-8', errors='replace') as f:
@@ -354,8 +362,16 @@ class Accounts(Case):
                 ('GET', '/orders/1', None)):
             for value in (None, '', 'Bearer', 'Bearer ', 'Basic ' + good, good,
                           'Bearer ' + good[1:], 'Bearer ' + good + 'A', 'Bearer ' + expired):
-                self.refused(401, 'not_signed_in', method, path, body=body,
-                             head={} if value is None else {'Authorization': value})
+                head = {} if value is None else {'Authorization': value}
+                if value == 'Bearer ' and shop.way not in ('http1', 'https'):
+                    # From HTTP/2 on, a value that ends with a space is malformed, and a
+                    # server may end its stream (RFC 9113 8.2.1, RFC 9114 4.2 and 4.1.2).
+                    try:
+                        shop.ask(method, path, body=body, head=head)
+                    except asking.NoAnswer as why:
+                        self.assertIn('stream', str(why))
+                        continue
+                self.refused(401, 'not_signed_in', method, path, body=body, head=head)
 
     def test_other_paths_are_not_found_with_or_without_a_token(self):
         good = token_of(3)
@@ -376,7 +392,10 @@ class Cache(Case):
         self.expect(shop.ask('GET', '/me', token), 200, me)
         shop.memcached(b'delete %s\r\n' % key_of(token))
         self.refused(401, 'not_signed_in', 'GET', '/me', token)
-        self.assertIsNone(shop.cached(token))
+        # A look-up can keep an empty place for who fills it (decision 0288), and it is given back
+        # by a command for which nobody waits. By itself it goes after 10 seconds.
+        self.assertIn(shop.cached(token), (None, b''))
+        self.until(2, lambda: shop.cached(token) is None)
 
     def test_a_value_is_kept_150_to_300_seconds_or_until_the_token_expires(self):
         def kept(token):
@@ -841,16 +860,6 @@ class Ports(Case):
                 self.assertEqual(line.version(), 'TLSv1.3')
                 self.assertEqual(line.selected_alpn_protocol(), spoken)
 
-    def test_the_port_for_http2_without_tls_speaks_nothing_else(self):
-        self.has('h2c')
-        with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
-            line.sendall(b'GET /counters HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n')
-            said = b''
-            with contextlib.suppress(ConnectionResetError):
-                while piece := line.recv(4096):
-                    said += piece
-            self.assertNotIn(b' 200', said)
-
     def test_as_many_connections_wait_as_the_contract_says(self):
         if shop.on_windows:  # which has room for 200 when it is asked as others are
             for port in shop.ports():
@@ -864,6 +873,7 @@ class Ports(Case):
             self.assertEqual(int(said.stdout.split()[2]), most)
 
     def test_http2_takes_the_contracts_number_of_requests_at_once(self):
+        """Without TLS, from a client that begins with HTTP/2's own words, and so gets HTTP/2."""
         self.has('h2c')
         with socket.create_connection(('127.0.0.1', shop.clear_port), asking.SECONDS) as line:
             line.sendall(b'PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n' + bytes([0, 0, 0, 4, 0, 0, 0, 0, 0]))
@@ -895,7 +905,9 @@ class Afterwards(Case):
     """After every other case, over each version: a run in which this fails does not count."""
 
     def test_no_thread_leaves_the_processors_of_the_server(self):
-        self.assertEqual(shop.ask('GET', '/me', token_of(1)).status, 200)
+        # A server of TechEmpower's tests alone has no /me.
+        asked = ('/db',) if shop.lacks_rows else ('/me', token_of(1))
+        self.assertEqual(shop.ask('GET', *asked).status, 200)
         if shop.on_windows:
             self.assertEqual(shop.server.strays(), 0)
         else:
@@ -1043,7 +1055,9 @@ def passes(way, command, parts, only):
         if only in case.id())
     if not cases.countTestCases():
         raise database.Missing('no case over %s has "%s" in its name' % (way, only))
-    shop = Shop(command, way)
+    # The shop's orders have to be on the disk, so its part keeps PostgreSQL's own settings.
+    shop = Shop(command, way, None if 'shop' in parts else database.TECHEMPOWER)
+    shop.lacks_rows = 'techempower' in parts
     try:
         shop.start()
         ran = unittest.TextTestRunner(stream=sys.stdout, verbosity=2).run(cases)

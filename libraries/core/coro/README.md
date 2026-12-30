@@ -95,8 +95,9 @@ destroys it. Coroutine lambdas with captures are not used.
 same allocator; these have their room before any task runs. Of a span it takes the tasks
 out, so the places are empty afterwards, and their room must outlive the wait. A task of a
 span is given up before the wait or after it: one that is destroyed, assigned over or
-moved away meanwhile ends the program, with a line that says so. In every form a task's
-frame goes when the task ends, and what it was given by value with it.
+moved to another variable meanwhile ends the program, with a line that says so; one that
+is awaited there breaks it, and nothing says so. In every form a task's frame goes when
+the task ends, and what it was given by value with it.
 
 A `when_all` takes tasks that have not been started. It resumes one that waits for
 something already as if that had come, and nothing checks that.
@@ -312,7 +313,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   order; a variable that its task's locals assign to; a result aligned to 64 bytes.
 - `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
   early.
-- `coro_when_all_range_test` (21 cases): the same for a vector and a span, and each misuse
+- `coro_when_all_range_test` (22 cases): the same for a vector and a span, and each misuse
   that panics.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.

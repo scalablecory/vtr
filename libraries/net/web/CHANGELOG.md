@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `page.hpp`: `web::page`, a page made from pieces of HTML with members of a struct in
+  braces. Each value is escaped by the place where it stands, and where no text is safe it
+  does not compile. New hazards: "A page (`page.hpp`) escapes for the browser, not for the
+  page's scripts" and "A page has the response that it is written into to itself".
 - `web::query` and `web::required_query`: a parameter that is sent twice answers 400, as
   `web::field` does; the first one was taken.
 - `refusals.hpp`: a state object with `answer_refusal` writes the body of every refusal

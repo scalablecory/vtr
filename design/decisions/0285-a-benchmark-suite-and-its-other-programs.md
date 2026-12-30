@@ -62,15 +62,24 @@ turned away from it in version 11, so the suite measures which is better here (i
   on Kestrel, `Npgsql`, `System.Text.Json` with generated code, `EnyimMemcachedCore`,
   `NSec.Cryptography` for Argon2id (the platform has none). Tokio: `axum` on `hyper`,
   `tokio-postgres`, shared for single statements and lent by `deadpool-postgres` for
-  transactions, `serde_json`, `memcache-async`, `rustls`,
-  `argon2`, `mimalloc`; `quinn` with `h3` for HTTP/3; `askama` 0.16.1 for the page of
-  TechEmpower's fortunes and `moka` 0.12.16 for its cached rows (the owner, 2026-12-29,
-  asked about these two: "You can use those rust packages. The Tokio and ASP servers
-  should be written with high perf idiomatic design that those projects would consider a
-  fair implementation."). vtr: `web::serve` and the two
-  clients of items 7 and 8. The alternatives were the hand-tuned entries of public
-  benchmarks, which nobody would maintain, and an ORM on each side, which measures the
-  ORM.
+  transactions, `serde_json`, `memcache-async`, `rustls`, `argon2`, `mimalloc`; `quinn`
+  with `h3` for HTTP/3; `askama` 0.16.1 for the page of TechEmpower's fortunes and `moka`
+  0.12.16 for its cached rows (the owner, 2026-12-29, asked about these two: "You can use
+  those rust packages. The Tokio and ASP servers should be written with high perf
+  idiomatic design that those projects would consider a fair implementation."). vtr:
+  `web::serve` and the two clients of items 7 and 8. For the rows of TechEmpower's tests
+  the owner said the same day, asked about the package RazorSlices: "You may use whatever
+  idiomatic packages you want. ASP has implemented techempower so you should probably do
+  exactly what they're doing for the best perf comparison". Claude's reading: for these
+  rows the two servers are programs of their own after the projects' entries there, and
+  the shop stays as it is. ASP.NET Core's has `Npgsql` 10.0.0 (without the entry's
+  multiplexing, with which some requests were never answered here), `Dapper` 2.1.66 and
+  `RazorSlices` 0.9.5; Tokio's has `yarte` 0.15.7, `quick_cache` 0.6 and `tower-http` 0.6.
+  That Tokio's threads there share a port and little else is the owner's yes of the same
+  day: "Tokio sharing a port among 4 mini servers is fine if that is their design." The
+  alternatives for the shop were the hand-tuned entries of public benchmarks, which nobody
+  would maintain, and an ORM on each side, which measures the ORM. ASP.NET Core's entry
+  has one, a small one, so its rows have it too, and the page says so.
 - **3. Closed loop, and open loop.** Without a rate, each place (a connection times its
   requests at once) sends its next request when it has its answer: the most the server
   can do. With a rate, requests come at random moments that are drawn beforehand

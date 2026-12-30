@@ -7,6 +7,7 @@
 
 #include <vtr/net/run.hpp>
 #include <vtr/web/https.hpp>
+#include <vtr/web/page.hpp>
 #include <vtr/web/password.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -16,7 +17,18 @@ struct lamp {
   bool on = false;
 };
 std::string_view porch(const lamp& at) { return at.on ? "on" : "off"; }
-struct lamp_api : web::routes<web::get<"/porch", porch>> {};
+web::page picture(const lamp& at, http::response& answer) {
+  struct shown {
+    std::string_view name;
+    int number;
+    bool on;
+  };
+  web::page out(answer);
+  out.add<"<input type=\"checkbox\" checked=\"{on}\"><a href=\"/{name}?n={number}\">{name}</a>">(
+      shown{"porch", 1, at.on});
+  return out;
+}
+struct lamp_api : web::routes<web::get<"/porch", porch>, web::get<"/", picture>> {};
 
 // What a machine without an operating system has beside: nobody else on it, a console, and an
 // address of its own.

@@ -214,7 +214,7 @@ load::warmth warm(const load::options& what, const bench& on) {
   if (what.warm_up == 0)
     return {};
   say("Warming the server up for " + std::to_string(what.warm_up) +
-      " s, and for longer until its times no longer change.\n");
+      " s, and for longer while its last seconds still differ from those before them.\n");
   load::warm_up judge(what.warm_up);
   std::optional<load::arrivals> due;
   if (what.rate > 0)
@@ -739,12 +739,18 @@ int measure(const load::options& what) {
     kept.emplace(what.result);
   std::optional<load::cold_file> cold;
   std::optional<load::server_process> databases;
-  if (const load::scenario_line* const line = load::find_scenario(what.mix.name);
-      line != nullptr && line->shop) {
+  const load::scenario_line* const line = load::find_scenario(what.mix.name);
+  if (line != nullptr && line->shop) {
     const load::shop_counts now = counts();
     cold.emplace(now.cold_file);
     databases = databases_at(now.ports);
     result.shop = databases_of(now, cold->line(), databases ? &*databases : nullptr);
+  } else if (line != nullptr && line->uses_database) {
+    // The suite's own databases, or others that this program cannot see: then it tells nothing.
+    if (const auto now = load::count_shop()) {
+      databases = databases_at(now->ports);
+      result.shop = databases_of(*now, {.next = 1, .last = 0}, databases ? &*databases : nullptr);
+    }
   }
   const std::unique_ptr<load::scenario> mix =
       what.mix.name.empty() ? nullptr
