@@ -73,9 +73,16 @@ using core_part = void (*)(void* with, std::size_t core) noexcept;
 //
 // `core_type` is what another core has below its network, as the board on core 0: made there, of
 // the board and the core's number, with a loop on the same clock as the board's.
+//
+// The board's card says besides, on core 0, where its places are divided between the cores:
+//
+//   tx_places()     how many frames it always has places for, 0 while it does not run. It may take
+//                   more, never fewer: with fewer the others fill it, and core 0 sends nothing
+//   tx_in_flight()  how many it has taken and not sent yet, as of now
 template <class B>
 concept many_core_board =
-    board<B> && io::blocking_event_source<typename B::core_type> &&
+    board<B> && detail::counting_card<typename B::card_type> &&
+    io::blocking_event_source<typename B::core_type> &&
     std::constructible_from<typename B::core_type, B&, std::size_t> &&
     requires(B& on, typename B::core_type& core, std::size_t number, core_part part, void* with) {
       { on.cores() } noexcept -> std::same_as<std::size_t>;
@@ -191,7 +198,8 @@ std::exception_ptr run_part(Network& net, crew& all, bool& failed_first, const P
   return failure;
 }
 
-// The network leaves, and has a while for coroutines that nobody waits for, as net::run.
+// The network leaves, and has a while for coroutines that nobody waits for, as net::run, and for
+// the last frames of the other cores, while the card has no room for them.
 template <class Network>
 void end_part(Network& net) noexcept {
   exec::executor& loop = net.loop();
@@ -200,7 +208,9 @@ void end_part(Network& net) noexcept {
   {
     io::cancel_source late;
     const exec::executor::deadline limit(loop, late, until);
-    exec::event_loop(loop, [&] { return late.requested() || !still_busy(loop, 1); }, net);
+    exec::event_loop(
+        loop, [&] { return late.requested() || (!still_busy(loop, 1) && !net.has_to_send()); },
+        net);
   }
   tell_of_sleepers(net);
 }

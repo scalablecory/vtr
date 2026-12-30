@@ -180,13 +180,13 @@ class Taking(unittest.TestCase):
             'started vtr-databases', 'at 172.20.0.7 with Linux 6.8', 'ended with a fault'],
             said.stderr)
 
-    def test_a_machine_that_another_program_has_is_told(self):
+    def test_a_machine_that_another_program_has_is_told_with_since_when(self):
         pathlib.Path(self.folder, 'databases.vhdx').touch()
         hv_run = in_hyperv.hv_run
         self.enterContext(mock.patch.multiple(hv_run, LOCKS=self.folder, PATIENCE_S=0))
         self.enterContext(mock.patch.object(in_hyperv.relay, 'build', lambda _: 'relay'))
         with (hv_run.hold('vtr-test'), contextlib.redirect_stderr(io.StringIO()),
-              self.assertRaisesRegex(database.Missing, 'another program has the machine vtr-t')):
+              self.assertRaisesRegex(database.Missing, r'^vtr-test is in use since \d\d:\d\d \(')):
             place.take('vtr-test', True, self.folder)
 
     def test_nobody_waits_there_for_the_databases_in_wsl(self):

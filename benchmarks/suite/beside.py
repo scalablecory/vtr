@@ -52,10 +52,12 @@ def for_the_user_alone(name):
 
 def starter(program):
     """beside.exe of the checkout that built the program, whose folder is the first in OURS. For a
-    program of vtr's own build, which is not there, that of this checkout."""
+    program of vtr's own build, which is not there, that of this checkout. That one is made anew
+    before anything runs from it: Windows replaces no program that runs."""
+    ours = of_ours()
     before, there, after = program.partition(OURS)
     return os.path.join(before + OURS, after.split('/')[0],
-                        'beside/publish/beside/release_win-x64/beside.exe') if there else of_ours()
+                        'beside/publish/beside/release_win-x64/beside.exe') if there else ours
 
 
 @functools.cache

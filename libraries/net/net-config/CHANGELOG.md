@@ -4,11 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- On every core of a machine, core 0 sends one frame for each other core after each of its
-  own, and has the next place of a full card. Without a free buffer the others' frames
-  wait; they were lost, and not counted as on their way out. A core with a socket at a UDP
-  port of all has a ring of 1,024 frames of its own to core 0. A crowd of 2,000 clients
-  lost thousands of answers there. `between_cores().unsent` and `no_buffer` count both.
+- On every core of a machine the places of the card are divided between core 0 and the
+  others by their number, so that neither starves the other at a card that is always
+  full: a waiting connection of core 0 got one place in a thousand. The card of a
+  `many_core_board` has `tx_places()` and `tx_in_flight()` for it. Frames that a core
+  receives wait for a free buffer, and are not lost. The last frames of the other cores go
+  out before the end also on a slow card.
+Usage guide unchanged: nothing is called for it.
+- On every core of a machine, core 0 sends one frame for each other core before each of
+  its own. Without a free buffer the others' frames wait; they were lost, and not counted
+  as on their way out. A core with a socket at a UDP port of all has a ring of 1,024
+  frames of its own to core 0. A crowd of 2,000 clients lost thousands of answers there.
+  `between_cores().unsent` and `no_buffer` count both.
 Usage guide unchanged: nothing is called for it.
 - `bind_beside` on every core of a machine: a UDP socket for each at the port of a
   listener, whose senders are divided as connections are. A server with `web::h3` uses it.

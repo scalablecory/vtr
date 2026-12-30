@@ -116,6 +116,13 @@
   deleted, in place of bringing them back. (The same.)
 - [ ] **B79.** `check.py test --repeat N` tells each run as it ends: 24 runs that a limit
   cut off said nothing. (12r suite-ends self-review, 2026-12-30.)
+- [ ] **B80.** `conformance.py` and `suite.py` say which data folder they use, and that
+  another program has it, when `VTR_BENCH` is not set. (12r card-shares self-review,
+  2026-12-30.)
+- [ ] **B81.** `check.py done` runs the changed tests labelled `build-nothing` in an export
+  of the commit without a `build/` too, and names by name the users of a change that it
+  leaves out: four of seven such tests failed after the merge. (12r suite-contract and
+  round-trips self-reviews, 2026-12-30.)
 
 Done:
 

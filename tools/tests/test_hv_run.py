@@ -2,9 +2,12 @@
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
+import os
 from pathlib import Path
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -104,14 +107,15 @@ class HvRun(unittest.TestCase):
     def busy(self, *options, **how):
         """Whether a run with `options` finds the machine taken, and asks the runner for nothing."""
         self.request = None
-        with mock.patch.object(hv_run, 'PATIENCE_S', 0):
-            try:
-                self.run_tool(*options, **how)
-            except SystemExit as why:
-                self.assertRegex(str(why), 'another program has the machine vtr-')
-                self.assertIsNone(self.request)
-                return True
-        return False
+        with mock.patch.object(hv_run, 'PATIENCE_S', 0), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            status, _ = self.run_tool(*options, **how)
+        if status != hv_run.IN_USE:
+            return False
+        self.assertRegex(hv_run.words_in(said.getvalue()),
+                         r'^vtr-\w+ is in use since \d\d:\d\d \(process \d+\)$')
+        self.assertIsNone(self.request)
+        return True
 
     def test_one_run_at_a_time_has_the_machine_of_a_name(self):
         with hv_run.hold('vtr-test'):
@@ -121,8 +125,9 @@ class HvRun(unittest.TestCase):
         with hv_run.hold('vtr-databases'):  # which runs beside it
             self.assertFalse(self.busy())
 
-    def test_a_run_waits_until_the_other_has_ended(self):
-        other, waits = hv_run.hold('vtr-test'), []
+    def test_a_run_says_since_when_it_waits_until_the_other_has_ended(self):
+        with mock.patch.object(hv_run.time, 'strftime', return_value='12:41'):
+            other, waits = hv_run.hold('vtr-test'), []
 
         def sleep(_seconds):
             waits.append(1)
@@ -131,27 +136,110 @@ class HvRun(unittest.TestCase):
         with mock.patch.object(hv_run.time, 'sleep', sleep), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             hv_run.hold('vtr-test').close()
-        self.assertEqual((len(waits), said.getvalue().count('waiting')), (2, 1))
+        self.assertEqual((len(waits), said.getvalue()), (
+            2, 'waiting for another program: vtr-test is in use since 12:41 (process %d); 120 s at '
+               'most\n' % os.getpid()))
+
+    def child(self, code, **options):
+        """This program with `code` after its own, as a process that has the machine's lock."""
+        begin = ('import importlib.util, json, pathlib, sys, time\n'
+                 'spec = importlib.util.spec_from_file_location("hv_run", sys.argv[1])\n'
+                 'hv_run = importlib.util.module_from_spec(spec)\n'
+                 'spec.loader.exec_module(hv_run)\n'
+                 'hv_run.LOCKS, hv_run.PATIENCE_S = sys.argv[2], 0\n')
+        its = hv_run.started([sys.executable, '-c', begin + code, hv_run.__file__, hv_run.LOCKS,
+                              str(self.image), '--runner', str(self.runner)], 'vtr-test',
+                             patience=0, stdout=subprocess.PIPE, text=True, **options)
+        self.addCleanup(its.stdout.close)
+        self.addCleanup(its.wait)
+        self.addCleanup(its.kill)
+        return its
 
     def test_a_run_keeps_the_machine_that_its_caller_took_until_it_ends(self):
         """Its caller has the lock no more, and may have ended."""
-        code = ('import importlib.util, sys\n'
-                'spec = importlib.util.spec_from_file_location("hv_run", sys.argv[1])\n'
-                'hv_run = importlib.util.module_from_spec(spec)\n'
-                'spec.loader.exec_module(hv_run)\n'
-                'hv_run.LOCKS, hv_run.PATIENCE_S = sys.argv[2], 0\n'
-                'args = hv_run.parse(["a.vhdx", *sys.argv[3:]])\n'
-                'with hv_run.hold(args.machine, args.held):\n'
-                '    print("has it", flush=True)\n'
-                '    sys.stdin.read()\n')
-        with hv_run.started([sys.executable, '-c', code, hv_run.__file__, hv_run.LOCKS],
-                            'vtr-test', stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                            stderr=subprocess.DEVNULL, text=True) as its:
-            self.assertEqual(its.stdout.readline(), 'has it\n')
-            self.assertTrue(self.busy())
-            its.stdin.close()
-            self.assertEqual(its.wait(20), 0)
+        its = self.child('args = hv_run.parse(sys.argv[3:])\n'
+                         'with hv_run.hold(args.machine, args.held):\n'
+                         '    print("has it", flush=True)\n'
+                         '    sys.stdin.read()\n', stdin=subprocess.PIPE)
+        self.assertEqual(its.stdout.readline(), 'has it\n')
+        self.assertTrue(self.busy())
+        its.stdin.close()
+        self.assertEqual(its.wait(20), 0)
         self.assertFalse(self.busy())
+
+    def test_a_signal_ends_a_run_that_waits_and_takes_its_image_away(self):
+        """Twice, as an impatient person sends it."""
+        for sig in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
+            its = self.child('inbox = pathlib.Path(%r)\n'
+                             'hv_run.wsl_path = lambda _: inbox\n'
+                             'def start(_):\n'
+                             '    print(next(inbox.glob("*.vhdx")).name, flush=True)\n'
+                             'sys.exit(hv_run.as_program(sys.argv[3:], start))\n' %
+                             str(self.inbox))
+            with self.subTest(sig):
+                name = its.stdout.readline().strip()  # the runner never begins it
+                self.assertRegex(name, r'^r\d+-%d\.vhdx$' % its.pid)
+                its.send_signal(sig)
+                its.send_signal(sig)
+                self.assertEqual(its.wait(5), 128 + sig)
+                self.assertEqual([each.name for each in self.inbox.iterdir()], ['request.json'])
+
+    def test_an_image_that_the_runner_just_copies_is_taken_away_after_that(self):
+        image, tries = mock.Mock(), []
+
+        def unlink(missing_ok):
+            tries.append(missing_ok)
+            if len(tries) < 3:
+                raise PermissionError
+        image.unlink = unlink
+        with mock.patch.object(hv_run.time, 'sleep'):
+            hv_run.take_away(image)
+        self.assertEqual(tries, [True] * 3)
+        with mock.patch.object(hv_run, 'BEGINS_S', -1), \
+                contextlib.redirect_stderr(io.StringIO()) as said:
+            image.unlink = mock.Mock(side_effect=PermissionError('its reader'))
+            hv_run.take_away(image)
+        self.assertIn('stays: its reader', said.getvalue())
+
+    def ignored(self, folder, result):
+        """A run that the runner does not begin, beside one in `folder`: its status and words."""
+        path = self.runner / 'out' / folder
+        path.mkdir()
+        if result:
+            (path / 'result.json').write_text('{}')
+        clock = itertools.count(0, 10)
+        inbox = mock.patch.object(hv_run, 'wsl_path', return_value=self.inbox)
+        with inbox, contextlib.redirect_stderr(io.StringIO()) as said, \
+                mock.patch.object(hv_run.time, 'sleep'), \
+                mock.patch.object(hv_run.time, 'monotonic', lambda: next(clock)):
+            try:
+                status = hv_run.main([str(self.image), '--runner', str(self.runner)],
+                                     lambda _: None)
+            except SystemExit as why:
+                return str(why), said.getvalue()
+        self.assertEqual(list(self.inbox.glob('*.vhdx')), [])
+        return status, said.getvalue()
+
+    def test_a_machine_of_a_run_without_a_lock_is_told_by_its_folder(self):
+        """Windows ignores the start, so nothing begins."""
+        status, said = self.ignored('r1500000000-7', result=False)
+        self.assertEqual(status, hv_run.IN_USE)
+        self.assertRegex(hv_run.words_in(said),
+                         r'^vtr-test is in use since \d\d:\d\d \(run r1500000000-7\)$')
+
+    def test_a_run_that_is_over_is_not_the_reason(self):
+        status, _ = self.ignored('r1500000000-7', result=True)
+        self.assertEqual(status, 'hv_run: no result in time; is another run going on?')
+
+    def test_a_run_has_begun_with_its_folder_and_an_earlier_one_is_not_it(self):
+        earlier = self.runner / 'out' / 'r1-7'
+        earlier.mkdir()
+        known = {str(earlier / 'console.txt')}
+        self.assertFalse(hv_run.began(self.runner, 7, known))
+        (self.runner / 'out' / 'r2-17').mkdir()
+        self.assertFalse(hv_run.began(self.runner, 7, known))
+        (self.runner / 'out' / 'r3-7').mkdir()
+        self.assertTrue(hv_run.began(self.runner, 7, known))
 
     def test_a_console_that_nobody_connects_is_asked_for(self):
         self.run_tool('--console-closed')

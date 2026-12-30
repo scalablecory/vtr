@@ -94,6 +94,28 @@ task<bool> unspecified_is_here(Network& net) {
   co_return six&& four;
 }
 
+// How many of 100 listeners of `listens(at)`, kept open, have a number at which `net` can't open a
+// UDP socket, while 2,000 UDP sockets are open at other numbers: so many that some would, by
+// chance or in a row, if only TCP were asked for a free one. Nothing is sent.
+template <network Network, class Listens>
+int without_udp(Network& net, Listens listens) {
+  const io::ipv6_endpoint any(loopback4, 0);
+  std::vector<typename Network::socket_type> in_the_way;
+  std::vector<decltype(listens(any))> doors;
+  for (int i = 0; i < 2000; ++i)
+    in_the_way.push_back(net.bind(any));
+  int refused = 0;
+  for (int i = 0; i < 100; ++i) {
+    doors.push_back(listens(any));
+    try {
+      (void)net.bind(doors.back()->local_endpoint());
+    } catch (const state_conflict&) {
+      ++refused;
+    }
+  }
+  return refused;
+}
+
 // What the connections of a burst share.
 template <network Network>
 struct burst_state {

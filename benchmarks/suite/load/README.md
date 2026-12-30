@@ -234,7 +234,10 @@ works when the server used that share within a tenth of it, and within 5 points
 (`share_may_move()` in `steady_rate.hpp`), and one at a set rate when the rate was held.
 Either is tried once more before it counts as a fault, a share with a server that was
 warmed up first. Its run then takes 4 seconds, or up to 20 when the server's share moves
-by itself from second to second; the page lists how long each was. A request that got its
+by itself from second to second; the page lists how long each was, and with how many
+connections when it took more than 32. With `--windows` and one name in `--servers` the
+shares are tried at Windows' normal priority; else all is at a low one, which can keep a
+server from 75 % while the computer is used. A request that got its
 answer late is no fault, and one that never got it is, as is a cell that was asked for and
 never tried. It takes a quarter of an hour or so, or less with `--servers`,
 `--ways` and `--rows`, and may run on a busy computer: its numbers mean nothing. Programs
@@ -600,6 +603,15 @@ it says "at least so much longer", or nothing.
   the share and one at a little less. Each run's own share is in the table, and a line
   says when it is another one: off by more than a tenth of itself, and at most by 5
   points.
+- **A server that only waits gets more connections.** Each connection waits for its
+  answer, so when an answer takes 2 ms and 40 us of the server's work, 32 of them keep a
+  processor busy for 64 % at most. When the server does not get to a share, and neither
+  its processors, one of its threads nor this program is full, the program asks with four
+  times the connections, up to 512, until the share is there. The summary and `--result`
+  then have the number that it took, and the shares after that one begin with it. A server
+  that waits with 512 too is told as "at most 31.0 % of 4 processors, with up to 512
+  connections: it waited for something else", without numbers and with exit status 1.
+  `suite.py` measures each share with the number that its rate was found with.
 - **A server that is busy without requests** gets two more looks of four times the length,
   since a small mistake in its share is a large one in the rate. Where one point of its
   CPU is still more than a tenth of the rate, a line and the summary say how much.
@@ -714,7 +726,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   protocols, against a shop that knows its customers' tokens: every answer right, orders
   alone on HTTP/1.1 and never sent twice, no cold session used again, a body that the
   server's window holds back, wrong answers counted for their call, and the first look.
-- `load_words_test` (48 cases): what is typed, the first look, and every line of the
+- `load_words_test` (49 cases): what is typed, the first look, and every line of the
   report.
 - `load_trend_test` (10 cases): 300 made-up runs of each kind, healthy and ill, and how
   many are named: times that vary and pause, slow leaks, saw teeth, steps, pools that
@@ -742,7 +754,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   the processor's own instructions for the cipher, and runs by TLS on virtual time with
   their handshakes counted on both sides.
 - `load_https_test`: the program against Python's https server, which is OpenSSL.
-- `load_share_test` (25 cases): the search against made-up servers whose share goes with
+- `load_share_test` (26 cases): the search against made-up servers whose share goes with
   the rate, grows more slowly or faster, or has a part that never ends, each with the true
   rate beside it, and one that falls behind for three looks and comes back; that it ends
   at no rate beyond its longer looks; how often more looks and a longer run still miss a
@@ -759,8 +771,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   (1.3 and 1.5 us) has a bound only where the processor does not count.
 - `load_warm_up_test`: the program against a server that becomes faster after 3 seconds.
 - `load_server_cpu_test`: the same for the server's processors: one working thread among
-  idle ones, a child that answers, another program on this program's processor, and the
-  length of a run that the looks chose.
+  idle ones, a child that answers, another program on this program's processor, the length
+  of a run that the looks chose, and the connections that a server took that waits for 20
+  ms.
 - `load_no_share_test`: the servers for which there is no rate for a share: a process
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
@@ -803,7 +816,8 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   each database, to hold answers back and to count round trips. It measures nothing: no
   number of a page passes through one. Its PostgreSQL logs each statement, and a measured
   start with such a setting is refused. It counts once each connection has used every
-  statement of its kind (`../warmed.py`), by PostgreSQL's log.
+  statement of its kind (`../warmed.py`), by PostgreSQL's log. Also the contract's case
+  about password hashes, against a server that is made up.
 - `trips_test`: the round trips are counted by the order of messages (`../trips.py`), by
   the relay and by a capture of the databases' machine. A server that waits once more is
   found, and one that is stopped for a while, also in the middle of what it sends, has not

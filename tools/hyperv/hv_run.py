@@ -11,11 +11,15 @@ usage: hv_run.py IMAGE.vhdx [--seconds N] [--until TEXT]... [--expect TEXT]... [
        hv_run.py --check [--machine NAME] [--runner FOLDER]
 --machine is vtr-test, or vtr-databases, which can run beside it.
 --check starts no VM: the runner only says whether it could.
-One run at a time has the machine of a name, whichever checkout it is from. The next one says that
-it waits, and gives up after two minutes.
 --screens writes the pictures that the action screenshot took to FOLDER, as PNG files.
+
+One run at a time has the machine of a name, whichever checkout it is from. The next one says since
+when it is in use, and gives up after two minutes.
+
 Exit status: 0 if the run ended as it should, every --expect was said and the bytes of every
-picture were understood, else 1.
+picture were understood; 3 if the machine was in use; else 1. A signal that ends it (TERM, HUP, INT)
+gives 128 and its number, and the image is taken out of the inbox first. A VM that runs by then goes
+on until its own end or its time.
 """
 import argparse
 import fcntl
@@ -24,6 +28,7 @@ import os
 import pathlib
 import re
 import shutil
+import signal
 import struct
 import subprocess
 import sys
@@ -37,43 +42,90 @@ MACHINES = {
                       r'\vtr\hyperv-databases')}
 SCHTASKS = '/mnt/c/Windows/System32/schtasks.exe'
 RUN_MARGIN_S = 90  # to make the VM, and to delete it
+BEGINS_S = 30  # the runner makes the run's folder first; Windows ignores a start beside another run
 LOCKS = '/tmp'  # one folder for all checkouts
 PATIENCE_S = 120  # for another run of the same machine
+IN_USE = 3  # the exit status
+ENDS = signal.SIGTERM, signal.SIGHUP, signal.SIGINT
 
 
 class Busy(Exception):
     """Another run has the machine; the text is for a person."""
 
 
-def hold(machine, held=None):
+def hold(machine, held=None, patience=None):
     """The open file whose lock keeps other runs from the machine of this name, until the last copy
-    of it is closed. `held` is one that the caller of this program has. Raises Busy."""
-    file = (open(os.path.join(LOCKS, 'vtr-%d-%s.lock' % (os.getuid(), machine)), 'w',
-                 encoding='ascii') if held is None else os.fdopen(held, 'w', encoding='ascii'))
-    end, told = time.monotonic() + PATIENCE_S, False
+    of it is closed. `held` is one that the caller of this program has. Raises Busy after
+    `patience` seconds, PATIENCE_S by default."""
+    file = (open(os.path.join(LOCKS, 'vtr-%d-%s.lock' % (os.getuid(), machine)), 'a+',
+                 encoding='ascii') if held is None else os.fdopen(held, 'a+', encoding='ascii'))
+    patience = PATIENCE_S if patience is None else patience
+    end, told = time.monotonic() + patience, False
     while True:
         try:
             fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return file
         except OSError:
-            if time.monotonic() > end:
+            file.seek(0)
+            why = '%s is in use%s' % (machine, file.read())
+            if time.monotonic() >= end:
                 file.close()
-                raise Busy('another program has the machine %s, and had for %d s' % (
-                    machine, PATIENCE_S)) from None
+                raise Busy(why) from None
             if not told:  # it begins as the lines of benchmarks/suite/database.py do
-                print('waiting for another program: it has the machine %s; %d s at most' % (
-                    machine, PATIENCE_S), file=sys.stderr, flush=True)
+                print('waiting for another program: %s; %d s at most' % (why, patience),
+                      file=sys.stderr, flush=True)
                 told = True
             time.sleep(0.5)
+        else:
+            file.truncate(0)
+            file.write(' since %s (process %d)' % (time.strftime('%H:%M'), os.getpid()))
+            file.flush()
+            return file
 
 
-def started(words, machine, pass_fds=(), **options):
+def started(words, machine, patience=None, pass_fds=(), **options):
     """Starts this program by `words` and gives it the machine's lock, which it keeps until the VM
     is gone, also when its caller has ended. So the caller waits for another run here, and not for
-    a console that does not begin. `options` are subprocess.Popen's. Raises Busy."""
-    with hold(machine) as lock:
+    a console that does not begin. `options` are subprocess.Popen's. Raises Busy as hold() does."""
+    with hold(machine, patience=patience) as lock:
         return subprocess.Popen([*words, '--held', str(lock.fileno())],
                                 pass_fds=[*pass_fds, lock.fileno()], **options)
+
+
+def began(runner, number, earlier):
+    """Whether the runner has begun the run of this program's process `number`: from then on it is
+    not to be ended, since it keeps the machine's lock. `earlier` are the consoles of runs before,
+    one of which can have had the same number."""
+    return any(str(path / 'console.txt') not in earlier
+               for path in pathlib.Path(runner, 'out').glob('r*-%d' % number))
+
+
+def words_in(said):
+    """Why, for who started this program and has what it said, after the exit status IN_USE."""
+    return re.findall(r'^hv_run: (.* is in use.*)', said, re.M)[-1]
+
+
+def goes_on(out, own):
+    """Since when another run than `own` goes on, by the newest folder without a result: one that
+    has no lock, since its hv_run.py was killed or is an older one. Empty when there is none."""
+    runs = [(int(name[1]), path) for path in out.iterdir()
+            if path.name != own and (name := re.fullmatch(r'r(\d+)-\d+', path.name))]
+    if not runs or (max(runs)[1] / 'result.json').exists():
+        return ''
+    return ' since %s (run %s)' % (time.strftime('%H:%M', time.localtime(max(runs)[0])),
+                                   max(runs)[1].name)
+
+
+def take_away(image):
+    """The runner may just be copying it, and then nobody can delete it."""
+    end = time.monotonic() + BEGINS_S
+    while True:
+        try:
+            return image.unlink(missing_ok=True)
+        except OSError as why:
+            if time.monotonic() > end:
+                print('hv_run: %s stays: %s' % (image, why), file=sys.stderr)
+                return None
+        time.sleep(0.25)
 
 
 def wsl_path(windows):
@@ -201,18 +253,22 @@ def run(args, inbox, start):
             request['console_closed'] = True
         (inbox / 'request.json').write_text(json.dumps(request))
         start(args.machine)
-        deadline = time.monotonic() + args.seconds + RUN_MARGIN_S
+        began = time.monotonic()
+        deadline = began + args.seconds + RUN_MARGIN_S
         result = out / name / 'result.json'
         while not result.exists():
             if refused.exists() and refused.stat().st_mtime_ns != before:
                 result = refused
                 break
+            if (time.monotonic() > began + BEGINS_S and not (out / name).exists()
+                    and (since := goes_on(out, name))):
+                raise Busy('%s is in use%s' % (args.machine, since))
             if time.monotonic() > deadline:
                 sys.exit('hv_run: no result in time; is another run going on?')
             time.sleep(0.25)
         return json.loads(result.read_text(encoding='utf-8-sig')), out / name
     finally:
-        image.unlink(missing_ok=True)
+        take_away(image)
 
 
 def main(argv=None, start=start_task):
@@ -228,7 +284,8 @@ def main(argv=None, start=start_task):
         with hold(args.machine, args.held):
             ended, files = run(args, inbox, start)
     except Busy as why:
-        sys.exit('hv_run: %s' % why)
+        print('hv_run: %s' % why, file=sys.stderr)
+        return IN_USE
 
     console = files / 'console.txt'
     said = console.read_text(errors='replace') if console.exists() else ''
@@ -244,5 +301,18 @@ def main(argv=None, start=start_task):
     return 0 if ended['ok'] and pictured and not missing else 1
 
 
+def end_in_order(sig, _):
+    """A signal that ends this program lets it take its image away first, once."""
+    for each in ENDS:
+        signal.signal(each, signal.SIG_IGN)
+    sys.exit(128 + sig)
+
+
+def as_program(argv=None, start=start_task):
+    for each in ENDS:
+        signal.signal(each, end_in_order)
+    return main(argv, start)
+
+
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(as_program())

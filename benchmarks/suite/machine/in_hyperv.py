@@ -75,7 +75,12 @@ class Machine:
 
     def control(self):
         """Once the machine has said its address and its key."""
-        said = control.wait_for(self.console, START, lambda: self.process.poll() is not None)
+        try:
+            said = control.wait_for(self.console, START, lambda: self.process.poll() is not None)
+        except control.Lost as why:
+            if self.process.poll() == hv_run.IN_USE:
+                raise control.database.Missing(hv_run.words_in(self.said())) from why
+            raise
         self.way = control.Control(self.key, said['key'], [
             '-o', 'ProxyCommand=' + way_in(self.relay, self.seconds, said['address'])])
         return self.way
@@ -85,7 +90,12 @@ class Machine:
 
     def __exit__(self, _, why, __):
         """Turns it off and waits until it is gone, since the next one can only start then. Says at
-        once why somebody waits here for minutes."""
+        once why somebody waits here for minutes. One that has not begun never begins: hv_run.py
+        ends then, and takes its copy of the disk away."""
+        if self.process.poll() is None and not hv_run.began(self.runner, self.process.pid,
+                                                            self.earlier):
+            self.process.terminate()
+            self.process.wait()
         told = self.way is not None and self.way.close(turn_off=True)
         ended = control.told(self.console()).get('ended:')
         if ended:

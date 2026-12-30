@@ -98,7 +98,7 @@ public:
         break;
       if (round < rounds && dice_.below(4) != 0)
         continue;
-      if (all_->may_sleep(core_, news, core_ == 0)) {
+      if (all_->may_sleep(core_, news, true, core_ == 0)) {
         ++saw_->slept;
         if (round < rounds) // as with a timer: it goes on by itself
           (void)on_->bell.wait(core_, std::chrono::microseconds(200));
@@ -110,7 +110,7 @@ public:
     if (core_ == 0) // as run_on_every_core waits
       while (all_->still_there()) {
         news = all_->news();
-        if (all_->still_there() && all_->may_sleep(core_, news, true)) {
+        if (all_->still_there() && all_->may_sleep(core_, news, true, true)) {
           sleep(news);
           all_->awake(core_);
         }
@@ -263,7 +263,7 @@ struct passing_on {
     while (!on.all.ending()) {
       if (on.rung[core].load(std::memory_order_relaxed))
         (void)on.rung[core].exchange(false, std::memory_order_acquire);
-      if (looked() || !on.all.may_sleep(core, news, core == 0))
+      if (looked() || !on.all.may_sleep(core, news, true, core == 0))
         continue;
       on.slept.fetch_add(1, std::memory_order_relaxed);
       wait();
@@ -334,13 +334,13 @@ TEST_CASE("crew threads: a core that has a frame does not sleep, whenever that c
   machine it;
   it.all.open(1, true);
   const std::uint32_t news = it.all.news();
-  CHECK(it.all.may_sleep(1, news, false));
+  CHECK(it.all.may_sleep(1, news, true, false));
   it.all.awake(1);
   const std::array<std::byte, 20> frame{};
   REQUIRE(it.all.pass(1, frame, 0, false, true)); // after its last look, while nobody rings
-  CHECK(!it.all.may_sleep(1, news, false));
+  CHECK(!it.all.may_sleep(1, news, true, false));
   (void)it.all.inbox(1).drain([](passed_frame&&) noexcept {}, 1);
-  CHECK(it.all.may_sleep(1, news, false));
+  CHECK(it.all.may_sleep(1, news, true, false));
   it.all.awake(1);
 }
 

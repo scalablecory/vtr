@@ -25,6 +25,8 @@
   build and not the text of `servers/build.py`: today a changed comment there makes every
   program stale and the readings in `judged.json` void. When the servers are built again
   anyway. (12r suite-long self-review, 2026-12-30.)
+- [ ] **H73.** `suite_contract.py` takes programs from elsewhere and a number of times, for
+  a fault that comes once in ten. (12r round-trips self-review, 2026-12-30.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

@@ -12,6 +12,7 @@
 #include <unistd.h>
 #include <utility>
 #include <vtr/io/error.hpp>
+#include <vtr/net/free_port.hpp>
 
 namespace vtr::net {
 
@@ -221,10 +222,37 @@ io::ipv6_endpoint system_stream::peer_endpoint() const noexcept {
 }
 io::ipv6_endpoint system_stream::local_endpoint() const noexcept { return detail::bound_to(fd()); }
 
-int detail::listening_socket(bool ipv6, const io::ipv6_endpoint& at) {
-  if (!ipv6 && needs_ipv6(at))
-    raise<invalid_argument>(system_error::no_ipv6);
-  detail::raise_descriptor_limit();
+namespace {
+
+// A UDP socket at any port of `at`'s address, which nobody reads; for its number.
+class held_udp_port {
+public:
+  held_udp_port(bool ipv6, const io::ipv6_endpoint& at) noexcept
+      : fd_(::socket(ipv6 ? AF_INET6 : AF_INET, SOCK_DGRAM | SOCK_CLOEXEC, 0)) {
+    if (fd_ < 0)
+      return;
+    const int off = 0;
+    if (ipv6) // as open_socket
+      (void)::setsockopt(fd_, IPPROTO_IPV6, IPV6_V6ONLY, &off, sizeof off);
+    const socket_address here = for_socket(ipv6, at);
+    if (::bind(fd_, here.get(), here.size) == 0)
+      port_ = detail::bound_to(fd_).port();
+  }
+  held_udp_port(const held_udp_port&) = delete;
+  held_udp_port& operator=(const held_udp_port&) = delete;
+  ~held_udp_port() {
+    if (fd_ >= 0)
+      ::close(fd_);
+  }
+  // 0 when the system gave none.
+  [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+
+private:
+  int fd_;
+  std::uint16_t port_ = 0;
+};
+
+int listen_at(bool ipv6, const io::ipv6_endpoint& at) {
   new_socket door = open_socket(ipv6, SOCK_STREAM);
   turn(door.fd(), SOL_SOCKET, SO_REUSEADDR, 1);
   bind_to(door.fd(), ipv6, at);
@@ -233,6 +261,17 @@ int detail::listening_socket(bool ipv6, const io::ipv6_endpoint& at) {
   constexpr int backlog = std::numeric_limits<int>::max();
   must(::listen(door.fd(), backlog));
   return door.take();
+}
+
+} // namespace
+
+int detail::listening_socket(bool ipv6, const io::ipv6_endpoint& at) {
+  if (!ipv6 && needs_ipv6(at))
+    raise<invalid_argument>(system_error::no_ipv6);
+  detail::raise_descriptor_limit();
+  return listen_at_free_port(
+      at, [ipv6](const io::ipv6_endpoint& there) { return held_udp_port(ipv6, there); },
+      [ipv6](const io::ipv6_endpoint& there) { return listen_at(ipv6, there); });
 }
 system_listener::system_listener(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at)
     : socket_(on, detail::listening_socket(ipv6, at)) {}

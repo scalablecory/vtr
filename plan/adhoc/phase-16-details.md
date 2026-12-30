@@ -85,6 +85,30 @@ reading, and not proven: Windows counts 0 out of order, and the driver has one r
 keeps the order. It does not go with the rate: the run with 3 answered 32,452 requests a
 second at most, that with 137 answered 43,486.
 
+## The shop's memcached
+
+`memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks for a key
+that it has just drawn, so that it may fill it: one command too many.
+
+An experiment: a second connection to memcached for each core of vtr's shop.
+
+| Server | Connections to memcached | Requests at a time on one |
+|---|---|---|
+| vtr | one for each core | all of the core's, one behind the other |
+| Tokio, ASP.NET Core | a pool, up to 1,000 | one |
+
+One connection means few packets and little work for the kernel. But a lost segment holds
+back every answer behind it, so all requests of the core stop until it is sent again; in a
+pool it stops one. On 2026-12-30, Windows against databases in WSL, 34 of 375 seconds had
+segments sent again. That counts the whole computer, so whether any was memcached's is not
+known.
+
+First the question whether that happens at all: are segments of this connection sent again
+in the same second in which `me` stops, while `/counters`, which asks no database, goes
+on? In the one stop of 2.00 s that was seen with 128 connections, `/counters` stood still
+too, so that one had another cause. Only if it happens is a second connection measured,
+for the length of a stop and for its cost at full load.
+
 ## A receive window that grows
 
 Each connection of a stack has a receive buffer of the same size, 16 KiB, from one pool
@@ -256,6 +280,17 @@ The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
     `/cached-queries`.
 - They use phase 12r's client for PostgreSQL. The tests spell out their rules on
   pipelining.
+
+## A sent frame wakes core 0
+
+On every core of a machine core 0 looks each millisecond whether the others' waiting
+frames have places in the card again. An e1000e or igb card would need a vector for its
+send queue to wake it; Hyper-V's adapter wakes it already. In a model, with 256 places,
+core 0 asleep and nothing received, 92 % of a cable of 2.5 gigabit are used and 28 % of
+one of 10; with one frame received for each 2 to 64 sent, 99 to 100 % (2026-12-30).
+
+In QEMU the gain does not show: the shop's image on 4 cores sent 18,000 frames a second at
+most, by HTTP/3 with one answer in each, a tenth of what the limit lets through.
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 

@@ -55,9 +55,6 @@ the same day.
 - A request that is half sent at the end holds the server up for its 5.6 s, and no line
   says so.
 - The key of the stateless resets is not wiped at the end.
-- No test fails when `quic`'s endpoint is not told that a handshake has proven its address
-  (entry 236 of `libraries/net/quic/tests/mutations.json` survives, 2026-12-30). It may
-  then end that handshake for another client.
 - Behind a port mapping `Alt-Svc` names the inner port.
 - When crowds of 700 come and go, the free places are given back and taken again with each
   (704, 192, 704). A reader measured no time lost by it.
@@ -73,6 +70,9 @@ the same day.
   and what `beside.exe` had found.
 - A new client waits behind a core that computes.
 - A client whose address changes connects again: the next section.
+- For each frame that core 0 sends for the others, `core_card::let_out` looks at the rings
+  of all cores. The work grows as the square of their number: fine at 8, to be measured
+  before a machine has many more.
 
 ## A client that moves between cores
 
@@ -306,8 +306,14 @@ wrong passwords at once and a new connection behind them, 2026-12-30:
 All hashes together took 543 to 661 ms. In the first two rows the connection was not yet
 taken for all but some 15 ms of its time. No measured load goes that way. The case makes
 its connection first; an old one was answered after 59 ms at most (ASP.NET Core, 50
-rounds). That ASP.NET Core failed the changed case once, on 2026-12-29, is not explained
-by this and was not seen again.
+rounds). ASP.NET Core failed the changed case once on 2026-12-29 and once on 2026-12-30:
+the second time every other call took 106 ms, 90 hashes 7.3 s, and the load was 15 to 20.
+Then it passed 12 of 12 runs (load 10 to 13), so other programs are suspected and not
+shown. The case asks up to three times now; a server that lets calls wait does so each
+time. At Windows' normal priority, where the server is no longer behind `beside.py`, the
+other calls did wait: ASP.NET Core failed 16 of 17 runs (11 to 24 ms for a call), Tokio 2
+of 5 and vtr 1 of 5. The contract is asked at the low one. Whether a call beside logins
+waits at normal priority without `beside.py`, the row `browse-login` says.
 
 **A wrong password that took more work than an unknown email,** on ASP.NET Core: .NET
 compiles its methods again beside the first calls, and that work was counted to whichever
@@ -458,6 +464,40 @@ refused before, 0 of 4 after. What is left:
 **How long the whole table takes,** against its limit of ten minutes: on Windows 13.5 with
 vtr's shop by two ways, and vtr's by four took 11.9 alone. On Linux, at a load of 24, vtr
 by four ways took 9.7, and the other two were stopped after 10.3 with 14 cells to go.
+
+## Windows from a fresh checkout
+
+2026-12-30, from a clone built from nothing, with the databases in WSL and other work on
+the PC (load 15 to 20). No number of these runs says how fast a server is.
+
+| Run | At | Result |
+|---|---|---|
+| `suite_check.py --windows`, two at once | b489a35f5 | 567 of 576 cells |
+| its cells for shares again, one at a time | b489a35f5 | with these, 571 of 576 |
+| `suite_contract.py --windows`, five ways | b489a35f5 | one case failed, once |
+| `suite.py --try --windows --rows all` | c9a8f70f9 | 18 of 20 rows whole |
+
+- **Two cells of 10,000 connections** with vtr's shop were refused: too few free ports.
+  The check waited until fewer than 3,000 ports waited, and the load tool also leaves
+  4,096 to others. The check now waits for both (`suite_check_test`). The cells have not
+  run again in the check; in the trial that row worked with all three servers.
+- **Shares of the CPU:** 7 cells failed, and alone 3: vtr by h2c (63.4 % at most) and by
+  h3 (60.3 %, which had passed before), ASP.NET Core by HTTP/1.1 (46.9 % where 75 % was
+  asked). Which cells fail changes from run to run. Suspected: the busy PC. The same
+  cells on a quiet one would show it, or that it is wrong.
+- **The contract's case about password hashes** failed with ASP.NET Core's shop at normal
+  priority in 11 of 12 repeats and at low priority in none of 12; Tokio's failed there in
+  2 of 5 and vtr's in 1 of 5. It now fails when the other calls wait in each of three
+  rounds (`databases_test`). The contract runs at low priority.
+- **Tokio's row `plaintext`** was left out, since the server's port was in use (error
+  10048). `Beside.cs` had it from the range that Windows gives to outgoing connections,
+  and now takes one from 20000 to 49151. No test of a machine holds this: `beside_test`
+  has a made-up Windows. The row alone, at 84ae8ff7b, then worked by all five ways, after
+  a second fault: `beside.exe` was to be replaced while the server ran from it, which
+  comes after each change of `Beside.cs` (now made first, `beside_test`).
+- **Tokio with 2,000 connections by h2c** answered one request with another status, as
+  503, while it warmed up: in 1 of 4 runs, the 3 repeats with that server alone. Not
+  explained. What the server's log says at such an answer would show more.
 
 ## 10,000 connections by h2 on Hyper-V
 
@@ -803,6 +843,34 @@ largest gap is every core, and it is different work on each:
 | all, HTTP/2 and HTTP/3 | `web::serve` has neither | `web-server` (the PC's), on `http2`, `http3`, `quic` as they are | two options, `web::h2` and `web::h3`, named as `web-host`'s |
 | HTTP/3 with many connections | `http3::server` looks through all connections in each turn; the QUIC endpoint no longer does (decision 0287) | `http3` | [phase 16](../phase-16-performance-loop.md), item 1 |
 
+## A share that takes more connections
+
+On Windows, with the databases behind a virtual switch, vtr's shop did not get to 75 % of
+a processor with the 32 connections of `suite_check.py`'s row. Each connection waits for
+its answer, so the most that a server can be asked is connections / answer time. At 30 to
+40 us of work for a request 75 % needs an answer in 1.3 to 1.7 ms; at Tokio's 50 to 85 us
+in 2.2 to 3.6 ms. Since 2026-12-30 the load tool asks with four times the connections, up
+to 512, before it says that a server waited for something else (`more_connections()` in
+`load/share.hpp`). That holds for every server and platform, and the row names the number.
+
+- `suite.py` uses the number that each share's rate was found with, and at the one rate
+  for all the largest number that any of the servers had. Before, nothing made 75 %
+  reachable: its rows had 64 connections, and `connections.py` looks for the connections
+  to PostgreSQL, not for those of the clients. Now 75 % is reached when up to 512
+  connections are enough for it, and else the page has the reason.
+- `suite_check.py` tries the shares at Windows' normal priority when one server alone runs
+  there. In one pair of runs with 128 connections, not repeated in turns, vtr was at 97 %
+  at the normal one and at 50 % at the low one, with a stop of 2 s in the second. Several
+  servers beside each other stay low, and the page says so.
+- Not run yet on Windows or Hyper-V with the real servers.
+
+Not built: that the load tool says on Windows when a server had work and no processor.
+`GetProcessTimes` and the cycle counts have only what it computed. Read from the
+documents, not tried: `NtQuerySystemInformation` tells the state of each thread ("ready"
+is in line), but of all processes at once, so it would have to be sampled, and its cost to
+a measured run is not known; the exact way, Windows' tracing of context switches, takes
+administrator rights. First: how long one such call takes here.
+
 ## While it is developed on this PC
 
 The owner's rule for us, not the tool's: "you may now use 8 cores to do work"
@@ -905,10 +973,16 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    fixed ports and the text on forwarding are gone, and every program refuses servers on
    Windows without `--databases`. `suite_trace.py` and `suite_ends.py` take that option
    too. `database.environment_for()` makes the environment of the programs that the suite
-   starts, and names to Windows what those there are to know. `hv_run.py` takes the lock
-   of a machine's name itself and keeps it until the machine is gone; what starts it waits
-   for the lock first and hands it over (`hv_run.started()`). A folder of results with the
-   databases in WSL and the servers on Windows gets its page from an older revision.
+   starts, and names to Windows what those there are to know. A folder of results with the
+   databases in WSL and the servers on Windows gets its page from an older revision. The
+   whole check is this line, in a checkout of that branch, when it ends with 0:
+
+   ```sh
+   benchmarks/suite/suite_check.py build/one-way --windows --databases vtr-databases &&
+     benchmarks/suite/suite_check.py build/one-way --hyperv --databases vtr-databases
+   ```
+
+   It does not ask the contract, which passed with the same disk as `vtr-test` (step 5).
 
 Round trips that were none (2026-12-30): with the machine in QEMU, 4 of 7 whole http1
 contracts of ASP.NET Core failed in the cases that count round trips to PostgreSQL. The

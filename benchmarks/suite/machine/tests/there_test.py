@@ -191,6 +191,30 @@ class OnHyperV(unittest.TestCase):
             its.__exit__(None, why, None)
         return waited
 
+    def waiting(self, code):
+        """A start whose hv_run.py is this program instead; its machine has not begun."""
+        its = object.__new__(in_hyperv.Machine)
+        its.runner, its.earlier, its.seconds, its.way = folder_of(self), set(), 3600, None
+        its.log = self.enterContext(tempfile.TemporaryFile())
+        its.process = subprocess.Popen([sys.executable, '-c', code], stdout=its.log,
+                                       stderr=its.log)
+        self.addCleanup(its.process.wait)
+        self.addCleanup(its.process.kill)
+        return its
+
+    def test_a_machine_that_has_not_begun_never_begins_once_it_is_left(self):
+        its, begun = self.waiting('import time\ntime.sleep(15)'), time.monotonic()
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            its.__exit__(None, None, None)
+        self.assertEqual((its.process.poll(), said.getvalue()), (-signal.SIGTERM, ''))
+        self.assertLess(time.monotonic() - begun, 10)
+
+    def test_a_machine_that_a_run_without_a_lock_has_is_told(self):
+        its = self.waiting('print("hv_run: vtr-test is in use since 12:41 (run r1-2)")\n'
+                           'raise SystemExit(3)')
+        with self.assertRaisesRegex(database.Missing, r'^vtr-test is in use since 12:41 \(run r1'):
+            its.control()
+
     def test_a_machine_that_was_told_to_end_is_waited_for_in_silence(self):
         self.assertEqual(self.leave(True), [(in_hyperv.END, '')])
 

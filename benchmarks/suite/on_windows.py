@@ -22,6 +22,8 @@ FILES = ('--trust', '--result')
 NETSTAT = '/mnt/c/Windows/System32/NETSTAT.EXE'
 MANY = 1000  # connections of one load
 MOST_WAITING = 3000  # ports
+FIRST, LAST, FOR_THE_OTHERS = 49152, 65535, 4096  # ports, as in load/system_windows.cpp
+MEANWHILE = 200  # that others may take until the load tool counts them itself
 PATIENCE = 150  # seconds; Windows gives a port back after 120
 # WSL's own word, and the load tool's when wslpath gave it no answer (load/cold_windows.cpp).
 NOT_STARTED = (b'UtilAcceptVsock', b"(Windows' error 109)")
@@ -60,21 +62,37 @@ def waiting_ports():
     return said.stdout.count(b'TIME_WAIT')
 
 
+def free_ports():
+    """For new connections, as make_room() of load/system_windows.cpp counts them: a port counts
+    as taken by whatever has it, over IPv4 or IPv6."""
+    said = subprocess.run([NETSTAT, '-an'], stdin=subprocess.DEVNULL, capture_output=True,
+                          check=False, cwd='/mnt/c').stdout.split(b'\n')
+    lines = (line.split() for line in said)
+    taken = {int(line[1].rpartition(b':')[2]) for line in lines if line[:1] == [b'TCP']}
+    return sum(1 for port in range(FIRST, LAST + 1) if port not in taken)
+
+
+def enough_ports(connections):
+    return waiting_ports() <= MOST_WAITING and (
+        not connections or free_ports() >= connections + FOR_THE_OTHERS + MEANWHILE)
+
+
 @contextlib.contextmanager
-def ports():
+def ports(connections=0):
     """While this is held, one load alone takes ports by the thousand: there are 16,384 for all
-    programs of this computer, a person's browser among them."""
+    programs of this computer, a person's browser among them. Of one whose `connections` are known
+    it waits for as many as the load tool will want."""
     with open(os.path.join(tempfile.gettempdir(), 'vtr-suite-ports.lock'), 'w',
               encoding='ascii') as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         end = time.monotonic() + PATIENCE
-        while waiting_ports() > MOST_WAITING and time.monotonic() < end:
+        while not enough_ports(connections) and time.monotonic() < end:
             time.sleep(5)
         yield
 
 
-def takes_many(words):
-    return '--connections' in words and int(words[words.index('--connections') + 1]) >= MANY
+def connections_of(words):
+    return int(words[words.index('--connections') + 1]) if '--connections' in words else 0
 
 
 def did_not_start(said, begin):
@@ -89,7 +107,8 @@ def did_not_start(said, begin):
 def call_load(load, processors, words, said, patience):
     """Its exit status. One that did not start is started once more, and `said`, a file with a
     name, keeps the words of both. Raises subprocess.TimeoutExpired."""
-    with ports() if takes_many(words) else contextlib.nullcontext():
+    many = connections_of(words)
+    with ports(many) if many >= MANY else contextlib.nullcontext():
         for last in (False, True):
             begin = os.path.getsize(said.name)
             status = beside.run(load, words_for(words), processors, stdout=said, stderr=said,

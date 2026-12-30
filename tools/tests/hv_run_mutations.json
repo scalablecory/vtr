@@ -1,8 +1,8 @@
 [
   {
     "file": "tools/hyperv/hv_run.py",
-    "from": "(os.getuid(), machine)), 'w',",
-    "to": "(os.getuid(), 'machine')), 'w',",
+    "from": "(os.getuid(), machine)), 'a+',",
+    "to": "(os.getuid(), 'machine')), 'a+',",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "who wants one machine waits for the other"
   },
@@ -23,10 +23,67 @@
   },
   {
     "file": "tools/hyperv/hv_run.py",
-    "from": "            if time.monotonic() > end:",
+    "from": "            if time.monotonic() >= end:",
     "to": "            if True:",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "a run gives up while the one before it still deletes its machine"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            file.write(' since %s (process %d)' % (time.strftime('%H:%M'), os.getpid()))",
+    "to": "            file.write('')",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "nobody hears since when the machine is in use"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            if (time.monotonic() > began + BEGINS_S and",
+    "to": "            if (False and",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a start that Windows ignored waits for its whole time, and then has no reason"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    if not runs or (max(runs)[1] / 'result.json').exists():",
+    "to": "    if not runs:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a run that is over is said to have the machine"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "               for path in pathlib.Path(runner, 'out').glob('r*-%d' % number))",
+    "to": "               for path in pathlib.Path(runner, 'out').glob('r*%d' % number))",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a start that never began is taken for another program's run, and stays"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "    return any(str(path / 'console.txt') not in earlier",
+    "to": "    return any(True",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a start that never began is taken for an earlier run of the same number, and stays"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "        signal.signal(each, end_in_order)",
+    "to": "        pass",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "a run that is ended leaves its image in the runner's inbox"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "        signal.signal(each, signal.SIG_IGN)",
+    "to": "        pass",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "expect": "survives",
+    "why": "the second signal comes within the microseconds of the unlink only by chance"
+  },
+  {
+    "file": "tools/hyperv/hv_run.py",
+    "from": "            if time.monotonic() > end:",
+    "to": "            if True:",
+    "cmd": "python3 tools/tests/test_hv_run.py",
+    "why": "an image that the runner just copies stays in the inbox"
   },
   {
     "file": "tools/hyperv/hv_run.py",
@@ -191,8 +248,8 @@
   },
   {
     "file": "tools/hyperv/hv_run.py",
-    "from": "        image.unlink(missing_ok=True)",
-    "to": "        pass",
+    "from": "    finally:\n        take_away(image)",
+    "to": "    finally:\n        pass",
     "cmd": "python3 tools/tests/test_hv_run.py",
     "why": "images do not pile up in the inbox"
   },

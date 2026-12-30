@@ -258,9 +258,9 @@
   "why": "reuse_address does nothing"
  },
  {
-  "file": "hal/windows/iocp/src/net.cpp",
-  "from": "  if (code == WSAEACCES)",
-  "to": "  if (code == WSAEACCES + 1)",
+  "file": "hal/windows/iocp/src/port.cpp",
+  "from": "  return number == WSAEACCES ? ",
+  "to": "  return number == WSAEACCES + 1 ? ",
   "test": "iocp_port_test",
   "filter": "iocp: UDP sockets share a port only when both ask for it",
   "preset": "windows-clang",

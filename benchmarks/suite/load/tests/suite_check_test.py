@@ -13,6 +13,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '../..')]
@@ -36,6 +37,7 @@ def right():
         each.update(server_share=0.5, databases_share=0.1, server_memory=1000)
     for load in out['loads']:  # the load tool leaves out what was not asked for (result.cpp)
         load['asked'] = {name: its for name, its in load['asked'].items() if its is not None}
+        load['asked']['connections'] = suite_check.CONNECTIONS
     return out
 
 
@@ -157,6 +159,16 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, dies=(1,), refuses=(2,))
         part.run(['me', 'buy'], ['h2'])
         self.assertEqual(part.cells['buy h2'], 'it did not start: the port is taken')
+
+    def test_a_machine_that_another_run_has_is_asked_for_once(self):
+        part = MadeUp(self.folder)
+        with mock.patch.object(part, 'start', side_effect=suite.on_hyperv.InUse(
+                'vtr-test is in use since 12:41 (process 7)')) as start:
+            part.run(['me', 'two', 'buy'], ['h2'])
+        self.assertEqual(start.call_count, 1)
+        self.assertEqual(part.cells, dict.fromkeys(
+            ('me h2', 'two h2', 'buy h2'),
+            'it did not start: vtr-test is in use since 12:41 (process 7)'))
 
     def test_a_load_without_a_result_or_an_end_gives_its_reason(self):
         part = MadeUp(self.folder, does=lambda file: None)
@@ -343,8 +355,10 @@ class Test(unittest.TestCase):
         # eight, 8 and 5 more of these for an uneven server, the run of up to 20, and two seconds
         # from one to the next.
         again = 2 * 2 + 3 * (22 * 2 + 7 * 8 + 20) + 2 * (2 + 3 * (22 + 7 + 1))
+        # And twice the search for one share anew, with 128 and with 512 connections.
+        again += 2 * (2 * 2 + 14 * 2 + 2 * 8 + 2 * (2 + 14 + 2))
         self.assertEqual(longer, [False, False, False, '20'])
-        self.assertEqual(seen, [('1', True, 0, 177), ('8', False, 0, 90), ('8', False, 1, 90),
+        self.assertEqual(seen, [('1', True, 0, 297), ('8', False, 0, 90), ('8', False, 1, 90),
                                 ('4', True, 2, again)])
         way, options = part.warmed[0]
         self.assertEqual((way, options[:2]), ('h2', ['--scenario', 'me']))
@@ -755,6 +769,10 @@ class Test(unittest.TestCase):
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
+        # With 128 and with 512 connections, for a server that waits, the search can begin anew.
+        looks, seconds = looks + 2 * (2 + 14 + 2), seconds + 2 * (2 + 14 + 2 * 4)
+        self.assertEqual([suite_check.steps_from(each) for each in (1, 32, 128, 511, 512, 20_000)],
+                         [5, 2, 1, 1, 0, 0])  # as load_share_test.cpp has them
         shares = suite_check.ROWS['shares']
         self.assertEqual(shares.patience('http1'), seconds + looks * 2)
         self.assertEqual(shares.patience('h3'), seconds + looks * 6)
@@ -765,7 +783,69 @@ class Test(unittest.TestCase):
         part = MadeUp(self.folder, does=hang)
         part.run(['shares'], ['h2'])
         self.assertEqual((part.cells, len(part.calls)),
-                         ({'shares h2': 'the load tool did not end within 177 s'}, 1))
+                         ({'shares h2': 'the load tool did not end within 297 s'}, 1))
+
+    def test_a_share_that_took_more_connections_is_told_with_their_number(self):
+        def measure(file):  # 75 % misses at first
+            its = right()
+            load, again = its['loads'][0], len(part.calls) == 2
+            its['loads'] = [
+                {**load, 'doubts': [] if again or share != 75 else ['not the share asked for'],
+                 'asked': {**load['asked'], 'server_cpu': share, 'connections': many}}
+                for share, many in ({75: 512} if again else {25: 32, 50: 128, 75: 128}).items()]
+            suite.keep_json(file, its)
+        part = MadeUp(self.folder, does=measure)
+        part.run(['shares'], ['h2'])
+        lines, good = suite_check.table_of({'tokio': part.cells}, ['tokio'], ['shares'], ['h2'])
+        self.assertTrue(good)
+        self.assertIn('Tokio, shares, h2: 50 % with 128, 75 % with 512', lines)
+        # Another run of the same folder forgets it.
+        part = MadeUp(self.folder, does=lambda file: None)
+        part.run(['shares'], ['h2'])
+        self.assertNotIn('with 512', str(suite.read_json(part.file)))
+
+    def test_only_the_shares_of_a_server_that_is_alone_run_at_normal_priority(self):
+        beside = on_windows.beside
+        self.addCleanup(setattr, beside, 'at_normal_priority', beside.at_normal_priority)
+        for alone, starts in ((True, [['me', False], ['shares', True], ['two', False]]),
+                              (False, [['me', False], ['two', False]])):
+            seen = []
+            part = MadeUp(tempfile.mkdtemp(dir=self.folder),
+                          does=lambda file: suite.keep_json(file, {**right(), 'loads': []}))
+            part.alone, start = alone, part.start
+
+            def noted(on, normal, cells, start=start, seen=seen):
+                row = cells[0][0]
+                start(on, normal, cells)
+                seen.append([row, beside.at_normal_priority])
+            part.start = noted
+            part.run(['me', 'shares', 'two'], ['h2'])
+            self.assertEqual(seen, starts)
+
+    def test_a_server_is_alone_on_windows_when_no_other_is_tried_beside_it(self):
+        words = []
+
+        def parts(said, servers, many):
+            words.append(suite_check.words_of(said, servers[0], 0))
+            return True
+        for what, instead in (('stale_of', lambda *_: []), ('run_parts', parts),
+                              ('take_windows', lambda: None),
+                              ('lanes', lambda *_, **__: ([[0, 2], [4, 6]], [8]))):
+            self.addCleanup(setattr, suite_check, what, getattr(suite_check, what))
+            setattr(suite_check, what, instead)
+        self.addCleanup(setattr, sys, 'argv', sys.argv)
+        self.addCleanup(signal.signal, signal.SIGTERM, signal.getsignal(signal.SIGTERM))
+        self.enterContext(mock.patch.object(suite_check.place, 'take'))  # starts no machine
+        for more, alone, told in (
+                (['--servers', 'vtr', '--windows'], True, False),
+                (['--servers', 'vtr,tokio', '--windows'], False, True),
+                (['--servers', 'vtr,tokio', '--windows', '--rows', 'me'], False, False),
+                (['--servers', 'vtr'], False, False)):
+            sys.argv = ['suite_check.py', self.folder, *more]
+            with contextlib.redirect_stdout(io.StringIO()) as said:
+                suite_check.main()
+            self.assertEqual('--alone' in words.pop(), alone, more)
+            self.assertEqual(suite_check.SIDE_BY_SIDE[0] in said.getvalue(), told, more)
 
     def test_what_was_not_asked_for_is_no_fault(self):
         suite.keep_json(suite_check.cells_file(self.folder, 'tokio', False),
@@ -801,8 +881,10 @@ class Test(unittest.TestCase):
 
     def test_the_load_tool_on_windows_gets_its_names_and_takes_many_ports_alone(self):
         beside = on_windows.beside
-        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports')):
+        for what, name in ((beside, 'path'), (beside, 'run'), (on_windows, 'waiting_ports'),
+                           (on_windows, 'free_ports')):
             self.addCleanup(setattr, what, name, getattr(what, name))
+        on_windows.free_ports = lambda: 16384
         beside.path = lambda folder: 'W:' + folder.replace('/', '\\')
         waiting, given = [3001, 3000], []
         on_windows.PATIENCE, patience = 0, on_windows.PATIENCE
@@ -819,6 +901,40 @@ class Test(unittest.TestCase):
                                             '--result', 'W:\\c\\not there.json'], [4]))
             self.assertEqual(given, [])  # a load that failed is not made again
             self.assertEqual(len(waiting), left)
+
+    def netstat_says(self, *ports):
+        """One that prints a connection at each of them, and both ends of what a server has."""
+        name = os.path.join(self.folder, 'netstat')
+        with open(name, 'w', encoding='ascii') as f:
+            f.write('#!/bin/sh\necho "Active Connections"\nprintf "\\n"\n' + ''.join(
+                'echo "  TCP    %s:%d     127.0.0.1:80     ESTABLISHED"\n' % (at, port)
+                for port, at in ports))
+            f.write('echo "  UDP    0.0.0.0:60000          *:*"\n')
+        os.chmod(name, 0o755)
+        return name
+
+    def test_a_port_is_taken_by_whatever_has_it(self):
+        here = '127.0.0.1'
+        run = subprocess.run
+        for taken, ports in (
+                (0, []), (0, [(49151, here)]), (2, [(49152, here), (65535, here)]),
+                (2, [(50000, here), (50000, here), (50000, '[::1]'), (50001, '[::]')])):
+            with (mock.patch.object(on_windows, 'NETSTAT', self.netstat_says(*ports)),
+                  mock.patch.object(on_windows.subprocess, 'run', lambda *args, **more: run(
+                      *args, **{**more, 'cwd': '/'}))):  # not every computer has /mnt/c
+                self.assertEqual(on_windows.free_ports(), 16384 - taken)
+
+    def test_a_load_waits_for_the_ports_that_it_will_be_refused_without(self):
+        """10,000 connections were refused with 9,797 ports free for them, while fewer than 3,000
+        waited (Windows, 2026-12-30)."""
+        for connections, left, sleeps in ((10000, 0, [5]), (9999, 1, []), (0, 2, [])):
+            free, slept = [10000 + 4096 + 199, 10000 + 4096 + 200], []
+            with (mock.patch.object(on_windows, 'waiting_ports', lambda: 1599),
+                  mock.patch.object(on_windows, 'free_ports', lambda free=free: free.pop(0)),
+                  mock.patch.object(on_windows.time, 'sleep', slept.append)):
+                with on_windows.ports(connections):
+                    pass
+            self.assertEqual((len(free), slept), (left, sleeps))
 
     def test_a_load_tool_that_windows_did_not_start_is_started_once_more(self):
         for what, name in ((on_windows.beside, 'run'), (on_windows, 'PAUSE')):

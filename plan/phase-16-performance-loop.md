@@ -174,8 +174,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
         waits 130 s, and Tokio's hyper for ever. The shop sets 120 s on all three. Is 30 s
         right for a server with tens of thousands of quiet visitors? What one of them
         holds in memory, against the handshake that it needs when it comes back.
-  - [ ] `memcached`: a `put` for a key that cannot be there yet. The shop's sign-in asks
-        for a key that it has just drawn, so that it may fill it: one command too many.
+  - [ ] `memcached`: a [`put` for a new key](adhoc/phase-16-details.md#the-shops-memcached).
+  - [ ] `memcached`: a [second connection](adhoc/phase-16-details.md#the-shops-memcached).
   - [ ] `arena`: a `copy` that throws `out_of_space`. Today each use has an `if` and a
         `raise`, at three places of the shop.
   - [ ] `json`: a moment (`utc_time`) as a member, with `T` and `Z`.
@@ -285,6 +285,8 @@ caps audit found on hello-web's path are sized at run time or grow, first in M6.
 - [ ] R4. The DNS resolver's answer cache (`Slots = 8`, compile time) grows or is sized
       at run time; NIC rings (virtio-net, e1000) size from the device's maximum; the UEFI
       memory map keeps every conventional region, not the largest 32.
+- [ ] A frame that an e1000e or igb card has sent wakes core 0 while others' wait
+      ([detail](adhoc/phase-16-details.md#a-sent-frame-wakes-core-0)).
 - From phase 12g, (c) Every HTTP version from one route table (moved to M6 by the lead, 2026-12-24: decision 0124 item 5, accepted by the owner, places HTTP/2 connection storage in M6):
   - [ ] Growth with load: the pools have no ceiling of their own; where the
     composition has a growing allocator (the general heap, phase 13i) they grow

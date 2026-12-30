@@ -113,5 +113,17 @@ class Test(unittest.TestCase):
         self.assertEqual(self.passed_on, 'A:VTR_BENCH:VTR_DATABASES')
 
 
+class StarterTest(unittest.TestCase):
+    def test_ours_is_made_anew_before_a_server_runs_from_its_folder(self):
+        made = []
+        self.addCleanup(setattr, beside, 'of_ours', beside.of_ours)
+        beside.of_ours = lambda: made.append('ours') or 'ours'
+        its = '/beside/publish/beside/release_win-x64/beside.exe'
+        self.assertEqual(beside.starter('/temp/vtr-suite/one/tokio/shop.exe'),
+                         '/temp/vtr-suite/one' + its)
+        self.assertEqual(made, ['ours'])
+        self.assertEqual(beside.starter('/tree/build/shop.exe'), 'ours')
+
+
 if __name__ == '__main__':
     unittest.main()

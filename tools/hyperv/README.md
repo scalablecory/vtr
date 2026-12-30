@@ -17,7 +17,10 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 - `--machine vtr-databases` boots it in the second VM, which can run beside the first one,
   `vtr-test` ("The two machines").
 - The VM is deleted after each run, and each of the two has one run at a time, whichever
-  checkout starts it. Another one says that it waits, and gives up after two minutes.
+  checkout starts it. Another one says since when the VM is in use, and gives up after two
+  minutes with exit status 3.
+- A run ended by SIGTERM, SIGHUP or Ctrl+C takes its image out of the inbox. Its VM, once
+  started, goes on until its own end or its time.
 - WSL cannot reach the VM's address: Windows does not route between the two networks. A
   client on Windows can, such as its `curl.exe`; a client in WSL goes through `relay.py`.
   What the console has said so far is in `out\ID\console.txt` in the runner's folder while

@@ -31,6 +31,7 @@
 #include <vtr/iocp/doorbell.hpp>
 #include <vtr/iocp/net.hpp>
 #include <vtr/iocp/port.hpp>
+#include <vtr/net/free_port.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/secret_file.hpp>
@@ -64,6 +65,29 @@ struct system_time {
   [[nodiscard]] std::uint64_t unix_ns() const noexcept;
 };
 
+namespace detail {
+// A UDP socket at any port of `at`'s address, which nobody reads; for its number.
+class held_udp_port {
+public:
+  explicit held_udp_port(const io::ipv6_endpoint& at) noexcept;
+  held_udp_port(const held_udp_port&) = delete;
+  held_udp_port& operator=(const held_udp_port&) = delete;
+  ~held_udp_port();
+  // 0 when Windows gave none.
+  [[nodiscard]] std::uint16_t port() const noexcept { return port_; }
+
+private:
+  iocp::native_socket socket_;
+  std::uint16_t port_ = 0;
+};
+// listen_at_free_port for a listener that `listen(at)` opens.
+template <class Listen>
+auto listen_beside_udp(const io::ipv6_endpoint& at, Listen listen) {
+  return listen_at_free_port(
+      at, [](const io::ipv6_endpoint& there) { return held_udp_port(there); }, listen);
+}
+} // namespace detail
+
 // A Windows system's network. It belongs to the thread that made it, does not move, and
 // outlives what is made from it. A machine without IPv6 reaches IPv4 addresses with connect;
 // its listeners and UDP sockets are IPv6 ones, and throw there.
@@ -90,10 +114,13 @@ public:
   task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
   // As iocp::tcp6_listener::listen. On an address that others can reach, Windows' firewall
   // may ask the person at the screen whether they may. Its queue is the longest that Windows
-  // allows: 65,535 connections may wait for an accept.
+  // allows: 65,535 connections may wait for an accept. At port 0 the number is free for UDP too
+  // (vtr/net/free_port.hpp).
   listener_type listen(const io::ipv6_endpoint& at) {
     constexpr int longest = 65'535;
-    return listener_type::listen(port_, at, longest, {.nodelay = true});
+    return detail::listen_beside_udp(at, [this](const io::ipv6_endpoint& there) {
+      return listener_type::listen(port_, there, longest, {.nodelay = true});
+    });
   }
   // Why an accept found no room, for a person. Windows has no limit on a program's sockets.
   [[nodiscard]] static std::string_view why_full(io::error, std::span<char>) noexcept {

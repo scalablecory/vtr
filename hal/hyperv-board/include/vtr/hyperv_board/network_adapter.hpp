@@ -52,6 +52,8 @@ public:
     return adapter_->receive(std::move(buffer), stop);
   }
   io::outcome<void> try_transmit(lease frame) { return adapter_->try_transmit(std::move(frame)); }
+  [[nodiscard]] std::size_t tx_places() const noexcept { return adapter_->tx_places(); }
+  [[nodiscard]] std::size_t tx_in_flight() const noexcept { return adapter_->tx_in_flight(); }
   [[nodiscard]] io::mac_address mac() const noexcept { return adapter_->mac(); }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return adapter_->capabilities();

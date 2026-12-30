@@ -814,9 +814,10 @@ TEST_CASE("netstack: zero window is held open by persist probes") {
 
 namespace {
 // Sends `total` bytes from host 0 to host 1. `hold_frames`: host 0's transmit pool is
-// empty for the first 50 ms of the transfer. Records when the receiver had everything.
+// empty for the first 50 ms of the transfer; `tells`: and its stack is told when it is not any
+// more. Records when the receiver had everything.
 task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant* done_at,
-                    instant* started) {
+                    instant* started, bool tells = false) {
   auto& a = n.hosts[0]->net;
   auto& b = n.hosts[1]->net;
   auto l = b.tcp_listen(80);
@@ -846,6 +847,8 @@ task<void> transfer(sim_network& n, std::size_t total, bool hold_frames, instant
     co_await n.ex.sleep_for(milliseconds(50));
     held.clear();
     n.hosts[0]->pages.recover();
+    if (tells)
+      a.retry_output();
   }
   std::size_t got = 0;
   while (got < total) {
@@ -872,6 +875,22 @@ TEST_CASE("netstack: TCP output waits for a frame instead of losing the segment"
   CHECK(done - started < milliseconds(200)); // the 50 ms hold, then at once
   CHECK_EQ(st.tcp_rto_expiries, 0u);
   CHECK_EQ(st.tcp_retransmissions, 0u);
+}
+
+TEST_CASE("netstack: blocked TCP output that is told to try again goes at the next poll") {
+  time::duration took[2];
+  for (const bool tells : {false, true}) {
+    sim_network n(6);
+    n.add_host(1);
+    n.add_host(2);
+    n.hosts[0]->net.retry_output(); // nothing is blocked, and nothing becomes due
+    instant done = instant::max(), started{};
+    REQUIRE(n.run(transfer(n, 4000, true, &done, &started, tells), seconds(30)));
+    REQUIRE(done != instant::max());
+    took[tells ? 1 : 0] = done - started;
+  }
+  CHECK(took[0] > milliseconds(60)); // its pauses grow: at 1, 3, 7, 15, 31 and 63 ms
+  CHECK(took[1] < milliseconds(51)); // the 50 ms without a frame, and the way there
 }
 
 TEST_CASE("netstack: segments a full device queue refuses go back to the connection") {

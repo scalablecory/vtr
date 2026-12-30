@@ -719,6 +719,8 @@ packet_port::packet_port(ethernet_segment& seg, io::mac_address mac)
 }
 
 const packet_port::stats_t& packet_port::stats() const noexcept { return p_->stats; }
+std::size_t packet_port::tx_places() const noexcept { return p_->seg->cfg.tx_queue; }
+std::size_t packet_port::tx_in_flight() const noexcept { return p_->in_flight; }
 
 void packet_port::set_egress_delay(duration d) noexcept { p_->egress = d; }
 

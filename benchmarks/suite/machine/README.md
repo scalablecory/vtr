@@ -37,8 +37,8 @@ start of a server gets a new copy of the data. In QEMU, with the files in memory
 `vtr-test`, 20 minutes of `suite_long.py` left 0.5 of 2.9 GB of their room free, and
 another start in the same machine ran after it.
 
-A machine on Hyper-V is one program's at a time. Another that wants it says that it waits,
-and gives up after two minutes.
+A machine on Hyper-V is one program's at a time. Another that wants it says since when it
+is in use, and gives up after two minutes.
 
 `conformance.py` holds answers back and reads what a server sends. It has the machine's
 own kernel do that (`wire.py`), so the server's connections go straight to the databases
@@ -86,10 +86,11 @@ is started from this disk; it opens nothing else.
 
 ## Verification
 
-`databases_machine_test` (10 cases), `databases_there_test` (17 cases) and
+`databases_machine_test` (10 cases), `databases_there_test` (19 cases) and
 `databases_place_test` (26 cases) run no machine: which disk is formatted, when the
 machine ends, how its console is read, that a broken ssh is made again with its sockets,
 that a killed program's ssh ends, that a lost control is said before anybody waits for the
 machine, which calls are taken, which reason is told first, how a capture is read, that a
-start with a delay or a capture is refused, and what is said when another program has the
-machine. `tests/mutations.json` has the faults they were seen to find.
+start with a delay or a capture is refused, what is said when another program has the
+machine, and that a start given up leaves nothing that waits. `tests/mutations.json` has
+the faults they were seen to find.
