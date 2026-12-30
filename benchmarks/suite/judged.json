@@ -1,6 +1,6 @@
 {
  "vtr": {
-  "sources": "af555e83499007d297512e9ad4672fd081139a203821b395378afe9a44a7e0ed",
+  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
   "settings": "one server, over HTTP/1.1, HTTP/2 and HTTP/3, with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL, one to memcached and one password at a time, and shares none of them; clang 20 with -O2, without link-time optimization, which Tokio's program has",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
@@ -19,7 +19,7 @@
   }
  },
  "vtr-techempower": {
-  "sources": "af555e83499007d297512e9ad4672fd081139a203821b395378afe9a44a7e0ed",
+  "sources": "397bd3f9b6ea67903ae23e1627741ed8f20234a28caf567d18ff4197931b2212",
   "settings": "the shop's own program, built for this very processor (-march=native) with clang 20 and -O2, without link-time optimization, which Tokio's program has; one server with a thread for each processor it is given and, on several, one more that accepts TCP connections; each has its share of the connections to PostgreSQL; the rows of /cached-queries are kept once for all, by code of the server's own",
   "judged": {
    "by": "Claude, an AI, from the project's own guidance",
@@ -35,7 +35,7 @@
   }
  },
  "tokio": {
-  "sources": "8762726a1c7fd1d2ccdf7a8ba2734442cc306584e0eb9146889f961d9aeed5d8",
+  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
   "settings": "Tokio 1.55.1 with a worker thread for each processor it is given, or with --current-thread one thread for all; Axum 0.8.9, Hyper 1.13.1, rustls 0.23.49, tokio-postgres 0.7.19; statements that read share connections to PostgreSQL; those that write (orders, sign-ins and sign-outs) have one of their own while they run, out of as many as --lent says; at most 1000 connections to memcached; mimalloc; built with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -44,7 +44,7 @@
   }
  },
  "aspnet": {
-  "sources": "acfad1a10a73e2a183f7c7098d4a7090920fe42a935253c148daacfd52036ffd",
+  "sources": "ebeaebe3b83f1a261f0681f1c5ee567dae047da0ea5c10d9075118c3929d2f17",
   "settings": "Kestrel and the thread pool with their own numbers of threads; Npgsql 11.0.0, which prepares up to 20 statements by itself; EnyimMemcachedCore 3.5.2 with at most 1000 connections, its own 10 s to connect and 9 s to read, while a call stops waiting for it after a second; /fortunes is a Razor component, the platform's own way, which is slower than the package RazorSlices of TechEmpower's entry",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -53,7 +53,7 @@
   }
  },
  "tokio-techempower": {
-  "sources": "8762726a1c7fd1d2ccdf7a8ba2734442cc306584e0eb9146889f961d9aeed5d8",
+  "sources": "e4e260a763817bd6a253c079440f73c53f2e5d291b073f3dad110e51b99426a7",
   "settings": "after the entry of axum at TechEmpower (frameworks/Rust/axum): on Linux each processor has a thread with a runtime, listeners on the same ports and one connection to PostgreSQL of its own; on Windows, which cannot share a port so, one runtime with a thread and a connection for each processor; Tokio 1.55.1, Axum 0.8.9, Hyper 1.13.1 with its experimental pipeline_flush, rustls 0.23.49, tokio-postgres 0.7.19, yarte 0.15.7, quick_cache 0.6.24; mimalloc; built for this very processor (target-cpu=native) with full link-time optimization",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",
@@ -62,7 +62,7 @@
   }
  },
  "aspnet-techempower": {
-  "sources": "a927585c42b59034bea76ac7c62507d6b9fbfa8b61b80cbb123e291700171034",
+  "sources": "f20acf13ce7d01435380b3f357d9daf4861fd5917106403faed578294a60ba84",
   "settings": "after the entry Minimal of ASP.NET Core at TechEmpower (frameworks/CSharp/aspnetcore), without its multiplexing: Npgsql 10.0.0, which prepares each statement at its first use and resets no connection; Dapper 2.1.66, but for the reads of /queries and /updates, which go out together; RazorSlices 0.9.5; no logging",
   "judged": {
    "by": "Claude, an AI, from the projects' own guidance",

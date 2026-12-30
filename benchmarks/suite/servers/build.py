@@ -4,7 +4,7 @@
   build.py aspnet     # with the .NET SDK of Windows, from WSL, which needs nothing of .NET then;
                       # where there is none, with the `dotnet` on the PATH (dotnet_sdk.py), and
                       # its packages go into database.py's folder
-  build.py tokio      # with Rust from database.py's folder, which keeps the crates too
+  build.py tokio      # with the system's Rust, or that of database.py's folder (installed.py)
   build.py tokio-quick   # the same, hardly optimized, for a test after each change: never measured
   build.py aspnet-windows, build.py tokio-windows
                       # for Windows, with its SDK and the Rust that is there
@@ -32,8 +32,8 @@ sys.path.insert(0, os.path.dirname(HERE))
 import built  # noqa: E402
 import database  # noqa: E402
 import dotnet_sdk  # noqa: E402
+import installed  # noqa: E402
 
-RUST = '1.101.0'
 OUT = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(HERE))), 'build/suite')
 DOTNET = r'C:\Program Files\dotnet\dotnet.exe'
 # No telemetry, no certificate or PATH of its own, and no process that stays.
@@ -103,9 +103,9 @@ def dotnet(start, project, system, out, *more):
 def aspnet(project='aspnet/shop.csproj'):
     if why := dotnet_sdk.why_not():
         raise OSError(why)
-    quic = os.path.join(database.folder(), 'debs/usr/lib/x86_64-linux-gnu/libmsquic.so.2')
-    if not os.path.exists(quic):
-        raise OSError('%s is not there, which HTTP/3 takes' % quic)
+    its = installed.Installed(database.folder())
+    if (quic := its.quic()) is None:
+        raise OSError('MsQuic is not there (%s), which HTTP/3 takes' % installed.QUIC)
     out = os.path.join(OUT, os.path.dirname(project))
     options = 'linux-x64', '--self-contained', '-p:RestoreLockedMode=true'
     if dotnet_sdk.is_of_windows():
@@ -117,7 +117,12 @@ def aspnet(project='aspnet/shop.csproj'):
         here(['dotnet', *publish(os.path.join(HERE, project), *options)], program,
              {**QUIET, 'DOTNET_CLI_HOME': kept, 'NUGET_PACKAGES': os.path.join(kept, 'packages'),
               'NUGET_HTTP_CACHE_PATH': os.path.join(kept, 'http-cache')})
-    shutil.copy(quic, os.path.dirname(program))  # the runtime looks beside its libraries first
+    # The runtime looks beside its own libraries first, and then where the system has them.
+    beside_it = os.path.join(os.path.dirname(program), installed.QUIC)
+    if its.is_own:
+        shutil.copy(quic, beside_it)
+    elif os.path.exists(beside_it):  # of a build before
+        os.remove(beside_it)
     return program
 
 
@@ -166,16 +171,17 @@ def aspnet_windows(project='aspnet/shop.csproj'):
 
 def tokio(profile='release', what=SHOP):
     name, which, more = what
-    installed = database.folder()
+    cargo, homes = installed.Installed(database.folder()).cargo()
+    if not cargo:
+        raise OSError('Rust %s is not there, by rustup' % installed.RUST)
     out = os.path.join(OUT, 'tokio')
     program = os.path.join(out, profile, name)
     built.forget(program)
     subprocess.run(
-        ['nice', os.path.join(installed, 'cargo/bin/cargo'), '+' + RUST, 'build', '--profile',
-         profile, '--locked', '--jobs', '1', '--quiet', *which],
+        ['nice', *cargo, 'build', '--profile', profile, '--locked', '--jobs', '1', '--quiet',
+         *which],
         cwd=os.path.join(HERE, 'tokio'), check=True,
-        env={**os.environ, **more, 'RUSTUP_HOME': os.path.join(installed, 'rustup'),
-             'CARGO_HOME': os.path.join(installed, 'cargo'), 'CARGO_TARGET_DIR': out})
+        env={**os.environ, **more, **homes, 'CARGO_TARGET_DIR': out})
     return program
 
 
@@ -276,7 +282,11 @@ def main():
     try:
         made_from = built.sources(server)
         program = build()
-        built.note(program, server, made_from)
+        more = []
+        if sys.argv[1] in ('aspnet', 'aspnet-techempower'):  # on Windows .NET brings its own
+            quic = installed.Installed(database.folder()).quic()
+            more = ['MsQuic ' + installed.quic_version(quic)]
+        built.note(program, server, made_from, *more)
         print(program)
     except (OSError, subprocess.CalledProcessError) as why:
         print('build:', why, file=sys.stderr)

@@ -283,8 +283,9 @@ def bench_of(name):
     root = database.folder()
     own = os.path.join(root, 'check-' + name)
     os.makedirs(own, exist_ok=True)
-    with contextlib.suppress(FileExistsError):
-        os.symlink(os.path.join(root, 'debs'), os.path.join(own, 'debs'))
+    if os.path.isdir(os.path.join(root, 'debs')):  # else the system's are for all
+        with contextlib.suppress(FileExistsError):
+            os.symlink(os.path.join(root, 'debs'), os.path.join(own, 'debs'))
     return own
 
 
