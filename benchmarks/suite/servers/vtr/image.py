@@ -3,6 +3,9 @@
 
 Usage: image.py shop_uefi.img --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 ...
 
+With --parked 127.0.0.1:PORT --parked-secrets HEX in the place of the two databases a joiner brings
+the connections to them (joined_network.hpp), as in Hyper-V, and the machine ends after the joiner.
+
 The words are those of the shop on Linux, and the addresses too: a connection to them goes into
 the machine, and the machine's to the databases come out of it, by QEMU's own network, or by a
 cable when this runs under beside_the_image.py, as a test of the whole shop and every measurement
@@ -20,7 +23,7 @@ sys.path.insert(0, os.path.join(HERE, '..', '..', '..', '..', 'tools', 'test-run
 import beside_the_image  # noqa: E402
 import qemu_run  # noqa: E402
 
-# Of image.cpp's command_line: change both.
+# Of image_shop.hpp's command_line: change both.
 MARK, MARK_ROOM, ROOM, END = b'vtr shop: its command line', 32, 16 * 1024, b'\1'
 HOST = '10.0.2.2'  # this machine's loopback, seen from inside
 
@@ -34,7 +37,7 @@ def for_the_machine(words):
     out, ports = [], []
     for at, word in enumerate(words):
         name = words[at - 1] if at % 2 else ''
-        if name.startswith('--listen'):
+        if name.startswith('--listen') or name == '--parked':
             port = int(word.rpartition(':')[2])
             ports.append(port)
             word = '0.0.0.0:%d' % port
@@ -62,7 +65,7 @@ def written_into(image, words):
         raise Wrong('that file has no room for a command line: it is no image of the shop')
     start = image.index(MARK) + MARK_ROOM
     if image[start + ROOM:start + ROOM + 1] != END:
-        raise Wrong('image.cpp and image.py do not agree about command_line')
+        raise Wrong('image_shop.hpp and image.py do not agree about command_line')
     if '' in words:
         raise Wrong('a word is empty')
     text = b''.join(word.encode() + b'\0' for word in words)
