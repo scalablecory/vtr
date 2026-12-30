@@ -8,12 +8,14 @@ use axum::{
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{DateTime, SubsecRound, TimeDelta, Utc};
+use deadpool_postgres::Object as Lent;
 use sha2::{Digest, Sha256};
 
 use crate::{
     AppState,
     error::Failure,
     models::{Customer, LoginAnswer},
+    store::{sign_in, sign_out},
 };
 
 const LIFETIME: TimeDelta = TimeDelta::days(30);
@@ -65,13 +67,13 @@ fn bearer(parts: &Parts) -> Option<&str> {
     scheme.eq_ignore_ascii_case("bearer").then(|| token.trim())
 }
 
-pub async fn begin(shop: AppState, customer: Customer) -> Result<LoginAnswer, Failure> {
+pub async fn begin(shop: AppState, lent: Lent, customer: Customer) -> Result<LoginAnswer, Failure> {
     let mut secret = [0; 32];
     getrandom::fill(&mut secret).map_err(|_| Failure::Busy)?;
     let token = URL_SAFE_NO_PAD.encode(secret);
     let hash = TokenHash::of(&token);
     let expires = Utc::now().trunc_subsecs(0) + LIFETIME;
-    shop.store.sign_in(&hash.0, customer.id, expires).await?;
+    sign_in(lent, &hash.0, customer.id, expires).await?;
     keep(shop, &hash.key(), &Session { customer, expires }).await;
     Ok(LoginAnswer {
         token,
@@ -79,8 +81,8 @@ pub async fn begin(shop: AppState, customer: Customer) -> Result<LoginAnswer, Fa
     })
 }
 
-pub async fn end(shop: AppState, token: &TokenHash) -> Result<(), Failure> {
-    shop.store.sign_out(&token.0).await?;
+pub async fn end(shop: AppState, lent: Lent, token: TokenHash) -> Result<(), Failure> {
+    sign_out(lent, &token.0).await?;
     shop.cache.delete(&token.key()).await;
     Ok(())
 }

@@ -127,6 +127,10 @@ Hyper-V `hyperv_cached_ram_demo`): seconds, and it says whether its RAM is cache
 instructions are the same as elsewhere and the time is many times longer, that is the first
 look, before any theory about the network.
 
+A program that stands still or gets no processor: first list what our own starter sets
+(priority, processors, job object, limits) and change each alone, a minute each, before
+anything watches the system.
+
 Code that grew: before moving a function out of line to save bytes, check with `nm` on the
 base image that it is not already a single out-of-line copy. To find what a feature costs,
 build the program with the feature disabled and diff the two ELFs

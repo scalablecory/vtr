@@ -109,6 +109,7 @@ class Test(unittest.TestCase):
             with (mock.patch.object(conformance.on_windows, 'waiting_ports', ports),
                   mock.patch.object(conformance.on_windows.time, 'sleep', lambda _: None),
                   mock.patch.object(conformance, 'passes', passes),
+                  mock.patch.object(conformance.kept_output, 'Output', mock.MagicMock()),
                   mock.patch.object(conformance.asking, 'can', lambda way: True),
                   mock.patch.object(conformance.signal, 'signal', lambda *_: None),
                   mock.patch.object(sys, 'argv', ['', '--over', 'http1,https',
