@@ -148,9 +148,10 @@ class Row:
         look = min(self.seconds, LONGEST_LOOK)
         short, long, run = LOOKS, 2, self.seconds
         # A server that waits gets more connections, and with each number the search can begin anew.
+        # Their first look is measured after a second.
         again = steps_from(self.connections)
         loads = (2 + short + long) * again
-        seconds = (2 * look + short * look + long * 4 * look) * again
+        seconds = (1 + 2 * look + short * look + long * 4 * look) * again
         if self.at_most:
             short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
         loads += 2 + shares * (short + long + 1)

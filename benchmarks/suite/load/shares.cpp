@@ -76,7 +76,9 @@ bool with_more_connections(std::uint32_t wanted, const load::options& what, cons
     full.tried = *more;
     load::options look = full.look;
     look.connections = *more;
-    outcome seen = one_look(look, on, 1000, load::settles(on.before, what.warm_up));
+    // Never measured from its start on, even without a warm-up: while all its connections open and
+    // wait for their first answers, the server uses less than they can make it use.
+    outcome seen = one_look(look, on, 1000, std::max(1U, load::settles(on.before, what.warm_up)));
     if (!seen.share || seen.seen.done_in_time == 0)
       break;
     say("  The server waited. With " + load::with_commas(*more) + " connections it uses " +
