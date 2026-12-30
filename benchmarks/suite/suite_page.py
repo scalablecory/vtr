@@ -77,6 +77,7 @@ class Kept:
         self.tree = {}  # of built.checked_out(), when the first start was made
         self.tuned = False  # whether a file had the servers' settings (suite.py --settings)
         self.trial = False  # whether it was only to see that it works (suite.py --try)
+        self.repeated = []  # each start that failed and was made again, with the reason
         self.said = []  # lines for the end of the page
 
     def why_not(self, name, row):
@@ -617,6 +618,9 @@ def page(kept):
     if busy:
         out += ['', 'The computer was busy with other programs just before these starts: %s.' % (
             '; '.join(busy))]
+    if kept.repeated:
+        out += ['', 'These starts failed, and their turns were made again with every server. The '
+                'numbers above are of the last try: %s.' % '; '.join(kept.repeated)]
     out += ['', kept.division, *warm_ups(kept), *orders(kept), *programs(kept), *kept.said]
     return out
 

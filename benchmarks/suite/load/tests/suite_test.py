@@ -595,6 +595,9 @@ class SuiteTest(InAFolder):
         self.assertTrue(page.startswith('Tokio answers'))
         self.assertIn('FAILED, 7 requests went wrong', self.said)
         self.assertTrue(os.path.exists(os.path.join(self.folder, 'failed/tokio-02.json')))
+        # Who reads the page alone hears of it, and of no other server's.
+        self.assertIn('of the last try: Tokio 2: 7 requests went wrong.\n', page)
+        self.assertNotIn('last try', self.run_it(MadeUp(self.folder + '-well'))[0])
 
     def test_a_server_that_fails_again_has_the_reason_and_the_others_their_verdict(self):
         def ends(name, turn, _, its):
@@ -989,6 +992,45 @@ class RowsTest(InAFolder):
             with self.assertRaises(Told), suite.Suite.running(made, 'vtr'):
                 pass
         self.assertEqual(seen, [('h3', False), ('http1', True)])
+
+    def test_what_a_server_said_is_there_when_its_start_has_ended(self):
+        logs = {'server.log': 'no connection for an order\n', 'memcached.log': 'full\n',
+                'postgres.log': '14:05 LOG:  a checkpoint\n14:06 FATAL:  too many clients\n'}
+        stopped = []
+
+        class Made(suite.Measured):
+            def __init__(self, *_):  # noqa: super().__init__ is left out
+                self.data = types.SimpleNamespace(sockets=folder, logs=lambda: [
+                    os.path.join(folder, name) for name in ('postgres.log', 'memcached.log')])
+
+            def start(self):
+                for name, text in logs.items():
+                    with open(os.path.join(folder, name), 'w', encoding='utf-8') as f:
+                        f.write(text)
+
+            def stop(self):
+                stopped.append(os.listdir(folder))
+                for name in stopped[-1]:
+                    os.remove(os.path.join(folder, name))
+        folder = os.path.join(self.folder, 'sockets')
+        os.makedirs(folder)
+        self.addCleanup(setattr, suite, 'Measured', suite.Measured)
+        self.addCleanup(os.sched_setaffinity, 0, os.sched_getaffinity(0))
+        suite.Measured = Made
+        made = MadeUp(self.folder)
+        made.division.server = made.division.tool = sorted(os.sched_getaffinity(0))[:1]
+        for _ in range(2):
+            with self.assertRaises(suite.Cannot), suite.Suite.running(made, 'tokio'):
+                raise suite.Cannot('1 requests went wrong')
+        with open(made.path('said-tokio.txt'), encoding='utf-8') as f:
+            lines = f.read().splitlines()
+        self.assertEqual([line for line in lines if not line.startswith('== ')], 2 * [
+            'no connection for an order', '14:06 FATAL:  too many clients', 'full', ''])
+        self.assertEqual(len(stopped), 2)
+        logs.clear()  # one that says nothing leaves nothing
+        with suite.Suite.running(made, 'aspnet'):
+            pass
+        self.assertFalse(os.path.exists(made.path('said-aspnet.txt')))
 
     def test_each_of_vtrs_programs_is_looked_for_in_the_tree_that_it_is_built_in(self):
         for row in ('me', 'db'):
