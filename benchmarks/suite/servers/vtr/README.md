@@ -13,7 +13,7 @@ shop --listen 127.0.0.1:8080 --postgres 127.0.0.1:5432 --memcached 127.0.0.1:112
 ```
 
 The rows that `/cached-queries` has read are kept once for all cores, 10,000 at most. That
-cache is the program's own, 50 lines in `cached.hpp`: vtr has no library for it yet
+cache is the program's own, in `cached.hpp`: vtr has no library for it yet
 (decision 0291), and the other two servers use one.
 
 Each core has its own clients, its share of the 100 connections to PostgreSQL (one at
@@ -36,9 +36,30 @@ table of all calls is at the end of the file.
 | `store.hpp` | the statements for PostgreSQL |
 | `techempower.hpp` | the seven tests of TechEmpower, with their statements |
 | `cached.hpp` | the rows that `/cached-queries` keeps in memory |
+| `in_arena.hpp` | lists, texts and tasks that run at the same time, in a request's arena |
 | `services.hpp` | the database, the cache and the passwords that a call works with, for each core |
-| `tally.hpp` | what all cores have counted together |
-| `shop.hpp`, `main.cpp` | the server at its addresses, one to three, and the command line |
+| `tally.hpp`, `tally_of_one.hpp` | what all cores have counted together, and the same for an image's one core |
+| `for_all_cores.hpp` | a value that all cores change, one after the other |
+| `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
+| `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
+| `image.cpp`, `image.py` | the program without an operating system, and what starts it in QEMU |
+| `beside_the_image.py` | a network without rights, in which a test or a load tool reaches the image |
+
+## Without an operating system
+
+`shop_uefi` is the same shop as an image that boots by UEFI, on one core, with an Intel
+network card. `image.py` takes the words of the shop on Linux, writes them into a copy of
+the image and starts that in QEMU:
+
+```sh
+tools/check.py build -p kvm-x86_64 shop_uefi
+benchmarks/suite/servers/vtr/beside_the_image.py COMMAND...   # which starts image.py
+```
+
+QEMU's own network lets one connection wait at a port, so whatever sends load starts
+through `beside_the_image.py`. An image has none of the standard library's containers yet.
+So the shop keeps a request's lists in its arena, and the rows of `/cached-queries` in
+arrays.
 
 `shop_test` is its twin: the whole server on a made-up network, with a made-up database
 and cache. Its cores take turns on one thread, so it does not show a race between them.

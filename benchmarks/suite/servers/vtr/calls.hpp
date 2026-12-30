@@ -3,11 +3,12 @@
 #pragma once
 
 #include <cstdint>
-#include <string>
 #include <string_view>
+#include <utility>
 #include <vtr/web/json.hpp>
 #include <vtr/web/routes.hpp>
 
+#include "in_arena.hpp"
 #include "models.hpp"
 #include "services.hpp"
 #include "sessions.hpp"
@@ -33,8 +34,9 @@ inline answer<login_answer, wrong_password> login(services& with, login_request 
       with, arena, {.id = account->id, .name = account->name, .email = asked.email});
 }
 
-inline web::handler_task<web::no_content_t> logout(services& with, signed_in me, web::arena&) {
-  co_await sessions::end(with, me.token);
+inline web::handler_task<web::no_content_t> logout(services& with, signed_in me,
+                                                   web::arena& arena) {
+  co_await sessions::end(with, arena, me.token);
   co_return web::no_content();
 }
 
@@ -62,14 +64,12 @@ place(services& with, signed_in me, order_request wanted, web::arena& arena) {
   auto placed = co_await store::place(with.database, arena, me.who.id, wanted);
   if (!placed)
     co_return not_available{};
-  const auto location = arena.copy("/orders/" + std::to_string(placed->id));
-  if (!location)
-    raise<out_of_space>();
-  co_return web::created(std::move(*placed), *location);
+  const std::string_view location = joined(arena, "/orders/", placed->id);
+  co_return web::created(*placed, location);
 }
 
-inline web::handler_task<order_list> my_orders(services& with, signed_in me, web::arena&) {
-  co_return co_await store::orders(with.database, me.who.id);
+inline web::handler_task<order_list> my_orders(services& with, signed_in me, web::arena& arena) {
+  co_return co_await store::orders(with.database, arena, me.who.id);
 }
 
 inline answer<order, web::not_found_t> my_order(services& with, signed_in me, id which,

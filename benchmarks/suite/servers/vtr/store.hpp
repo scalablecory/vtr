@@ -2,20 +2,20 @@
 // Texts of an answer lie in the request's arena.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <ranges>
 #include <span>
 #include <string_view>
-#include <vector>
 #include <vtr/arena/arena.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/postgres/database.hpp>
 #include <vtr/timebase/timescale.hpp>
 
+#include "in_arena.hpp"
 #include "models.hpp"
 
 namespace shop::store {
@@ -99,12 +99,11 @@ inline task<std::optional<order>> place(postgres::database& db, alloc::arena& ar
     std::int64_t id;
     utc_time placed_at;
   };
-  std::vector<std::int64_t> ids;
-  std::vector<std::int32_t> quantities, prices;
-  for (const wanted_line& line : wanted.lines) {
-    ids.push_back(line.product_id);
-    quantities.push_back(line.quantity);
-  }
+  const std::size_t count = wanted.lines.size();
+  const auto ids = list_of<std::int64_t>(arena, count);
+  const auto quantities = list_of<std::int32_t>(arena, count);
+  std::ranges::transform(wanted.lines, ids.begin(), &wanted_line::product_id);
+  std::ranges::transform(wanted.lines, quantities.begin(), &wanted_line::quantity);
   const std::span<const std::int64_t> all_ids = ids;
   const std::span<const std::int32_t> all_quantities = quantities;
 
@@ -125,14 +124,16 @@ inline task<std::optional<order>> place(postgres::database& db, alloc::arena& ar
   }
 
   // They came in the server's order. The answer has them by their ids.
-  order out{.id = 0, .placed_at = {}, .total_cents = 0, .lines = {}};
-  for (const wanted_line& line : wanted.lines) {
-    const taken& it = *std::ranges::find(found, line.product_id, &taken::id);
-    out.lines.push_back({it.id, it.name, line.quantity, it.price_cents});
-    out.total_cents += std::int64_t{it.price_cents} * line.quantity;
-    prices.push_back(it.price_cents);
+  const auto prices = list_of<std::int32_t>(arena, count);
+  const auto lines = list_of<order_line>(arena, count);
+  order out{.id = 0, .placed_at = {}, .total_cents = 0, .lines = lines};
+  for (std::size_t i = 0; i < count; ++i) {
+    const taken& it = *std::ranges::find(found, ids[i], &taken::id);
+    lines[i] = {it.id, it.name, quantities[i], it.price_cents};
+    out.total_cents += std::int64_t{it.price_cents} * quantities[i];
+    prices[i] = it.price_cents;
   }
-  std::ranges::sort(out.lines, {}, &order_line::product_id);
+  std::ranges::sort(lines, {}, &order_line::product_id);
 
   const auto [written, kept] = co_await when_all(
       buy.one<placed>("with placed as ( "
@@ -151,7 +152,7 @@ inline task<std::optional<order>> place(postgres::database& db, alloc::arena& ar
   co_return out;
 }
 
-inline task<order_list> orders(postgres::database& db, std::int64_t customer) {
+inline task<order_list> orders(postgres::database& db, alloc::arena& arena, std::int64_t customer) {
   struct row {
     std::int64_t id;
     utc_time placed_at;
@@ -160,10 +161,11 @@ inline task<order_list> orders(postgres::database& db, std::int64_t customer) {
   const auto rows = co_await db.all<row>("select id, placed_at, total_cents from orders "
                                          "where customer_id = $1 order by id desc limit 20",
                                          customer);
-  order_list out;
-  for (const row& each : rows)
-    out.orders.push_back({each.id, at(each.placed_at), each.total_cents});
-  co_return out;
+  const auto out = list_of<listed_order>(arena, rows.size());
+  std::ranges::transform(rows, out.begin(), [](const row& each) {
+    return listed_order{each.id, at(each.placed_at), each.total_cents};
+  });
+  co_return order_list{out};
 }
 
 inline task<std::optional<order>> order_of(postgres::database& db, alloc::arena& arena,
@@ -183,10 +185,11 @@ inline task<std::optional<order>> order_of(postgres::database& db, alloc::arena&
       id, customer);
   if (rows.empty())
     co_return std::nullopt;
-  order out{rows[0].id, at(rows[0].placed_at), rows[0].total_cents, {}};
-  for (const row& each : rows)
-    out.lines.push_back({each.product_id, each.name, each.quantity, each.price_cents});
-  co_return out;
+  const auto lines = list_of<order_line>(arena, rows.size());
+  std::ranges::transform(rows, lines.begin(), [](const row& each) {
+    return order_line{each.product_id, each.name, each.quantity, each.price_cents};
+  });
+  co_return order{rows[0].id, at(rows[0].placed_at), rows[0].total_cents, lines};
 }
 
 } // namespace shop::store
