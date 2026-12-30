@@ -2,7 +2,9 @@
 // office's cable. To its clients and to the person at the console it is one server.
 #include <vtr/net_config/every_core.hpp>
 #include <vtr/net_config/name_on_machine.hpp>
+#include <vtr/web/cores_error.hpp>
 #include <vtr/web/found_as.hpp>
+#include <vtr/web/h3.hpp>
 #include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
 
@@ -125,6 +127,24 @@ TEST_CASE("web server machine cores: its address and its name are told once, for
         std::vector<std::string>{"serving on http://10.0.0.50:80/which, on 4 cores",
                                  "serving on http://ferry.local/which"});
   CHECK_EQ(at.told(", on 4 cores").size(), 1u); // and no line without a place
+}
+
+TEST_CASE("web server machine cores: web::h3 is refused at the start, with one line") {
+  house at;
+  const auto refused = [&] {
+    try {
+      at.open([](house&) -> task<void> { co_return; },
+              [](auto& net, auto& boat, auto& mine) {
+                return web::serve<ferry_api>(net, boat, mine, web::port{443}, web::https{},
+                                             web::h3{});
+              });
+    } catch (const vtr::invalid_argument& e) {
+      return e.is(web::cores_error::h3_on_one_core);
+    }
+    return false;
+  };
+  CHECK(refused());
+  CHECK_EQ(at.told("web::h3 serves on one core here").size(), 1u);
 }
 
 TEST_CASE("web server machine cores: over https they have one certificate, told once") {

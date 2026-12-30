@@ -245,6 +245,8 @@ class Test(unittest.TestCase):
 
     def test_a_row_past_a_ways_limit_is_said_and_not_tried(self):
         part = MadeUp(self.folder, 'vtr')
+        self.addCleanup(setattr, suite.SERVERS['vtr'], 'most', suite.SERVERS['vtr'].most)
+        suite.SERVERS['vtr'].most = {'h3': 1}
         part.run(['browse', 'connections', 'two'], ['h3'])
         self.assertEqual({cell: why.removeprefix(suite_check.YET)
                           for cell, why in part.cells.items()}, {

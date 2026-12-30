@@ -40,14 +40,15 @@ struct door {
   std::vector<std::vector<std::byte>> sent;
   std::size_t came = 0; // of `sent`
 
-  explicit door(unsigned most = web::no_limit) : all({.connections = most}, {}, nullptr) {
+  explicit door(unsigned most = web::no_limit, web::detail::server_of_all* of_all = nullptr)
+      : all({.connections = most}, {}, nullptr) {
     who.make({}, random::entropy_ref(entropy));
     tls.emplace(quic_places::session::config{.random = drbg,
                                              .clock = tls::clock_ref(clock),
                                              .certificates = who.chain(),
                                              .key = who.key(),
                                              .alpn = versions});
-    places.emplace(*tls, pools, all, most);
+    places.emplace(*tls, pools, all, most, of_all);
     quic::config with{.entropy = random::entropy_ref(entropy), .static_key = key};
     with.max_streams_bidi = quic_places::most_requests;
     ep.emplace(quic::endpoint_config{.connection = with, .tls = places->factory()},
@@ -67,6 +68,28 @@ struct door {
     std::vector<std::byte>& next = sent[came++];
     const io::ipv6_endpoint from(here, static_cast<std::uint16_t>(came));
     return ep->receive(next, quic::to_path(from), now, reply);
+  }
+  // The next client, which proves its address when it is asked to. Its datagrams are sent before.
+  struct prover {
+    quic_guest* it;
+    std::vector<std::byte> again;
+  };
+  prover asked_for_a_proof() {
+    ep->require_retry(true);
+    const auto asked = comes();
+    ep->require_retry(false);
+    REQUIRE(!asked.accepted);
+    REQUIRE(asked.reply != 0);
+    prover out{guests[came - 1].get(), std::vector<std::byte>(1500)};
+    quic::connection& conn = out.it->connection();
+    conn.receive(std::span(reply).first(asked.reply), quic::to_path({here, 443}), 0, now);
+    out.again.resize(conn.send(out.again, now).size);
+    REQUIRE(!out.again.empty());
+    return out;
+  }
+  quic::endpoint::outcome comes_again(prover& one) { // the one that was asked last
+    const io::ipv6_endpoint from(here, static_cast<std::uint16_t>(came));
+    return ep->receive(one.again, quic::to_path(from), now, reply);
   }
   void all_leave() {
     while (ep->drop_unproven(now, reply).conn != nullptr) {
@@ -136,6 +159,55 @@ TEST_CASE("web server h3 places: the limit counts those over TCP, and grows no m
   CHECK_EQ(at.ep->in_use(), 3u);
   CHECK(at.there() <= 3u + quic_places::few + quic_places::at_a_time);
   CHECK_EQ(at.places->short_at(), 0u);
+}
+
+TEST_CASE(
+    "web server h3 places: whoever proves its address ends nobody at a limit that others fill") {
+  constexpr unsigned most = 300, slow = 30;
+  for (const bool full : {true, false}) { // by the clients of other cores, but for one place
+    web::detail::server_of_all of_all(2);
+    door at(most, &of_all);
+    for (unsigned i = 0; i < slow; ++i)
+      REQUIRE(at.comes().accepted);
+    at.now += time::milliseconds(600);
+    for (unsigned i = full ? 0 : 1; i < most; ++i)
+      REQUIRE(of_all.takes_connection(most));
+    auto knocks = at.asked_for_a_proof();
+    const auto got = at.comes_again(knocks);
+    CHECK_EQ(got.accepted, !full);
+    CHECK_EQ(at.places->unproven(), full ? slow : 0u);
+    CHECK_EQ(at.ep->statistics().evicted, full ? 0u : slow);
+    CHECK_EQ(at.ep->statistics().refused, full ? 1u : 0u);
+    CHECK(at.ep->consistent());
+    of_all.gives_connections(full ? most : most - 1);
+  }
+}
+
+TEST_CASE(
+    "web server h3 places: without memory one handshake is enough for who proves its address") {
+  door at;
+  for (int i = 0; i < 40; ++i)
+    REQUIRE(at.comes().accepted);
+  for (int i = 0; i < 100; ++i) // the clients take memory too
+    at.sends();
+  std::size_t in = 40;
+  std::optional<quic::endpoint::outcome> got;
+  {
+    std::optional<refuse_nth> refusal(std::in_place, 1, refuse_nth::every_later);
+    while (at.comes().accepted)
+      ++in;
+    refusal.reset();
+    at.now += time::milliseconds(600);
+    auto knocks = at.asked_for_a_proof();
+    refusal.emplace(1, refuse_nth::every_later);
+    got = at.comes_again(knocks);
+  }
+  CHECK(in < 140u);
+  CHECK(got->accepted);
+  CHECK(got->evicted.host_len != 0);
+  CHECK_EQ(at.ep->statistics().evicted, 1u);
+  CHECK_EQ(at.places->unproven(), in - 1);
+  CHECK(at.ep->consistent());
 }
 
 TEST_CASE("web server h3 places: when a block is refused, later clients come in all the same") {

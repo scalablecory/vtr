@@ -160,7 +160,7 @@ HTTP/2 on it, with the option `web::h2`:
   reads and writes, so that a client which takes its answer a byte at a time cannot hold
   the server.
 
-HTTP/3 with the option `web::h3`, on one core so far:
+HTTP/3 with the option `web::h3`:
 
 - **27.** It is served beside the versions over TCP, never alone: at the UDP port of the
   same number, with the certificate of `web::https`, and each answer over TCP names it
@@ -169,11 +169,12 @@ HTTP/3 with the option `web::h3`, on one core so far:
 - **28.** Limits, times, password, refusals, lines and the end are those of the other
   versions, and connections and requests of all count together. A request has a handler
   object of its own (`http3`'s `for_one`), as over HTTP/2.
-- **29.** On more than one core it is refused at the start, instead of being served by one
-  of them in silence. The places of its connections are taken as clients come, and no
-  number bounds them but `web::limits::connections`. Under that limit a connection whose
-  client has not proven its address gives way to a client over TCP: one that is closed
-  already first, and else the oldest handshake, whose client is told so.
+- **29.** On more than one core of a computer without an operating system it is refused at
+  the start, instead of being served by one of them in silence. The places of its
+  connections are taken as clients come, and no number bounds them but
+  `web::limits::connections`. Under that limit a connection whose client has not proven
+  its address gives way to a client over TCP: one that is closed already first, and else
+  the oldest handshake, whose client is told so.
 
 On a computer without an operating system:
 
@@ -194,6 +195,32 @@ On a computer without an operating system:
   The alternative, every part to every core, joined a stranger's fragments on each.
 - **34.** A failure crosses cores as its kind, code, domain and a bounded text, and is
   thrown anew: an exception cannot leave its core there.
+
+HTTP/3 on every core of Linux and Windows:
+
+- **35.** Each core has a socket of its own at the one UDP port, and an endpoint of its
+  own behind it (`bind_beside`). The system chooses the socket by a hash of both addresses
+  and ports: Linux among sockets with `SO_REUSEPORT`, Windows by processor, so that there
+  a core has the sockets of several processors. No datagram goes from core to core. On
+  Windows this assumes a card whose receive scaling keeps a flow at its processor and
+  counts UDP ports in its hash. No real card has been tried: a flow that moves loses its
+  connection, and without the ports all clients of one address are one core's.
+- **36.** The hash divides anew when a socket comes or goes. So no core answers before all
+  have theirs, for a second at most, and what came earlier is dropped, for its sender
+  would hear two servers. At the end each core keeps its socket until the last one has
+  answered. A core that comes late or ends alone costs others some clients, and the README
+  says so.
+- **37.** `web::limits::connections` counts all cores and versions together, at the moment
+  when a client has proven its address: of two that take the last place on two cores at
+  once one is refused after its handshake, before a request of it runs. Handshakes that
+  proved nothing are counted by each core alone, 256 before it asks for a proof; those
+  beyond the limit give way to the next client with a proof.
+- **38.** A client whose address or port changes usually comes to a core that does not
+  know it, and connects again. The server says beforehand that a client is not to move
+  (`disable_active_migration`), and does not hear one that did, on the same core either:
+  what happens does not depend on the hash. The alternative, to pass such datagrams to the
+  core that has the connection, is written on the branch `http3-cores` with a ring for
+  each pair of cores, and waits for the numbers of the first benchmark.
 
 What of decision 0029 is amended, for hosted programs that run this way:
 
@@ -224,7 +251,9 @@ What of decision 0029 is amended, for hosted programs that run this way:
   connections a second does one accepting thread take?
 - **Open:** a signal between cores, for a server's event streams: an item of batch 7.
 - An object given as const goes to handlers that take it as const, in `web`'s router too.
-- Not built yet: HTTP/3 on several cores.
+- Not built yet: HTTP/3 on several cores without an operating system.
+- For HTTP/3 the measure of the Context is not met in one case: a client whose address
+  changes notices, since it has to connect again (item 38).
 - UDP doesn't say that a client is gone. So the server asks each quiet client that has a
   request open, three times a minute by default, and ends the connection of one that has
   not answered for a minute.
@@ -273,6 +302,9 @@ What of decision 0029 is amended, for hosted programs that run this way:
   sockets of Linux and Windows, `web_server_h3_system_test`; in `http3`
   `http3_for_one_test`. The benchmark's shop passes both parts of
   `benchmarks/suite/conformance.py` over HTTP/3 on Linux, asked by curl.
+- For items 35 to 38 `web_server_h3_cores_test` on made-up cores, and the benchmark's
+  shop, which passes both parts of `conformance.py` over HTTP/3 on three processors of
+  Linux and of Windows.
 - Two fresh readers, one of the design and one of the hand-over, whose findings changed
   both.
 - A quiet run on 2026-12-29 on up to 4 processors of the same computer, each a physical

@@ -1,5 +1,6 @@
 // The server endpoint: routing, Version Negotiation, Retry and stateless resets.
 #include <algorithm>
+#include <optional>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/hmac.hpp>
 #include <vtr/crypto/sha2.hpp>
@@ -302,8 +303,8 @@ connection* endpoint::retire_closing(instant now) noexcept {
   return &c;
 }
 
-endpoint::gave_way endpoint::slot_for(bool address_validated, instant now,
-                                      std::span<std::byte> farewell) noexcept {
+gave_way endpoint::slot_for(bool address_validated, instant now,
+                            std::span<std::byte> farewell) noexcept {
   if (count(place::free) != 0)
     return {.conn = list(place::free).front().of};
   // Next, the slot of a connection that has closed: one that nobody proved, then one whose
@@ -315,24 +316,44 @@ endpoint::gave_way endpoint::slot_for(bool address_validated, instant now,
   return address_validated ? end_unproven(now - unproven_for, now, farewell) : gave_way{};
 }
 
-endpoint::gave_way endpoint::end_unproven(instant latest, instant now,
-                                          std::span<std::byte> farewell) noexcept {
+void endpoint::refuse(connection& conn) noexcept { conn.fail(transport_error::connection_refused); }
+
+bool endpoint::gives_way(const connection& c, instant latest) const noexcept {
+  if (c.state() != conn_state::handshaking)
+    return true;
+  // Without a limit nothing says when it began, and nothing else would end it.
+  const instant end = c.handshake_deadline_;
+  return latest != instant::min() &&
+         (end == instant::max() || end - cfg_.connection.handshake_timeout <= latest);
+}
+
+gave_way endpoint::end_unproven(instant latest, instant now,
+                                std::span<std::byte> farewell) noexcept {
   if (list(place::unvalidated).empty())
     return {};
   connection& c = *list(place::unvalidated).front().of;
   gave_way out{.conn = &c, .to = c.peer_address()};
+  if (!gives_way(c, latest))
+    return {};
   if (c.state() == conn_state::handshaking) {
-    // Without a limit nothing says when it began, and nothing else would end it.
-    const instant end = c.handshake_deadline_;
-    if (latest == instant::min() ||
-        (end != instant::max() && end - cfg_.connection.handshake_timeout > latest))
-      return {};
     c.fail(transport_error::connection_refused, 0);
     out.size = c.closing_datagram(farewell, now);
   }
   ++stats_.evicted;
   c.reset();
   return out;
+}
+
+gave_way endpoint::end_for_memory(instant now, std::span<std::byte> farewell) noexcept {
+  gave_way last;
+  for (bool live = false; !live && !list(place::unvalidated).empty();) {
+    live = list(place::unvalidated).front().of->state() == conn_state::handshaking;
+    const gave_way next = end_unproven(now - unproven_for, now, farewell);
+    if (next.conn == nullptr)
+      break;
+    last = next;
+  }
+  return last;
 }
 
 std::size_t endpoint::make_token(const path_address& client, std::span<const std::byte> odcid,
@@ -534,29 +555,37 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
   }
   gave_way slot = slot_for(info.address_validated, now, reply);
   begun did = slot.conn != nullptr ? begin(*slot.conn, info, from, now) : begun::no;
+  bool may_wait = slot.conn == nullptr; // for the unproven ones, which can give way later
   if (did == begun::no_memory) {
-    // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'): the
-    // same rule as for slots.
+    // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'), or no
+    // room under the tls_factory's limit: the same rule as for slots.
     if (!info.address_validated) {
       out.reply = retry(h, from, now, reply);
       return out;
     }
-    slot = end_unproven(now - unproven_for, now, reply);
-    if (slot.conn != nullptr)
+    const std::optional<gave_way> last = cfg_.tls.make_room != nullptr
+                                             ? cfg_.tls.make_room(cfg_.tls.ctx, *this, now, reply)
+                                             : end_for_memory(now, reply);
+    may_wait = last.has_value();
+    if (may_wait && last->conn != nullptr) {
+      slot = *last;
       did = begin(*slot.conn, info, from, now);
+    }
   }
+  out.reply = slot.size;
+  if (slot.size != 0)
+    out.evicted = slot.to;
   if (did == begun::yes) {
     slot.conn->receive(d, from, 0, now);
     ++stats_.accepted;
     out.conn = slot.conn;
     out.accepted = true;
-    out.reply = slot.size;
-    if (slot.size != 0)
-      out.evicted = slot.to;
     return out;
   }
-  if (slot.conn == nullptr && info.address_validated && !list(place::unvalidated).empty()) {
-    ++stats_.put_off; // no answer: the client sends its Initial again (unproven_for)
+  if (info.address_validated &&
+      (slot.size != 0 || (may_wait && !list(place::unvalidated).empty()))) {
+    // No answer: the client sends its Initial again (unproven_for). Who gave way hears of it.
+    ++stats_.put_off;
     return out;
   }
   ++stats_.refused;

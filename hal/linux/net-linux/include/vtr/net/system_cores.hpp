@@ -68,6 +68,13 @@ struct linux_cores {
   }
   static void drop(passed one) noexcept;
 
+  using shared_socket = system_socket;
+  static shared_socket bind_shared(system_network& net, const io::ipv6_endpoint& at,
+                                   std::size_t /*core*/, std::size_t cores) {
+    return net.bind(at,
+                    cores > 1 ? system_socket::sharing::with_cores : system_socket::sharing::alone);
+  }
+
   class door {
   public:
     // Throws: as system_network::listen.

@@ -138,8 +138,12 @@ public:
   using recv_ops = uring::detail::raising<detail::receive_ops, &io::is_datagram_outcome>;
   using send_ops = uring::detail::raising<detail::send_ops, &io::is_datagram_outcome>;
 
+  // Whether other sockets of this user's programs that say `with_cores` too may have the port
+  // (SO_REUSEPORT): the kernel gives each sender to one of them by a hash of both addresses.
+  enum class sharing : bool { alone, with_cores };
   // As uring::udp6_socket::bind; `ipv6` and what it throws besides as system_listener's.
-  system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at);
+  system_socket(uring::ring& on, bool ipv6, const io::ipv6_endpoint& at,
+                sharing who = sharing::alone);
 
   io::slot_awaiter<recv_ops> receive_from(vtr::lease buffer, io::cancel_token stop = {}) noexcept {
     return {socket_.owner(), std::move(buffer), socket_.fd(), stop};

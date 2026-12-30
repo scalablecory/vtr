@@ -169,6 +169,28 @@ TEST_CASE("quic endpoint: a refused client gets CONNECTION_REFUSED in an Initial
            static_cast<std::uint64_t>(transport_error::connection_refused));
 }
 
+TEST_CASE("quic endpoint: refuse ends a connection that it took, and its client hears that "
+          "the server takes no new one") {
+  rig r;
+  client_side a(24), b(25);
+  std::array<std::byte, 1500> reply{};
+  auto d = a.first(r.now), other = b.first(r.now);
+  const auto taken = r.ep->receive(d, addr(1, 1), r.now, reply);
+  REQUIRE(taken.accepted);
+  REQUIRE(r.ep->receive(other, addr(1, 2), r.now, reply).accepted);
+  endpoint::refuse(*taken.conn);
+  CHECK(taken.conn->state() == conn_state::closing);
+  CHECK(r.c2.state() == conn_state::handshaking);
+  const auto last = taken.conn->send(reply, r.now);
+  REQUIRE(last.size > 0);
+  a.c.receive(std::span(reply.data(), last.size), addr(2, 443), 0, r.now);
+  CHECK(a.c.state() == conn_state::draining);
+  CHECK(!a.c.close_reason().local);
+  CHECK(!a.c.close_reason().app);
+  CHECK_EQ(a.c.close_reason().code,
+           static_cast<std::uint64_t>(transport_error::connection_refused));
+}
+
 TEST_CASE("quic endpoint: Version Negotiation for an unknown version, only for 1200 bytes") {
   rig r;
   std::vector<std::byte> d(1200);

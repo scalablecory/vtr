@@ -27,8 +27,8 @@ namespace shop {
 
 struct options {
   std::string_view listen; // "127.0.0.1:8080"
-  // Two more addresses, or empty: HTTP/1.1 and HTTP/2 by TLS, on one core with HTTP/3 beside them,
-  // and the first two without TLS.
+  // Two more addresses, or empty: HTTP/1.1 and HTTP/2 by TLS, with HTTP/3 beside them (an image on
+  // one core), and the first two without TLS.
   std::string_view listen_tls, listen_h2c;
   // The PEM files for it, or their texts for a machine without files.
   std::string_view certificate, key;
@@ -70,8 +70,8 @@ task<void> serve(Network& net, services& with, post_office& others,
                              versions..., web::https{.credentials = credentials<Network>(asked)},
                              end);
     };
-    // web::h3 serves on one core so far.
-    if constexpr (requires { net.core(); })
+    // An image has web::h3 on one core so far.
+    if constexpr (requires { net.core(); } && !requires { &Network::bind_beside; })
       if (net.core().count() != 1)
         return speaks(web::h2{});
     return speaks(web::h2{}, web::h3{});

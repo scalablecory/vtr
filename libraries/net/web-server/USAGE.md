@@ -860,9 +860,12 @@ $ fg
   such a server all the same: `curl --http3-only --insecure` and its address.
 - **curl needs HTTP/3 built in,** which the one of many systems has not: `curl --version`
   lists `HTTP3` among its features when it has.
-- **On one core for now,** and for as many connections as there is memory for: each takes
-  some 110 KiB, 1.1 GB for 10,000 clients. `web::limits{.connections = 50}` lets 50 in,
-  over all versions together.
+- **Each connection takes some 110 KiB,** 1.1 GB for 10,000 clients, and there are as many
+  as there is memory for. `web::limits{.connections = 50}` lets 50 in, over all versions
+  together.
+- **On [every core](#use-every-core) it works too,** on Linux and Windows. A telephone
+  that changes from the Wi-Fi to its mobile network then has to connect again, which its
+  browser does by itself after a wait.
 
 ## Use every core
 
@@ -1066,8 +1069,6 @@ accounts are yours to write, with a filter.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "HTTP/3 on more than one core" breaks 4: a server for many people has to choose between
-  HTTP/3 and its other cores. Wanted: both.
 - "A certificate is read once" breaks 4: every new one, each 60 days or so, takes a
   restart. Wanted: the server looks at the files again by itself.
 - "Without memory for a frame of its sender the program ends," breaks 2: over https a full

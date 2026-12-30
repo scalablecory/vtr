@@ -64,7 +64,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
 - `include/vtr/http3/connection.hpp`: `config`, `event`, `stats`, `server_connection`.
 - `include/vtr/http3/server.hpp`: `server_config`, `server_stats`, `server` (the handler
   kinds over `quic::driver`; `serve` with a watch called after each connection's turn,
-  and after its packets went when the watch has `sent`; a handler with
+  before it when the watch has `may_go_on`, which can refuse a client, and after its
+  packets went when it has `sent`; a handler with
   `stream_started(connection, stream)` is told each call's connection).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
@@ -242,7 +243,7 @@ What each test checks is in `tests/README.md`.
   before their type and their credit given back, QPACK streams given no credit, the
   peer's section limit, 100-continue), QPACK both ways, responses whole and in
   steps, pulled bodies, the heap refusing each take, a lossy link.
-- `http3_server_test` (31 cases, over the simulator's datagrams): each handler kind, a
+- `http3_server_test` (32 cases, over the simulator's datagrams): each handler kind, a
   HEAD and a 304 whose handler wrote a body answered with their heads alone, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.

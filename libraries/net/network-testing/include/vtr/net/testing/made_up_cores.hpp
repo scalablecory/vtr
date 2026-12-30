@@ -19,6 +19,7 @@
 #include <deque>
 #include <exception>
 #include <expected>
+#include <functional>
 #include <list>
 #include <optional>
 #include <span>
@@ -38,6 +39,7 @@
 #include <vtr/net/network.hpp>
 #include <vtr/net/run_cores.hpp>
 #include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/net/testing/made_up_shared_socket.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/time.hpp>
 
@@ -109,6 +111,11 @@ struct made_up_system {
     made_up_stream it = std::move(*thing.stream);
     delete thing.stream;
     return it;
+  }
+  using shared_socket = made_up_shared_socket;
+  static shared_socket bind_shared(made_up_core& /*net*/, const io::ipv6_endpoint& at,
+                                   std::size_t /*core*/, std::size_t /*cores*/) {
+    return {*machine, at};
   }
   static void drop(passed thing) noexcept {
     thing.stream->abort();
@@ -201,6 +208,8 @@ class made_up_cores {
 public:
   made_up_cores(made_up_network& machine, std::size_t cores) : machine_(&machine), of_(cores) {
     system::failures.clear(); // of a test before
+    detail::made_up_udp_ports::hash = {};
+    detail::made_up_udp_ports::shown.clear();
   }
   made_up_cores(const made_up_cores&) = delete;
   made_up_cores& operator=(const made_up_cores&) = delete;
@@ -212,6 +221,16 @@ public:
   }
   // The core's program begins only after that time.
   void starts_late(std::size_t core, time::duration after) { of_.at(core).starts_after = after; }
+  // Which core hears a sender at a UDP port of all: the one with the number hash % cores, in the
+  // order in which they bound. Without this the hash is the sender's port.
+  static void udp_hash(std::function<std::size_t(const io::ipv6_endpoint&)> hash) {
+    detail::made_up_udp_ports::hash = std::move(hash);
+  }
+  // From now on what comes there from a port of this machine shows another one, as when a router
+  // forgets which one it had given; what goes to the old one is lost.
+  static void udp_port_changes(std::uint16_t from, std::uint16_t to) {
+    detail::made_up_udp_ports::shown[from] = to;
+  }
   // The next accept fails so, for all that a program can see.
   void next_accept_fails(io::error why) { system::failures.push_back(why); }
 
@@ -248,6 +267,7 @@ public:
     nets.clear();
     all.close_all();
     exec::event_loop(loop, [&] { return !loop.has_ready(); }, *machine_);
+    detail::made_up_udp_ports::all.clear();
     all.rethrow();
   }
 

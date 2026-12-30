@@ -1,17 +1,22 @@
 // web::serve with web::h3 on this system's sockets, on 127.0.0.1 at a port that is free: with
-// net::run, and with net::run_on_every_core where that is given one core.
+// net::run, and with net::run_on_every_core on one core and on several.
 #include "quic_caller.hpp"
+#include <atomic>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <random>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/coro/when_all_range.hpp>
 #include <vtr/net/system_cores.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/testing/testing.hpp>
@@ -29,6 +34,12 @@ std::string_view hello(const house&) { return "hello"; }
 const std::string large(300000, 'l'); // more than any buffer on the way
 std::string_view long_story(const house&) { return large; }
 struct api : web::routes<web::get<"/", hello>, web::get<"/long", long_story>> {};
+// One for each core.
+struct desk {
+  char number;
+};
+std::string_view which(const desk& mine) { return {&mine.number, 1}; }
+struct which_api : web::routes<web::get<"/which", which>> {};
 
 // A folder for the server's key, which goes at the end.
 struct folder {
@@ -117,4 +128,80 @@ TEST_CASE("web server h3: a program for every core has it on a machine with one"
   CHECK_EQ(saw.connected, 3);
   CHECK_EQ(saw.hellos, 54);
   CHECK_EQ(saw.stories, 6);
+}
+
+namespace {
+
+// Many clients of the first core at once, and what they have heard.
+constexpr int clients = 48, requests_of_each = 5;
+struct heard {
+  std::atomic<std::uint16_t> port = 0;
+  int answered = 0, heard_two = 0;
+  std::set<std::string> cores;
+};
+heard many; // the program captures nothing
+
+template <class Network>
+task<void> many_ask(Network& net, std::string path) {
+  while (many.port == 0 && !net.core().stop().requested())
+    (void)co_await net.loop().sleep_for(time::milliseconds(1));
+  using caller = quic_caller::line_to<Network>;
+  std::vector<std::unique_ptr<caller>> all;
+  io::cancel_source enough;
+  const exec::executor::deadline limit(net.loop(), enough, net.loop().now() + time::seconds(20));
+  std::vector<task<void>> runs;
+  for (int i = 0; i < clients; ++i) {
+    auto& one = *all.emplace_back(std::make_unique<caller>(net, certificate_in(path)));
+    for (int each = 0; each < requests_of_each; ++each) {
+      http3::testing::exchange it;
+      it.path = "/which";
+      it.authority = "localhost";
+      one.app.requests.push_back(it);
+    }
+    runs.push_back(one.run(many.port, enough.token()));
+  }
+  co_await when_all(std::move(runs));
+  for (const auto& one : all) {
+    std::set<std::string> its;
+    for (const auto& it : one->app.requests) {
+      many.answered += it.status == 200 ? 1 : 0;
+      its.insert(it.response_body);
+    }
+    many.heard_two += its.size() == 1 ? 0 : 1;
+    many.cores.merge(its);
+  }
+  net.core().end_all();
+}
+
+} // namespace
+
+TEST_CASE("web server h3: on several cores each of many clients is answered by one core") {
+  if (net::usable_cores() < 2)
+    SKIP("one processor here");
+  const folder kept;
+  const std::string key = kept.key();
+  net::run_on_every_core(
+      net::at_most{4},
+      [](auto& net, const std::string& path) -> task<void> {
+        const desk mine{static_cast<char>('0' + net.core().index())};
+        const web::tells hears{[](std::string_view text) noexcept {
+          const auto colon = text.rfind(':');
+          std::uint16_t found = 0;
+          if (text.starts_with("serving on ") && colon != text.npos)
+            std::from_chars(text.data() + colon + 1, text.data() + text.size(), found);
+          if (found != 0)
+            many.port = found;
+        }};
+        std::vector<task<void>> parts;
+        parts.push_back(web::serve<which_api>(net, mine, web::port{0}, hears,
+                                              web::https{.credentials = web::kept_in(path)},
+                                              web::h3{}));
+        if (net.core().first())
+          parts.push_back(many_ask(net, path));
+        co_await when_all(std::move(parts));
+      },
+      key);
+  CHECK_EQ(many.answered, clients * requests_of_each);
+  CHECK_EQ(many.heard_two, 0);
+  CHECK(many.cores.size() >= 2);
 }

@@ -15,6 +15,14 @@
 //   | proven, in its closing period      | no     | it ends by itself; those beyond as many  |
 //   |                                    |        | as the limit count                       |
 //
+// On several cores the limit counts what clients of all cores have proven, and those over TCP. The
+// handshakes that proved nothing are beside it, each core's its own, and get in while there is
+// room for them too; who proves its address when another core has taken the last place is refused
+// then (CONNECTION_REFUSED). When other cores take places, those here are more than there is room
+// for: as many as that takes give way to the next client who has proven its address, and none
+// when all of them would not be enough. One datagram answers that client's, so the last of them
+// is told, and the others find out as one does whose CONNECTION_CLOSE is lost.
+//
 // So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven
 // connections that proved nothing, closed or not, each new client is asked to prove its address
 // first (Retry), so they take no more memory than that many places.
@@ -22,6 +30,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -30,6 +39,7 @@
 #include <vtr/quic/endpoint.hpp>
 #include <vtr/quic/tls_adapter.hpp>
 #include <vtr/tls/provider.hpp>
+#include <vtr/web/detail/many_cores.hpp>
 #include <vtr/web/detail/own_identity.hpp>
 #include <vtr/web/detail/serving.hpp>
 
@@ -52,9 +62,10 @@ public:
   static constexpr std::size_t kept_free = 32;
 
   // `most`: web::limits::connections. All arguments but that outlive it. Throws: out_of_space, when
-  // there is not even memory for one place.
+  // there is not even memory for one place. `of_all`, for a server on every core: `most` is of all
+  // its cores together, and `may_go_on` and `turned` hear of each turn.
   quic_places(const session::config& tls, quic::connection_pools& pools, const serving& all,
-              unsigned most);
+              unsigned most, server_of_all* of_all = nullptr);
   quic_places(const quic_places&) = delete;
   quic_places& operator=(const quic_places&) = delete;
   // After the endpoint.
@@ -64,7 +75,7 @@ public:
   [[nodiscard]] std::span<quic::connection* const> slots() const noexcept {
     return {table_.connections, used_};
   }
-  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done}; }
+  [[nodiscard]] quic::tls_factory factory() noexcept { return {this, &make, &done, &make_room}; }
   void serves(quic::endpoint& ep) noexcept { ep_ = &ep; }
 
   // Its connections that count (this header's comment).
@@ -73,10 +84,15 @@ public:
   [[nodiscard]] std::size_t unproven() const noexcept {
     return ep_ == nullptr ? 0 : ep_->unproven();
   }
-  quic::endpoint::gave_way drop_unproven(time::instant now,
-                                         std::span<std::byte> farewell) noexcept {
+  quic::gave_way drop_unproven(time::instant now, std::span<std::byte> farewell) noexcept {
     return ep_->drop_unproven(now, farewell);
   }
+  // As http3::server's watch, where cores share the limit. Before a turn of one of them: one that
+  // has proven its address has a place among those of all from now on, or is refused, before a
+  // request of its client reaches a handler: that client asks again elsewhere. After the turn: one
+  // that has closed gives its place back.
+  [[nodiscard]] bool may_go_on(const quic::connection& its) noexcept;
+  void turned(const quic::connection& its) noexcept;
   // How many connections there were when a client was refused since there was no memory for one
   // more, at the time when they were most; else 0.
   [[nodiscard]] std::size_t short_at() const noexcept;
@@ -88,8 +104,9 @@ private:
         : conn(kept.memory(pools)), room(static_cast<lease&&>(in)) {}
     storage kept;
     quic::connection conn;
-    lease tls;  // its session, while the handshake lasts
-    lease room; // this object's own memory
+    lease tls;           // its session, while the handshake lasts
+    lease room;          // this object's own memory
+    bool counts = false; // it has one of of_all_'s places
   };
   // By number: the places, null where there is none, and the numbers under used_ that have none.
   struct table {
@@ -103,10 +120,17 @@ private:
   // limit is reached or there is no memory.
   static quic::tls_session* make(void* self, std::size_t index) noexcept;
   static void done(void* self, std::size_t index) noexcept;
+  static std::optional<quic::gave_way> make_room(void* self, quic::endpoint& ep, time::instant now,
+                                                 std::span<std::byte> farewell) noexcept;
+  // How many of the unproven() have to end before the limit lets one more in.
+  [[nodiscard]] std::size_t too_many() const noexcept;
   bool enlarge_table() noexcept;
   static void give(const table& old) noexcept;
   bool add_place() noexcept;
   static void end(place& one) noexcept;
+  // What a new one is held against most_ with.
+  [[nodiscard]] std::uint64_t with_others() const noexcept;
+  void leaves(place& one) noexcept; // gives its place among those of all back
   // One client more is about to have a place: the free ones that it leaves are enough and not many.
   // False when it would have the last one, since there is no memory. That one is given to
   // nobody: without a free slot the endpoint asks for no session, and nothing here would run and
@@ -117,6 +141,7 @@ private:
   quic::connection_pools* pools_;
   const serving* all_;
   unsigned most_;
+  server_of_all* of_all_;
   paged_buffer_pool<> rooms_, sessions_;
   table table_;
   std::size_t used_ = 0, holes_ = 0;
