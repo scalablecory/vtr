@@ -292,7 +292,8 @@ public:
       const time::instant enough = loop.now() + for_who_starts;
       while (!others.all_over_quic() && !all.ending.requested() && loop.now() < enough)
         (void)co_await loop.sleep_for(time::milliseconds(1), all.ending.token());
-      if (others.cores_over_quic() > here.before() + 1)
+      // Also the last one here: another may have opened its socket after this one did.
+      if (others.cores_over_quic() > 1)
         co_await forget_early_ones(loop, all);
       co_await serve(net, who, chance, cpu, all, handler, tell);
     }

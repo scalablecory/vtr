@@ -1,6 +1,8 @@
 // A UDP port that several cores of a made-up machine have (net::on_core::bind_beside): each has a
 // socket of its own there, and who sends is given to one of them by a hash of the address, as on
-// Linux and Windows. When a socket comes or goes the senders are divided anew, as on Linux.
+// Linux and Windows. When a socket comes or goes the senders are divided anew, as on Linux. That a
+// datagram reached nobody is told to the socket that sent, or to a later sender when two sent at
+// the same moment.
 //
 // Not modelled: Windows' several sockets for each core, a full socket (nothing is lost here), and
 // another program that shares the port.
@@ -50,6 +52,8 @@ public:
   member& join();
   void leave(member& one) noexcept; // the last one closes the port
   [[nodiscard]] made_up_socket& socket() noexcept { return socket_; }
+  // For a datagram that `one` sends.
+  made_up_socket& sends(member* one) noexcept;
 
 private:
   static task<void> take(made_up_udp_port& me);
@@ -57,6 +61,7 @@ private:
   made_up_socket socket_;
   std::list<member> all_;       // also those that have left, for who still waits there
   std::vector<member*> here_;   // in the order in which they came
+  member* sent_last_ = nullptr; // of all_
   std::vector<std::byte> room_; // of the receive
   task<void> takes_;
 };
@@ -111,7 +116,7 @@ public:
   }
   auto send_to(vtr::lease data, const io::ipv6_endpoint& to, io::cancel_token stop = {}) {
     const std::uint16_t own = detail::made_up_udp_ports::own_of(to.port());
-    return port_->socket().send_to(std::move(data), {to.address(), own}, stop);
+    return port_->sends(mine_).send_to(std::move(data), {to.address(), own}, stop);
   }
   [[nodiscard]] io::ipv6_endpoint local_endpoint() const noexcept {
     return port_->socket().local_endpoint();

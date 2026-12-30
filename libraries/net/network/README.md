@@ -148,10 +148,11 @@ could not tell them from a sleeping coroutine of the program's.
   made does not compile.
 - `network_dealing_test` (27 cases): how connections are dealt out to cores, also beside a
   plain model and between threads with two ports. `network_dealing_model_test` (9 cases):
-  every schedule of a few steps loses nothing. `network_doors_test` (6 cases): where the
+  every schedule of a few steps loses nothing. `network_doors_test` (8 cases): where the
   thread that accepts sleeps, the port that its line names, and a port that cannot be
-  opened. `network_doors_memory_test` (2 cases): memory
-  refused at each step of opening one, and a thread that accepts without asking for any.
+  opened, of TCP or UDP, which one core tells. `network_doors_memory_test` (2 cases):
+  memory refused at each step of opening one, and a thread that accepts without asking for
+  any.
 - `network_passing_test` (8 cases) and `network_passing_model_test` (3 cases): datagrams
   between cores arrive once and whole, or are dropped and counted, and wake who sleeps.
 - `network_first_runs`: the example, whose server starts late.

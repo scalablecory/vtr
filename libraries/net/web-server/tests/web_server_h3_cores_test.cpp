@@ -1,12 +1,14 @@
 // web::serve with web::h3 on every core of a made-up machine: one UDP port, whose clients are
 // divided between the cores by their addresses. With this system's sockets and threads:
 // web_server_h3_system_test.cpp.
-#include "http3_caller.hpp"
+#include "quic_crowd.hpp"
 #include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -15,6 +17,7 @@
 #include <vtr/sync/guarded.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h3.hpp>
+#include <vtr/web/password.hpp>
 #include <vtr/web/serve_error.hpp>
 
 using namespace lamp_house;
@@ -141,6 +144,90 @@ TEST_CASE("web server h3 cores: when all cores take the last places at once, the
         as_it_is, kept, web::h3{}, web::limits{.connections = most});
     REQUIRE(at.got.size() == 16U);
     CHECK_EQ(answered(at), 2 * static_cast<std::ptrdiff_t>(most));
+  }
+}
+
+TEST_CASE("web server h3 cores: who is refused at the limit had nothing done, also when its "
+          "request came with the end of its handshake") {
+  // The client repeats what was refused, and it would be done twice.
+  for (const std::size_t cores : {1U, 4U})
+    for (const unsigned most : {1U, 3U, 5U}) {
+      world at;
+      play_on(
+          cores, at,
+          [](world& on) -> task<void> {
+            std::vector<std::vector<http3::testing::exchange>> came(8);
+            std::vector<task<void>> all;
+            for (auto& to : came)
+              all.push_back(
+                  [](world& of, std::vector<http3::testing::exchange>& its) -> task<void> {
+                    std::vector<wanted> one(1);
+                    one[0].path = "/count";
+                    one[0].method = "POST";
+                    its = co_await ask_over_quic(of.net, std::move(one), 5_s);
+                  }(on, to));
+            co_await when_all(std::move(all));
+            for (const auto& its : came)
+              if (with_status(its, 200) != 0)
+                on.got.push_back(its[0].response_body);
+            on.stop();
+          },
+          as_it_is, kept, web::h3{}, web::limits{.connections = most});
+      CHECK_EQ(at.got.size(), std::size_t{most});
+      CHECK_EQ(at.home.with([](lamps& it) { return it.asked; }), static_cast<int>(most));
+    }
+}
+
+TEST_CASE("web server h3 cores: forged datagrams at one core keep no client out while there is "
+          "room under the limit") {
+  // 40 places: at core 1 forged ones have taken what they can, then 20 clients come to core 0.
+  for (const forged what : {forged::opens, forged::closes}) {
+    world at;
+    static forged how;
+    static std::size_t asked_first, to;
+    static std::map<std::uint16_t, std::size_t> goes;
+    how = what;
+    asked_first = 0;
+    to = 1;
+    goes.clear();
+    play_on(
+        2, at,
+        [](world& on) -> task<void> {
+          made_up_cores::udp_hash([](const io::ipv6_endpoint& from) {
+            return goes.try_emplace(from.port(), to).first->second;
+          });
+          (void)co_await on.sleep(5_ms);
+          quic_crowd in(certificate_in(file_of(on.net)));
+          asked_first = co_await send_forged(on.net, in, 45, how);
+          to = 0;
+          io::cancel_source enough;
+          std::vector<std::unique_ptr<quic_guest>> guests;
+          std::vector<task<void>> all;
+          for (int i = 0; i < 20; ++i) {
+            guests.push_back(std::make_unique<quic_guest>(in));
+            guests.back()->ask();
+            all.push_back(guests.back()->run(on.net, 8080, enough.token()));
+          }
+          all.push_back([](world& of, const std::vector<std::unique_ptr<quic_guest>>& there,
+                           io::cancel_source& over) -> task<void> {
+            (void)co_await of.sleep(1_s);
+            CHECK(std::ranges::all_of(there, [](const auto& one) {
+              return one->connection().state() == quic::conn_state::established;
+            }));
+            to = 1;
+            for (int i = 0; i < 22; ++i) // two more than there are places
+              of.got.push_back(co_await asks(of, "/slow", 1_s));
+            co_await ask_at_once(of, 22, "/slow", 3_s);
+            over.request_cancel();
+          }(on, guests, enough));
+          co_await when_all(std::move(all));
+          on.stop();
+        },
+        as_it_is, kept, web::h3{}, web::limits{.connections = 40});
+    CHECK(asked_first >= 5); // the others are more than half of the places
+    REQUIRE(at.got.size() == 44U);
+    CHECK_EQ(std::ranges::count(std::span(at.got).first(22), "1"), 22);
+    CHECK_EQ(std::ranges::count(std::span(at.got).last(22), "1"), 20);
   }
 }
 
@@ -279,6 +366,42 @@ TEST_CASE("web server h3 cores: nobody is answered before all cores have their s
       [](made_up_cores& on) { on.starts_late(2, 310_ms); }, kept, web::h3{});
   CHECK_EQ(answered(at), 6);
   CHECK_EQ(took, "after the last");
+}
+
+TEST_CASE(
+    "web server h3 cores: what came before the last socket was there is dropped by each core, "
+    "in whatever order they are ready") {
+  // The client's first datagram comes to core 1, and from the third socket on it is core 2's.
+  // Core 0 makes the password and waits for the lock of its file. The others look for it each
+  // millisecond: core 2, the last that opened its socket, does so before core 1, which is then the
+  // last that is ready.
+  world at;
+  const auto stops = [](world& on) -> task<void> {
+    on.stop();
+    co_return;
+  };
+  play_on(1, at, stops, as_it_is, kept, web::h3{}); // whose key the client knows
+  static std::uint16_t status;
+  static time::instant from;
+  from = at.net.loop().now();
+  made_up_network::others_have_secrets(true);
+  at.net.after(25_ms, [] { made_up_network::others_have_secrets(false); });
+  play_on(
+      3, at,
+      [](world& on) -> task<void> {
+        CHECK(on.net.loop().now() - from < 25_ms);
+        std::vector<wanted> one(1);
+        one[0].path = "/which";
+        status = (co_await ask_over_quic(on.net, std::move(one), 5_s))[0].status;
+        on.stop();
+      },
+      [](made_up_cores& on) {
+        made_up_cores::udp_hash([](const io::ipv6_endpoint&) { return 5U; });
+        on.starts_late(1, 5'700_us);
+        on.starts_late(2, 25'500_us);
+      },
+      kept, web::h3{}, web::password{.kept = web::kept_in("house.password")});
+  CHECK_EQ(status, 403U); // it has shown no password
 }
 
 TEST_CASE("web server h3 cores: a core that never comes holds the others up for a second") {

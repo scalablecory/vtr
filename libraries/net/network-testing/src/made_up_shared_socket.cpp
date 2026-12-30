@@ -52,17 +52,23 @@ task<void> made_up_udp_port::take(made_up_udp_port& me) {
     }
     if (me.here_.empty())
       co_return;
-    std::size_t hash = 0;
+    member* to = me.sent_last_; // an error is of a datagram that it sent
     if (next.what) {
       const io::ipv6_endpoint from = next.what->source;
       next.what->source = {from.address(), made_up_udp_ports::shown_of(from.port())};
-      hash = made_up_udp_ports::hash ? made_up_udp_ports::hash(next.what->source)
-                                     : next.what->source.port();
+      const std::size_t hash = made_up_udp_ports::hash ? made_up_udp_ports::hash(next.what->source)
+                                                       : next.what->source.port();
+      to = me.here_[hash % me.here_.size()];
     }
-    member& to = *me.here_[hash % me.here_.size()];
-    to.there.push_back(std::move(next));
-    to.waiting.wake_one();
+    if (to == nullptr || to->closed)
+      continue;
+    to->there.push_back(std::move(next));
+    to->waiting.wake_one();
   }
+}
+made_up_socket& made_up_udp_port::sends(member* one) noexcept {
+  sent_last_ = one;
+  return socket_;
 }
 
 namespace {

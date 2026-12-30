@@ -314,6 +314,11 @@ public:
   // timer or a wake, and the last one a timer's close adds) calls `watch.turned(conn)`,
   // which must be noexcept: what a host reads a connection's state from (its handshake's
   // start, confirmation or failure) with no hook in quic. `watch` must outlive the call.
+  // When the watch has `bool may_go_on(conn)`, noexcept too, that is called before each turn, for
+  // a host that decides whether it has room for a client that has just proven its address. False,
+  // once the host has ended the connection (quic::endpoint::refuse) and only until its handshake
+  // is over: no request of that client reaches the handler, also none that came with the end of
+  // the handshake.
   template <class Watch>
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop, Watch& watch);
   // As serve(ep, ending), for a handler with an object for each request, with a time for the last

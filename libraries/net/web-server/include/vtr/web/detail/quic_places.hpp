@@ -18,7 +18,10 @@
 // On several cores the limit counts what clients of all cores have proven, and those over TCP. The
 // handshakes that proved nothing are beside it, each core's its own, and get in while there is
 // room for them too; who proves its address when another core has taken the last place is refused
-// then (CONNECTION_REFUSED).
+// then (CONNECTION_REFUSED). When other cores take places, those here are more than there is room
+// for: as many as that takes give way to the next client who has proven its address. One datagram
+// answers that client's, so the last of them is told, and the others find out as one does whose
+// CONNECTION_CLOSE is lost.
 //
 // So datagrams with forged addresses keep nobody out, over TCP or QUIC. With most_unproven
 // connections that proved nothing, closed or not, each new client is asked to prove its address
@@ -59,7 +62,7 @@ public:
 
   // `most`: web::limits::connections. All arguments but that outlive it. Throws: out_of_space, when
   // there is not even memory for one place. `of_all`, for a server on every core: `most` is of all
-  // its cores together, and `turned` hears of each turn.
+  // its cores together, and `may_go_on` and `turned` hear of each turn.
   quic_places(const session::config& tls, quic::connection_pools& pools, const serving& all,
               unsigned most, server_of_all* of_all = nullptr);
   quic_places(const quic_places&) = delete;
@@ -84,8 +87,11 @@ public:
                                          std::span<std::byte> farewell) noexcept {
     return ep_->drop_unproven(now, farewell);
   }
-  // After a turn of one of them, where cores share the limit: one that has proven its address has a
-  // place among those of all from now on, or is refused. As http3::server's watch.
+  // As http3::server's watch, where cores share the limit. Before a turn of one of them: one that
+  // has proven its address has a place among those of all from now on, or is refused, before a
+  // request of its client reaches a handler: that client asks again elsewhere. After the turn: one
+  // that has closed gives its place back.
+  [[nodiscard]] bool may_go_on(const quic::connection& its) noexcept;
   void turned(const quic::connection& its) noexcept;
   // How many connections there were when a client was refused since there was no memory for one
   // more, at the time when they were most; else 0.

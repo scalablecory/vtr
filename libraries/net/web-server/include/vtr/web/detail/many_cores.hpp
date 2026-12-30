@@ -88,17 +88,15 @@ public:
   // clients anew when one of these sockets comes or goes.
   class over_quic {
   public:
-    explicit over_quic(server_of_all& all) noexcept
-        : all_(&all), before_(all.over_quic_.fetch_add(1, std::memory_order_relaxed)) {}
+    explicit over_quic(server_of_all& all) noexcept : all_(&all) {
+      all.over_quic_.fetch_add(1, std::memory_order_relaxed);
+    }
     over_quic(const over_quic&) = delete;
     over_quic& operator=(const over_quic&) = delete;
-    // How many cores had theirs before.
-    [[nodiscard]] unsigned before() const noexcept { return before_; }
     ~over_quic() { all_->over_quic_.fetch_sub(1, std::memory_order_relaxed); }
 
   private:
     server_of_all* all_;
-    unsigned before_;
   };
   [[nodiscard]] unsigned cores_over_quic() const noexcept {
     return over_quic_.load(std::memory_order_relaxed);

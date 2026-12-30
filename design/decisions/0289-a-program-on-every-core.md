@@ -201,7 +201,10 @@ HTTP/3 on every core of Linux and Windows:
 - **35.** Each core has a socket of its own at the one UDP port, and an endpoint of its
   own behind it (`bind_beside`). The system chooses the socket by a hash of both addresses
   and ports: Linux among sockets with `SO_REUSEPORT`, Windows by processor, so that there
-  a core has the sockets of several processors. No datagram goes from core to core.
+  a core has the sockets of several processors. No datagram goes from core to core. On
+  Windows this assumes a card whose receive scaling keeps a flow at its processor and
+  counts UDP ports in its hash. No real card has been tried: a flow that moves loses its
+  connection, and without the ports all clients of one address are one core's.
 - **36.** The hash divides anew when a socket comes or goes. So no core answers before all
   have theirs, for a second at most, and what came earlier is dropped, for its sender
   would hear two servers. At the end each core keeps its socket until the last one has
@@ -209,8 +212,9 @@ HTTP/3 on every core of Linux and Windows:
   says so.
 - **37.** `web::limits::connections` counts all cores and versions together, at the moment
   when a client has proven its address: of two that take the last place on two cores at
-  once one is refused after its handshake. Handshakes that proved nothing are counted by
-  each core alone, 256 before it asks for a proof.
+  once one is refused after its handshake, before a request of it runs. Handshakes that
+  proved nothing are counted by each core alone, 256 before it asks for a proof; those
+  beyond the limit give way to the next client with a proof.
 - **38.** A client whose address or port changes usually comes to a core that does not
   know it, and connects again. The server says beforehand that a client is not to move
   (`disable_active_migration`), and does not hear one that did, on the same core either:

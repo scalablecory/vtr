@@ -105,27 +105,35 @@ std::size_t quic_places::open() const noexcept {
 std::uint64_t quic_places::with_others() const noexcept {
   if (of_all_ == nullptr)
     return std::uint64_t{all_->connections} + open();
-  // Those that `turned` has given a place to are of_all_'s; here are the others of open().
+  // Those that `may_go_on` has given a place to are of_all_'s; here are the others of open().
   const std::size_t closing = ep_->closing();
   return std::uint64_t{of_all_->connections()} + unproven() + closing -
          std::min<std::size_t>(closing, most_);
 }
 
-void quic_places::turned(const quic::connection& its) noexcept {
-  if (of_all_ == nullptr || most_ == no_limit)
-    return;
+namespace {
+bool goes_on(const quic::connection& its) noexcept {
   using enum quic::conn_state;
-  const bool goes_on = its.state() == handshaking || its.state() == established;
+  return its.state() == handshaking || its.state() == established;
+}
+} // namespace
+
+bool quic_places::may_go_on(const quic::connection& its) noexcept {
+  if (of_all_ == nullptr || most_ == no_limit || !goes_on(its) || !its.address_validated())
+    return true;
   place& one = *table_.places[quic::endpoint::slot_of(its)];
-  if (!goes_on) {
-    leaves(one);
-  } else if (!one.counts && its.address_validated()) {
-    one.counts = of_all_->takes_connection(most_);
-    if (!one.counts) {
-      was_full_ = true;
-      quic::endpoint::refuse(one.conn);
-    }
+  if (one.counts)
+    return true;
+  one.counts = of_all_->takes_connection(most_);
+  if (!one.counts) {
+    was_full_ = true;
+    quic::endpoint::refuse(one.conn);
   }
+  return one.counts;
+}
+void quic_places::turned(const quic::connection& its) noexcept {
+  if (of_all_ != nullptr && !goes_on(its))
+    leaves(*table_.places[quic::endpoint::slot_of(its)]);
 }
 void quic_places::leaves(place& one) noexcept {
   if (std::exchange(one.counts, false))

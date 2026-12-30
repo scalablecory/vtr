@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `made_up_cores` has UDP ports that all cores share: `udp_hash` says which core hears a
   sender, and `udp_port_changes` is a router that forgets.
+- `made_up_network::others_have_secrets`: another program has the locks of the files with
+  secrets.
 Usage guide unchanged: it is for tests of a server that has such a port.
 - `made_up_network` (decision 0261): a network that a test makes up, for a program over
   `net::network`, with names, a clock, a date and an authority of its own.

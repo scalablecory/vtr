@@ -373,10 +373,11 @@ public:
   {
     const io::ipv6_endpoint where = at.local_endpoint();
     not_the_first_ = false;
-    if (all_ != nullptr)
-      all_->try_datagrams(
-          index_, at.port_of_all(), [&] { (void)below::bind(where); }, &not_the_first_);
-    return System::bind_shared(*this, where, index_, core().count());
+    const auto opened = [&] { return System::bind_shared(*this, where, index_, core().count()); };
+    if (all_ == nullptr)
+      return opened();
+    return all_->open_datagrams(
+        index_, at.port_of_all(), [&] { (void)below::bind(where); }, opened, &not_the_first_);
   }
   // As the system's network's, and for all cores: one that asks after another has heard of it, or
   // after core().end_all(), learns it at once.

@@ -41,7 +41,8 @@ namespace vtr::quic {
 
 // Makes the TLS session for the connection in `slot` (a fresh one each time the slot is
 // reused). Null: there is none for it now, so a client that has not proved its address is
-// asked to (a Retry), and one that has takes the place of one that has not, or is refused.
+// asked to (a Retry). For one that has, those that have not end one after the other, the oldest
+// first, until there is a session; else it is refused.
 struct tls_factory {
   void* ctx;
   tls_session* (*make)(void* ctx, std::size_t slot) noexcept;
@@ -135,7 +136,8 @@ public:
     std::size_t reply = 0;      // bytes in `reply` to send, back to the sender or to `evicted`
     bool accepted = false;      // conn is new
     // Set (host_len is not 0) when the reply is for another client, whose handshake ended so
-    // that this one has a slot: it may think that it is connected.
+    // that this one has a slot: it may think that it is connected. When several had to end (the
+    // TLS factory gave no session after the first), it is for the last of them.
     path_address evicted{};
   };
   // Handles one datagram from `from`. A reply (Version Negotiation, Retry, stateless

@@ -211,9 +211,12 @@ over TCP it does not. The cores wait for each other, for a second at most, befor
 first one answers over UDP, since the hash divides anew when a core opens its socket. At
 the end each keeps its socket until the last one is done. `limits::connections` is one
 number for all cores and versions. Who takes the last place at the same moment as another,
-on another core, is refused after its handshake. The 256 handshakes without a proven
-address are each core's own, so forged datagrams take the memory of 256 on each core: 42
-MiB with one, 336 MiB with eight.
+on another core, is refused after its handshake, and no request of it reaches a handler.
+The 256 handshakes without a proven address are each core's own, so forged datagrams take
+the memory of 256 on each core: 42 MiB with one, 336 MiB with eight (calculated from the
+165 KiB that one handshake was measured to take). When the cores together reach the limit
+while forged ones have places at a core, as many of those as it takes give way to the next
+client there.
 
 The program's objects are the cores' together, and handlers and filters run on several at
 once. So each is const, or made for threads (`sync::guarded`), or there is one for each
@@ -334,6 +337,13 @@ page that asks for the password takes another 5,344 from the pool while it is an
   after the last answer (twice `times::silence` when that is longer). A request that was
   running is lost, and the program that sent it decides whether to repeat it. Nobody else
   notices. On one core such a client goes on.
+- **On Windows the network card decides which core has a client over HTTP/3.** That a
+  client stays with its core rests on the card giving its datagrams to one processor
+  (receive scaling, which `SIO_CPU_AFFINITY` follows). Where the system or a power
+  profile moves flows to other processors while they are open, the clients of these flows
+  lose their connections and connect again; and a card that does not count the ports of
+  UDP in its hash brings all clients of one address to one core. An assumption: no real
+  card has been tried, only this machine to itself.
 - **On several cores, a server that ends on one core alone ends clients of others.** The
   system then divides those over HTTP/3 anew, and who comes to another core has to connect
   again. `net.core().end_all()` ends all, without that.
@@ -443,10 +453,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   and on connections of all versions together, and what is told of them; the end with a
   slow page, one that is too slow, an event stream and a quiet client; a UDP port that is
   taken.
-  `web_server_h3_cores_test` (10 cases): each core has its part of the clients; one limit,
-  also when all cores take the last places at once; a client whose port changes, whose
-  connection ends within a minute; cores
-  that start late, never, or end alone; the last answers; a UDP port that is taken.
+  `web_server_h3_cores_test` (13 cases): each core has its part of the clients; one limit,
+  also when all cores take the last places at once, where who is refused had nothing done,
+  and beside forged datagrams at one core; a client whose port changes, whose connection
+  ends within a minute; cores that start late, never, or end alone; what came too early;
+  the last answers; a UDP port that is taken.
   `web_server_h3_gone_test` (8 cases): clients that vanish in a head, in a body and from
   an event stream, whose places come back; a head and a body that never end, answered 408;
   a body that comes slowly, an event stream quiet for an hour and a handler of a minute,

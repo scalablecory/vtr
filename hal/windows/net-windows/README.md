@@ -123,6 +123,11 @@ clock: a sleep of the computer is told by `QueryInterruptTime`, which goes on, a
   made for several threads. It does not see a global variable, a pointer in a `const`
   object, a `mutable` member, or what a lambda captured by reference: [the
   guide](../../linux/net-linux/USAGE.md#use-every-core) says what to write.
+- **At a UDP port of all cores the network card divides the senders.** That one stays with
+  its core rests on receive scaling, which `SIO_CPU_AFFINITY` follows. Where flows move to
+  other processors while they are open, their datagrams come to another core; and a card
+  that does not count the ports of UDP in its hash brings all senders of one address to
+  one core. An assumption: no real card has been tried, only the loopback interface.
 - **A program that listens anew for ever grows.** On every core, the memory of a port that
   was closed (about 16 KB for each core) goes back when the run ends, since its last
   connections may live on. A server that keeps its ports is not touched.

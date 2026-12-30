@@ -134,10 +134,11 @@ public:
   [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,
                                                        std::span<std::byte> out);
   void write_secret(std::string_view path, std::span<const std::byte> bytes);
-  // Nobody else writes here, so there is always one, and it keeps nobody out.
+  // Nobody else writes here, so there is always one, and it keeps nobody out; but for
+  // `others_have_secrets`.
   struct secret_lock {};
   [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view /*path*/) noexcept {
-    return secret_lock{};
+    return others_lock_ ? std::nullopt : std::optional(secret_lock{});
   }
 
   // --- what the test says -------------------------------------------------------------------
@@ -205,6 +206,9 @@ public:
   // From now on others can read and change each file that is written, as on a stick, which has
   // no rights.
   void disk_without_rights() noexcept;
+  // Another program has the locks of all secrets, until it gives them back. Of every machine of
+  // the test, so the test gives them back before it ends.
+  static void others_have_secrets(bool have) noexcept { others_lock_ = have; }
   // From now on `crypto_features` says these. TLS then uses them, so the computer that runs the
   // test must have them: a system's network says what it has.
   void processor_has(crypto::cpu_features these) noexcept;
@@ -228,6 +232,7 @@ public:
 
 private:
   detail::network_state* state_; // its own
+  static inline bool others_lock_ = false;
 };
 static_assert(network<made_up_network>);
 

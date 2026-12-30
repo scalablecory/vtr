@@ -10,8 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   throw with the same kind, code and text.
 - `web::h3` on every core, on Linux and Windows: one UDP port, whose clients the system
   divides between the cores. New hazards: "On several cores a client over HTTP/3 that
-  changes its address connects again" and "On several cores, a server that ends on one
-  core alone ends clients of others".
+  changes its address connects again", "On Windows the network card decides which core has
+  a client over HTTP/3" and "On several cores, a server that ends on one core alone ends
+  clients of others".
 - `web::h3`: HTTP/3 beside the versions over TCP, on the UDP port of the same number, with
   the same routes, limits, times and end. Its connections take memory as they
   come, and forged datagrams keep nobody out. `examples/next_bus.cpp` and a section of the

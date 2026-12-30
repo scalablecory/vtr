@@ -29,6 +29,7 @@ struct growing {
   std::vector<std::unique_ptr<slot>> slots;
   std::vector<connection*> table;
   bool grows = true;
+  int most_unproven = 1000; // with more there is no session
   int ended = 0;
   std::unique_ptr<endpoint> ep;
   instant now{5'000'000'000};
@@ -64,6 +65,8 @@ struct growing {
   }
   static tls_session* make(void* ctx, std::size_t i) noexcept {
     auto* g = static_cast<growing*>(ctx);
+    if (static_cast<int>(g->ep->unproven()) > g->most_unproven)
+      return nullptr;
     if (g->grows && g->ep->free_slots() == 1)
       g->add();
     return &g->slots[i]->tls;
@@ -230,6 +233,50 @@ endpoint::outcome comes_with_a_proof(growing& g, first_flight& c, std::uint8_t h
   c.c.receive(std::span(g.reply).first(asked.reply), addr(2, 443), 0, g.now);
   auto again = c.next(g.now);
   return g.comes(again, host);
+}
+
+TEST_CASE("quic slots: as many unproven handshakes give way as it takes until there is a session") {
+  // A server with a limit of its own refuses sessions until no more than `most` are unproven.
+  for (const bool enough : {true, false}) { // whether all of them are
+    growing server;
+    endpoint& ep = *server.ep;
+    std::vector<std::unique_ptr<first_flight>> forged;
+    for (std::uint8_t i = 0; i < 5; ++i) {
+      forged.push_back(std::make_unique<first_flight>(30u + i, server.now));
+      REQUIRE(server.comes(forged.back()->bytes, 10 + i).accepted);
+      server.now += time::milliseconds(1);
+    }
+    server.most_unproven = enough ? 2 : -1;
+    first_flight early(21, server.now), late(22, server.now), other(23, server.now);
+    // All are young: nobody gives way, and the client comes again.
+    const auto put_off = comes_with_a_proof(server, early, 1);
+    CHECK(!put_off.accepted);
+    CHECK_EQ(put_off.reply, 0u);
+    CHECK_EQ(ep.unproven(), 5u);
+    // The first two are old enough, which is too few.
+    server.now += endpoint::unproven_for - time::microseconds(3500);
+    const auto two_gone = comes_with_a_proof(server, other, 3);
+    CHECK(!two_gone.accepted);
+    CHECK_EQ(ep.unproven(), 3u);
+    CHECK_EQ(ep.statistics().put_off, 2u);
+    // The answer is for the last one that gave way.
+    REQUIRE(two_gone.reply != 0);
+    CHECK(two_gone.evicted == addr(11, 1));
+    forged[1]->c.receive(std::span(server.reply).first(two_gone.reply), addr(2, 443), 0,
+                         server.now);
+    CHECK(forged[1]->c.state() == conn_state::draining);
+
+    server.now += endpoint::unproven_for;
+    const auto came = comes_with_a_proof(server, late, 2);
+    CHECK_EQ(came.accepted, enough);
+    CHECK_EQ(ep.unproven(), enough ? 2u : 0u); // and no more than it takes
+    CHECK_EQ(ep.statistics().refused, enough ? 0u : 1u);
+    if (enough)
+      CHECK(came.evicted == addr(12, 1));
+    else
+      CHECK_EQ(came.evicted.host_len, 0u); // the refusal is for who came
+    CHECK(ep.consistent());
+  }
 }
 
 TEST_CASE("quic slots: without a time for handshakes one still gives way after what has closed") {

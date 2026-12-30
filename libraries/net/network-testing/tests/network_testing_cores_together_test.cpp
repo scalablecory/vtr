@@ -335,6 +335,32 @@ TEST_CASE("cores: a UDP port of all cores passes the contract suite") {
   }
 }
 
+TEST_CASE("cores: that a datagram reached nobody is told to the core that sent it") {
+  made_up_network machine;
+  std::atomic<int> told = 0;
+  made_up_cores(machine, 3)
+      .run(
+          [](auto& net, auto& count) -> task<void> {
+            auto listener = net.listen(door_at);
+            auto socket = net.bind_beside(listener);
+            (void)co_await net.loop().sleep_for(10_ms); // all have theirs
+            std::array<std::byte, 1500> room{};
+            const bool sends = net.core().index() == 1;
+            if (sends)
+              (void)co_await socket.send_to(lease::borrow(std::span(room).first(1)),
+                                            {io::ipv6_address::loopback(), 4999});
+            const auto got = co_await io::within(net.loop(), 100_ms, [&](io::cancel_token stop) {
+              return socket.receive_from(lease::borrow(room), stop);
+            });
+            REQUIRE(!got.status);
+            const bool hears = got.status.error() == io::error::connection_refused;
+            CHECK_EQ(hears, sends);
+            count += hears ? 1 : 0;
+          },
+          told);
+  CHECK_EQ(told.load(), 1);
+}
+
 TEST_CASE("cores: a stop by Ctrl-C is told from one by the program") {
   for (const std::size_t cores : {1U, 2U})
     for (const bool by_key : {false, true}) {

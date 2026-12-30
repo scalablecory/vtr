@@ -536,31 +536,36 @@ endpoint::outcome endpoint::start(std::span<std::byte> d, const header& h, const
   }
   gave_way slot = slot_for(info.address_validated, now, reply);
   begun did = slot.conn != nullptr ? begin(*slot.conn, info, from, now) : begun::no;
-  if (did == begun::no_memory) {
-    // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'): the
-    // same rule as for slots.
+  // There is a slot and no memory for a handshake (connection_pools, the TLS sessions'): the same
+  // rule as for slots, until there is enough. A tls_factory with a limit can be short of several.
+  bool all_young = slot.conn == nullptr;
+  while (did == begun::no_memory && !all_young) {
     if (!info.address_validated) {
       out.reply = retry(h, from, now, reply);
       return out;
     }
-    slot = end_unproven(now - unproven_for, now, reply);
-    if (slot.conn != nullptr)
+    const gave_way next = end_unproven(now - unproven_for, now, reply);
+    all_young = next.conn == nullptr;
+    if (!all_young) {
+      slot = next;
       did = begin(*slot.conn, info, from, now);
+    }
   }
+  out.reply = slot.size;
+  if (slot.size != 0)
+    out.evicted = slot.to;
   if (did == begun::yes) {
     slot.conn->receive(d, from, 0, now);
     ++stats_.accepted;
     out.conn = slot.conn;
     out.accepted = true;
-    out.reply = slot.size;
-    if (slot.size != 0)
-      out.evicted = slot.to;
     return out;
   }
-  if (slot.conn == nullptr && info.address_validated && !list(place::unvalidated).empty()) {
+  if (all_young && info.address_validated && !list(place::unvalidated).empty()) {
     ++stats_.put_off; // no answer: the client sends its Initial again (unproven_for)
     return out;
   }
+  out.evicted = {};
   ++stats_.refused;
   out.reply = refusal(h, reply);
   return out;

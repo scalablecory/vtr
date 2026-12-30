@@ -133,7 +133,8 @@ public:
     std::vector<bool> listens_;
     std::size_t listeners_ = 0;
     enum class datagrams : std::uint8_t { not_tried, ours, refused };
-    datagrams beside_ = datagrams::not_tried; // the UDP port of the same number (try_datagrams)
+    datagrams beside_ = datagrams::not_tried; // the UDP port of the same number (open_datagrams)
+    bool beside_failed_ = false;              // for one of the cores, whatever is there now
     bool closed_ = false;                     // all have left, and the keeper closes it
     bool gone_ = false;                       // it has; the keeper writes this, under the guard
     // The keeper's alone.
@@ -185,6 +186,7 @@ public:
         there.closed_ = false; // all had left, and the keeper has not closed it yet
         if (there.listeners_ == 0) {
           there.beside_ = port::datagrams::not_tried;
+          there.beside_failed_ = false;
           there.most(UINT64_MAX); // that was the limit of those, and what they had together
           if (held_together* const theirs = std::exchange(there.held_, nullptr))
             theirs->its_port = nullptr;
@@ -198,33 +200,36 @@ public:
     news();
     return *one.it;
   }
-  // Before a core opens its socket at the UDP port of the same number: `alone()` binds one there
-  // that shares it with nobody, and closes it. For the first core only, since sockets that share a
-  // port let another program's in. Throws: what `alone` throws. Another core that listens there
-  // already tries it anew, and `not_the_first` is set there; the first `listen` of one that comes
-  // when all have left throws the same.
-  void try_datagrams(std::size_t core, port& there, auto&& alone, bool* not_the_first) {
-    ports_.with([&](port_list& all) {
+  // The core's socket at the UDP port of the same number, which `shared()` opens and this returns.
+  // Before the first of them `alone()` binds one there that shares it with nobody, and closes it,
+  // since sockets that share a port let another program's in. Throws: what these two throw. When
+  // the first core failed, another one that listens there already tries it anew, and the first
+  // `listen` of one that comes when all have left throws the same. `not_the_first` is set for each
+  // core that fails after another.
+  auto open_datagrams(std::size_t core, port& there, auto&& alone, auto&& shared,
+                      bool* not_the_first) {
+    return ports_.with([&](port_list& all) {
       using is = port::datagrams;
-      if (there.beside_ == is::ours)
-        return;
-      refused* const before = refusal_of(all, there.asked_, there.nth_);
-      if (std::exchange(there.beside_, is::refused) == is::refused) {
-        *not_the_first = true;
-        if (before != nullptr)
-          before->heard[core] = true;
-        alone();
-      } else {
-        try {
+      const is was = there.beside_;
+      refused* const before = was == is::ours ? nullptr : refusal_of(all, there.asked_, there.nth_);
+      if (was == is::refused && before != nullptr)
+        before->heard[core] = true;
+      try {
+        if (was != is::ours)
           alone();
-        } catch (...) {
+        auto its = shared();
+        if (before != nullptr)
+          before->why = nullptr;
+        there.beside_ = is::ours;
+        return its;
+      } catch (...) {
+        *not_the_first = std::exchange(there.beside_failed_, true);
+        if (was == is::not_tried) {
+          there.beside_ = is::refused;
           note_refusal(all, core, there.asked_, there.nth_);
-          throw;
         }
+        throw;
       }
-      if (before != nullptr)
-        before->why = nullptr;
-      there.beside_ = is::ours;
     });
   }
   // The T of all who listen there, which the first makes (net::together). Throws: as that.

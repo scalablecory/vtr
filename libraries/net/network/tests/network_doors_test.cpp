@@ -5,6 +5,7 @@
 #include <expected>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 #include <vtr/net/detail/doors.hpp>
 #include <vtr/testing/testing.hpp>
@@ -135,6 +136,67 @@ TEST_CASE("doors: once a port was opened after all nobody hears of the try that 
   all.leave(0, all.listen(0, at, 0));
   (void)all.round(); // which closes it
   CHECK(opens(all, 1, 80));
+}
+
+namespace {
+// How the core's UDP socket at that port came: "ours", or who is the first to tell why not.
+std::string_view datagrams(net::detail::doors<quiet_system>& all, std::size_t core,
+                           net::detail::doors<quiet_system>::port& at, bool alone, bool shared) {
+  const auto try_it = [](bool works) {
+    if (!works)
+      io::raise_failure(io::error::address_in_use);
+    return 7;
+  };
+  bool not_the_first = false;
+  try {
+    const int its = all.open_datagrams(
+        core, at, [&] { (void)try_it(alone); }, [&] { return try_it(shared); }, &not_the_first);
+    CHECK_EQ(its, 7);
+    return "ours";
+  } catch (const state_conflict&) {
+    return not_the_first ? "again" : "first";
+  }
+}
+} // namespace
+
+TEST_CASE("doors: that a UDP port is refused is told by one core, whichever step failed") {
+  const io::ipv6_endpoint where{io::ipv6_address::any(), 80};
+  quiet_system::taken = false;
+  for (const bool alone : {false, true}) { // whether the first of the two steps works
+    net::detail::doors<quiet_system> all(3);
+    std::vector<net::detail::doors<quiet_system>::port*> at;
+    for (std::size_t core = 0; core < 3; ++core)
+      at.push_back(&all.listen(core, where, 0));
+    CHECK_EQ(datagrams(all, 0, *at[0], alone, false), "first");
+    CHECK_EQ(datagrams(all, 1, *at[1], alone, false), "again");
+    CHECK_EQ(datagrams(all, 2, *at[2], true, true), "ours"); // the other program has gone
+    CHECK_EQ(datagrams(all, 1, *at[1], false, true), "ours");
+  }
+  // One that comes when the first has left hears of it as well.
+  net::detail::doors<quiet_system> all(2);
+  auto& there = all.listen(0, where, 0);
+  CHECK_EQ(datagrams(all, 0, there, true, false), "first");
+  all.leave(0, there);
+  CHECK(!opens(all, 1, 80));
+  CHECK(opens(all, 1, 80));
+}
+
+TEST_CASE("doors: when the first core has its UDP socket, the others' failures are told once") {
+  const io::ipv6_endpoint where{io::ipv6_address::any(), 80};
+  quiet_system::taken = false;
+  net::detail::doors<quiet_system> all(3);
+  std::vector<net::detail::doors<quiet_system>::port*> at;
+  for (std::size_t core = 0; core < 3; ++core)
+    at.push_back(&all.listen(core, where, 0));
+  CHECK_EQ(datagrams(all, 0, *at[0], true, true), "ours");
+  // The port alone is not to be had now, and nobody asks for it.
+  CHECK_EQ(datagrams(all, 1, *at[1], false, false), "first");
+  CHECK_EQ(datagrams(all, 2, *at[2], false, false), "again");
+  // Who listens after all have left begins anew.
+  for (std::size_t core = 0; core < 3; ++core)
+    all.leave(core, *at[core]);
+  auto& anew = all.listen(1, where, 0);
+  CHECK_EQ(datagrams(all, 1, anew, true, false), "first");
 }
 
 TEST_CASE("doors: a port says where it listened after another thread has closed it") {

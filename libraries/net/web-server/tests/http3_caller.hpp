@@ -15,7 +15,9 @@ namespace lamp_house {
 // One connection. Its requests are in `app`, which a test may add to while `run` goes on.
 class http3_caller : public quic_caller::line_to<made_up_network> {
 public:
-  explicit http3_caller(made_up_network& net) : line_to(net, certificate_in(file_of(net))) {}
+  explicit http3_caller(made_up_network& net) : line_to(net, certificate_in(file_of(net))) {
+    app.at_once = true;
+  }
 
   void add(const wanted& one) {
     http3::testing::exchange it;

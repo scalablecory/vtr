@@ -128,8 +128,9 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
   and what becomes of it when a core stands still, comes late, leaves, throws or is told
   to stop; limits, ports, failed accepts, a core's mailbox.
   `network_testing_cores_ends_test` (10 cases): what ends when, and who takes over.
-  `network_testing_cores_together_test` (11 cases): what a server on all of them needs
-  beside connections, and `network`'s contract suite of a UDP port that all have.
+  `network_testing_cores_together_test` (12 cases): what a server on all of them needs
+  beside connections, and `network`'s contract suite of a UDP port that all have, where
+  who sent a datagram to nobody hears of it.
   `network_testing_cores_refused_0` to `_18`: what a program on every core may not be
   given does not compile.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
