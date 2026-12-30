@@ -85,6 +85,9 @@ brief says which of them gates it, and after whose merge. A change of one line i
 drivers is a commit of its own, merged first; what can go away and come back (a card, a
 cable) is an item of its own, with its table of events against states. A request of the
 owner about a page's sample or picture: be sure which program it shows before the brief.
+A brief for work on another computer first asks somebody who can look what is there
+(`dotnet --list-sdks`, `rustc --version`, `lscpu`); what nobody looked at stands in it as a
+question. A limit on what we may install says nothing of what is there.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a
 worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,

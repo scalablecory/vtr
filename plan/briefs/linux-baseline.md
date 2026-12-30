@@ -56,7 +56,8 @@ measures other requests, each row as long as `browse`, in `measure-me-db-at-once
 
 **The owner's yes comes first** for this computer: nobody has it yet (phase 16, "The
 owner's part"). All goes into one folder, `~/.local/opt/vtr-bench` (2.5 GB on the PC),
-without root, a service or a new package source. Deleting the folder removes it.
+without root, a service or a new package source. Deleting the folder removes it. What of it
+the computer has already is not used, .NET's SDK excepted, so that the versions are the PC's.
 
 | What | How | For |
 |---|---|---|

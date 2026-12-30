@@ -154,6 +154,11 @@ the lead's messages are lost with it. This file stays.
   by itself: what adopts its programs differs there.
 - **Before a tolerance** for a measured value is written, its spread is measured on each
   thing that it will judge.
+- **Nothing of ours stands in the way of what is measured** (the owner, 2026-12-30: "i don't
+  want a proxy"): no program between a server and its databases or its clients, in checks
+  either. Where there is no direct way, the lead asks the owner for one, and the row says
+  "cannot be asked" until then. `conformance.py`, which measures nothing, makes its faults
+  with relays (Claude's reading).
 - **Before a library's time-out is changed**, read what the library does after several of
   them have run out.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
