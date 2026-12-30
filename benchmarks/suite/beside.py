@@ -19,6 +19,7 @@ import sys
 import threading
 
 import asking
+import database
 
 HEAD = struct.Struct('<IcI')  # of a frame: the connection, what it is, how many bytes follow
 LARGEST = 65536
@@ -80,7 +81,7 @@ def run(program, args, processors, **options):
             [starter(program), 'run', allowed(processors), path(program), *args], stdin=ours,
             cwd='/mnt/c', check=False,
             # For what it asks of database.py, here in WSL again.
-            env={**os.environ, 'WSLENV': 'VTR_BENCH'}, **options)
+            env={**os.environ, 'WSLENV': 'VTR_BENCH:' + database.NOTE}, **options)
     finally:
         os.close(ours)
         os.close(theirs)

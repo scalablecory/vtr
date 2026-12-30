@@ -119,7 +119,8 @@ to 4). This file is how tests are written here.
   They also own independent bounded cleanup for broken mutants. Confirm an adverse
   peer behavior, such as ignoring a signal, was installed before claiming that path. A
   stand-in that waits for a signal blocks it from its start and takes it with `sigwait`:
-  a handler with `pause()` can lose it.
+  a handler with `pause()` can lose it. A test of what is left after an end has a shell
+  above the program, as in a person's terminal, and reaches the stage that it ends.
 - Callback contexts stay alive until fixture cleanup has drained pending events,
   including timeout and assertion unwind paths. Own them in the fixture or an owner
   whose lifetime includes that cleanup.

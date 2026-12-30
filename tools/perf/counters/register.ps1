@@ -6,9 +6,10 @@
 # registry: it enters the events when a recording starts, which is cancelled at once. What
 # this did is in register.txt beside it. To replace the events, remove them first.
 param([switch]$Remove, [switch]$Check)
+# As in runner.ps1: the system's modules only, and no command before this line.
+$env:PSModulePath = "$([Environment]::SystemDirectory)\WindowsPowerShell\v1.0\Modules"
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Continue' # wpr.exe reports on its error stream
-$env:PSModulePath = Join-Path ([Environment]::SystemDirectory) 'WindowsPowerShell\v1.0\Modules'
 $wpr = Join-Path ([Environment]::SystemDirectory) 'wpr.exe'
 $key = 'HKLM:\SYSTEM\CurrentControlSet\Control\WMI\ProfileSource'
 $log = Join-Path $PSScriptRoot 'register.txt'

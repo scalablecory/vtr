@@ -34,8 +34,9 @@ class Test(unittest.TestCase):
     def ends(self, start, cases='', stop=lambda: None):
         """A run whose server starts so, and whose cases do that: its status, or what it raised,
         and what it printed as an error."""
-        shop = types.SimpleNamespace(start=start, stop=stop,
-                                     data=types.SimpleNamespace(sockets=self.folder))
+        data = object.__new__(database.Databases)
+        data.sockets = self.folder
+        shop = types.SimpleNamespace(start=start, stop=stop, data=data)
         for name in ('server', 'postgres'):
             with open(os.path.join(self.folder, name + '.log'), 'w', encoding='utf-8') as f:
                 f.write('said by the ' + name)

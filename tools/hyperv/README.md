@@ -14,11 +14,29 @@ python3 tools/hyperv/hv_run.py IMAGE.vhdx --seconds 60 --expect "demo ok"
 - `--event SECONDS:ACTION` does something to the running VM ("Actions").
 - `--cores N` and `--memory MB` give it 1 to 8 processors and 64 to 4096 MiB.
 - `--console-closed` starts it with nothing connected to its console.
-- The VM is deleted after each run, and one run goes on at a time.
+- `--machine vtr-databases` boots it in the second VM, which can run beside the first one,
+  `vtr-test` ("The two machines").
+- The VM is deleted after each run, and each of the two has one run at a time.
 - WSL cannot reach the VM's address: Windows does not route between the two networks. A
   client on Windows can, such as its `curl.exe`; a client in WSL goes through `relay.py`.
   What the console has said so far is in `out\ID\console.txt` in the runner's folder while
   the run goes on.
+
+## The two machines
+
+| | `vtr-test` | `vtr-databases` |
+|---|---|---|
+| For | images under test | the benchmark suite's databases (`benchmarks/suite/machine/`) |
+| Longest run | 1 hour | 12 hours |
+| Memory, at most | 4096 MiB | 4096 MiB |
+| Processors, at most | 8 | 4 |
+| Actions | yes | none |
+| Second disk | none | blank, 16 GiB; its file grows as it is written, and is refused where the drive has less than 32 GiB free |
+| Folder in `C:\Program Files` | `vtr-hyperv` | `vtr-hyperv-databases` |
+| Task | `\vtr\hyperv-runner` | `\vtr\hyperv-databases` |
+
+A request cannot name the machine or change a limit: both are in `runner.ps1`, and each
+folder's `config.json` says which machine it has.
 
 ## Actions
 
@@ -58,19 +76,40 @@ length, says what it found, and copies a picture that it cannot explain as it is
 
 ## What the runner may do
 
-`runner.ps1` runs elevated, as the scheduled task `\vtr\hyperv-runner`. It takes no
-command line: it reads one request from the inbox and refuses whatever it does not know.
-It touches one VM, `vtr-test`, and only if that carries its mark. It boots a private copy
-of the image, which has to be a fixed VHDX with no parent. It and its results are in
-`C:\Program Files\vtr-hyperv`, where only an administrator can change them.
+`runner.ps1` runs as the system itself, in a scheduled task for each of the two machines.
+The one user whom the installer names may start the tasks and read them, and not change
+them. The tasks give the runner no words: it reads one request from the folder `in` beside
+it, and refuses whatever it does not know. That folder is the only one where the user can
+put files, and the runner refuses a file there that is a link, or has a second name
+elsewhere. It touches the one VM of its folder, known by its mark or by where its files
+are. It boots a private copy of the image, which has to be a fixed VHDX with no parent, no
+log to play, and no larger than its file. It and its results are in its folder in
+`C:\Program Files`, where only an administrator can change them.
 
-So any program of that user can boot an image in that VM, on the Default Switch. That is
-the whole of what installing it gives away.
+What installing it gives away:
+
+- Any program of that user can boot any image in each of the two VMs, on the Default
+  Switch, without being asked: the second for up to 12 hours, with 4 processors, 4 GiB of
+  memory and 16 GiB of disk. One that asks again and again has a VM that is always there.
+  Its network traffic is this computer's.
+- That user and administrators can read the results, which have all that the VMs' consoles
+  said. Other users of this computer cannot.
+- The runner looks at the drive's free space once, before the VM starts. Something else
+  can fill the drive during a run, and the VM's disk grows by up to 16 GiB.
+- When the user signs out, a run goes on until its time is up. When its task is stopped or
+  the computer turns off in a run, nothing deletes the VM until the next run of that
+  machine, `hv_run.py --check`, or `-Remove`. The VM does not start by itself.
+
+It is no wall against a program of that user that wants an administrator's rights. While
+somebody says yes to Windows' question, whatever already runs as that user can meddle with
+what then starts, and Windows itself does not call that question a security boundary. The
+runner is written so as not to be one way more.
 
 ## What the installed runner cannot do
 
-The installed runner is the copy here (2026-12-22, Windows build 26300): its sha256 begins
-4971ee14.
+On this PC (Windows build 26300) the runner installed on 2026-12-22 is an earlier one,
+whose sha256 begins 4971ee14: it has `vtr-test` alone. What follows was seen with that
+one.
 
 - **The first text after a reset** is lost, until the runner has found the pipe again. In
   a run with five resets each boot after one lacked its beginning: three lines at best,
@@ -92,20 +131,36 @@ line in the host's event log. Let it wait before each, and give the run a short
 
 ## Installing it
 
-Read `runner.ps1` and `install.ps1`, put copies in a folder on a Windows drive, and take
-the hash of the runner you read (`sha256sum`). Then, in an elevated PowerShell of the user
-who will run images:
+One line installs these two and the counters' runner of `tools/perf/uprof.py`
+(`.claude/skills/profile-uprof/setup.md` says what that one gives away). Read
+`runner.ps1`, `tools/perf/counters/runner.ps1` and `install.ps1`. Then, in WSL:
 
-```powershell
-powershell -ExecutionPolicy Bypass -File install.ps1 -User DOMAIN\name `
-  -Inbox C:\path\to\inbox -Sha256 HASH
+```sh
+tools/hyperv/install_line.py
 ```
 
-The same with `-Remove` takes the task and the folder away, results included. A new
-version of `runner.ps1` is installed by removing the old one first.
+It copies the three to `%LOCALAPPDATA%\vtr-install` and prints one line. Paste that into a
+PowerShell window of the user who will run images, and say yes when Windows asks. A second
+window installs, says what it did, and stays open until Enter. The line has the sha256 of
+each file, so a copy that was changed meanwhile does not run.
 
-The task starts the runner through `conhost.exe --headless`, so that no window opens. A task
-installed before 2026-12-24 flashes one at each run: install it again.
+A new version is installed the same way. First every task and folder with one of our names
+is deleted, whoever made it: a run that goes on is stopped, and the results in those
+folders go too, so copy what you want to keep. Then the three are put in, and each is
+started once by its task with a request for an answer alone. Only when all have answered
+may the user start them and put files into `in`. When a step fails, all of it is deleted
+again, and the last lines say what failed and that nothing is installed, or what could not
+be deleted. The same line can be pasted again after that, and after a window that was
+closed in the middle.
+
+Afterwards, as the user, `hv_run.py --check` and `hv_run.py --check --machine
+vtr-databases` ask the same and start no VM.
+
+`tools/hyperv/install_line.py --remove` prints the line that takes all three tasks and
+folders away, results included, and a VM or a recording that a cut-off run left.
+
+An installation from before 2026-12-30 read its requests from a folder of the user's,
+which nothing reads any more and which can be deleted.
 
 ## Files
 
@@ -123,8 +178,13 @@ installed before 2026-12-24 flashes one at each run: install it again.
 - `relay.cpp`: the Windows program that `relay.py` starts, unelevated, for each
   connection. It takes an address of the Default Switch's network or a link-local one,
   never listens, and ends by itself.
-- `runner.ps1`: the elevated half.
+- `runner.ps1`: the half that runs as the system.
 - `runner_check.ps1`: runs it unelevated on Windows, by hand, against a fake Hyper-V and a
   fake console: the order of the events, the console's resets and stalls, the clean-up. It
   does not show whether the real Hyper-V accepts each command.
-- `install.ps1`: installs or removes it.
+- `install.ps1`: installs both copies of it and the counters' runner, or removes them.
+- `install_line.py`: prints the line that runs it. Tests:
+  `tools/tests/test_install_line.py`.
+- `install_check.ps1`: runs that unelevated on Windows, by hand, against a fake scheduler
+  and a fake Hyper-V: over an older installation, over a task that a stranger planted,
+  with steps that fail, and after a window that was closed before each step.

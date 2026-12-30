@@ -162,6 +162,12 @@ for each core. For the owner: point it at any server and read the table.
     - [x] The joiner is out again (the owner, 2026-12-30: "i don't want a proxy"): the
           machine calls the databases itself (`databases_test`, `shop_image_qemu`).
       - [ ] The same on Hyper-V: four runs of `many` by http1.
+    - [ ] The databases have a machine of their own on Hyper-V (the owner, 2026-12-30:
+          "just install them on hyper-v";
+          [steps](adhoc/phase-12r-details.md#the-databases-own-machine)).
+      - [x] Its disk and the way into it work in QEMU (`databases_there_test`), and on
+            Hyper-V as `vtr-test` (2026-12-30).
+      - [ ] The runner for two machines is read and installed.
     - [ ] The same on Hyper-V: on one core 176 of 177 cells work, HTTP/3 too (2026-12-29).
       - [x] 10,000 connections by h2 lose no request, 4 of 4 runs, at 16,000 to 19,000 a
             second: RAM below 4 GiB was uncached
@@ -182,15 +188,17 @@ for each core. For the owner: point it at any server and read the table.
           full length (on the PC: `--try`).
   - [x] suite.py takes each row of the check (suite_rows.py), and --try goes the whole way with each on... (done: plan/done/phase-12r-benchmark-suite.md)
     - [ ] `suite.py --try --windows` over all rows.
-- [ ] Before any load: placement and the stop ("What a run takes of the computer", 0285
-      item 12), in WSL and on Windows, each with a test
-      ([design](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
-  - [ ] started from a shell that is bound to some threads, nothing runs on others, and on
+- [x] Placement and the stop ("What a run takes of the computer", 0285 item 12), in WSL
+      and on Windows, each cell tried by `suite_ends.py`, those of Linux in ctest too
+      ([cells](adhoc/phase-12r-details.md#how-every-program-is-to-end-with-the-suite)):
+  - [x] started from a shell that is bound to some threads, nothing runs on others, and on
         Windows on no more than as many;
-  - [ ] server, tool and databases are on threads of their own, and where they cannot be
-        the page says so; what will be used is printed first;
-  - [ ] after Ctrl+C, `kill -9` of the tool, a closed terminal, and the end of the run, no
-        program that it started is left on either side.
+  - [x] server, tool and databases are on threads of their own; with fewer than four cores
+        the suite refuses, and for Windows the page says where the databases are; what
+        will be used is printed first;
+  - [x] after Ctrl+C, `kill -9`, a closed terminal, a crash of server or tool, and the end
+        of the run, no program that it started is left on either side.
+  - [ ] Tried with vtr's server alone, and not with `wsl --shutdown`.
 - [ ] Closed loop and open loop (decision 0285 item 3), `--connections`, `--at-once`,
       `--rate`, `--seconds`, `--warm-up`, `--runs`; P50, P90, P99 and the maximum from a
       histogram of its own whose error is under 1 %; the largest and least of the runs.
@@ -299,6 +307,9 @@ for each core. For the owner: point it at any server and read the table.
   - [ ] What the system computes for the server outside of its threads (0285 item 5; at
         most about 2 points on loopback, by a reader's measurement), and a container that
         may use less than its processors, which has to be said with `--server-processors`.
+  - [ ] Two tests fail on a busy computer, run with `nice` (2026-12-30, load 6 to 37):
+        `load_no_share_test` 6 of 12, its server without a processor for 74 to 97 % of the
+        time, as the tool says rightly; `load_machine_share_test` 0 of 12, before that 3.
 - [x] It says when it is the limit itself (0285 item 6): threads busy for over 70 % of the
       time, a delay of its own over a tenth of the times that it tells, or a wait for a
       processor that another program had.
