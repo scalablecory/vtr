@@ -82,7 +82,7 @@ task<bool> netvsc::start(channel_offer offer, netvsc_memory memory, netvsc_confi
   records_ = std::move(memory.records);
   lay_out(config.slots);
   reset();
-  interrupts_->attach_polled(channel_);
+  interrupts_->attach(channel_, channel_user::polls);
 
   receive_buffer_ = memory.receive_buffer.storage();
   receive_capacity_ = memory.receive_buffer.capacity();

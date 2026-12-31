@@ -50,7 +50,8 @@ And for who makes a machine or a driver from parts:
   memory that a channel's packets named.
 - `vtr/hyperv/vmbus_channel.hpp`: `vmbus_channel`, what a device driver uses: `try_send`,
   `try_receive`, `request_space`, and to wait, `readable` and `writable`;
-  `vmbus_interrupts`, one per core that owns channels.
+  `vmbus_interrupts`, one per core that owns channels. `vtr/hyperv/asking_idle.hpp`:
+  `asking_idle`, the sleep of a program's own loop, which asks them first.
 - `vtr/hyperv/netvsc.hpp`: `netvsc`, a network adapter as an `io::packet_device`: `start`,
   `stop`, `receive`, `try_transmit`, `poll`, `link_up`, `stats`; `netvsc_slots`, how many
   frames it keeps track of, and `netvsc_slots::most`, as many as its memory can need.
@@ -121,6 +122,7 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   channel's two rings.
 - `include/vtr/hyperv/vmbus_channel.hpp`, `src/vmbus_channel.cpp`: an open channel, and a
   core's channel interrupts.
+- `include/vtr/hyperv/asking_idle.hpp`: an idle source that asks those before each sleep.
 - `include/vtr/hyperv/vmbus.hpp`: the bus; `src/vmbus.cpp`, what callers ask of it;
   `src/vmbus_poll.cpp`, its exchange with the host; `src/vmbus_further.cpp`, what a driver
   with several channels asks besides.
@@ -229,9 +231,11 @@ packet's bytes are copied during `try_send`; a received packet is in the caller'
 
 The host interrupts for a packet that finds the ring empty. A core that polls its channels
 does not need that while it is awake. The owner of its loop says
-`vmbus_interrupts::asks_before_sleep()` once and calls `before_sleep()` each time before
-the core sleeps, which it does only on true; the network adapter's channels are then
-silent until that call. The other channels (disks, time, shutdown) interrupt as ever.
+`vmbus_interrupts::asks_before_sleep()` once, before a channel is attached, and calls
+`before_sleep()` each time before the core sleeps, which it does only on true.
+`guest::wait` and `asking_idle` do both. The channels attached as `channel_user::polls`,
+those of the network adapter, are then silent until that call. The others (disks, time,
+shutdown) interrupt as ever. `kept_awake()` counts the sleeps that were refused.
 
 **`netvsc`** owns a frame from `try_transmit` until the host completes it, and the three
 pieces of memory `start` takes until `stop` returns them. `stop` waits for frames on their

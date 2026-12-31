@@ -47,6 +47,33 @@ TEST_CASE("threads: frames go both ways on every core's channel, over several li
   }
 }
 
+namespace {
+task<void> starts(threads_fixture& world) {
+  const std::string started = co_await world.start();
+  CHECK_EQ(started, ok);
+  co_await world.echoes(1);
+}
+task<void> stops(threads_fixture& world) {
+  co_await world.echoes(1);
+  const std::string stopped = co_await world.stop();
+  CHECK_EQ(stopped, ok);
+  world.back = {};
+}
+} // namespace
+
+TEST_CASE("threads: the host sends a frame as the first core falls asleep") {
+  constexpr std::uint32_t frames = 4000;
+  threads_fixture world;
+  world.begin_cores();
+  world.play(starts(world));
+  const threads_fixture::crossings met = world.against_host(frames);
+  world.play(stops(world));
+  CHECK_EQ(world.app.unsent.load(), 0u);
+  // Both orders were met often.
+  CHECK(met.asleep > frames / 50);
+  CHECK(met.turned_back > frames / 50);
+}
+
 TEST_CASE("threads: cores join while the first one starts") {
   for (std::uint32_t round = 0; round < rounds; ++round) {
     threads_fixture world;

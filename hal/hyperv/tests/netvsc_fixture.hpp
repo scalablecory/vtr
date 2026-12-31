@@ -26,6 +26,7 @@ struct netvsc_options {
   std::uint16_t mtu = 1500;
   vtr::time::duration keepalive_idle = vtr::time::seconds(5);
   std::optional<hv::netvsc_slots> slots = {}; // the fixture's, unless one is given
+  bool asks = false;                          // the core's loop says that it asks before it sleeps
 };
 constexpr std::size_t pages_for(std::size_t bytes) { return (bytes + 4095) / 4096; }
 
@@ -59,14 +60,26 @@ struct netvsc_fixture : bus_fixture<> {
   }
   std::size_t lost = 0; // frames a test expects the device to drop, never released
 
+  // The core's sleep, which asks its channels first. Without netvsc_options::asks it always may.
+  struct sleep_type {
+    netvsc_fixture* of;
+    bool poll() { return of->loop.poll(); }
+    void wait(vtr::time::instant deadline) {
+      if (of->interrupts.before_sleep())
+        of->loop.wait(deadline);
+    }
+  };
   void run_all(vtr::task<void> work) {
-    vtr::exec::run(ex, std::move(work), loop, *bus, interrupts, *nic);
+    sleep_type sleep{this};
+    vtr::exec::run(ex, std::move(work), sleep, *bus, interrupts, *nic);
   }
   void pass(vtr::time::duration span) { run_all(sleeping(ex, span)); }
 
   std::string start(netvsc_options how = {}, vtr::io::cancel_token token = {},
                     vtr::time::duration reply_timeout = vtr::time::seconds(10)) {
     std::string said;
+    if (how.asks)
+      interrupts.asks_before_sleep();
     run_all(start_task(how, token, reply_timeout, said));
     return said;
   }

@@ -6,10 +6,15 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 - The host interrupts a core for the network's packets only while it sleeps, when the
   owner of its loop says so: `vmbus_interrupts::asks_before_sleep()`, `before_sleep()` and
-  `attach_polled()`, over `ring_reader::set_quiet()` and `before_sleep()`. Without that
+  `attach(channel, channel_user::polls)`, over `ring_reader::set_quiet()` and
+  `before_sleep()`; `kept_awake()` counts the sleeps that a packet refused. `guest` does
+  it for its machine, and `asking_idle` for a program with a loop of its own. Without that
   word everything is as before. New hazard: "A loop that promises to ask before it sleeps
   must ask at every sleep".
 Usage guide unchanged: a machine's loop does it, not a program.
+- `vmbus_channel::readable()` tells the host of the room that it gave back. A reader that
+  took one packet and then waited could leave a host asleep that waited for that room.
+Usage guide unchanged: a wait ends as before.
 - `kept_lanes`: a `kept_adapter` with a channel for each core of a program. `kept_adapter`
   is now `basic_kept_adapter<netvsc>`, with the same members and the same behavior.
 Usage guide unchanged: hyperv-board's boards make it, not a program.

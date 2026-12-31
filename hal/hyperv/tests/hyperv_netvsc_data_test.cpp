@@ -307,6 +307,33 @@ TEST_CASE("completions that find no room in the ring are sent when there is") {
   }
 }
 
+TEST_CASE("a core that asks sleeps with frames in the ring, and room for their answers wakes it") {
+  running<> f({.ring_pages = 14, .out_pages = 2, .receive_pages = 64, .asks = true});
+  f.port.ranges_per_packet = 1;
+  model::host_channel& peer = *f.port.channel();
+  peer.paused = true;
+  while (f.send(60) == sent)
+    ;
+  // The first is received, and its completion finds no room, so the driver reads no further.
+  f.port.arrive(f.frame(60, 1));
+  CHECK(f.next() == f.frame(60, 1));
+  const std::uint64_t awake = f.interrupts.kept_awake(), sleeps = f.loop.sleeps;
+  for (std::uint8_t i = 2; i < 12; ++i)
+    f.port.arrive(f.frame(60, i));
+  f.pass(time::seconds(1));
+  CHECK_EQ(f.stats().received, 1u); // they are in the ring still
+  CHECK(f.loop.sleeps - sleeps < 10);
+  CHECK(f.interrupts.kept_awake() - awake <= 1);
+  CHECK(f.interrupts.before_sleep());
+  const std::uint64_t before = peer.interrupts;
+  f.host.resume(peer);
+  CHECK_EQ(peer.interrupts - before, 1u); // of the room
+  for (std::uint8_t i = 2; i < 12; ++i)
+    CHECK(f.next() == f.frame(60, i));
+  f.settle();
+  CHECK_EQ(f.port.sections_lent(), 0u);
+}
+
 TEST_CASE("a frame longer than the lease is dropped, and the next one comes") {
   running<> f;
   f.port.arrive(f.frame(1514, 1));

@@ -91,27 +91,39 @@ std::optional<incoming_packet> vmbus_channel::try_receive(std::span<std::byte> i
   return received;
 }
 
+// The look may give the host the room it waits for, and nobody need call try_receive() after it.
+bool vmbus_channel::has_news() noexcept {
+  const bool any = in_->readable();
+  if (in_->take_signal())
+    (void)signal_status();
+  return any || unsignaled_;
+}
+
 bool vmbus_channel::request_space(std::size_t bytes) noexcept {
   return ended() || bytes > out_->packet_max() || out_->request_space(bytes);
 }
 
 // --- one core's interrupts --------------------------------------------------------------
 
-void vmbus_interrupts::attach(vmbus_channel& channel) noexcept {
+void vmbus_interrupts::attach(vmbus_channel& channel, channel_user user) noexcept {
   VTR_ASSERT(channel.interrupts_.load(std::memory_order_relaxed) == nullptr);
   channels_[channel.relid_ % bucket_count].push_back(channel);
+  if (asks_ && user == channel_user::polls) {
+    channel.in_->set_quiet(true);
+    channel.next_quiet_ = quiet_;
+    quiet_ = &channel;
+  }
   channel.interrupts_.store(this, std::memory_order_seq_cst);
   if (channel.ended_.load(std::memory_order_seq_cst))
     some_ended_.store(true, std::memory_order_release);
 }
 
-void vmbus_interrupts::attach_polled(vmbus_channel& channel) noexcept {
-  attach(channel);
-  if (!asks_)
+void vmbus_interrupts::asks_before_sleep() noexcept {
+  if (asks_)
     return;
-  channel.in_->set_quiet(true);
-  channel.next_quiet_ = quiet_;
-  quiet_ = &channel;
+  for (const channel_list& bucket : channels_)
+    VTR_ASSERT(bucket.empty()); // one that is there already would never be quiet
+  asks_ = true;
 }
 
 void vmbus_interrupts::detach(vmbus_channel& channel) noexcept {
@@ -131,6 +143,7 @@ bool vmbus_interrupts::before_sleep() noexcept {
   bool may_sleep = true;
   for (vmbus_channel* each = quiet_; each != nullptr; each = each->next_quiet_)
     may_sleep &= each->in_->before_sleep();
+  kept_awake_ += may_sleep ? 0 : 1;
   return may_sleep;
 }
 

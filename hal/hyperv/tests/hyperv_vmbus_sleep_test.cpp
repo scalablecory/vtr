@@ -13,10 +13,13 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <vtr/hyperv/asking_idle.hpp>
 #include <vtr/hyperv/vmbus_ring.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
+using hyperv::channel_user;
 using hyperv::page;
 using hyperv::ring_header;
 using hyperv::ring_reader;
@@ -79,7 +82,7 @@ struct polled_channel : model::bus_fixture<> {
     interrupts.detach(channel);
     if (asks)
       interrupts.asks_before_sleep();
-    interrupts.attach_polled(channel);
+    interrupts.attach(channel, channel_user::polls);
   }
   ~polled_channel() { interrupts.detach(channel); }
   model::host_channel& peer() { return *host.channel_of(echo); }
@@ -104,7 +107,7 @@ struct two_polled : polled_channel {
     pass(time::milliseconds(1));
     CHECK_EQ(open(other, offered(model::other_class)), ok);
     interrupts.detach(other);
-    interrupts.attach_polled(other);
+    interrupts.attach(other, channel_user::polls);
   }
   ~two_polled() { interrupts.detach(other); }
   model::host_channel& other_peer() { return *host.channel_of(second); }
@@ -236,13 +239,73 @@ TEST_CASE("the host interrupts a core that polls only while it sleeps") {
   // Falling asleep: the last one came after the core looked.
   CHECK_EQ(f.receive(), 1);
   f.host_sends();
+  CHECK_EQ(f.interrupts.kept_awake(), 0u);
   CHECK(!f.interrupts.before_sleep());
+  CHECK_EQ(f.interrupts.kept_awake(), 1u);
   CHECK_EQ(f.peer().interrupts - before, 1u);
   CHECK_EQ(f.receive(), 1);
   // Asleep.
   CHECK(f.interrupts.before_sleep());
+  CHECK_EQ(f.interrupts.kept_awake(), 1u);
   f.host_sends();
   CHECK_EQ(f.peer().interrupts - before, 2u);
+}
+
+namespace {
+struct counted_idle {
+  int waits = 0;
+  time::instant last{};
+  bool poll() noexcept { return false; }
+  void wait(time::instant deadline) noexcept {
+    ++waits;
+    last = deadline;
+  }
+};
+} // namespace
+
+TEST_CASE("an asking idle source sleeps only when no packet has come") {
+  polled_channel f;
+  f.interrupts.detach(f.channel);
+  counted_idle below;
+  hyperv::asking_idle idle(below, f.interrupts);
+  f.interrupts.attach(f.channel, channel_user::polls);
+  const time::instant until{12345};
+  f.host_sends();
+  CHECK_EQ(f.receive(), 1);
+  f.host_sends();
+  idle.wait(until);
+  CHECK_EQ(below.waits, 0);
+  CHECK_EQ(f.receive(), 1);
+  const std::uint64_t before = f.peer().interrupts;
+  idle.wait(until);
+  CHECK_EQ(below.waits, 1);
+  CHECK(below.last == until);
+  f.host_sends();
+  CHECK_EQ(f.peer().interrupts - before, 1u);
+}
+
+TEST_CASE("an asking idle source makes the promise itself") {
+  polled_channel f(false);
+  f.interrupts.detach(f.channel);
+  counted_idle below;
+  const hyperv::asking_idle idle(below, f.interrupts);
+  f.interrupts.attach(f.channel, channel_user::polls);
+  f.host_sends();
+  CHECK_EQ(f.receive(), 1);
+  const std::uint64_t before = f.peer().interrupts;
+  f.host_sends();
+  CHECK_EQ(f.peer().interrupts - before, 0u);
+}
+
+TEST_CASE("a loop that says too late that it asks before its sleeps panics") {
+  const auto [panicked, sentence] = vtr::testing::panics_with([] {
+    polled_channel f(false);
+    f.interrupts.asks_before_sleep();
+  });
+  CHECK(panicked);
+  CHECK(sentence.contains("bucket.empty()"));
+  polled_channel again; // to say it once more is nothing
+  again.interrupts.asks_before_sleep();
 }
 
 TEST_CASE("a core that does not ask before it sleeps is interrupted after each empty ring") {
@@ -286,7 +349,7 @@ TEST_CASE("a polled channel that goes, attached first or last, leaves the other 
     f.interrupts.detach(f.channel);
     f.host_sends_other();
     CHECK(!f.interrupts.before_sleep());
-    f.interrupts.attach_polled(f.channel);
+    f.interrupts.attach(f.channel, channel_user::polls);
     CHECK_EQ(f.receive_other(), 1);
   }
 }
@@ -326,7 +389,7 @@ TEST_CASE("threads: no packet is lost between the last look and the sleep") {
       ring.write(i);
       if (ring.signals()) {
         ++signaled;
-        rung.store(true, std::memory_order_relaxed);
+        rung.store(true, std::memory_order_release); // as an interrupt: the packet is there
       }
     }
   });
@@ -351,7 +414,7 @@ TEST_CASE("threads: no packet is lost between the last look and the sleep") {
     }
     pause = std::min(pause + pause / 8 + 1, pause_max);
     const auto patience = std::chrono::steady_clock::now() + std::chrono::seconds(5);
-    for (std::uint64_t turns = 1; !rung.exchange(false, std::memory_order_relaxed) && !lost;
+    for (std::uint64_t turns = 1; !rung.exchange(false, std::memory_order_acquire) && !lost;
          ++turns) {
       spin(turns);
       lost = turns % 1024 == 0 && std::chrono::steady_clock::now() > patience;

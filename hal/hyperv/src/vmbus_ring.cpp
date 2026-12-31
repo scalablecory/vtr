@@ -200,7 +200,7 @@ bool ring_reader::refill() noexcept {
     return false;
   if (end_ == read_index_) {
     if ((!masked_ || quiet_) && given_index_ == read_index_)
-      return false; // said so before, so what comes after signals: no fence for an idle poll
+      return false; // no fence for an idle poll: all was said before, or waits for before_sleep()
     if (quiet_) {
       give_back();
       return false;
