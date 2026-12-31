@@ -1024,14 +1024,20 @@ machine beside `vtr-test`, at its own address; those in WSL serve the Linux serv
    look (2026-12-30) had nine findings: the runner is a task of the system's now, and
    reads its requests in a folder of its own. Its second look found that putting back what
    was installed before was itself a way to an administrator's rights: the installer
-   deletes the old ones first, and everything when a step fails.
+   deletes the old ones first, and everything when a step fails. All three runners are
+   installed since 2026-12-30 and answered. The first try failed: the file of the old
+   task gave administrators no right, so it could not be deleted
+   (`tools/hyperv/README.md`, "Installing it"). `install.ps1` gives them that right now;
+   the repaired one has not been run on a real scheduler.
 4. The two machines reach each other. Nobody has shown yet that the Default Switch lets
    them.
 5. The suite uses it: conformance's relays give way to `netem` and `tcpdump` in the
    machine, a measured start refuses when either is active, and the page names the
    databases' place, cores, memory and kernel. On 2026-12-30, as `vtr-test`, the contract
    passed for the three servers on Windows over all five ways, both parts, each with one
-   skip. A whole table of `suite_check.py` there, and vtr on Hyper-V beside it, are open.
+   skip. The same day the machine carried a run of 67 minutes for servers on Windows
+   without a fault, and a suite that was killed on `vtr-test` left nothing behind. A whole
+   table of `suite_check.py` there, and vtr on Hyper-V beside it, are open.
    `vtr-test` has no disk for the data, which lie in its memory: with 2 GB the whole table
    ended there with "No space left on device" once two servers had their databases in it
    (2026-12-30). It needs 4 GB and one server at a time; `vtr-databases` has a disk.

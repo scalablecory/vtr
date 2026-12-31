@@ -58,6 +58,21 @@ function wait_for_end($copy) {
   }
 }
 
+# The file of an older task can name the user alone and belong to the administrators. Then the
+# scheduler tells an administrator "Access is denied" (2026-12-30), until the file gives them
+# rights. The owner of a file may always give them.
+function take_rights($copy) {
+  $file = New-Object IO.FileInfo "$([Environment]::SystemDirectory)\Tasks\vtr\$($copy.task)"
+  if (-not $file.Exists) { return }
+  foreach ($one in $file, $file.Directory) {
+    if ($one.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw "$($one.FullName) is a link" }
+  }
+  $rights = $file.GetAccessControl('Access')
+  $us = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544' # administrators
+  $rights.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule $us, 'FullControl', 'Allow'))
+  $file.SetAccessControl($rights)
+}
+
 # Deletes every task and folder of these names. What a cut-off run left, a VM or a recording,
 # is ended by the reviewed runner in the old one's place, which nobody can start any more. Each
 # step by itself: one that fails is no reason to leave out the others. Throws what is left.
@@ -68,11 +83,16 @@ function take_out {
     $words = $copy.words
     foreach ($step in @(
         @("the task \vtr\$($copy.task)", { task_of $copy }, {
-            $task = task_of $copy
-            $task.Enabled = $false
-            $task.Stop(0)
-            wait_for_end $copy
-            (folder_of_tasks).DeleteTask($copy.task, 0)
+            # Without them the scheduler decides: it may still do what follows.
+            $why = ''
+            try { take_rights $copy } catch { $why = "; administrators got no rights to its file: $($_.Exception.Message)" }
+            try {
+              $task = task_of $copy
+              $task.Enabled = $false
+              $task.Stop(0)
+              wait_for_end $copy
+              (folder_of_tasks).DeleteTask($copy.task, 0)
+            } catch { throw "$($_.Exception.Message)$why" }
           }),
         @("what a run of $($copy.name) may have left", { Test-Path -LiteralPath $root }, {
             [void][IO.Directory]::CreateDirectory("$root\work")
