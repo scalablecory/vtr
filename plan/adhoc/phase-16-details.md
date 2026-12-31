@@ -424,8 +424,11 @@ delays a lone answer isn't one.
   - [x] In simulation, exactly, as tests: one connection to a `net::machine`, by all three
         versions, and small writes to TCP and TLS. `web_server_units_test` has the numbers
         of today and the goals in one table (0293's step 1).
-  - [ ] A row of the benchmark suite with one connection at a low rate, whose P50 judges
-        0293's steps 3 and 6: `suite_rows.py` has none.
+  - [x] A row of the benchmark suite with one connection, whose P50 is a lone answer's
+        time: `one` in `suite_rows.py`. It asks again as soon as it has the answer.
+  - [ ] The P50 of one connection at 1,000 requests a second, old and new by turns, for
+        0293's steps 3 and 6, on Linux, KVM and Hyper-V. It needs a quiet computer. Not
+        measured yet for step 3.
 - [x] A decision record for the flush control through all layers (stream, TLS, HTTP,
       driver), in place of 0027: decision 0293, proposed; its steps 1 and 2 are built. A
       reader held it against the owner's words, and `write` was corrected after that.
@@ -438,8 +441,14 @@ delays a lone answer isn't one.
   - [ ] iocp's contract fixture gets a `told` hook with 0293's step 5, so that
         `flush_is_now` and `more_is_held` are asked there too.
   - [ ] A compile-fail test: `| io::end` is refused on a response write.
-- [ ] The parts in the order that the counts give (0293's "Steps"). Step 3's table of held
-      bytes is below ("Step 3: which bytes are held, and who lets them go").
+- [ ] The parts in the order that the counts give (0293's "Steps").
+  - [x] Step 3: TCP and TLS hold `more`, and TCP joins the writes of one turn. Its table
+        of held bytes is below ("Step 3: which bytes are held, and who lets them go").
+  - [ ] A TCP retransmission that never left, for want of a buffer or of room at the card,
+        counts as one of the twelve tries after which the connection ends (`retries_`).
+  - [ ] With jumbo frames (8,960 bytes) a send ring of 16 KiB has no room for four full
+        segments (`holding_segments`), so nothing is held: `more` goes at once there.
+  - [ ] Steps 4 to 10.
 - [ ] A stream lends its room for the length of a call, and says what fills a packet (the
       owner, 2026-12-31, on System.IO.Pipelines): decision 0294, proposed, nothing built.
       A fresh reader has gone over it. Its steps, after 0293's step 3: a baseline of

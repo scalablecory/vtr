@@ -37,8 +37,8 @@ target_sources(hello_web_hyperv PRIVATE ${host}/hyperv/found/src/found.cpp)
 target_include_directories(hello_web_hyperv BEFORE PRIVATE ${host}/hyperv/found/include
   ${host}/hyperv/include ${CMAKE_BINARY_DIR}/vtr/hello-web/generated)
 target_link_libraries(hello_web_hyperv PRIVATE vtr::throw-trace-capture vtr::platform-display)
-# As vtr_app's EVENT_LOG gives hello_web: the fetcher's event-log hook, the receive loop's tap
-# (virtio-net's; netvsc's loop has none) and the NIC's boot step (host_boot.hpp).
+# As vtr_app's EVENT_LOG gives hello_web: the fetcher's event-log hook and the NIC's boot step
+# (host_boot.hpp).
 target_compile_definitions(hello_web_hyperv PRIVATE VTR_WEB_HOST_EVENT_LOG)
 # What the hypervisor costs, timed in the guest.
 vtr_uefi_image(NAME hyperv_guest_bench SOURCES benchmarks/guest_bench.cpp

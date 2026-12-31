@@ -1887,5 +1887,6 @@
  {"file": "benchmarks/suite/share_cell.py", "from": "'{:,}'.format(max(rates))", "to": "'{:,}'.format(rates[0])", "test": "share_cell_test", "why": "the rate is that of the first look and not what the tool got to", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/share_cell.py", "from": "load['missing'] == TOOL_BUSY and why and rates", "to": "why and rates", "test": "share_cell_test", "why": "a server that was held up is said to be at the tool's limit", "preset": "linux-gcc"},
  {"file": "benchmarks/suite/share_cell.py", "from": "whys.get(load['asked'].get('server_cpu'))", "to": "next(iter(whys.values()), None)", "test": "share_cell_test", "why": "the numbers of another share are told for this one", "preset": "linux-gcc"},
- {"file": "benchmarks/suite/on_hyperv.py", "from": "list(dict.fromkeys(OF_EACH_CORE.findall(self.machine.console())))", "to": "OF_EACH_CORE.findall(self.machine.console())", "test": "on_hyperv_test", "why": "an adapter that started again fills the page with the same line", "preset": "linux-gcc"}
+ {"file": "benchmarks/suite/on_hyperv.py", "from": "list(dict.fromkeys(OF_EACH_CORE.findall(self.machine.console())))", "to": "OF_EACH_CORE.findall(self.machine.console())", "test": "on_hyperv_test", "why": "an adapter that started again fills the page with the same line", "preset": "linux-gcc"},
+ {"file": "benchmarks/suite/suite_rows.py", "from": "'plaintext', connections=1, cold=0)", "to": "'plaintext', cold=0)", "test": "suite_test", "why": "the row of a lone answer asks on one connection", "preset": "linux-gcc"}
 ]
