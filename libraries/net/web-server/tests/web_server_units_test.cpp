@@ -187,10 +187,10 @@ constexpr row h1_large{.today = {0, 51, 156, 156}, .goal = {0, 13, 142, each_bat
 constexpr row h3_small{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 // Writes of 100 bytes, one after the other in one turn.
 constexpr row tcp_one{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
-constexpr row tcp_three{.today = {0, 0, 3, 3}, .goal = {0, 0, 1, 1}};
+constexpr row tcp_three{.today = {0, 0, 1, 1}, .goal = {0, 0, 1, 1}};
 constexpr row tcp_three_flushed{.today = {0, 0, 3, 3}, .goal = {0, 0, 3, 3}};
 constexpr row tls_one{.today = {0, 1, 1, 1}, .goal = {0, 1, 1, 1}};
-constexpr row tls_three{.today = {0, 3, 3, 3}, .goal = {0, 3, 1, 1}};
+constexpr row tls_three{.today = {0, 3, 1, 1}, .goal = {0, 3, 1, 1}};
 constexpr row tls_three_flushed{.today = {0, 3, 3, 3}, .goal = {0, 3, 3, 3}};
 } // namespace table
 

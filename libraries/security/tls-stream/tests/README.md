@@ -48,6 +48,14 @@ abort reaches the simulated transport, and the peer's TLS read throws `connectio
 - a record read through a small lease, and a KeyUpdate request answered by the reading
   side.
 
+## tls_stream_levels_test
+
+`tests/tls_stream_levels_test.cpp` (5 cases), the client's writes counted at its simulated
+transport: what is given with `io::more` leaves in one record with the write after it; a
+flush reaches the transport when TLS itself holds nothing; a full buffer of `io::more` is
+sealed and passed on as `io::more`, which an empty write redeems below; a write larger
+than the buffer completes; a close sends what was promised.
+
 ## tls_stream_refused_test
 
 One case: a handshake, a message each way and the shutdown, once for each frame that they

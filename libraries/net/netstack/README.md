@@ -751,18 +751,18 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (77 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
-  `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
-  features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
+- `netstack_test` (77 cases), `netstack_levels_test` (6: which bytes `io::more`,
+  `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
+  (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
+  TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
   frame held against what the stack then does with it), `netstack_receive_spread_test`
   (10: Microsoft's published hashes, and any key and input against the plain way) and
-  `netstack_steering_test`:
-  simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)
-  and hosts driven from a raw peer, with loss, duplication, jitter and corruption; the
-  stream and datagram contract suites; ARP, ICMP, IGMP, IPv6, reassembly, path MTU,
-  address defense, the tables and connection chunks, buffers leased and refused, owned
-  writes, send marks, per-core steering.
+  `netstack_steering_test`: simulated hosts on a shared segment (`simulation`'s
+  `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer, with loss,
+  duplication, jitter and corruption; the stream and datagram contract suites; ARP, ICMP,
+  IGMP, IPv6, reassembly, path MTU, address defense, the tables and connection chunks,
+  buffers leased and refused, owned writes, send marks, per-core steering.
 - The examples' outputs (`netstack_first_runs`, `netstack_sensor_runs`,
   `netstack_trouble_runs`, `netstack_example_runs`) and the footprint gates above.
 - Fuzz targets: `netstack_input_fuzz`, `netstack_input6_fuzz`,

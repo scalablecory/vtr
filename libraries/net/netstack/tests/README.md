@@ -30,6 +30,15 @@ delivery also takes the ring's bytes, up to its lease's room. Close markers are 
 only in TCP reads and writes; UDP and other shared waiters retain their original
 initialization.
 
+## netstack_levels_test
+
+`tests/netstack_levels_test.cpp` (6 cases): the short writes of one turn leave in one
+segment as it ends; a flush leaves before it returns, with what the turn held; a lone
+write outside a poll makes the next poll due and leaves in it, the clock unmoved; bytes
+given with `io::more` wait without a timer until a write, a flush, an end, a shutdown or a
+close; an abort drops them; and a send buffer full of `io::more` alone is as fast as one
+that holds nothing, from a buffer smaller than one segment to one of 8 KiB.
+
 ## netstack_orphan_test
 
 `tests/netstack_orphan_test.cpp` (2 cases): the native application's close reports

@@ -569,10 +569,9 @@ struct level_fixture : stream_fixture {
 };
 } // namespace
 
-TEST_CASE("netstack: the write levels' contract, but io::more goes at once") {
-  static constexpr io::testing::later_case later[] = {{"more_is_held", "0293 step 3"}};
+TEST_CASE("netstack: the write levels' contract") {
   level_fixture levels;
-  const auto result = io::testing::run_write_level_contract(levels, later);
+  const auto result = io::testing::run_write_level_contract(levels);
   print(result);
   CHECK(result.ok());
 }

@@ -167,6 +167,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   seal's place, the bytes each write took, over a busy and a partly accepting transport)
   and its reads' waits (the peer's flight, a record's rest and its length, the next
   record, over a transport that splits records).
+- `tls_stream_levels_test` (5 cases): what `io::more` holds back from the transport, and
+  that a write, a flush and a close let go of it, below TLS too.
 - `tls_stream_refused_test`: each frame of a connection's life refused in its turn; that
   connection fails, without a panic or an endless wait.
 - `hello_web_delivery`, `hello_web_events_h2_twin`, `hello_web_events_twin`
