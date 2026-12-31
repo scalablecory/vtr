@@ -357,8 +357,36 @@ channel had been full at 104,000 to 127,000:
 | HTTP/2 | 56,238 | 101,288 | the load tool is full |
 | HTTP/3 | 40,667 | 94,421 | the load tool is full |
 
-So the load tool's processors are the limit now. The number that decides ("Steps") waits
-for a run on a quiet computer, and for 8 processors.
+So the load tool's processors were the limit there.
+
+**One quiet run on the same host** (2026-12-31, commit 83056fe3b, `cached-queries` of 35
+rows, 128 connections, each figure measured once, for a second or a few; the 2 processors
+with `browse` and 32 connections, no share asked). 2, 4 and 8 processors had a channel
+each, and the fullest channel 1.02, 1.04 and 1.03 of the mean number of frames. The
+machine ended cleanly each time. In one run 8 datagrams to groups came on further
+channels, so the host spreads those too; in the 8 processors' run none.
+
+Busy time of the fullest core over the mean, which is to be at most 1.15 on 4 and 1.25 on
+8, and processor time for a request, of all cores together, in microseconds:
+
+| Way | 4: at 25, 50, 75 % | 8: at 25, 50, 75 % | 4: time | 8: time |
+|---|---|---|---|---|
+| HTTP/1.1 | 1.09, 1.09, 1.08 | 1.20, 1.17, not reached | 14.7, 14.2, 13.9 | 16.1, 17.2 |
+| HTTPS | 1.06, 1.14, 1.11 | 1.09, 1.11, 1.10 | 18.8, 17.6, 17.4 | 19.3, 21.4, 22.8 |
+| h2c | 1.06, 1.10, 1.04 | 1.07, 1.08, 1.13 | 16.2, 15.8, 15.4 | 17.8, 19.6, 19.4 |
+| HTTP/2 | 1.10, 1.08, 1.10 | 1.15, 1.18, 1.14 | 19.1, 19.0, 19.2 | 20.7, 22.2, 23.2 |
+| HTTP/3 | **1.22**, 1.08, 1.12 | **1.46**, **1.28**, **1.26** | 22.4, 22.0, 23.0 | 23.9, 25.7, 27.6 |
+
+Requests a second at 75 %, on 4 and on 8: HTTPS 173,422 and 264,605, h2c 191,273 and
+291,177, HTTP/2 164,260 and 248,820, HTTP/3 140,052 and 207,229. HTTP/1.1 had 213,916 on
+4; on 8 the load tool was full at 305,237, with the machine at 68.5 %.
+
+This is not yet the number that "Steps" asks for: that has 512 connections, and `me` and
+`browse` too. HTTP/3 is over the goal, and a request costs more on 8 processors than on 4.
+Neither is explained. For HTTP/3 chance is suspected: the load tool asks Windows for
+random UDP ports, and 128 of them on 8 cores give a fullest core of 1.37 of the mean on
+average, and of 1.19 to 1.62 in 9 of 10 draws (computed). On 4 cores it is 1.18, and 1.06
+to 1.34.
 
 **Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
 `hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:

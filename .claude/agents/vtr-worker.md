@@ -319,6 +319,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   out. So has a new call that waits for room, memory or an acknowledgment, also in a
   proposal: which event wakes it, and can that event always still come?
 - A proposal that is shortened keeps each open question, as a row under "What is not known".
+  One that sets a limit works it out with the smallest thing that a program can ask for too
+  (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
+  to it today.
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
@@ -694,8 +697,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   that hangs sends no notice: start each under `timeout`, at some five times what it should
   take (a gate: its upper estimate), so that a notice always comes.
 - Never filter a check's output to its last lines or to those that match `FAIL`: a test
-  that is not in a preset is neither. Read the log it names, or its summary, whole. A
+  that is not in a preset is neither. Read the log it names, or its summary, whole; for a
+  long one, write it to a file and print each line with `[ok]`, `[skip]` or `[FAIL]`. A
   commit message names a preset only from the log's line for that test.
+- A goal for evenness (cores, shards, connections) is written with what chance alone gives
+  for the number of clients, and a run asked of the lead repeats the record's settings.
+- What makes a program on several cores has a test that refuses each block of memory in
+  turn, over a whole run from start to end.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.
