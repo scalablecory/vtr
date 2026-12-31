@@ -74,6 +74,20 @@ algorithm and invents none.
   10,000, wherever the keys fall. A count that all parts share is changed when an entry
   comes or goes, and not by a hit. When all are taken, the part that wants one gives up
   one of its own, or when it has none, the next part that has.
+
+  **A requirement** (2026-12-31, from decision 0292's runs on 8 processors): a look-up of
+  rows that are there may not hold every core up. Held against it:
+  - 16 or 64 parts meet it. A hit holds one part for one look-up, and the cores that ask
+    the others go on.
+  - **One part does not,** so 1 is no choice for a `cache::shared` on several cores, also
+    when a quiet machine shows no difference. A core that stops inside the guard holds all
+    others up, and in an image they compute nothing meanwhile and count as busy. The
+    choice is between 16 and 64.
+  - Parts alone are not enough for a request of many look-ups. Each takes a guard whose
+    memory another core had last: 35 of them move up to 35 guards, where one guard moves
+    once ("Evidence": a hundred look-ups cost more at the median with parts). So a hit
+    writes nothing but the guard: it sets SIEVE's bit only when that is clear. The
+    benchmark has a request of 35 and of 100 look-ups as well as one, on 4 and 8 cores.
 - **5. What goes is chosen by SIEVE as published** (Zhang and others, NSDI 2024), in each
   part: a hit sets a bit, and a hand goes from the oldest on, clears set bits and takes
   out the first entry without one.
@@ -146,8 +160,23 @@ processor to another program while it is in the guard, and holds up all others. 
 parts P99 was 0.27 ms in one run and 0.02 in the other. The median of 5.4 and 5.8 us
 instead of 1.4 and 1.3 is what one copy for all costs a request of a hundred look-ups,
 some 0.04 us each. On a quiet machine the difference between one guard and 64 parts may
-vanish; if it does, their number is 1. The count that the parts share (item 4) was not in
-the probe.
+vanish; their number is not 1 even then (item 4, the requirement). The count that the
+parts share (item 4) was not in the probe.
+
+**What one guard costs `/cached-queries` as it is** (the shop's `recent_rows`, one guard
+and LRU, 35 look-ups a request, all rows there; Clang 20 at -O2 on the same Ryzen, the
+guard as an image has it; 2026-12-31, two rounds of a second beside other programs, load 8
+to 11: shapes, not speeds). Microseconds for the look-ups of one request, mean / median:
+
+| Cores, requests a second | One set for all | A set for each core |
+|---|---|---|
+| 4, 191,000 | 1.0 / 0.35 | 0.44 / 0.25 |
+| 8, 291,000 | 1.7 / 0.41 | 0.44 / 0.25 |
+| 4, 191,000, other processors | 1.7 / 0.36 | 0.42 / 0.24 |
+| 8, 291,000, other processors | 2.3 / 0.89 | 0.37 / 0.26 |
+
+The rates are those of h2c at 75 % on Hyper-V (decision 0292). "Other processors" is every
+second core of the computer and not neighbours. To be taken again on a quiet machine.
 
 **Hit rates,** 2,500,000 draws of 100,000 keys by Zipf's law, behind 500,000 to fill:
 

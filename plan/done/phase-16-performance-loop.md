@@ -77,6 +77,9 @@ Moved word for word from [the open file](../phase-16-performance-loop.md).
         gives no RTT sample there and changes no window (RFC 9000 9.4; `quic_paths_test`).
         The proven host's window and RTT are kept until another is proven. With this item
         and the two above, `quic::connection` has 14,784 bytes and not 14,544 (linux-gcc).
+- [x] 12. [The page](../briefs/linux-baseline.md) that wakes the Linux lead: what to install,
+      the one command, its time, where results go. Every row ran on this PC at `1f4bda637`
+      (2026-12-31). What item 1 still has open is optimization, after the baseline.
 
 ## The showcase's numbers (from phase 12h)
 
