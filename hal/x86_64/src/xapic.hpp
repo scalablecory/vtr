@@ -28,4 +28,12 @@ inline volatile std::uint32_t& xapic_register(xapic_offset offset) noexcept {
 // them from then on. Written by setup before any other core runs (isr_xapic.cpp).
 extern bool xapic_enabled;
 
+// True, beside xapic_enabled, when Hyper-V recommends its MSRs for two of the registers
+// (hypervisor.hpp, hyperv_apic_msrs): one write that leaves the guest once, where the
+// registers take a read and two writes to send, each leaving it to be emulated. Written with
+// xapic_enabled.
+extern bool xapic_by_msr;
+inline constexpr std::uint32_t hyperv_eoi_msr = 0x40000070;
+inline constexpr std::uint32_t hyperv_icr_msr = 0x40000071; // ICR high in bits 63:32
+
 } // namespace vtr::x86_64::detail

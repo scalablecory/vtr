@@ -55,4 +55,20 @@ inline constexpr std::uint32_t hyperv_features_leaf = 0x40000003;
 inline constexpr std::uint32_t hyperv_access_frequencies = 1u << 11;
 inline constexpr std::uint32_t hyperv_tsc_frequency_msr = 0x40000022; // in Hz
 
+// Whether to reach the end-of-interrupt and interrupt command registers of an APIC without the
+// x2APIC through Hyper-V's two MSRs (TLFS, "Local APIC MSR Accesses"; xapic.hpp has their
+// numbers): the partition may (AccessIntrCtrlRegs) and the hypervisor recommends it, as it does
+// where each access of the memory-mapped registers leaves the guest to be emulated.
+template <class Cpuid>
+[[nodiscard]] constexpr bool hyperv_apic_msrs(Cpuid cpuid) noexcept {
+  constexpr std::uint32_t hypervisor_present = 1u << 31; // CPUID leaf 1, ECX
+  constexpr std::uint32_t recommendations_leaf = 0x40000004;
+  constexpr std::uint32_t may_access = 1u << 4, recommended = 1u << 3; // EAX of each leaf
+  return (cpuid(1).ecx & hypervisor_present) != 0 &&
+         cpuid(hypervisor_leaves_begin).eax >= recommendations_leaf &&
+         cpuid(hyperv_interface_leaf).eax == hyperv_interface &&
+         (cpuid(hyperv_features_leaf).eax & may_access) != 0 &&
+         (cpuid(recommendations_leaf).eax & recommended) != 0;
+}
+
 } // namespace vtr::x86_64

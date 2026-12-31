@@ -102,6 +102,8 @@ Booted on QEMU/KVM (`platforms/x86_64-uefi/hyperv.cmake`):
 - `hyperv_direct_qemu` and `hyperv_message_qemu` (timers by vector and by message) run
   every part but VMBus against `hyperv-testdev`; `hyperv_no_apic_features_qemu` and its
   variants the same without the x2APIC, the TSC-deadline timer or both;
+  `hyperv_apic_msrs_qemu` and `hyperv_smp_apic_msrs_qemu` with interrupts sent and ended
+  through the hypervisor's MSRs;
   `hyperv_no_kvm_leaves_qemu` without KVM's own leaves; `hyperv_smp_qemu` and its variants
   on four cores.
 - `hyperv_timer_direct_qemu` and `hyperv_timer_message_qemu`: the idle source's timer, left

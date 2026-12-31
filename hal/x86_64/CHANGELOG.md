@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Without the x2APIC, an interrupt is sent and ended through Hyper-V's MSRs where it
+  recommends them: one write each that leaves the guest, in place of a read and two writes
+  to send. The boot core prints which way it is.
+  Usage guide unchanged: the boot chooses, not the guide's reader.
 - Fixed: RAM between 3 and 4 GiB was mapped uncached, as if only devices were there: a
   load from it took 83 to 88 ns where the cache takes 1. `map_ram` makes it write-back; a
   composition calls it for each RAM range after `setup_cpu`, and is told how many pages stay

@@ -51,7 +51,8 @@ tests. The example, `examples/x86_64_strobe.cpp`, is booted by `guides_qemu`.
   saves the x87 and SSE state around the hook (FXSAVE64).
 - `include/vtr/x86_64/hypervisor.hpp`: `find_hypervisor_leaves`, the search for a
   hypervisor's CPUID leaves by signature (QEMU moves KVM's from 0x40000000 to 0x40000100
-  when it also presents Hyper-V's), and the Hyper-V leaves the TSC frequency needs.
+  when it also presents Hyper-V's), the Hyper-V leaves the TSC frequency needs, and
+  `hyperv_apic_msrs`, whether Hyper-V recommends its MSRs for the APIC.
 - `include/vtr/x86_64/local_apic.hpp`: booting without the x2APIC or the TSC-deadline
   timer, for an image with another timer (`hal/hyperv`): `vtr_local_apic_fallback`, a weak
   function that panics by default, and `setup_local_apic_without_timer`.
@@ -79,7 +80,9 @@ tests. The example, `examples/x86_64_strobe.cpp`, is booted by `guides_qemu`.
   into the interrupted code; linked only by an image that asks (decision 0257 item 13).
 - `src/xapic.cpp`, `src/isr_xapic.cpp`, `src/xapic.hpp`: the memory-mapped local APIC, and
   the interrupt entry and IPIs that work with either APIC; linked only by an image that
-  calls `setup_local_apic_without_timer`.
+  calls `setup_local_apic_without_timer`. Where Hyper-V recommends its two MSRs for a
+  memory-mapped APIC, an interrupt is sent and ended with one register write each (the
+  boot says so).
 - `src/smp.cpp`: `start_cores`: INIT-SIPI-SIPI and the real-mode trampoline to long mode;
   linked only by an image that calls it.
 - `src/entropy.cpp`: RDSEED and RDRAND with the feature probe; also built for the host
@@ -201,11 +204,12 @@ MCFG's other windows), power management.
   day of uptime at several frequencies), `x86_64_deadline_test` (8 cases: when the timer's
   register is written, over one that records it, with shots taken before and after each
   write and early), `x86_64_hypervisor_test` (the leaf search on a scripted CPUID, the
-  bounds on a published frequency), `x86_64_entropy_test` (this CPU's RDSEED/RDRAND
-  through the shared entropy contract), `x86_64_crypto_features_test` (the CPUID bit
-  mapping; this host's probe against `__builtin_cpu_supports`, selecting AES-NI),
-  `x86_64_page_tables_test` (4 cases: the entries for 3 to 4 GiB against a plain list of
-  the RAM, over 200 random layouts; the tables that run out; devices mapped late).
+  bounds on a published frequency, when Hyper-V's MSRs are used for the APIC),
+  `x86_64_entropy_test` (this CPU's RDSEED/RDRAND through the shared entropy contract),
+  `x86_64_crypto_features_test` (the CPUID bit mapping; this host's probe against
+  `__builtin_cpu_supports`, selecting AES-NI), `x86_64_page_tables_test` (4 cases: the
+  entries for 3 to 4 GiB against a plain list of the RAM, over 200 random layouts; the
+  tables that run out; devices mapped late).
 - Booted through `platforms/x86_64-uefi` (`kvm-x86_64` preset): `tick_demo_qemu` (timer,
   self-IPI handoff, a deadline that moves later, then nearer, a wake with no timer due, a
   shot delivered early, deadlines already past), `entropy_contract_qemu`,

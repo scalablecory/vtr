@@ -93,6 +93,47 @@ TEST_CASE("an interface with no leaf but its first is not used") {
   CHECK_EQ(x86_64::find_hypervisor_leaves(cpu, x86_64::kvm_signature), 0u);
 }
 
+TEST_CASE("the APIC is reached through Hyper-V's MSRs where each leaf says so, and nowhere else") {
+  // Bit 0 of the last two stands for what else they hold.
+  struct leaves {
+    std::uint32_t present = 1u << 31, highest = 0x4000000b, interface = 0x31237648;
+    std::uint32_t privileges = 1u << 4 | 1, recommendations = 1u << 3 | 1;
+    x86_64::cpu::cpuid_result operator()(std::uint32_t leaf) const noexcept {
+      switch (leaf) {
+      case 1:
+        return {0, 0, present, 0};
+      case 0x40000000:
+        return {highest, 0, 0, 0};
+      case 0x40000001:
+        return {interface, 0, 0, 0};
+      case 0x40000003:
+        return {privileges, 0, 0, 0};
+      case 0x40000004:
+        return {recommendations, 0, 0, 0};
+      default:
+        return {};
+      }
+    }
+  };
+  CHECK(x86_64::hyperv_apic_msrs(leaves{}));
+  leaves lacking{};
+  lacking.present = 0;
+  CHECK(!x86_64::hyperv_apic_msrs(lacking));
+  lacking = {};
+  lacking.highest = 0x40000003;
+  CHECK(!x86_64::hyperv_apic_msrs(lacking));
+  lacking.highest = 0x40000004;
+  CHECK(x86_64::hyperv_apic_msrs(lacking));
+  lacking.interface ^= 1;
+  CHECK(!x86_64::hyperv_apic_msrs(lacking));
+  lacking = {};
+  lacking.privileges = 1;
+  CHECK(!x86_64::hyperv_apic_msrs(lacking));
+  lacking = {};
+  lacking.recommendations = 1;
+  CHECK(!x86_64::hyperv_apic_msrs(lacking));
+}
+
 TEST_CASE("a published TSC frequency outside 1 MHz to 100 GHz is refused") {
   CHECK_EQ(x86_64::plausible_tsc_hz(0), 0u);
   CHECK_EQ(x86_64::plausible_tsc_hz(999'999), 0u);

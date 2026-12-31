@@ -1,9 +1,11 @@
 // The local APIC of an image whose timer is not the APIC's own (local_apic.hpp): x2APIC
-// mode where the CPU has it, else the memory-mapped registers. In its own file so that an
-// image without such a timer links none of it. The interrupt functions here replace the
-// weak x2APIC-only ones of machine.cpp and smp.cpp.
+// mode where the CPU has it, else the memory-mapped registers, two of them through Hyper-V's
+// MSRs where it recommends that. In its own file so that an image without such a timer links
+// none of it. The interrupt functions here replace the weak x2APIC-only ones of machine.cpp
+// and smp.cpp.
 #include "xapic.hpp"
 #include "core_setup.hpp"
+#include <vtr/x86_64/hypervisor.hpp>
 #include <vtr/x86_64/local_apic.hpp>
 #include <vtr/x86_64/x86_64.hpp>
 
@@ -20,6 +22,10 @@ void send(std::uint32_t apic_id, std::uint32_t command) noexcept {
   asm volatile("mfence; lfence" ::: "memory");
   if (!detail::xapic_enabled) {
     cpu::wrmsr(x2apic_icr, (std::uint64_t{apic_id} << 32) | command);
+    return;
+  }
+  if (detail::xapic_by_msr) {
+    cpu::wrmsr(detail::hyperv_icr_msr, (std::uint64_t{apic_id} << 56) | command);
     return;
   }
   // Two registers: an interrupt handler that sent one between the two writes would
@@ -57,8 +63,12 @@ void setup_local_apic_without_timer(detail::core_block& b, bool x2apic) noexcept
   if ((base & address_bits) != detail::xapic_address)
     panic("the local APIC's registers are not at 0xfee00000");
   cpu::wrmsr(ia32_apic_base, base | (1u << 11));
-  if (b.index == 0)
+  if (b.index == 0) {
+    detail::xapic_by_msr = hyperv_apic_msrs([](std::uint32_t leaf) { return cpu::cpuid(leaf); });
     detail::xapic_enabled = true;
+    print("vtr: no x2APIC: interrupts are sent and ended through %s\n",
+          detail::xapic_by_msr ? "Hyper-V's MSRs" : "the APIC's memory-mapped registers");
+  }
   b.apic_id = detail::xapic_register(detail::xapic_id) >> 24;
   b.msi_address = msi_address(b.apic_id, false);
   detail::xapic_register(detail::xapic_tpr) = 0;
