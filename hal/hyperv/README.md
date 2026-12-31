@@ -147,8 +147,11 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   handshake, for a test or a demo to say on a channel, to QEMU or to Hyper-V.
 - `include/vtr/hyperv/testing/vmbus_host.hpp`: the simulated VMBus host;
   `tests/vmbus_fixture.hpp`, a guest on it.
-- `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host;
-  `tests/netvsc_fixture.hpp`, the adapter on it.
+- `include/vtr/hyperv/testing/netvsp_model.hpp`: a virtual switch port on that host, with
+  one channel or several; `tests/netvsc_fixture.hpp`, the adapter on it, and
+  `tests/hand_guest.hpp`, a guest by hand on several channels.
+- `include/vtr/hyperv/testing/switch_spread.hpp`: how that port spreads frames over its
+  channels.
 - `include/vtr/hyperv/testing/storvsp_model.hpp`: a SCSI controller with disks on that
   host; `tests/storvsc_fixture.hpp`, the driver on it.
 - `include/vtr/hyperv/testing/blank_disk.hpp`: whether a disk of a test's own machine
@@ -156,11 +159,12 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
   64 KiB.
 - `include/vtr/hyperv/testing/detail/vmbus_host_impl.hpp`,
   `include/vtr/hyperv/testing/detail/netvsp_model_impl.hpp`,
+  `include/vtr/hyperv/testing/detail/netvsp_channels_impl.hpp`,
   `include/vtr/hyperv/testing/detail/storvsp_model_impl.hpp`: the longer bodies of
   the simulated host, the port and the controller.
 - `tests/mutations.json`, `tests/vmbus_mutations.json`, `tests/netvsc_mutations.json`,
-  `tests/storvsc_mutations.json`, `tests/time_sync_mutations.json`: the mutations the
-  tests kill.
+  `tests/netvsp_mutations.json`, `tests/storvsc_mutations.json`,
+  `tests/time_sync_mutations.json`: the mutations the tests kill.
 
 ## Ownership, cancellation, allocation
 A `guest` is made before its devices and destroyed after them; a device that is left

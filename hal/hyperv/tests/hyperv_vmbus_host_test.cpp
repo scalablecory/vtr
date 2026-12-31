@@ -78,6 +78,39 @@ TEST_CASE("the simulated host has a rescinded channel's memory until it tells th
   CHECK(taken(f.host).empty());
 }
 
+TEST_CASE("memory released while a core has it is reported, and any part of it counts") {
+  bus_fixture f;
+  lease rings = f.memory.take(4), others = f.memory.take(1);
+  const std::span<const std::byte> all{rings.storage(), rings.capacity()};
+  f.memory.in_use(2, all.last(1));
+  others.reset();
+  CHECK(taken(f.host).empty()); // another piece
+  rings.reset();
+  CHECK(taken(f.host) == reports({"released memory that core 2 still has"}));
+
+  lease first = f.memory.take(1), second = f.memory.take(1);
+  f.memory.in_use(1, {first.storage(), first.capacity()});
+  f.memory.in_use(2, {second.storage(), second.capacity()});
+  f.memory.done(1);
+  first.reset();
+  CHECK(taken(f.host).empty());
+  second.reset();
+  CHECK_EQ(taken(f.host).size(), std::size_t{1});
+}
+
+TEST_CASE("a frame released on another core than its pool's is reported") {
+  bus_fixture f;
+  lease own = f.memory.take_of(1, 1), stray = f.memory.take_of(1, 1), anybodys = f.memory.take(1);
+  f.memory.core = 1;
+  own.reset();
+  CHECK(taken(f.host).empty());
+  f.memory.core = 0;
+  anybodys.reset();
+  CHECK(taken(f.host).empty());
+  stray.reset();
+  CHECK(taken(f.host) == reports({"released on another core than its pool's"}));
+}
+
 TEST_CASE("the simulated host takes memory again that it gave back or refused") {
   model::host_device echo = model::echo_device();
   bus_fixture f;
@@ -155,6 +188,23 @@ TEST_CASE("a late answer of the simulated host gives back only what was lent bef
   CHECK_EQ(f.share(offer, memory.all()), ok);
   f.pass(time::seconds(1000)); // the unload is answered at last
   CHECK(f.host.holds(memory.pages[0].bytes, 1));
+}
+
+TEST_CASE("a device withdrawn while it waits to be offered again is not offered") {
+  model::host_device echo = model::echo_device();
+  bus_fixture f;
+  f.host.add(echo);
+  hyperv::vmbus_channel channel(f.ex);
+  CHECK_EQ(f.open(channel, f.offered()), ok);
+  f.host.rescind(echo);
+  f.host.add(echo); // the guest has not released the last one
+  f.host.rescind(echo);
+  CHECK_EQ(f.close(channel), ok);
+  f.pass(time::seconds(5));
+  CHECK(!f.bus->find_offer(model::echo_class).has_value());
+  f.host.add(echo);
+  f.pass(time::seconds(1));
+  CHECK(f.bus->find_offer(model::echo_class).has_value());
 }
 
 TEST_CASE("a late or doubled answer of the simulated host to an open opens no other channel") {

@@ -179,7 +179,8 @@ public:
 
   // Closes a channel, rescinded or not, and returns its rings' memory. The caller has detached
   // it from its interrupts. An offer not rescinded can be opened again at once. After a rescind
-  // the memory comes rescind_linger later at the earliest.
+  // the memory comes rescind_linger later at the earliest. Of a device's channels that are to be
+  // closed at one time, the first (subchannel 0) is closed last.
   // Empty if canceled, or if the channel was not open: canceled memory is released later.
   // Throws: `io_failure` (`host_timeout`, `host_unreachable`): the channel is closed, and the
   // memory released when the host lets go of it. `out_of_space` from the call itself, without
