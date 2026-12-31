@@ -137,6 +137,9 @@
 - [ ] **B86.** `check.py done` counts the ten minutes anew after a merge of main that brought
   code: time from two merges earlier left the last one under five minutes, and two tests
   were not reached. (The same.)
+- [ ] **B87.** `mutate.py --only NUMBERS` says which of the branch's entries without a verdict
+  it leaves out: numbers counted by hand ran three old entries and two of five new ones. (12r
+  what-stops-a-machine self-review, 2026-12-31.)
 
 Done:
 

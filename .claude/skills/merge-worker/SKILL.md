@@ -165,6 +165,9 @@ design choice in it skips this.
   entries first; replace an applicable survivor exception with a required kill.
 - The decision items that constrain an ABI or a signature the task touches, quoted, not
   only cited.
+- A brief for what judges, or for a new word of it, asks for the table of broken inputs
+  against words first (`vtr-worker.md`), and names the faults that must never become a
+  result, not only the examples that should.
 - A mechanism the brief prescribes (a link option on a target, a hook site) comes with
   the invariant behind it and whether the lead verified it; an unverified one is a
   suggestion the worker checks first. A fallback requirement says the outcome it rules

@@ -54,7 +54,7 @@
   ask; and half of `test_a_part_gives_the_tool_the_processors_of_databases_that_are_elsewhere`
   tries `--hyperv` without databases elsewhere, which can't happen any more: `--machine`
   there. (12r one-way-to-databases self-review, 2026-12-30.)
-- [ ] **H-new.** `load_machine_share_test` in half its time: 44 s of its 60 s limit
+- [ ] **H80.** `load_machine_share_test` in half its time: 44 s of its 60 s limit
   today, 8.4 s of them for two machines that play after the others. First measure whether
   the one Python process that plays all machines makes them slow (each machine alone
   against all at once, with its time told). If so, a process for each machine, and all at

@@ -523,10 +523,17 @@ On the Windows PC (`uname -r` says `microsoft`):
   sees it. Then what can come, when, who looks when, and what nobody can see; the reader
   gets that table before there is code. For a promise about what a person sees ("the lamp
   is lit unless ..."): every way to leave the program, the next start among them, and each
-  part that acts, not only each sensor, failing for good. For what judges (a test helper,
-  a check, a gate): each thing that it can be asked against each way in which it could
-  stay silent, and each sentence that it prints against what else could be so. A finding
-  is repaired as its cell of such a table, not as the reader's case.
+  part that acts, not only each sensor, failing for good. A finding is repaired as its cell
+  of such a table, not as the reader's case.
+- **What judges (a test helper, a check, a gate) has its table before its first line, and
+  again before a second word or rule.** Rows: what its input can be, broken ones first (no
+  figures, silent, wrong answers, a try that was thrown away, one that recovers, the tool
+  itself was full). Columns: each verdict and each sentence that it prints. Each cell says
+  why that word can't be said wrongly there. The judge is a function that a test calls with
+  played input, with a case for each row. Mutants don't replace it: they ask only about
+  lines that are there.
+- Who changes how a value is printed also looks for the tests that compare it with another
+  reading, not only for those that quote it.
 - A sentence with "never", "none" or "always" in a README or a header is tried in every
   fallback branch, with the ways it can fail listed first. A hazard named in the README is
   no test of it.
