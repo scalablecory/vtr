@@ -277,6 +277,12 @@ mean, at most 1.15 (2 and 4) and 1.25 (8), from 2.2 today on 4 by HTTP/1.1; and 
 time for a request, summed over the cores, not above today's. Not the requests a second
 alone: the load tool or the way may be full first. On one core, nothing changes.
 
+How evenly the cores compute is judged by `json` (2026-12-31), since its answer shares
+nothing between them: `cached-queries` has all its rows behind one lock (decision 0291),
+and `me` and `browse` ask databases that are the same for all. Those three stay for the
+time of a request. `json` is so cheap that the load tool is likely to be full before 8
+processors are at 50 %, so there 25 % judges.
+
 ## What is not known
 
 Seven questions were asked before the first step; "Evidence" has the answers. Open:
@@ -386,7 +392,15 @@ This is not yet the number that "Steps" asks for: that has 512 connections, and 
 Neither is explained. For HTTP/3 chance is suspected: the load tool asks Windows for
 random UDP ports, and 128 of them on 8 cores give a fullest core of 1.37 of the mean on
 average, and of 1.19 to 1.62 in 9 of 10 draws (computed). On 4 cores it is 1.18, and 1.06
-to 1.34.
+to 1.34. With 1,024 connections on 8 cores the range is 1.06 to 1.21, so a run with them
+can tell.
+
+For the dearer request the lock around the shop's rows was suspected. A trial of these
+look-ups on Linux, on a busy computer, speaks against it as the whole cause: from 4 cores
+to 8 the one lock added about 0.7 us to a request at the mean (decision 0291, "Evidence"),
+where the runs above have 3.9 to 5.3 us more at 50 and 75 % by HTTPS and h2c. What a
+Hyper-V machine adds to that, whose processors the host can take away inside the lock, the
+trial does not have. The same runs with 1 row and not 35 would tell.
 
 **Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
 `hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:

@@ -57,6 +57,7 @@ import time
 import traceback
 
 import database
+import evenly
 import readable
 import suite  # which knows the folder of `place`
 import place  # noqa: I001
@@ -76,8 +77,8 @@ MOST_THREADS = 3  # of the load tool, one on each of its processors, without --t
 COUNTED = (  # the differences are measured in servers/vtr/README.md
     'A machine counts itself how busy its processors are. Hyper-V counted 2 to 8 points more at',
     'set rates, and Linux under KVM 14 more at a low one and 11 less at full load. Its shares are',
-    'of `cached-queries`, not of `me`: it answers these alone, without a database. So they are not',
-    'to be compared with the shares of a program on Linux or Windows.')
+    'of a call that it answers alone, without a database, and not of `me`. So they are not to be',
+    'compared with the shares of a program on Linux or Windows.')
 IN_WSL = (  # 1,700 requests a second took 0.2 s of each, and the machine said 0.25 to 0.76
     'A machine in WSL takes the time in which it waits for its processor for work of its own. QEMU',
     'itself and every other program there make it wait, so its shares move while its work does',
@@ -96,6 +97,9 @@ MORE_LOOKS, LONGER_LOOKS = 8, 5  # at most for that (enough_looks and longer_loo
 # What stands beside the cell of a row and way: all tries of the shares that were looked for again,
 # how far they moved (share_cell.moved()), and with how many connections, when it took more.
 AGAIN, MOVED, TOOK = '%s %s, looked for again', '%s %s, moved', '%s %s, connections'
+EVENLY = '%s %s, evenly'  # evenly.lines_of(), of a machine
+TRIAL = 'a trial'  # trial_of(), of a machine's cells
+MOST_CONNECTIONS = 2000  # of a trial: as many as the row `connections` has
 OF_EACH_CORE = '%s %s, frames of each core'  # what the machine said that answered this cell
 SIDE_BY_SIDE = (
     'The servers ran beside each other, at a low priority of Windows, which can keep one from a',
@@ -224,12 +228,54 @@ USUAL = [row for row in ROWS if row != 'shares-eight']
 # they filled 93 % of a processor, but 1 row 55 % and 100 rows (three segments) 67 %, with the
 # machine asleep until the next request came: what kept these up is outside of it.
 ROWS_OF_A_SEGMENT = 35
-ON_A_MACHINE = {name: Row(suite_rows.ROWS['cached-queries'], '--server-cpu', SHARES,
-                          '--count', str(ROWS_OF_A_SEGMENT), on=on,
-                          title='%%s of %d rows at %s %%%s' % (ROWS_OF_A_SEGMENT, SHARES, more),
-                          connections=TO_FILL_A_MACHINE, fills=True)
-                for name, on, more in (('shares', 1, ''), ('shares-four', 4, ', 4 processors'),
-                                       ('shares-eight', 8, ', 8 processors'))}
+CACHED = 'cached-queries'
+ALONE = CACHED, 'json', 'plaintext'  # what a machine answers without a database
+
+
+def on_a_machine(scenario=CACHED, connections=TO_FILL_A_MACHINE, count=ROWS_OF_A_SEGMENT):
+    """The rows of a machine; other values than these are for a trial (--scenario)."""
+    rows = ' of %d rows' % count if scenario == CACHED else ''
+    others = ', {:,} connections'.format(connections) if connections != TO_FILL_A_MACHINE else ''
+    return {name: Row(suite_rows.ROWS[scenario], '--server-cpu', SHARES,
+                      *(['--count', str(count)] if rows else []), on=on,
+                      title='%%s%s at %s %%%s%s' % (rows, SHARES, more, others),
+                      connections=connections, fills=True,
+                      seconds=suite_rows.seconds_to_try(connections))
+            for name, on, more in (('shares', 1, ''), ('shares-four', 4, ', 4 processors'),
+                                   ('shares-eight', 8, ', 8 processors'))}
+
+
+ON_A_MACHINE = on_a_machine()
+
+
+def trial_of(said):
+    """What a machine's shares are tried with instead of the usual, as the options say it; empty:
+    the usual. Raises suite.Cannot for what is not possible, before anything starts."""
+    out = {name: its for name in ('scenario', 'connections', 'count')
+           if (its := getattr(said, name)) is not None}
+    if out and not said.hyperv and not said.machine:
+        raise suite.Cannot('--%s is for the shares of a machine alone (--hyperv or --machine)' %
+                           next(iter(out)))
+    if out.get('scenario', CACHED) not in ALONE:
+        raise suite.Cannot('--scenario takes one that a machine answers without a database: ' +
+                           ', '.join(ALONE))
+    if not 1 <= out.get('connections', 1) <= MOST_CONNECTIONS:
+        raise suite.Cannot('--connections takes 1 to {:,}'.format(MOST_CONNECTIONS))
+    if not 1 <= out.get('count', 1) <= 500:
+        raise suite.Cannot('--count takes 1 to 500')
+    if 'count' in out and out.get('scenario', CACHED) != CACHED:
+        raise suite.Cannot('--count is for %s alone' % CACHED)
+    return out
+
+
+def keep_trials_apart(folder, trial):
+    """Raises suite.Cannot when the folder has a machine's cells that were tried with something
+    else: their rows have the same names, and the page would say the wrong thing of them."""
+    for name in suite.MACHINES:
+        cells = suite.read_json(cells_file(folder, name, True))
+        if cells and cells.get(TRIAL, {}) != trial:
+            raise suite.Cannot('%s has shares of a machine that were tried with other --scenario, '
+                               '--connections or --count: name another folder' % folder)
 
 
 def row_of(server, row):
@@ -408,7 +454,7 @@ class Part:
             'windows-' if self.made.on_windows else '', self.name, row, way))
         its = row_of(self.name, row)
         look = {'stores': its.asked.stores, 'seen': self.name not in suite.MACHINES}
-        for beside in (AGAIN, MOVED, TOOK, OF_EACH_CORE):
+        for beside in (AGAIN, MOVED, TOOK, EVENLY, OF_EACH_CORE):
             self.cells.pop(beside % (row, way), None)
         suite.remove(*(base + '-again' + end for end in ('.json', '.txt')))  # an earlier check's
         try:
@@ -449,7 +495,10 @@ class Part:
         return fault_of(again, its.shares, **look) or share_cell.text_of(again['loads'])
 
     def note_connections(self, row, way, its, file):
-        """Beside the cell: the shares that took more of them than the row has."""
+        """Beside the cell: the shares that took more of them than the row has, and how evenly the
+        cores of a machine had them."""
+        if its.shares and (lines := evenly.lines_of(file['loads'], way)):
+            self.cells[EVENLY % (row, way)] = lines
         ran = [load['asked'] for load in file['loads'] if its.shares and load['runs']]
         took = ['%d %% with %d' % (asked['server_cpu'], asked['connections']) for asked in ran
                 if asked['connections'] > its.connections]
@@ -571,6 +620,21 @@ class Part:
             raise ended_badly  # the cells say nothing of it, and it may have left something running
 
 
+def evenly_lines(cells, servers, rows, ways):
+    """How evenly the cores of each machine computed; nothing when none said it."""
+    out, drawn = [], False
+    for name in servers:
+        for row in rows:
+            for way in ways:
+                if its := cells[name].get(EVENLY % (row, way)):
+                    out.append('%s, %s, %s:' % (suite_page.TITLES[name], row, way))
+                    for line in its:
+                        out += textwrap.wrap(line, 96, initial_indent='  ',
+                                             subsequent_indent='    ')
+                    drawn = drawn or way == evenly.BY_CHANCE
+    return ['', *evenly.HEAD, *(evenly.DRAWN if drawn else ()), *out] if out else []
+
+
 def cores_lines(cells, servers, rows, ways):
     """What each start of a machine said of its cores' part of the network, below the calls that it
     answered; nothing when none said any."""
@@ -659,6 +723,7 @@ def table_of(cells, servers, rows, ways):
         moves, open_ones = share_cell.movement_lines(
             shares, suite_page.TITLES, [name for name in servers if name not in suite.MACHINES])
         out += ['', *moves]
+    out += evenly_lines(cells, servers, rows, ways)
     out += cores_lines(cells, servers, rows, ways)
     if suite.MACHINES[0] in servers:
         out += ['', suite.on_hyperv.PLACED]
@@ -744,6 +809,8 @@ def words_of(said, name, i):
             *(['--machine', said.machine] if said.machine else []),
             *(['--alone'] if said.alone else []),
             *(['--tool-threads', str(said.tool_threads)] if said.tool_threads else []),
+            *(word for option, its in trial_of(said).items()
+              for word in ('--' + option, str(its))),
             *(word for each in said.program for word in ('--program', each))]
 
 
@@ -812,6 +879,14 @@ def main():
                         help='of the load tool at the shares of a machine, each on a core of its '
                              'own (up to %d); when they are full, the page names the tool as the '
                              'limit, and that is no fault' % MOST_THREADS)
+    trials = parser.add_argument_group(
+        'for a trial', 'the shares of a machine with something else than usual, in a FOLDER of its '
+                       'own')
+    trials.add_argument('--scenario', metavar='NAME',
+                        help='one of %s (the first)' % ', '.join(ALONE))
+    trials.add_argument('--connections', type=int, metavar='N', help=str(TO_FILL_A_MACHINE))
+    trials.add_argument('--count', type=int, metavar='N',
+                        help='rows of %s (%d)' % (CACHED, ROWS_OF_A_SEGMENT))
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--program', action='append', default=[], metavar='SERVER=PATH')
     parser.add_argument('--part', help=argparse.SUPPRESS)
@@ -830,6 +905,9 @@ def main():
         print('\n'.join('%-22s %s' % (name, row.title) for name, row in ROWS.items()))
         return 0
     said.folder = os.path.abspath(said.folder)
+    trial = trial_of(said)
+    ON_A_MACHINE.update(on_a_machine(**trial))
+    keep_trials_apart(said.folder, trial)
     servers = suite.names_of(said.servers, suite.SERVERS, 'servers')
     ways, rows = (suite.names_of(said.ways, WAYS, 'ways'), suite.names_of(said.rows, ROWS, 'rows'))
     own, stores = lanes(suite.one_of_each_core(os.sched_getaffinity(0)), alone=machine,
@@ -846,6 +924,9 @@ def main():
     if shutil.disk_usage(suite.ROOT).free < suite.ROOM:
         raise suite.Cannot('there are less than 5 GB of room on the disk')
     os.makedirs(said.folder, exist_ok=True)
+    if trial:
+        kept = cells_file(said.folder, machine, True)
+        suite.keep_json(kept, {**(suite.read_json(kept) or {}), TRIAL: trial})
     began = time.monotonic()
     place.take(said.databases, windows=said.windows and not said.machine)
     said.alone = said.windows and min(at_once(own), len(servers)) == 1

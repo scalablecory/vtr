@@ -78,7 +78,9 @@
   VTR_TCP_ABI_NAME(VTR_TCP_TIMESTAMPS, VTR_TCP_SACK, VTR_TCP_ECN, VTR_TCP_RACK, VTR_TCP_CUBIC,     \
                    VTR_TCP_PACING)
 
+#include <vtr/tcp/detail/config.hpp>           // IWYU pragma: export (config)
 #include <vtr/tcp/detail/connection_stats.hpp> // IWYU pragma: export (connection_stats)
+#include <vtr/tcp/detail/cubic.hpp>            // IWYU pragma: export (cubic)
 #include <vtr/tcp/detail/send_buffer.hpp>      // IWYU pragma: export (byte_ring, send_buffer)
 
 namespace vtr::tcp {
@@ -283,218 +285,7 @@ private:
   std::uint32_t ssthresh_ = 0xffffffffu;
 };
 static_assert(congestion_controller<reno>);
-
-namespace detail {
-// floor(cbrt(x)), bit by bit: integer only (the constrained targets have no FPU).
-constexpr std::uint64_t icbrt(std::uint64_t x) noexcept {
-  std::uint64_t r = 0;
-  for (int s = 63; s >= 0; s -= 3) {
-    r <<= 1;
-    const std::uint64_t b = 3 * r * (r + 1) + 1;
-    if ((x >> s) >= b) {
-      x -= b << s;
-      ++r;
-    }
-  }
-  return r;
-}
-} // namespace detail
-
-// CUBIC (RFC 9438): beta 0.7, C 0.4, with fast convergence and the Reno-friendly region.
-// Slow start, NewReno recovery and the MSS and idle rules are Reno's. Integer arithmetic
-// in milliseconds: W_cubic is within 0.01% of a long double reference over 100 s.
-class cubic {
-public:
-  void init(std::uint32_t mss, std::uint32_t segments) noexcept {
-    cwnd_ = segments * mss;
-    ssthresh_ = 0xffffffffu;
-    w_max_ = 0;
-    epoch_ = no_epoch;
-  }
-  void on_ack(std::uint32_t n, std::uint32_t mss, std::uint32_t cap, time::instant now,
-              time::duration rtt) noexcept {
-    if (cwnd_ < ssthresh_) {
-      grow(std::min(n, mss), cap); // slow start, as Reno
-      return;
-    }
-    if (epoch_ == no_epoch) { // 4.2: the first ACK of congestion avoidance after a cut
-      epoch_ = now;
-      w_est_ = cwnd_;
-      est_acc_ = ca_acc_ = 0;
-      // K = cbrt((W_max - cwnd) / C) seconds, in ms: (W_max - cwnd) / mss * 2.5e9.
-      k_ms_ = w_max_ > cwnd_ ? static_cast<std::int64_t>(detail::icbrt(
-                                   std::uint64_t{w_max_ - cwnd_} * 2'500'000'000u / mss))
-                             : 0;
-      origin_ = std::max(w_max_, cwnd_);
-    }
-    // 4.3: the Reno-friendly estimate, alpha = 3 (1 - beta) / (1 + beta) = 9/17 segments
-    // an RTT below W_max, one above it.
-    const std::uint64_t den = std::uint64_t{17} * cwnd_;
-    est_acc_ += std::uint64_t{n} * mss * (w_est_ < w_max_ ? 9u : 17u);
-    w_est_ += est_acc_ / den; // 64 bits: a byte count it never reaches
-    est_acc_ %= den;
-    // W_cubic(t) = C (t - K)^3 + W_max, with C 0.4 segments/s^3 = 4e-10 segments/ms^3
-    // (t - K clamped to 100 s, so that the micro-segment count fits 64 bits).
-    auto w_cubic = [&](time::duration t) {
-      const std::int64_t d = std::clamp<std::int64_t>(t.count_ms() - k_ms_, -100'000, 100'000);
-      return static_cast<std::int64_t>(origin_) + d * d * d * 4 / 10'000 * mss / 1'000'000;
-    };
-    // 4.3: the Reno-friendly region is where W_cubic(t) is below W_est: Reno would be
-    // faster.
-    if (static_cast<std::uint64_t>(std::max<std::int64_t>(w_cubic(now - epoch_), 0)) < w_est_) {
-      if (cwnd_ < w_est_)
-        grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(w_est_ - cwnd_, cap)), cap);
-      return;
-    }
-    // 4.2: the target is W_cubic(t + RTT), within [cwnd, 1.5 cwnd].
-    const std::int64_t w = w_cubic(now - epoch_ + rtt);
-    const std::int64_t target = std::clamp<std::int64_t>(w, cwnd_, cwnd_ + cwnd_ / 2);
-    // (target - cwnd) / cwnd an SMSS acknowledged, in bytes, the remainder carried.
-    ca_acc_ += static_cast<std::uint64_t>(target - cwnd_) * n;
-    const std::uint64_t inc = ca_acc_ / cwnd_;
-    ca_acc_ %= cwnd_;
-    grow(static_cast<std::uint32_t>(std::min<std::uint64_t>(inc, 0xffffffffu)), cap);
-  }
-  void on_triple_dup_ack(std::uint32_t flight, std::uint32_t mss) noexcept {
-    cut(flight, mss);
-    cwnd_ = ssthresh_ + 3 * mss;
-  }
-  void on_dup_ack_in_recovery(std::uint32_t mss, std::uint32_t cap) noexcept { grow(mss, cap); }
-  void on_partial_ack(std::uint32_t n, std::uint32_t mss) noexcept { // as Reno
-    cwnd_ = cwnd_ > n ? cwnd_ - n : 0;
-    if (n >= mss)
-      cwnd_ += mss;
-    cwnd_ = std::max(cwnd_, mss);
-  }
-  void on_recovery_exit() noexcept { cwnd_ = ssthresh_; }
-  void on_congestion_echo(std::uint32_t flight, std::uint32_t mss) noexcept { // 4.6
-    cut(flight, mss);
-    cwnd_ = ssthresh_;
-  }
-  void on_timeout(std::uint32_t flight, std::uint32_t mss) noexcept { // 4.8
-    cut(flight, mss);
-    cwnd_ = mss;
-  }
-  void on_mss_decrease(std::uint32_t from, std::uint32_t to) noexcept {
-    auto scale = [&](std::uint32_t w) {
-      return static_cast<std::uint32_t>(std::uint64_t{w} * to / from);
-    };
-    cwnd_ = std::max(scale(cwnd_), to);
-    if (ssthresh_ != 0xffffffffu)
-      ssthresh_ = std::max(scale(ssthresh_), 2 * to);
-    w_max_ = scale(w_max_);
-    epoch_ = no_epoch;
-  }
-  void on_idle(std::uint32_t restart_window) noexcept {
-    cwnd_ = std::min(cwnd_, restart_window); // RFC 5681 4.1
-    epoch_ = no_epoch;                       // 5.8: idle time is no growth time
-  }
-  [[nodiscard]] std::uint32_t window() const noexcept { return cwnd_; }
-  [[nodiscard]] std::uint32_t ssthresh() const noexcept { return ssthresh_; }
-  [[nodiscard]] std::uint32_t w_max() const noexcept { return w_max_; }
-
-private:
-  static constexpr time::instant no_epoch = time::instant::min();
-  // 4.6, 4.7: W_max is the window at the cut, or (fast convergence) (1 + beta) / 2 of it
-  // when below the last W_max; ssthresh is beta times the flight.
-  void cut(std::uint32_t flight, std::uint32_t mss) noexcept {
-    w_max_ = cwnd_ < w_max_ ? static_cast<std::uint32_t>(std::uint64_t{cwnd_} * 17 / 20) : cwnd_;
-    ssthresh_ = std::max(static_cast<std::uint32_t>(std::uint64_t{flight} * 7 / 10), 2 * mss);
-    epoch_ = no_epoch;
-  }
-  void grow(std::uint32_t inc, std::uint32_t cap) noexcept {
-    if (cwnd_ < cap)
-      cwnd_ = cap - cwnd_ < inc ? cap : cwnd_ + inc;
-  }
-  std::uint32_t cwnd_ = 0;
-  std::uint32_t ssthresh_ = 0xffffffffu;
-  std::uint32_t w_max_ = 0, origin_ = 0;
-  std::int64_t k_ms_ = 0;
-  std::uint64_t w_est_ = 0, est_acc_ = 0, ca_acc_ = 0;
-  time::instant epoch_ = no_epoch;
-};
 static_assert(congestion_controller<cubic>);
-
-struct config {
-  std::uint16_t mss = 1460; // what we advertise and the most we send
-  // The smallest peer MSS we honor: a smaller option is raised to this, so a peer cannot
-  // make us send a response one byte per segment and hold a connection slot for minutes
-  // (the low-MSS resource exhaustion of CVE-2019-11479; Linux's tcp_min_snd_mss is 48).
-  std::uint16_t min_mss = 64;
-  // Initial congestion window in segments: 10 per RFC 6928 (as Linux), above RFC 5681's
-  // bound of 2 to 4 (decision 0022); set 4 or fewer for RFC 5681 alone. After a lost SYN
-  // or SYN-ACK it is one segment (RFC 5681 3.1).
-  std::uint32_t initial_window = 10;
-  time::duration rto_initial = time::seconds(1);
-  time::duration rto_min = time::milliseconds(200);
-  time::duration rto_max = time::seconds(60);
-  unsigned max_retransmissions = 12;
-  // 7 retransmissions with a 1 s initial RTO keep trying a SYN for about 183 s: RFC 9293
-  // MUST-23 asks for at least 3 minutes (Linux's 6 give up after about 127 s).
-  unsigned max_syn_retransmissions = 7;
-  time::duration time_wait = time::seconds(60); // 2 MSL
-  // How long an orphaned connection (the application has closed it: orphan()) may wait in
-  // FIN-WAIT-2 for the peer's FIN before it is dropped silently. RFC 9293 sets no limit,
-  // but without one a peer that never closes holds the slot forever (Linux's
-  // tcp_fin_timeout, also 60 s by default, RFC 9293 3.10.7 note).
-  time::duration orphan_fin_timeout = time::seconds(60);
-  time::duration persist_min = time::milliseconds(500);
-  // Nagle's algorithm is on unless `nodelay` (RFC 1122 4.2.3.4: MUST be possible to turn
-  // off per connection).
-  bool nodelay = false;
-  // Delayed ACKs (RFC 1122 4.2.3.2) unless `quickack`: at most `delayed_ack` late, and an
-  // ACK for at least every second full-sized segment.
-  bool quickack = false;
-  // 40 ms (Linux's minimum), well under `rto_min`: a 200 ms delay would let a peer with a
-  // 200 ms RTO floor time out on a lone tail segment before our ACK leaves.
-  time::duration delayed_ack = time::milliseconds(40);
-  // Window scaling is offered on SYNs and used if the peer offers it too (RFC 7323).
-  bool window_scaling = true;
-#if VTR_TCP_TIMESTAMPS
-  bool timestamps = true; // offer and accept the timestamps option (RFC 7323)
-  // A window above 64 KiB only with timestamps (PAWS): set for peers off the local link,
-  // where a scaled window lets the sequence space wrap within a segment's lifetime. The
-  // shift is still negotiated; without timestamps the window stays at 65535 bytes.
-  bool scaled_window_needs_timestamps = false;
-#endif
-#if VTR_TCP_SACK
-  bool sack = true; // offer and accept selective acknowledgment (RFC 2018)
-#endif
-#if VTR_TCP_RACK
-  // RACK-TLP (RFC 8985) on SACK connections: time-based loss detection and tail loss
-  // probes, beside RFC 6675's IsLost.
-  bool rack = true;
-#endif
-#if VTR_TCP_ECN
-  // ECN (RFC 3168): `accept` uses it when a peer's SYN asks (Linux's default), `request`
-  // also asks on our SYN, `off` neither.
-  enum class ecn_use : std::uint8_t { off, accept, request };
-  ecn_use ecn = ecn_use::accept;
-#endif
-  // Keep-alive (RFC 9293 3.8.4): off by default; when on, probes after `keepalive_idle`
-  // without receiving anything, every `keepalive_interval`, and aborts (timed_out, with a
-  // reset) after `keepalive_probes` probes sent and unanswered. Only while nothing is
-  // unacknowledged or waits to be sent, whose own timers decide otherwise, and in the
-  // half-closed states too (CLOSE-WAIT, FIN-WAIT-2; an orphan's FIN-WAIT-2 has
-  // `orphan_fin_timeout` instead).
-  bool keepalive = false;
-  time::duration keepalive_idle = time::seconds(7200);
-  time::duration keepalive_interval = time::seconds(75);
-  unsigned keepalive_probes = 9;
-  // Path MTU black holes (RFC 4821 2, RFC 2923 2.1): after this many retransmission
-  // timeouts in a row with full-sized segments outstanding, the connection sends 536-byte
-  // segments (the IPv4 576-byte minimum MTU) and reports it (take_mss_reduction()).
-  unsigned black_hole_timeouts = 2;
-#if VTR_TCP_PACING
-  // Pacing, in a build with VTR_TCP_PACING (decision 0042): new data goes at
-  // `pacing_ss_percent` of cwnd / SRTT in slow start and `pacing_ca_percent` after
-  // (Linux's 200 and 120), not as a burst; on unless turned off per connection. Fast and
-  // RACK retransmissions, ACKs and window probes are not paced, nor anything before an
-  // RTT sample; go-back-N after a timeout is.
-  bool pacing = true;
-  unsigned pacing_ss_percent = 200, pacing_ca_percent = 120;
-#endif
-};
 
 enum class state : std::uint8_t {
   closed,
@@ -659,22 +450,50 @@ public:
     return n;
   }
   [[nodiscard]] std::size_t sunk() const noexcept { return sunk_; }
-  std::size_t write(std::span<const std::byte> in) noexcept;
+  // Takes what the send ring has room for and returns how much. `more` is the writer's
+  // promise that another write, release(), push() or shutdown_write() follows: until then
+  // what is left after the last full segment may stay here (held()), with a send ring of at
+  // least `holding_segments` full segments. A write without it lets go of all that was
+  // promised before.
+  std::size_t write(std::span<const std::byte> in, bool more = false) noexcept;
   // Lends `in` to the connection, which sends from it without copying it to the send ring.
   // False (nothing taken) when it cannot write or the send buffer has no free range. The
   // bytes must stay valid until `take_released` returns `token` (on acknowledgment, or at
-  // once on abort or reset).
-  bool write_external(std::span<const std::byte> in, std::uint16_t token) noexcept;
+  // once on abort or reset). `more` as write()'s.
+  bool write_external(std::span<const std::byte> in, std::uint16_t token,
+                      bool more = false) noexcept;
+  // Nothing written so far waits for more: next_output gives it as far as the windows allow.
+  void release() noexcept { promised_ = 0; }
+  // The fewest full segments of a send ring that holds anything, so that a writer never waits
+  // for its own promise. One that finds the ring full has four segments' bytes there: either
+  // more than three are on their way, and an acknowledgment will come, or at least one is
+  // unsent, which isn't held() and goes by the ordinary rules. What is on its way can be many
+  // short segments, or some shortened by SACK blocks: its acknowledgment may be a delayed one,
+  // as without a promise. A smaller ring is often full with one segment and a tail, and the
+  // writer would wait for a delayed acknowledgment each time.
+  static constexpr std::size_t holding_segments = 4;
+  // Whether all that is unsent stays here for its writer's promise: less than a full segment,
+  // written with `more`. No output comes of it, no timer runs for it, and keep-alive takes
+  // the connection as idle.
+  [[nodiscard]] bool held() const noexcept {
+    if (promised_ == 0 || !(snd_max_ < data_end()))
+      return false;
+    const auto unsent = static_cast<std::uint32_t>(data_end() - snd_max_);
+    const std::uint32_t full = payload_max();
+    return unsent < full && stays(unsent, full);
+  }
+  // Whether something written waits that isn't held(): next_output may have a segment of it.
+  [[nodiscard]] bool data_due() const noexcept { return snd_nxt_ < data_end() && !held(); }
   [[nodiscard]] bool external_room() const noexcept { return can_write() && tx_.external_room(); }
-  // Room for the next lent write: a free range, and what waits unsent is less than a
-  // segment and part of the newest range (Nagle's tail; not a range of which a window probe
-  // took a byte). The peer's window and ACKs pace lent writes, so a reader that stops
+  // Room for the next lent write: a free range, and what waits unsent is held() or is less
+  // than a segment and part of the newest range (Nagle's tail; not a range of which a window
+  // probe took a byte). The peer's window and ACKs pace lent writes, so a reader that stops
   // reading leaves at most one unsent range queued beside what its window took, however
   // many ranges are free and however small each write (decision 0117 item 5, amendment A1).
   [[nodiscard]] bool lend_room() const noexcept {
     const std::size_t queued = tx_.size(), out = flight();
     return external_room() &&
-           (queued <= out || queued - out < std::min<std::size_t>(tx_.back_size(), mss_));
+           (queued <= out || queued - out < std::min<std::size_t>(tx_.back_size(), mss_) || held());
   }
   // Whether an owned write of `bytes` is copied into the send ring instead of lent: one of
   // at most a segment that the ring can hold. Its buffer goes back as the write completes,
@@ -696,10 +515,11 @@ public:
   // not read past (RFC 9293 MUST-31/32: the application learns of it and how much remains).
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
   void shutdown_write() noexcept;
-  // A flush (decision 0293): data Nagle's algorithm would hold goes at once, as with
-  // nodelay, until everything written so far has been sent. Sender SWS avoidance still
-  // applies (a small window does not get a tiny segment).
+  // A flush (decision 0293): release(), and data Nagle's algorithm would hold goes at once,
+  // as with nodelay, until everything written so far has been sent. Sender SWS avoidance
+  // still applies (a small window does not get a tiny segment).
   void push() noexcept {
+    release();
     push_end_ = data_end();
     push_now_ = snd_nxt_ < push_end_;
   }
@@ -720,6 +540,8 @@ public:
   [[nodiscard]] state current() const noexcept { return state_; }
   [[nodiscard]] bool established_once() const noexcept { return established_once_; }
   [[nodiscard]] std::size_t readable_bytes() const noexcept { return rx_.size(); }
+  // Whether the peer sent what nobody has read, also behind a gap: orphan() then resets.
+  [[nodiscard]] bool unread() const noexcept { return rx_.size() > 0 || range_count_ > 0; }
   [[nodiscard]] bool eof() const noexcept { return fin_received_; }
   [[nodiscard]] std::size_t writable_bytes() const noexcept {
     return can_write() ? tx_.ring_free() : 0;
@@ -778,10 +600,17 @@ private:
   void arm_rto(time::instant now) noexcept;
   void reset_bare(seq s) noexcept;
   std::uint32_t flight() const noexcept { return static_cast<std::uint32_t>(snd_max_ - snd_una_); }
-  // Everything written, and a queued FIN, has been sent and acknowledged.
+  // Everything written, but for what is held(), and a queued FIN has been sent and
+  // acknowledged.
   bool idle() const noexcept {
-    return flight() == 0 && tx_.size() == 0 && (fin_sent_ || !fin_queued_);
+    return flight() == 0 && (tx_.size() == 0 || held()) && (fin_sent_ || !fin_queued_);
   }
+  // Whether the last `tail` bytes written, less than a full segment (`full`: payload_max()),
+  // stay for a promise (held()).
+  bool stays(std::uint32_t tail, std::uint32_t full) const noexcept {
+    return tail <= promised_ && !fin_queued_ && tx_.ring_capacity() >= holding_segments * full;
+  }
+  void note_write(std::size_t taken, bool more) noexcept;
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
   outgoing make(std::uint8_t flags, seq s) noexcept;
   // next_output's steps, in its order; each returns the segment to send, or nothing to
@@ -960,9 +789,13 @@ private:
   // receive sequence space
   seq irs_{}, rcv_nxt_{};
   std::uint32_t rcv_wnd_advertised_ = 0; // bytes, as the peer sees it
-  std::uint16_t rcv_mss_ = 536;          // the peer's sending MSS, estimated (delayed ACKs)
-  seq rcv_up_{};                         // receive urgent pointer (end of urgent data)
-  seq rcv_read_{};                       // sequence number of the next byte read() returns
+  // Of the send side, in this row's padding: how many bytes at the end of what was written
+  // came with `more` since the last write without it, up to 65535 (only a tail shorter than
+  // a segment is held to it). 0: none.
+  std::uint16_t promised_ = 0;
+  std::uint16_t rcv_mss_ = 536; // the peer's sending MSS, estimated (delayed ACKs)
+  seq rcv_up_{};                // receive urgent pointer (end of urgent data)
+  seq rcv_read_{};              // sequence number of the next byte read() returns
   bool rcv_urgent_ = false;
   bool fin_received_ = false;
   bool ooo_fin_ = false;

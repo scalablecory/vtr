@@ -66,6 +66,34 @@ TEST_CASE("rio: writes issued together go to Windows as one batch, before the po
   }
 }
 
+// What a TLS stream's flush writes below its records when they have gone already.
+TEST_CASE("rio: a flush of no bytes ends at once with nothing queued, and leaves in the same "
+          "batch what was promised before it") {
+  iocp::port p;
+  rio::engine on(p, roomy());
+  auto [client, server] = registered_pair(on);
+  const auto bytes = pattern(20);
+  std::vector<std::byte> got;
+  bool end = false;
+  start_detached(read_until(server, &got, bytes.size(), &end));
+  const std::uint64_t before = on.stats().commits;
+  ended first, none, last;
+  start_detached(write(client, std::span(bytes).first(10), &first, {}, io::more));
+  start_detached(write(client, {}, &none, {}, io::flush)); // behind a send that is under way
+  CHECK(wait_until(p, [&] { return none.done && got.size() == 10; }));
+  CHECK(first.ok);
+  CHECK(none.ok);
+  CHECK_EQ(on.stats().commits, before + 1);
+  ended alone;
+  start_detached(write(client, {}, &alone, {}, io::flush));
+  CHECK(alone.ok); // before the port runs again
+  start_detached(write(client, std::span(bytes).last(10), &last));
+  CHECK(wait_until(p, [&] { return last.done && got.size() == bytes.size(); }));
+  CHECK(got == bytes);
+  CHECK(!end); // no end of the stream among them
+  CHECK_EQ(on.stats().commits, before + 2);
+}
+
 TEST_CASE("rio: a pass over a stream without a queued send commits nothing") {
   iocp::port p;
   rio::engine on(p, roomy());

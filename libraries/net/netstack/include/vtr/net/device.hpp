@@ -50,24 +50,13 @@ void attach_device(stack& net, D& device) noexcept {
   net.attach(&detail::transmit_to<D, Edit>, &device, device.capabilities());
 }
 
-// What receive_loop calls after each frame by default: nothing, so a loop given no hook has
-// no call, field or test for one.
-struct no_input_hook {
-  void operator()() const noexcept {}
-};
-
 // Receives frames until canceled or the device is closed (shut down by its owner: it gives
 // no more frames). `rx_pool` supplies receive buffers. An empty pool waits 1 ms, doubling to
 // 64 ms while it stays empty; any other receive failure, thrown (a failed device's
 // io_failure) or a value, waits out the stack's device backoff (1 ms doubling to 1 s).
-// Neither spins the core: a failure is not a timeout. `after` (a `void() noexcept`
-// callable) is called after the stack took each frame, on this core: an observer of what
-// the frame changed (a host's event log reads its connections' acknowledged marks). It must
-// not suspend, throw or close the stack.
-template <io::packet_device D, class After = no_input_hook>
-  requires std::is_nothrow_invocable_v<After&>
-vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_token t,
-                             After after = {}) {
+// Neither spins the core: a failure is not a timeout.
+template <io::packet_device D>
+vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_token t) {
   time::duration pool_wait = detail::rx_retry_delay;
   while (!t.requested()) {
     vtr::lease frame = rx_pool.try_acquire();
@@ -95,8 +84,6 @@ vtr::task<void> receive_loop(stack& s, D& d, buffer_pool& rx_pool, io::cancel_to
       s.input(std::move(c.buffer), d.rx_checksum_ok());
     else
       s.input(std::move(c.buffer));
-    if constexpr (!std::is_same_v<After, no_input_hook>)
-      after();
   }
 }
 

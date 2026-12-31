@@ -309,6 +309,13 @@ line take. `abort()` ends a connection at once and tells the other end. That mes
 segment like the others, so call `next_output` once more. After it there is nothing left
 to do, and `next_deadline()` is `instant::max()`.
 
+An answer that you write in small pieces goes out in as many small packets when you call
+`next_output` between them. Write all but the last with `write(piece, true)`, which says
+that more follows: the connection then keeps what doesn't fill a packet. The last,
+`write(piece)`, sends it along. Never end with a `true`: those bytes would stay until
+`release()` or `shutdown_write()`. Give the connection a send buffer for at least four
+full packets, 6 KB on most lines: with a smaller one it keeps nothing back.
+
 A normal end takes both sides, and `close` does it all. By hand it is:
 
 - `shutdown_write()` says "that was all from me". Everything written before it still
@@ -420,10 +427,10 @@ int main() {
 <!-- output: examples/tcp_loss.out -->
 ```text
 lost  fastest   middle  slowest
- 0 %    0.5 s    0.5 s    0.5 s
- 1 %    0.6 s    2.7 s    4.1 s
- 3 %    4.3 s    5.8 s    8.1 s
-10 %   13.0 s   39.6 s   79.7 s
+ 0 %    0.4 s    0.4 s    0.4 s
+ 1 %    0.5 s    2.7 s    4.0 s
+ 3 %    4.3 s    5.7 s    8.1 s
+10 %   13.0 s   39.3 s   79.6 s
 ```
 
 One segment lost in a hundred, and the usual download takes five times as long. The line

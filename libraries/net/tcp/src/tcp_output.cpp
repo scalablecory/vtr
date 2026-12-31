@@ -331,6 +331,14 @@ std::optional<outgoing> connection::output_new_data(seq end, std::uint32_t burst
   // segment would go.
   if (n > full && n < avail)
     n = n / full * full;
+  // What is left after the last full segment stays for a promise of more (held()): asked
+  // before the rules for small segments, so that no persist timer runs for it. Neither a
+  // retransmission nor a tail loss probe asks.
+  if (promised_ != 0 && snd_nxt_ >= snd_max_ && !probe) {
+    const std::uint32_t tail = avail < full ? avail : n == avail ? n % full : 0;
+    if (tail != 0 && stays(tail, full))
+      n = std::min(n, avail - tail);
+  }
   // Nagle and sender SWS avoidance (RFC 1122 4.2.3.4, RFC 9293 3.8.6.2.1): send a
   // full-sized segment; or, when nothing is outstanding (or Nagle is off, or the
   // application is closing), all remaining data or at least half the largest window
@@ -475,9 +483,10 @@ std::optional<outgoing> connection::output_tail_probe(seq end, time::instant now
 // space: SND.NXT moves past it, so a peer that accepts it can acknowledge it (with the
 // window open or still closed). A refused or lost probe is sent again from SND.UNA at
 // the next expiry. The persist timer, not the RTO, owns a closed window, so probes the
-// peer answers never time the connection out.
+// peer answers never time the connection out. Nothing asks for what is held() alone: it
+// would not go with an open window either.
 std::optional<outgoing> connection::output_window_probe(seq end, time::instant now) noexcept {
-  if (snd_wnd_ == 0 && snd_una_ < end && snd_nxt_ - snd_una_ <= 1) {
+  if (snd_wnd_ == 0 && snd_una_ < end && snd_nxt_ - snd_una_ <= 1 && !idle()) {
     if (probe_now_) {
       probe_now_ = false;
       ++probes_unanswered_;

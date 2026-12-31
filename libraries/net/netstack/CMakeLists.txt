@@ -7,13 +7,16 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
   src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
-  src/stack_ask_routers.cpp src/known_frame.cpp
+  src/stack_ask_routers.cpp src/stack_changes.cpp src/known_frame.cpp
   src/stack_connect_from.cpp src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp
-  tests/netstack_watch_test.cpp DEPS netstack executor simulation TIMEOUT 300)
+  tests/netstack_watch_test.cpp tests/netstack_changed_test.cpp
+  DEPS netstack executor simulation TIMEOUT 300)
 vtr_test(NAME netstack_orphan_test SOURCES tests/netstack_orphan_test.cpp
+  DEPS netstack executor simulation)
+vtr_test(NAME netstack_levels_test SOURCES tests/netstack_levels_test.cpp
   DEPS netstack executor simulation)
 vtr_test(NAME netstack_unpinged_test SOURCES tests/netstack_unpinged_test.cpp
   tests/netstack_unpinged6_test.cpp DEPS netstack executor simulation)

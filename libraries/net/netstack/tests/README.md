@@ -8,7 +8,7 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 `tests/netstack_test.cpp` runs two or three simulated hosts on a shared segment
 (`simulation`'s `vtr/net/testing/sim_network.hpp`): the stream and datagram contract
 suites (also over loss, duplication, jitter and corruption), the write levels' contract
-(less a held `io::more`, which the stack sends at once), ARP and ICMP, hostile random
+whole, ARP and ICMP, hostile random
 frames, zero windows, refused and timed-out connects, slot recycling, keyed ISNs and ports
 (an open skipping only a four-tuple a connection holds, the port shared with other
 destinations). Its fixture is `tests/netstack_test.hpp`. Over the lossy link the stream
@@ -23,12 +23,32 @@ virtual time (twelve retransmissions), then every lease comes back; an 8 MiB dow
 the admission changed. Send marks (`tests/netstack_watch_test.cpp`) show a write sent with
 it, its acknowledgment a round trip later, the sent mark behind the written one past the
 window, and none once closed; a function put in front by `swap_transmitter` sees each
-frame after its segment moved the sent mark, and is given back when taken out. Local close
-and abort end pending empty reads and blocked writes while the peer stays open; queued
-direct-read delivery survives cancellation and local detach. A read woken by direct
-delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
-only in TCP reads and writes; UDP and other shared waiters retain their original
-initialization.
+frame after its segment moved the sent mark, and is given back when taken out. A wait for
+a connection's changes (`tests/netstack_changed_test.cpp`) ends as the turn sends, also
+when a flush took the bytes along before, when the peer acknowledges or resets, and with
+`false` at a local close, an abort or a cancellation. It outlasts its stream's move, may
+be destroyed while it waits or once it is woken, hears nothing of the connection that gets
+its slot, and a second one panics. Local close and abort end pending empty reads and
+blocked writes while the peer stays open; queued direct-read delivery survives
+cancellation and local detach. A read woken by direct delivery also takes the ring's
+bytes, up to its lease's room. Close markers are stored only in TCP reads and writes; UDP
+and other shared waiters retain their original initialization.
+
+## netstack_levels_test
+
+`tests/netstack_levels_test.cpp` (18 cases): the short writes of one turn leave in one
+segment as it ends; a flush leaves before it returns, with what the turn held; a lone
+write outside a poll makes the next poll due and leaves in it, the clock unmoved, and
+before that poll's timers; 150 answers of one batch of wakeups leave 64 at a time; bytes
+given with `io::more` wait without a timer until a write, a flush, an end, a shutdown or a
+close; an abort drops them; a promised tail doesn't keep out the owned write after it; a
+flush taken in part leaves with its turn. A card that refuses in the middle of a turn gets
+all of it later, and a connection aborted then leaves both lists. A write that sends
+nothing yet needs no frame. What waits goes before the reset of a close with input unread,
+in order or behind a gap, and so does `io::accept_loop`'s refusal; an abort sends the
+reset alone. The part that an ending write with `io::more` took doesn't wait. Streams of
+short writes, with send buffers of 2 to 16 KiB, are as fast as with `io::flush` where
+nothing is held, and take at most half as long again elsewhere.
 
 ## netstack_orphan_test
 

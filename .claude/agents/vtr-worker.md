@@ -82,8 +82,10 @@ the lead's messages are lost with it. This file stays.
 - **Keep linux-gcc built** while you develop: builds count in the ten minutes.
 - **An entry that did not run is named:** one whose run takes minutes (every QEMU oracle),
   and one that `--check-spec` reports stale, whose quote you update: the commit message
-  says that it has not run. "Its tests green" below means the item's tests, not
-  its mutation entries.
+  says that it has not run, and the commit after its run names it again with the verdict.
+  "Its tests green" below means the item's tests, not its mutation entries.
+- **An entry that proves a check by another component's fault** names a stand-in that keeps
+  the fault, so that repairing the other component doesn't empty it.
 - **Code that ends coroutines or gives leases back** has a mutation entry that swaps the
   two steps (count down, destroy), beside those that leave one out.
 - **What runs with each item:** the kvm-x86_64 test list of each image the item changes
@@ -321,7 +323,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A proposal that is shortened keeps each open question, as a row under "What is not known".
   One that sets a limit works it out with the smallest thing that a program can ask for too
   (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
-  to it today.
+  to it today; one that moves when a public mark or counter changes lists who reads it, and
+  how often.
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that
@@ -704,6 +707,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   for the number of clients, and a run asked of the lead repeats the record's settings.
 - What makes a program on several cores has a test that refuses each block of memory in
   turn, over a whole run from start to end.
+- A suspicion that one number would prove gets the smallest program that measures that
+  number, before tools are built around it.
 - Scratch files go in a subdirectory of the scratchpad named for your task, written by
   their literal path (the shell-edit hook refuses a `$VAR/...` redirect target). Stop
   only processes you started, by PID.

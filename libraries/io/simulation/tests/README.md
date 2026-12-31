@@ -43,8 +43,8 @@ is tested by sync's `sync_machines_test`, and its mutations are in
 - `simulation_pipe_test.cpp` (`simulation_pipe_test`, 19 cases): the stream contract with
   a bounded pipe; the write levels' contract with `io::more` held, in a bounded pipe too,
   and not held, and its refusal of a stale list; what lets held bytes go, and that a full
-  pipe does; the panic of a stream destroyed with a promise open, and each way that owes
-  nothing; writes that wait for room, are stopped there, or fail when an end closes; a
+  pipe does; the panic of a stream closed or destroyed with a promise open, and each way that
+  owes nothing; writes that wait for room, are stopped there, or fail when an end closes; a
   cable that is pulled out, plugged in in the moment that something arrives, and pulled
   out again before anything passed.
 - `lifetime_test.cpp` (`simulation_lifetime_test`): completion inline and during

@@ -403,8 +403,9 @@ if(NOT VTR_FREESTANDING)
       ${VTR_ROOT}/platforms/web-host/common/include)
   endif()
   # The event log's request ends over TLS (tests/delivery_test.cpp; web_host/delivery.hpp
-  # is common, so it runs hosted) against a scripted stack, TCP stream and TLS state.
-  vtr_test(NAME hello_web_delivery SOURCES tests/delivery_test.cpp DEPS pools async-io)
+  # is common, so it runs hosted) against a scripted TCP stream and TLS state.
+  vtr_test(NAME hello_web_delivery SOURCES tests/delivery_test.cpp DEPS coro pools async-io
+    REFUSES_NTH)
   if(TARGET hello_web_delivery)
     target_include_directories(hello_web_delivery PRIVATE
       ${VTR_ROOT}/platforms/web-host/common/include)

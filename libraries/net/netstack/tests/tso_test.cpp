@@ -22,8 +22,11 @@ constexpr std::uint32_t tso_max = 65536;
 
 std::byte pattern_at(std::size_t i) { return std::byte(static_cast<unsigned char>(i * 7 + 3)); }
 
+// `piece` bytes a write; with `pausing`, 50 ms of its clock after each, so that all of it is
+// acknowledged before the next.
 task<void> send_pattern(net::stack& st, std::uint16_t port, buffer_pool& pool, std::size_t total,
-                        std::size_t* sent_out) {
+                        std::size_t* sent_out, std::uint32_t piece = 1800,
+                        sim_network* pausing = nullptr) {
   auto listener = st.tcp_listen(port);
   auto s = co_await listener.accept();
   VTR_ASSERT(s.has_value());
@@ -31,7 +34,7 @@ task<void> send_pattern(net::stack& st, std::uint16_t port, buffer_pool& pool, s
   while (sent < total) {
     auto b = pool.try_acquire();
     VTR_ASSERT(!b.empty());
-    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(1800, total - sent));
+    const auto n = static_cast<std::uint32_t>(std::min<std::size_t>(piece, total - sent));
     auto out = b.append(n);
     for (std::uint32_t i = 0; i < n; ++i)
       out[i] = pattern_at(sent + i);
@@ -39,6 +42,8 @@ task<void> send_pattern(net::stack& st, std::uint16_t port, buffer_pool& pool, s
     if (!c.status)
       break;
     sent += n;
+    if (pausing != nullptr)
+      co_await pausing->ex.sleep_for(milliseconds(50));
   }
   *sent_out = sent;
   s->close();
@@ -67,9 +72,9 @@ struct result {
 };
 
 // Host 1 sends `total` bytes to host 2; host 1 has the offload NIC when `offload`, with
-// `large` frames when given.
+// `large` frames when given. `whole_writes`: 100 KB each, with a pause after it.
 result transfer(sim_network& n, std::size_t total, bool offload, buffer_pool* large,
-                std::uint16_t port = 5001) {
+                std::uint16_t port = 5001, bool whole_writes = false) {
   auto& a = *n.hosts[0];
   auto& b = *n.hosts[1];
   if (offload) {
@@ -84,9 +89,13 @@ result transfer(sim_network& n, std::size_t total, bool offload, buffer_pool* la
       co_await when_all(std::move(x), std::move(y));
     }
   };
-  VTR_ASSERT(n.run(both::run(send_pattern(a.net, port, wpool, total, &r.sent),
-                             receive_pattern(b.net, {addr(1), port}, rpool, &r.got, &r.intact)),
-                   seconds(600)));
+  fixed_buffer_pool<100'000, 1> whole;
+  VTR_ASSERT(n.run(
+      both::run(send_pattern(a.net, port, whole_writes ? static_cast<buffer_pool&>(whole) : wpool,
+                             total, &r.sent, whole_writes ? 100'000 : 1800,
+                             whole_writes ? &n : nullptr),
+                receive_pattern(b.net, {addr(1), port}, rpool, &r.got, &r.intact)),
+      seconds(600)));
   return r;
 }
 
@@ -224,7 +233,7 @@ TEST_CASE("netstack-tso: frames stay within an IP packet's 65,535 bytes whatever
   n.add_host(2);
   fixed_buffer_pool<131072, 4> large;
   n.hosts[0]->enable_offload(131072, large);
-  const auto r = transfer(n, 2'000'000, false, nullptr);
+  const auto r = transfer(n, 2'000'000, false, nullptr, 5001, true);
   CHECK_EQ(r.got, 2'000'000u);
   CHECK(r.intact);
   auto& nic = *n.hosts[0]->nic;

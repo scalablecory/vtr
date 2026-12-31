@@ -473,8 +473,7 @@ task<void> connect_pair(uring::ring& r, uring::tcp_options o, int* accepted, int
 } // namespace
 
 TEST_CASE("uring: TCP_NODELAY is the application's choice, off by default") {
-  // Accept and connect always set TCP_NODELAY, unlike the kernel's and the native stack's
-  // default (Nagle on), which skewed the comparison between them.
+  // Accept and connect leave the kernel's default (Nagle on) as it is.
   uring::ring r;
   REQUIRE(r.init().has_value());
   int acc = -1, con = -1;

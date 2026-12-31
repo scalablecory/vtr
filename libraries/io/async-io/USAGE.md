@@ -361,8 +361,8 @@ good night
 `io::more` is a promise. The bytes may stay where they are until you write again without
 it, so what follows must not depend on their arrival: read the answer to a question that
 you sent with `io::more`, and both sides wait for ever. With `io::write` or nothing that
-can't happen, which is why you need not say anything. `io::end`, `shutdown_write` and
-`close` let go of what was held, too.
+can't happen, which is why you need not say anything. `io::end` and `shutdown_write` let go
+of what was held; `close` doesn't promise it.
 
 A write is done when the stream has taken the bytes, whatever you said: never when they
 have arrived. An `io::flush` doesn't tell you either when it met a peer that takes no more

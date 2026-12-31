@@ -631,8 +631,7 @@ def check_ring_kept(out, what):
     return None
 
 
-# A sent response's acknowledgment (event_log.hpp's request_acked), which the image's
-# receive loop gives its event log through its input tap (host_input.hpp): an aside
+# A sent response's acknowledgment (event_log.hpp's request_acked): an aside
 # (log::site::aside), a line of /log's and none of the console's.
 ACKED_LINE = re.compile(r' I http ~ #\d+ acked at \d+(\.\d{3})? [num]?s$', re.M)
 # How long /log is read for an acknowledgment after the request that makes one.
