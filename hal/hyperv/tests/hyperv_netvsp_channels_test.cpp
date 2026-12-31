@@ -384,6 +384,20 @@ TEST_CASE("channels: a guest that leaves the bus with all of them open breaks no
   CHECK_EQ(guest.bus->unexpected(), std::uint64_t{0});
 }
 
+TEST_CASE("channels: given up together, the first one is closed last, also without buffers") {
+  for (const int busy : {0, 1, 5}) {
+    hand_guest guest;
+    guest.start_with(4);
+    const std::size_t before = guest.host.count(model::channel_message_type::close);
+    guest.host.busy_posts = busy;
+    for (auto& lane : guest.lanes) // the first one first, and all before the bus looks
+      lane.reset();
+    guest.turn(time::seconds(1));
+    CHECK_EQ(guest.host.count(model::channel_message_type::close) - before, std::size_t{4});
+    CHECK(guest.host.violations.empty());
+  }
+}
+
 // --- what a guest must not do -----------------------------------------------------------
 
 TEST_CASE("channels: a request out of place is a breach") {

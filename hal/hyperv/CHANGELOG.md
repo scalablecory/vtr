@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- The bus closes a device's first channel after its further ones when several closes are
+  due together, whoever asked first: a host ends the whole device with the first.
+Usage guide unchanged: a program closes its devices as before.
 - The simulated switch port (`testing::netvsp`) gives an adapter several channels and
   spreads frames over them by the guest's table (`testing/switch_spread.hpp`), with hosts
   that refuse, give fewer, are late or silent, do not obey the table, or take a channel

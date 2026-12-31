@@ -277,8 +277,9 @@ bool vmbus::pump() noexcept {
   return true;
 }
 
-// Posts one message, the most urgent: a CLOSE goes before the teardown of its rings, and the
-// release of a channel after everything about it.
+// Posts one message, the most urgent: a CLOSE goes before the teardown of its rings, that of a
+// device's first channel after those of its others, and the release of a channel after
+// everything about it.
 vmbus::step vmbus::post_next() noexcept {
   if (request_ != request::none)
     return post_request();
@@ -325,6 +326,13 @@ vmbus::step vmbus::post_offer_work(offer_slot& slot) noexcept {
   if (slot.forgotten || phase_ != phase::connected)
     return step::idle;
   if (slot.close_due) {
+    // A host takes the first channel's CLOSE for the end of the whole device, so it goes last.
+    if (slot.offer.subchannel == 0 &&
+        std::ranges::any_of(offers_, [&slot](const offer_slot& each) noexcept {
+          return each.live && !each.forgotten && each.close_due && each.offer.subchannel != 0 &&
+                 each.offer.instance == slot.offer.instance;
+        }))
+      return step::idle;
     const posted outcome =
         post(bytes_of(relid_message{{channel_message_type::close, 0}, slot.offer.relid}));
     if (outcome == posted::busy)

@@ -81,8 +81,9 @@ hand (`hand_guest.hpp`) shows that the model does what a driver's tests will res
   answered or not obeyed; UDP by its ports though the host names no hash of it; the host's
   own table for sending, after each of the guest's, twice, or at any time; frames sent and
   completed on each channel; the receive buffer shared or divided; one channel or the
-  whole adapter taken away; the next guest after a close or a leave of the bus; and each
-  thing that a guest must not do, as a violation.
+  whole adapter taken away; all given up together, of which the bus closes the first last;
+  the next guest after a close or a leave of the bus; and each thing that a guest must not
+  do, as a violation.
 
 StorVSC, on a SCSI controller with disks (`storvsp_model.hpp`) of that host, which checks
 every packet, reads and writes the guest's memory when it carries a command out, and
