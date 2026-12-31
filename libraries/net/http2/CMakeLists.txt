@@ -70,6 +70,8 @@ vtr_test(NAME http2_edges_test SOURCES tests/http2_edges_test.cpp DEPS http2)
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)
 vtr_fuzz(NAME http2_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME http2_bench SOURCES benchmarks/http2_bench.cpp DEPS http2)
+vtr_benchmark(NAME http2_stream_bench SOURCES benchmarks/http2_stream_bench.cpp
+  DEPS http2 executor pools simulation)
 vtr_example(NAME http2_first SOURCES examples/http2_first.cpp examples/station.hpp
   DEPS http2 http uring executor pools OUTPUT examples/http2_first.out
   DRIVER examples/http2_first.py)

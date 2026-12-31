@@ -236,8 +236,7 @@ change 2), each under a line naming its old parent.
   status and body) over the shared `examples/hello-web/sim/read_all.hpp`: make it one,
   over plain TCP (IPv4, IPv6) and TLS.
 - [ ] GCC 14.2 with `-fsanitize=address,undefined` together reports "store to null pointer"
-      at `async_frame.hpp:175` and `:178`, falsely; Clang 20 (`linux-asan`) doesn't. The
-      program, and what is open: [gcc-null-report.md](adhoc/gcc-null-report.md).
+      in `async_frame.hpp`, falsely: [gcc-null-report.md](adhoc/gcc-null-report.md).
 - [ ] `postgres` and `memcached` each have the memory and the driver of a client's
       connection: `block`, `receive_buffer`, `out_bytes`, `send_all` and `read_some`, about
       130 lines, with a note at both ends (`mirrored in`). Two users are too few for a

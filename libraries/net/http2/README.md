@@ -422,3 +422,17 @@ parent); the split costs nothing measurable:
 | HPACK encode a response block (no dynamic table) | 509.4 | 508.8 | 0.999 |
 | Huffman encode and decode a 72-octet user agent | 736.8 | 737.1 | 1.000 |
 | connection receives a request and writes a 1 KiB response | 3,553 | 3,496 | 0.984 |
+
+`benchmarks/http2_stream_bench.cpp`: small answers of a streaming handler, as text and in a
+room, with this library's client and the simulated connection in each count. Instructions
+for one operation (linux-clang, `tools/perf/insn.py`, 2026-12-31), which the load does not
+change:
+
+| An operation | as text | in a room |
+|---|---|---|
+| one row of 32 bytes | 26,935 | 27,531 |
+| ten rows, each a write | 29,941 | 30,664 |
+| eight such streams at once | 169,260 | 175,372 |
+
+So a room costs a small answer about 600 instructions: it is for a program that makes its
+bytes in place, not for one that has them already.
