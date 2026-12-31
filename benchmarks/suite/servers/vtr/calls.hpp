@@ -83,6 +83,7 @@ inline answer<order, web::not_found_t> my_order(services& with, signed_in me, id
 inline web::handler_task<counters> count(services& with, post_office& others, web::arena& arena) {
   counters all = co_await with.counting.of_all(others, with.counted());
   all.busy_ns = with.worked(arena);
+  all.machine = with.counting.work(others, arena);
   co_return all;
 }
 

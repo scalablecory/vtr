@@ -272,14 +272,49 @@ goes at the connection's next turn. Documents go in the commit of their code.
 |---|---|---|
 | 1. Today's counts, as tests: built. Each later step that gains something changes the table there | `web_server_units_test` in `libraries/net/web-server/` | this record's numbers |
 | 2. Names, contract, defaults, the report of the simulated stream; else the same behavior: built. `write_level_contract.hpp` asks every byte stream; what one of the steps below brings is a named case that fails in its test until then | `libraries/io/async-io/`, `libraries/io/simulation/`, and the 193 files that named `write_option` | `concepts.hpp`, `stream.hpp`, guide of `async-io`; 0027 superseded |
-| 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`: built, P50 of one connection not measured yet. An answer that waits for its turn's end is not "sending" in the event log, which now looks at a connection only when the stack did something with it (0244 A1) | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
-| 4. HTTP/2 and pipelined HTTP/1.1 pass `more`, and `write` when dry; io_uring and RIO flush at once | `libraries/net/http2/`, `libraries/net/http/`, `hal/linux/uring/`, `hal/windows/rio/` | their guides |
+| 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`: built; a lone answer pays nothing that showed ("What a lone answer pays"). An answer that waits for its turn's end is not "sending" in the event log, which now looks at a connection only when the stack did something with it (0244 A1) | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
+| 4. HTTP/2 and pipelined HTTP/1.1 pass `more`, and `write` when dry; item 13 for HTTP/2's streams; io_uring and RIO flush at once | `libraries/net/http2/`, `libraries/net/http/`, `hal/linux/uring/`, `hal/windows/rio/` | their guides |
 | 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. An empty `send` doesn't release `MSG_MORE`, and TLS lets go of what it gave with `more` by an empty write: this step brings the socket a release of its own. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |
 | 6. The card's batch, one core. Two things that step 3 leaves to it: many short writes of one turn that together fill several segments go as one TSO frame, not one for each full segment; and one write of full segments and a tail costs one output, not two (the full ones in the write, the tail at the turn's end), counted in frames and notifications for a write of 4,000 bytes with TSO | `concepts.hpp`, `hal/virtio/`, `hal/e1000/`, netstack's `poll()` | guides of `netstack` and `virtio` |
-| 7. HTTP/2's inline flush, and item 13. First a table: who sends (loop, flush, nobody) against each event (write ends, reset, stop, close, second flush) | `libraries/net/http2/`, `libraries/net/http/` | guides of `http`, `http2`, `web` |
+| 7. HTTP/2's inline flush, and item 13 for a streaming handler of HTTP/1.1. First a table: who sends (loop, flush, nobody) against each event (write ends, reset, stop, close, second flush) | `libraries/net/http2/`, `libraries/net/http/` | guides of `http`, `http2`, `web` |
 | 8. QUIC: `more` no longer holds past a turn; inline flush; UDP batches | `libraries/net/quic/`, `libraries/net/http3/`, the sockets | their guides |
 | 9. Records of 16,384 bytes (12 KiB more a secure connection, or sealed from HTTP/2's buffer); whole DATA frames | `libraries/net/web-server/`, `libraries/net/http2/` | guide of `web-server` |
 | 10. After 0292's merge: its item 17, a flush from every core, segmentation offload in production images | `hal/hyperv/`, `hal/hyperv-board/`, `libraries/net/net-config/`, netstack's steering | guide of `net-config`; 0292 |
+
+### What step 4 is judged by
+
+Eight streams of one HTTP/2 connection write 20 pieces of 50 bytes each, a piece in each
+of 20 turns 10 ms apart: 8,000 bytes (`web_server_units_test`, "eight streams"; the
+simulated card, GCC and TLS, one run of each row, since its clock is simulated too).
+
+| How they write | Frames | Records | Segments | Of these, ending inside a record | Tail loss probes | Bytes on the wire |
+|---|---|---|---|---|---|---|
+| all `more` | 16 | 3 | 6 | 5 | 0 | 8,878 |
+| all `write` | 176 | 21 | 21 | 0 | 2 | 11,656 |
+| `more`, and one stream flushes its fifth piece | 17 | 3 | 7 | 5 | 0 | 8,947 |
+| `more`, and one stream pauses for a second after its fifth | 16 | 3 | 7 | 5 | 0 | 8,944 |
+| the same pause, the others `write` | 156 | 22 | 22 | 0 | 2 | 11,570 |
+
+| | Today | After it |
+|---|---|---|
+| a. `more` of all streams, 10 ms between their pieces | each stream's bytes stay in its own writer until its answer ends: the first of 8,000 bytes leaves in the last turn, in 6 segments | each turn's 400 bytes leave as it ends, in one segment with one DATA frame for each stream: about 21 segments, as with `write` |
+| b. `more` of all streams, each writing its next piece as soon as it had its turn, 8 streams and 64 | not counted yet | full records and full packets, all that a pass brings in one write |
+| c. A `flush` | takes the 250 bytes of its own stream, in a segment of 318; the 250 that each of the seven others holds stay | takes along what the others wrote in that turn ("giving packet providers with available data a ride on the same i/o"); of earlier turns nothing is held |
+| d. A stream that is quiet | keeps its 250 bytes for its whole pause, whatever the others send | nothing of it is held past its turn |
+| e. Where a record ends | five of six segments end inside one, so the client opens nothing of these until the next arrives | a record ends where a packet does, by the size that the layer below names |
+
+**a to d are this record's step 4, by items 12 and 13. e is 0294's item 9** (its step 4):
+TCP, TLS and HTTP/2 each answer how many bytes fill the packet that is begun.
+
+**Row a costs segments on purpose.** An idle connection sends what it has, `more` or not;
+a busy one fills packets. So an event stream that writes with the default no longer keeps
+its lines back. The price is paid by an answer that waits between its writes, for a
+database say: its parts go in more frames and segments when nothing else is ready. Step 4
+counts that.
+
+**Where the held bytes lie:** in each stream's own buffer, as today, and with rooms (0294)
+in the stream's list. The connection sees them there: it has a pointer to each stream's
+writer, and both are on one core. What it lacks is a turn that takes them all.
 
 ## Consequences
 
@@ -296,7 +331,7 @@ goes at the connection's next turn. Documents go in the commit of their code.
 |---|---|
 | Do fewer signals raise Hyper-V's packets a second, or does its switch charge for each packet? | signals and packets a second in batches of 1, 8 and 64, before step 10 |
 | N of item 15 | rate and P50 at 8, 32 and 64 frames, 1 and 128 connections |
-| What does a lone answer pay for leaving at the end of `poll()`, tail and telling? | P50 of one connection, old and new by turns, at steps 3 and 6 |
+| What does a lone answer pay for leaving at the end of `poll()`, tail and telling? | The tail, step 3: nothing that showed on KVM and Hyper-V; not measured on Linux. The telling: the same measurement at step 6 |
 | Does Windows join RIO's deferred sends into full segments? | a capture of three small ones in one commit |
 | Does `io_uring_enter` send at once when there is room? Is item 11 right? | a capture's times against the call's; a small program for each claim |
 | How long does a flush stand behind a full kernel buffer? | time to the wire with a slow reader, with and without `TCP_NOTSENT_LOWAT` |
@@ -304,6 +339,25 @@ goes at the connection's next turn. Documents go in the commit of their code.
 | What do an inline flush and item 13's node cost? | `insn.py`, on a handler that flushes each small piece and one that never does |
 
 ## Evidence
+
+### What a lone answer pays
+
+2026-12-31, one connection, `plaintext` at 1,000 requests a second, six starts before step
+3 and six after it, by turns, a Ryzen 9 5950X. Before / after, the mean of the starts:
+
+| | P50 on KVM | P99 on KVM | P50 on Hyper-V |
+|---|---|---|---|
+| HTTP/1.1 | 168 / 170 us | 430 / 455 us | under 388 / 388 us |
+| HTTP/1.1 by TLS | 173 / 174 us | 485 / 479 us | under 390 / 394 us |
+| HTTP/2 by TLS | 178 / 177 us | 479 / 461 us | under 398 / 397 us |
+| HTTP/3 by TLS | 182 / 181 us | 486 / 455 us | 427 / 426 us |
+
+No difference is shown in any of them. A change of the P50 would probably have shown from
+6.0, 3.7, 4.0 and 3.1 % on in KVM's rows, and from 2.6 % on in HTTP/3's over Hyper-V; of
+the P99 only from 14 to 31 % on. "Under": the load tool's own delay is over half of that
+time, so the rows can't tell two servers apart.
+
+### Counts
 
 Read at 79eacb323. Step 1's counts, on 2026-12-31, are the same with GCC and Clang. They
 differ from the arithmetic that stood here in the segments of 200 KiB: 156 and not 151 (it

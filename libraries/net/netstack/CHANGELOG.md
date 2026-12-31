@@ -4,12 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a key of `receive_spread::draw_key` spreads consecutive ports evenly from
+  whichever port they begin, and every second port too: of 128 connections no core of 2, 4
+  or 8 gets more than one above the mean. Before, it did so from a multiple of 128 on.
+  `even` answers no for a key without that.
+Usage guide unchanged: only a composition of several stacks draws a key.
 - Changed (decision 0293): a TCP write's tail that is shorter than a segment leaves with
   `io::write` at the end of the stack's turn, joined with the other writes of that turn,
   with `io::flush` before the write returns, and with `io::more` when more follows.
   `next_deadline()` is "now" while short writes wait. `tcp_stream::send_marks().sent`
   moves when the turn ends. A program that writes and then computes without an await sends
-  after that: `io::flush` is for it.
+  after that: `io::flush` is for it. A `close()` with input unread sends what waits, what
+  Nagle's algorithm keeps back too, before its reset, as far as the windows and the card
+  take it at once.
 - Added: `tcp_stream::changed()` and `tcp6_stream`'s, a wait until the stack has sent
   something of a connection, heard from its peer or ended it, and `marks::held`: unsent
   bytes that wait only for more to be written or for the turn's end. A log that follows its

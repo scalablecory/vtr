@@ -84,6 +84,8 @@ the lead's messages are lost with it. This file stays.
   and one that `--check-spec` reports stale, whose quote you update: the commit message
   says that it has not run, and the commit after its run names it again with the verdict.
   "Its tests green" below means the item's tests, not its mutation entries.
+- **What a commit message says of a repair** is held against the names of its tests: a case
+  that no test shows (a card that refuses) is not among what was saved.
 - **An entry that proves a check by another component's fault** names a stand-in that keeps
   the fault, so that repairing the other component doesn't empty it.
 - **Code that ends coroutines or gives leases back** has a mutation entry that swaps the
@@ -324,7 +326,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   One that sets a limit works it out with the smallest thing that a program can ask for too
   (12 bytes from a buffer of 4 KiB); one that adds a writer to a stream lists all who write
   to it today; one that moves when a public mark or counter changes lists who reads it, and
-  how often.
+  how often. A design for a step of a record lists the record's items that it rests on or
+  changes, a line for each, before it is sent.
 - A feature that a program asks for begins with that program's code, compiled, before the
   feature's own tests.
 - A repair of something shared (a file, a port, a clock) asks again who else has it at that

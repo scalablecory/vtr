@@ -82,14 +82,17 @@ def by_chance(connections, cores):
 
 
 def share_line(load):
-    """Of one load at a share: '25 %: 1.46 (core 3), 23.9 us'; empty when the machine did not say
-    what each of several cores computed."""
+    """Of one load at a share: '25 %: 1.46 (core 3, with 24 connections), 23.9 us'; empty when the
+    machine did not say what each of several cores computed."""
     run = load['runs'][0] if load['runs'] else {}
     cores = run.get('server_cores') or []
     if len(cores) < 2 or not sum(cores) or not run['done_in_time']:
         return ''
-    return '%d %%: %.2f (core %d), %.1f us' % (
-        load['asked']['server_cpu'], max(cores) * len(cores) / sum(cores), cores.index(max(cores)),
+    busiest = cores.index(max(cores))
+    did = run.get('server_did')
+    return '%d %%: %.2f (core %d%s), %.1f us' % (
+        load['asked']['server_cpu'], max(cores) * len(cores) / sum(cores), busiest,
+        ', with %d connections' % did['cores'][busiest]['connections'] if did else '',
         1e6 * sum(cores) * load['asked']['seconds'] / run['done_in_time'])
 
 

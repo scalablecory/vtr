@@ -157,21 +157,33 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           within the goal.
     - [ ] The number that decides as 0292 asks for it: 512 connections, `me` and `browse`
           too. That run had 128 and `cached-queries` alone.
-    - [ ] HTTP/3 is over the goal: the fullest core 1.46, 1.28 and 1.26 of the mean on 8
-          processors (goal 1.25), 1.22 at 25 % on 4 (goal 1.15). Chance is suspected, not
-          shown: the load tool asks Windows for random UDP ports, and 128 of them on 8
-          cores give 1.37 on average. A run with 1,024 connections tells: chance gives
-          1.06 to 1.21 then (`suite_check.py --connections`).
-    - [ ] A request takes 17 to 24 % more processor time on 8 processors than on 4, at 50
-          %. Not explained. The lock around the rows of `cached-queries` seems to be a
-          small part of it (a trial on Linux, 0292's "Evidence"); a run with one row for
-          each request tells (`--count 1`).
+    - [x] HTTP/3 is within the goal on 8 processors with 1,024 connections: the fullest
+          core 1.22, 1.17 and 1.18 of the mean (2026-12-31). With 128 it was 1.46, 1.28
+          and 1.26, and chance alone gives 1.37 on average there.
+    - [ ] TCP is over the goal in one run of two: by h2c with 128 connections on 8
+          processors 1.47 at 50 % and 1.34 at 75 %, before that 1.08 and 1.13. The key of
+          the start and ports in a row are suspected (0292, "Evidence"). To tell: a run
+          with the repaired key.
+      - [x] A drawn key spreads ports in a row evenly from any port on (2026-12-31): of
+            128 connections the fullest of 8 cores has 1.06 of the mean at worst.
+      - [x] A result has how many connections each core had at the run's second look, what
+            it did between the two looks, and the run's first and last port
+            (2026-12-31). Not yet run on Hyper-V.
+      - [ ] By HTTP/1.1, HTTPS too, the shop ends each connection after 1,000 requests
+            (`max_requests_per_connection` in `http`, which `web::limits` can't change), and
+            the client opens another on a port that need not be in a row. What that does to
+            the evenness and to a request's time in a run is not measured.
+    - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
+          %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
+          `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39
+          and 4.37 GHz (0292, "Evidence"). To tell: what the machine does for a request on
+          4 and on 8, counted by itself.
     - [x] The suite's page has how evenly a machine's cores computed, with the range by
           chance for HTTP/3, and a trial may ask for other connections, rows or `json`
           (2026-12-31).
-      - [ ] The page has the range for HTTP/3 alone. That Windows gives TCP's ports in
-            order is what a comment in `hal/windows/iocp/src/net.cpp` says, and was not
-            measured.
+      - [ ] The page has the range for HTTP/3 alone, and TCP can be as uneven. That
+            Windows gives ports in order is what a comment in
+            `hal/windows/iocp/src/net.cpp` says, and was not measured.
     - [x] Its hand-over between cores with real threads under ThreadSanitizer
           (`hyperv_board_threads_test`), and what a fresh reader found repaired.
     - [x] The real host spreads a group's datagrams over the further channels too: 8 came

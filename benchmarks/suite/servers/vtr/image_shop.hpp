@@ -3,7 +3,7 @@
 // (image.cpp: a PC with an Intel network card).
 //
 //   int vtr::platform::app_main() noexcept try {
-//     static net::watched_board<platform::multicore<board>> pc;
+//     static shop::counted_board<net::watched_board<platform::multicore<board>>> pc;
 //     static pc_clock clock(pc.loop());
 //     return shop::run_image(pc, clock, &print_line);
 //   } catch (const std::exception& e) {
@@ -45,10 +45,13 @@
 #include <vtr/json/bounded.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net_config/every_core.hpp>
+#include <vtr/tcp/tcp.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/serve.hpp>
 #include <vtr/x86_64/crypto_features.hpp>
+#include <vtr/x86_64/x86_64.hpp>
 
+#include "counted_board.hpp"
 #include "settings.hpp"
 
 namespace shop {
@@ -141,11 +144,13 @@ template <class Clock>
 struct whole_shop {
   using shared_by_threads = void; // for net::run_on_every_core
 
-  whole_shop(const image_options& what, Clock& on, watched_cores by) noexcept
-      : asked(what), clock(&on), cores(by) {}
+  whole_shop(const image_options& what, Clock& on, watched_cores by,
+             std::span<const core_rounds> loops) noexcept
+      : asked(what), clock(&on), cores(by), rounds(loops) {}
   const image_options asked;
-  Clock* const clock;        // core 0's
-  const watched_cores cores; // the board's
+  Clock* const clock;                        // core 0's
+  const watched_cores cores;                 // the board's
+  const std::span<const core_rounds> rounds; // the same; each for its core alone
   post_office others;
   techempower::cached_worlds rows;
   time_of_day today;
@@ -163,9 +168,9 @@ public:
   using resolver_type = typename Core::resolver_type;
   static constexpr bool has_loopback = Core::has_loopback;
 
-  // Both outlive it.
-  image_network(Core& on, const time_of_day& today) noexcept
-      : on_(&on), clock_{&on.loop(), &today} {}
+  // All outlive it. `rounds` are this core's.
+  image_network(Core& on, const time_of_day& today, const core_rounds& rounds) noexcept
+      : on_(&on), rounds_(&rounds), clock_{&on.loop(), &today} {}
 
   [[nodiscard]] exec::executor& loop() noexcept { return on_->loop(); }
   [[nodiscard]] decltype(auto) entropy() noexcept { return on_->entropy(); }
@@ -195,8 +200,30 @@ public:
   [[nodiscard]] wall& wall_clock() noexcept { return clock_; }
   [[nodiscard]] crypto::cpu_features crypto_features() const noexcept { return processor_; }
 
+  // For tally: what this core did, asked on it, and what all did together.
+  [[nodiscard]] core_work work() const noexcept {
+    const auto& stack = on_->tcp_ip();
+    const auto& frames = stack.stats();
+    const x86_64::interrupt_counts came = x86_64::interrupts_taken();
+    // One that the shop ended, after its thousandth request, stays in the table for a minute.
+    std::uint64_t open = 0;
+    stack.for_each_connection([&open](const tcp::connection& each, const auto&, const auto&) {
+      open += each.current() == tcp::state::established ? 1u : 0u;
+    });
+    return {.connections = open,
+            .passes = rounds_->passes,
+            .sleeps = rounds_->sleeps,
+            .interrupts = came.timer + came.device,
+            .frames_received = frames.rx_frames,
+            .frames_sent = frames.tx_frames};
+  }
+  [[nodiscard]] std::uint64_t frames_between_cores() const noexcept {
+    return on_->between_cores().passed;
+  }
+
 private:
   Core* on_;
+  const core_rounds* rounds_;
   wall clock_;
   // Asked once: in a virtual machine the question leaves the machine.
   crypto::cpu_features processor_ = x86_64::crypto_features();
@@ -207,7 +234,8 @@ template <class Core>
 struct core_of_shop {
   template <class Clock>
   core_of_shop(Core& on, whole_shop<Clock>& all)
-      : net(on, all.today), with(net, all.asked.shop.servers, all.cores) {}
+      : net(on, all.today, all.rounds[on.core().index()]),
+        with(net, all.asked.shop.servers, all.cores) {}
   image_network<Core> net;
   services with;
 };
@@ -328,8 +356,8 @@ task<void> serve_from_image(Core& on, core_of_shop<Core>& here, whole_shop<Clock
 // under 50 bytes, and a client that finds none waits without a word.
 inline constexpr std::size_t most_connections = 100'000;
 
-// The program, with the words in the image, on a net::watched_board for several cores. Returns what
-// app_main returns; the board can go then.
+// The program, with the words in the image, on a counted_board of a net::watched_board. Returns
+// what app_main returns; the board can go then.
 template <net::many_core_board Board, class Clock>
 int run_image(Board& on, Clock& clock, print_line print) try {
   const auto cores = static_cast<std::uint32_t>(on.cores());
@@ -340,7 +368,8 @@ int run_image(Board& on, Clock& clock, print_line print) try {
   }
   if (const std::string_view why = why_not(*asked, cores); !why.empty())
     return failed(print, why);
-  static whole_shop<Clock> all(*asked, clock, on.watches()); // the rows have no room on the stack
+  // The rows have no room on the stack.
+  static whole_shop<Clock> all(*asked, clock, on.watches(), on.rounds());
   net::run_on_every_core(
       on, {.hostname = "shop", .limits = {.connections = most_connections}},
       [](auto& net, auto& here, auto& shared) { return serve_from_image(net, here, shared); },

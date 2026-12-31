@@ -6,6 +6,7 @@ Usage: load_https_test.py LOAD PLAIN_SERVER
 """
 import contextlib
 import http.server
+import json
 import pathlib
 import socket
 import ssl
@@ -89,9 +90,15 @@ class Https(unittest.TestCase):
         self_signed('own', 'IP:127.0.0.1')
 
     def test_a_server_that_openssl_speaks_for(self):
+        kept = WHERE / 'kept.json'
         with https('own') as port:
-            done = load(port, '--connections=4', '--trust=%s' % (WHERE / 'own.pem'), scheme='https')
+            done = load(port, '--connections=4', '--trust=%s' % (WHERE / 'own.pem'),
+                        '--result=%s' % kept, scheme='https')
         self.assertEqual(done.returncode, 0, done.stderr)
+        run, = json.loads(kept.read_text())['loads'][0]['runs']
+        self.assertGreaterEqual(run['last_port'] - run['first_port'], 3)
+        self.assertGreater(run['first_port'], 1023)
+        self.assertNotIn('server_did', run)
         self.assertIn('https://127.0.0.1:%d/\nHTTP/1.1 by TLS 1.3 with TLS_AES_128_GCM_SHA256 and '
                       'X25519, 4 connections' % port, done.stdout)
         self.assertGreater(number(done.stdout, 'requests a second'), 100)

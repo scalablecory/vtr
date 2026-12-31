@@ -44,25 +44,37 @@ public:
   using key_type = std::array<std::byte, key_bytes>;
 
   // A key with which ports that follow each other, as those of one client's connections do, go to
-  // all cores alike. Of keys drawn blindly one in seven gives the fullest of eight cores more than
-  // 1.25 times the mean of 64 such connections, and a few give it all. False when the source fails.
-  // (The hash is linear: in an even key the lowest bits of a port meet parts of the key that are
-  // independent of each other, and 128 ports from a multiple of 128 on meet each of 128 entries
-  // once.) One key in 16 is even, so who guesses one has 4 bits of its 320 less to guess, which
-  // helps nobody; and the key guards the balance alone.
+  // all cores alike, from whichever port they begin, and also when they are two apart. Of keys
+  // drawn blindly one in fifteen gives the fullest of eight cores more than 1.25 times the mean of
+  // 128 such connections, and a few give it all. False when the source fails.
+  // (The hash is linear, so each bit of a core's number is a parity of some bits of the port. If
+  // the port's lowest bits alone choose the core, eight ports from a multiple of 8 on meet each of
+  // eight cores once. In an even key the lowest seven are also independent of each other: 128
+  // ports from a multiple of 128 on meet each of 128 entries once.)
+  // Six bits for each of IPv4 and IPv6 are the same in all such keys, and a few more follow from
+  // the others. Who guesses a key has those of its 320 less to guess, which helps nobody; and the
+  // key guards the balance alone.
   template <random::entropy_source Source>
   [[nodiscard]] static bool draw_key(Source&& source, key_type& out) {
     if (!source.fill(out))
       return false;
-    // The bytes that decide it, for IPv4 and for IPv6. One draw in four has them right.
-    for (const std::size_t at : {12u, 36u})
-      for (int tries = 0; tries < 1000 && !even_part(out, at); ++tries)
+    // The bytes that decide it, for IPv4 and for IPv6.
+    for (const std::size_t at : {12u, 36u}) {
+      set_lowest(out, at);
+      for (int tries = 0; tries < 1000 && !even_part(out, at); ++tries) {
         if (!source.fill(std::span(out).subspan(at, 4)))
           return false;
+        set_lowest(out, at);
+      }
+    }
     return true;
   }
+  // Whether a key is as draw_key makes them.
   [[nodiscard]] static bool even(const key_type& key) noexcept {
-    return even_part(key, 12) && even_part(key, 36);
+    key_type same = key;
+    set_lowest(same, 12);
+    set_lowest(same, 36);
+    return same == key && even_part(key, 12) && even_part(key, 36);
   }
 
   // `entries` is the length of the card's table: a power of two, at most most_entries. Its entries
@@ -140,6 +152,20 @@ private:
         return false;
     }
     return true;
+  }
+  // Bit `at` of a port and bit `to` of an entry, the lowest being 0, meet at one bit of the key,
+  // and which one follows from their sum. So these six decide what the sending port's four lowest
+  // bits do to the entry's three lowest. With them the port's lowest one, two and three bits each
+  // choose among two, four and eight cores by themselves, and so do those from the second on.
+  static constexpr std::array<bool, 6> lowest{true, true, false, true, false, false};
+  // The place of the first of them in the key, whose sum is 0. Each further one is a bit before.
+  static constexpr std::size_t lowest_at(std::size_t at) noexcept { return (at + 4) * 8 - 48 + 30; }
+  static void set_lowest(key_type& key, std::size_t at) noexcept {
+    for (std::size_t sum = 0; sum < lowest.size(); ++sum) {
+      const std::size_t bit = lowest_at(at) - sum;
+      const auto mask = std::byte{0x80} >> (bit % 8);
+      key[bit / 8] = lowest[sum] ? key[bit / 8] | mask : key[bit / 8] & ~mask;
+    }
   }
   // The key's four bytes from `at` on meet the ports of IPv4 (12) or IPv6 (36). Where these bytes
   // end, the input's sending port ended 48 bits before, and the receiving one 32 bits. Of the

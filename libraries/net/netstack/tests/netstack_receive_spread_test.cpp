@@ -210,6 +210,61 @@ TEST_CASE("receive_spread: by a drawn key ports that follow each other meet ever
   CHECK(uneven > 100); // what is drawn blindly seldom has it
 }
 
+namespace {
+// The most of 128 connections that one core gets, whose ports begin at `first`.
+unsigned fullest_of_128(const receive_spread& rule, std::size_t length, unsigned first,
+                        unsigned apart) {
+  const std::array<std::byte, 16> theirs{std::byte{10}}, ours{std::byte{192}};
+  std::vector<unsigned> has(rule.cores());
+  for (unsigned i = 0; i < 128; ++i)
+    ++has[rule.core_at(rule.hash(theirs.data(), ours.data(), length,
+                                 static_cast<std::uint16_t>(first + apart * i), 443))];
+  return *std::ranges::max_element(has);
+}
+} // namespace
+
+TEST_CASE("receive_spread: a client's connections come to all cores alike from any port on") {
+  draws any;
+  int uneven = 0; // by keys drawn blindly
+  for (std::uint64_t seed = 0; seed < 100; ++seed) {
+    receive_spread::key_type key, blind;
+    REQUIRE(receive_spread::draw_key(random::seeded_source{seed}, key));
+    any.fill(blind);
+    for (const int count : {2, 4, 8}) {
+      const auto cores = static_cast<std::uint16_t>(count);
+      const receive_spread rule(key, cores), other(blind, cores);
+      unsigned most = 0;
+      // Each place in a row of 256, across the carry into the port's higher bits too.
+      const auto from = static_cast<unsigned>(49152 + any() % 16000);
+      for (const std::size_t length : {std::size_t{4}, std::size_t{16}})
+        for (const unsigned apart : {1u, 2u})
+          for (unsigned at = 0; at < 256; ++at)
+            most = std::max(most, fullest_of_128(rule, length, from + at, apart));
+      // Each whole block of the row gives each core one. The two cut ones at its ends give two.
+      CHECK(most <= 128u / cores + 1);
+      CHECK(receive_spread::even(key));
+      uneven += fullest_of_128(other, 4, from, 1) * cores > 128 * 5 / 4;
+    }
+  }
+  CHECK(uneven > 5);
+}
+
+TEST_CASE("receive_spread: a key is even only with the bits that the port's lowest ones meet") {
+  receive_spread::key_type key;
+  REQUIRE(receive_spread::draw_key(random::seeded_source{1}, key));
+  // For IPv4 the lowest bit of the port and that of the entry meet at bit 110 of the key, and for
+  // IPv6 at bit 302. A key without one of them can still be independent in seven bits.
+  int without = 0;
+  for (const std::size_t from : {std::size_t{110}, std::size_t{302}})
+    for (std::size_t back = 0; back < 6; ++back) {
+      const std::size_t bit = from - back;
+      receive_spread::key_type other = key;
+      other[bit / 8] ^= std::byte{0x80} >> (bit % 8);
+      without += receive_spread::even(other);
+    }
+  CHECK_EQ(without, 0);
+}
+
 TEST_CASE(
     "receive_spread: no key comes from a source that fails, and one that repeats itself ends") {
   struct fails {

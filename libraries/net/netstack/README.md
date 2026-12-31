@@ -231,8 +231,9 @@ A full segment leaves before the write returns. What is shorter waits, as the wr
 - `io::flush`: for nothing. It leaves before the write returns, with all that waited.
 - With `io::end`, and in `shutdown_write()`, the FIN leaves on the last segment when the
   peer's window has room.
-- A `close()` with input unread sends all that waits, and then the reset, which drops what
-  a closed window kept back. `abort()` sends the reset alone.
+- A `close()` with input unread sends what waits, as much as the peer's window, the
+  congestion window and the card take at once, and then the reset, which drops the rest.
+  `abort()` sends the reset alone.
 
 With a send buffer of fewer than four full segments nothing is held (`tcp`'s README,
 "Defaults and options").
@@ -779,13 +780,13 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (83 cases), `netstack_levels_test` (18: which bytes `io::more`,
+- `netstack_test` (83 cases), `netstack_levels_test` (21: which bytes `io::more`,
   `io::write` and `io::flush` hold), `netstack_orphan_test` (2), `netstack_unpinged_test`
   (6), `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the
   TCP features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each
   frame held against what the stack then does with it), `netstack_receive_spread_test`
-  (12: Microsoft's published hashes, any key and input against the plain way, and how
+  (14: Microsoft's published hashes, any key and input against the plain way, and how
   even a drawn key is), `netstack_connect_from_test` (4: a connection's port by the core
   that opens it) and `netstack_steering_test`:
   simulated hosts on a shared segment (`simulation`'s `vtr/net/testing/sim_network.hpp`)

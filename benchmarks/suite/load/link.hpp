@@ -600,6 +600,10 @@ private:
       }
     }
     of_->door_.release();
+    if constexpr (requires { of_->net_->ports(); }) // a secure one, whose streams do not tell
+      of_->seen_.ports.add(of_->net_->ports());
+    else if (way)
+      of_->seen_.ports.note(*way);
     if (way && of_->in_measured(of_->loop_->now()))
       ++of_->seen_.connected_in_time;
     if (!way && !stop.requested()) {
