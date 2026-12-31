@@ -85,6 +85,11 @@ struct ends_site {
       co_await one(out, 3000, io::write);
       if (path == "/bye-flushed")
         flushed = co_await out.flush();
+    } else if (path == "/more-later") { // more than the transport takes, and a late end
+      co_await one(out, 3, io::flush);
+      co_await pause(milliseconds(5));
+      co_await one(out, 6000, io::write);
+      co_await pause(milliseconds(20));
     } else if (path == "/text-waits") { // text that nobody asks for, for long
       (void)co_await out.write(std::string_view("text"));
       co_await pause(seconds(5));
@@ -356,6 +361,23 @@ TEST_CASE("rooms: a connection that breaks ends a flush and a finish that wait f
     CHECK_EQ(f.h.returned, 1);
     CHECK_EQ(f.resp_pool.in_use(), 0u);
   }
+}
+
+TEST_CASE("rooms: a finish that comes while the transport is full ends when the connection does") {
+  ends_twin f;
+  f.stream_cfg.capacity = 2000;
+  f.scfg.write_timeout = seconds(30);
+  peer_stream& s = f.ask("/more-later");
+  REQUIRE(f.until([&] { return !s.got.empty(); }));
+  f.pump_stop.request_cancel(); // the client reads nothing: the loop waits in its write
+  f.pass(milliseconds(50));
+  CHECK_EQ(f.h.returned, 1);
+  CHECK_EQ(f.sstats.active, 1u);
+  const instant gone = f.w.now();
+  f.client->close();
+  REQUIRE(f.until([&] { return f.sstats.active == 0; }, seconds(60)));
+  CHECK(f.w.now() - gone < seconds(10)); // not write_timeout
+  CHECK_EQ(f.resp_pool.in_use(), 0u);
 }
 
 TEST_CASE("rooms: a handler of both kinds gives rooms in its streamed answers alone") {

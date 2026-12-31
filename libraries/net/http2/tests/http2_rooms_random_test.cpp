@@ -249,9 +249,22 @@ peer_stream& random_twin::ask(sim::trial& bench, cells& seen) {
       each.push_back(random_act(dice, window < 1000 ? window * 3 : 3000));
       if (each.back().kind == act_kind::flush && dice.below(2) == 0)
         each.push_back({.kind = act_kind::look}); // nothing behind it helps the flush
+      if (each.back().kind == act_kind::slice && each.back().level != io::more &&
+          dice.below(3) == 0) { // `more` behind what a window cuts, and a flush when it has gone
+        // The loop has asked for the first by then, and not for what comes now.
+        each.push_back({.kind = act_kind::pause, .time = h.latency / 4});
+        each.push_back({.kind = act_kind::slice, .size = 1 + dice.below(100)});
+        each.push_back({.kind = act_kind::pause, .time = h.latency * 40});
+        each.push_back({.kind = act_kind::flush});
+        each.push_back({.kind = act_kind::look});
+      }
     }
-  bench.note("window {}, latency {}, {} writers, head {}", window, h.latency, h.writers.size(),
-             h.head);
+  std::size_t acts = 0, bytes = 0;
+  for (const auto& each : h.writers)
+    for (const act& one : each)
+      ++acts, bytes += one.size;
+  bench.note("window {}, latency {}, {} writers, {} acts, {} bytes, head {}", window, h.latency,
+             h.writers.size(), acts, bytes, h.head);
   stream_cfg.latency = h.latency;
   scfg.write_timeout = scfg.window_timeout = seconds(100);
   connect();

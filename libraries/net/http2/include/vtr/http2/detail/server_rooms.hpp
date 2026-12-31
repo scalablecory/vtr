@@ -201,11 +201,8 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_slices(stream_ctx
   }
   if (!q.posting && !q.rooms.due())
     return true;
-  if (!q.head_sent && !take_head(c)) {
-    if (c.sent || c.answered) // refused: another answer goes in its place
-      q.rooms.close();
-    return true;
-  }
+  if (!q.head_sent && !take_head(c))
+    return true; // refused: the next turn closes the list, another answer goes in its place
   q.rooms.going();
   // Counted anew each time: a piece in the list may have grown since.
   const std::uint64_t left = c.resp.size() + q.rooms.bytes();

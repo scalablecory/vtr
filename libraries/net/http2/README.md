@@ -398,7 +398,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http2_places_random_test`).
 - Rooms (decision 0294): http's shared suite over simulated streams, the native TCP stack
   with loss (`http2_rooms_test`, 14 cases) and io_uring's sockets
-  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 25
+  (`http2_rooms_linux_test`); how the last bytes get out (`http2_rooms_ends_test`, 26
   cases), and random writers, lines and stops (`http2_rooms_random_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,
   `http2_stream_interop`).

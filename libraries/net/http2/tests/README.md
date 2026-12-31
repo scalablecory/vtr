@@ -122,7 +122,7 @@ What each test checks; the README's Verification is the summary.
   and a frame refused, a slow client, trailers, a refused status, `io::more`, and a quiet
   stream.
 - `http2_rooms_linux_test` (1 case): the same suite over io_uring's sockets.
-- `http2_rooms_ends_test` (25 cases): how a response with rooms gets its last bytes out: a
+- `http2_rooms_ends_test` (26 cases): how a response with rooms gets its last bytes out: a
   flush after a window that cut a slice, two at once; a stop, `ending`, `cut`, a slow
   client, one that leaves or breaks off, all while the handler writes or after it has
   returned; HEAD and 204, a page without an end among them; a throw or a refusal with a

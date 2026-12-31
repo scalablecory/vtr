@@ -471,7 +471,7 @@ delays a lone answer isn't one.
           the length; RFC 9110 8.6 would rather have none.
     - [ ] Over `web-server` too: it takes no streaming handler of a program's own, so the
           examples run on `http2` itself. With step 3.
-    - [ ] New mutation entries for the rooms and for the signature's checks, after the
+    - [x] New mutation entries for the rooms and for the signature's checks, after the
           reader's findings.
   - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
         answer keeps its Content-Length and its one send.
