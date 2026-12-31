@@ -349,9 +349,22 @@ then it would effectively stream maximally sized h2 frames, maximally sized TLS 
 maximally sized packets, in full optimal sized batches. This would need an overloaded server
 so it would never become idle."
 
+On the difference between a connection that has run dry and a handler that flushes: "TCP could
+write to a network driver with batches and 'more'. It would essentially be allowing the
+network driver to do exactly what is optimal for it. Your distinction between me saying
+'flush' and wanting it to flush to a packet vs to wire, giving packet providers with available
+data a ride on the same i/o. This is very interesting. Maybe this is the distinction between
+'write' and 'flush'."
+
 Claude's reading and proposals; the end without a flush is confirmed, the rest is not. They
-change decision 0027 (`write_option`:
-none, flush, flush_and_shutdown_write), so they need a record:
+change decision 0027 (`write_option`: none, flush, flush_and_shutdown_write), so they need a
+record. The three levels, each by whom the bytes wait for:
+
+| Level | Waits for | What happens |
+|---|---|---|
+| `more` | this caller | held until a unit is full, or until this caller goes on |
+| `write` (or `push`) | others with data ready | closed into a frame, record and packet all the way down; the packet shares the device's next batch |
+| `flush` | nobody | the same, and the device is notified at once; packets that are ready ride along |
 
 - **`flush` waits for nobody:** through every layer and the device's notification before
   anything else is done, and never put off for a batch. What a flush can't pass is the peer's
@@ -362,7 +375,7 @@ none, flush, flush_and_shutdown_write), so they need a record:
   callers has bytes waiting. So who never flushes there loses nothing. A handler that waits
   for a database has no bytes waiting, and holds nobody up.
 - **The promise is between layers:** such a layer tells the one below "more comes" while it
-  has callers with bytes, and flushes when it has none. So TLS and TCP need not guess. Who
+  has callers with bytes, and `write` when it has none. So TLS and TCP need not guess. Who
   writes to a TLS or TCP stream directly is its one caller and gives the promise themselves.
 - **The end of a stream is no flush by itself** (confirmed). Each HTTP/2 answer ends its
   stream. If that forced a flush to the wire, no two answers would share a packet. So the end
@@ -370,14 +383,15 @@ none, flush, flush_and_shutdown_write), so they need a record:
   once.
 - **Idle is asked of each connection, not of the server.** On a server that is never idle a
   connection whose own callers have no bytes waiting still sends what it holds.
-- **The device is a layer with several callers too:** the connections. A connection that has
-  run dry hands its packets over, and the device is notified when no connection has packets
-  ready or a batch is full. An application's `flush` notifies at once. The two have to be
-  told apart on their way down through TLS and TCP; how is for the record to settle. The
-  batch has a bound, so that a busy server doesn't hold the first packet for long.
-- `push` hands what this layer holds to the next, without a flush there.
-- Names: `more` for the first level, `push`, `flush`; `close()` exists and ends both
-  directions.
+- **The device is a layer with several callers too:** the connections. TCP writes its packets
+  to the driver with `more` while others may have some, and the driver notifies when no
+  connection has packets ready or a batch is full: `write` ends there. The batch has a bound,
+  so that a busy server doesn't hold the first packet for long.
+- **`write` goes through all layers,** where the owner's first list had it end at the next one.
+  Else TCP would hold what TLS was told to give away. "Only this layer" is left out until
+  somebody needs it.
+- Names: `more`, `flush`, and for the middle one `write` (the owner's) or `push` (TCP's word
+  for the same); `close()` exists and ends both directions.
 - The simulated stream reports one with a single caller that is destroyed, or idle, while it
   holds promised bytes.
 
