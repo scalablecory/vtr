@@ -78,19 +78,6 @@ row times(std::string_view name, std::span<const tally> runs, std::uint32_t plac
   return times(name, std::move(values));
 }
 
-// Whether one of the times that the report has is no more than an upper limit.
-bool has_a_limit(std::span<const tally> runs, const tally& all) {
-  constexpr std::array<std::uint32_t, 3> places = {500, 900, 990};
-  const auto any = [&](const histogram& latency, const histogram& lateness) {
-    return std::ranges::any_of(places, [&](std::uint32_t place) {
-      return of_the_server(latency, lateness, place).at_most;
-    });
-  };
-  return std::ranges::any_of(runs, [&](const auto& it) { return any(it.latency, it.lateness); }) ||
-         std::ranges::any_of(all.calls,
-                             [&](const auto& it) { return any(it.latency, all.lateness); });
-}
-
 // How often it was, when that is more than once for some of so many requests.
 std::string in_all(std::uint64_t times, std::uint64_t requests) {
   return times > requests ? ", " + with_commas(times) + " times in all" : "";
@@ -196,7 +183,7 @@ struct doubts {
   double busiest = 0; // of all runs
   bool rate_not_held = false;
   double tool_stood = 0; // the part of the time, when that is long enough to be the P99
-  bool limits = false;   // that, or has_a_limit()
+  bool limits = false;   // the report has an upper limit: report() alone sets it
   bool share_moved = false;
   bool one_thread_full = false; // while the server's processors are not
   bool server_in_line = false;
@@ -338,7 +325,6 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
                        (1e9 * what.seconds * static_cast<double>(threads * runs.size()));
   if (stood >= 0.01 && all.stands.longest * 2 > all.latency.within(990).time)
     out.tool_stood = stood;
-  out.limits = out.tool_stood > 0 || has_a_limit(runs, all);
   if (!server.shares.empty()) {
     out.share = median(server.shares);
     if (!server.busiest.empty())
@@ -721,7 +707,7 @@ std::string report(const options& what, std::size_t threads, bool same_content,
     if (!runs[i].pieces.empty())
       out += (runs.size() > 1 ? "run " + std::to_string(i + 1) + "\n" : "") +
              course_text(what.seconds, runs[i], course_of(server, runs.size(), i)) + "\n";
-  in.limits |= out.find("  < ") != std::string::npos; // a piece alone can have one
+  in.limits = out.find(" < ") != std::string::npos; // of time_text(), in any of the tables
   if (!server.growth_text.empty())
     out += server.growth_text + "\n";
 

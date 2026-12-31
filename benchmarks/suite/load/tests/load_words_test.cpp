@@ -655,6 +655,7 @@ TEST_CASE("load: a time of which the tool took over half is an upper limit, each
   for (int i = 0; i < 300; ++i)
     open.latency.add_unfinished(1_ms);
   CHECK(has(told(what, {open}), "\nlatency P99           > 1.00 ms\n"));
+  CHECK(!load::of_the_server(open.latency, open.lateness, 990).at_most);
 
   // The table of the shares has the same.
   load::share_result one{.asked = 25, .missing = "", .runs = {over}, .flaws = {}};
