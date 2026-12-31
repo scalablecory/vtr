@@ -418,7 +418,7 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
   out.share = use.shares.empty() ? 0 : load::median(use.shares);
   out.busiest = use.shares.empty() ? 0 : load::median(use.busiest);
   out.failed = !use.not_kept.empty();
-  if (!what.server_cpu.empty() && !out.failed && out.missing.empty()) {
+  if (!what.server_cpu.empty() && !out.failed && use.cache_doubt.empty() && out.missing.empty()) {
     out.missing = load::missed_by_the_way(made, on.threads, runs, use);
     out.by_way = !out.missing.empty();
   }

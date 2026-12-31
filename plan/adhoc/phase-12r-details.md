@@ -825,6 +825,12 @@ also spoils the numbers.
   - The load tool sees this itself now, and such a share is "in part" with that reason.
   - [x] Seen on Hyper-V (2026-12-31, 1e9ff46a5): HTTP/1.1 at 93,548 a second with
         processor 5 at 98 % and the machine at 70.8 %, h2c at 92,364 with 100 and 76.2 %.
+  - A run above its share is no longer told so. By that h2c's 75 % is a fault: 76.2 % were
+    measured, and the rate was not held. So is the one of 2026-12-30, with 84.8 %.
+  - [ ] Limitation: whether 75 % by h2c is a fault or "in part" is chance, as long as the
+        way to the machine is full near that share. No further rule is made for it.
+  - [ ] Limitation: a machine with a full core is told as "at most 52 %" of a share of
+        50 % that it did not hold. A result says so of a program too.
   - [ ] Not explained: 149,009 a second went through over HTTP/1.1 at 21:22 that evening.
 - With four processors by HTTPS it was told to wait for something else, with core 0 at
   88.8 and 89.6 % (2026-12-31, ca3c28e8c). A core counts as full over 90 %, and that
@@ -838,6 +844,8 @@ also spoils the numbers.
     ([numbers](phase-16-details.md#core-0-of-an-image-on-several-cores)).
   - [ ] A machine with one processor is called full from 85 % on. Nothing measured shows
         that this is right between 85 and 90 %.
+  - [ ] Limitation: "nobody was full" has no lower bound, so a machine that a lock of its
+        own keeps at 5 % is told so too. The numbers stand beside it.
 - Its shares of four processors by HTTP/3 were not found, since the load tool had two
   threads and was full. It has a third one when the databases have their own machine;
   that has not run on Hyper-V yet.

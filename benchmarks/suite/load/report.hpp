@@ -123,15 +123,17 @@ enum class limit : std::uint8_t {
   tool,       // the tool's own threads were busy
   elsewhere,  // it waited for something that is no processor
   held_up,    // it did not hold a rate for a share that it had been far above before
+  unsure,     // a look at a machine cannot be believed (unsound()): full_looks alone says it
 };
 // By the last look and the one with the largest share, and the part of the time for which the
 // tool's threads were busy. A full thread comes first: it stands in line as well, a little, and
 // no other program has to stop for it. A server whose largest share was clearly over the wanted one
 // is never full at less. `way` is of the last look to a machine, when Windows told it: it is the
-// reason when it was full and the machine was not.
+// reason when it was full, and neither the machine nor the tool was. For a machine `tool_thread` is
+// how busy the busiest of the tool's threads was, and `at_most` its largest share of all looks.
 [[nodiscard]] limit what_stops(double wanted, const server_look& last, const server_look& most,
-                               double tool_busy,
-                               const std::optional<device_look>& way = {}) noexcept;
+                               double tool_busy, const std::optional<device_look>& way = {},
+                               double tool_thread = 0, double at_most = 0) noexcept;
 // Which of the programs that work together had no more to give, so that no more requests were
 // answered. Only the server's own limit says what the server can do.
 enum class full_one : std::uint8_t {
@@ -173,18 +175,17 @@ enum class full_one : std::uint8_t {
 [[nodiscard]] std::string not_by_way_text(const device_look& way, double rate, double share,
                                           std::size_t processors,
                                           const std::optional<core_look>& core);
-// What was tried before a machine is said to have waited for something else.
+// A server that waited for something else, after all looks at it.
 struct looked_at {
   bool machine = false;
   std::size_t processors = 0;
   std::string_view scenario = {}; // that it was asked
-  bool longer = false;            // its longer look was made
-  bool most_connections = false;  // there are no more to give it
   bool way_known = false;         // Windows told how busy its processors were for devices
+  double wanted = 0, at_most = 0; // the share, and the largest that was seen
 };
 // Whether that is a result and no failed measurement: nobody was full, and nobody knows where the
-// requests waited. So of a machine with several processors alone, when all else was looked at, and
-// when it was asked `cached-queries`, for which it calls no database that could be waited for.
+// requests waited. So of a machine with several processors alone that never had the share, and when
+// it was asked `cached-queries`, for which it calls no database that could be waited for.
 [[nodiscard]] bool nobody_was_full(limit why, const looked_at& at) noexcept;
 // "not reached: nobody was full: at most 42.9 % of 4 processors, ..., with up to 512 connections,
 // 108,349 requests a second"; `reached` is what stands behind "at most". suite_page.py
@@ -235,6 +236,10 @@ struct looked_at {
 // server that waits for its database queues as well.
 [[nodiscard]] bool keeps_up(const tally& seen, const options& what, bool machine) noexcept;
 
+// Why a look or a run cannot say what a machine is able to do; empty: it can. Not all answers came,
+// more were wrong than keeps_up() lets pass, or connections ended with an error.
+[[nodiscard]] std::string unsound(const tally& seen, std::size_t connections);
+
 // The middle one, or the mean of the two in the middle. There is at least one.
 [[nodiscard]] double median(std::vector<double> values);
 
@@ -249,8 +254,9 @@ struct looked_at {
 [[nodiscard]] std::vector<std::string> flaws(const options& what, std::size_t threads,
                                              std::span<const tally> runs, const server_use& server);
 
-// Of runs at one share that missed it or did not hold the rate, with requests that queued: that the
-// way to the machine was full, as not_by_way_text(). Empty when it was not, or nobody knows.
+// Of runs at one share that stayed under it or did not hold the rate, with requests that queued:
+// that the way to the machine was full, as not_by_way_text(). Empty when it was not, or nobody
+// knows, when the share was reached, and when an answer was wrong or a run is unsound().
 [[nodiscard]] std::string missed_by_the_way(const options& what, std::size_t threads,
                                             std::span<const tally> runs, const server_use& server);
 

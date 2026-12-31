@@ -359,7 +359,8 @@ doubts doubts_of(const options& what, std::size_t threads, std::span<const tally
     out.databases_busiest = median(server.databases_busiest);
   if (!server.ways.empty() && server.ways.size() == runs.size() &&
       server.shares.size() == runs.size() && out.share <= full_server &&
-      out.busiest <= full_thread) {
+      out.busiest <= full_thread && busy < full_tool &&
+      static_cast<double>(all.busiest_thread.ns) < full_tool * 1e9 * what.seconds) {
     const device_look least = *std::ranges::min_element(server.ways, {}, &device_look::share);
     if (least.share > full_thread)
       out.way = least;
@@ -482,18 +483,21 @@ std::optional<device_look> busiest_for_devices(std::span<const vtr::time::durati
 }
 
 limit what_stops(double wanted, const server_look& last, const server_look& most, double tool_busy,
-                 const std::optional<device_look>& way) noexcept {
+                 const std::optional<device_look>& way, double tool_thread,
+                 double at_most) noexcept {
   // A look varies by less than that. What a server can do is no reason for less than it did.
-  const bool was_over = most.share > wanted + 0.05;
+  const bool was_over = std::max(most.share, at_most) > wanted + 0.05;
   if (!was_over && most.busiest > full_thread && most.share <= full_server)
     return limit::thread;
   if (line_is_why(last.share, last.in_line, wanted))
     return limit::line;
   if (!was_over && most.share > full_server)
     return limit::processors;
-  if (way && way->share > full_thread && last.share <= full_server && last.busiest <= full_thread)
+  const bool tool_full = std::max(tool_busy, tool_thread) >= full_tool;
+  if (way && !tool_full && way->share > full_thread && last.share <= full_server &&
+      last.busiest <= full_thread)
     return limit::way;
-  if (tool_busy > busy_share)
+  if (tool_full || tool_busy > busy_share)
     return limit::tool;
   return was_over ? limit::held_up : limit::elsewhere;
 }
@@ -544,7 +548,7 @@ std::string not_by_way_text(const device_look& way, double rate, double share,
 
 bool nobody_was_full(limit why, const looked_at& at) noexcept {
   return why == limit::elsewhere && at.machine && at.processors > 1 &&
-         at.scenario == "cached-queries" && at.longer && at.most_connections && at.way_known;
+         at.scenario == "cached-queries" && at.way_known && at.at_most < at.wanted;
 }
 
 std::string nobody_full_text(const std::string& reached, std::size_t connections, double rate) {
@@ -682,8 +686,28 @@ bool queued(const tally& all, const options& what) noexcept {
   return static_cast<double>(all.latency.within(500).time.ns) * what.rate > 1e9 * places;
 }
 
+bool few_wrong(const tally& seen) noexcept { return seen.went_wrong() * 50 <= seen.asked; }
+
 bool keeps_up(const tally& seen, const options& what, bool machine) noexcept {
-  return held(seen) && seen.went_wrong() * 50 <= seen.asked && !(machine && queued(seen, what));
+  return held(seen) && few_wrong(seen) && !(machine && queued(seen, what));
+}
+
+std::string unsound(const tally& seen, std::size_t connections) {
+  const std::string of_all = " of the " + with_commas(connections) + " connections ";
+  const std::string of_asked = " of the " + with_commas(seen.asked) + " requests of a look at it ";
+  if (seen.done_in_time == 0)
+    return "no right answer came in a look at it";
+  if (seen.not_open != 0)
+    return with_commas(seen.not_open) + of_all + "were not open when a look at it began";
+  if (seen.silent != 0)
+    return with_commas(seen.silent) + of_all + "never had an answer in a look at it";
+  if (seen.unanswered != 0)
+    return with_commas(seen.unanswered) + of_asked + "never had an answer";
+  if (!few_wrong(seen))
+    return with_commas(seen.went_wrong()) + of_asked + "went wrong";
+  if (seen.broken_off != 0 || seen.broke_rules != 0)
+    return "connections ended with an error in a look at it";
+  return "";
 }
 
 namespace {
@@ -865,7 +889,11 @@ std::string report(const options& what, std::size_t threads, bool same_content,
 std::string missed_by_the_way(const options& what, std::size_t threads, std::span<const tally> runs,
                               const server_use& server) {
   const doubts in = doubts_of(what, threads, runs, server);
-  if (!in.way || !in.queued || !(in.share_moved || in.rate_not_held))
+  const bool sound = std::ranges::all_of(runs, [&](const tally& each) {
+    return unsound(each, what.connections).empty() && each.went_wrong() == 0;
+  });
+  if (!sound || !in.way || !in.queued || !(in.share_moved || in.rate_not_held) ||
+      in.share >= what.server_cpu.front() / 100.0)
     return "";
   return not_by_way_text(*in.way,
                          static_cast<double>(in.all.done_in_time) /

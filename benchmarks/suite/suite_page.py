@@ -29,7 +29,7 @@ WAY_FULL = 'the way to the machine was full'  # way_text() there: no server's li
 WAY_IS = ('%s: that is a limit of Hyper-V\'s network on this computer, and says nothing of the '
           'server.' % WAY_FULL.capitalize())
 NOBODY_FULL = 'nobody was full'  # nobody_full_text() there: no limit at all
-NOBODY_IS = ('%s: the machine did not use its other cores, and nobody knows yet where the requests '
+NOBODY_IS = ('%s: no core of the machine was full, and nobody knows yet where the requests '
              'waited; that is an open question about vtr or Hyper-V, and no limit that was found.'
              % NOBODY_FULL.capitalize())
 # What the page says of a share that was not reached for no limit of the server's.

@@ -853,14 +853,14 @@ TEST_CASE("load: a full way to a machine is the reason when the machine is not f
 
 TEST_CASE("load: runs whose requests queued before a full way are told so, and no others") {
   load::options what = *typed({"localhost", "--rate", "1000", "--connections", "8"});
-  what.server_cpu = {75};
+  what.server_cpu = {80};
   const load::tally quick = ten_seconds(1000, 7_ms);
   const load::tally slow = ten_seconds(1000, 9_ms);
   const load::device_look full{.number = 5, .share = 0.98};
   const load::server_use its{.name = "the machine",
                              .processors = 1,
-                             .shares = {0.848},
-                             .busiest = {0.848},
+                             .shares = {0.708},
+                             .busiest = {0.708},
                              .machine = true,
                              .ways = {full}};
   const std::string_view way = "the way to the machine was full (Windows' processor 5";
@@ -869,7 +869,7 @@ TEST_CASE("load: runs whose requests queued before a full way are told so, and n
   };
   CHECK_EQ(missed(slow, its),
            "not reached: the way to the machine was full (Windows' processor 5 spent 98 % on the "
-           "network) at 1,000 requests a second, the machine at 84.8 % of 1 processor");
+           "network) at 1,000 requests a second, the machine at 70.8 % of 1 processor");
   const std::string text = told(what, {slow}, true, its);
   CHECK(has(text, "whatever the share says: the way to the machine was full"));
   CHECK_EQ(missed(quick, its), "");
@@ -878,7 +878,7 @@ TEST_CASE("load: runs whose requests queued before a full way are told so, and n
     change(use);
     return use;
   };
-  CHECK_EQ(missed(slow, changed([](auto& use) { use.shares = use.busiest = {0.76}; })), "");
+  CHECK_EQ(missed(slow, changed([](auto& use) { use.shares = use.busiest = {0.79}; })), "");
   CHECK_EQ(missed(slow, changed([](auto& use) { use.shares = use.busiest = {0.95}; })), "");
   CHECK_EQ(missed(slow, changed([](auto& use) { use.busiest = {0.95}; })), "");
   CHECK_EQ(missed(slow, changed([](auto& use) { use.ways[0].share = 0.9; })), "");
@@ -887,7 +887,7 @@ TEST_CASE("load: runs whose requests queued before a full way are told so, and n
   CHECK(has(told(what, {slow}, true, unread), "the machine, what it waits for, its host"));
   // One of two runs says nothing of the other.
   const load::server_use two = changed([](auto& use) {
-    use.shares = use.busiest = {0.848, 0.848};
+    use.shares = use.busiest = {0.708, 0.708};
     use.ways.push_back({.number = 5, .share = 0.5});
   });
   CHECK_EQ(load::missed_by_the_way(what, 1, std::vector{slow, slow}, two), "");
@@ -902,6 +902,56 @@ TEST_CASE("load: runs whose requests queued before a full way are told so, and n
   const std::string of_unread = told(flat, {quick}, true, unread);
   CHECK(!has(of_unread, way));
   CHECK(has(of_unread, "it waited for something else"));
+}
+
+TEST_CASE("load: a run that has a fault or reached its share is not missed by a full way") {
+  load::options what = *typed({"localhost", "--rate", "1000", "--connections", "8"});
+  what.server_cpu = {75};
+  load::server_use use{.name = "the machine",
+                       .processors = 1,
+                       .shares = {0.648},
+                       .busiest = {0.648},
+                       .machine = true,
+                       .ways = {{.number = 5, .share = 0.98}}};
+  const load::tally good = ten_seconds(1000, 9_ms);
+  const auto missed = [&](auto change) {
+    load::tally run = good;
+    change(run);
+    return !load::missed_by_the_way(what, 1, std::vector{good, run},
+                                    [&] {
+                                      load::server_use two = use;
+                                      two.shares.push_back(use.shares[0]);
+                                      two.ways.push_back(use.ways[0]);
+                                      return two;
+                                    }())
+                .empty();
+  };
+  const auto same = [](auto&) {};
+  REQUIRE(missed(same));
+  // One wrong answer is enough: the numbers of a run stand on the page, those of a look do not.
+  CHECK(!missed([](auto& run) { run.wrong_status = 1; }));
+  CHECK(!missed([](auto& run) { run.unanswered = 1; }));
+  CHECK(!missed([](auto& run) { run.silent = 1; }));
+  CHECK(!missed([](auto& run) { run.not_open = 1; }));
+  CHECK(!missed([](auto& run) { run.broken_off = 1; }));
+  CHECK(!missed([](auto& run) { run.broke_rules = 1; }));
+  // A full thread of the tool, of two whose mean is 45 %.
+  CHECK(missed([](auto& run) { run.busiest_thread = 8'400_ms; }));
+  CHECK(!missed([](auto& run) { run.busiest_thread = 8'500_ms; }));
+
+  // At the share or above it the miss stays what it is, and the way is told in the report.
+  const load::tally behind = [&] {
+    load::tally run = good;
+    run.due_in_time = run.asked = 20'000;
+    return run;
+  }();
+  for (const double share : {0.75, 0.762, 0.848}) {
+    use.shares = use.busiest = {share};
+    CHECK_EQ(load::missed_by_the_way(what, 1, std::vector{behind}, use), "");
+    CHECK(has(told(what, {behind}, true, use), "whatever the share says: the way to the machine"));
+  }
+  use.shares = use.busiest = {0.748};
+  CHECK(!load::missed_by_the_way(what, 1, std::vector{behind}, use).empty());
 }
 
 TEST_CASE("load: a server that was far above a share is not full when it does not hold it") {
@@ -1040,13 +1090,13 @@ TEST_CASE("load: that nobody was full is said of a machine alone, when all else 
   const load::looked_at all{.machine = true,
                             .processors = 4,
                             .scenario = "cached-queries",
-                            .longer = true,
-                            .most_connections = true,
-                            .way_known = true};
+                            .way_known = true,
+                            .wanted = 0.5,
+                            .at_most = 0.429};
   CHECK(load::nobody_was_full(limit::elsewhere, all));
   // Somebody was full, or held it up, or the tool was busy.
-  for (const limit why :
-       {limit::thread, limit::line, limit::processors, limit::way, limit::tool, limit::held_up})
+  for (const limit why : {limit::thread, limit::line, limit::processors, limit::way, limit::tool,
+                          limit::held_up, limit::unsure})
     CHECK(!load::nobody_was_full(why, all));
   const auto without = [&](auto change) {
     load::looked_at at = all;
@@ -1058,9 +1108,8 @@ TEST_CASE("load: that nobody was full is said of a machine alone, when all else 
   CHECK(without([](auto& at) { at.processors = 2; }));
   for (const std::string_view asks : {"me", "browse", "db", "queries", "updates", "fortunes", ""})
     CHECK(!without([&](auto& at) { at.scenario = asks; }));
-  CHECK(!without([](auto& at) { at.longer = false; }));
-  CHECK(!without([](auto& at) { at.most_connections = false; }));
   CHECK(!without([](auto& at) { at.way_known = false; }));
+  CHECK(!without([](auto& at) { at.at_most = 0.5; })); // it had the share once
 
   CHECK_EQ(load::nobody_full_text("42.9 % of 4 processors, core 0 at 87.2 %", 512, 108'349.6),
            "not reached: nobody was full: at most 42.9 % of 4 processors, core 0 at 87.2 %, with "
