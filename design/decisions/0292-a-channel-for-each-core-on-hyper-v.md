@@ -360,6 +360,12 @@ channel had been full at 104,000 to 127,000:
 So the load tool's processors are the limit now. The number that decides ("Steps") waits
 for a run on a quiet computer, and for 8 processors.
 
+**Bytes of images** (`footprint.py diff` against ba95f63fc215, 2026-12-31, `.text`):
+`hello_web_hyperv` and `hello_web` on `kvm-x86_64`, `hello_web` on `kvm-x86_64-1core`:
++0. `clipboard_uefi`, whose board has one channel: +0, and 52 bytes of names. `ferry_uefi`,
+several cores with another card: -64 on `kvm-x86_64`, +0 on `qemu-aarch64`. With a channel
+for each core `ferry_hyperv_uefi` has 58,816 more, and `shop_hyperv` some 60,000.
+
 **Read** on 2026-12-31: Microsoft's "RSS Hashing Types", "RSS Hashing Functions",
 "Introduction to Receive Side Scaling" and `NDIS_RECEIVE_SCALE_PARAMETERS`; Linux v6.12's
 `drivers/net/hyperv`, `drivers/hv/channel_mgmt.c`, `drivers/hv/channel.c` and `vmbus.rst`;
