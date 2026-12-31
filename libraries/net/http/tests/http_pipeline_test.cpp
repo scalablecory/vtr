@@ -181,7 +181,7 @@ TEST_CASE("http pipeline: a lone request is sent at once, alone, with flush") {
   e.settle(s);
   REQUIRE(s.pending_writes() == 1u);
   CHECK(s.pending_bytes() == "GET /a HTTP/1.1\r\nHost: h\r\n\r\n");
-  CHECK(s.pending_option() == io::write_option::flush);
+  CHECK(s.pending_mode() == io::flush);
   s.complete_write();
   s.feed(ok("hi"));
   REQUIRE(e.run(s, [&] { return a.done; }));

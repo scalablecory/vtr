@@ -332,7 +332,7 @@ struct racing_streams {
     racing_streams* owner;
     auto read(vtr::lease buffer, io::cancel_token t) { return inner.read(std::move(buffer), t); }
     auto write(vtr::lease buffer, io::cancel_token t) { return inner.write(std::move(buffer), t); }
-    auto write(vtr::lease buffer, io::cancel_token t, io::write_option o) {
+    auto write(vtr::lease buffer, io::cancel_token t, io::write_mode o) {
       return inner.write(std::move(buffer), t, o);
     }
     decltype(auto) shutdown_write() { return inner.shutdown_write(); }

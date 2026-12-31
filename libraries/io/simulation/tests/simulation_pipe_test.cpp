@@ -2,12 +2,15 @@
 // (stream_config::capacity) and with a cable that is pulled out (sim::cable).
 #include <vtr/coro/detached.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/devices.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <cstdio>
 #include <cstring>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -45,6 +48,12 @@ struct lab {
   }
 };
 
+// For the write levels' contract: what was sent is an event to come, its arrival.
+struct level_lab : lab {
+  using lab::lab;
+  std::uint64_t told(sim::stream&, sim::stream&) { return world.pending_events(); }
+};
+
 // What became of one operation: "waits", a count of bytes, "canceled" or what was thrown.
 struct outcome {
   std::string text = "waits";
@@ -52,16 +61,16 @@ struct outcome {
 };
 
 task<void> put(sim::stream& to, lease data, outcome& out, io::cancel_token stop = {},
-               io::write_option option = io::write_option::none) {
+               io::write_mode mode = io::write) {
   try {
-    const auto done = co_await to.write(std::move(data), stop, option);
+    const auto done = co_await to.write(std::move(data), stop, mode);
     out.text = done.status ? std::to_string(*done.status) : "canceled";
   } catch (const vtr::failure& e) {
     out.text = e.what();
   }
 }
-task<void> put_owned(sim::stream& to, lease data, outcome& out, io::write_option option) {
-  const auto done = co_await to.write_owned(std::move(data), {}, option);
+task<void> put_owned(sim::stream& to, lease data, outcome& out, io::write_mode mode) {
+  const auto done = co_await to.write_owned(std::move(data), {}, mode);
   out.text = done.status ? std::to_string(*done.status) : "canceled";
 }
 // Reads at most `most` bytes.
@@ -91,6 +100,234 @@ TEST_CASE("sim pipe: the stream contract holds with a bound on what is under way
   }
 }
 
+TEST_CASE("sim pipe: the write levels' contract holds, with io::more held and without") {
+  static constexpr io::testing::later_case goes[] = {{"more_is_held", "holds_more is off"}};
+  const sim::stream_config held{.holds_more = true}, bounded{.capacity = 9, .holds_more = true};
+  for (const sim::stream_config& how : {sim::stream_config{}, held, bounded}) {
+    level_lab all(how);
+    const std::span<const io::testing::later_case> later(goes, how.holds_more ? 0 : 1);
+    const auto result = io::testing::run_write_level_contract(all, later);
+    if (!result.ok())
+      std::fprintf(stderr, "  contract case '%s' failed: %s (line %d)\n",
+                   result.suite_case ? result.suite_case : "?", result.expr, result.line);
+    CHECK(result.ok());
+  }
+}
+
+TEST_CASE("sim pipe: the levels' contract refuses a list of later cases that is out of date") {
+  const auto says = [](std::string_view name) {
+    const io::testing::later_case later[] = {{name, "a step"}};
+    level_lab all({.holds_more = true});
+    return std::string(io::testing::run_write_level_contract(all, later).expr);
+  };
+  CHECK_EQ(says("more_is_held"), "holds now: take it out of the list of later cases");
+  CHECK_EQ(says("more_is_herd"), "names a case that the suite does not have");
+}
+
+TEST_CASE("sim pipe: bytes written with io::more wait for what redeems them, or for a full pipe") {
+  for (const io::write_mode redeems :
+       {io::write_mode(io::write), io::write_mode(io::flush), io::more | io::end}) {
+    lab all({.holds_more = true});
+    auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+    outcome sent, read;
+    start_detached(put(a, all.holding("first, "), sent, {}, io::more));
+    CHECK_EQ(sent.text, "7");
+    start_detached(take(b, all, 64, read));
+    all.pass();
+    CHECK_EQ(read.text, "waits");
+    CHECK_EQ(all.world.who_waits(),
+             "  what 7 bytes written with io::more promise on stream 1, since 0.000000 s\n"
+             "  read on stream 2, since 0.000000 s\n");
+    start_detached(put(a, all.holding("second"), sent, {}, redeems));
+    all.pass();
+    CHECK_EQ(all.world.who_waits(), std::string());
+    std::string got = read.got;
+    if (got == "first, ") { // it came in an arrival of its own
+      start_detached(take(b, all, 64, read));
+      got += read.got;
+    }
+    CHECK_EQ(got, "first, second");
+  }
+  lab all({.capacity = 4, .holds_more = true});
+  auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+  outcome sent, waiting, read;
+  start_detached(put(a, all.holding("0123"), sent, {}, io::more));
+  start_detached(take(b, all, 64, read));
+  all.pass();
+  CHECK_EQ(read.text, "waits");
+  start_detached(put(a, all.holding("45"), waiting, {}, io::more));
+  CHECK_EQ(waiting.text, "waits");
+  all.pass();
+  CHECK_EQ(read.got, "0123"); // the writer waits for this room, so it does not wait for more
+  all.pass();
+  CHECK_EQ(waiting.text, "2");
+  a.close();
+}
+
+TEST_CASE("sim pipe: a writer of a whole buffer gets on through a full pipe that holds") {
+  lab all({.capacity = 4, .holds_more = true});
+  auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+  outcome written, read;
+  start_detached(put_owned(a, all.holding("0123456789"), written, io::more));
+  for (const char* const expected : {"0123", "4567"}) {
+    all.pass();
+    start_detached(take(b, all, 64, read));
+    CHECK_EQ(read.got, expected);
+  }
+  all.pass();
+  CHECK_EQ(written.text, "10");
+  outcome last;
+  start_detached(take(b, all, 64, last));
+  all.pass();
+  CHECK_EQ(last.text, "waits"); // the last two are held
+  a.close();
+  all.pass();
+  CHECK_EQ(last.got, "89");
+}
+
+TEST_CASE("sim pipe: what fills the pipe again goes when another writer waits behind it") {
+  lab all({.capacity = 4, .holds_more = true});
+  auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+  outcome sent, behind, read;
+  start_detached(put(a, all.holding("0123"), sent));
+  start_detached(put(a, all.holding("4567"), sent, {}, io::more));
+  start_detached(put(a, all.holding("89"), behind));
+  for (const char* const expected : {"0123", "4567", "89"}) {
+    all.pass();
+    start_detached(take(b, all, 64, read));
+    CHECK_EQ(read.got, expected);
+  }
+  CHECK_EQ(behind.text, "2");
+}
+
+TEST_CASE("sim pipe: an abort drops what is held") {
+  lab all({.holds_more = true});
+  auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+  outcome sent, read;
+  start_detached(put(a, all.holding("secret"), sent, {}, io::more));
+  a.abort();
+  all.pass();
+  start_detached(take(b, all, 64, read));
+  CHECK_EQ(read.text, "connection reset");
+}
+
+TEST_CASE("sim pipe: a stream destroyed with a promise open says how many bytes and what to do") {
+  for (const bool assigned_over : {false, true}) {
+    const auto [died, text] = testing::panics_with([assigned_over] {
+      lab all;
+      outcome sent;
+      auto [a, b] = sim::make_stream_pair(all.devices);
+      start_detached(put(a, all.holding("head"), sent, {}, io::more));
+      start_detached(put(a, all.holding("body"), sent, {}, io::more));
+      if (assigned_over)
+        a = sim::stream();
+    });
+    CHECK(died);
+    CHECK(text.find("stream 1 was destroyed after 8 bytes written with io::more and no write "
+                    "without it: end with io::write, io::flush or io::end") != std::string::npos);
+  }
+}
+
+// Writes with io::more, then goes in one of the ways that owe nothing.
+enum class way { redeemed, ended, shut, closed, aborted, peer_closed, peer_aborted, stopped };
+void leave(way how) {
+  lab all;
+  outcome sent, later;
+  auto [a, b] = sim::make_stream_pair(all.devices, {.capacity = 8});
+  start_detached(put(a, all.holding("head"), sent, {}, io::more));
+  io::cancel_source stop;
+  switch (how) {
+  case way::redeemed:
+    start_detached(put(a, all.holding("body"), later));
+    break;
+  case way::ended:
+    start_detached(put(a, all.holding("body"), later, {}, io::more | io::end));
+    break;
+  case way::shut:
+    a.shutdown_write();
+    break;
+  case way::closed:
+    a.close();
+    break;
+  case way::aborted:
+    a.abort();
+    break;
+  case way::peer_closed:
+    b.close();
+    break;
+  case way::peer_aborted:
+    b.abort();
+    break;
+  case way::stopped: // while it waits for room
+    start_detached(put(a, all.holding("full"), later, {}, io::more));
+    start_detached(put(a, all.holding("body"), later, stop.token()));
+    stop.request_cancel();
+    break;
+  }
+  all.pass();
+}
+
+TEST_CASE("sim pipe: a promise that was kept, or that nobody can keep, is no fault") {
+  for (const way how : {way::redeemed, way::ended, way::shut, way::closed, way::aborted,
+                        way::peer_closed, way::peer_aborted, way::stopped}) {
+    const auto [died, text] = testing::panics_with([how] { leave(how); });
+    CHECK(!died);
+    if (died)
+      std::fprintf(stderr, "  way %d: %s\n", static_cast<int>(how), text.c_str());
+  }
+  const auto [died, text] = testing::panics_with([] { // a write that was stopped before it began
+    lab all;
+    outcome sent;
+    auto [a, b] = sim::make_stream_pair(all.devices);
+    io::cancel_source stop;
+    stop.request_cancel();
+    start_detached(put(a, all.holding("head"), sent, {}, io::more));
+    start_detached(put(a, all.holding("body"), sent, stop.token()));
+  });
+  CHECK(!died);
+  bool caught = false;
+  try {
+    lab all;
+    outcome sent;
+    auto [a, b] = sim::make_stream_pair(all.devices);
+    start_detached(put(a, all.holding("head"), sent, {}, io::more));
+    throw 1;
+  } catch (int) {
+    caught = true;
+  }
+  CHECK(caught);
+}
+
+TEST_CASE("sim pipe: a write that was stopped does not excuse a promise made after it") {
+  const auto [died, text] = testing::panics_with([] {
+    lab all;
+    outcome sent;
+    auto [a, b] = sim::make_stream_pair(all.devices);
+    io::cancel_source stop;
+    stop.request_cancel();
+    start_detached(put(a, all.holding("head"), sent, stop.token()));
+    start_detached(put(a, all.holding("body"), sent, {}, io::more));
+  });
+  CHECK(died);
+  CHECK(text.find("after 4 bytes") != std::string::npos);
+}
+
+TEST_CASE("sim pipe: a write that takes only a part does not redeem what came before it") {
+  lab all({.capacity = 6});
+  auto [a, b] = sim::make_stream_pair(all.devices, all.config);
+  outcome sent, read;
+  start_detached(put(a, all.holding("0123"), sent, {}, io::more));
+  start_detached(put(a, all.holding("4567"), sent));
+  CHECK_EQ(sent.text, "2");
+  CHECK_EQ(all.world.who_waits(),
+           "  what 4 bytes written with io::more promise on stream 1, since 0.000000 s\n");
+  all.pass();
+  start_detached(take(b, all, 64, read));
+  all.pass();
+  start_detached(put(a, all.holding("67"), sent));
+  CHECK_EQ(all.world.who_waits(), std::string());
+}
+
 TEST_CASE("sim pipe: a write takes what there is room for, and the next one waits for a read") {
   lab all({.capacity = 10});
   auto [a, b] = sim::make_stream_pair(all.devices, all.config);
@@ -113,8 +350,7 @@ TEST_CASE("sim pipe: a write of an owned buffer ends when all of it is sent, the
   lab all({.capacity = 4});
   auto [a, b] = sim::make_stream_pair(all.devices, all.config);
   outcome written, read;
-  start_detached(
-      put_owned(a, all.holding("0123456789"), written, io::write_option::flush_and_shutdown_write));
+  start_detached(put_owned(a, all.holding("0123456789"), written, io::flush | io::end));
   std::string got;
   for (const char* const expected : {"0123", "4567", "89"}) {
     CHECK_EQ(written.text, got.size() < 6 ? "waits" : "10");
@@ -125,7 +361,7 @@ TEST_CASE("sim pipe: a write of an owned buffer ends when all of it is sent, the
     all.pass();
   }
   CHECK_EQ(written.text, "10");
-  CHECK_EQ(a.write_options().flush_and_shutdown_write, 1u);
+  CHECK_EQ(a.write_modes().ended, 1u);
   start_detached(take(b, all, 64, read));
   CHECK_EQ(read.text, "0"); // the end
 }
@@ -173,8 +409,7 @@ TEST_CASE("sim cable: nothing arrives while it is out, and everything in its ord
   wire.unplug();
   CHECK(!wire.plugged_in());
   all.pass();
-  start_detached(
-      put(a, all.holding("then more"), sent, {}, io::write_option::flush_and_shutdown_write));
+  start_detached(put(a, all.holding("then more"), sent, {}, io::flush | io::end));
   start_detached(take(b, all, 64, read));
   all.pass();
   CHECK_EQ(read.text, "waits");

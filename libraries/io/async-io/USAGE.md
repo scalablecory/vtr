@@ -226,8 +226,7 @@ vtr::task<visit_end> greet(S& stream, vtr::buffer_pool& buffers, io::cancel_toke
   answer.append(name);
   answer.append("\n");
   // The whole answer, however many writes the stream takes, then the end of the stream.
-  auto sent = co_await io::write_all(stream, std::move(answer), stop,
-                                     io::write_option::flush_and_shutdown_write);
+  auto sent = co_await io::write_all(stream, std::move(answer), stop, io::flush | io::end);
   if (!sent.status)
     co_return ended_by(sent.status.error());
   co_return visit_end::greeted;
@@ -236,12 +235,12 @@ vtr::task<visit_end> greet(S& stream, vtr::buffer_pool& buffers, io::cancel_toke
 
 A read gives back the buffer that it filled, in `read.buffer`, and its byte count in
 `read.status`, 0 when the other side has finished sending; `write_all` writes until the
-stream has taken all of it, and `flush_and_shutdown_write` sends the end of the stream
-with the last bytes. Nobody calls `close()`: a stream closes when it is destroyed, here at
-the end of `welcome`. When the visitor sent more than `greet` read, that close is a reset
-rather than an end of stream. The buffers have to hold the longest name with its line end
-and the answer; `try_acquire` gives an empty one when memory is out, and `greet` then
-hangs up at once rather than wait.
+stream has taken all of it, and `io::end` sends the end of the stream with the last bytes.
+Nobody calls `close()`: a stream closes when it is destroyed, here at the end of
+`welcome`. When the visitor sent more than `greet` read, that close is a reset rather than
+an end of stream. The buffers have to hold the longest name with its line end and the
+answer; `try_acquire` gives an empty one when memory is out, and `greet` then hangs up at
+once rather than wait.
 
 The server takes each visitor into a task of its own (`loop.spawn`), so a visitor who is
 slow holds up no other. An accept's refusals are values: `closed` is the listener's end
@@ -315,6 +314,63 @@ values named `canceled` and `timed_out`, as `visit_end` has. `within` turns the 
 `canceled` into `timed_out` when the limit came first, and leaves it `canceled` when the
 program's own token asked (`within(loop, limit, stop, call)` takes one).
 
+## Say whether more is coming
+
+Bytes travel cheapest in full packets, and only you know whether the next ones follow at
+once. So each write can say it, as its last argument:
+
+| You say | It means | For |
+|---|---|---|
+| `io::more` | hold it if you like, I'm not done | a header before its body, a line of many |
+| `io::write`, or nothing | don't hold it, pass it to the next layer; that is all | the end of an answer |
+| `io::flush` | to the wire now, through all layers, waiting for nobody | what somebody waits for while you do something else |
+
+`io::end` beside one of them (`io::flush | io::end`) says that nothing comes after these
+bytes. A burglar alarm uses all of it when it tells its watchman what the night was like:
+
+<!-- example: examples/async_io_alarm.cpp#night -->
+```cpp
+template <io::converted_stream S>
+vtr::task<void> report(S& watchman, vtr::buffer_pool& buffers) {
+  // The log: the next line follows at once, so each may wait for it.
+  static constexpr std::array<std::string_view, 3> log{"22:00 door locked\n", "23:10 lights out\n",
+                                                       "02:40 cat in the kitchen\n"};
+  for (std::string_view line : log)
+    (void)co_await io::write_all(watchman, text(buffers, line), {}, io::more);
+  // The end of the log: nothing follows soon. A write that names nothing says io::write.
+  (void)co_await io::write_all(watchman, text(buffers, "that was all\n"));
+
+  // Not to be held by anybody, to go with others or for any other reason.
+  (void)co_await io::write_all(watchman, text(buffers, "03:15 WINDOW BROKEN\n"), {}, io::flush);
+
+  // The last words, and the end of the stream with them.
+  (void)co_await io::write_all(watchman, text(buffers, "good night\n"), {}, io::write | io::end);
+}
+```
+
+<!-- output: examples/async_io_alarm.out -->
+```text
+22:00 door locked
+23:10 lights out
+02:40 cat in the kitchen
+that was all
+03:15 WINDOW BROKEN
+good night
+```
+
+`io::more` is a promise. The bytes may stay where they are until you write again without
+it, so what follows must not depend on their arrival: read the answer to a question that
+you sent with `io::more`, and both sides wait for ever. With `io::write` or nothing that
+can't happen, which is why you need not say anything. `io::end`, `shutdown_write` and
+`close` let go of what was held, too.
+
+A write is done when the stream has taken the bytes, whatever you said: never when they
+have arrived. An `io::flush` doesn't tell you either when it met a peer that takes no more
+for now; its bytes go as soon as there is room.
+
+These are what a write asks. What a layer makes of them is in its own guide: over
+io_uring, for one, the three do the same.
+
 ## When it goes wrong
 
 A stream says what happened in two ways, by what the caller can do about it. In the
@@ -334,7 +390,7 @@ Thrown, all of them a `vtr::failure` (`vtr/core/failure.hpp`):
 | `vtr::connection_failure` | reset, aborted, timed out, unreachable | the connection is gone: close it, go on with the next |
 | `vtr::state_conflict` (`not_connected`) | the peer reset before the end of your stream went out | the same |
 | `vtr::state_conflict` (`closed`) | an operation on a stream you closed, or a write after the end you sent | a bug in the caller |
-| `vtr::invalid_argument` | a read into a full buffer; a write option the kernel lacks | a bug in the caller, or an old kernel |
+| `vtr::invalid_argument` | a read into a full buffer; a way to write that the kernel lacks | a bug in the caller, or an old kernel |
 | `vtr::io_failure` | the kernel or the device failed | log it; the stream is not usable |
 
 Catch them around the whole conversation, as `welcome` does, not around each read: one
@@ -371,7 +427,7 @@ text of how it ended, and `check` prints `ok` or `FAILED`:
   s.complete_write(4); // the stream takes 4 bytes; write_all writes the rest
   s.poll();
   check(s.pending_bytes() == "o, Ada\n", "write_all goes on with the rest");
-  check(s.pending_option() == io::write_option::flush_and_shutdown_write,
+  check(s.pending_mode() == (io::flush | io::end),
         "the end of the stream rides with the last bytes");
   s.complete_write();
   s.poll();

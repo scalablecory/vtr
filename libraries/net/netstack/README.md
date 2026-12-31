@@ -206,10 +206,10 @@ retransmissions included, until the peer acknowledged it. The write waits until
 waits unsent is less than a segment (decision 0117 amendment A1), so a reader that stops
 reading holds one unsent lease plus what its window took, and a stream of small flushes
 (an event stream's) holds none in flight. Closing or resetting the connection releases
-them. Write options (decision 0027): `flush` sends what Nagle's algorithm holds at once
-(`tcp::connection::push`); `flush_and_shutdown_write` queues the FIN before the data goes
-out, so a response and its FIN leave in one segment when the peer's window has room
-(`netstack_test` counts the frames: one, against two for a write then `shutdown_write()`).
+them. Write modes: `io::flush` sends what Nagle's algorithm holds at once
+(`tcp::connection::push`); `io::end` queues the FIN before the data goes out, so a
+response and its FIN leave in one segment when the peer's window has room (`netstack_test`
+counts the frames: one, against two for a write then `shutdown_write()`).
 
 ### What a connect or write waits on
 
@@ -751,7 +751,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (76 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
+- `netstack_test` (77 cases), `netstack_orphan_test` (2), `netstack_unpinged_test` (6),
   `netstack_ipv4_test`, `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP
   features off), `netstack_udp_memory_test` (2: full UDP sockets leave memory to a
   connection and to the card), `netstack_tso_test`, `netstack_known_frame_test` (5, each

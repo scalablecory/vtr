@@ -89,8 +89,7 @@ vtr::task<visit_end> greet(S& stream, vtr::buffer_pool& buffers, io::cancel_toke
   answer.append(name);
   answer.append("\n");
   // The whole answer, however many writes the stream takes, then the end of the stream.
-  auto sent = co_await io::write_all(stream, std::move(answer), stop,
-                                     io::write_option::flush_and_shutdown_write);
+  auto sent = co_await io::write_all(stream, std::move(answer), stop, io::flush | io::end);
   if (!sent.status)
     co_return ended_by(sent.status.error());
   co_return visit_end::greeted;

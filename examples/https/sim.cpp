@@ -111,7 +111,7 @@ task<void> uploader(net::stack& st, network& n, https_app::slot& sl,
     auto h = https_app::legacy_handle(ts);
     lease l = lease::borrow(std::span(out));
     l.set_region(0, static_cast<std::uint32_t>(out.size()));
-    const auto w = co_await io::write_all(h, std::move(l), {}, io::write_option::flush);
+    const auto w = co_await io::write_all(h, std::move(l), {}, io::flush);
     *holding = w.status.has_value();
     while (!*release)
       (void)co_await io::pause_until(n.ex, n.ex.now() + time::milliseconds(10), {});

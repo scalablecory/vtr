@@ -234,7 +234,7 @@ task<void> pours(net::machine_stream& into) {
     const std::size_t now = std::min(room.size(), much - sent);
     for (std::size_t i = 0; i < now; ++i)
       room[i] = byte_at(sent + i);
-    const auto done = co_await into.write(got_again(room, now), {}, io::write_option::flush);
+    const auto done = co_await into.write(got_again(room, now), {}, io::flush);
     if (!done.status)
       co_return;
     sent += *done.status; // it takes what it has room for

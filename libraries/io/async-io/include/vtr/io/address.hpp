@@ -349,11 +349,11 @@ constexpr std::optional<ipv6_address> parse_ipv6(std::string_view s) noexcept {
     if (count == 8)
       return std::nullopt;
     // A dotted quad: the rest of the text, for the last two groups.
-    std::size_t end = i;
-    while (end < s.size() && s[end] != ':')
-      ++end;
-    if (s.substr(i, end - i).find('.') != std::string_view::npos) {
-      if (end != s.size() || count > 6)
+    std::size_t stop = i;
+    while (stop < s.size() && s[stop] != ':')
+      ++stop;
+    if (s.substr(i, stop - i).find('.') != std::string_view::npos) {
+      if (stop != s.size() || count > 6)
         return std::nullopt;
       const auto v4 = parse_ipv4(s.substr(i));
       if (!v4)
@@ -363,10 +363,10 @@ constexpr std::optional<ipv6_address> parse_ipv6(std::string_view s) noexcept {
       i = s.size();
       break;
     }
-    if (end == i || end - i > 4)
+    if (stop == i || stop - i > 4)
       return std::nullopt;
     unsigned v = 0;
-    for (std::size_t k = i; k < end; ++k) {
+    for (std::size_t k = i; k < stop; ++k) {
       const char c = s[k];
       const int d = c >= '0' && c <= '9'   ? c - '0'
                     : c >= 'a' && c <= 'f' ? c - 'a' + 10
@@ -377,7 +377,7 @@ constexpr std::optional<ipv6_address> parse_ipv6(std::string_view s) noexcept {
       v = v << 4 | static_cast<unsigned>(d);
     }
     g[count++] = static_cast<std::uint16_t>(v);
-    i = end;
+    i = stop;
     if (i == s.size())
       break;
     ++i; // past ':'

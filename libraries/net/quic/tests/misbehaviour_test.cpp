@@ -192,7 +192,7 @@ TEST_CASE("quic misbehaviour: NEW_CONNECTION_ID to a peer using empty IDs is PRO
   REQUIRE(h.handshake());
   // One 1-RTT packet from the client.
   const auto id = *h.client.open_stream(stream_kind::uni);
-  REQUIRE(h.client.write(id, hex("01"), io::write_option::flush).has_value());
+  REQUIRE(h.client.write(id, hex("01"), io::flush).has_value());
   h.flush();
   std::vector<std::byte> server_cid;
   for (const auto& [d, b] : h.log)
@@ -686,7 +686,7 @@ TEST_CASE("quic exhaustion: fragments past the reassembly ranges come again from
   };
   const auto data = pattern(200, 7);
   for (int i = 0; i < 20; ++i) {
-    const auto opt = i == 19 ? io::write_option::flush_and_shutdown_write : io::write_option::flush;
+    const io::write_mode opt = i == 19 ? io::flush | io::end : io::flush;
     const auto r = h.client.write(id, std::span(data.data() + 10 * i, 10), opt);
     REQUIRE(r.has_value());
     REQUIRE(*r == 10u);

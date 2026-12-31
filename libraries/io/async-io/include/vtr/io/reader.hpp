@@ -239,10 +239,10 @@ vtr::task<outcome<bool>> reader<S, Refill>::need(std::size_t count, cancel_token
   check_size(count);
   while (window_.size() < count) {
     const std::size_t had = window_.size();
-    outcome<bool> more = co_await fill(token);
-    if (!more)
-      co_return std::unexpected(more.error());
-    if (!*more)
+    outcome<bool> filled = co_await fill(token);
+    if (!filled)
+      co_return std::unexpected(filled.error());
+    if (!*filled)
       co_return false;
     if (window_.size() == had) // its buffer is full and smaller than `count`
       vtr::raise<vtr::invalid_argument>(error::invalid_argument);
@@ -263,17 +263,17 @@ vtr::task<outcome<std::size_t>> reader<S, Refill>::until(std::span<const std::by
     const auto at = std::search(w.begin() + static_cast<std::ptrdiff_t>(from), w.end(),
                                 delimiter.begin(), delimiter.end());
     if (at != w.end()) {
-      const std::size_t end = static_cast<std::size_t>(at - w.begin()) + delimiter.size();
-      co_return end <= max ? end : 0;
+      const std::size_t length = static_cast<std::size_t>(at - w.begin()) + delimiter.size();
+      co_return length <= max ? length : 0;
     }
     if (w.size() >= max)
       co_return std::size_t{0};
     from = w.size() >= delimiter.size() ? w.size() - delimiter.size() + 1 : 0;
     const std::size_t had = w.size();
-    outcome<bool> more = co_await fill(token);
-    if (!more)
-      co_return std::unexpected(more.error());
-    if (!*more || window_.size() == had) // ended, or its buffer is full below `max`
+    outcome<bool> filled = co_await fill(token);
+    if (!filled)
+      co_return std::unexpected(filled.error());
+    if (!*filled || window_.size() == had) // ended, or its buffer is full below `max`
       co_return std::size_t{0};
   }
 }

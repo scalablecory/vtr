@@ -211,6 +211,14 @@ public:
     }
     co_return true;
   }
+  // Any of the writes with a level of its own (the others are io::more: more of this response
+  // comes). What is written goes to QUIC at once with every level, so none changes anything.
+  // The end is finish(): `| io::end` does not compile. Mirrored in http's
+  // detail/server_response.hpp and http2's detail/server_stream.hpp: change all three.
+  template <class Bytes>
+  vtr::task<bool> write(Bytes bytes, io::write_level) {
+    co_return co_await write(std::move(bytes));
+  }
   // As write(span): the bytes are copied.
   vtr::task<bool> write(vtr::lease piece) {
     co_return co_await write(std::span<const std::byte>(piece.bytes()));

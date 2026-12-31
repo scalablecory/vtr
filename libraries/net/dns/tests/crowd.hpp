@@ -162,8 +162,7 @@ struct tcp_server {
   using done = io::testing::ready<io::completion<std::size_t>>;
   struct stream_type {
     std::vector<std::byte> query{};
-    done write(vtr::lease buffer, io::cancel_token = {},
-               io::write_option = io::write_option::none) {
+    done write(vtr::lease buffer, io::cancel_token = {}, io::write_mode = io::write) {
       const auto bytes = buffer.bytes();
       query.insert(query.end(), bytes.begin(), bytes.end());
       return {{bytes.size(), std::move(buffer)}};

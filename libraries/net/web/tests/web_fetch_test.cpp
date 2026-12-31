@@ -93,7 +93,7 @@ task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& pool, exe
                                                                  : unframed_text;
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
+  (void)co_await io::write_all(s, std::move(out), stop, io::flush);
   if (mode == upstream_mode::large || mode == upstream_mode::unframed) {
     for (int i = 0; i < 10 && !stop.requested(); ++i) { // as much as the client reads
       vtr::lease more = pool.try_acquire();

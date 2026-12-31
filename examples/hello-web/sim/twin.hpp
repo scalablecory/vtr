@@ -77,7 +77,7 @@ inline task<void> get(net::stack& client, buffer_pool& pool, std::string path, r
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status) {
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::flush)).status) {
     out->code = -2;
     co_return;
   }
@@ -103,7 +103,7 @@ inline task<void> converse(net::stack& client, buffer_pool& pool, std::string te
     co_return;
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::flush)).status)
     co_return;
   co_await read_all(*s, pool, out);
 }

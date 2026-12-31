@@ -286,7 +286,7 @@ task<void> echo_at_home(office_with_slot& in, io::cancel_token stop) {
     std::array<std::byte, 1> room;
     const auto got = co_await guest->read(lease::borrow(room), stop);
     if (got.status)
-      (void)co_await guest->write(got_again(room, *got.status), stop, io::write_option::flush);
+      (void)co_await guest->write(got_again(room, *got.status), stop, io::flush);
   }
 }
 task<void> ask_then_end(office_with_slot& in, io::mac_address next, exec::open_scope& beside,
@@ -525,7 +525,7 @@ task<bool> calls(office_with_slot& in, io::ipv6_endpoint to) {
   if (!stream)
     co_return false;
   std::array<std::byte, 1> room{std::byte{'x'}};
-  const auto sent = co_await stream->write(got_again(room, 1), {}, io::write_option::flush);
+  const auto sent = co_await stream->write(got_again(room, 1), {}, io::flush);
   if (!sent.status)
     co_return false;
   room[0] = {};

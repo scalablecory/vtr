@@ -34,7 +34,7 @@ struct buffers {
 };
 
 template <class State>
-task<void> say(State& s, std::string_view text, io::write_option o, bool* ok) {
+task<void> say(State& s, std::string_view text, io::write_mode o, bool* ok) {
   bytes b(text.size());
   std::memcpy(b.data(), text.data(), text.size());
   auto l = lease::borrow(b);
@@ -66,7 +66,7 @@ task<void> client_side(C& c, bool* ok, std::string* got, bool* eof) {
     if (!co_await c.handshake())
       co_return; // canceled
     std::printf("client: connected\n");
-    co_await say(c, "hello over tls\n", io::write_option::flush_and_shutdown_write, ok);
+    co_await say(c, "hello over tls\n", io::flush | io::end, ok);
     co_await hear(c, got, eof);
   } catch (const vtr::failure& f) {
     std::printf("client: failed: %s\n", f.what());
@@ -81,7 +81,7 @@ task<void> server_side(S& s, bool* ok, std::string* got, bool* eof) {
       co_return; // canceled
     std::printf("server: connected\n");
     co_await hear(s, got, eof); // to the client's close_notify
-    co_await say(s, "hello back\n", io::write_option::flush_and_shutdown_write, ok);
+    co_await say(s, "hello back\n", io::flush | io::end, ok);
   } catch (const vtr::failure& f) {
     std::printf("server: failed: %s\n", f.what());
   }

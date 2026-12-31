@@ -22,7 +22,7 @@ task<void> close_then_data(sim_network& network, buffer_pool& buffers, bool half
   constexpr std::string_view message = "late payload";
   auto bytes = buffers.try_acquire();
   std::memcpy(bytes.append(message.size()).data(), message.data(), message.size());
-  auto written = co_await client.write(std::move(bytes), {}, io::write_option::flush);
+  auto written = co_await client.write(std::move(bytes), {}, io::flush);
   CHECK(written.status.has_value());
   written.buffer.reset();
   io::cancel_source timeout;
@@ -45,7 +45,7 @@ task<void> close_then_data(sim_network& network, buffer_pool& buffers, bool half
       auto probe = buffers.try_acquire();
       probe.append(1)[0] = std::byte{0x51};
       try {
-        (void)co_await client.write(std::move(probe), timeout.token(), io::write_option::flush);
+        (void)co_await client.write(std::move(probe), timeout.token(), io::flush);
       } catch (const connection_failure& failure) {
         reset_seen = failure.code() == io::error::connection_reset;
       }

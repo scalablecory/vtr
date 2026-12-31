@@ -408,7 +408,7 @@ TEST_CASE("quic key update: no second update until a packet of the new phase is 
   CHECK(!e.h.client.update_keys()); // nothing of the new phase acknowledged yet
   CHECK(e.h.client.key_phase() != phase);
   // A packet of the new phase goes and is acknowledged; the server follows.
-  REQUIRE(e.h.client.write(0, hex("07"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("07"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return e.h.server.key_phase() != phase; }, time::seconds(2)));
   REQUIRE(e.h.settle(time::milliseconds(300)));
   CHECK(e.h.client.update_keys());
@@ -421,14 +421,14 @@ TEST_CASE("quic key update: the side that followed one starts none until a packe
   established<> e;
   const bool phase = e.h.server.key_phase();
   REQUIRE(e.h.server.update_keys());
-  REQUIRE(e.h.server.write(0, hex("07"), io::write_option::flush).has_value());
+  REQUIRE(e.h.server.write(0, hex("07"), io::flush).has_value());
   // The client follows the server's update; nothing it sent in the new phase is
   // acknowledged yet.
   REQUIRE(e.h.run_until([&] { return e.h.client.key_phase() != phase; }, time::seconds(2)));
   CHECK(!e.h.client.update_keys());
   CHECK(e.h.client.key_phase() != phase);
   // Once its packet of the new phase is acknowledged, it may.
-  REQUIRE(e.h.client.write(0, hex("08"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("08"), io::flush).has_value());
   REQUIRE(e.h.settle(time::milliseconds(300)));
   CHECK(e.h.client.update_keys());
   CHECK(e.h.client.key_phase() == phase);
@@ -457,7 +457,7 @@ TEST_CASE("quic key update: the previous read key goes some 3 PTOs after the upd
           "(RFC 9001 6.5)") {
   established<> e;
   e.h.record = true;
-  REQUIRE(e.h.client.write(0, hex("07"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("07"), io::flush).has_value());
   REQUIRE(e.h.settle(time::milliseconds(100)));
   std::vector<std::byte> old;
   for (const auto& [d, b] : e.h.log)
@@ -466,7 +466,7 @@ TEST_CASE("quic key update: the previous read key goes some 3 PTOs after the upd
   REQUIRE(!old.empty());
   const bool phase = e.h.server.key_phase();
   REQUIRE(e.h.client.update_keys());
-  REQUIRE(e.h.client.write(0, hex("08"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("08"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return e.h.server.key_phase() != phase; }, time::seconds(2)));
   // Soon after, an old-phase packet still opens (here a repeat: counted as one).
   auto before = e.h.server.statistics();
@@ -498,7 +498,7 @@ TEST_CASE("quic key update: a flipped key phase that fails to open is not an upd
   CHECK_EQ(e.h.server.statistics().key_updates, 0u);
   // The current phase still opens, and a real update opens at once: the next keys were
   // ready before the first packet that needed them.
-  REQUIRE(e.h.client.write(0, hex("07"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("07"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] {
     std::array<std::byte, 8> b{};
     bool fin = false;
@@ -507,7 +507,7 @@ TEST_CASE("quic key update: a flipped key phase that fails to open is not an upd
   }));
   before = e.h.server.statistics();
   REQUIRE(e.h.client.update_keys());
-  REQUIRE(e.h.client.write(0, hex("08"), io::write_option::flush).has_value());
+  REQUIRE(e.h.client.write(0, hex("08"), io::flush).has_value());
   REQUIRE(e.h.run_until([&] { return e.h.server.key_phase() != phase; }, time::seconds(2)));
   CHECK_EQ(e.h.server.statistics().decrypt_failures, before.decrypt_failures);
 }
@@ -526,7 +526,7 @@ TEST_CASE("quic stateless reset: a server recognises one from its client (10.3.1
     net.record = true;
     const auto id = *net.client.open_stream(stream_kind::bidi);
     transfer t{net.client, net.server, id, pattern(10)};
-    t.last = io::write_option::flush;
+    t.last = io::flush;
     REQUIRE(net.run_until([&] {
       (void)t.pump();
       for (const auto& [d, b] : net.log)
@@ -668,7 +668,7 @@ TEST_CASE("quic handshake: no 1-RTT PTO before the handshake is confirmed, one a
       }
     return seen;
   };
-  REQUIRE(net.client.write(id, data, io::write_option::flush));
+  REQUIRE(net.client.write(id, data, io::flush));
   const instant wrote = net.now; // the Finished and the data go now
   REQUIRE(net.settle(time::seconds(4)));
   // Not confirmed, its 1-RTT data unacknowledged: its probes are Handshake packets alone,
@@ -693,7 +693,7 @@ TEST_CASE("quic handshake: no 1-RTT PTO before the handshake is confirmed, one a
   pass = true;
   REQUIRE(net.run_until([&] { return net.client.handshake_confirmed(); }, time::seconds(10)));
   const std::uint64_t ptos = net.client.statistics().pto_count;
-  REQUIRE(net.client.write(id, data, io::write_option::flush));
+  REQUIRE(net.client.write(id, data, io::flush));
   const instant confirmed_write = net.now;
   REQUIRE(net.settle(time::seconds(4)));
   CHECK(net.client.statistics().pto_count > ptos);

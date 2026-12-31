@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- **Changed, every stream and every caller that names a write option:** `write_option` is
+  `write_mode`, a level (`io::more`, `io::write`, `io::flush`) and whether the output ends
+  after these bytes (`io::end`, beside a level with `|`). `write_option::none` is
+  `io::write`, `write_option::flush` is `io::flush`, and `flush_and_shutdown_write` is
+  `io::flush | io::end`; a stream asks `mode.level()` and `mode.ends()` (decision 0293).
+  The contract case `write_options` is `write_modes`, and `pending_option()` and
+  `lent_write::option()` are `pending_mode()` and `mode()`.
+- `byte_stream` says what each level promises, asks and forbids (`concepts.hpp`; decision
+  0293), and the guide has the section "Say whether more is coming".
+- Added: `testing/write_level_contract.hpp`, the suite of the levels. What a stream does
+  not do yet is a list that its test passes, and a case of it that holds fails the test.
 - `io::testing::report` has what an unexpected failure said, its library and its number.
   Usage guide unchanged: it is for contract suites.
 - Added: `waiting_datagram_socket` (`waiting.hpp`), what a socket can do whose waiting

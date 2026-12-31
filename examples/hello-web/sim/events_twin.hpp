@@ -55,7 +55,7 @@ inline task<void> upstream_connection(net::legacy::tcp_stream s, buffer_pool& po
   text.append(upstream_date).append("\r\nContent-Length: 0\r\n\r\n");
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  (void)co_await io::write_all(s, std::move(out), stop, io::write_option::flush);
+  (void)co_await io::write_all(s, std::move(out), stop, io::flush);
   (void)co_await s.read(std::move(in), stop);
 }
 

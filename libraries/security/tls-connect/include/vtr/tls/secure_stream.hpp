@@ -45,11 +45,10 @@ public:
   auto read(vtr::lease buffer, io::cancel_token stop = {}) {
     return block_->state().read(std::move(buffer), stop);
   }
-  auto write(vtr::lease buffer, io::cancel_token stop = {},
-             io::write_option option = io::write_option::none) {
-    if (option == io::write_option::flush_and_shutdown_write)
+  auto write(vtr::lease buffer, io::cancel_token stop = {}, io::write_mode mode = io::write) {
+    if (mode.ends())
       block_->let_goodbye_out();
-    return block_->state().write(std::move(buffer), stop, option);
+    return block_->state().write(std::move(buffer), stop, mode);
   }
   // Says goodbye (close_notify) after what was written: this side sends no more, and can still
   // read. Throws: as tls::stream_state::shutdown_write.

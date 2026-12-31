@@ -9,6 +9,7 @@
 #include <vtr/io/testing/socket_source_contract.hpp>
 #include <vtr/io/testing/stream_contract.hpp>
 #include <vtr/io/testing/stream_source_contract.hpp>
+#include <vtr/io/testing/write_level_contract.hpp>
 
 #include <Windows.h>
 
@@ -81,7 +82,7 @@ TEST_CASE("iocp: stream contract: the peer's close gives EOF or a reset") {
   CHECK(stream_case("peer_close_gives_eof"));
 }
 TEST_CASE("iocp: stream contract: flush, and a write that shuts down after its data") {
-  CHECK(stream_case("write_options"));
+  CHECK(stream_case("write_modes"));
 }
 TEST_CASE("iocp: stream contract: a shutdown write with no data gives EOF") {
   CHECK(stream_case("shutdown_alone"));
@@ -113,7 +114,7 @@ TEST_CASE("iocp: stream contract: a read into a full lease and a write after shu
   CHECK(stream_case("misuse_throws"));
 }
 TEST_CASE("iocp: with 4 KiB socket buffers, sends that shut down deliver every byte, then EOF") {
-  for (const char* name : {"gather_shutdown", "write_options", "owned_shutdown", "bulk"})
+  for (const char* name : {"gather_shutdown", "write_modes", "owned_shutdown", "bulk"})
     CHECK(stream_case(name, true));
 }
 
@@ -167,6 +168,22 @@ TEST_CASE("iocp: stream source contract: a port nobody listens on refuses") {
 TEST_CASE("iocp: stream source contract: a canceled token gives no stream") {
   CHECK(stream_source_over<ipv4_endpoint>("cancels"));
   CHECK(stream_source_over<ipv6_endpoint>("cancels"));
+}
+
+namespace {
+template <class E>
+bool levels_over() {
+  stream_fixture<E> fixture;
+  const io::testing::report result = io::testing::run_write_level_contract(fixture);
+  print(result);
+  return result.ok() && fixture.events.table().in_use() == 0;
+}
+} // namespace
+
+// Without `told`: what Windows was given isn't asked.
+TEST_CASE("iocp: the write levels keep the order, end the output and complete alone") {
+  CHECK(levels_over<ipv4_endpoint>());
+  CHECK(levels_over<ipv6_endpoint>());
 }
 
 TEST_CASE("iocp: the monotonic clock passes the clock contract") {

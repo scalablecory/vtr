@@ -138,7 +138,7 @@ front_step step_front(exchange_state& st, io::lent_write& w) noexcept {
     }
     return {true, io::error::no_buffer_space};
   }
-  if (w.option() == io::write_option::flush_and_shutdown_write)
+  if (w.mode().ends())
     return {true, shutdown_now(st)};
   return {true, {}};
 }
@@ -327,7 +327,7 @@ void exchange_write_ops::issue(exchange_state& st, io::lent_write& op) {
     (void)op.end(io::error::canceled);
     return;
   }
-  if (op.option() == io::write_option::flush_and_shutdown_write)
+  if (op.mode().ends())
     st.write_shut = true;
   st.writes.push_back(op);
   // Behind another (the one sending, or ones a completion handler is still ending and

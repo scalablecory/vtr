@@ -788,7 +788,7 @@ struct trickle_stream {
     return {{std::unexpected(error::io_failure), std::move(l)}};
   }
   testing::ready<completion<std::size_t>> write(vtr::lease l, cancel_token = {},
-                                                write_option = write_option::none) {
+                                                write_mode = vtr::io::write) {
     if (budget == 0)
       return {{std::unexpected(error::connection_reset), std::move(l)}};
     const std::size_t n = std::min({std::size_t{l.size()}, budget, std::size_t{3}});

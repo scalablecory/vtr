@@ -27,10 +27,9 @@ inline bool is_value(const ended& e, io::error code) {
 }
 
 inline task<void> write(tcp_stream& s, std::span<const std::byte> bytes, ended* out,
-                        io::cancel_token token = {},
-                        io::write_option option = io::write_option::none) {
+                        io::cancel_token token = {}, io::write_mode mode = io::write) {
   try {
-    const auto done = co_await s.write(bytes, option, token);
+    const auto done = co_await s.write(bytes, mode, token);
     out->ok = done.has_value();
     if (!done)
       out->value = done.error();

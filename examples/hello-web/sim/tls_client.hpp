@@ -65,7 +65,7 @@ inline task<void> get(net::stack& client, buffer_pool& pool, std::string path, r
   auto s = co_await streams.connect({addr(2), 80}, {});
   if (!s)
     co_return;
-  if (!(co_await io::write_all(*s, request_of(pool, path), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, request_of(pool, path), {}, io::flush)).status)
     co_return;
   std::string text;
   co_await read_all(*s, pool, &text);
@@ -141,8 +141,7 @@ task<void> get_secure(net::stack& client, buffer_pool& pool, Tls& tls_side, Endp
   out->alpn = std::string(conn.alpn());
   if (out->handshake) {
     io::legacy_stream<decltype(state.handle())> hs(state.handle());
-    auto sent =
-        co_await hs.write(request_of(pool, path), io::cancel_token{}, io::write_option::flush);
+    auto sent = co_await hs.write(request_of(pool, path), io::cancel_token{}, io::flush);
     if (sent.status) {
       std::string text;
       co_await read_all(hs, pool, &text);

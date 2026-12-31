@@ -151,9 +151,8 @@ struct basic_fixture {
       if (bytes.empty() && !pending_fin[id])
         continue;
       const bool end = pending_fin[id];
-      const auto w = net.client.write(id, bytes,
-                                      end ? vtr::io::write_option::flush_and_shutdown_write
-                                          : vtr::io::write_option::flush);
+      const auto w =
+          net.client.write(id, bytes, end ? vtr::io::flush | vtr::io::end : vtr::io::flush);
       if (!w)
         continue;
       bytes.erase(bytes.begin(), bytes.begin() + static_cast<std::ptrdiff_t>(*w));

@@ -338,8 +338,7 @@ task<void> read_with_pause(net::stack& client, buffer_pool& pool, exec::executor
   auto s = co_await streams.connect({addr(2), 80}, {});
   if (!s)
     co_return;
-  if (!(co_await io::write_all(*s, hello_tls::request_of(pool, path), {}, io::write_option::flush))
-           .status)
+  if (!(co_await io::write_all(*s, hello_tls::request_of(pool, path), {}, io::flush)).status)
     co_return;
   std::array<std::byte, 256> buffer{}; // small reads, so the pause starts within 256 bytes
   bool paused = false;

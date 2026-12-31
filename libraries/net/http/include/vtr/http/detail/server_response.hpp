@@ -49,6 +49,18 @@ public:
       co_return false;
     co_return co_await copy_in(data);
   }
+  // Any of the writes with a level of its own (the others are io::more: more of this response
+  // comes). io::write sends what is buffered with it, io::flush does what flush() does. The
+  // end is finish(): `| io::end` does not compile. Mirrored in http2's and http3's
+  // detail/server_stream.hpp: change all three.
+  template <class Bytes>
+  vtr::task<bool> write(Bytes bytes, io::write_level level) {
+    if (!co_await write(std::move(bytes)))
+      co_return false;
+    if (level == io::more)
+      co_return true;
+    co_return co_await send_pending(level);
+  }
   // Sends an owned buffer as the next piece of the body, without copying it when it has
   // room for chunk framing (18 bytes of headroom, 2 of tailroom).
   vtr::task<bool> write(vtr::lease l) {
@@ -100,7 +112,7 @@ private:
       const std::size_t n = std::min(room, data.size());
       std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
       data = data.subspan(n);
-      if (pending_.tailroom() == chunk_tail && !co_await send_pending(io::write_option::none))
+      if (pending_.tailroom() == chunk_tail && !co_await send_pending(io::write))
         co_return false;
     }
     co_return !failed_;
@@ -121,7 +133,7 @@ private:
         co_return true;
       }
     }
-    if (!co_await send_pending(io::write_option::none))
+    if (!co_await send_pending(io::write))
       co_return false;
     if (!started_ || l.headroom() < chunk_head || l.tailroom() < chunk_tail)
       co_return co_await copy_in(std::span<const std::byte>(l.bytes()));
@@ -143,7 +155,7 @@ private:
       co_return fail();
     if (data.size() <= pending_.tailroom() - chunk_tail)
       co_return co_await copy_in(data);
-    if (!co_await send_pending(io::write_option::none))
+    if (!co_await send_pending(io::write))
       co_return false;
     written_ += data.size();
     if (head_only_)
@@ -177,11 +189,11 @@ private:
 
 public:
   // Sends what is buffered (and the head, the first time).
-  // The send carries write_option::flush (decision 0027): the stream sends at once what it
+  // The send carries io::flush: the stream sends at once what it
   // would hold (TCP: Nagle's algorithm).
-  vtr::task<bool> flush() { return send_pending(io::write_option::flush); }
+  vtr::task<bool> flush() { return send_pending(io::flush); }
   // Sends what is buffered (and the head, the first time).
-  vtr::task<bool> send_pending(io::write_option o) {
+  vtr::task<bool> send_pending(io::write_mode o) {
     if (failed_)
       co_return false;
     if (!head_sent_) { // (write(lease) may have started the response without sending)
@@ -233,14 +245,13 @@ public:
     }
     // The response's last sends: after `l`, the buffers a failure's answer had past its own
     // (answer_with; none for HEAD). When the connection closes after them, the close goes with
-    // the last (decision 0027).
+    // the last (decision 0293).
     if (head_only_ && more_.holds()) [[unlikely]]
       more_.clear(response_more::part::body);
     for (;;) {
       vtr::lease after = more_.holds() ? more_.take(response_more::part::body) : vtr::lease{};
       written_ += after.size();
-      const io::write_option o =
-          after.empty() ? connection::last_write(keep()) : io::write_option::none;
+      const io::write_mode o = after.empty() ? connection::last_write(keep()) : io::write;
       if (l.size() && !co_await c_->send(std::move(l), o))
         co_return fail();
       if (after.empty())
@@ -568,11 +579,10 @@ void connection<Stream, Timers, Handler, Frames>::format_head(
   put("\r\n");
 }
 
-// `o`: flush_and_shutdown_write on a connection's last send, so the stream can send its
-// close with the data (TCP: the FIN on the last segment; decision 0027).
+// `o`: with io::end on a connection's last send, so the stream can send its close with the
+// data (TCP: the FIN on the last segment).
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
-vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
-                                                                  io::write_option o) {
+vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l, io::write_mode o) {
   // A held response goes first: in front of these bytes when they fit behind it, else in
   // a send of its own first (these bytes wait in held_ meanwhile). No other state: Clang
   // merges this frame into the connection's at each call site, where every byte counts
@@ -595,7 +605,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
     // send it without copying (io::owned_write_stream).
     auto&& f = coroutine_frame_allocator();
     auto c = co_await io::send_owned(std::allocator_arg, f, *s_, std::move(l), src.token(),
-                                     held_.empty() ? o : io::write_option::none);
+                                     held_.empty() ? o : io::write);
     if (!c.status.has_value())
       co_return false;
     if (held_.empty())
@@ -609,7 +619,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send(vtr::lease l,
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool>
 connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::byte> data,
-                                                           io::write_option o) {
+                                                           io::write_mode o) {
   // (Streamed responses only: nothing is held on a streaming connection.)
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
@@ -625,7 +635,7 @@ connection<Stream, Timers, Handler, Frames>::send_borrowed(std::span<const std::
 // returns: one write where the stream has write_gather.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_gather(vtr::lease g,
-                                                                         io::write_option o) {
+                                                                         io::write_mode o) {
   io::linked_cancel_source src(stop_);
   typename Timers::deadline dl(*t_, src.source(), t_->now() + cfg_->write_timeout);
   auto&& f = coroutine_frame_allocator();

@@ -22,12 +22,12 @@ parameter from a client, preferred_address (a zero-length, too long or cut-short
 
 ## quic_connection_test
 
-42 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
+43 cases. The connection's own third Initial (after two PTOs) is RFC 9001 A.2's packet
 byte for byte, and a server opens A.2's packet and hands the exact ClientHello to TLS;
 handshakes; max_udp_payload_size advertising the receive limit (else the send size), and a
 limit under the send size or past 65527 refused, at both edges; 100 KB transfers each way;
 a long stream's larger send ring, lent when its own holds it back, given back at its end
-and at a reset, over six lossy seeds, and with a pool that has none; the write options;
+and at a reset, over six lossy seeds, and with a pool that has none; the write modes;
 twelve fixed seeds of a link with 10% loss, 5% duplication, 20% reordering and 3%
 corruption, and one with 30% loss; small flow-control windows; stream limits; RESET_STREAM
 and STOP_SENDING; key updates by either side and by interval; migration; idle timeout;

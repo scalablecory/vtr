@@ -9,8 +9,9 @@
   `libraries/net/quic/`, `libraries/net/web-server/`, `hal/linux/uring/`,
   `hal/windows/iocp/`, `hal/windows/rio/`, `hal/virtio/`, `hal/e1000/`
 
-Of this, step 1 is built: today's counts, as tests. **[T]**: counted by them. **[C]**:
-read or counted from the code. **[M]**: from memory, to be measured first. When built, it
+Of this, steps 1 and 2 are built: today's counts, as tests; the names, the contract, the
+defaults and the simulated stream's report. **[T]**: counted by them. **[C]**:
+read or counted from the code. **[M]**: from memory, to be measured first. It
 replaces 0027's `write_option`.
 
 ## Context
@@ -262,7 +263,7 @@ goes at the connection's next turn. Documents go in the commit of their code.
 | Step | Files | Documents |
 |---|---|---|
 | 1. Today's counts, as tests: built. Each later step that gains something changes the table there | `web_server_units_test` in `libraries/net/web-server/` | this record's numbers |
-| 2. Names, contract, defaults, the report of the simulated stream; else the same behavior | `libraries/io/async-io/`, and the 193 files that name `write_option` | `concepts.hpp`, `stream.hpp`, guide of `async-io`; 0027 superseded |
+| 2. Names, contract, defaults, the report of the simulated stream; else the same behavior: built. `write_level_contract.hpp` asks every byte stream; what one of the steps below brings is a named case that fails in its test until then | `libraries/io/async-io/`, `libraries/io/simulation/`, and the 193 files that named `write_option` | `concepts.hpp`, `stream.hpp`, guide of `async-io`; 0027 superseded |
 | 3. TCP and TLS hold `more`; TCP joins a turn's writes and sends the tails at the end of `poll()`; Nagle off in `tcp`. P50 of one connection before and after | `libraries/net/tcp/`, netstack's `stack_streams.cpp`, `stack_tcp.cpp` and `stack.cpp`, `libraries/security/tls-stream/` | their guides; RFC 9293's row |
 | 4. HTTP/2 and pipelined HTTP/1.1 pass `more`, and `write` when dry; io_uring and RIO flush at once | `libraries/net/http2/`, `libraries/net/http/`, `hal/linux/uring/`, `hal/windows/rio/` | their guides |
 | 5. Full packets on the systems' sockets. First measure item 11: segments for the 200 KiB answer with and without `MSG_MORE`, and what releases a held tail. Then `more` holds on Linux, or this record says why not and the segments that it costs. Queued writes go as one `send`; Nagle off in `uring` and `iocp` | `hal/linux/uring/`, `hal/windows/iocp/`, the adapter in `libraries/io/async-io/` | guides of `uring` and `iocp`; items 10 and 11 |

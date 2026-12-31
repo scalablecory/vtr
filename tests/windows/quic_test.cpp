@@ -60,8 +60,7 @@ struct credentials {
 void write_some(connection& c, stream_id id, const std::vector<std::byte>& bytes,
                 std::size_t& sent) {
   while (sent < bytes.size()) {
-    const auto wrote =
-        c.write(id, std::span(bytes).subspan(sent), io::write_option::flush_and_shutdown_write);
+    const auto wrote = c.write(id, std::span(bytes).subspan(sent), io::flush | io::end);
     if (!wrote || *wrote == 0)
       return;
     sent += *wrote;

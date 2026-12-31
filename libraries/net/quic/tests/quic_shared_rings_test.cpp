@@ -167,7 +167,7 @@ TEST_CASE("quic shared rings: bytes sent wait for the peer from the write on, an
     few_rings few(1);
     pair holder, asks;
     holder.at(start);
-    REQUIRE(holder.h.server.write(0, pattern(3000, 1), io::write_option::flush).has_value());
+    REQUIRE(holder.h.server.write(0, pattern(3000, 1), io::flush).has_value());
     (void)holder.h.flush();
     if (acked) { // the peer gets one packet of them, after 5 s, and says so
       bool first = true;
@@ -193,7 +193,7 @@ TEST_CASE("quic shared rings: bytes in a connection's own small ring do not make
   holder.at(start);
   const auto one_way = holder.h.server.open_stream(stream_kind::uni);
   REQUIRE(one_way.has_value());
-  REQUIRE(holder.h.server.write(*one_way, pattern(10, 1), io::write_option::flush) == 10u);
+  REQUIRE(holder.h.server.write(*one_way, pattern(10, 1), io::flush) == 10u);
   (void)holder.h.flush(); // its turn; no acknowledgement ever comes
   REQUIRE(holder.gets(4, 0, 100));
   holder.at(after(9));
@@ -212,12 +212,12 @@ TEST_CASE("quic shared rings: bytes in a connection's own small ring do not make
   const auto again = other.h.server.open_stream(stream_kind::uni);
   REQUIRE(again.has_value());
   other.h.tap = nullptr;
-  REQUIRE(other.h.server.write(*again, pattern(10, 1), io::write_option::flush) == 10u);
+  REQUIRE(other.h.server.write(*again, pattern(10, 1), io::flush) == 10u);
   REQUIRE(other.h.settle(time::milliseconds(300)));
   REQUIRE(few.in_use() == 0);
   other.h.tap = [](dir d, std::vector<std::byte>&) { return d == dir::to_server; };
   other.at(after(21));
-  REQUIRE(other.h.server.write(*again, pattern(1000, 1), io::write_option::flush) == 1000u);
+  REQUIRE(other.h.server.write(*again, pattern(1000, 1), io::flush) == 1000u);
   (void)other.h.flush();
   REQUIRE(few.in_use() == 1);
   asks.at(after(31));
@@ -230,7 +230,7 @@ TEST_CASE("quic shared rings: what a program writes long after the last packet i
   pair holder, asks;
   REQUIRE(asks.gets(4, 0, 50)); // before the write, so that the pools know an old time only
   CHECK_EQ(read_all(asks.h.server, 4), 50u);
-  REQUIRE(holder.h.server.write(0, pattern(10, 1), io::write_option::flush).has_value());
+  REQUIRE(holder.h.server.write(0, pattern(10, 1), io::flush).has_value());
   asks.at(after(20)); // before the connection's turn, which would bring the time
   CHECK(!asks.gets(4, 50, 50));
   CHECK(holder.open());
@@ -244,7 +244,7 @@ TEST_CASE("quic shared rings: a writer finds one too, and an empty ring kept for
   pair holder, asks;
   holder.at(start);
   // Blocked: it keeps its ring until it was told that there is room, though all is acknowledged.
-  REQUIRE(holder.h.server.write(0, pattern(ring + 1, 1), io::write_option::flush) == ring);
+  REQUIRE(holder.h.server.write(0, pattern(ring + 1, 1), io::flush) == ring);
   holder.h.tap = nullptr;
   REQUIRE(holder.h.settle(time::seconds(1), [&] { (void)read_all(holder.h.client, 0); }));
   REQUIRE(few.in_use() == 1);
@@ -252,14 +252,14 @@ TEST_CASE("quic shared rings: a writer finds one too, and an empty ring kept for
   holder.at(after(9));
   asks.at(after(9));
   REQUIRE(!asks.gets(4, 0, 50)); // tells the pools the time
-  REQUIRE(holder.h.server.write(0, pattern(10, 1), io::write_option::flush) == 10u);
+  REQUIRE(holder.h.server.write(0, pattern(10, 1), io::flush) == 10u);
   (void)holder.h.flush(); // its turn
   asks.at(after(18.9));
   CHECK(!asks.gets(4, 0, 50));
   CHECK(holder.open());
   asks.at(after(19));
   asks.h.server.on_timeout(after(19));
-  CHECK(asks.h.server.write(0, pattern(10, 2), io::write_option::flush).has_value());
+  CHECK(asks.h.server.write(0, pattern(10, 2), io::flush).has_value());
   CHECK(!holder.open());
 }
 
@@ -367,7 +367,7 @@ TEST_CASE("quic shared rings: a stream that ends before its writer was told of r
     auto& h = done.back()->h;
     h.tap = nullptr;
     const stream_id id = *h.server.open_stream(stream_kind::uni);
-    REQUIRE(h.server.write(id, pattern(ring + 10, 1), io::write_option::flush) ==
+    REQUIRE(h.server.write(id, pattern(ring + 10, 1), io::flush) ==
             std::size_t{ring}); // the writer is blocked, and asks for no event
     REQUIRE(h.run_until(
         [&] {
@@ -376,8 +376,7 @@ TEST_CASE("quic shared rings: a stream that ends before its writer was told of r
         },
         time::seconds(5)));
     REQUIRE(few.in_use() == 1);
-    REQUIRE(h.server.write(id, pattern(10, 1), io::write_option::flush_and_shutdown_write) ==
-            std::size_t{10});
+    REQUIRE(h.server.write(id, pattern(10, 1), io::flush | io::end) == std::size_t{10});
     REQUIRE(h.run_until([&] { return few.in_use() == 0; }, time::seconds(5)));
   }
   check_idle_one_is_found();
@@ -416,8 +415,7 @@ TEST_CASE("quic shared rings: the larger rings of one that went deaf count too")
   // A ring's worth is acknowledged on each, so none has a ring when its larger one comes.
   const std::size_t rings_at_first = few.rings.stats().live_bytes;
   for (const stream_id id : ids) {
-    REQUIRE(holder.h.server.write(id, pattern(ring, 2), io::write_option::flush) ==
-            std::size_t{ring});
+    REQUIRE(holder.h.server.write(id, pattern(ring, 2), io::flush) == std::size_t{ring});
     const auto all_back = [&] {
       (void)read_all(holder.h.client, id);
       return few.rings.stats().live_bytes == rings_at_first;
@@ -427,7 +425,7 @@ TEST_CASE("quic shared rings: the larger rings of one that went deaf count too")
   REQUIRE(large.stats().live_bytes == 0);
   const auto all_large = [&] {
     for (const stream_id id : ids) {
-      (void)holder.h.server.write(id, some, io::write_option::flush);
+      (void)holder.h.server.write(id, some, io::flush);
       (void)read_all(holder.h.client, id);
     }
     (void)holder.h.events(holder.h.server);
@@ -471,7 +469,7 @@ TEST_CASE("quic shared rings: a CRYPTO ring is waited for too, and empty frames 
     if (of_crypto) { // behind a gap, so TLS does not see them
       holder.to_server(crypto(1, 10));
     } else {
-      REQUIRE(holder.h.server.write(0, pattern(10, 1), io::write_option::flush) == 10u);
+      REQUIRE(holder.h.server.write(0, pattern(10, 1), io::flush) == 10u);
       (void)holder.h.flush();
     }
     REQUIRE(few.in_use() == 1);
@@ -546,7 +544,7 @@ struct guest {
       into.insert(into.end(), part.begin(), part.begin() + static_cast<std::ptrdiff_t>(n));
   }
   static std::size_t put(connection& to, const one& s, std::span<const std::byte> rest) {
-    return to.write(s.id, rest, io::write_option::flush_and_shutdown_write).value_or(0);
+    return to.write(s.id, rest, io::flush | io::end).value_or(0);
   }
   void turn() {
     for (one& s : streams) {

@@ -90,7 +90,7 @@ public:
     std::string copy(text);
     auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(copy)));
     out.set_region(0, static_cast<std::uint32_t>(copy.size()));
-    (void)co_await io::write_all(stream_, std::move(out), {}, io::write_option::flush);
+    (void)co_await io::write_all(stream_, std::move(out), {}, io::flush);
   }
   // The next bytes of the client, at most 4096; empty after its goodbye. Throws: as tls::stream.
   task<std::string> hear(io::cancel_token stop = {}) {

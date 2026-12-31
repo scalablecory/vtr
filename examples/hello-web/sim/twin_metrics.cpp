@@ -461,7 +461,7 @@ vtr::task<void> held_get(vtr::net::stack& client, vtr::exec::executor& ex, vtr::
     vtr::lease out = pool.try_acquire();
     std::memcpy(out.append(static_cast<std::uint32_t>(part.size())).data(), part.data(),
                 part.size());
-    if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::write_option::flush)).status)
+    if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::flush)).status)
       co_return;
   }
   std::string text;
@@ -479,7 +479,7 @@ vtr::task<void> raw_exchange(vtr::net::stack& client, vtr::buffer_pool& pool, st
     co_return;
   vtr::lease out = pool.try_acquire();
   std::memcpy(out.append(static_cast<std::uint32_t>(text.size())).data(), text.data(), text.size());
-  if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::write_option::flush)).status)
+  if (!(co_await vtr::io::write_all(*s, std::move(out), {}, vtr::io::flush)).status)
     co_return;
   co_await hello_twin::read_all(*s, pool, reply);
 }

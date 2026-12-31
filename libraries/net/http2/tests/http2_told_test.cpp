@@ -41,7 +41,7 @@ struct counted_stream {
     return counted_write<decltype(end.write(std::move(bytes), t))>{end.write(std::move(bytes), t),
                                                                    written};
   }
-  auto write(lease bytes, io::cancel_token t, io::write_option o) {
+  auto write(lease bytes, io::cancel_token t, io::write_mode o) {
     return counted_write<decltype(end.write(std::move(bytes), t, o))>{
         end.write(std::move(bytes), t, o), written};
   }

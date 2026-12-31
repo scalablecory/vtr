@@ -164,7 +164,7 @@ Separate library; nothing else depends on it except Linux composition roots.
 
 The TCP stream, listener, `connect` and `tcp_stream_source` are converted (decision 0096,
 async-io's README, Errors): reads and writes throw `connection_failure` (reset, aborted,
-timed out), `state_conflict` (`not_connected`) for a `flush_and_shutdown_write` whose
+timed out), `state_conflict` (`not_connected`) for a write with `io::end` whose
 linked shutdown finds the peer gone (`ENOTCONN`: under Known hazards),
 `state_conflict` (`closed`) for an operation pending at `close()` (its
 cancel is reported as `closed`, not `canceled`: `op_payload::fd_closed`), one started
@@ -303,15 +303,14 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
   review).
 - **A failed `write_owned` may have sent part of its lease** (`MSG_WAITALL` cut short):
   close the stream rather than retry the write.
-- **A `flush_and_shutdown_write` that failed once submitted leaves the stream refusing
-  writes** (they throw `state_conflict` (`closed`)): the stream marks the shutdown when the write is
-  submitted, since a stream may move while its write is in flight and the completion
+- **A write with `io::end` that failed once submitted leaves the stream refusing writes**
+  (they throw `state_conflict` (`closed`)): the stream marks the shutdown when the write
+  is submitted, since a stream may move while its write is in flight and the completion
   cannot reach it. The send may have gone in part and the shutdown did not happen: close
   the stream. One that failed before submission (canceled first, no slot or SQE) sent
-  nothing and leaves the stream writable (`uring_test` "a shutdown write needs two
-  SQEs"). The
-  write is a whole-region send (`MSG_WAITALL`) with `IORING_OP_SHUTDOWN` linked after it
-  (`IOSQE_IO_LINK`); both SQEs carry the slot's key and the slot completes with the
+  nothing and leaves the stream writable (`uring_test` "a shutdown write needs two SQEs").
+  The write is a whole-region send (`MSG_WAITALL`) with `IORING_OP_SHUTDOWN` linked after
+  it (`IOSQE_IO_LINK`); both SQEs carry the slot's key and the slot completes with the
   second CQE. It needs two free SQEs (else `no_buffer_space`, nothing submitted) and
   `IORING_OP_SHUTDOWN` (Linux 5.11; else `unsupported`). `flush` is `none`: the kernel
   holds no bytes of ours.
@@ -332,7 +331,7 @@ data waits for its reader, and a receive or send uses one ring slot while in fli
 - **An exchange stream's write cut partway breaks its output**: a write canceled after
   part of it was sent ends `canceled`, and the writes after it throw
   `connection_failure` (`connection_aborted`); close the stream.
-- **A peer that resets while a `flush_and_shutdown_write` is in flight can make it throw
+- **A peer that resets while a write with `io::end` is in flight can make it throw
   `state_conflict` (`not_connected`)**, not `connection_failure`: the send went, and the
   linked `IORING_OP_SHUTDOWN` found the socket reset (`ENOTCONN`). A visitor that sends
   and closes without reading the answer does it. A loop that catches only

@@ -117,7 +117,7 @@ above and the other test builds' (its mutation, a field added, is in
 A FIN queued before the last data goes out rides on the last data segment when the peer's
 window has room for it (otherwise it follows alone), and goes again with that data when a
 timeout resends it (a fast retransmission resends the data alone; the FIN follows).
-`push()` sends what Nagle holds, once (a flush, decision 0027). Nagle on (`nodelay` turns
+`push()` sends what Nagle holds, once (a flush, decision 0293). Nagle on (`nodelay` turns
 it off), delayed ACK on (`quickack` turns it off; at most `delayed_ack`, 40 ms, immediate
 for every second full segment and for anything out of order), window scaling offered,
 keep-alive off (2 h idle, 75 s interval, 9 probes when on). `set_nodelay`, `set_quickack`

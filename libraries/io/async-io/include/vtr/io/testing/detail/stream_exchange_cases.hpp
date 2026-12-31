@@ -58,15 +58,15 @@ struct op_slot {
 };
 
 template <class S>
-using write_of = decltype(std::declval<S&>().write(std::span<const std::byte>{}, write_option::none,
-                                                   cancel_token{}));
+using write_of =
+    decltype(std::declval<S&>().write(std::span<const std::byte>{}, io::write, cancel_token{}));
 
 // Reads exactly `out.size()` bytes into `out`, whatever buffers they come in.
 template <class S>
-vtr::task<void> read_into(S& end, std::span<std::byte> out, report& rep) {
+vtr::task<void> read_into(S& side, std::span<std::byte> out, report& rep) {
   std::size_t got = 0;
   while (got < out.size()) {
-    outcome<vtr::lease> in = co_await end.read();
+    outcome<vtr::lease> in = co_await side.read();
     VTR_CONTRACT(rep, in.has_value());
     VTR_CONTRACT(rep, !in->empty()); // not the end yet
     VTR_CONTRACT(rep, in->size() <= out.size() - got);
@@ -77,10 +77,10 @@ vtr::task<void> read_into(S& end, std::span<std::byte> out, report& rep) {
 
 // Reads `total` bytes and checks them against the pattern of `seed`.
 template <class S>
-vtr::task<void> read_pattern(S& end, std::size_t total, std::uint32_t seed, report& rep) {
+vtr::task<void> read_pattern(S& side, std::size_t total, std::uint32_t seed, report& rep) {
   std::size_t got = 0;
   while (got < total) {
-    outcome<vtr::lease> in = co_await end.read();
+    outcome<vtr::lease> in = co_await side.read();
     VTR_CONTRACT(rep, in.has_value());
     VTR_CONTRACT(rep, !in->empty());
     VTR_CONTRACT(rep, in->size() <= total - got);
@@ -92,8 +92,8 @@ vtr::task<void> read_pattern(S& end, std::size_t total, std::uint32_t seed, repo
 }
 
 template <class S>
-vtr::task<void> expect_end(S& end, report& rep) {
-  outcome<vtr::lease> in = co_await end.read();
+vtr::task<void> expect_end(S& side, report& rep) {
+  outcome<vtr::lease> in = co_await side.read();
   VTR_CONTRACT(rep, in.has_value());
   VTR_CONTRACT(rep, in->empty());
 }
@@ -103,13 +103,13 @@ template <class F>
 vtr::task<void> transfer(F& fixture, report& rep) {
   auto [left, right] = co_await fixture.connect();
   const std::size_t free_before = fixture.buffers_free();
-  VTR_CONTRACT(rep, written(co_await left.write(text("hello"), write_option::flush)));
+  VTR_CONTRACT(rep, written(co_await left.write(text("hello"), io::flush)));
   std::byte in[5];
   co_await read_into(right, in, rep);
   if (!rep.ok())
     co_return;
   VTR_CONTRACT(rep, std::memcmp(in, "hello", 5) == 0);
-  VTR_CONTRACT(rep, written(co_await right.write(text("abc"), write_option::flush)));
+  VTR_CONTRACT(rep, written(co_await right.write(text("abc"), io::flush)));
   std::byte back[3];
   co_await read_into(left, back, rep);
   if (!rep.ok())
@@ -123,7 +123,7 @@ vtr::task<void> transfer(F& fixture, report& rep) {
 // A producer writes slices of a send ring with up to eight writes outstanding, releasing
 // each slice when its write completes (in issue order).
 template <class S>
-vtr::task<void> ring_writer(S& end, std::size_t total, std::uint32_t seed, report& rep) {
+vtr::task<void> ring_writer(S& side, std::size_t total, std::uint32_t seed, report& rep) {
   constexpr std::size_t depth = 8;
   static_storage<8192> memory;
   send_ring ring(memory.borrow());
@@ -138,7 +138,7 @@ vtr::task<void> ring_writer(S& end, std::size_t total, std::uint32_t seed, repor
         for (std::size_t i = 0; i < size; ++i)
           room[i] = pattern_byte(seed, sent + i);
         const std::span<const std::byte> out = ring.commit(size);
-        slots[issued % depth].issue([&] { return end.write(out); });
+        slots[issued % depth].issue([&] { return side.write(out); });
         sizes[issued % depth] = size;
         ++issued;
         sent += size;
@@ -188,11 +188,11 @@ vtr::task<void> issue_order(F& fixture, report& rep) {
 }
 
 template <class S>
-vtr::task<void> write_block(S& end, std::uint32_t seed, std::size_t offset, report& rep) {
+vtr::task<void> write_block(S& side, std::uint32_t seed, std::size_t offset, report& rep) {
   std::byte block[300];
   for (std::size_t i = 0; i < sizeof block; ++i)
     block[i] = pattern_byte(seed, offset + i);
-  VTR_CONTRACT(rep, written(co_await end.write(block)));
+  VTR_CONTRACT(rep, written(co_await side.write(block)));
 }
 
 // Writes from several coroutines arrive in the order they were issued.
@@ -208,14 +208,14 @@ vtr::task<void> several_writers(F& fixture, report& rep) {
 // Writes two buffers, outstanding together, and overwrites each as soon as its write
 // completed.
 template <class S>
-vtr::task<void> write_then_scribble(S& end, std::size_t size, report& rep) {
+vtr::task<void> write_then_scribble(S& side, std::size_t size, report& rep) {
   static_storage<6000> one, two;
   for (std::size_t i = 0; i < size; ++i) {
     one.bytes[i] = pattern_byte(11, i);
     two.bytes[i] = pattern_byte(11, size + i);
   }
-  auto first = end.write(std::span<const std::byte>(one.bytes, size));
-  auto second = end.write(std::span<const std::byte>(two.bytes, size));
+  auto first = side.write(std::span<const std::byte>(one.bytes, size));
+  auto second = side.write(std::span<const std::byte>(two.bytes, size));
   VTR_CONTRACT(rep, written(co_await first));
   std::memset(one.bytes, 0xee, size);
   VTR_CONTRACT(rep, written(co_await second));
@@ -236,13 +236,12 @@ vtr::task<void> untouched_after_completion(F& fixture, report& rep) {
   right.close();
 }
 
-// flush_and_shutdown_write delivers its bytes, then the end; the other direction goes on,
+// io::flush | io::end delivers its bytes, then the end; the other direction goes on,
 // and a write after the shutdown throws state_conflict (closed).
 template <class F>
 vtr::task<void> half_close(F& fixture, report& rep) {
   auto [left, right] = co_await fixture.connect();
-  VTR_CONTRACT(rep,
-               written(co_await left.write(text("last"), write_option::flush_and_shutdown_write)));
+  VTR_CONTRACT(rep, written(co_await left.write(text("last"), io::flush | io::end)));
   std::byte in[4];
   co_await read_into(right, in, rep);
   if (!rep.ok())
@@ -261,19 +260,19 @@ vtr::task<void> half_close(F& fixture, report& rep) {
   right.close();
 }
 
-// An empty write with flush_and_shutdown_write is a shutdown alone.
+// An empty write with io::flush | io::end is a shutdown alone.
 template <class F>
 vtr::task<void> shutdown_alone(F& fixture, report& rep) {
   auto [left, right] = co_await fixture.connect();
-  VTR_CONTRACT(rep, written(co_await left.write({}, write_option::flush_and_shutdown_write)));
+  VTR_CONTRACT(rep, written(co_await left.write({}, io::flush | io::end)));
   co_await expect_end(right, rep);
   left.close();
   right.close();
 }
 
 template <class S>
-vtr::task<void> read_expect_canceled(S& end, cancel_token token, report& rep) {
-  outcome<vtr::lease> in = co_await end.read(token);
+vtr::task<void> read_expect_canceled(S& side, cancel_token token, report& rep) {
+  outcome<vtr::lease> in = co_await side.read(token);
   VTR_CONTRACT(rep, !in.has_value());
   VTR_CONTRACT(rep, in.error() == error::canceled);
 }
@@ -311,7 +310,7 @@ vtr::task<void> precanceled(F& fixture, report& rep) {
   co_await read_expect_canceled(right, source.token(), rep);
   if (!rep.ok())
     co_return;
-  outcome<void> never = co_await left.write(text("never"), write_option::flush, source.token());
+  outcome<void> never = co_await left.write(text("never"), io::flush, source.token());
   VTR_CONTRACT(rep, !never.has_value() && never.error() == error::canceled);
   VTR_CONTRACT(rep, written(co_await left.write(text("after"))));
   std::byte in[5];
@@ -330,7 +329,7 @@ vtr::task<void> cancel_queued_write(F& fixture, report& rep) {
   auto [left, right] = co_await fixture.connect();
   cancel_source source;
   auto first = left.write(text("first;"));
-  auto middle = left.write(text("middle;"), write_option::none, source.token());
+  auto middle = left.write(text("middle;"), io::write, source.token());
   source.request_cancel();
   auto last = left.write(text("last"));
   VTR_CONTRACT(rep, written(co_await first));
@@ -348,21 +347,21 @@ vtr::task<void> cancel_queued_write(F& fixture, report& rep) {
 }
 
 template <class S>
-vtr::task<void> read_expect_closed(S& end, report& rep) {
-  VTR_CONTRACT_THROWS(rep, co_await end.read(), vtr::state_conflict, error::closed);
+vtr::task<void> read_expect_closed(S& side, report& rep) {
+  VTR_CONTRACT_THROWS(rep, co_await side.read(), vtr::state_conflict, error::closed);
 }
 template <class S>
-vtr::task<void> close_now(S& end) {
-  end.close();
+vtr::task<void> close_now(S& side) {
+  side.close();
   co_return;
 }
 
 // Awaits a write that close() may have ended: success, or state_conflict (closed).
 template <class W>
-vtr::task<void> expect_written_or_closed(W& write, report& rep) {
+vtr::task<void> expect_written_or_closed(W& pending, report& rep) {
   error ended{};
   try {
-    VTR_CONTRACT(rep, written(co_await write));
+    VTR_CONTRACT(rep, written(co_await pending));
   } catch (const vtr::state_conflict& e) {
     ended = e.code();
   }
@@ -417,7 +416,7 @@ vtr::task<void> peer_close(F& fixture, report& rep) {
   bool refused = false;
   for (int i = 0; i < 64 && !refused; ++i) {
     try {
-      (void)co_await right.write(text("are you there"), write_option::flush);
+      (void)co_await right.write(text("are you there"), io::flush);
     } catch (const vtr::connection_failure& e) {
       refused = e.code() == error::connection_reset;
     }
@@ -431,7 +430,7 @@ template <class F>
 vtr::task<void> abort_resets_peer(F& fixture, report& rep) {
   if constexpr (abortable<typename F::stream_type>) {
     auto [left, right] = co_await fixture.connect();
-    VTR_CONTRACT(rep, written(co_await left.write(text("data"), write_option::flush)));
+    VTR_CONTRACT(rep, written(co_await left.write(text("data"), io::flush)));
     left.abort();
     std::size_t got = 0;
     error failed{};
@@ -469,8 +468,8 @@ vtr::task<void> abandoned_write(F& fixture, report&) {
 }
 
 template <class S>
-vtr::task<void> read_once(S& end) {
-  (void)co_await end.read();
+vtr::task<void> read_once(S& side) {
+  (void)co_await side.read();
 }
 
 // A coroutine destroyed while it awaits a read.

@@ -121,7 +121,7 @@ std::span<const std::byte> text(const char* chars) {
 // Writes `chars` on `from`, then reads it whole on `to` into `out` (one buffer).
 task<void> send_one(uring::tcp_exchange_stream& from, uring::tcp_exchange_stream& to,
                     const char* chars, lease& out) {
-  (void)co_await from.write(text(chars), io::write_option::flush);
+  (void)co_await from.write(text(chars), io::flush);
   auto in = co_await to.read();
   VTR_ASSERT(in.has_value());
   out = std::move(*in);
@@ -143,7 +143,7 @@ task<void> read_closed(uring::tcp_exchange_stream& s, bool& closed) {
 }
 
 task<void> write_text(uring::tcp_exchange_stream& w, const char* chars) {
-  (void)co_await w.write(text(chars), io::write_option::flush);
+  (void)co_await w.write(text(chars), io::flush);
 }
 
 void make_ring(uring::ring& owner, buffer_pool& source, uring::buffer_ring_config cfg) {

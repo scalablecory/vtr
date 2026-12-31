@@ -123,8 +123,8 @@ class [[nodiscard]] within_awaiter {
 
 public:
   template <class Call>
-  within_awaiter(Timers& time, time::instant end, cancel_token stop, Call& call)
-      : asked_(stop), limit_(time, asked_.source(), end), call_(call, asked_.source().token()) {}
+  within_awaiter(Timers& time, time::instant until, cancel_token stop, Call& call)
+      : asked_(stop), limit_(time, asked_.source(), until), call_(call, asked_.source().token()) {}
   within_awaiter(const within_awaiter&) = delete;
   within_awaiter& operator=(const within_awaiter&) = delete;
 

@@ -52,8 +52,7 @@ inline task<void> echo_to(net::tcp6_stream guest, io::cancel_token stop) {
       const auto got = co_await guest.read(lease::borrow(room), stop);
       if (!got.status || *got.status == 0)
         co_return;
-      const auto sent =
-          co_await guest.write(got_again(room, *got.status), stop, io::write_option::flush);
+      const auto sent = co_await guest.write(got_again(room, *got.status), stop, io::flush);
       if (!sent.status)
         co_return;
     }
@@ -95,7 +94,7 @@ struct office_with_lab : office_machine {
 // One byte there and back.
 inline task<bool> asks(net::machine_stream& lab_at, char what) {
   std::array<std::byte, 1> room{std::byte(what)};
-  const auto sent = co_await lab_at.write(got_again(room, 1), {}, io::write_option::flush);
+  const auto sent = co_await lab_at.write(got_again(room, 1), {}, io::flush);
   if (!sent.status)
     co_return false;
   room[0] = {};

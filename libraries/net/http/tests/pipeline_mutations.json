@@ -106,7 +106,7 @@
  {
   "file": "libraries/net/http/include/vtr/http/client.hpp",
   "from": "    bool ok = prefix.size() == 0 || io::gather::add_borrowed(g, prefix.bytes());",
-  "to": "    bool ok = true;\n    if (prefix.size())\n      (void)co_await send(std::move(prefix), io::write_option::none);",
+  "to": "    bool ok = true;\n    if (prefix.size())\n      (void)co_await send(std::move(prefix), io::write);",
   "test": "http_client_test",
   "filter": "borrowed body leaves with the buffered head",
   "why": "the sequential client's buffered head leaves with the borrowed body"

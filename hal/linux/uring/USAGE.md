@@ -210,6 +210,13 @@ the type: written as a template over `io::byte_stream`, they run on the native s
 well ([`async-io`'s guide](../../../libraries/io/async-io/USAGE.md) does it, with visitors
 who say nothing or reset).
 
+What a write says of its bytes ([more, write or
+flush](../../../libraries/io/async-io/USAGE.md#say-whether-more-is-coming)) makes no
+difference here: every write goes to the kernel when the loop next polls the ring, so an
+`io::flush` has not left yet when a computation follows it at once. The kernel may hold a
+short write until the peer has acknowledged the one before, a flush too, unless
+`tcp_options::nodelay` is set.
+
 What it costs: a read, a write or an accept is an awaiter, with no frame of its own. It
 takes a slot in the ring's table of operations, which grows by 16 KiB pages with the load
 and gives them back, and the buffer you give it (512 bytes each here, the

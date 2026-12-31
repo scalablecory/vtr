@@ -11,8 +11,9 @@ errors, cancellation and time limits. A protocol written for `io::byte_stream` r
 io_uring, on the native stack with no operating system and in the simulator. It has no
 sockets, devices or scheduler of its own. [USAGE.md](USAGE.md) shows it in use.
 
-- The I/O concepts and the write options of decision 0027, each with what throws and what
-  stays a value (decision 0096 item 4).
+- The I/O concepts, each with what throws and what stays a value (decision 0096 item 4).
+- `io::more`, `io::write` and `io::flush`: whether the layer below may hold a write's bytes,
+  passes them on, or sends them to the wire now; `io::end` marks the last (decision 0293).
 - `write_all`, `send_owned` and `write_all_gather` over any stream.
 - `cancel_source` and `cancel_token`; `within`, a limit for any call that takes a token,
   whose `canceled` at the limit is `timed_out` (decision 0243).
@@ -39,6 +40,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 
 - `concepts.hpp`: the I/O concepts (streams, listeners, datagram sockets, packet and
   block devices, event sources).
+- `write_mode.hpp`: `io::more`, `io::write`, `io::flush` and `io::end`, what a write says
+  to the stream, and `write_mode`, the byte that carries it.
 - `address.hpp`: MAC, IPv4 and IPv6 addresses and endpoints, the `endpoint` concept,
   their text forms, into a buffer (`format`) or as an object (`text`).
 - `block.hpp`: the block-device geometry, write option and shared argument checks;
@@ -111,6 +114,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `testing/packet_contract.hpp`, `testing/segmentation_contract.hpp`,
   `testing/block_contract.hpp`, `testing/clock_contract.hpp`: the contract suites every
   implementation's tests run.
+- `testing/write_level_contract.hpp`: the suite of the write levels (`io::more`,
+  `io::write`, `io::flush`) and of the end, for byte streams.
 - `testing/socket_source_contract.hpp`, `testing/stream_source_contract.hpp`: the suites
   for sources of fresh datagram sockets and of TCP connections.
 - `testing/listener_contract.hpp`: the suite of a listener's queue (connections no accept
@@ -340,7 +345,7 @@ what the loop does next.
 
 ## Verification
 
-- `async_io_test` (one executable of ten sources): cancellation, op tables and
+- `async_io_test` (one executable of eleven sources): cancellation, op tables and
   generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
   growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
   (3 cases), `must` (5 cases), the legacy forms, the `stream` prototype and the adapters
@@ -350,7 +355,7 @@ what the loop does next.
   allocation refusal.
 - The contract suites run against every implementation, in its own tests.
 - The guide's examples: `async_io_first_runs`, `async_io_rude_runs`,
-  `async_io_greet_test_runs`.
+  `async_io_alarm_runs`, `async_io_greet_test_runs`.
 - Per-test detail: `tests/README.md`. Mutations: `tests/mutations.json`, each killed but
   three defensive lines that keep their mutants with the reason.
 

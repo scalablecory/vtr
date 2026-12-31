@@ -340,7 +340,7 @@ void stream_state::let_go(const io::lent_write& op) noexcept {
 // What the first pending write ends with now, or nothing while it waits.
 std::optional<io::error> stream_state::end_of(io::lent_write& front) noexcept {
   const bool all_taken = front.taken == front.bytes().size();
-  const bool shuts = front.option() == io::write_option::flush_and_shutdown_write;
+  const bool shuts = front.mode().ends();
   if (under_way(front)) {
     if (!canceled(front) || !open)
       return {};
@@ -528,7 +528,7 @@ void stream_write_ops::issue(stream_state& state, io::lent_write& op) noexcept {
   }
   if (state.paused)
     state.flowing = false; // an answer to all that came: the next bytes may be long in coming
-  state.shut_asked = op.option() == io::write_option::flush_and_shutdown_write;
+  state.shut_asked = op.mode().ends();
   state.writes.push_back(op);
   state.send_more();
   if (&state.writes.front() != &op)

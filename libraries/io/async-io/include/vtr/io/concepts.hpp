@@ -52,6 +52,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/packet.hpp>
+#include <vtr/io/write_mode.hpp> // IWYU pragma: export
 #include <vtr/time/time.hpp>
 
 namespace vtr::io {
@@ -65,24 +66,38 @@ concept awaiter_of = requires(A& a) {
   { a.await_resume() } -> std::same_as<R>;
 };
 
-// How a write ends (decision 0027). It takes effect once the write has accepted its whole
-// region; a write that accepts only part ignores it, and write_all passes it again with
-// the rest, so it applies to the last bytes.
-//  none: the stream may hold the bytes (a buffering layer, or TCP's Nagle when it is on).
-//  flush: everything written so far goes downstream now, and the downstream is flushed in
-//    turn. Completion still means "accepted", not "acknowledged". A stream that does not
-//    buffer treats it as none.
-//  flush_and_shutdown_write: flush, then no more writes; the peer reads EOF after this
-//    data (TCP: the FIN rides with the last segment when it fits). After it succeeds,
-//    later writes throw state_conflict (closed) (an unconverted stream: fail with
-//    error::invalid_argument); when it fails, the shutdown did not happen (some of the
-//    bytes may have been sent: close the stream).
-enum class write_option : std::uint8_t { none, flush, flush_and_shutdown_write };
+// What a write says to the layer it is given to (decision 0293; the types: write_mode.hpp).
+// Each level speaks of these bytes and all before them in the order:
+//  io::more: "hold it if you like, I'm not done." The layer may send any of it at any time,
+//    and completes the write without waiting for what is promised, since the caller goes on
+//    only then. The caller owes a later io::write, io::flush or end.
+//  io::write: "don't hold it, pass it to the next layer." That is all: it sets no boundary
+//    below, where the next layer may join these bytes with others.
+//  io::flush: "to the wire now", through all layers, waiting for no other caller, batch or
+//    turn. When the write is taken, the device or the kernel has the bytes and is told. What
+//    it can't pass: a window of the peer, the congestion window, a full ring, and what this
+//    connection passed down earlier. Bytes that stop there go as soon as it opens. The caller
+//    isn't told of it.
+//  io::end, beside a level: no more writes; the peer reads EOF after this data (TCP: the FIN
+//    rides with the last segment when it fits). It forces nothing. Nobody can redeem a
+//    promise after it, so io::more | io::end is io::write | io::end. After it succeeds, later
+//    writes throw state_conflict (closed) (an unconverted stream: fail with
+//    error::invalid_argument); when it fails, the end did not happen (some of the bytes may
+//    have been sent: close the stream).
+// The level takes effect once the write has accepted its whole region: a write that accepts
+// part ignores it, and write_all passes it again with the rest.
+// Completion means at every level that the memory is the caller's again, never that the bytes
+// were sent. Bytes of one stream never pass each other, whatever their levels. An error after
+// the bytes were taken comes with the next operation. shutdown_write(), close() and
+// destruction redeem a promise as io::write does; abort() and a reset drop what was not sent,
+// and a failed stream owes nothing.
+// A layer with several callers (HTTP/2 with its streams) holds what it was given with io::more
+// only while another caller has bytes that may go now: never for what a caller may do later.
 
 // Reliable, ordered, connected byte stream (TCP).
 //  read(lease): appends received bytes to the lease's spare region (commit()s them);
 //    status is the number of bytes read, 0 meaning the peer finished sending (EOF).
-//  write(lease, token = {}, option = none): sends the lease's active region; status is
+//  write(lease, token = {}, mode = io::write): sends the lease's active region; status is
 //    bytes accepted, which may be less than the region (callers loop, see write_all).
 //  shutdown_write(): no more writes; the peer reads EOF after the data already written.
 //    Repeating it does nothing.
@@ -99,10 +114,10 @@ enum class write_option : std::uint8_t { none, flush, flush_and_shutdown_write }
 //   shutdown_write() returns io::result<void>.
 template <class S>
 concept byte_stream =
-    std::movable<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
+    std::movable<S> && requires(S& s, vtr::lease l, cancel_token t, write_mode mode) {
       { s.read(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
       { s.write(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-      { s.write(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+      { s.write(std::move(l), t, mode) } -> awaiter_of<completion<std::size_t>>;
       requires std::same_as<decltype(s.shutdown_write()), void> ||
                    std::same_as<decltype(s.shutdown_write()), result<void>>;
       { s.close() } -> std::same_as<void>;
@@ -143,9 +158,9 @@ concept abortable_stream = byte_stream<S> && requires(S& s) {
 //    throw the lease is released (or kept by the stream until it lets go of the bytes).
 template <class S>
 concept owned_write_stream =
-    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
+    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_mode mode) {
       { s.write_owned(std::move(l), t) } -> awaiter_of<completion<std::size_t>>;
-      { s.write_owned(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+      { s.write_owned(std::move(l), t, mode) } -> awaiter_of<completion<std::size_t>>;
     };
 
 // A byte stream that sends several ranges in one write (gather.hpp), so framing around a
@@ -153,14 +168,14 @@ concept owned_write_stream =
 //  write_gather(lease): the lease holds an io::gather table; the stream sends a prefix of
 //    its unsent ranges, in order, at least one byte unless it fails (a partial write, as
 //    write() may make). Status is the bytes taken; the lease comes back with the table
-//    unchanged (the caller advances it). The option applies when all of it is taken.
+//    unchanged (the caller advances it). The mode applies when all of it is taken.
 //    Borrowed ranges must stay valid until the write completes. A table with nothing
-//    left to send is not passed here: io::write_all_gather carries its option with an
+//    left to send is not passed here: io::write_all_gather carries its mode with an
 //    empty write() instead. Values and throws as write().
 template <class S>
 concept gather_write_stream =
-    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_option o) {
-      { s.write_gather(std::move(l), t, o) } -> awaiter_of<completion<std::size_t>>;
+    byte_stream<S> && requires(S& s, vtr::lease l, cancel_token t, write_mode mode) {
+      { s.write_gather(std::move(l), t, mode) } -> awaiter_of<completion<std::size_t>>;
     };
 
 // Accepts inbound streams. Its endpoints are `L::endpoint_type` (an io::endpoint:

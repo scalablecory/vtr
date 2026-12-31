@@ -12,7 +12,7 @@ against the stream concept runs over TLS unchanged. HTTPS is the `http` library 
 production use (decision 0045). Decision 0047 amendment 2 records the design.
 [USAGE.md](USAGE.md) shows it in use.
 
-`vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options and
+`vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write modes and
 what each read result means: `stream_state<Conn, Inner, Frames, Hook>` owns the transport
 and runs the handshake; `stream<Conn, Inner, Frames, Hook>` is the `io::byte_stream`
 handle to it, an `io::abortable_stream` when the transport is one, and with
@@ -26,8 +26,8 @@ transport read what it waits for: the peer's flight during the handshake, the re
 record (with the bytes held and, once the header is in, the record's length), or the next
 record (decision 0244 amendment A4). A hook without it costs nothing for the reads.
 
-- Writes coalesce into one record while the transport is busy; `flush` and
-  `flush_and_shutdown_write` (decision 0027) carry through to the transport, with
+- Writes coalesce into one record while the transport is busy; `io::flush` and
+  `io::end` carry through to the transport, with
   close_notify in the same transport write as the last record.
 - A transport EOF without close_notify is a truncation (`connection_failure`,
   `connection_reset`).

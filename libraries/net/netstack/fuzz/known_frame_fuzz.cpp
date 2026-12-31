@@ -126,7 +126,7 @@ struct two_machines {
     }
     lease text = client.frames.try_acquire();
     text.append(20);
-    (void)co_await stream->write(std::move(text), {}, io::write_option::flush);
+    (void)co_await stream->write(std::move(text), {}, io::flush);
   }
   static task<void> hear(net::tcp6_listener& at, std::optional<net::tcp6_stream>& stream) {
     auto got = co_await at.accept();

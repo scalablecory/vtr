@@ -244,9 +244,9 @@ vtr::task<void> waiting_at_once(F& fixture, report& rep) {
         VTR_CONTRACT(rep, into[i].room[into[i].size - 1] == static_cast<std::byte>(next));
       }
     }
-    auto more = fixture.buffer();
-    more.append(3);
-    auto sent = co_await a.send_to(std::move(more), b.local_endpoint());
+    auto three = fixture.buffer();
+    three.append(3);
+    auto sent = co_await a.send_to(std::move(three), b.local_endpoint());
     VTR_CONTRACT(rep, sent.status.has_value());
     auto got = co_await b.receive_from(fixture.buffer());
     VTR_CONTRACT(rep, got.status && got.status->size == 3);

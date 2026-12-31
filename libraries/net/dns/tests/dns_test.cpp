@@ -168,7 +168,7 @@ task<void> write_bytes(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& p
                        std::span<const std::byte> m) {
   auto l = pool.try_acquire();
   std::memcpy(l.append(static_cast<std::uint32_t>(m.size())).data(), m.data(), m.size());
-  (void)co_await io::write_all(s, std::move(l), {}, io::write_option::flush);
+  (void)co_await io::write_all(s, std::move(l), {}, io::flush);
 }
 // Reads until the client ends the connection (its FIN or reset).
 task<void> wait_for_end(net::legacy::tcp_stream& s, fixed_buffer_pool<8192, 4>& pool,

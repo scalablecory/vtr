@@ -50,7 +50,7 @@ struct plain_peer {
     std::string copy(text);
     auto out = vtr::lease::borrow(std::as_writable_bytes(std::span(copy)));
     out.set_region(0, static_cast<std::uint32_t>(copy.size()));
-    const auto done = co_await io::write_all(stream, std::move(out), stop, io::write_option::flush);
+    const auto done = co_await io::write_all(stream, std::move(out), stop, io::flush);
     co_return done.status.has_value();
   }
   void reset() noexcept { stream.abort(); }

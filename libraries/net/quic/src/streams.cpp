@@ -86,7 +86,7 @@ std::size_t connection::writable(stream_id id) const noexcept {
 }
 
 std::expected<std::size_t, stream_error>
-connection::write(stream_id id, std::span<const std::byte> data, io::write_option opt) noexcept {
+connection::write(stream_id id, std::span<const std::byte> data, io::write_mode mode) noexcept {
   if (state_ == conn_state::closing || state_ == conn_state::draining ||
       state_ == conn_state::closed)
     return std::unexpected(stream_error::connection_closed);
@@ -112,9 +112,9 @@ connection::write(stream_id id, std::span<const std::byte> data, io::write_optio
   if (n < data.size())
     s->was_blocked = true;
   s->tx_state = detail::send_state::send;
-  if (opt != io::write_option::none)
+  if (mode.level() != io::more || mode.ends())
     s->flush = true;
-  if (opt == io::write_option::flush_and_shutdown_write && n == data.size()) {
+  if (mode.ends() && n == data.size()) {
     s->fin = true;
     s->fin_at = s->tx.end;
     s->fin_pending = true;

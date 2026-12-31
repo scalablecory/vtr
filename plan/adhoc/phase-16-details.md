@@ -427,9 +427,14 @@ delays a lone answer isn't one.
   - [ ] A row of the benchmark suite with one connection at a low rate, whose P50 judges
         0293's steps 3 and 6: `suite_rows.py` has none.
 - [x] A decision record for the flush control through all layers (stream, TLS, HTTP,
-      driver), in place of 0027: decision 0293, proposed; its step 1 is built. A reader
-      held it against the owner's words, and `write` was corrected after that.
-  - [ ] The callers that pass nothing today, which mean `none`, one by one: 0293's step 2.
+      driver), in place of 0027: decision 0293, proposed; its steps 1 and 2 are built. A
+      reader held it against the owner's words, and `write` was corrected after that.
+  - [x] The callers that pass nothing, one by one: they say `io::write` on a stream (what
+        `none` did there), and `io::more` on an HTTP response. On a raw QUIC stream they
+        were held for good when nothing followed, and now go at the next turn.
+  - [ ] `exchange_stream`, the simulated end of `io::stream`, doesn't report bytes that
+        were promised by `io::more` and never redeemed; `sim::stream` does. rio's stream
+        has no contract suite for the levels: it isn't a `byte_stream`.
 - [ ] The parts in the order that the counts give (0293's "Steps").
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)

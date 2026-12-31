@@ -94,8 +94,7 @@ struct client_app {
     while (sent < up.size()) {
       const std::size_t n = std::min<std::size_t>(4096, up.size() - sent);
       auto r = c.write(id, std::span(up.data() + sent, n),
-                       sent + n == up.size() ? io::write_option::flush_and_shutdown_write
-                                             : io::write_option::none);
+                       sent + n == up.size() ? io::flush | io::end : io::more);
       if (!r || *r == 0)
         break;
       sent += *r;
@@ -142,8 +141,7 @@ struct server_app {
     while (answered && sent < answer.size()) {
       const std::size_t n = std::min<std::size_t>(4096, answer.size() - sent);
       auto r = c.write(0, std::span(answer.data() + sent, n),
-                       sent + n == answer.size() ? io::write_option::flush_and_shutdown_write
-                                                 : io::write_option::none);
+                       sent + n == answer.size() ? io::flush | io::end : io::more);
       if (!r || *r == 0)
         break;
       sent += *r;

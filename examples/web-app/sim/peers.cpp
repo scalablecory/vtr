@@ -343,7 +343,7 @@ task<outcome> tls_session(network& n, net::stack& st, buffer_pool& pool, client_
     if (!l.empty()) {
       std::memcpy(l.append(static_cast<std::uint32_t>(len)).data(), req,
                   static_cast<std::size_t>(len));
-      if ((co_await hs.write(std::move(l), src.token(), io::write_option::flush)).status) {
+      if ((co_await hs.write(std::move(l), src.token(), io::flush)).status) {
         std::string got;
         for (;;) {
           auto c = co_await hs.read(pool.try_acquire(), src.token());

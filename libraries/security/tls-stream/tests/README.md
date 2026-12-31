@@ -7,14 +7,15 @@ were kept, are listed in prose below.
 ## tls_stream_test
 
 The converted byte_stream contract suite (`vtr/io/testing/stream_contract.hpp`, every
-case; the fixture declares `buffers_free()`) between a TLS client
-and server over simulated streams, ideal and over a transport that splits writes into
-700-byte chunks and accepts 30% of writes partly. Its converted cases check the kinds:
-`closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and `abort_before_read`
-(the abort reaches the simulated transport, and the peer's TLS read throws
-`connection_failure` (`connection_reset`), never end of stream). A static assertion
-checks that `io::legacy_stream<tls::stream<...>>`, the form http's server takes, is still
-an `io::abortable_stream`. Then:
+case; the fixture declares `buffers_free()`) between a TLS client and server over
+simulated streams, ideal and over a transport that splits writes into 700-byte chunks and
+accepts 30% of writes partly. The write levels' contract too, less a held `io::more`,
+whose record goes to the transport at once. Its converted cases check the kinds:
+`closed_end_throws`, `misuse_throws`, and `abort_resets_peer` and `abort_before_read` (the
+abort reaches the simulated transport, and the peer's TLS read throws `connection_failure`
+(`connection_reset`), never end of stream). A static assertion checks that
+`io::legacy_stream<tls::stream<...>>`, the form http's server takes, is still an
+`io::abortable_stream`. Then:
 
 - flush reaching the transport, a flush write completing only once a busy transport has
   taken it;

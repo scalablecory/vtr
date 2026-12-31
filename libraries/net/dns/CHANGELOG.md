@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: the streams of `either_family` take an `io::write_mode`.
+  Usage guide unchanged: no program of it names one.
 - Added: `question_stream`, many questions over one stream that the caller reads and
   writes (RFC 7766), padded and with "tell nobody my network" where it is encrypted (RFC
   7858, RFC 8467, RFC 7871), and `edns.hpp`, the OPT record of a question and its answer

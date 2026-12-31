@@ -35,7 +35,7 @@ struct thermometer {
       }
       if (fin) // a new stream's send ring takes the six bytes whole
         (void)c.write(e.stream, std::as_bytes(std::span(std::string_view("21.5 C"))),
-                      vtr::io::write_option::flush_and_shutdown_write);
+                      vtr::io::flush | vtr::io::end);
     }
   }
 };
@@ -58,7 +58,7 @@ struct asker {
       stream = *opened;
       // A new stream's send ring takes the twelve bytes whole, and the FIN with them.
       (void)c.write(*stream, std::as_bytes(std::span(std::string_view("temperature?"))),
-                    vtr::io::write_option::flush_and_shutdown_write);
+                    vtr::io::flush | vtr::io::end);
     }
     std::array<std::byte, 256> got{};
     bool fin = false;

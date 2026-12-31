@@ -79,7 +79,7 @@ public:
   task<bool> say(std::string text) {
     auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
     out.set_region(0, static_cast<std::uint32_t>(text.size()));
-    const auto sent = co_await stream_->write(std::move(out), {}, io::write_option::flush);
+    const auto sent = co_await stream_->write(std::move(out), {}, io::flush);
     co_return sent.status.has_value();
   }
   // What comes until the server closes (then `closed`) or is silent for `patience`.
