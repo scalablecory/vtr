@@ -20,7 +20,8 @@ order, and a line for each open phase. Last updated: 2026-12-28.
 **M6, the first performance loop** (phases 12r and 16; the owner's request is [the
 benchmarking round](plan/briefs/benchmarking-round.md)). The suite is being finished on
 the Windows PC; the Linux lead is woken when phase 16's item 12 is there. While M6 waits
-for anything, M7 and M8 go on.
+for anything, M7 and M8 go on. After the suite: Hyper-V on all cores evenly, then the
+[flush levels](plan/adhoc/phase-16-details.md) (the owner, 2026-12-31).
 
 ## What waits for the owner
 
@@ -29,7 +30,6 @@ work goes on. The items are in each phase's "The owner's part".
 
 | What | Unlocks | Phase |
 |---|---|---|
-| A port and a firewall rule from the Hyper-V machine to the database | vtr's database rows on Hyper-V | 16 |
 | More than 8 processors in the Hyper-V runner | Hyper-V on every core | 16, 13g |
 | When the suite may have the whole PC | Numbers above 4 threads | 16 |
 | A look at the website, another browser, a phone, a printer | Those checks of the site and the printer finder | 12q, 12m, 12l |

@@ -236,6 +236,16 @@ small again, and one core gains too. Done when the same crowd loses nothing with
 
 ## Core 0 of an image on several cores
 
+The owner, 2026-12-31: "After the benchmark, next steps is vtr hyper-v multicore using all
+cores evenly, and the new richer flush semantics. Ensure the flush semantics you use are
+documented along the way." The flush levels are "Writes in the largest packets, and in
+batches" below.
+
+The design for Hyper-V is decision 0292, proposed: a channel of the card for each core. A
+probe image asks the host first how many channels it gives, whether it hashes UDP's ports,
+and whether it uses a processor of its own for each; nothing else is built when the answers
+are bad.
+
 The shop's image on 4 cores, `browse` over HTTP/3 with 2,000 connections, 5 s, KVM and
 QEMU's Intel card (one run on a computer in use, 2026-12-30): core 0 was busy for 88.5 % of
 the time, the others for 7.7, 7.9 and 7.5 %. Core 0 has the card, so it copies every frame
