@@ -6,19 +6,34 @@
 - Governs: `hal/hyperv/`, `hal/hyperv-board/`, `libraries/net/net-config/`,
   `libraries/net/netstack/`
 
-Nothing here is built or measured. **[D]** is in a document of Microsoft's, **[L]** only
-seen in Linux 6.12's driver, **[O]** only seen in Microsoft's OpenVMM, which is not
-Hyper-V.
+**[D]** is in a document of Microsoft's, **[L]** only seen in Linux 6.12's driver, **[O]**
+only seen in Microsoft's OpenVMM, which is not Hyper-V. **[M]** was measured on a real
+Hyper-V on 2026-12-31, on one computer ("Evidence").
 
 ## Context
 
 The owner, 2026-12-31: "After the benchmark, next steps is vtr hyper-v multicore using all
 cores evenly". With 4 processors core 0 is busy for 87 to 94 % while the machine uses 41
 to 55 % (`plan/adhoc/phase-16-details.md`, "Core 0 of an image on several cores"). So each
-other core is at 24 % (HTTP/1.1) to 43 % (HTTP/3), if both columns are of one moment. No
-trace says what core 0 does with the difference.
+other core is at 24 % (HTTP/1.1) to 43 % (HTTP/3), if both columns are of one moment.
 
-**Where a frame goes today.** `NV` is `hal/hyperv/src/netvsc_data.cpp`, `CC` and `CR` are
+**What core 0 does with the difference is wake the others, not copy for them [M].** With 4
+processors under load the interrupt that wakes another core took 23 to 47 % of core 0's
+time, 42,000 to 67,000 cycles each (12 to 20 us), 14,000 to 36,000 times a second. All its
+work on their frames together (two copies, the look-up, the hand-over) took 2 to 6 %. A
+channel for each core ends the interrupts for received frames, as the host then wakes each
+core itself; that is what this design saves.
+
+A cheaper interrupt saves some of it on a card with one queue too. This host has no x2APIC
+and recommends MSRs of its own in the place of the APIC's memory-mapped registers; with
+them the interrupt took 27,000 and 29,000 cycles, against 49,000 and 44,000 without (the
+middle of each run's loaded spans, two runs each by turns, on a PC in use), and 21 and
+26 % of core 0's time, against 36 and 32 %. The requests answered did not rise: the one
+channel is the limit there. Why one MSR write still costs so much is not known. It goes to
+a core that has halted, which the host then has to start; that may be it.
+
+**Where a frame goes today** (as of 79eacb323). `NV` is
+`hal/hyperv/src/netvsc_data.cpp`, `CC` and `CR` are
 `core_card.hpp` and `crew.hpp` in
 `libraries/net/net-config/include/vtr/net_config/detail/`.
 
@@ -39,8 +54,8 @@ trace says what core 0 does with the difference.
 | signal the host, if it had read all: a hypercall | `vmbus_channel.cpp:53` | core 0 |
 | "sent" comes back, the buffer is free | `on_completion` NV:322 | core 0 |
 
-So a frame of another core costs core 0 two copies in and one out, and all the driver's
-work.
+So a frame of another core costs core 0 two copies in and one out, all the driver's work,
+and the wake-up, which costs several times as much as the copies together.
 
 **How the host spreads frames.** A device has a first channel and, when asked for (NVSP
 message 133), up to so many more, offered as channels of the same instance with numbers
@@ -49,12 +64,16 @@ SynIC gets its interrupts **[L]**; the SynIC is each processor's own **[D]**.
 
 - **Received:** the guest gives the switch a key of 40 bytes, the kinds of hash and a
   table by `OID_GEN_RECEIVE_SCALE_PARAMETERS`. The hash is Toeplitz's; its lowest bits
-  choose the table's entry **[D, for network cards]**. That the switch takes this OID over
-  RNDIS, and that an entry is a channel's number and not a processor's, is **[L, O]**.
+  choose the table's entry **[D, for network cards]**. The switch takes this OID over
+  RNDIS, and an entry is a channel's number and not a processor's **[L, O, M]**. To set a
+  table took it 8 to 15 ms **[M]**.
 - **TCP** is hashed by addresses and ports, a fragment by the addresses alone **[D]**.
+  Each of some 25 million TCP frames came to the channel that our own hash names **[M]**.
 - **UDP** has kinds of its own **[D]**. Linux does not ask for them, and OpenVMM does not
-  offer them **[L, O]**. Without them UDP is hashed by the addresses **[D]**: then all
-  HTTP/3 of one client address, so of the whole load tool, comes to one channel.
+  offer them **[L, O]**, and this host says that it has none. Yet it spread UDP by the
+  ports, whether they were asked for or not **[M]**: one client address, 64 ports. A host
+  that goes by the addresses **[D]** would bring all HTTP/3 of one client address, so of
+  the whole load tool, to one channel.
 - **What is no IP** has no hash and goes to a default **[D]**, thought to be the first
   channel.
 - **Sent:** the guest chooses the channel. The host sends a table of 16 entries as advice
@@ -63,18 +82,24 @@ SynIC gets its interrupts **[L]**; the SynIC is each processor's own **[D]**.
 - Control messages go over the first channel only **[O]**. A received packet is given back
   on the channel on which it came **[L]**.
 
-**What could make this fail, or slower than today** (listed before the design):
+**What could make this fail, or slower than today** (listed before the design, and what
+the measurements said of it):
 
-1. HTTP/3 stays on one channel, for want of a hash of UDP's ports.
+1. HTTP/3 stays on one channel, for want of a hash of UDP's ports. Not on this host.
 2. The host serves all channels on one of its processors: then our cores are even, and the
-   way to the machine is as full as today, at some 95,000 packets a second.
+   way to the machine is as full as today. Not so: each channel had a processor of its
+   own, and two channels carried 1.7 to 1.8 times what one did.
 3. The switch wants its own table followed for sending, and is slower or reorders without.
+   Neither in a way that decides anything ("Evidence").
 4. Less batching: a ring of a quarter of the traffic is empty more often, so there are
    more signals and interrupts for each packet. A core that sleeps has its own wake-ups.
-5. The load tool is the next limit: it was at 60 to 89 % already.
+   This is so: at one rate Windows' deferred work rose from 67 to 73 % of a processor with
+   one channel to 91 to 101 % with two and 122 % with four.
+5. The load tool is the next limit: it was at 60 to 89 % already. With 4 channels no
+   processor of Windows' was over 71 %, so that is likely where that number ends.
 6. A hash is not even: with 128 connections the fullest core has some 1.16 times the mean
-   on 4 cores and 1.33 on 8; with 512 it is 1.08 and 1.17 (normal approximation). Today's
-   has the same fault.
+   on 4 cores and 1.33 on 8; with 512 it is 1.08 and 1.17 (normal approximation). Seen
+   with 128 on 4: 1.06 and 1.09. Today's has the same fault.
 7. The receive buffer is one for all channels and the host divides it **[O]**: with eight,
    today's 1 MiB is some 64 frames for each, and a burst is lost.
 8. A core that computes keeps its own channel full, where core 0 would have emptied it.
@@ -87,7 +112,9 @@ SynIC gets its interrupts **[L]**; the SynIC is each processor's own **[D]**.
 - **1.** The adapter is divided. The *adapter* (start, stop, control messages, keepalive,
   address, link) stays with the bus on core 0. A *lane* is one channel with its rings, its
   slots for frames sent and received and its counts. It belongs to one core, which alone
-  reads and writes it. Core 0 has the first channel's lane.
+  reads and writes it. Core 0 has the first channel's lane. There is one channel for each
+  core and never more, though the host gave 8 to a machine of 2: with 8 on 4 cores it
+  spent more of its own time and answered no more.
 - **2.** Core k receives from its lane and sends on it. Its frames cost one copy in and
   none out, as core 0's do today; core 0 does nothing for them. The buffers are core k's,
   and come back to it on the same lane.
@@ -99,7 +126,7 @@ SynIC gets its interrupts **[L]**; the SynIC is each processor's own **[D]**.
   it on as core 0 does today (`finds`), and counts it. For TCP that count is to stay
   near 0. A frame for a connection that the core knows needs no hash.
 - **5.** A core sends on its own lane always, against the host's table if need be. So the
-  order within a flow holds. Measurement 3 can change that.
+  order within a flow holds. Measurement 3 found no reason to follow the table.
 - **6.** With fewer channels than cores, core k uses lane `k % channels` for what it
   receives, through the inbox, and sends through a ring to that lane's core. With one
   channel, or a host that refuses, that is today's way, by today's code.
@@ -123,10 +150,11 @@ SynIC gets its interrupts **[L]**; the SynIC is each processor's own **[D]**.
 
 - **8.** Fragments, ARP and the rest go to core 0 even when they come to core k. So the
   memory of parts, the check of the address and the lease stay in one place.
-- **9.** HTTP/3 without a hash of ports: the core with the busy channel copies from the
-  receive buffer straight into the owner's inbox, two copies and not three. Sending needs
-  no help. The owner checks the frame in its own copy, since the host can change the
-  original.
+- **9.** On a host that spreads UDP by the addresses alone, item 4 passes HTTP/3's frames
+  on, correctly and with today's cost, and `passed` counts them. This host spreads by the
+  ports, so nothing faster is built. Were such a host to matter: the core with the busy
+  channel copies from the receive buffer straight into the owner's inbox, two copies and
+  not three, and the owner checks the frame in its own copy.
 
 **The start**
 
@@ -207,13 +235,13 @@ here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
 
 | Step | Test | On Hyper-V | Worth it when |
 |---|---|---|---|
-| 1. A probe image: capabilities, channels, table, frames for each channel | none, not kept | measurements 1 to 4 | two channels at least, and TCP to where our hash says: else stop here |
-| 2. Toeplitz and the table in `netstack`; ports for what a core opens | Microsoft's published values; beside a plain bit-by-bit one; fuzz | | not above SipHash's time |
+| 1. A probe image: capabilities, channels, table, frames for each channel | none, not kept | measurements 1 to 4, 7: done | two channels at least, and TCP to where our hash says: both so |
+| 2. Toeplitz and the table in `netstack` | Microsoft's published values; beside a plain bit-by-bit one; fuzz | | not above SipHash's time |
 | 3. `netvsc` into adapter and lane, a move | today's tests, unchanged | | +0 bytes on one core |
 | 4. The simulated host with N channels: refuses, gives fewer, late or never, ignores the table, no UDP kinds, takes one away | each as a case with its fault planted | | |
 | 5. The driver with N lanes on that host | the packet contract on each lane; each row of the waits; random machines with "no memory back while the host may write" | | |
-| 6. SynIC on each core, `core_card` with lanes, fewer channels than cores | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
-| 7. Item 9, if measurement 2 says no | the same with UDP by addresses | HTTP/3's row | core with the channel at most 1.15 of the mean |
+| 6. SynIC on each core, `core_card` with lanes, fewer channels than cores; ports for what a core opens, which have their first user here | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels, no more than cores: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
+| 7. A faster way for item 9 | | | falls away: the host spreads UDP by its ports |
 | 8. The signal once a pass, with the flush levels | signals counted in the model | exits for each packet | P50 of one connection not above today's |
 
 **The number that decides** (step 6, at 2, 4 and 8 processors, for `cached-queries`, `me`
@@ -224,25 +252,17 @@ alone: the load tool or the way may be full first. On one core, nothing changes.
 
 ## What is not known
 
-The lead runs these; 1 to 4 are the probe's, before any other step.
+Seven questions were asked before the first step; "Evidence" has the answers. Open:
 
-1. **How many channels does this switch give a vtr machine of 2, 4 and 8 processors?** The
-   answer to the capabilities (queues, table size, kinds of hash) and to a request for 7.
-   Known: a Linux machine with 2 processors on this host and switch got two queues.
-2. **Does it hash UDP's ports?** Set the table with UDP's kinds and count frames for each
-   channel, from one address with 64 ports. Again without them.
-3. **Is another channel than the host's table names slower for sending?** The same frames,
-   on the table's channel and on another: packets a second, Windows' processor time, and
-   order.
-4. **Does the host use a processor for each channel?** Windows' interrupt and deferred
-   time of each processor with 1, 2 and 4 channels, at one rate that one channel can
-   carry. And the packets a second at which each is full.
-5. **What does core 0 do today?** Its cycles by part (read, copy, hash, wake, signal),
-   once at 4 processors: how much the design can save.
-6. **Are the load tool's ports spread evenly by the hash?** Connections for each core, at
-   128 and 512. Ports in a row can come out more even than chance, or less, by the key.
-7. **Does a frame come before the filter is set?** The probe counts them. Item 12 rests on
-   it.
+- **A machine of 8 processors** with 8 channels, one for each. The probe had 8 channels on
+  2 and 4 processors alone.
+- **Another host.** All of it is one computer, one build of Windows and its internal
+  switch. A physical network card behind the switch can spread UDP otherwise, or give
+  fewer channels. The driver asks and counts, and assumes neither.
+- **IPv6.** The host names it among its kinds of hash; no frame of it was sent.
+- **512 connections:** how even the hash is. Seen: 128, once at each rate, one key.
+- **Why an interrupt to a halted core costs 27,000 cycles** where a core still wakes
+  another: for the frames of item 8, and a card with one queue.
 
 ## Consequences
 
@@ -260,7 +280,40 @@ The lead runs these; 1 to 4 are the probe's, before any other step.
 
 ## Evidence
 
-None yet. Read on 2026-12-31: Microsoft's "RSS Hashing Types", "RSS Hashing Functions",
+**Measured on 2026-12-31** by a probe image on a real Hyper-V (Windows build 26300, a
+Ryzen 9 5950X), which answers HTTP/1.1 without a stack, and by cycle counters in the
+shop's image. Neither is kept. The load came from the same computer, one run of 9 s
+each.
+
+1. *Channels.* The host names 64 queues, a table of 128 entries, and hashes of TCP over
+   IPv4 and IPv6, none of UDP. Of 7 further channels asked for it gave 7, to 2 processors
+   and to 4, all open 30 ms after the start.
+2. *UDP's ports.* From one address and 64 ports the datagrams came to all 8 channels, by
+   the hash of addresses and ports, with UDP's kinds asked for and without.
+3. *Sending against the host's table,* 8 channels on 4 processors, by turns, requests a
+   second. One frame for an answer: 157,435 and 157,196, by the table 162,335 and 161,485.
+   Two frames: 163,642 and 164,850, by the table 152,474 and 153,923. Acknowledgments that
+   repeated the last one: 152 and 13 against 7 and 2, of some 2.8 million frames; in the
+   first run 60 requests came again.
+4. *Windows' processors.*
+
+   | Channels | At 40,000 requests a second: Windows' deferred work, of one processor | The most: requests a second |
+   |---|---|---|
+   | 1 | 73 % (2 processors), 67 % (4) | 102,508 and 101,847; one Windows processor full |
+   | 2 | 91 %, 101 % | 182,300 and 170,408; two nearly full |
+   | 4 | 122 % (4) | 178,214; none over 71 % |
+   | 8 | not run | 157,196 to 162,335 |
+
+5. *Core 0 of today's image,* 4 processors, 58 spans of two seconds under load: "Context"
+   has the parts. A signal to the host by hypercall took 4,600 to 12,000 cycles.
+6. *Evenness,* 128 connections on 4 channels: the fullest had 1.06 and 1.09 of the mean.
+7. *Before the filter* came 13 packets, none of them a frame. Before the first table, all
+   came to the first channel. A new table took 8 to 15 ms, and after each the host sent a
+   new table for sending.
+
+The adapter's end with 8 channels took 60 ms, and the machine started again after it.
+
+**Read** on 2026-12-31: Microsoft's "RSS Hashing Types", "RSS Hashing Functions",
 "Introduction to Receive Side Scaling" and `NDIS_RECEIVE_SCALE_PARAMETERS`; Linux v6.12's
 `drivers/net/hyperv`, `drivers/hv/channel_mgmt.c`, `drivers/hv/channel.c` and `vmbus.rst`;
 OpenVMM's `netvsp/src/lib.rs`. No document of Microsoft's on the NVSP messages was found.

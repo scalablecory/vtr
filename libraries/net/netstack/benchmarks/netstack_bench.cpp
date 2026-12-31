@@ -8,6 +8,7 @@
 #include <vector>
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/net/receive_spread.hpp>
 #include <vtr/net/segmentation.hpp>
 #include <vtr/net/stack.hpp>
 #include <vtr/net/steering.hpp>
@@ -199,17 +200,27 @@ BENCHMARK("netstack: UDP 64-byte datagram out (IPv4, UDP checksum, transmit)", n
 
 // Flow steering (net/steering.hpp): the classification every received frame of a
 // multiqueue composition takes, here a TCP segment to a service port among four cores.
-BENCHMARK("netstack: steer a TCP frame (4 cores)", n) {
+template <class Rule>
+void steer_tcp(std::uint64_t n, const Rule& rule) {
   tcp::segment s;
   s.source_port = 40000;
   s.destination_port = 80;
   s.flags = tcp::flag::ack;
   const auto f = tcp_frame(s);
-  const net::flow_steering st{random::key{3, 4}, 4};
   for (std::uint64_t i = 0; i < n; ++i) {
     bench::do_not_optimize(f.data());
-    bench::do_not_optimize(net::steer(st, f).core);
+    bench::do_not_optimize(net::steer(rule, f).core);
   }
+}
+BENCHMARK("netstack: steer a TCP frame (4 cores)", n) {
+  steer_tcp(n, net::flow_steering{random::key{3, 4}, 4});
+}
+// The same by the rule of a card that spreads frames itself (net/receive_spread.hpp).
+BENCHMARK("netstack: steer a TCP frame by a card's hash (4 cores)", n) {
+  net::receive_spread::key_type key;
+  for (std::size_t i = 0; i < key.size(); ++i)
+    key[i] = static_cast<std::byte>(i * 73 + 41);
+  steer_tcp(n, net::receive_spread(key, 4));
 }
 
 // Software segmentation (net/segmentation.hpp, what the simulated offload device runs):
