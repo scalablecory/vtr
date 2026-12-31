@@ -335,10 +335,8 @@ int measure_shares(const load::options& what, const bench& on) {
         result.seconds = at.seconds;
         result.connections = at.connections != what.connections ? at.connections : 0;
         failed = failed || result.failed || (!result.missing.empty() && !result.by_way);
-        if (on.loads != nullptr) {
+        if (on.loads != nullptr)
           on.loads->back().share_moves = found.moves;
-          failed = failed || (on.machine && on.loads->back().failed);
-        }
         if (result.by_way) {
           say("  " + std::to_string(wanted) + " % is " + result.missing + ".\n");
           if (on.loads != nullptr) { // they are no numbers of this share

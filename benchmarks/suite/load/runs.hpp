@@ -24,7 +24,8 @@ void complain(const std::string& text);
 
 // One run of all threads, to look for a rate, measured after `settles` seconds of the same load:
 // its connections are new, and the server that warmed up has to get used to them. Up to three
-// times, until a machine tells its work in time. Throws: as warm(); std::runtime_error, with a line
+// times, until a machine tells its work in time; what else was wrong with a try that was made again
+// is in outcome::dropped. Throws: as warm(); std::runtime_error, with a line
 // for the person, when it asked for more cold sessions of the shop than there are.
 [[nodiscard]] outcome one_look(const options& look, const bench& on, std::uint64_t seed,
                                std::uint32_t settles);

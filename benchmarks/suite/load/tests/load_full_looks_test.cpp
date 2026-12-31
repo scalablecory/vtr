@@ -85,10 +85,13 @@ TEST_CASE("load: a look with silent, missing or wrong answers cannot be believed
            "connections ended with an error in a look at it");
   CHECK_EQ(unsure_by([](auto& one) { one.seen.broke_rules = 1; }),
            "connections ended with an error in a look at it");
-  // As many as a rate that was held may have.
-  CHECK_EQ(unsure_by([](auto& one) { one.seen.wrong_status = 4'000; }), "");
-  CHECK_EQ(unsure_by([](auto& one) { one.seen.wrong_status = 4'001; }),
-           "4,001 of the 200,000 requests of a look at it went wrong");
+  // One is enough, though a program may have two in a hundred at a rate that it holds.
+  CHECK_EQ(unsure_by([](auto& one) { one.seen.wrong_status = 1; }),
+           "1 of the 200,000 requests of a look at it went wrong");
+  CHECK_EQ(unsure_by([](auto& one) { one.seen.wrong_status = 2'000; }),
+           "2,000 of the 200,000 requests of a look at it went wrong");
+  // Of a try before this one, which was told of too late.
+  CHECK_EQ(unsure_by([](auto& one) { one.dropped = "that"; }), "that");
 }
 
 TEST_CASE("load: the look that failed says why, and the longer one how much the machine can do") {

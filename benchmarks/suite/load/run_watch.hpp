@@ -80,6 +80,7 @@ struct outcome {
   server_work work;            // when there is a share
   bool said_late = false;      // there is none, since a machine told its work too late, or never
   std::string no_share;        // why there is none, of a server that is seen
+  std::string dropped;         // of the tries that one_look() made again: why one is unsound()
   // Of the databases' processors, the same, and of their threads the busiest, as of one processor.
   std::optional<double> databases_share;
   double databases_busiest = 0;

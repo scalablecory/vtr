@@ -686,10 +686,8 @@ bool queued(const tally& all, const options& what) noexcept {
   return static_cast<double>(all.latency.within(500).time.ns) * what.rate > 1e9 * places;
 }
 
-bool few_wrong(const tally& seen) noexcept { return seen.went_wrong() * 50 <= seen.asked; }
-
 bool keeps_up(const tally& seen, const options& what, bool machine) noexcept {
-  return held(seen) && few_wrong(seen) && !(machine && queued(seen, what));
+  return held(seen) && seen.went_wrong() * 50 <= seen.asked && !(machine && queued(seen, what));
 }
 
 std::string unsound(const tally& seen, std::size_t connections) {
@@ -703,7 +701,7 @@ std::string unsound(const tally& seen, std::size_t connections) {
     return with_commas(seen.silent) + of_all + "never had an answer in a look at it";
   if (seen.unanswered != 0)
     return with_commas(seen.unanswered) + of_asked + "never had an answer";
-  if (!few_wrong(seen))
+  if (seen.went_wrong() != 0)
     return with_commas(seen.went_wrong()) + of_asked + "went wrong";
   if (seen.broken_off != 0 || seen.broke_rules != 0)
     return "connections ended with an error in a look at it";
@@ -889,9 +887,8 @@ std::string report(const options& what, std::size_t threads, bool same_content,
 std::string missed_by_the_way(const options& what, std::size_t threads, std::span<const tally> runs,
                               const server_use& server) {
   const doubts in = doubts_of(what, threads, runs, server);
-  const bool sound = std::ranges::all_of(runs, [&](const tally& each) {
-    return unsound(each, what.connections).empty() && each.went_wrong() == 0;
-  });
+  const bool sound = std::ranges::all_of(
+      runs, [&](const tally& each) { return unsound(each, what.connections).empty(); });
   if (!sound || !in.way || !in.queued || !(in.share_moved || in.rate_not_held) ||
       in.share >= what.server_cpu.front() / 100.0)
     return "";
