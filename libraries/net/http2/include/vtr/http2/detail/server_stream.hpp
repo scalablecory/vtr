@@ -179,6 +179,8 @@ public:
     while (!data.empty()) {
       if (failed_)
         co_return false;
+      if constexpr (roomy)
+        co_return co_await put_text(data);
       if (dropped()) { // HEAD, or a status without content: counted, not sent
         written_ += data.size();
         co_return true;
@@ -204,8 +206,37 @@ public:
       co_return false;
     if (level == io::more)
       co_return true;
+    if constexpr (roomy) { // it is in the list, behind which nobody need wait
+      text_ = {};
+      ask_to_send();
+      co_return true;
+    }
     co_return co_await flush();
   }
+  // For http::room_stream: whether this response gives rooms. Who asks without having said that
+  // the handler takes them would hear "no" in silence, so the question doesn't compile then.
+  static consteval bool gives_rooms() noexcept {
+    static_assert(
+        roomy || requires { one::takes_rooms; },
+        "http::room_stream asked of a response whose handler doesn't say that it takes "
+        "rooms: let the other stream() take `http::plain_stream auto& out`, or say "
+        "`static constexpr bool takes_rooms = true;` in the handler (vtr/http/room.hpp)");
+    return roomy;
+  }
+  // A buffer to fill, at once or when one of the four on their way is sent (write_timeout at
+  // most without one sent: the stream is then reset). Empty when the response has ended or
+  // failed, or has no body and its head has gone; refused memory fails it, as a write's does.
+  // Any number of tasks may ask, and get theirs in turn.
+  [[nodiscard]] auto send_room() noexcept {
+    static_assert(roomy, "send_room(): the handler's stream() says that it takes rooms: "
+                         "`http::room_stream auto& out` (vtr/http/room.hpp)");
+    return room_awaiter(*this);
+  }
+  // Takes the slice and puts it at the end of the body, without waiting. It goes to the client
+  // now with io::write or io::flush, and by itself when a buffer's worth is there. False when the
+  // response has ended or failed. The awaited writes go in one order with these.
+  bool write(http::slice&& piece, io::write_level level = io::more) noexcept
+    requires(roomy);
   // As write(span): the bytes are copied (HTTP/2's DATA is written into the connection's
   // output buffer in any case).
   vtr::task<bool> write(vtr::lease piece) {
@@ -214,13 +245,24 @@ public:
   vtr::task<bool> write_borrowed(std::span<const std::byte> data) {
     co_return co_await write(data);
   }
-  // Hands what is buffered (and the head, the first time) to the connection.
+  // Hands what is buffered (and the head, the first time) to the connection. With rooms, any
+  // number of tasks may flush at the same time. For before finish(), whose own answer says
+  // whether the response went: a flush after it may say false though all arrived.
   vtr::task<bool> flush() {
     if (failed_)
       co_return false;
-    if (c_->body.head_sent && (pending_.empty() || pending_.size() == 0))
-      co_return true;
-    co_return co_await post(false);
+    if constexpr (roomy) {
+      text_ = {};
+      // `resp` may hold a slice that nobody has asked for yet: behind one that was cut. A closed
+      // list is empty too, whatever was in it.
+      if (c_->body.head_sent && rooms().empty() && c_->resp.size() == 0 && !rooms().closed())
+        co_return true;
+      co_return co_await hand_over();
+    } else {
+      if (c_->body.head_sent && (pending_.empty() || pending_.size() == 0))
+        co_return true;
+      co_return co_await post(false);
+    }
   }
   // Ends the response (END_STREAM). A declared length not met resets the stream instead,
   // as abort().
@@ -230,11 +272,20 @@ public:
     finished_ = true;
     if (failed_)
       co_return false;
-    // A failure's answer may hold buffers past pending_ (answer_with): they count, and are
-    // posted after it, the last with the end.
+    if constexpr (roomy) {
+      text_ = {};
+      // A read still fills a part of it: not whole. Of a closed list nothing is sent (an answer
+      // of failure_response has taken its place).
+      if (rooms().reads() != 0 && !rooms().closed() && !dropped()) {
+        abort();
+        co_return false;
+      }
+    }
+    // Nothing has gone, so all that was written is known: also what a HEAD dropped, whose
+    // length is its GET's (RFC 9110 8.6), and the buffers of a failure's answer past pending_
+    // (answer_with), which are posted after it, the last with the end.
     if (!c_->body.head_sent && content_length == unknown_length)
-      content_length =
-          (pending_.empty() ? 0 : pending_.size()) + more_.size(http::response_more::part::body);
+      content_length = written_;
     if (content_length != unknown_length && written_ != content_length && !dropped()) {
       abort();
       co_return false;
@@ -254,6 +305,8 @@ public:
     finished_ = true;
     failed_ = true;
     pending_.reset();
+    if constexpr (roomy)
+      rooms().close();
     c_->body.reset = true;
     s_->wake();
   }
@@ -291,9 +344,28 @@ private:
       c_->body.reset = true;
     else
       c_->body.answer = 503;
+    if constexpr (roomy)
+      rooms().close();
     s_->wake();
     return fail();
   }
+
+  // The rooms of a handler that takes them (detail/server_rooms.hpp).
+  class room_awaiter;
+  friend class room_awaiter;
+  auto& rooms() const noexcept { return c_->body.rooms; }
+  [[nodiscard]] bool takes_no_more() const noexcept;
+  // A room now; empty when the response takes no more or its memory refused (it then failed).
+  [[nodiscard]] http::room next_room() noexcept;
+  vtr::task<http::room> wait_for_room();
+  [[nodiscard]] bool nobody_reads() const noexcept;
+  vtr::task<bool> hand_over();
+  void give_up() noexcept; // resets the stream: a wait ran out
+  // What is written goes now, whatever its level said.
+  void ask_to_send() noexcept;
+  // Puts an admitted slice at the end; false when the response takes no more.
+  bool put(http::slice piece, io::write_level level) noexcept;
+  vtr::task<bool> put_text(std::span<const std::byte> data);
   // The handler threw before its head (stream_failed): what it set and wrote is replaced by
   // the answer its failure_response wrote into `rs`, the body in `rb`, as if written whole
   // and not yet finished (finish() declares its length).
@@ -319,10 +391,20 @@ private:
     accepted_ += n;
     return true;
   }
+  [[nodiscard]] io::cancel_token post_stop() const noexcept {
+    if constexpr (roomy)
+      return {};
+    else
+      return stop_;
+  }
   // Hands `pending_` (perhaps empty; `end`: the response's last) to the loop, and waits
-  // until it is taken, up to write_timeout.
+  // until it is taken, up to write_timeout. With rooms only finish() posts, and its wait does not
+  // hear the stop: the handler has returned, and its answer goes (detail/server_rooms.hpp).
   vtr::task<bool> post(bool end) {
     pulled_state& q = c_->body;
+    if constexpr (roomy)
+      if (q.rooms.abandoned()) // the connection has ended: no loop takes it
+        co_return fail();
     q.posted = std::move(pending_);
     q.end = end;
     q.posting = true;
@@ -331,12 +413,12 @@ private:
     const time::instant until = s_->t_->now() + s_->cfg_->write_timeout;
     while (q.posting) {
       {
-        io::linked_cancel_source woken(stop_);
+        io::linked_cancel_source woken(post_stop());
         q.writer = &woken.source();
         co_await io::pause_until(*s_->t_, until, woken.token());
         q.writer = nullptr;
       }
-      if (q.posting && (stop_.requested() || s_->t_->now() >= until)) {
+      if (q.posting && (post_stop().requested() || s_->t_->now() >= until)) {
         q.posting = false;
         q.posted.reset();
         q.reset = true; // a response that cannot go on is reset, not left cut short
@@ -353,6 +435,8 @@ private:
   stream_ctx* c_; // valid while the stream's task runs
   io::cancel_token stop_;
   vtr::lease pending_; // what is written and not yet handed to the loop
+  // The room that text goes into, while it gathers.
+  [[no_unique_address]] std::conditional_t<roomy, http::room, no_rooms> text_{};
   prepared_view h2_{};
   std::uint64_t accepted_ = 0, written_ = 0;
   bool finished_ = false, failed_ = false;
@@ -582,6 +666,8 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
   io::linked_cancel_source handler_stop(stop); // the server's, or a reset of its stream
   c.run.stop = &handler_stop.source();
   body_reader reader(self, c, handler_stop.token());
+  if constexpr (roomy)
+    c.body.rooms.open(c.arena.memory());
   response_stream out(self, c, handler_stop.token());
   c.body.out = &out;
   // threw: and not answered by failure_response (stream_failed), which goes on as a response
@@ -631,6 +717,8 @@ detail::stream_run server_connection<Stream, Timers, Handler, Storage>::run_stre
     }
   }
   q.out = nullptr;
+  if constexpr (roomy)
+    out.text_ = {}; // of a failed response: this frame may stay until the connection has closed
   co_await end_of_run{&self, &c};
 }
 
@@ -646,6 +734,10 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
   // What the handler wrote and did not hand on goes back first, so its buffer can take
   // the answer.
   out.pending_.reset();
+  if constexpr (roomy) {
+    out.text_ = {};
+    q.rooms.close();
+  }
   vtr::lease rb = resp_pool_->try_acquire();
   if (rb.empty()) {
     ++stats_->no_response_buffer;
@@ -660,6 +752,7 @@ bool server_connection<Stream, Timers, Handler, Storage>::stream_failed(
     return false;
   out.answer_with(rs, std::move(rb));
   q.status = 0; // the answer stands over a failed body's status (run_streaming)
+  q.answer = 0; // and over a refused buffer's 503 (no_buffer): one answer, not two
   return true;
 }
 
@@ -678,6 +771,8 @@ void server_connection<Stream, Timers, Handler, Storage>::reset_response(stream_
   c_->reset(c.id, error_code::internal_error);
   c_->set_pending(c.id, 0, false);
   c.resp.reset();
+  if constexpr (roomy)
+    c.body.rooms.close();
   c.request_done = true;
   c.sent = wake_.outlived = true;
 }
@@ -690,6 +785,9 @@ void server_connection<Stream, Timers, Handler, Storage>::take_posts() noexcept 
     pulled_state& q = c.body;
     if (q.reset && !c.sent)
       reset_response(c);
+    if constexpr (roomy)
+      if (take_slices(c))
+        continue;
     if (!q.posting)
       continue;
     if (c.sent || c.answered || c.run.orphaned || q.out == nullptr) { // reset, or ended
@@ -730,7 +828,12 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
     return false; // after the flush
   // A response whose memory holds more (its trailers, or fields past inline_fields) ends in
   // fill_output (write_more), not with its head.
-  const bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
+  bool end = q.out->dropped() || (q.end && q.posted.size() == 0 && !q.out->more().holds());
+  if constexpr (roomy) {
+    if (q.out->dropped())
+      q.rooms.close(); // also what was written before the status said that there is no content
+    end = end && q.rooms.empty();
+  }
   const std::uint64_t* length =
       q.out->content_length != response_stream::unknown_length ? &q.out->content_length : nullptr;
   if (!q.out->valid_status()) {
@@ -754,6 +857,9 @@ bool server_connection<Stream, Timers, Handler, Storage>::take_head(stream_ctx& 
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
 bool server_connection<Stream, Timers, Handler, Storage>::ends_after(const stream_ctx& c) noexcept {
+  if constexpr (roomy)
+    if (!c.body.rooms.empty())
+      return false;
   if constexpr (streaming)
     return c.body.end_after;
   else if constexpr (mixed)

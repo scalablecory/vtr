@@ -210,6 +210,190 @@ Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## Write into the response's own buffer
+
+`out.write(text)` copies the text. A handler that makes its bytes itself can ask for the
+buffer instead, a **room**, and fill parts of it, its **slices**, in any order. The order
+in which they are written is the order of the page. A response that has rooms is an
+`http::room_stream`, and `co_await out.send_room()` gives one:
+
+<!-- example: examples/rooms.hpp#sketch -->
+```cpp
+// Two halves of one buffer. The order of the writes is the order of the page.
+vtr::task<void> sketch(http::room_stream auto& out) {
+  auto buf = co_await out.send_room();
+  if (!buf)
+    co_return; // the response has ended or failed: nothing to say
+  fill(buf.slice(6, 6), "first ");
+  fill(buf.slice(0, 6), "second");
+  out.write(buf.slice(6, 6), io::more);
+  out.write(buf.slice(0, 6), io::flush); // the client reads "first second"
+  buf.consume(12);
+}
+```
+
+`io::flush` sends what is written now, `io::more` lets it wait for more. `consume` says
+that these bytes are done with, and the next slice begins behind them. Without it a second
+`buf.slice(0, 6)` ends the program at that line, the first time it runs: it would write
+over the page's own text.
+
+A client that shuts its window keeps what waits for it: up to four buffers for a response,
+and one more for each further task that writes, so 64 KiB or more with buffers of 16 KiB,
+also after the handler has returned. `server_config::window_timeout` ends that; it has no
+default, and the program below sets it.
+
+One room holds many small pieces:
+
+<!-- example: examples/rooms.hpp#lines -->
+```cpp
+// Many lines from one buffer, and another buffer when it is used up.
+vtr::task<void> lines(http::room_stream auto& out, int count) {
+  constexpr std::size_t longest = 32;
+  http::room buf;
+  for (int i = 1; i <= count; ++i) {
+    if (buf.size() < longest && !(buf = co_await out.send_room()))
+      co_return;
+    http::slice line = buf.slice(0, longest);
+    const int n =
+        std::snprintf(reinterpret_cast<char*>(line.bytes().data()), longest, "line %d\n", i);
+    const auto size = static_cast<std::size_t>(n);
+    out.write(std::move(line).first(size), io::write); // only what was filled
+    buf.consume(size);
+  }
+}
+```
+
+`first(size)` cuts the slice to what was filled. **Without it the client gets the rest of
+the slice too: whatever the buffer held before, perhaps another client's page.** A Debug
+build stops at such a write.
+
+A slice can also be lent to a read, so parts of a file come from the disk at once, each
+into its place. A part is written when all in front of it are there:
+
+<!-- example: examples/rooms.hpp#file -->
+```cpp
+// A file on the disk, read in blocks. Its last bytes, fewer than a block, are in `tail`.
+struct disk_file {
+  vtr::uring::block_file blocks;
+  std::string tail;
+  [[nodiscard]] std::uint64_t in_blocks() const {
+    return blocks.geometry().block_count * blocks.geometry().block_size;
+  }
+};
+
+// Writes three parts of a file in their order, whichever is read first.
+template <class Out>
+struct in_order {
+  Out& out;
+  std::array<std::optional<http::slice>, 3> there{};
+  std::size_t next = 0;
+
+  void done(std::size_t i, http::slice&& part, std::size_t wanted, std::size_t got) {
+    if (got != wanted)
+      return out.abort(); // a hole in the file: the client must see that it is cut
+    there[i] = std::move(part).first(got);
+    for (; next < there.size() && there[next]; ++next)
+      out.write(std::move(*there[next]));
+  }
+};
+
+template <class Out>
+vtr::task<void> read_part(in_order<Out>& to, std::size_t i, http::slice into, disk_file& from,
+                          std::uint64_t at) {
+  const std::uint64_t size = from.in_blocks();
+  const std::size_t wanted = std::min<std::uint64_t>(into.size(), size - std::min(at, size));
+  std::size_t got = 0;
+  if (wanted != 0) {
+    const std::uint32_t block = from.blocks.geometry().block_size;
+    // The read has the slice's memory until it ends, also when the client leaves meanwhile.
+    const auto read = co_await from.blocks.read_blocks(
+        at / block, static_cast<std::uint32_t>(wanted / block), into.lease());
+    if (read.status)
+      got = read.buffer.size();
+  }
+  to.done(i, std::move(into), wanted, got);
+}
+
+template <http::room_stream Out>
+vtr::task<void> send_file(Out& out, disk_file& file) {
+  out.content_type = "application/octet-stream";
+  out.content_length = file.in_blocks() + file.tail.size(); // so a part forgotten is found
+  for (std::uint64_t at = 0; at < file.in_blocks();) {
+    auto buf = co_await out.send_room();
+    if (!buf)
+      co_return;
+    const std::uint32_t block = file.blocks.geometry().block_size;
+    const std::size_t part = buf.size() / 3 / block * block;
+    in_order<Out> parts{out};
+    co_await vtr::when_all(read_part(parts, 0, buf.slice(0, part), file, at),
+                           read_part(parts, 1, buf.slice(part, part), file, at + part),
+                           read_part(parts, 2, buf.slice(2 * part, part), file, at + 2 * part));
+    at += 3 * part;
+  }
+  (void)co_await out.write(file.tail);
+}
+```
+
+Three things to know:
+
+- Ask for the room after the event that it is for. A handler that holds one while it waits
+  for news holds a buffer for each quiet client.
+- When the client is slow, `send_room()` waits while four buffers are on their way. An
+  empty room means that nobody reads any further (the client has gone, it asked with HEAD,
+  or the response has failed): return. For files,
+  give the server a pool of 16 KiB buffers: four of 4 KiB are soon empty on a long line.
+- Say `out.content_length` where the size is known. A slice that was forgotten then fails
+  the response, instead of ending it as a shorter one that looks whole.
+
+The handler that serves the three. Its first `stream` asks for a response with rooms,
+which only HTTP/2 gives for now; the second answers a client of HTTP/1.1:
+
+<!-- example: examples/rooms.hpp#pages -->
+```cpp
+struct pages {
+  disk_file& file;
+
+  // For HTTP/2, whose responses give rooms.
+  vtr::task<void> stream(const http::request_head& request, auto&, http::room_stream auto& out) {
+    if (request.target == "/sketch") {
+      co_await sketch(out);
+    } else if (request.target == "/lines") {
+      co_await lines(out, 10'000);
+    } else if (request.target == "/file") {
+      co_await send_file(out, file);
+    } else {
+      out.status = 404;
+      (void)co_await out.write("ask for /sketch, /lines or /file\n");
+    }
+  }
+
+  // For HTTP/1.1, whose responses don't yet.
+  vtr::task<void> stream(const http::request_head&, auto&, http::plain_stream auto& out) {
+    out.status = 505; // HTTP Version Not Supported
+    (void)co_await out.write("These pages need HTTP/2, and this was HTTP/1.1.\n");
+  }
+};
+```
+
+`http2_rooms [FILE]` is the whole program (`examples/http2_rooms.cpp`), on this library's
+server: `web-server` doesn't take a program's own streaming handler. Asked with curl:
+
+<!-- output: examples/http2_rooms.out -->
+```text
+GET /sketch
+  first second
+GET /lines
+  10000 lines, in order: yes
+GET /file
+  1000123 bytes, the file's: yes
+GET /file eight times at once, on one connection
+  the file's bytes: 8 of 8
+GET /other
+  ask for /sketch, /lines or /file
+GET /file over HTTP/1.1
+  505 These pages need HTTP/2, and this was HTTP/1.1.
+```
+
 ## Ask several things on one connection
 
 This library's client sends a batch of requests on one connection, as many at once as the

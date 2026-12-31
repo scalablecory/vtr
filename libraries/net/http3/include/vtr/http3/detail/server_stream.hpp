@@ -175,6 +175,14 @@ public:
       return {trailers_, trailer_count_};
     return more_.fields(http::response_more::list::trailers);
   }
+  // Rooms (vtr/http/room.hpp) are HTTP/2's for now: a handler of several versions has a stream()
+  // for each.
+  template <bool Given = false>
+  http::room send_room() {
+    static_assert(Given, "send_room(): HTTP/3 gives no rooms yet: call it in a stream() that "
+                         "takes `http::room_stream auto& out`, and write text in another");
+    return {};
+  }
   vtr::task<bool> write(std::string_view s) {
     co_return co_await write(std::span(reinterpret_cast<const std::byte*>(s.data()), s.size()));
   }
@@ -277,7 +285,9 @@ private:
       return fail();
     return true;
   }
-  // finish(): the end, or the head with it when nothing went.
+  // finish(): the end, or the head with it when nothing went. A declared length stands, met or
+  // not: it is right for a response without content, which its head ends (a HEAD's is its GET's,
+  // RFC 9110 8.6), and any other was cut short.
   bool end() noexcept {
     if (finished_)
       return !failed_;
@@ -290,23 +300,22 @@ private:
     }
     if (!head_sent_ && !valid_status())
       return refuse_status();
-    if (content_length != unknown_length && written_ != content_length) {
-      if (head_sent_) {
-        abort();
-        return false;
-      }
-      content_length = written_;
-    }
+    const bool unmet = content_length != unknown_length && written_ != content_length;
     finished_ = true;
     const bool trailing = trailer_count_ != 0;
     if (!head_sent_) {
       head_sent_ = true;
       if (content_length == unknown_length)
         content_length = 0;
-      if (!self_->send_head(s, r_->stream, *this, prepared_, content_length, !trailing))
+      const bool whole = !trailing && !unmet;
+      if (!self_->send_head(s, r_->stream, *this, prepared_, content_length, whole))
         return fail();
-      if (!trailing || s.h3.response_ended(r_->stream)) // no content: trailers dropped
+      if (whole || s.h3.response_ended(r_->stream)) // no content: trailers dropped
         return true;
+    }
+    if (unmet) {
+      abort();
+      return false;
     }
     const bool ended = trailing ? s.h3.respond_trailers(r_->stream, trailers())
                                 : s.h3.respond_data(r_->stream, {}, true);

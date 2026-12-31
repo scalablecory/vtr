@@ -12,6 +12,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   requests in one write are two TLS records, not three (decision 0293). The README names a
   hazard that was there before: "A finished answer waits for a pipelined request's
   handler".
+- Added: `http::room` and `http::slice` (`room.hpp`, decision 0294). A streaming handler
+  whose `stream` takes `http::room_stream auto& out` asks its response for a buffer
+  (`co_await out.send_room()`), fills parts of it in any order, and writes them in the
+  order that the body has. Over HTTP/2 only: for HTTP/1.1 it has a second `stream` that
+  takes `http::plain_stream auto& out`, and without one its server does not compile and
+  says so. A handler that takes any `auto& out` is served as before.
+  Usage guide unchanged: `http2`'s has rooms, since only its responses give them.
 - Changed behaviour: a server ends no connection for the number of its requests, unless it
   is told to: `server_config::max_requests_per_connection` is `http::no_limit`, and was
   1000. Who counted on that sets it.

@@ -92,6 +92,23 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 
 ### The contract
 
+- **0. The handler's signature says that it takes rooms:**
+  `stream(request, body, http::room_stream auto& out)`. One that takes any `auto& out`
+  pays nothing: the list isn't in the stream's record and nothing is compiled in. That is
+  what makes "+0" true for a program that streams and takes no room. For the versions
+  without rooms a second `stream` stands beside it, with `http::plain_stream auto& out`.
+  - One case needs a flag, `static constexpr bool takes_rooms = true;`: one function for
+    every version, with the question inside,
+
+    ```cpp
+    vtr::task<void> stream(const http::request_head& request, auto& body, auto& out) {
+      if constexpr (http::room_stream<decltype(out)>) ...
+    ```
+
+    Its signature is that of a handler which never asks, and C++ shows a server no more
+    than the signature. The same holds for a pair whose second takes any `auto& out`.
+  - Both without the flag, and `send_room()` in a handler that didn't ask, don't compile,
+    and the message has the line to write. None gets "no rooms" in silence.
 - **1. `send_room()`** gives a whole buffer of the response's pool, less the 100 bytes or
   so at its front in which the counts lie. One size and no other: who writes small things
   keeps the room and goes on in it.
@@ -99,8 +116,9 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
   taken at the call, as 0119 item 2 has it for `io::stream`. So one task fills the second
   slice while the first is on its way, and calls without an await between them stay
   together, whoever else writes. False: the response has ended. `more` is the default, as
-  for a response's other writes. A slice in a variable needs `std::move`, and is gone
-  then.
+  for a response's other writes; **a buffer's worth goes by itself,** as text does, so a
+  file written with `more` doesn't wait for its end. A slice in a variable needs
+  `std::move`, and is gone then.
   - The older writes (`co_await out.write(text)`) stay, and are tasks. **One order holds
     for both:** a slice's write first puts text that is still gathered into the list, as a
     piece of its own; a text's write goes behind the slices written before it runs.
@@ -123,7 +141,8 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 - **6. Refused memory fails the response,** a refused buffer and a refused entry alike, as
   `no_buffer()` does today (`server_stream.hpp:288`): 503 before the head, a reset after
   it. The room is empty then, and the handler has only to return. So a refusal never ends
-  as a shorter answer that looks whole.
+  as a shorter answer that looks whole. A refused frame of a wait throws, and has failed
+  the response first, so a handler that catches it can't end one either.
 - **7. A write that was forgotten** is found where that costs nothing:
   - with a declared length, by `finish()`, as today;
   - when a slice's **lease is still out at a normal end**: a read runs into a response
@@ -139,7 +158,7 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 | Takes a slice over bytes that it has written, without `consume` | **panics, whether or not they have been sent.** So `for (...) { fill(buf.slice(0, n)); out.write(buf.slice(0, n)); }` stops at its second turn, on the first run, and not only when a peer is slow |
 | Writes a slice that overlaps a written one (two were taken before) | panics |
 | Fills a slice by a pointer kept from before its write | the peer may get either text. Only that body is harmed. A debug build sums a slice at its write and compares when it is sent |
-| **Writes a slice longer than what it filled,** or consumes too early and slices behind | **the peer gets what the buffer held before, perhaps another user's bytes.** `first(n)` with what the printer said is the cure, in the guide and in each example. A debug build fills a new room with `0xdd` (0251 item 6) and panics at a write that ends in eight of them, but for a slice that was read into |
+| **Writes a slice longer than what it filled,** or consumes too early and slices behind | **the peer gets what the buffer held before, perhaps another user's bytes.** `first(n)` with what the printer said is the cure, in the guide and in each example. A debug build fills a new room with a pattern made from the buffer's address and panics at a write that ends in eight bytes of it, but for a slice that was read into. Not with `0xdd` (0251 item 6): a client could send those bytes, have them echoed, and stop the program |
 | Slices, consumes or cuts past the end | panics, in release too |
 | Never writes a slice, or drops the room | those bytes aren't sent (item 7). An exception that leaves the handler fails the response, as today |
 | Writes after a reset, or after the client left | false. The list lets go at once, a read under way when it ends. Who waits is woken |
@@ -148,9 +167,16 @@ void in_order::done(std::size_t i, http::slice&& part, std::size_t want, std::si
 | Takes a room, then awaits an event | right, but it holds 4 KiB: 40 MB for 10,000 clients. The guide: **ask for the room after the event** |
 
 What a room knows of its writes is at most four stretches; those that touch are one, and
-`consume` forgets what lies in front. A fifth joins the nearest two, and a later slice of
-the gap between them panics, though it was free. That is loud, the same on each run, and
-gone with a `consume`.
+`consume` forgets what lies in front. **A handler that does nothing wrong is never
+stopped,** so with a fifth the shortest is forgotten: its bytes written a second time are
+then not found. (A fifth that joined the nearest two would accuse whoever fills the gap
+between them, which ten slices written out of order do.)
+
+**A response without a body** (HEAD, 204, 304) takes what is written as any other, so its
+handler needs no case for it. Its head goes when a body's first bytes would: at a level
+other than `more`, a `flush()`, or a buffer's worth. From then on `send_room` gives empty
+rooms and a text's write says false, as after a client that left, so a page without an end
+ends.
 
 ### Who waits, for how long
 
@@ -162,13 +188,16 @@ gone with a `consume`.
 | Who | For what | How long at most |
 |---|---|---|
 | `send_room`, four on their way | that one of them is sent. All in them is written, so no writer has to act. At the bound `more` is redeemed: the wait itself starts the sending | `write_timeout`, as `post()` today, then the response is reset. HTTP/2's `window_timeout` is off by default and isn't what ends it |
-| The second in line | the same. One is woken for each buffer that comes free | the same, from its own start |
-| `flush()`, `finish()` | that the list is with the layer below | the same |
+| The second in line | the same. One is woken for each buffer that comes free, and wakes the next when it goes, whether it took its room or was destroyed | the same, anew with each buffer that is sent: the client reads |
+| `flush()`, any number of writers at once | that the list is with the layer below: the head has gone, and the rest follows as the client's window lets it | the same |
+| `finish()` | the same. The handler's task then ends, and the list goes on without it | the same; what is left of the list is under `window_timeout`, as text's last buffer is |
 | HTTP/1.1's pass (below), one send | the stream | `write_timeout` |
 | HTTP/1.1's other writes | their turn in the pass | the sum of what is in front, each bounded |
 | HTTP/2's loop, nothing written | a write, or what else it reads | as today |
 
-All end with the stop token and with the connection. **A wake is posted,** never run
+All end with the connection, and `send_room` with the stop token too. `flush()` and
+`finish()` don't hear the stop: what a handler wrote before it returned is sent whole, its
+last word after a stop included. **A wake is posted,** never run
 inside the sender (`server_stream.hpp:7-10`). Nobody waits for memory. A connection holds
 at most what its streams hold, each four buffers and a room in hand: nothing bounds it
 further.
@@ -224,8 +253,9 @@ The shape first, and small, so that a person can use it and judge it.
 | 3. HTTP/3 | slices into the stream's ring | | the same suite and handlers. From here `web-server` offers it to every handler |
 | 4. The packet's numbers | `next_packets()` in TCP, TLS and HTTP/2; `fill()` | 0, 0 | the owner's first sentence: 8 streams with small writes, packets counted in `web_server_units_test`, with and without it |
 
-None of them needs 0293's later steps or fewer copies. The first step's code gets a fresh
-reader, before its documents.
+None of them needs 0293's later steps or fewer copies, and none of 0293's steps builds
+`next_packets()`: it is this step 4's. The first step's code gets a fresh reader, before
+its documents.
 
 **The shared suite** runs over all three versions as each arrives (step 1 over HTTP/2 on
 the simulated stream, Linux and the native stack): each row of the table of what can go
@@ -239,8 +269,8 @@ nothing.
 keeps its room), a long slice lent to TCP until its acknowledgment, a writer over the list
 without an await.
 
-**`io::send_ring`** has a `co_await room(n)` too (`send_ring.hpp`). It isn't this: one
-producer has one reservation at a time, its bytes go in the ring's order, and they are
+**`io::send_ring`** has a `co_await room(n)` too (`testing/send_ring.hpp`). It isn't this:
+one producer has one reservation at a time, its bytes go in the ring's order, and they are
 released in that order, so parts read at once or a head behind its body have no place in
 it. It would also be a whole ring for each response. Nothing uses it but its tests and one
 case of the stream contract. **Step 1 takes it out of `io` and into that contract's own
@@ -274,11 +304,33 @@ copies, or keeps the program's buffers until the acknowledgment. Not checked: hy
 
 | Question | Measurement |
 |---|---|
-| Are four buffers right? | step 1, a file with a delay to the peer: 2, 4 and 16 |
-| What does a room cost a small answer, against `write(text)`? | step 1, `insn.py`: the count, the marks and the list |
 | What does the wake cost that the first slice of an HTTP/1.1 answer posts? | step 2; if it shows, only a second slice posts it |
-| A frame for each piece costs 9 bytes: how often are pieces short? | step 1 counts; the note on copies joins them |
-| Are four stretches enough for real handlers? | step 1's users; a counter in debug builds |
+| How fast is a file on a real line and disk, where processors count too? | with step 3, over `web-server` |
+
+What step 1 answered (2026-12-31):
+
+- **Four buffers are right, when they are of 16 KiB.** 4 MiB in rooms, over the native
+  stack in a simulated network (so by no computer's load), the disk taking 0.2 ms for a
+  part, the client's window 65,535 bytes: with a line of 5 ms each way 881 ms with two
+  buffers, 680 with four and 680 with sixteen; with 40 ms, 7,041, 5,440 and 5,440. Four
+  times 16 KiB is that window, so it is full again when the client opens it. With a window
+  of 1 MiB sixteen gain 2.5% at most. **With buffers of 4 KiB four are too few there:**
+  1,070 ms and 8,521. So a pool for files has 16 KiB, as the example says.
+- **A room costs a small answer 700 to 800 instructions** more than `write(text)`, of
+  27,000 with the client and the simulated connection in them (`http2_stream_bench`), in a
+  dozen small functions. A handler of text pays nothing: rooms add no code to `hello_web`
+  or to the streaming server without them.
+- **Pieces are short only where the order is broken.** 10,000 lines from rooms take as
+  many frames as the same lines as text; the sketch's two halves take two, where text
+  takes one.
+- **Four stretches are more than the three examples need:** none ever has two, since what
+  is written next to what was written joins it. Real handlers haven't been counted.
+- **What the first code had wrong,** found by a fresh reader and shown by a test each: a
+  flush that said true with bytes unsent, a finished answer reset by a graceful stop, a
+  HEAD whose head never went, two flushes at once of which one waited for `write_timeout`.
+  The random test then had no small window, no stop and no HEAD in it. It has them now
+  (`http2_rooms_random_test.cpp`), and found one more: a buffer kept by a stopped
+  handler's frame until the connection had closed.
 
 ## Evidence
 
