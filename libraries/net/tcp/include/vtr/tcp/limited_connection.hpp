@@ -103,7 +103,6 @@ public:
   using connection::write;
   using connection::write_external;
   using connection::write_shut;
-  using connection::writer_waits;
 
   // For what only reads a connection. Its next_deadline() does not know of the limit: ask this
   // object.

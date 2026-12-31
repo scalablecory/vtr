@@ -279,10 +279,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const std::size_t n = in.u16() % sizeof buf;
       for (std::size_t i = 0; i < n; ++i)
         buf[i] = pattern(k, s[k].written + i);
-      const std::size_t taken = s[k].c.write(std::span(buf, n), more);
-      s[k].written += taken;
-      if (taken < n)
-        s[k].c.writer_waits();
+      s[k].written += s[k].c.write(std::span(buf, n), more);
       break;
     }
     case 9:

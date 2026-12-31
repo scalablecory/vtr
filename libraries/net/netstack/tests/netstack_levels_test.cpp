@@ -301,7 +301,7 @@ task<void> lends_twice(level_network& on, both_ends& at, buffer_pool& buffers, b
 }
 } // namespace
 
-TEST_CASE("netstack levels: an owned write that waits lets the promised tail before it go") {
+TEST_CASE("netstack levels: a promised tail doesn't keep out the owned write that follows it") {
   paged_buffer_pool<> buffers(8192); // first: the stack holds two of its leases to the end
   level_network on(32768);
   both_ends at;
@@ -332,7 +332,7 @@ task<void> meets_a_full_card(level_network& on, both_ends& at, bool recovers, re
   const std::uint64_t before = on.ours().stats().tcp_output_blocked;
   co_await says(other.ours, buffers, 100, io::write); // stays in the turn beside it
   co_await says(at.ours, buffers, 100, io::write);
-  co_await says(at.ours, buffers, 100, io::flush);
+  co_await says(at.ours, buffers, 1460, io::write); // fills a segment, which is refused
   saw.blocked = on.ours().stats().tcp_output_blocked - before;
   co_await says(at.ours, buffers, 100, io::write);
   co_await says(at.ours, buffers, 100, io::more);
@@ -345,8 +345,8 @@ task<void> meets_a_full_card(level_network& on, both_ends& at, bool recovers, re
   bool ended = false;
   co_await hears(other.peer, buffers, 100, heard, ended);
   if (recovers)
-    co_await hears(at.peer, buffers, 400, heard, ended);
-  CHECK_EQ(heard, recovers ? 500u : 100u);
+    co_await hears(at.peer, buffers, 100 + 1760, heard, ended);
+  CHECK_EQ(heard, recovers ? 1860u : 100u);
   at.ours.abort();
   other.ours.abort();
   (void)co_await on.ex.sleep_for(seconds(200)); // past every timer of the connections
@@ -361,11 +361,16 @@ TEST_CASE("netstack levels: a card that refuses in the middle of a turn gets all
   refused_turn saw;
   REQUIRE(on.run(meets_a_full_card(on, at, true, saw)));
   CHECK_EQ(saw.blocked, 1u);
-  // The other connection's 100 bytes, and the four writes in one segment, the promise too.
-  CHECK_EQ(std::ranges::count_if(saw.sizes, [](std::size_t size) { return size > 400; }), 1);
-  CHECK_EQ(std::ranges::count_if(saw.sizes,
-                                 [](std::size_t size) { return size > tcp_data && size < 400; }),
-           1);
+  // The four writes in a full segment (perhaps probed for once more: the line's round trip is
+  // short and the peer's acknowledgment delayed) and one of some 300 bytes, the promise too;
+  // and the other connection's 100 bytes.
+  const auto between = [&saw](std::size_t least, std::size_t most) {
+    return std::ranges::count_if(saw.sizes,
+                                 [=](std::size_t size) { return size >= least && size < most; });
+  };
+  CHECK(between(1460, 2000) >= 1);
+  CHECK_EQ(between(300, 400), 1);
+  CHECK_EQ(between(tcp_data, 200), 1);
   CHECK(saw.idle);
 }
 

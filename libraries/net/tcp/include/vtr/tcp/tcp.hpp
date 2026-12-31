@@ -455,7 +455,6 @@ public:
   // what is left after the last full segment may stay here (held()), with a send ring of at
   // least `holding_segments` full segments. A write without it lets go of all that was
   // promised before.
-  static constexpr unsigned holding_segments = 4;
   std::size_t write(std::span<const std::byte> in, bool more = false) noexcept;
   // Lends `in` to the connection, which sends from it without copying it to the send ring.
   // False (nothing taken) when it cannot write or the send buffer has no free range. The
@@ -465,22 +464,23 @@ public:
                       bool more = false) noexcept;
   // Nothing written so far waits for more: next_output gives it as far as the windows allow.
   void release() noexcept { promised_ = 0; }
+  // The fewest full segments of a send ring that holds anything. A writer that finds no room
+  // for a segment then has at least two of them on their way, for which the peer owes an
+  // acknowledgment at once (RFC 9293 3.8.6.3): it never waits for its own promise. A smaller
+  // ring is often full with one segment and a tail, and the writer would wait for a delayed
+  // acknowledgment each time.
+  static constexpr std::size_t holding_segments = 4;
   // Whether all that is unsent stays here for its writer's promise: less than a full segment,
-  // written with `more`, and nobody waits for the room that sending it would make. Until
-  // then no output comes of it, no timer runs for it, and keep-alive takes the connection
-  // as idle.
+  // written with `more`. No output comes of it, no timer runs for it, and keep-alive takes
+  // the connection as idle.
   [[nodiscard]] bool held() const noexcept {
     if (promised_ == 0 || !(snd_max_ < data_end()))
       return false;
     const auto unsent = static_cast<std::uint32_t>(data_end() - snd_max_);
-    return unsent < payload_max() && stays(unsent, flight());
+    return unsent < payload_max() && stays(unsent);
   }
   // Whether something written waits that isn't held(): next_output may have a segment of it.
   [[nodiscard]] bool data_due() const noexcept { return snd_nxt_ < data_end() && !held(); }
-  // A writer waits for room, so what is held() no longer waits for it, unless two full
-  // segments are unacknowledged: the peer then owes an acknowledgment, which makes room (RFC
-  // 9293 3.8.6.3). Until the next write.
-  void writer_waits() noexcept { writer_waits_ = true; }
   [[nodiscard]] bool external_room() const noexcept { return can_write() && tx_.external_room(); }
   // Room for the next lent write: a free range, and what waits unsent is held() or is less
   // than a segment and part of the newest range (Nagle's tail; not a range of which a window
@@ -601,9 +601,10 @@ private:
     return flight() == 0 && (tx_.size() == 0 || held()) && (fin_sent_ || !fin_queued_);
   }
   // Whether the last `tail` bytes written, less than a full segment, stay for a promise
-  // while `unacked` bytes are (held()).
-  bool stays(std::uint32_t tail, std::uint32_t unacked) const noexcept {
-    return tail <= promised_ && !fin_queued_ && (!writer_waits_ || unacked >= 2 * payload_max());
+  // (held()).
+  bool stays(std::uint32_t tail) const noexcept {
+    return tail <= promised_ && !fin_queued_ &&
+           tx_.ring_capacity() >= holding_segments * payload_max();
   }
   void note_write(std::size_t taken, bool more) noexcept;
   seq data_end() const noexcept { return data_seq_ + static_cast<std::uint32_t>(tx_.size()); }
@@ -794,7 +795,6 @@ private:
   bool rcv_urgent_ = false;
   bool fin_received_ = false;
   bool ooo_fin_ = false;
-  bool writer_waits_ = false; // writer_waits(); in this row's padding
   seq ooo_fin_seq_{};
   struct range {
     seq begin, end;

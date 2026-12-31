@@ -336,7 +336,7 @@ std::optional<outgoing> connection::output_new_data(seq end, std::uint32_t burst
   // retransmission nor a tail loss probe asks.
   if (promised_ != 0 && snd_nxt_ >= snd_max_ && !probe) {
     const std::uint32_t tail = avail < full ? avail : n == avail ? n % full : 0;
-    if (tail != 0 && stays(tail, in_flight + avail - tail))
+    if (tail != 0 && stays(tail))
       n = std::min(n, avail - tail);
   }
   // Nagle and sender SWS avoidance (RFC 1122 4.2.3.4, RFC 9293 3.8.6.2.1): send a

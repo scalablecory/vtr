@@ -124,23 +124,17 @@ TEST_CASE(
   CHECK(!h.c[0].error().has_value());
 }
 
-TEST_CASE("tcp: behind a closed window, full segments and a waiting writer are asked for, promised "
-          "or not") {
-  for (const bool waits : {false, true}) {
-    closed_window h;
-    REQUIRE(sends(h, waits ? 100 : 1100, true) == 0u);
-    if (waits)
-      h.c[0].writer_waits();
-    h.flush(0);
-    // The peer has room again, and its word of that is lost.
-    std::byte room[4000];
-    h.w.loss = 1.0;
-    CHECK_EQ(h.c[1].read(room), 2000u);
-    h.flush(1);
-    h.w.loss = 0;
-    REQUIRE(h.run_until([&] { return h.c[0].stats().window_probes > 0; }));
-    CHECK(h.run_until([&] { return h.c[1].readable_bytes() >= (waits ? 100u : 1000u); }));
-  }
+TEST_CASE("tcp: behind a closed window, full segments are asked for, promised or not") {
+  closed_window h;
+  REQUIRE(sends(h, 1100, true) == 0u);
+  // The peer has room again, and its word of that is lost.
+  std::byte room[4000];
+  h.w.loss = 1.0;
+  CHECK_EQ(h.c[1].read(room), 2000u);
+  h.flush(1);
+  h.w.loss = 0;
+  REQUIRE(h.run_until([&] { return h.c[0].stats().window_probes > 0; }));
+  CHECK(h.run_until([&] { return h.c[1].readable_bytes() >= 1000u; }));
 }
 
 TEST_CASE("tcp: a window that takes a part of what is held doesn't get it, and no timer runs") {
@@ -166,11 +160,17 @@ TEST_CASE("tcp: a window that takes a part of what is held doesn't get it, and n
 
 TEST_CASE("tcp: a window probe's timer stops when what it ran for is held again") {
   closed_window h;
-  REQUIRE(sends(h, 100, true) == 0u);
-  h.c[0].writer_waits();
-  h.flush(0);
+  REQUIRE(sends(h, 1100, true) == 0u);
   CHECK(h.c[0].persist_deadline() != instant::max());
-  REQUIRE(sends(h, 100, true) == 0u); // the writer got its room
+  // The peer takes the full segment, which fills its room again.
+  std::byte room[1000];
+  CHECK_EQ(h.c[1].read(room), 1000u);
+  h.flush(1);
+  REQUIRE(h.run_until([&] {
+    return h.c[1].readable_bytes() == 2000u && h.c[0].unsent_or_unacked() == 100u &&
+           h.c[0].send_window() == 0u;
+  }));
+  CHECK(h.c[0].held());
   h.ten_minutes();
   CHECK_EQ(h.c[0].stats().window_probes, 0u);
   CHECK(h.c[0].next_deadline() == instant::max());
@@ -194,43 +194,44 @@ TEST_CASE("tcp: keep-alive asks while something is held, and finds a peer that i
   CHECK(h.c[0].error() == io::error::timed_out);
 }
 
-TEST_CASE("tcp: a waiting writer lets go of what is held while less than two full segments are "
-          "unacknowledged") {
-  joined h;
-  REQUIRE(sends(h, 1100, true) == 1u);
-  CHECK(h.c[0].held());
-  h.c[0].writer_waits(); // the peer may keep its acknowledgment of one segment for a while
-  CHECK(h.c[0].data_due());
-  h.flush(0);
-  CHECK_EQ(h.data_segments[0], 2u);
-  CHECK_EQ(last_length(h), 100u);
-  REQUIRE(h.run_until([&] { return h.c[0].unsent_or_unacked() == 0; }));
-
-  REQUIRE(sends(h, 2100, true) == 2u);
-  h.c[0].writer_waits(); // it owes one for two at once
-  h.flush(0);
-  CHECK(h.c[0].held());
-  REQUIRE(h.run_until([&] { return h.data_segments[0] == 5u; })); // which lets the rest go
-  CHECK_EQ(last_length(h), 100u);
-  REQUIRE(sends(h, 100, true) == 0u); // the next write ends it
+TEST_CASE("tcp: a send ring of fewer than four full segments holds nothing") {
+  joined least(32768, plain_config(), 4000);
+  CHECK_EQ(sends(least, 1100, true), 1u);
+  CHECK(least.c[0].held());
+  joined less(32768, plain_config(), 3999);
+  CHECK_EQ(sends(less, 1100, true), 2u);
+  CHECK_EQ(last_length(less), 100u);
 }
 
-TEST_CASE("tcp: a burst for a waiting writer leaves the tail when its own segments bring the "
-          "acknowledgment") {
-  joined h;
-  h.burst[0] = 8000;
-  REQUIRE(h.c[0].write(pattern(2100, 1), true) == 2100u);
-  h.c[0].writer_waits(); // before anything went
-  h.flush(0);
-  CHECK_EQ(h.data_segments[0], 2u);
-  CHECK(h.c[0].held());
+TEST_CASE("tcp: a writer without room for a segment is never kept by a delayed acknowledgment") {
+  // The smallest ring that holds, filled with a promise each time. A writer that finds no room
+  // for `size` has it one round trip later.
+  for (const std::size_t size : {1u, 300u, 700u, 999u, 1000u}) {
+    joined h(32768, plain_config(), 4000);
+    std::byte buf[4096];
+    for (int i = 0; i < 50; ++i) {
+      while (h.c[0].writable_bytes() >= size)
+        REQUIRE(h.c[0].write(pattern(size, 1), true) == size);
+      h.flush(0);
+      const instant waits = h.now;
+      REQUIRE(h.run_until([&] {
+        while (h.c[1].read(buf) > 0) {
+        }
+        return h.c[0].writable_bytes() >= size;
+      }));
+      CHECK(h.now - waits < milliseconds(40));
+    }
+  }
 }
 
 TEST_CASE("tcp: a writer that promises more with nearly every write never stands still") {
   for (std::uint64_t seed = 1; seed <= 300; ++seed) {
     std::mt19937_64 dice(seed);
     // The window and the send buffer have room for less than a segment, or for several.
-    joined h(seed % 3 == 0 ? 700 : 8192, plain_config(), seed % 4 == 0 ? 600 : 8192);
+    joined h(seed % 3 == 0 ? 700 : 8192, plain_config(),
+             seed % 4 == 0   ? 600
+             : seed % 4 == 1 ? 4000
+                             : 8192);
     h.w.rng.seed(seed);
     h.w.loss = 0.08;
     h.w.reorder = 0.2;
@@ -246,10 +247,8 @@ TEST_CASE("tcp: a writer that promises more with nearly every write never stands
         const bool more = sent + size < data.size() && dice() % 8 != 0;
         const std::size_t taken = h.c[0].write(std::span(data).subspan(sent, size), more);
         sent += taken;
-        if (taken < size) {
-          h.c[0].writer_waits();
+        if (taken < size)
           break;
-        }
       }
       h.flush(0);
       while (const std::size_t n = h.c[1].read(buf))

@@ -126,13 +126,13 @@ say (decision 0293): `write(data, true)` promises that more follows, and what is
 after the last full segment then stays (`held()`) until a write without the promise,
 `release()`, `push()` or `shutdown_write()`, or until it fills a segment. No timer runs
 for it, no probe asks a closed window for it, and keep-alive takes the connection as idle.
-A writer that waits for room says so with `writer_waits()`: what is held then goes, unless
-two full segments are unacknowledged, for which the peer owes an acknowledgment at once.
 A send ring of fewer than four full segments (`holding_segments`) holds nothing: joined
 bytes that fill one are often a full segment and a tail, and then the writer waits for the
-peer's delayed acknowledgment (measured through `netstack`: up to 500 times as long).
-`push()` also sends what Nagle holds, once. Delayed ACK is on (`quickack` turns it off; at
-most `delayed_ack`, 40 ms, immediate for every second full segment and for anything out of
+peer's delayed acknowledgment (measured through `netstack`: up to 500 times as long). In a
+larger ring a writer without room has two full segments or more on their way, for which
+the peer owes an acknowledgment at once, so it never waits for its own promise. `push()`
+also sends what Nagle holds, once. Delayed ACK is on (`quickack` turns it off; at most
+`delayed_ack`, 40 ms, immediate for every second full segment and for anything out of
 order), window scaling offered, keep-alive off (2 h idle, 75 s interval, 9 probes when
 on). `set_nodelay`, `set_quickack` and `set_keepalive` change them on a live connection.
 Keep-alive asks whenever nothing is outstanding (RFC 9293 3.8.4), on a half-closed

@@ -291,16 +291,7 @@ bool tcp_stream::write_awaiter::await_suspend(std::coroutine_handle<> h) noexcep
   auto* c = s_->conn(id_);
   c->writer_owned = owned_;
   c->write_op = this;
-  if (!s_->register_waiter(w_, c->writer, h, t_))
-    return false;
-  // What waits for more, or for the turn's end, may be what keeps the room from this write.
-  const bool was_held = c->c.held();
-  c->c.writer_waits();
-  if (was_held && !c->c.held()) {
-    s_->flush_conn(*c);
-    s_->after_change(*c); // may write already: an owned write waits for what is unsent
-  }
-  return true;
+  return s_->register_waiter(w_, c->writer, h, t_);
 }
 
 std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_mode o,

@@ -32,9 +32,10 @@ while RACK waits, a peer that reports D-SACKs for ever, and a path that holds se
 
 `tcp_test_held.cpp` holds the cases of `write(data, true)` (decision 0293): what stays and
 what lets it go, one at a time; behind a closed window, that nothing asks for what is held
-while full segments and a waiting writer are asked for; keep-alive meanwhile; and a writer
-that promises more with nearly every write over a line that loses and reorders, 300 seeds,
-with buffers and windows of less than a segment too.
+while full segments are asked for; keep-alive meanwhile; that a ring of fewer than four
+segments holds nothing, and a writer that filled one of four has room again a round trip
+later; and a writer that promises more with nearly every write over a line that loses and
+reorders, 300 seeds, with buffers and windows of less than a segment too.
 
 `tcp_test_packets.cpp` holds the cases of `packet.hpp`, `make_first_numbers` and
 `limited_connection` (decision 0240): two connections that talk through whole packets of

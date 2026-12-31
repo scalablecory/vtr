@@ -229,8 +229,8 @@ A full segment leaves before the write returns. What is shorter waits, as the wr
 - With `io::end`, and in `shutdown_write()`, the FIN leaves on the last segment when the
   peer's window has room.
 
-A write that has to wait for room lets go of what is held first, and with a send buffer of
-fewer than four full segments nothing is held (`tcp`'s README, "Defaults and options").
+With a send buffer of fewer than four full segments nothing is held (`tcp`'s README,
+"Defaults and options").
 When the device or the frame pool refuses a frame, the retry sends all, held or not.
 
 ### What a connect or write waits on
