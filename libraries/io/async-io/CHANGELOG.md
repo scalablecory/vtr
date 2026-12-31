@@ -17,6 +17,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   promise it.
 - Added: `testing/write_level_contract.hpp`, the suite of the levels. What a stream does
   not do yet is a list that its test passes, and a case of it that holds fails the test.
+  Its case `empty_flush`: a flush of no bytes, as a TLS stream writes below its records,
+  completes, lets go of what was promised and is no end.
 - `io::testing::report` has what an unexpected failure said, its library and its number.
   Usage guide unchanged: it is for contract suites.
 - Added: `waiting_datagram_socket` (`waiting.hpp`), what a socket can do whose waiting

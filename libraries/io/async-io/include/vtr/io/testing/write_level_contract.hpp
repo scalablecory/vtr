@@ -1,7 +1,7 @@
 // Contract suite of the write levels (concepts.hpp, above `byte_stream`; decision 0293) for
 // byte_stream implementations: that `io::more` completes though nothing follows, that levels
-// keep the order, that each level can end the output, that an end redeems a promise, and that
-// a canceled write leaves one standing.
+// keep the order, that each level can end the output, that an end or a flush of no bytes redeems
+// a promise, and that a canceled write leaves one standing.
 //
 // The fixture is stream_contract.hpp's. One that can see how much its device or kernel was
 // given adds
@@ -154,6 +154,24 @@ vtr::task<void> cancel_keeps_promise(F& fixture, report& out) {
     co_await hears(fixture, peer, taken ? "onxly" : "only", false, out);
 }
 
+// A flush of no bytes (what TLS writes below its records, stream_writer::flush) completes with
+// 0, lets go of what was promised, and is no end: with nothing promised it changes nothing.
+template <class F>
+vtr::task<void> empty_flush(F& fixture, report& out) {
+  auto [ours, peer] = co_await fixture.connect();
+  co_await says(fixture, ours, "held", more, out);
+  for (int i = 0; i < 2 && out.ok(); ++i) {
+    auto sent = co_await ours.write(fixture.buffer(), {}, flush);
+    VTR_CONTRACT(out, sent.status && *sent.status == 0);
+  }
+  if (out.ok())
+    co_await hears(fixture, peer, "held", false, out);
+  if (out.ok())
+    co_await says(fixture, ours, "next", write, out);
+  if (out.ok())
+    co_await hears(fixture, peer, "next", false, out);
+}
+
 template <class F, class S>
 vtr::task<void> look(F& fixture, S& ours, S& peer, std::uint64_t& out_told) {
   out_told = fixture.told(ours, peer);
@@ -210,6 +228,7 @@ report run_write_level_contract(F& fixture, std::span<const later_case> later = 
       {"each_level_ends", &each_level_ends<F>},
       {"shutdown_redeems", &shutdown_redeems<F>},
       {"cancel_keeps_promise", &cancel_keeps_promise<F>},
+      {"empty_flush", &empty_flush<F>},
       {"flush_is_now", &flush_is_now<F>},
       {"more_is_held", &more_is_held<F>},
   };
