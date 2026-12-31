@@ -342,7 +342,15 @@ immediately without coalescing, I want that flexibility. The H2 layer itself sho
 charge: if the user doesn't flush, it flushes on maximally coalesced packets and in big
 batches, and finally when it has no more callers waiting with bytes."
 
-Claude's reading and proposals, not confirmed. They change decision 0027 (`write_option`:
+Asked whether a stream may end without a flush being forced: "Yes, ending a response with
+'more' is perfectly fine. If is possible for every handler to use 'more', and for h2 to write
+to TLS with 'more'. If there were always bytes available immediately without any waiting,
+then it would effectively stream maximally sized h2 frames, maximally sized TLS frames,
+maximally sized packets, in full optimal sized batches. This would need an overloaded server
+so it would never become idle."
+
+Claude's reading and proposals; the end without a flush is confirmed, the rest is not. They
+change decision 0027 (`write_option`:
 none, flush, flush_and_shutdown_write), so they need a record:
 
 - **`flush` waits for nobody:** through every layer and the device's notification before
@@ -356,10 +364,17 @@ none, flush, flush_and_shutdown_write), so they need a record:
 - **The promise is between layers:** such a layer tells the one below "more comes" while it
   has callers with bytes, and flushes when it has none. So TLS and TCP need not guess. Who
   writes to a TLS or TCP stream directly is its one caller and gives the promise themselves.
-- **The end of a stream is no flush by itself.** Each HTTP/2 answer ends its stream. If that
-  forced a flush to the wire, no two answers would share a packet. So the end is a mark
-  beside the level: `end` alone lets the layer decide, `end` with `flush` goes at once. This
-  departs from the owner's "flush to wire and close", and was put to them.
+- **The end of a stream is no flush by itself** (confirmed). Each HTTP/2 answer ends its
+  stream. If that forced a flush to the wire, no two answers would share a packet. So the end
+  is a mark beside the level: `end` alone lets the layer decide, `end` with `flush` goes at
+  once.
+- **Idle is asked of each connection, not of the server.** On a server that is never idle a
+  connection whose own callers have no bytes waiting still sends what it holds.
+- **The device is a layer with several callers too:** the connections. A connection that has
+  run dry hands its packets over, and the device is notified when no connection has packets
+  ready or a batch is full. An application's `flush` notifies at once. The two have to be
+  told apart on their way down through TLS and TCP; how is for the record to settle. The
+  batch has a bound, so that a busy server doesn't hold the first packet for long.
 - `push` hands what this layer holds to the next, without a flush there.
 - Names: `more` for the first level, `push`, `flush`; `close()` exists and ends both
   directions.
