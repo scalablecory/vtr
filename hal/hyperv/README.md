@@ -125,7 +125,10 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/netvsc_error.hpp`: the adapter's error codes, in a domain of their
   own, so that an image without it does not link their texts.
 - `include/vtr/hyperv/netvsc.hpp`: the adapter; `src/netvsc.cpp`, its start and stop;
-  `src/netvsc_data.cpp`, its channel: frames both ways and the host's control messages.
+  `src/netvsc_data.cpp`, its own messages and the host's control messages.
+- `include/vtr/hyperv/netvsc_lane.hpp`: `netvsc_lane`, the frames both ways over one
+  channel, which an adapter is built on;
+  `include/vtr/hyperv/detail/netvsc_lane_impl.hpp`, its bodies.
 - `include/vtr/hyperv/storvsc_message.hpp`, `src/storvsc_message.cpp`: the SCSI
   controller's packets, the SCSI commands a disk needs, and what their results mean.
 - `include/vtr/hyperv/storvsc_error.hpp`: the controller's error codes, a domain too.

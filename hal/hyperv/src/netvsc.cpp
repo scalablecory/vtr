@@ -1,5 +1,5 @@
 // The adapter's life: the questions start() asks, one at a time, and how stop() takes leave.
-// netvsc_data.cpp reads the answers off the channel.
+// netvsc_data.cpp sends them and takes the answers.
 #include <algorithm>
 #include <cstring>
 #include <utility>
@@ -54,7 +54,7 @@ lease as_one(left_behind all, std::span<std::byte> place) noexcept {
 } // namespace
 
 netvsc::netvsc(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts) noexcept
-    : ex_(&executor), bus_(&bus), interrupts_(&interrupts), channel_(executor) {
+    : netvsc_lane(executor), ex_(&executor), bus_(&bus), interrupts_(&interrupts) {
   tick_.owner = this;
   tick_.on_fire = [](exec::timer* timer) noexcept {
     netvsc* const device = static_cast<tick_timer*>(timer)->owner;
@@ -97,26 +97,14 @@ void netvsc::lay_out(netvsc_slots slots) noexcept {
 
 // Everything but the memory and the counters, as in a new device.
 void netvsc::reset() noexcept {
-  failed_.reset();
-  initialized_ = link_up_ = again_ = keepalive_due_ = false;
+  reset_lane();
+  initialized_ = link_up_ = keepalive_due_ = false;
   version_index_ = 0;
   receive_gpadl_.reset();
-  receive_buffer_ = nullptr;
-  receive_capacity_ = receive_bytes_ = section_bytes_ = 0;
+  receive_capacity_ = 0;
   nvsp_transaction_ = 0;
   reply_type_.reset();
   request_ = keepalive_ = {};
-  sending_ = received_first_ = received_count_ = 0;
-  for (std::uint32_t i = 0; i < slots_.sends.size(); ++i) {
-    slots_.sends[i].busy = false;
-    slots_.sends[i].next = i + 1;
-  }
-  free_send_ = 0;
-  for (std::uint32_t i = 0; i < slots_.transfers.size(); ++i)
-    slots_.transfers[i] = {.next = i + 1};
-  free_transfer_ = 0;
-  owed_transfer_ = static_cast<std::uint32_t>(slots_.transfers.size());
-  transfers_used_ = 0;
 }
 
 // --- starting ---------------------------------------------------------------------------
