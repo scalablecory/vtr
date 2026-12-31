@@ -460,8 +460,8 @@ delays a lone answer isn't one.
     - [ ] A fresh reader takes the code.
     - [ ] Over `web-server` too: it takes no streaming handler of a program's own, so the
           examples run on `http2` itself. With step 3.
-    - [ ] A file to a peer with a delay, with 2, 4 and 16 buffers on their way (a quiet
-          computer): are four right?
+    - [ ] New mutation entries for the rooms and for the signature's checks, after the
+          reader's findings.
   - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
         answer keeps its Content-Length and its one send.
   - [ ] Step 3, HTTP/3. From here one handler works the same over all three.

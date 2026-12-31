@@ -292,11 +292,26 @@ copies, or keeps the program's buffers until the acknowledgment. Not checked: hy
 
 | Question | Measurement |
 |---|---|
-| Are four buffers right? | step 1, a file with a delay to the peer: 2, 4 and 16 |
-| What does a room cost a small answer, against `write(text)`? | step 1, `insn.py`: the count, the marks and the list |
 | What does the wake cost that the first slice of an HTTP/1.1 answer posts? | step 2; if it shows, only a second slice posts it |
-| A frame for each piece costs 9 bytes: how often are pieces short? | step 1 counts; the note on copies joins them |
-| Are four stretches enough for real handlers? | step 1's users; a counter in debug builds |
+| How fast is a file on a real line and disk, where processors count too? | with step 3, over `web-server` |
+
+What step 1 answered (2026-12-31):
+
+- **Four buffers are right, when they are of 16 KiB.** 4 MiB in rooms, over the native
+  stack in a simulated network (so by no computer's load), the disk taking 0.2 ms for a
+  part, the client's window 65,535 bytes: with a line of 5 ms each way 881 ms with two
+  buffers, 680 with four and 680 with sixteen; with 40 ms, 7,041, 5,440 and 5,440. Four
+  times 16 KiB is that window, so it is full again when the client opens it. With a window
+  of 1 MiB sixteen gain 2.5% at most. **With buffers of 4 KiB four are too few there:**
+  1,070 ms and 8,521. So a pool for files has 16 KiB, as the example says.
+- **A room costs a small answer some 600 instructions** more than `write(text)`, of 27,000
+  with the client and the simulated connection in them (`http2_stream_bench`), in a dozen
+  small functions. A handler of text pays nothing: the same symbols, to the byte, in
+  `hello_web` and in the streaming server without rooms.
+- **Pieces are short only where the order is broken.** 10,000 lines from rooms take as
+  many frames as the same lines as text; the sketch's two halves take two.
+- **Four stretches are enough for the three examples,** which need two at most: what is
+  written in order is one. Real handlers haven't been counted.
 
 ## Evidence
 
