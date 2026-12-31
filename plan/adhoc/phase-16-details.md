@@ -336,21 +336,50 @@ Shutdoen (flush to wire and close this end of the stream)". Then: "None means th
 caller isn't done. It's a promise that the caller will eventually flush. I like it. That is a
 conceptual intuition. We need a better name than none."
 
-Claude's proposals on it, told to the owner and not confirmed. They change decision 0027
-(`write_option`: none, flush, flush_and_shutdown_write), so they need a record:
+Then, against Claude's proposal that a flush may wait for the end of the loop's pass: "Well, I
+think flush can't lie. If it's import timing wise that my H2 stream writes a packet
+immediately without coalescing, I want that flexibility. The H2 layer itself should be in
+charge: if the user doesn't flush, it flushes on maximally coalesced packets and in big
+batches, and finally when it has no more callers waiting with bytes."
 
-- The names `more`, `push`, `flush`, `shutdown`; `close()` exists and ends both directions.
-- `flush` is the default, where `none` is today: a forgotten flush after a promise would let
-  the peer wait forever, a needless flush costs speed only.
-- `more`: the layer may hold the bytes until it has a full packet or record, or a flush.
-- `push`: this layer hands what it holds to the next one, as `more`; it is for who writes
-  layers (HTTP ends a TLS record, TCP still fills its segments).
-- `flush`: nobody waits for more of this caller. The bytes reach the device or kernel by the
-  end of the loop's pass, in one batch with what other connections flushed in that pass.
-  Who can't wait for that (time stamps) needs a way of its own at the device.
-- `shutdown` ends the layer's own stream: TCP's FIN with the last bytes, TLS's close_notify
-  before it, in HTTP/2 and HTTP/3 the one request's stream and not the connection.
-- The simulated stream reports one that is destroyed, or idle, while it holds `more` bytes.
+Asked whether a stream may end without a flush being forced: "Yes, ending a response with
+'more' is perfectly fine. If is possible for every handler to use 'more', and for h2 to write
+to TLS with 'more'. If there were always bytes available immediately without any waiting,
+then it would effectively stream maximally sized h2 frames, maximally sized TLS frames,
+maximally sized packets, in full optimal sized batches. This would need an overloaded server
+so it would never become idle."
+
+Claude's reading and proposals; the end without a flush is confirmed, the rest is not. They
+change decision 0027 (`write_option`:
+none, flush, flush_and_shutdown_write), so they need a record:
+
+- **`flush` waits for nobody:** through every layer and the device's notification before
+  anything else is done, and never put off for a batch. What a flush can't pass is the peer's
+  flow control and TCP's or QUIC's congestion window; the record says so. Bytes that stood
+  before it in the same order go with it.
+- **A layer with several callers is in charge** (HTTP/2, HTTP/3, a server over its
+  connections): it sends full packets as they fill, in batches, and the rest when none of its
+  callers has bytes waiting. So who never flushes there loses nothing. A handler that waits
+  for a database has no bytes waiting, and holds nobody up.
+- **The promise is between layers:** such a layer tells the one below "more comes" while it
+  has callers with bytes, and flushes when it has none. So TLS and TCP need not guess. Who
+  writes to a TLS or TCP stream directly is its one caller and gives the promise themselves.
+- **The end of a stream is no flush by itself** (confirmed). Each HTTP/2 answer ends its
+  stream. If that forced a flush to the wire, no two answers would share a packet. So the end
+  is a mark beside the level: `end` alone lets the layer decide, `end` with `flush` goes at
+  once.
+- **Idle is asked of each connection, not of the server.** On a server that is never idle a
+  connection whose own callers have no bytes waiting still sends what it holds.
+- **The device is a layer with several callers too:** the connections. A connection that has
+  run dry hands its packets over, and the device is notified when no connection has packets
+  ready or a batch is full. An application's `flush` notifies at once. The two have to be
+  told apart on their way down through TLS and TCP; how is for the record to settle. The
+  batch has a bound, so that a busy server doesn't hold the first packet for long.
+- `push` hands what this layer holds to the next, without a flush there.
+- Names: `more` for the first level, `push`, `flush`; `close()` exists and ends both
+  directions.
+- The simulated stream reports one with a single caller that is destroyed, or idle, while it
+  holds promised bytes.
 
 What stands already: items 4 and 8 of 12k (segmentation in a production image; one
 notification a pass), `UDP_SEGMENT` in 12k, the head with its borrowed body, TLS gathering
