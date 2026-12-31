@@ -151,10 +151,16 @@ enum class full_one : std::uint8_t {
                                     limit why);
 // "not reached: at most 24.6 % of 4 processors, core 0 full at 98.1 %, 8,028 requests a second": of
 // the look with the largest share, for the summary and --result. `core` is the full thread of a
-// machine, whose threads are its cores. suite_page.py (NOT_REACHED) knows it by its first words: a
-// server that cannot is a result, and no fault of the measurement.
+// machine, whose threads are its cores, and `others` (others_text()) stands behind it.
+// suite_page.py (NOT_REACHED) knows it by its first words: a server that cannot is a result, and no
+// fault of the measurement.
 [[nodiscard]] std::string not_reached_text(double share, std::size_t processors, double rate,
-                                           limit why, const std::optional<core_look>& core);
+                                           limit why, const std::optional<core_look>& core,
+                                           const std::string& others = {});
+// ", the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices": of a look at a machine,
+// what else can have been near its limit. So who reads that it was full, or waited, sees how far
+// these two were from it. Without the second when Windows did not tell it.
+[[nodiscard]] std::string others_text(double tool_busy, const std::optional<device_look>& way);
 // ", core 0 at 89.7 %", behind the most that a machine of several cores used: how near that core
 // was to being called full (full_thread). Empty without one.
 [[nodiscard]] std::string core_text(const std::optional<core_look>& core);

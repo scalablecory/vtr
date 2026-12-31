@@ -241,6 +241,7 @@ outcome one_look(const load::options& look, const bench& on, std::uint64_t seed,
   outcome out = one_run(look, on, seed, settles);
   for (int more = 2; out.said_late && more != 0; --more)
     out = one_run(look, on, seed, settles);
+  out.seconds = look.seconds;
   return out;
 }
 

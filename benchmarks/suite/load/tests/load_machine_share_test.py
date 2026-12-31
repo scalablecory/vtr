@@ -10,6 +10,7 @@ import contextlib
 import http.server
 import json
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -21,6 +22,7 @@ from running import command, main
 
 UNSEEN = ['unshare', '-Urp', '--fork', '--mount-proc']  # a tool that sees no process but its own
 COST = 0.0005  # seconds of a core for each request
+LONGER = 'Before anybody says what stops it, it is looked at for'
 
 
 class Machine(http.server.ThreadingHTTPServer):
@@ -28,12 +30,15 @@ class Machine(http.server.ThreadingHTTPServer):
     daemon_threads = True
     request_queue_size = 512  # so many connections come at once
 
-    def __init__(self, says_cores=True, late=0, once=None, waits=0):
+    def __init__(self, says_cores=True, late=0, once=None, waits=0, until=None, holds=0):
         """`late`: for so many seconds a question for its counters stands in line; with `once`,
         from 1 on, only that one. `waits`: so many seconds each request takes of a database that
-        does two at a time."""
+        does two at a time, and three times as many with more than 20 connections; with `until`
+        only before that question. `holds`: all requests go to the first core, and each has it for
+        so many seconds."""
         super().__init__(('127.0.0.1', 0), Calls)
-        self.waits, self.database = waits, threading.Semaphore(2)
+        self.waits, self.until, self.database = waits, until, threading.Semaphore(2)
+        self.holds, self.open, self.counts = holds, 0, threading.Lock()
         self.says_cores, self.late, self.once = says_cores, late, once
         self.connections, self.asked = 0, 0
         self.cores = [threading.Lock(), threading.Lock()]
@@ -57,7 +62,14 @@ class Calls(http.server.BaseHTTPRequestHandler):
         super().setup()
         self.connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.server.connections += 1
-        self.core = self.server.connections % 2
+        self.core = 0 if self.server.holds else self.server.connections % 2
+        with self.server.counts:
+            self.server.open += 1
+
+    def finish(self):
+        with self.server.counts:
+            self.server.open -= 1
+        super().finish()
 
     def log_message(self, *_):
         pass
@@ -67,12 +79,16 @@ class Calls(http.server.BaseHTTPRequestHandler):
             content = json.dumps(self.server.counters()).encode()
         else:
             content = b'Hello, World!'
-            if self.server.waits:
+            if self.server.waits and (not self.server.until or
+                                      self.server.asked < self.server.until):
                 with self.server.database:
-                    time.sleep(self.server.waits)
+                    time.sleep(self.server.waits * (3 if self.server.open > 20 else 1))
             with self.server.cores[self.core]:
-                time.sleep(COST)  # longer on a busy computer, which is no work of the machine's
-                self.server.busy[self.core] += round(COST * 1e9)
+                begun = time.monotonic_ns()
+                time.sleep(self.server.holds or COST)
+                # Longer on a busy computer, which is no work of the machine's, but for a full one.
+                self.server.busy[self.core] += (time.monotonic_ns() - begun if self.server.holds
+                                                else round(COST * 1e9))
         self.send_response(200)
         self.send_header('Content-Length', str(len(content)))
         self.end_headers()
@@ -117,6 +133,9 @@ BESIDE = {
     'late end': ({'late': 0.6, 'once': 3}, []),
     'always late': ({'late': 0.6}, ['--server-cpu=50']),
     'waits': ({'waits': 0.005}, ['--server-cpu=50']),  # 400 a second are a tenth of both cores
+    # Two looks with 16 connections, and one with 64, 256 and 512 each, are eleven questions.
+    'waits at first': ({'waits': 0.005, 'until': 12}, ['--server-cpu=25']),
+    'one core full': ({'holds': 0.005}, ['--server-cpu=75']),
     'no cores': ({'says_cores': False}, []),
     'no cores, a share': ({'says_cores': False}, ['--server-cpu=50']),
 }
@@ -174,11 +193,36 @@ class MachineShare(unittest.TestCase):
 
     def test_a_machine_that_waits_for_its_database_is_not_called_full(self):
         """With any number of connections its requests queue, as those of a full one do."""
-        done, result, _ = self.told['waits']
+        done, result, asked = self.told['waits']
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertRegex(result['loads'][0]['missing'],
-                         r'^at most \d+\.\d % of 2 processors, core [01] at \d+\.\d %, with up to '
-                         r'512 connections: it waited for something else$')
+                         r'^at most \d+\.\d % of 2 processors, core [01] at \d+\.\d %, the load '
+                         r'tool at \d+\.\d %, with up to 512 connections: it waited for something '
+                         r'else$')
+        # The last look is with the number that gave the most requests, not with the last one tried.
+        self.assertEqual(done.stdout.count(LONGER), 1, done.stdout)
+        self.assertIn(LONGER + ' 4 s, with 16 connections.\n', done.stdout)
+        self.assertEqual(asked, 1 + 6 * 2)
+
+    def test_the_longer_look_judges_a_machine_that_seemed_to_wait(self):
+        done, result, _ = self.told['waits at first']
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count(LONGER), 1, done.stdout)
+        run, = result['loads'][0]['runs']
+        self.assertAlmostEqual(run['server_share'], 0.25, delta=0.05)
+
+    def test_a_machine_with_a_full_core_is_looked_at_for_longer_before_that_is_said(self):
+        done, result, asked = self.told['one core full']
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertEqual(done.stdout.count(LONGER), 1, done.stdout)
+        self.assertEqual(asked, 1 + 3 * 2)
+        told = re.fullmatch(r'not reached: at most (\d+)\.\d % of 2 processors, core 0 full at '
+                            r'(\d+)\.\d %, the load tool at \d+\.\d %, (\d+) requests a second',
+                            result['loads'][0]['missing'])
+        self.assertTrue(told, result['loads'][0]['missing'])
+        share, core, rate = map(int, told.groups())
+        self.assertTrue(45 <= share <= 50 and core >= 90, told[0])
+        self.assertTrue(100 <= rate <= 200, told[0])  # 5 ms each, of one second and not of four
 
     def test_a_server_that_says_nothing_of_cores_is_no_machine(self):
         shares, *_ = self.told['no cores, a share']

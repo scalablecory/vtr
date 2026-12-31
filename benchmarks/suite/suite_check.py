@@ -149,8 +149,9 @@ class Row:
         """Whether it is at shares of the server's processors."""
         return '--server-cpu' in self.more
 
-    def patience(self, way, shares=len(suite_page.SHARES)):
-        """The seconds after which the load tool hangs, that looks for so many shares."""
+    def patience(self, way, shares=len(suite_page.SHARES), machine=False):
+        """The seconds after which the load tool hangs, that looks for so many shares, of a machine
+        without an operating system or of a program."""
         if not self.shares:
             return PATIENCE
         # At full load twice; for each share the short looks, two longer ones and the run.
@@ -161,6 +162,11 @@ class Row:
         again = steps_from(self.connections)
         loads = (2 + short + long) * again
         seconds = (1 + 2 * look + short * look + long * 4 * look) * again
+        if machine:
+            # With each number, the first one too, it is looked at for longer, once and after a
+            # second, and the search begins anew (look_longer() in load/shares.cpp).
+            loads += (1 + short + long) * (again + 1)
+            seconds += (1 + 4 * look + short * look + long * 4 * look) * (again + 1)
         if self.at_most:
             short, long, run = short + MORE_LOOKS, long + LONGER_LOOKS, self.at_most
         loads += 2 + shares * (short + long + 1)
@@ -438,7 +444,7 @@ class Part:
         """What the load tool found, of these shares alone in a row that has some. BASE.txt gets
         what it says."""
         suite.remove(base + '.json')
-        patience = its.patience(way, len(shares))
+        patience = its.patience(way, len(shares), self.name in suite.MACHINES)
         threads = len(self.made.division.tool) if its.fills else 1
         # QEMU's network lets one connection wait at a port. The others come a second later, when
         # Windows asks again: that second is not to be the one that is measured.

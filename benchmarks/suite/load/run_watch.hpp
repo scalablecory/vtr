@@ -68,6 +68,7 @@ struct signals {
 
 struct outcome {
   tally seen;
+  std::uint32_t seconds = 0;    // that were measured; one_look() alone says it
   std::optional<holding> holds; // of the server, at the end
   course its_course;            // of a long run
   // Why a long run ended before its time. Then `seen` has nothing but the pieces that were over,

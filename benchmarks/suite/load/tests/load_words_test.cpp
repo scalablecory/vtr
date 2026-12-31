@@ -1020,6 +1020,14 @@ TEST_CASE("load: a share that a server does not reach is told with the most that
            "second");
   CHECK_EQ(load::core_text(load::core_look{2, 0.897}), ", core 2 at 89.7 %");
   CHECK_EQ(load::core_text(std::nullopt), "");
+  // Of a machine: how far the other two were from their limits.
+  CHECK_EQ(load::others_text(0.681, load::device_look{.number = 5, .share = 0.86}),
+           ", the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices");
+  CHECK_EQ(load::others_text(0.681, std::nullopt), ", the load tool at 68.1 %");
+  CHECK_EQ(load::not_reached_text(0.429, 4, 114'448, limit::thread, load::core_look{0, 0.934},
+                                  load::others_text(0.681, std::nullopt)),
+           "not reached: at most 42.9 % of 4 processors, core 0 full at 93.4 %, the load tool at "
+           "68.1 %, 114,448 requests a second");
   CHECK_EQ(load::not_reached_text(0.246, 4, 900, limit::thread, std::nullopt),
            "not reached: at most 24.6 % of 4 processors, one of its threads full, 900 requests a "
            "second");

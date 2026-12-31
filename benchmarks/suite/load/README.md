@@ -655,9 +655,14 @@ it says "at least so much longer", or nothing.
   times the connections, up to 512, until the share is there. The summary and `--result`
   then have the number that it took, and the shares after that one begin with it. A server
   that waits with 512 too is told as "at most 31.0 % of 4 processors, with up to 512
-  connections: it waited for something else", without numbers and with exit status 1. For
-  a machine with several cores that names the busiest too, as in "core 0 at 89.7 %".
+  connections: it waited for something else", without numbers and with exit status 1.
   `suite.py` measures each share with the number that its rate was found with.
+- **A machine is looked at for longer** before the program says that one of its several
+  cores is full, or that it waited: for four times the length, with as many connections as
+  gave the most requests. That look then stands for all shorter ones, and the search
+  begins again with it. The reason names what else was near its limit, as in "core 0 at
+  89.6 %, the load tool at 68.1 %, Windows' processor 5 at 86.0 % for devices"; the last
+  only where Windows tells it.
 - **A server that is busy without requests** gets two more looks of four times the length,
   since a small mistake in its share is a large one in the rate. Where one point of its
   CPU is still more than a tenth of the rate, a line and the summary say how much.
@@ -832,8 +837,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
   apart, one that does not get to the share, one that only falls behind, another program
   on its processors, and threads that choose other processors.
 - `load_machine_share_test`: the rate for a share of a made-up machine with two cores,
-  whose process the program cannot see, answers that come too late, and a server that says
-  nothing of cores. `load_machine_times_test` (3 cases): which answers are believed.
+  whose process the program cannot see, answers that come too late, a server that says
+  nothing of cores, and the longer look: at a machine that waits, that waits at first, and
+  that has one full core. `load_machine_times_test` (3 cases): which answers are believed.
 - `load_scenario_program_test`: `--scenario` against a small server in Python: one of
   unknown sources is refused; the sessions that are used once go on in the next run, also
   after one that was broken off, differ between two at once, or run out; and one that

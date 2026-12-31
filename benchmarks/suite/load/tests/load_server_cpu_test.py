@@ -128,6 +128,7 @@ class ServersCpu(unittest.TestCase):
         self.assertRegex(done.stdout, r'\n     75 %         -    not reached: at most \d+\.\d % of '
                                       r'2 processors, one of its threads full, [0-9,]+ requests a '
                                       r'second\n')
+        self.assertNotIn('looked at for', done.stdout)  # as a machine is, before that is said
         # At a quarter of the two, half of the one thread is busy.
         busiest = float(found(r'^its busiest thread +([0-9.]+) %$', done.stdout)[1])
         self.assertTrue(40 < busiest < 62, done.stdout)

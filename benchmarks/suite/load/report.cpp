@@ -509,13 +509,21 @@ std::string full_text(std::uint32_t wanted, double share, std::size_t processors
 }
 
 std::string not_reached_text(double share, std::size_t processors, double rate, limit why,
-                             const std::optional<core_look>& core) {
+                             const std::optional<core_look>& core, const std::string& others) {
   const std::string full =
       why != limit::thread ? "all full"
       : core ? "core " + std::to_string(core->number) + " full at " + percent(core->share)
              : "one of its threads full";
   return "not reached: at most " + percent(share) + " of " + processors_text(processors) + ", " +
-         full + ", " + with_commas(static_cast<std::uint64_t>(rate)) + " requests a second";
+         full + others + ", " + with_commas(static_cast<std::uint64_t>(rate)) +
+         " requests a second";
+}
+
+std::string others_text(double tool_busy, const std::optional<device_look>& way) {
+  return ", the load tool at " + percent(tool_busy) +
+         (way ? ", Windows' processor " + std::to_string(way->number) + " at " +
+                    percent(way->share) + " for devices"
+              : "");
 }
 
 std::string core_text(const std::optional<core_look>& core) {

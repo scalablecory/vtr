@@ -890,6 +890,22 @@ class Test(unittest.TestCase):
             part.run(['me'], ['h2'])
             self.assertEqual(seen, [settles])
 
+    def test_the_search_of_a_machine_has_time_for_its_longer_looks(self):
+        self.addCleanup(suite.SERVERS.pop, suite.take_machine(['a', 'command']))
+        for name, machine in (('machine', True), ('tokio', False)):
+            part, seen = MadeUp(self.folder, name), []
+            part.made.strayed = lambda shop: False
+            call = part.call_load
+
+            def noted(shop, way, said, options, patience, call=call, seen=seen):
+                seen.append((options[options.index('--seconds') + 1], patience))
+                call(shop, way, said, options, patience)
+            part.made.call_load = noted
+            part.run(['shares'], ['h2c'])
+            row = suite_check.row_of(name, 'shares')
+            self.assertIn(('1', row.patience('h2c', machine=machine)), seen)
+            self.assertNotEqual(row.patience('h2c', machine=True), row.patience('h2c'))
+
     def test_the_search_of_the_shares_has_the_time_for_all_its_looks_and_is_not_hung_twice(self):
         # Of the search: 2 at full load, and for each of 3 shares 14, 2 of four seconds and 1.
         looks, seconds = 2 + 3 * (14 + 2 + 1), 2 + 3 * (14 + 2 * 4 + 1)
@@ -902,6 +918,10 @@ class Test(unittest.TestCase):
         self.assertEqual(shares.patience('http1'), seconds + looks * 2)
         self.assertEqual(shares.patience('h3'), seconds + looks * 6)
         self.assertEqual(suite_check.ROWS['me'].patience('h3'), 90)
+        # A machine is looked at for four seconds, after one, with 32, 128 and 512, and each time
+        # the search begins anew.
+        looks, seconds = looks + 3 * (1 + 14 + 2), seconds + 3 * (1 + 4 + 14 + 2 * 4)
+        self.assertEqual(shares.patience('http1', machine=True), seconds + looks * 2)
 
         def hang(file):
             raise subprocess.TimeoutExpired('load', 1)
