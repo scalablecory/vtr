@@ -178,7 +178,10 @@ that failure (`farewell`) and says what it can, as today (N8).
   forgotten that offer, posts nothing about it, and the call says that all is posted.
 - **"Begun together":** A gives all the channels up (`vmbus::give_up`), which takes no
   task and no memory, and waits once until the bus holds none of them. One after another,
-  7 silent lanes would take 70 s.
+  7 silent lanes would take 70 s. It waits for the lanes of this start only: what the bus
+  has held since an earlier one had its 11 s then.
+- **The adapter destroyed right after a stop** does what is left of E10 itself, for the
+  lanes that the host has let go of. The frames of the others stay the host's.
 - **"Lost"** is only for the rings of channel 0 or the receive buffer, unanswered on an
   offer that still stands. `kept_adapter` then gives up for good, as today. A further
   lane's memory never leads there.
