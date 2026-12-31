@@ -401,11 +401,11 @@ the layer that it is given to:
   to the driver with `more` while others may have some, and the driver notifies when no
   connection has packets ready or a batch is full: `write` ends there. The batch has a bound,
   so that a busy server doesn't hold the first packet for long.
-- **`write` ends at the next layer** (the owner). With which level a layer passes the bytes on
-  is that layer's own choice, and it uses `more` only when it knows that more is coming. So
-  when HTTP/2 has run dry and writes, TLS seals a record and, holding nothing else, writes to
-  TCP, which makes a packet and gives it to the driver. Nothing stays behind, and no level
-  has to promise it.
+- **`write` ends at the next layer** (the owner). It ends the holding in the layer that it
+  is called on, and sets no boundary below: no record, packet or notification of its own
+  is asked for. The next layer judges for itself. It may join these bytes with others that
+  come in the same turn, and sends them unasked when it has run dry. So three small writes
+  in one turn may leave in one packet, and a lone one still leaves in its own turn.
 - Names: `more`, `write`, `flush`; `close()` exists and ends both directions.
 - The simulated stream reports one with a single caller that is destroyed, or idle, while it
   holds promised bytes.
@@ -421,10 +421,11 @@ delays a lone answer isn't one.
 - [ ] Count first, for each server path (KVM, Hyper-V, Linux, Windows; HTTP/1.1, HTTP/2,
       HTTP/3): packets, notifications or system calls, and bytes, for each answer, at 1, 128
       and 512 connections and with 1 and 16 requests at once on each.
-- [ ] A decision record for the flush control through all layers (stream, TLS, HTTP, driver),
-      in place of 0027, with a reader before it is built; and the callers that pass nothing
-      today, which mean `none`, one by one.
-- [ ] The parts in the order that the counts give.
+- [x] A decision record for the flush control through all layers (stream, TLS, HTTP,
+      driver), in place of 0027: decision 0293, proposed; nothing of it is built. A reader
+      held it against the owner's words, and `write` was corrected after that.
+  - [ ] The callers that pass nothing today, which mean `none`, one by one: 0293's step 2.
+- [ ] The parts in the order that the counts give (0293's "Steps").
 
 ## The installs on the Linux computer (PostgreSQL, memcached, Rust, MsQuic)
 
