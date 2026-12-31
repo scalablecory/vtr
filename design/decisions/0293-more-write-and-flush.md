@@ -6,8 +6,8 @@
 - Governs: `libraries/io/async-io/`, `libraries/io/simulation/`,
   `libraries/security/tls-stream/`, `libraries/net/tcp/`, `libraries/net/netstack/`,
   `libraries/net/http/`, `libraries/net/http2/`, `libraries/net/http3/`,
-  `libraries/net/quic/`, `hal/linux/uring/`, `hal/windows/iocp/`, `hal/windows/rio/`,
-  `hal/virtio/`, `hal/e1000/`
+  `libraries/net/quic/`, `libraries/net/web-server/`, `hal/linux/uring/`,
+  `hal/windows/iocp/`, `hal/windows/rio/`, `hal/virtio/`, `hal/e1000/`
 
 Nothing here is built, run or measured. **[C]**: read or counted from the code. **[M]**:
 from memory, to be measured first. When built, it replaces 0027's `write_option`.
