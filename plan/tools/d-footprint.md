@@ -55,7 +55,8 @@
   without an option. (From the web::h3 batch self-review, 2026-12-22; also tools batch 5,
   2026-12-15: the dual connector is in `hello_web_events6`, not `hello_web`; 12g T1
   boundary-chain, 2026-12-21: two +0 builds of images that never linked it; 12g arena,
-  2026-12-16.)
+  2026-12-16.) And `diff` says beside a +0 when no function of the changed files is linked in
+  that image. (Hyper-V lanes 1 to 4, 2026-12-31: the fourth such +0.)
 - [ ] **D10.** One line per image: `.text`, Berkeley text, data, bss and `.efi` size, with
   `--against REF` for before and after in one table, and a `diff --summary` of the section
   deltas and the ten largest symbol changes only (`footprint.py report BINARY...` prints

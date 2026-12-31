@@ -229,7 +229,9 @@ names an image that has the shape it describes. A size target names
 require symbols. A size expectation states its basis, or asks only for the bytes and the
 largest symbols (code that run-time paths reach links into every server, cold or not). A
 "no larger" promise names the change it excludes or the bytes it accepts (a catch every
-spawning server needs adds code to each). A brief that changes a primitive everybody uses
+spawning server needs adds code to each). When a design rests on "X is what takes the
+time", its brief asks for the count of X before the record is written. A brief that changes
+a primitive everybody uses
 (`coro`, `core`, `executor`) says which numbers decide and from which value on the worker
 comes back. A batch holds one design item at most: a footprint win-back or a new mechanism
 (multishot accept) beside a large rewrite is its own batch, and two devices with an

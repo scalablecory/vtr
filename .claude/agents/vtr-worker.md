@@ -408,8 +408,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   an image links, to a shared header (core, `raise`, a concept every component uses) or to
   a host header every image of an application includes runs
   `tools/footprint/footprint.py diff --symbols` right after the first edit of each such
-  unit builds (one kvm-x86_64 hello_web diff, about 4 minutes; not once at the end of a
-  batch), and compares the largest changed symbols' callees (`--disasm REGEX` shows what
+  unit builds (one kvm-x86_64 diff of an image that links the changed code, about 4
+  minutes: `hello_web` has no Hyper-V bus; not once at the end of a batch), and compares the largest changed symbols' callees (`--disasm REGEX` shows what
   changed inside the functions it matches), before tests or mutation
   entries: on a program that does not opt in (strict pay-for-use means zero there; a
   design that cannot reach zero is the wrong design) and on one that does. The program
