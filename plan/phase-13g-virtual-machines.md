@@ -312,7 +312,8 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] Step 4: the simulated host with several channels, and a guest by hand that shows
         each of its faults.
   - [ ] Step 5: the driver with several lanes on it. A fresh reader looks at the start and
-        the end before it is merged.
+        the end before there is code: [each wait against each
+        failure](adhoc/phase-13g-details.md).
   - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens.
   - [ ] Step 8: the signal once a pass, with decision 0293's levels.
 
