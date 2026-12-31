@@ -696,13 +696,13 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::send_raw(std::strin
 
 // `fallback`, if given, is used when the response pool is empty: a buffer the closing
 // connection no longer needs (its input). A held response goes out first (send() puts it in
-// front), and alone when there is no buffer for the error, or no error (`status` 0): it
-// answers the requests before this one, which must not lose it to the close.
+// front), and alone when there is no buffer for the error: it answers the requests before this
+// one, which must not lose it to the close.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 vtr::task<void> connection<Stream, Timers, Handler, Frames>::send_error(std::uint16_t status,
                                                                         const char* why,
                                                                         vtr::lease* fallback) {
-  vtr::lease out = status ? error_response(status, why, fallback) : vtr::lease{};
+  vtr::lease out = error_response(status, why, fallback);
   if (!out.empty() || !held_.empty())
     (void)co_await send(std::move(out), last_write(false)); // the connection closes next
 }

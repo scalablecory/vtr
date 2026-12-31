@@ -143,6 +143,35 @@ TEST_CASE("tls levels: what is given with io::more leaves in one record with the
 }
 
 namespace {
+// What a chunk of HTTP/1.1 is: a size line, bytes that lie elsewhere, and an end of line.
+task<void> one_table(both& on, counts& got, std::string& heard) {
+  co_await on.connect();
+  const counts before = on.now();
+  const auto range = [](std::string_view text) { return std::as_bytes(std::span(text)); };
+  bytes room(1024);
+  lease table = lease::borrow(room);
+  REQUIRE(io::gather::begin(table));
+  REQUIRE(io::gather::add_copy(table, range("5\r\n")));
+  REQUIRE(io::gather::add_borrowed(table, range("bytes")));
+  REQUIRE(io::gather::add_copy(table, range("\r\n")));
+  const auto wrote = co_await io::write_all_gather(on.client.state, std::move(table));
+  CHECK_EQ(wrote.status.value_or(0), 10u);
+  got = on.since(before);
+  co_await hears(on, 10, heard);
+}
+} // namespace
+
+TEST_CASE("tls levels: a table of pieces leaves in one record") {
+  both on(4096);
+  counts got;
+  std::string heard;
+  REQUIRE(on.world.run(one_table(on, got, heard)));
+  CHECK_EQ(got.write, 1u); // a record is a write here
+  CHECK_EQ(got.more + got.flush, 0u);
+  CHECK(heard == "5\r\nbytes\r\n");
+}
+
+namespace {
 task<void> flushes_nothing(both& on, counts& got) {
   co_await on.connect();
   co_await says(on, "gone already", io::write);

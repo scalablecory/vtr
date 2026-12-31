@@ -493,7 +493,12 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       watch.start_on_read = true;
       start_peer_watch(watch);
     }
-    co_await std::move(answer);
+    if (!at_once && !held_.empty()) [[unlikely]] {
+      auto behind = call_behind_held(answer, watch); // kept, so its frame isn't a part of this one
+      co_await std::move(behind);
+    } else {
+      co_await std::move(answer);
+    }
   } catch (const std::exception& e) {
     threw = handler_failed(head, &e, rs, out);
   } catch (...) {
@@ -504,6 +509,8 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     co_await pause_watch(watch);
   if (watch.lost == peer_loss::failed)
     last_ = true;
+  if (watch.held_cut) // no answer may follow one that the client has a part of: the close
+    co_return reply{};
   if constexpr (pulling) {
     if (unread(b)) {
       // What the handler left of the body is read and discarded, so the next request can be
@@ -530,6 +537,29 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
     }
   }
   co_return finish_reply(in, out, rs, ds, threw, is_head, keep_alive, b, stop);
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
+template <class Answer>
+vtr::task<void> connection<Stream, Timers, Handler, Frames>::call_behind_held(Answer& answer,
+                                                                              peer_watch& w) {
+  vtr::task<void> call = wait_for(answer);
+  call.handle().resume(); // to the handler's first suspension, or its end
+  if (!call.done()) {
+    // It waits, perhaps for what the client does with the answer that is held. The handler
+    // writes nothing to the stream itself, so this is the one send under way.
+    bool went = false;
+    try {
+      went = co_await send({}, io::write);
+    } catch (...) { // no frame for the send, or the stream threw; `call` must not end here
+      went = !held_.empty(); // still held: it leaves with this request's answer
+    }
+    if (!went) {
+      w.held_cut = true;
+      w.dropped->request_cancel();
+    }
+  }
+  co_await finished{call};
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
@@ -723,6 +753,16 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
                                                                             io::cancel_token stop) {
   ++stats_->requests;
   ++stats_->streamed;
+  if constexpr (mixed) {
+    // What is held for this request goes before its handler runs, which may wait for the
+    // client's next act, and which writes to the stream itself: two may not at once.
+    if (!held_.empty()) [[unlikely]] {
+      auto leaving = send({}, io::write); // kept, so its frame isn't a part of this one
+      const bool went = co_await std::move(leaving);
+      if (!went)
+        co_return false;
+    }
+  }
   body_reader body(this, &in, head_size, &head, t_->now() + cfg_->body_timeout, stop);
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
@@ -821,14 +861,10 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
       in.trim_back(static_cast<std::uint32_t>(used));
       co_return true;
     }
-    // Nothing of the response went out (abort(), or no buffer for its head): a response
-    // held for this request still answers the ones before it, and leaves before the close
-    // (send_error without a status). Once the head went, the held one went in front of it.
-    if (out.head_sent_ || held_.empty())
-      co_return false;
+    co_return false;
   }
   // The connection closes: `in` may carry the answer when the response pool is empty (what
-  // the handler buffered, or a held response, has the last response buffer).
+  // the handler buffered has the last response buffer).
   co_await send_error(error.status, error.why, &in); // one call site (see `failure`)
   co_return false;
 }
