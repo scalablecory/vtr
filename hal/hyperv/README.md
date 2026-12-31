@@ -98,7 +98,9 @@ Compliance matrices (`research/protocols/compliance/`): `ms-rndis.md`.
 - `include/vtr/hyperv/machine.hpp`, `src/machine.cpp`: the machine of an image;
   `include/vtr/hyperv/detail/heap_pages.hpp`, its pages.
 - `include/vtr/hyperv/kept_adapter.hpp`, `src/kept_adapter.cpp`: the network card that
-  outlives its adapters.
+  outlives its adapters; `include/vtr/hyperv/detail/kept_adapter_impl.hpp`, its bodies.
+- `include/vtr/hyperv/kept_lanes.hpp`, `src/kept_lanes.cpp`: the same with a channel for
+  each core of a program.
 - `include/vtr/hyperv/shutdown.hpp`, `src/shutdown.cpp`: the shutdown service, its
   messages and the wait for a wish.
 - `include/vtr/hyperv/detail/service_message.hpp`: what the messages of the integration

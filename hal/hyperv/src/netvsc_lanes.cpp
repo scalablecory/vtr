@@ -69,6 +69,9 @@ task<bool> netvsc_lanes::start(channel_offer offer, netvsc_memory memory, netvsc
     co_return false;
   alone_ = alone(offer.serial);
   spread_ = spread;
+  if (spread.cores == 0)
+    spread_->cores = static_cast<std::uint16_t>(further_.size() + 1);
+  VTR_ASSERT(spread_->cores <= further_.size() + 1);
   instance_ = offer.instance;
   receive_id_ = 0;
   served_ = 0;
@@ -261,7 +264,7 @@ std::uint16_t netvsc_lanes::lane_of(std::uint16_t core) const noexcept {
 void netvsc_lanes::set_table(bool udp) noexcept {
   std::array<std::uint16_t, spread_entries_max> table{};
   for (std::uint32_t entry = 0; entry < entries_; ++entry) {
-    const std::uint16_t core = lane_of(static_cast<std::uint16_t>(entry % (further_.size() + 1)));
+    const std::uint16_t core = lane_of(static_cast<std::uint16_t>(entry % spread_->cores));
     table[entry] = core == 0 ? std::uint16_t{0} : further_[core - 1u].number_;
   }
   // Longer than any other request, so it has a place of its own, behind those.
@@ -340,6 +343,20 @@ bool netvsc_lanes::lanes_held() const noexcept {
 }
 bool netvsc_lanes::withheld() const noexcept {
   return bus_->holds(channel_.rings_share()) || bus_->holds(receive_id_);
+}
+
+bool netvsc_lanes::lanes_returned() const noexcept {
+  return std::ranges::all_of(further_, [](const netvsc_further& lane) noexcept {
+    const lane_state now = lane.state();
+    return now == lane_state::none || now == lane_state::returned;
+  });
+}
+
+void netvsc_lanes::cores_left() noexcept {
+  for (netvsc_further& lane : further_) {
+    VTR_ASSERT(lane.idle()); // else a core that has gone still has it
+    lane.presence_.store(netvsc_further::presence::unknown, std::memory_order_relaxed);
+  }
 }
 
 // --- at any time ------------------------------------------------------------------------

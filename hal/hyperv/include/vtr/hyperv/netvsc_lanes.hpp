@@ -52,6 +52,9 @@ struct netvsc_spread_config {
   lease (*pages)(void* context, std::size_t bytes) noexcept;
   void* context;
   time::duration offers_timeout = time::seconds(1); // for all the channels that were promised
+  // The cores that receive, by whose number the table is dealt out: the first and those after it.
+  // The lanes of the others stay out. 0: as many as there are lanes.
+  std::uint16_t cores = 0;
   // start() panics on what this refuses.
   [[nodiscard]] bool valid() const noexcept {
     return slots.sends != 0 && slots.received != 0 && slots.transfers >= 2 && pages != nullptr &&
@@ -65,8 +68,13 @@ class netvsc_lanes : private netvsc {
 public:
   // All of these are destroyed after the object. Core k has further[k - 1].
   netvsc_lanes(exec::executor& executor, vmbus& bus, vmbus_interrupts& interrupts,
-               std::span<netvsc_further> further) noexcept
+               std::span<netvsc_further> further = {}) noexcept
       : netvsc(executor, bus, interrupts), further_(further) {}
+  // Has these further lanes from now on, in the place of none. Only before the first start().
+  void takes(std::span<netvsc_further> further) noexcept {
+    VTR_ASSERT(further_.empty() && idle() && !starting_);
+    further_ = further;
+  }
   // As ~netvsc. No core uses its lane then: after a stop(), or before any joined; it panics
   // otherwise. A core that sent frames polls its lane until idle() all the same, also after this;
   // the memory of that lane's records then goes with the netvsc_further.
@@ -92,6 +100,14 @@ public:
   // For the event loop, after the bus and the interrupts: also after a stop(), while a lane is not
   // idle().
   bool poll() noexcept;
+
+  // Whether, after a stop(), no core has frames any more that the host may still read: each lane
+  // is idle(), or will be at its core's next poll(). While one is not, only a leave of the bus
+  // surely ends it.
+  [[nodiscard]] bool lanes_returned() const noexcept;
+  // All the cores have gone, each after its lane was idle(), and others may join(). The next
+  // start() waits for them.
+  void cores_left() noexcept;
 
   // The next four are for the first core only, which tells the others what they need of it.
   // How many further channels it runs with.

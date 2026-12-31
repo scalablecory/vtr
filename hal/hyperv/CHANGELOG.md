@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0
 
+- `kept_lanes`: a `kept_adapter` with a channel for each core of a program. `kept_adapter`
+  is now `basic_kept_adapter<netvsc>`, with the same members and the same behavior.
+Usage guide unchanged: hyperv-board's boards make it, not a program.
 - `netvsc_lanes`: a network adapter with a channel for each core (decision 0292), on
   Hyper-V hosts that spread what they receive. Each other core has a `netvsc_further`, an
   `io::packet_device` of its own. New hazard: "A core that computes holds up the end of an

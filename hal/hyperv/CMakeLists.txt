@@ -9,7 +9,8 @@ set(hyperv_vmbus src/vmbus.cpp src/vmbus_channel.cpp src/vmbus_message.cpp src/v
   src/vmbus_ring.cpp src/vmbus_further.cpp src/netvsc.cpp src/netvsc_data.cpp
   src/netvsc_message.cpp src/netvsc_further.cpp src/netvsc_lanes.cpp src/netvsc_spread.cpp
   src/storvsc.cpp src/storvsc_data.cpp src/storvsc_message.cpp src/time_sync.cpp
-  src/guest.cpp src/guest_clock.cpp src/guest_storage.cpp src/kept_adapter.cpp src/shutdown.cpp)
+  src/guest.cpp src/guest_clock.cpp src/guest_storage.cpp src/kept_adapter.cpp src/kept_lanes.cpp
+  src/shutdown.cpp)
 if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_library(NAME hyperv KIND machine DEPS ${hyperv_deps}
     SOURCES src/synic.cpp src/timer.cpp src/machine.cpp ${hyperv_vmbus})

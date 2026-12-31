@@ -40,6 +40,27 @@
 
 namespace vtr::hyperv {
 
+class netvsc_further;        // netvsc_further.hpp
+struct netvsc_spread_config; // netvsc_lanes.hpp
+struct core_crew;            // kept_lanes.hpp
+
+namespace detail {
+// What an adapter keeps for the cores that have it together: nothing with one channel, and with
+// several what kept_lanes.hpp says.
+template <class Nic>
+struct kept_crew {
+  static constexpr bool several = false;
+};
+} // namespace detail
+
+// Whether what a kept adapter does leads somewhere: there is one that works, or none that the host
+// offers, or it is tried again. For who has the machine's time on the bus (hyperv-board).
+enum class kept_standing : std::uint8_t {
+  settled,
+  under_way, // it is being started or stopped, for as long as the host takes to answer
+  in_vain,   // the host owes an answer, and no adapter starts before the bus is left
+};
+
 // How much memory carries an adapter's frames.
 struct adapter_options {
   std::size_t ring_pages = 64;     // of each of its two rings
@@ -59,7 +80,12 @@ struct adapter_options {
 // memory. The host keeps it then, and the frames under way with it: a pool that they are from has
 // that many fewer until the host answers after all or the machine has left the bus, and lives until
 // then. The next adapter gets other memory, for as long as the machine has some (withheld_pages).
-class kept_adapter final : public device {
+//
+// `Nic` is the driver: kept_adapter has netvsc, and kept_lanes (kept_lanes.hpp) netvsc_lanes.
+template <class Nic>
+class basic_kept_adapter final : public device {
+  static constexpr bool several = detail::kept_crew<Nic>::several; // channels
+
 public:
   class receive_awaiter;
   class frame_awaiter;
@@ -67,9 +93,9 @@ public:
 
   // Make the machine first, and the card before the machine's run(): it panics on a machine that
   // runs already, whose devices are at work by then. It does nothing before run().
-  explicit kept_adapter(guest& vm, adapter_options options = {}) noexcept;
+  explicit basic_kept_adapter(guest& vm, adapter_options options = {}) noexcept;
   // No receive waits, and run() has ended.
-  ~kept_adapter();
+  ~basic_kept_adapter();
 
   // --- an io::packet_device -------------------------------------------------------------
   // One at a time, and while a program runs: outside of run() it panics.
@@ -115,13 +141,7 @@ public:
   }
   // False once receive() throws.
   [[nodiscard]] bool ready() const noexcept { return !lost_; }
-  // Whether what the adapter does leads somewhere: there is one that works, or none that the host
-  // offers, or it is tried again. For who has the machine's time on the bus (hyperv-board).
-  enum class standing : std::uint8_t {
-    settled,
-    under_way, // it is being started or stopped, for as long as the host takes to answer
-    in_vain,   // the host owes an answer, and no adapter starts before the bus is left
-  };
+  using standing = kept_standing;
   [[nodiscard]] standing stands() const noexcept;
   // Why there is no network, for the person who runs the program: what ended the last adapter.
   [[nodiscard]] const char* why_gone() const noexcept;
@@ -138,7 +158,37 @@ public:
   // left the bus.
   [[nodiscard]] std::size_t withheld_pages() const noexcept;
   // The driver, for its version and its counts.
-  [[nodiscard]] const netvsc& driver() const noexcept { return nic_; }
+  [[nodiscard]] const Nic& driver() const noexcept { return nic_; }
+
+  // --- with a channel for each core: kept_lanes.hpp says what these do ------------------------
+  // Panics before the last crew has left. Throws: `out_of_space` without memory for the lanes.
+  void shares_out(const core_crew& all)
+    requires several;
+  void take_lanes_back() noexcept
+    requires several;
+  // After it: whether the adapter has ended, and whether the host has no frame of any core's
+  // either. Where it keeps some, or the adapter's own memory, only a leave of the bus gets them
+  // back.
+  [[nodiscard]] bool adapter_ended() const noexcept
+    requires several;
+  [[nodiscard]] bool lanes_back() const noexcept
+    requires several;
+  void cores_left() noexcept
+    requires several;
+  // The core that the start or the end of an adapter waits for at the moment, if for one.
+  [[nodiscard]] std::optional<std::size_t> waits_for() const noexcept
+    requires several;
+  // How many frames came and went on that core's lane, for the first core after cores_left().
+  [[nodiscard]] std::uint64_t frames_of(std::size_t core) const noexcept
+    requires several;
+  // For that core, which is not the first: its lane, whether it takes part, and with what.
+  [[nodiscard]] netvsc_further& lane(std::size_t core) noexcept
+    requires several;
+  void join(std::size_t core, exec::executor& loop, vmbus_interrupts& interrupts,
+            std::uint32_t vp) noexcept
+    requires several;
+  void stay_out(std::size_t core) noexcept
+    requires several;
 
 private:
   // --- a device --------------------------------------------------------------------------
@@ -151,17 +201,30 @@ private:
   // Whether it waited in vain for the host to answer about an adapter that is still there.
   [[nodiscard]] bool waits_in_vain() const noexcept override;
 
+  // One after another until `stop`. The stop of the last one is cut short by `leaves`, and then
+  // left to give_back().
+  task<void> keep_adapters(io::cancel_token stop, io::cancel_token leaves);
+  task<void> keep_crews(io::cancel_token stop)
+    requires several;
+  [[nodiscard]] netvsc_spread_config spread() noexcept
+    requires several;
+  [[nodiscard]] std::size_t most_receive_pages() const noexcept
+    requires several;
   task<void> serve(channel_offer offer, io::cancel_token stop);
   task<void> finish_stop(task<netvsc_memory> stopping);
   void ended(const vtr::failure& why) noexcept;
+  [[nodiscard]] std::size_t receive_pages() const noexcept;
+  [[nodiscard]] std::size_t work_pages() const noexcept;
   [[nodiscard]] std::size_t shared_pages() const noexcept;
+  [[nodiscard]] lease receive_buffer();
   void count_gone(const netvsc_memory& back) noexcept;
   void check_kept() const noexcept;
   [[nodiscard]] netvsc_slots slots() const noexcept;
   bool deliver() noexcept;
 
   adapter_options options_;
-  netvsc nic_;
+  [[no_unique_address]] detail::kept_crew<Nic> crew_; // before nic_, which uses its lanes
+  Nic nic_;
   detail::condition_list waits_; // keep_going()'s, for the adapter's end
   receive_awaiter* waiter_ = nullptr;
   lease page_; // receive(stop)'s, while it does not wait; empty before the first
@@ -177,10 +240,14 @@ private:
   std::size_t pages_gone_ = 0; // that the adapters of this run() had, when they ended
 };
 
+// The adapter with one channel.
+using kept_adapter = basic_kept_adapter<netvsc>;
+
 // One receive. Not moved. Nothing is allocated.
-class kept_adapter::receive_awaiter {
+template <class Nic>
+class basic_kept_adapter<Nic>::receive_awaiter {
 public:
-  receive_awaiter(kept_adapter& card, lease buffer, io::cancel_token token) noexcept
+  receive_awaiter(basic_kept_adapter& card, lease buffer, io::cancel_token token) noexcept
       : card_(&card), result_{std::unexpected(io::error::canceled), std::move(buffer)},
         token_(token) {}
   receive_awaiter(const receive_awaiter&) = delete;
@@ -194,14 +261,14 @@ public:
   io::completion<std::size_t> await_resume();
 
 private:
-  friend class kept_adapter;
+  friend class basic_kept_adapter;
   friend class frame_awaiter;
   struct cancel_type : io::cancel_registration {
     receive_awaiter* owner = nullptr;
   };
   bool finish() noexcept; // whether there is a result now
 
-  kept_adapter* card_;
+  basic_kept_adapter* card_;
   io::completion<std::size_t> result_; // canceled, until it is something else
   io::cancel_token token_;
   cancel_type cancel_;
@@ -212,9 +279,10 @@ private:
 };
 
 // The same into the card's own page, which it has while it waits.
-class kept_adapter::frame_awaiter {
+template <class Nic>
+class basic_kept_adapter<Nic>::frame_awaiter {
 public:
-  frame_awaiter(kept_adapter& card, lease page, io::cancel_token stop) noexcept
+  frame_awaiter(basic_kept_adapter& card, lease page, io::cancel_token stop) noexcept
       : receive_(card, std::move(page), stop) {
     receive_.skips_long_ = true;
   }
@@ -226,10 +294,12 @@ private:
   receive_awaiter receive_;
 };
 
-inline kept_adapter::receive_awaiter kept_adapter::receive(lease buffer,
-                                                           io::cancel_token token) noexcept {
+template <class Nic>
+basic_kept_adapter<Nic>::receive_awaiter
+basic_kept_adapter<Nic>::receive(lease buffer, io::cancel_token token) noexcept {
   return {*this, std::move(buffer), token};
 }
+extern template class basic_kept_adapter<netvsc>;
 static_assert(io::packet_device<kept_adapter> && io::link_device<kept_adapter>);
 
 } // namespace vtr::hyperv
