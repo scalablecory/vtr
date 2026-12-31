@@ -152,6 +152,12 @@
 - [ ] **B90.** `commit_checks.py` runs the release step of each component whose public headers
   the commit changes, 3 to 4 s for each: a sentence in the worker's file did not bring it
   forward twice. (The same.)
+- [ ] **B91.** The command that `check.py done` leaves to its reader (`conformance.py`) comes
+  with the build that it needs. (Rooms step 1 self-review, 2026-12-31.)
+- [ ] **B92.** `sim::search` says when few of its runs differ from each other (below one in
+  ten, say), and what to put into a run's note. (The same.)
+- [ ] **B93.** `mutate.py` prints, beside a survivor, the callers of the function that it
+  changed: the question is which of them no test came through. (The same.)
 
 Done:
 

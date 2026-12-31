@@ -489,7 +489,8 @@ delays a lone answer isn't one.
     - [x] New mutation entries for the rooms and for the signature's checks, after the
           reader's findings.
   - [ ] Step 2, HTTP/1.1: a pass that alone writes to the stream while it lives. A small
-        answer keeps its Content-Length and its one send.
+        answer keeps its Content-Length and its one send. Its first commit moves the cases
+        for a response's ends (`http2_rooms_ends_test`) into a suite that every version runs.
   - [ ] Step 3, HTTP/3. From here one handler works the same over all three.
   - [ ] Step 4, the packet's numbers (`next_packets()` too, which 0293's step 4 does not
         build, and `fill()`), counting what all

@@ -763,6 +763,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   oracle is `--cmd` with its unit tests, and the spec sits beside them. A defensive line
   no model can reach keeps its mutant, with `"expect": "survives"` and the reason in its
   `why`, and Verification says so.
+  For a response, a stream or a connection, write a table before the first test: each way
+  it can end against what is still there (bytes queued, a buffer lent, a writer waiting, the
+  peer's window closed). Each cell is a case, or says why it can't happen.
   Name a new untracked spec explicitly in `mutate.py --check-spec PATH` or
   `--spec PATH --check`; the no-argument spec scan sees tracked files only.
 - Failure-reporting changes also test a successful operation and reject false reports.
