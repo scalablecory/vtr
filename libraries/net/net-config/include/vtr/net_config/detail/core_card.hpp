@@ -131,6 +131,13 @@ public:
       return std::unexpected(io::error::no_buffer_space);
     return {};
   }
+  // Right before `mine` connects to `to`: the answers will come on this core's queue.
+  void brings_answers(stack& mine, io::ipv6_endpoint to) const noexcept
+    requires spreading
+  {
+    if (all_->cores() != 1)
+      mine.next_connect_from(to, all_->rule(), static_cast<int>(core_));
+  }
   [[nodiscard]] io::mac_address mac() const noexcept { return first() ? card_->mac() : told_.mac; }
   [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
     return all_->capabilities();

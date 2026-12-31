@@ -435,7 +435,7 @@ void run_on_every_core(at_most most, Board& board, const machine_config& config,
   detail::crew_for<typename Board::card_type> all = [&] {
     if constexpr (detail::spreading_card<typename Board::card_type>) {
       detail::lanes_crew::key_type spread;
-      if (!chance.fill(spread))
+      if (!receive_spread::draw_key(chance, spread))
         raise<io_failure>();
       return detail::lanes_crew(cores, same.all_limits().listeners, key, __builtin_addressof(board),
                                 ring, spread);

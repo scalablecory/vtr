@@ -174,15 +174,15 @@ adapter. `hyperv_board_memory_test` (3 cases): each block of memory that a join 
 asks for, refused in its turn. `clipboard_day_runs`: the clipboard by its name, across a
 change of the adapter.
 
-`hyperv_board_lanes_test` (8 cases), a channel for each processor: 2, 3, 4 and 8 of them,
-fewer channels than processors, another adapter with fewer, one program after another, a
-host that keeps memory at the end, a program that throws, and what the board prints.
+`hyperv_board_lanes_test` (9 cases), a channel for each processor: 2, 3, 4 and 8 of them,
+connections in both directions, fewer channels than processors, another adapter with
+fewer, one program after another, a host that keeps memory at the end, a program that
+throws, and what the board prints.
 
-`hyperv_board_cores_test` (3 cases), four processors with the one channel of the first:
-the network's
-contract on each, guests at each before and after another adapter, and "Shut Down". What
-one of them sleeps on is tested in QEMU, `every_core_hyperv_qemu` and
-`every_core_hyperv_old_apic_qemu` of `examples/every-core`. Its `ferry_hyperv_uefi`
+`hyperv_board_cores_test` (3 cases), four processors on the simulated host with its one
+channel: the network's contract on each, guests at each before and after another adapter,
+and "Shut Down". What one of them sleeps on is tested in QEMU, `every_core_hyperv_qemu`
+and `every_core_hyperv_old_apic_qemu` of `examples/every-core`. Its `ferry_hyperv_uefi`
 has served on every core of a real Hyper-V with 4 and with 8 processors, 2026-12-29.
 
 `hyperv_board_clipboard_test` (3 cases) and `hyperv_board_clipboard_page_test`: what

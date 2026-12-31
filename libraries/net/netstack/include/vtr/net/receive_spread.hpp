@@ -4,7 +4,7 @@
 // table, which names the queue. The hash and its input are in Microsoft Learn, "RSS Hashing
 // Functions" and "RSS Hashing Types".
 //
-//   net::receive_spread rule(key, cores);     // the key from entropy, new at each start
+//   net::receive_spread rule(key, cores);     // the key from draw_key(), new at each start
 //   card.spread(rule.key(), entry of the table -> queue of rule.core_at(entry));
 //   net::steer(rule, frame);                  // steering.hpp: the core whose the frame is
 //
@@ -18,7 +18,9 @@
 //
 // What it names (steering.hpp says what a flow's local side is):
 // - a TCP flow, whatever its ports: by the hash. A core that opens a connection has it only if
-//   it takes a local port for which flow_owner() names it;
+//   it takes a local port for which flow_owner() names it. For that its stack calls
+//   next_connect_from(to, rule, core) right before the connect to `to`: the port is then such a
+//   one of its share, or any free one of it when most of those are taken;
 // - a UDP flow to a port below 49152: by the hash. A port from there on belongs to
 //   port % cores, as with flow_steering: one core has that socket for all its peers;
 // - a fragment: core 0, where datagrams are put together.
@@ -30,6 +32,7 @@
 #include <span>
 #include <vtr/core/panic.hpp>
 #include <vtr/net/steering.hpp>
+#include <vtr/random/entropy.hpp>
 
 namespace vtr::net {
 
@@ -39,6 +42,28 @@ public:
   static constexpr std::size_t key_bytes = 40;
   static constexpr std::size_t most_entries = 128;
   using key_type = std::array<std::byte, key_bytes>;
+
+  // A key with which ports that follow each other, as those of one client's connections do, go to
+  // all cores alike. Of keys drawn blindly one in seven gives the fullest of eight cores more than
+  // 1.25 times the mean of 64 such connections, and a few give it all. False when the source fails.
+  // (The hash is linear: in an even key the lowest bits of a port meet parts of the key that are
+  // independent of each other, and 128 ports from a multiple of 128 on meet each of 128 entries
+  // once.) One key in 16 is even, so who guesses one has 4 bits of its 320 less to guess, which
+  // helps nobody; and the key guards the balance alone.
+  template <random::entropy_source Source>
+  [[nodiscard]] static bool draw_key(Source&& source, key_type& out) {
+    if (!source.fill(out))
+      return false;
+    // The bytes that decide it, for IPv4 and for IPv6. One draw in four has them right.
+    for (const std::size_t at : {12u, 36u})
+      for (int tries = 0; tries < 1000 && !even_part(out, at); ++tries)
+        if (!source.fill(std::span(out).subspan(at, 4)))
+          return false;
+    return true;
+  }
+  [[nodiscard]] static bool even(const key_type& key) noexcept {
+    return even_part(key, 12) && even_part(key, 36);
+  }
 
   // `entries` is the length of the card's table: a power of two, at most most_entries. Its entries
   // go to the `cores` in turn. Panics for another length, or without a core.
@@ -51,7 +76,7 @@ public:
     // 32 bits that begin at the bit's own place. Here the sums of four bits each.
     for (std::size_t nibble = 0; nibble < sums_.size(); ++nibble)
       for (unsigned bit = 0; bit < 4; ++bit) {
-        const std::uint32_t part = key_part(nibble * 4 + bit);
+        const std::uint32_t part = key_part(key, nibble * 4 + bit);
         for (unsigned value = 0; value < 16; ++value)
           if ((value & 8u >> bit) != 0)
             sums_[nibble][value] ^= part;
@@ -89,11 +114,40 @@ public:
 
 private:
   // The 32 bits of the key from bit `from` on, the highest first.
-  [[nodiscard]] std::uint32_t key_part(std::size_t from) const noexcept {
+  [[nodiscard]] static std::uint32_t key_part(const key_type& key, std::size_t from) noexcept {
     std::uint64_t part = 0;
     for (std::size_t i = 0; i < 5; ++i)
-      part = part << 8 | std::to_integer<std::uint64_t>(key_[from / 8 + i]);
+      part = part << 8 | std::to_integer<std::uint64_t>(key[from / 8 + i]);
     return static_cast<std::uint32_t>(part >> (8 - from % 8));
+  }
+  // Whether the seven bits of the input that end before `end` choose an entry of 128 each by
+  // themselves: whether what they add to it are seven independent vectors.
+  [[nodiscard]] static bool independent(const key_type& key, std::size_t end) noexcept {
+    std::array<std::uint32_t, 7> left; // reduced: at i, one whose highest bit is i, or 0
+    left.fill(0);
+    for (std::size_t bit = end - 7; bit < end; ++bit) {
+      std::uint32_t rest = key_part(key, bit) & (most_entries - 1);
+      for (std::size_t i = left.size(); i-- != 0 && rest != 0;) {
+        if ((rest >> i) == 0)
+          continue;
+        if (left[i] == 0) {
+          left[i] = rest;
+          break;
+        }
+        rest ^= left[i];
+      }
+      if (rest == 0)
+        return false;
+    }
+    return true;
+  }
+  // The key's four bytes from `at` on meet the ports of IPv4 (12) or IPv6 (36). Where these bytes
+  // end, the input's sending port ended 48 bits before, and the receiving one 32 bits. Of the
+  // former the lowest seven bits count, and of the latter those from the fourth on: a core chooses
+  // among the ports of its share, and two, four and eight cores share by the three lowest.
+  [[nodiscard]] static bool even_part(const key_type& key, std::size_t at) noexcept {
+    const std::size_t end = (at + 4) * 8;
+    return independent(key, end - 48) && independent(key, end - 32 - 3);
   }
 
   static constexpr std::size_t most_input = 2 * 16 + 2 * 2; // bytes

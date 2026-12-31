@@ -4,9 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `run_on_every_core` on a card with a queue for each core: each core receives and sends its
-  connections' frames on its own queue, and core 0 gets the rest. The card is taken back
-  after the last program and before the last core leaves. Other cards are used as before.
+- `run_on_every_core` on a card with a queue for each core: each core receives and sends
+  its connections' frames on its own queue, and core 0 gets the rest. The card is taken
+  back after the last program and before the last core leaves. Other cards are used as
+  before. A connection that a core opens has a local port whose answers come to that core,
+  and the key of the hash is one that spreads consecutive ports evenly.
 Usage guide unchanged: a program is written as before; the board chooses.
 - On every core of a machine the places of the card are divided between core 0 and the
   others by their number, so that neither starves the other at a card that is always

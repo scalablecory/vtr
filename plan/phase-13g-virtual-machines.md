@@ -144,12 +144,15 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [x] Step 5: the driver with several lanes on it, from the table of [each wait against
         each failure](adhoc/phase-13g-details.md): `netvsc_lanes` and `netvsc_further`,
         read by a fresh reader. On the simulated host, where one thread plays all cores.
-  - [ ] That driver has not run on the real Hyper-V.
+  - [x] That driver on the real Hyper-V: 4 processors with a channel each (decision 0292,
+        "Evidence").
   - [x] That driver with a real thread for each core, under ThreadSanitizer
         (`hyperv_netvsc_lanes_threads_test`).
   - [ ] Step 6: a lane for each core in `net-config`, and ports for what a core opens.
         Both are written and work on the simulated host. Left:
-    - [ ] It has no result from the real Hyper-V yet.
+    - [x] A first run on the real Hyper-V, 2 and 4 processors: the fullest core within
+          1.15 of the mean (2026-12-31).
+    - [ ] The number that decides on a quiet computer, and on 8 processors.
     - [ ] Its hand-over between cores has no test with real threads under
           ThreadSanitizer.
     - [ ] A core without a channel sends through core 0, not through another core's

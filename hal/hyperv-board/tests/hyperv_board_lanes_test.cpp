@@ -177,6 +177,48 @@ TEST_CASE("board lanes: each core answers on its own channel, with 2, 3, 4 and 8
   }
 }
 
+TEST_CASE("board lanes: the answers to what a core asks come on its own channel") {
+  for (const std::size_t cores : {2u, 3u, 4u, 8u}) {
+    pc at(cores);
+    at.office.loop.spawn([](pc& there) -> task<void> { // a database for every core
+      auto door = there.guest.tcp6_listen(door_port);
+      while (auto one = co_await door.accept())
+        there.office.loop.spawn(echo(std::move(*one), 'd'));
+    }(at));
+    std::atomic<int> answered = 0;
+    std::atomic<std::uint64_t> before = 0, after = 0;
+    net::run_on_every_core(
+        at.board, {.hostname = "pc"},
+        [](auto& net, std::atomic<int>& right, std::atomic<std::uint64_t>& first,
+           std::atomic<std::uint64_t>& last) -> task<void> {
+          (void)co_await net.loop().sleep_for(10_s);
+          if (net.core().index() == 0)
+            first = net.between_cores().passed;
+          for (int i = 0; i < 20; ++i) {
+            auto line = co_await net.connect(
+                io::ipv6_endpoint(io::ipv4_endpoint(net::testing::addr(20), door_port)));
+            if (!line)
+              continue;
+            std::vector<std::byte> room(2000);
+            line->shutdown_write();
+            const auto got = co_await line->read(lease::borrow(room));
+            if (got.status && *got.status == 1 && room[0] == std::byte('d'))
+              ++right;
+          }
+          (void)co_await net.loop().sleep_for(5_s);
+          if (net.core().index() == 0) {
+            last = net.between_cores().passed;
+            net.core().end_all();
+          }
+        },
+        answered, before, after);
+    CHECK_EQ(answered.load(), static_cast<int>(20 * cores));
+    // Four frames or more came for each of the 20. What was passed is what is for all: each core
+    // asks for the guest's hardware address, and each answer goes to all others.
+    CHECK(after.load() - before.load() <= cores * cores);
+  }
+}
+
 TEST_CASE("board lanes: each processor's network keeps the contract of a network") {
   pc at(4);
   std::atomic<std::size_t> held = 0;
