@@ -19,20 +19,21 @@ python3 -u benchmarks/suite/suite_all.py build/res/baseline --division 1/2/4
    What is still missing, `build` names with its package.
 2. Give the command with `--try` at its end. It builds the programs first (the table says
    how long), and then goes through the other steps in half an hour to an hour, with three
-   rows and loads of a second. It ends the last two steps in the middle once, as Ctrl+C
+   rows and short loads. It ends the last two steps in the middle once, as Ctrl+C
    does it: "ended by you" in its output is that. "All steps ended well" at the end says
    that everything works here. Its numbers mean nothing.
 3. Give the command as it stands above, on a quiet computer.
 
 It has six steps. One that fails ends it, says what to mend, and the same command goes on
-there. `--without STEP,STEP` leaves some out, `--only build,contract,trial,check` is what
+there. When it stops at the same place again, move that step's folder away first: it keeps
+the starts that ended. `--without STEP,STEP` leaves some out, `--only build,contract,trial,check` is what
 may run while the computer is in use.
 
 | Step | What it does | How long |
 |---|---|---|
 | `build` | builds what is not there, and first names what it cannot build | 12 minutes on the PC with three jobs: 8 for Tokio's two programs, 4 for vtr's two and the load tool; ASP.NET Core's two take less than a minute with an SDK on Linux |
 | `contract` | asks each server's two programs whether they do what the contract says, by each version of HTTP that a curl here speaks | 4 minutes on the PC, by all five ways |
-| `trial` | goes the whole path for each of 20 rows, with loads of a second, and looks for one rate of each program | about three quarters of an hour |
+| `trial` | goes the whole path for each of 20 rows, with short loads, and looks for one rate of each program | about three quarters of an hour |
 | `check` | tries each row by each version of HTTP | 10 to 15 minutes |
 | `connections` | looks for the settings with which each server is fastest, for the shop and for TechEmpower's tests; `connections/page.txt` has the rate, P50 and P99 of each start | about 75 minutes, by its own reckoning |
 | `measure` | ten starts of each server in turns, `browse` by all five ways: HTTP/1.1, HTTPS, HTTP/2, HTTP/3, and h2c (HTTP/2 without TLS) | about four hours, by reckoning |
@@ -99,7 +100,8 @@ A curl with HTTP/3 has no package and is not needed: the load tool measures and 
 HTTP/3, and `build` says once that the contract's cases by HTTP/3 are not run.
 
 **Room:** the steps after `contract` refuse to begin with less than 5 GB of free disk, and
-all of them but `check` with less than 3 GB of free memory.
+all of them but `check` with less than 3 GB of free memory. The builds, crates and data
+take about 6 GB.
 
 What vtr itself is built with is not in the list, since this computer builds vtr already.
 Tokio's build takes its `cc`.
@@ -185,7 +187,9 @@ python3 -u benchmarks/suite/suite_long.py build/res/long --division 1/2/4 \
    verdict" has its reason, and is not "equal".
 2. **Requests a second at full load.** "NOT FULL" beside a number: something held the
    server up before its processor was used, so it is no limit of the server.
-3. **Times at one rate for all servers.** Compare the servers' times here.
+3. **Times at one rate for all servers.** Compare the servers' times here. `< 1.74 ms` is
+   mostly the load tool's own delay: the server was faster than that, nobody can say by
+   how much, and it decides nothing between two servers.
 4. **Times at 25, 50 and 75 % of the server's processors,** by each of the ways. The rates
    differ, so these say how one server's times grow, not which server is faster.
 5. **Which differences are the servers' own,** line by line, and what else was not alike.

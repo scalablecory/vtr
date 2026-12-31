@@ -30,6 +30,11 @@
 - [ ] **H74.** `suite_check.py --again MINUTES`: one server and one cell again and again, up
   to the first wrong answer, with what all sides said; and `--normal-priority`, for `suite.py
   --try` too: two wrappers did it by hand. (12r windows-table self-review, 2026-12-30.)
+- [ ] **H75.** `fresh_ubuntu.py COMMIT`: the page's command from its beginning in a fresh
+  Ubuntu machine, given at each commit that is to be called ready (today a script in one
+  worktree). And each step of `suite_all.py` that keeps finished starts is tried with a
+  start that breaks its page: the same command must go on. (12r page-in-a-fresh-machine
+  self-review, 2026-12-30.)
 - [ ] **H2.** `insn.py --target NAME -p PRESET`: builds the target, a GCC `-O2` binary
   where the preset is Debug, finds its binary. (From the io-prototype step 4 second
   self-review, 2026-12-16; also tools batch 5, 2026-12-15: linux-gcc is Debug, so the

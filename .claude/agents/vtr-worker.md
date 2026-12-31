@@ -289,6 +289,12 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Who puts a fault on another program (a server, Windows, the network) also says what ours
   did in that moment, read from the code. Numbers alike for unrelated programs are the
   tool's until shown otherwise: run it against something that does nothing.
+- "0 of N" comes with the rate that N runs can still hide (about 3/N), and what was left
+  out as a warm-up comes with its numbers.
+- A doubt or warning that stands on most ordinary runs is a fault of the warning: count it
+  over ordinary runs before the hand-over.
+- A page that gives a command says that it works only after one run of that command from
+  the page's own beginning, without a stop, at one commit.
 - What your own change made dearer is not "unexplained" before you have counted what the
   budget in question (bytes, time, places) was spent on, before and after.
 - A design for a user who is no expert has a page, for each public call, before the first
