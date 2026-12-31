@@ -160,9 +160,18 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
     - [ ] HTTP/3 is over the goal: the fullest core 1.46, 1.28 and 1.26 of the mean on 8
           processors (goal 1.25), 1.22 at 25 % on 4 (goal 1.15). Chance is suspected, not
           shown: the load tool asks Windows for random UDP ports, and 128 of them on 8
-          cores give 1.37 on average. Runs with more connections would tell.
+          cores give 1.37 on average. A run with 1,024 connections tells: chance gives
+          1.06 to 1.21 then (`suite_check.py --connections`).
     - [ ] A request takes 17 to 24 % more processor time on 8 processors than on 4, at 50
-          %. Not explained.
+          %. Not explained. The lock around the rows of `cached-queries` seems to be a
+          small part of it (a trial on Linux, 0292's "Evidence"); a run with one row for
+          each request tells (`--count 1`).
+    - [x] The suite's page has how evenly a machine's cores computed, with the range by
+          chance for HTTP/3, and a trial may ask for other connections, rows or `json`
+          (2026-12-31).
+      - [ ] The page has the range for HTTP/3 alone. That Windows gives TCP's ports in
+            order is what a comment in `hal/windows/iocp/src/net.cpp` says, and was not
+            measured.
     - [x] Its hand-over between cores with real threads under ThreadSanitizer
           (`hyperv_board_threads_test`), and what a fresh reader found repaired.
     - [x] The real host spreads a group's datagrams over the further channels too: 8 came

@@ -40,7 +40,9 @@ struct server_work {
   double processors = 0; // that were busy with it: 1.5 is one and a half
   double busiest = 0;    // of its threads, how much of one processor: 1 is a full one
   int busiest_one = 0;   // that thread's number; of a machine, its core
-  double in_line = 0;    // of the time in which its threads wanted a processor
+  // The same of each thread that is still there, by their numbers: of a machine, core 0 first.
+  std::vector<double> threads = {};
+  double in_line = 0; // of the time in which its threads wanted a processor
   vtr::time::duration computed{};
 };
 // Whether this system tells how long a thread stood in line for a processor. Where it does not, as

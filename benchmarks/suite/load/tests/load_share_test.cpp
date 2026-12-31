@@ -442,6 +442,9 @@ TEST_CASE("load: what a server used between two moments is its threads', and its
   CHECK(close(both.processors, 1.23));
   CHECK(close(both.busiest, 0.98));
   CHECK_EQ(both.busiest_one, 11);
+  REQUIRE(both.threads.size() == 2);
+  CHECK(close(both.threads[0], 0.25));
+  CHECK(close(both.threads[1], 0.98));
   CHECK(close(both.in_line, 0.25));
   CHECK(both.computed == 1230_ms);
   // Process 11 ends after 200 ms more, and 12 is born and ends, with 300 ms: their parent has both

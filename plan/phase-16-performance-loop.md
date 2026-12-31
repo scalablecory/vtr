@@ -22,6 +22,8 @@ costs that no trace asks for stay in 12k, 12j and 17.
 
 ## Items
 
+*1 done: [in full](done/phase-16-performance-loop.md).*
+
 - [ ] 1. Fair first. The repairs that change numbers are on main before a baseline counts:
       many connections, tables that grow, HTTP/3's rate, large answers. They are below.
   - [x] A QUIC server's work for a datagram, a due timer, a wake and a new client does not
@@ -163,9 +165,6 @@ costs that no trace asks for stay in 12k, 12j and 17.
       database, bounded logs and traces, a stop before the disk is short); a row for KVM;
       TechEmpower's scenarios on all three servers; the Linux computer's set-up. H3C: no
       standard has it (RFC 9001), so no row compares it, and MsQuic is not searched for it.
-- [x] 12. [The page](briefs/linux-baseline.md) that wakes the Linux lead: what to install,
-      the one command, its time, where results go. Every row ran on this PC at `1f4bda637`
-      (2026-12-31). What item 1 still has open is optimization, after the baseline.
 - [ ] 13. What a reader of vtr's shop found (2026-12-29), to be measured before it is
       changed:
   - [ ] A login takes 19.7 ms of processor time on vtr, 16.0 on ASP.NET Core and 14.0 on
@@ -373,7 +372,9 @@ and the last round's hardware are not in what was read. The first item settles t
   - [x] vtr's `/fortunes` (decision 0290) and `/cached-queries`, whose cache is the
         program's own (2026-12-29).
     - [ ] The cache as a library, by decision 0291, after the baseline: the rules ask for
-          one that people of the platform use, and the other two servers have that.
+          one that people of the platform use, and the other two servers have that. A
+          look-up of rows that are there may not hold every core up (0291 item 4); vtr's
+          `cached-queries` is not compared before it has this cache.
 - [ ] These rows as the projects' own entries at TechEmpower have them ("ASP has
       implemented techempower so you should probably do exactly what they're doing for the
       best perf comparison", the owner, 2026-12-29). Claude's reading: a program or a mode

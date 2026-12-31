@@ -30,6 +30,7 @@ class Alone(unittest.TestCase):
         self.size_steps = self.put('size_steps', gate.gate_checks, return_value={})
         self.with_users = self.put('with_users', gate.gate_checks, return_value=[])
         self.model_tests = self.put('model_tests', gate.gate_checks, return_value=[])
+        self.careless_names = self.put('careless_names', gate.gate_checks, return_value=[])
         self.watch = self.put('Watch', gate.gate_watch).return_value
         self.watch.tests.return_value = contextlib.nullcontext()
         self.elsewhere = self.put('elsewhere', return_value=[])

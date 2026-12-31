@@ -113,6 +113,7 @@ struct run {
   std::uint64_t not_open = 0;
   double rest_seconds = 0;
   std::optional<double> server_share, server_busiest_thread; // from 0 to 1, when they are known
+  std::vector<double> server_cores; // the same of each core of a machine, core 0 first; else empty
   // Of the shop: those that were new to its cache, and those that the server put there.
   std::optional<std::uint64_t> new_sessions, cached_sessions;
   // What the server held at the end (holding), when it was seen.

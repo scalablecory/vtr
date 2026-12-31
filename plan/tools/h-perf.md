@@ -63,7 +63,9 @@
   `load_full_looks_test` plays most verdicts without a server. The limit stays 60 s. (12r
   what-stops-a-machine self-review, 2026-12-31.) And `load_server_cpu_test`, 51 to 53 s
   alone: it ran into its limit at a load of 8.6 and failed a `done` that had nothing to do
-  with it. (12r tool-threads, 2026-12-31.)
+  with it. (12r tool-threads, 2026-12-31.) And the machines' test says that the computer is
+  busy, with the load, when its cases run out of time. (13g, how evenly cores compute,
+  2026-12-31.)
 - [ ] **H81.** `load`'s result file has how busy the tool's threads were and the rate it got
   to, for a share that was not reached, and `share_cell.name_the_tool()` reads these: today
   it reads the printed sentences, and a changed word in `load/shares.cpp` makes a fault of a
@@ -150,6 +152,8 @@
   text at once; and show the program's standard error. Names in `rio_bench` cannot be
   chosen without a space, so a copy with other names was built. (Windows PC's batch 13b,
   2026-12-24.)
+- [ ] **H82.** `footprint.py diff --by-component`: the difference summed for each component,
+  beside `--symbols`. (Write levels 3 self-review, 2026-12-31.)
 
 Done:
 

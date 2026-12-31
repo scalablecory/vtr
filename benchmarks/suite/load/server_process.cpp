@@ -198,6 +198,7 @@ server_work work_between(const server_times& before, const server_times& after) 
     const server_times::thread was =
         old == before.threads.end() ? server_times::thread{} : old->second;
     const double busy = static_cast<double>((now.computed - was.computed).ns) / took;
+    out.threads.push_back(busy);
     if (busy > out.busiest) {
       out.busiest = busy;
       out.busiest_one = number;

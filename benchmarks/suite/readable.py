@@ -30,7 +30,8 @@ PIECE = {'done': int, 'wrong': int, 'p50_ns': int, 'p99_ns': int,
          'databases_processors': Maybe(float), 'databases_memory': Maybe(int)}
 RUN = {'asked': int, 'right': int, 'done_in_time': int, 'went_wrong': int, 'unanswered': int,
        'not_open': Maybe(int), 'rest_seconds': Maybe(float), 'server_share': Maybe(float),
-       'databases_share': Maybe(float), 'server_memory': Maybe(int), 'latency': TIMES,
+       'server_cores': Maybe([float]), 'databases_share': Maybe(float),
+       'server_memory': Maybe(int), 'latency': TIMES,
        'tool_late': Maybe(TIMES), 'calls': [{'name': str, 'latency': TIMES}], 'course': [PIECE]}
 ASKED = {'address': str, 'protocol': str, 'tls': bool, 'scenario': str, 'count': int,
          'connections': int, 'addresses': int, 'at_once': int, 'rate': float,

@@ -329,6 +329,20 @@ is full. With it that is a result, and the cell has the threads and the requests
 that they got to. Below the table stands what a machine of several cores said of its
 network: which channel each core has, and how many frames went over each core's.
 
+It also says how evenly those cores computed: at each share the busiest core over the mean
+of all, which core that was, and the processor time for a request (`../evenly.py`).
+`--result` keeps the time of each core as `server_cores`. By HTTP/3 the page has the range
+that chance gives beside it. Each connection has a UDP port drawn at random, by which the
+machine chooses its core, so of 128 connections on 8 cores the fullest core has 1.19 to
+1.62 times the mean in 9 of 10 draws. A number inside that range is no fault of the
+server; 1,024 connections narrow it to 1.06 to 1.21.
+
+`--connections N`, `--count N` and `--scenario NAME` ask a machine for something else at
+these shares, for a trial: other than 128 connections, 35 rows, or `cached-queries`. The
+other calls are `json` and `plaintext`, for which its cores share nothing, while the rows
+of `cached-queries` lie behind one lock. A trial has a folder of its own, and its title
+says what was asked.
+
 For HTTP/3 this program opens UDP ports that are connected to the machine
 (`--h3-to-machine`). Windows may ask about its firewall then: `--ways
 http1,https,h2c,h2` leaves HTTP/3 out. The column needs the runner of
@@ -827,7 +841,7 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `load_scenario_test` (14 cases): each scenario's requests, their shares, and its
   judgement of right and wrong answers, against a shop that works each answer out a second
   time.
-- `load_kept_work_test` (15 cases): what the databases may hold after a run by its
+- `load_kept_work_test` (16 cases): what the databases may hold after a run by its
   answers, at the last number that is right and the first that is not, after an earlier
   run that went wrong; how often the cache is asked and lacks a session; the file with the
   next cold session; a script's answer; and what a result tells of an address, and of runs
@@ -891,8 +905,9 @@ Untrusted input: the answers of the server, fuzzed by `load_answers_fuzz` for HT
 - `suite_check_test`: `suite_check.py` with a server and results that are made up: what a
   cell needs to work, which cells a new server gets when one ended, that each row of the
   suite is tried, and the table of each system. `share_cell_test`: which of its four words
-  a cell of shares gets. `looks_test`: `looks.py` beside a program with a child that
-  computes and ends.
+  a cell of shares gets. `evenly_test`: the range by chance against all ways to put a few
+  connections on cores and against draws of many, and the line of a machine's cores.
+  `looks_test`: `looks.py` beside a program with a child that computes and ends.
 - `suite_ends_test`: however a run of `suite.py`, `suite_all.py`, `suite_check.py` or
   `suite_trace.py` ends, `kill -9` among them, nothing that it started is left, and all of
   it ran on the processors of its shell, the server, this program and the databases apart.

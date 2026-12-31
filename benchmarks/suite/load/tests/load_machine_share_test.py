@@ -197,6 +197,9 @@ class MachineShare(unittest.TestCase):
         # The share is of both cores, and of the second for which it was looked at.
         self.assertAlmostEqual(run['server_share'], worked(run), delta=0.05)
         self.assertGreaterEqual(run['server_busiest_thread'], run['server_share'])
+        self.assertEqual(len(run['server_cores']), 2)
+        self.assertEqual(max(run['server_cores']), run['server_busiest_thread'])
+        self.assertAlmostEqual(sum(run['server_cores']) / 2, run['server_share'], places=6)
         self.assertNotIn('server_memory', run)
 
     def test_a_full_machine_is_asked_so_early_that_it_answers_within_the_run(self):
