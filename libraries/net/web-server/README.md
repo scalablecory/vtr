@@ -491,9 +491,11 @@ page that asks for the password takes another 5,344 from the pool while it is an
   `examples/every-core`. `web_server_machine_h3_test` (4 cases): the same machine over
   HTTP/3, whose clients are on another one: with frames lost, a crowd that stays and asks
   again at once, a burst that the machine's rings do not hold, a core whose server ends.
-- `web_server_units_test` (9 cases): what an answer is on its way to the card, counted on
+- `web_server_units_test` (11 cases): what an answer is on its way to the card, counted on
   a `net::machine`: HTTP/2 frames, TLS records, TCP segments, notifications, beside the
-  numbers that decision 0293 is to reach. A client that breaks TLS hears the alert, and
+  numbers that decision 0293 is to reach; and what eight streams of one HTTP/2 connection
+  make of many small writes, with `io::more`, with `io::write`, with one flush among them
+  and with a stream that pauses. A client that breaks TLS hears the alert, and
   one that speaks HTTP to HTTPS its page, also with input unread.
 - `web_server_cores_test` (31 cases), whole servers on the cores of a made-up machine: who
   answers, in both versions, each limit, each line, the key, the password, the name, a

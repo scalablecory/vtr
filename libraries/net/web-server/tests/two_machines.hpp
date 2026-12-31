@@ -37,9 +37,11 @@ struct sent_notes {
   std::vector<std::byte> bytes;       // what the TCP segments carried, one after the other
   std::vector<std::size_t> segments;  // the size of each that carried something
   std::vector<std::size_t> datagrams; // the size of each UDP datagram
+  std::size_t on_wire = 0;            // `bytes` with every head around them, Ethernet's too
   std::uint64_t told = 0;             // how often the card was told of frames
-  // Segments that began with bytes sent before, which are in none of the above but `told`: a
-  // tail loss probe, when the peer takes its time to acknowledge the last segment.
+  // Segments that began with bytes sent before, which are in none of the above but `told`:
+  // tail loss probes (RFC 8985 7.2). One goes two round trips after the last segment, when several
+  // short ones are out, and the peer delays its acknowledgment of them for longer.
   std::size_t repeated = 0;
   std::size_t loses = 0; // which of `segments` never arrives, counted from 1; 0: none
   void forget() { *this = {}; }
@@ -67,6 +69,7 @@ struct sent_notes {
     }
     next_ = from + static_cast<std::uint32_t>(carried.size());
     segments.push_back(carried.size());
+    on_wire += frame.size();
     bytes.insert(bytes.end(), carried.begin(), carried.end());
   }
 
