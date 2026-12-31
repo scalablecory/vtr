@@ -274,8 +274,8 @@ here tests any of it but the interrupts (`hyperv_vmbus_smp_demo`).
 | 6. SynIC on each core, `core_card` with lanes, fewer channels than cores; ports for what a core opens, which have their first user here | `with_cores`, 2, 3, 4 and 8 cores and 1 to 8 channels, no more than cores: every frame once and in order; the adapter taken away; ThreadSanitizer on the hand-over | the ferry on 4 and 8 | the counts below |
 | 7. A faster way for item 9 | | | falls away: the host spreads UDP by its ports |
 | 8. The signal once a pass, with the flush levels | | hypercalls for each frame: done | falls away: there is little to join ("Evidence", "What stops the machine") |
-| 9. Proposed: a lane's ring lets the host interrupt again only before its core sleeps, and not each time that the ring is empty | interrupts counted in the model, for a core awake, asleep and falling asleep; planted: no second look after it | intercepts from outside for a frame | they fall by what is above the sleeps, and P50 of one connection is not above today's |
-| 10. Proposed: the end of an interrupt without an intercept (EOI assist) | an interrupt that ends with the bit set, without it, and one inside another | register writes for a frame | they fall towards 0 |
+| 9. Built, not yet measured on Hyper-V: a lane's ring lets the host interrupt again only before its core sleeps, and not each time that the ring is empty | interrupts counted in the model, for a core awake, asleep and falling asleep; planted: no second look after it | intercepts from outside for a frame | they fall by what is above the sleeps, and P50 of one connection is not above today's |
+| 10. Not built, as step 9 leaves little of it: the end of an interrupt without an intercept (EOI assist) | an interrupt that ends with the bit set, without it, and one inside another | register writes for a frame | they fall towards 0 |
 
 **The number that decides** (step 6, at 2, 4 and 8 processors, for `cached-queries`, `me`
 and `browse`, by all five ways, 512 connections): busy time of the fullest core over the
@@ -468,6 +468,52 @@ are within 5 % and the time is 1.04 and 1.11 times. What stops the machine does 
 either (below). So the same work takes longer. With answers of 500 rows, on a computer in
 use, the counts were 0.78 to 1.21 times as many and the time 1.06 to 1.39 times.
 
+*Nor does it take Hyper-V.* The shop as a program of Windows, without a machine, held on
+some of the computer's 16 cores (2026-12-31, `json`, 128 connections, three rounds to and
+fro of 3 s each; the median). Each half of the processor has a third cache of its own. The
+load tool had 3 cores of each half, or 6 of the second half alone where the row says
+"far". Microseconds a request, at 12,500 and at 25,000 requests a second for each
+processor:
+
+| The shop's processors | HTTPS | h2c | Times the row it is held against |
+|---|---|---|---|
+| 4 cores in the first half | 22.00, 22.53 | 21.36, 22.05 | |
+| 4 cores in the second half | 25.17, 24.20 | 24.50, 23.61 | 1.07 to 1.15 of the first |
+| 2 cores in each half | 25.72, 25.68 | 25.02, 24.92 | 1.13 to 1.17 of the first |
+| 4 cores in each half | 28.90, 29.96 | 28.18, 29.51 | 1.31 to 1.34 of the first |
+| 2 cores of the first half, both threads of each | 28.88, 29.99 | 28.06, 29.47 | 1.31 to 1.34 of the first |
+| 4 cores in the first half, far | 26.41, 26.11 | 25.74, 25.26 | 1.15 to 1.20 of the first |
+| 8 cores in the first half, far | 29.88, 30.34 | 29.26, 29.70 | 1.13 to 1.18 of the row above |
+
+So Hyper-V is not needed for it: from 4 to 8 processors a request becomes dearer by a
+third here, and by 16 to 18 % there. The way between the halves costs some 9 to 10 %: 2
+cores in each half against the mean of 4 in the one and 4 in the other. (Against the first
+half alone it is 13 to 17 %, but the second half is dearer by itself.) Twice the cores,
+with twice the requests, in one half cost another 13 to 18 %. On Hyper-V a virtual
+processor has no fixed core, so its 4 are likely to have such ways already, and none of
+these factors can be taken over as a number.
+
+What it can't tell: whether it is memory at all, or how much of it is Windows' own
+network, whose work for the shop counts as the shop's; why the second half is dearer; and
+the clock, which these runs did not take alone. At 25,000 with 8 processors the load tool
+was busy in every run, so those four figures are the weakest.
+
+*Which words do several cores write for a request?* By reading, for `json` over TCP, once
+the connection is open; nothing was counted.
+
+| Word | Who writes and who reads | When |
+|---|---|---|
+| A number that all cores write | none was found in our code | |
+| `server_of_all::running_`, the requests at once | all cores, twice a request | only with `web::limits::requests`, which the shop does not set |
+| A port's `open_` and `server_of_all::connections_` | all cores | only when a connection opens or closes, the latter with a limit |
+| The page heap's lists and lock | the core that takes or gives back pages | when a pool grows or shrinks; an arena keeps its last page |
+| `crew`'s counts of frames passed on, and its rings | the sender and the other core | a frame for another core: none in these runs |
+| A further lane's `state_`, `broken_` and its channel's `ended_` | written at the start and the end; core 0 reads all three of every lane in each pass | they lie beside `stats_` and `unsignaled_`, which the lane's core writes for its frames and signals. So core 0 takes these lines from each other core in each pass |
+
+The last row is the one place that grows with the cores, and it is in the image alone: the
+program of Windows has no lanes, and becomes dearer all the same. So it can't be the whole
+of it, and what it costs is not measured.
+
 **What stops the machine** (2026-12-31, the same commit and calls, on a computer in use:
 the counts are to be used, the times less so). The hypervisor counts for each virtual
 processor what it had to do for it, and what one took. Its counter's unit is a nanosecond:
@@ -535,7 +581,8 @@ for each core `ferry_hyperv_uefi` has 58,816 more, and `shop_hyperv` some 60,000
 
 **Read** on 2026-12-31: Microsoft's "RSS Hashing Types", "RSS Hashing Functions",
 "Introduction to Receive Side Scaling" and `NDIS_RECEIVE_SCALE_PARAMETERS`; Linux v6.12's
-`drivers/net/hyperv`, `drivers/hv/channel_mgmt.c`, `drivers/hv/channel.c` and `vmbus.rst`;
-OpenVMM's `netvsp/src/lib.rs`. No document of Microsoft's on the NVSP messages was found.
-Not read: the text of [MS-RNDIS] on these two OIDs; the driver's matrix of it names
-neither.
+`drivers/net/hyperv`, `drivers/hv/channel_mgmt.c`, `drivers/hv/channel.c`, `vmbus.rst`
+and, for step 9, `hv_begin_read` and `hv_end_read` in `include/linux/hyperv.h`, which mask
+a ring while it is read and look again after; OpenVMM's `netvsp/src/lib.rs`. No document
+of Microsoft's on the NVSP messages was found. Not read: the text of [MS-RNDIS] on these
+two OIDs; the driver's matrix of it names neither.

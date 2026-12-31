@@ -175,13 +175,20 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
             same, and the time for a request does not grow (31.6 to 32.3 us, by TLS 34.6 to
             37.6 us, a new number for each 10,000).
         - [ ] What the closed connections did to the numbers of HTTPS before is not known.
-    - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
-          %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
-          `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39
-          and 4.37 GHz. Nor is it more work: passes, sleeps, interrupts, frames, signals
-          and all that stops the machine are as many for a request on 8 as on 4, or fewer
-          (0292, "Evidence"). Left: the halves of the processor, two of the machine's
-          processors on one core, or lines of memory that all our cores write.
+    - [x] Why a request takes 18 to 23 % more processor time on 8 processors than on 4, at
+          50 %, by h2c and HTTPS: looked for and left there (2026-12-31). As a program of
+          Windows, without Hyper-V, it takes 31 to 34 % more. The processor's halves, the
+          place of the load tool, the number of cores and two threads on one core each
+          cost something (0292, "Nor does it take Hyper-V"). Which lines of memory it is,
+          no run has shown. It is not the lock around the rows of `cached-queries`: `json`
+          by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39 and
+          4.37 GHz. Nor is it more work: passes, sleeps, interrupts, frames, signals and
+          all that stops the machine are as many for a request on 8 as on 4, or fewer
+          (0292, "Evidence"). By reading, no word is written by all cores for a request.
+      - [ ] Core 0 reads three words of each further lane in every pass, and they lie
+            beside what that lane's core writes for its frames (0292, "Which words do
+            several cores write"). A cache line of their own would end that. What it costs
+            is not measured.
     - [x] The suite's page has how evenly a machine's cores computed, with the range by
           chance for HTTP/3, and a trial may ask for other connections, rows or `json`
           (2026-12-31).
@@ -211,11 +218,14 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
   - [ ] An answer of 12 frames by HTTPS writes a register once more than it ends
         interrupts, and gets half an interrupt that is not the bus's; an answer of one
         frame does neither. The timer is suspected. For which deadline?
-  - [ ] Proposed, step 9: the host interrupts a core only when it is about to sleep. At
-        most 0.55 us of a request's 19.2 at 25 %, 0.74 of 18.5 at 50 % and 0.70 of 17.7 at
-        75 %.
+  - [x] Step 9: the host interrupts a core for the network's packets only when it is about
+        to sleep, on both boards, in hello-web's image and in the web application's
+        (2026-12-31). On the simulated host and in QEMU, which has no NetVSC.
+    - [ ] What it saves on the real Hyper-V. At most 0.55 us of a request's 19.2 at 25 %,
+          0.74 of 18.5 at 50 % and 0.70 of 17.7 at 75 %; and P50 of one connection is not
+          to be above today's.
   - [ ] Proposed, step 10: an interrupt ends without an intercept (EOI assist). 0.43, 0.18
-        and 0.05 us beside step 9, so not worth its code once step 9 is there.
+        and 0.05 us beside step 9, so not worth its code now that step 9 is there.
 
 ### On the owner's Windows machine (from phase 15)
 
