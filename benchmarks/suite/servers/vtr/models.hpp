@@ -150,9 +150,22 @@ struct connection_counters {
 };
 // Of a core of a machine, since its clock began, in nanoseconds: busy, elapsed (exec::core_use).
 using core_time = std::array<std::uint64_t, 2>;
+// What a core of a machine did since its start; `connections` are those of TCP that it has now,
+// with its own to the databases. Of its loop: how often it went round, and how often it slept.
+struct core_work {
+  std::uint64_t connections = 0, passes = 0, sleeps = 0, interrupts = 0;
+  std::uint64_t frames_received = 0, frames_sent = 0;
+  static constexpr auto json = json::members();
+};
+struct machine_work {
+  std::uint64_t frames_between_cores = 0; // that came to one core and were for another
+  std::span<const core_work> cores;       // by their numbers
+  static constexpr auto json = json::members();
+};
 struct counters {
   connection_counters postgres, memcached;
-  std::span<const core_time> busy_ns; // of a machine without an operating system
+  std::span<const core_time> busy_ns;       // of a machine without an operating system
+  std::optional<machine_work> machine = {}; // the same
   static constexpr auto json = json::members();
 };
 

@@ -79,6 +79,23 @@ struct stand_stills {
   }
 };
 
+// The lowest and the highest port of this computer that connections had; `last` 0: there was none.
+struct port_range {
+  std::uint16_t first = 65535, last = 0;
+
+  // Nothing for a stream that does not tell its own.
+  template <class Stream>
+  void note(const Stream& way) noexcept {
+    if constexpr (requires { way.local_endpoint(); })
+      if (const std::uint16_t mine = way.local_endpoint().port(); mine != 0)
+        add({mine, mine});
+  }
+  void add(const port_range& other) noexcept {
+    first = std::min(first, other.first);
+    last = std::max(last, other.last);
+  }
+};
+
 // What one thread saw, or several together.
 struct tally {
   histogram latency;   // of the right answers, and the waits of the unanswered
@@ -148,6 +165,7 @@ struct tally {
                                        // handshake too
   std::uint64_t failed_connects = 0;   // in the whole run
   std::string_view not_taken_since;    // why the last of them failed; of static storage
+  port_range ports;                    // of this program's TCP connections, in the whole run
   std::uint64_t not_open = 0;          // of the run's connections, when its load began
   std::uint64_t silent = 0;            // connections that had requests, and never an answer
   thread_use used;                     // by the tool's threads in the measured time
@@ -192,6 +210,7 @@ struct tally {
     else
       for (std::size_t i = 0; i < other.pieces.size(); ++i)
         pieces[i].add(other.pieces[i]);
+    ports.add(other.ports);
     answered_in_all += other.answered_in_all;
     cold_sent += other.cold_sent;
     cold_right += other.cold_right;

@@ -10,6 +10,7 @@
 #include <vtr/platform/multicore_board.hpp>
 #include <vtr/platform/platform.hpp>
 
+#include "counted_board.hpp"
 #include "image_shop.hpp"
 
 namespace {
@@ -43,7 +44,7 @@ private:
 
 int vtr::platform::app_main() noexcept try {
   // Not static: it leaves the host's bus as it ends.
-  net::watched_board<platform::multicore<hv::board>> board(&print_line);
+  shop::counted_board<net::watched_board<platform::multicore<hv::board>>> board(&print_line);
   host_clock clock(board);
   return shop::run_image(board, clock, &print_line);
 } catch (const std::exception& e) { // another hypervisor, or no memory

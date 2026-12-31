@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <map>
 #include <optional>
+#include <vtr/arena/arena.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
@@ -63,6 +64,10 @@ public:
     if (!sum)
       raise<io_failure>(errc::timed_out);
     co_return *sum;
+  }
+  // A machine tells it (tally_in_image.hpp). Here the operating system is asked instead.
+  [[nodiscard]] static std::optional<machine_work> work(post_office&, alloc::arena&) noexcept {
+    return std::nullopt;
   }
 
 private:

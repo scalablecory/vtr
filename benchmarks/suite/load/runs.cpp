@@ -351,6 +351,8 @@ std::optional<load::share_result> measure_runs(const load::options& what, const 
       use.busiest.push_back(one.work.busiest);
       if (on.machine)
         use.cores.push_back(std::move(one.work.threads));
+      if (one.work.machine)
+        use.did.emplace_back(one.work.seconds, std::move(*one.work.machine));
       if (!believable(what, one))
         use.unknown = load::too_little_text();
     }

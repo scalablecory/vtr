@@ -166,9 +166,9 @@ way the Raspberry Pi devices QEMU lacks are tested against register models.
           with the repaired key.
       - [x] A drawn key spreads ports in a row evenly from any port on (2026-12-31): of
             128 connections the fullest of 8 cores has 1.06 of the mean at worst.
-      - [ ] How many connections each core has at a run's second look, beside its busy
-            time in what the machine answers the load tool, and the run's first and last
-            port.
+      - [x] A result has how many connections each core had at the run's second look, what
+            it did between the two looks, and the run's first and last port
+            (2026-12-31). Not yet run on Hyper-V.
     - [ ] A request takes 18 to 23 % more processor time on 8 processors than on 4, at 50
           %, by h2c and HTTPS. It is not the lock around the rows of `cached-queries`:
           `json` by HTTPS becomes dearer by as much. Nor is it the computer's clock: 4.39

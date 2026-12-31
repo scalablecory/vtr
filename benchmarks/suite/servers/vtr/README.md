@@ -41,6 +41,7 @@ table of all calls is at the end of the file.
 | `shop.hpp`, `settings.hpp` | the server at its addresses, one to three, and the words that say which |
 | `main.cpp`, `enough_connections.hpp` | the program for Linux and Windows |
 | `image_shop.hpp` | the program without an operating system, but for what differs between machines |
+| `counted_board.hpp` | a board that counts how often each core's loop goes round and sleeps |
 | `image.cpp`, `image.py` | the same for a PC with an Intel network card, and what starts it in QEMU |
 | `image_hyperv.cpp`, `hyperv.cmake` | the same as a virtual machine of Hyper-V, which `../../on_hyperv.py` starts |
 | `beside_the_image.py` | a network without rights, in which a test or a load tool reaches the image |
@@ -73,7 +74,9 @@ of `--postgres` and `--memcached`. With `--end-at ADDRESS:PORT` the first connec
 that port, whoever makes it, ends the machine: nobody can send it a signal.
 
 There is no system to ask how much an image computes, so its `/counters` say how long each
-core was busy (`net::watched_board`). Beside it, what Linux counted for the vCPU's thread
+core was busy (`net::watched_board`). They also have how many connections each core has,
+how often its loop went round and slept, its interrupts and its frames (`machine` in
+`../../contract.md`). Beside the busy time, what Linux counted for the vCPU's thread
 under KVM, for 5 s each on a shared computer (2026-12-29, core 0 of 4, which has the
 network card; `/plaintext`):
 

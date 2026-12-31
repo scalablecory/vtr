@@ -716,7 +716,10 @@ class Database(Case):
         counters = shop.ask('GET', '/counters')
         self.expect(counters, 200, counters.json())
         value = counters.json()
-        self.assertEqual(list(value), ['postgres', 'memcached', 'busy_ns'])
+        self.assertEqual([name for name in value if name != 'machine'],
+                         ['postgres', 'memcached', 'busy_ns'])
+        if 'machine' in value:  # of a server without an operating system, which may tell it
+            self.assertEqual(len(value['machine']['cores']), len(value['busy_ns']))
         for client in ('postgres', 'memcached'):
             self.assertEqual(list(value[client]), ['open', 'behind', 'waited', 'waited_ns'])
         self.assertIsInstance(value['postgres']['waited_ns'], int)

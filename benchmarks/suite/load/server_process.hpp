@@ -13,12 +13,27 @@
 #include <string_view>
 #include <vector>
 #include <vtr/io/address.hpp>
+#include <vtr/json/members.hpp>
 #include <vtr/time/time.hpp>
 
 namespace load {
 namespace windows {
 class wsl_script;
 }
+
+// What a machine without an operating system says that it did, as ../servers/vtr/models.hpp has it
+// (mirrored there: change both). Each number is since its start, but for the connections of TCP
+// that a core has at that moment.
+struct core_work {
+  std::uint64_t connections = 0, passes = 0, sleeps = 0, interrupts = 0;
+  std::uint64_t frames_received = 0, frames_sent = 0;
+  static constexpr auto json = vtr::json::members();
+};
+struct machine_work {
+  std::uint64_t frames_between_cores = 0;
+  std::vector<core_work> cores; // core 0 first
+  static constexpr auto json = vtr::json::members();
+};
 
 // What a server had computed at a moment: its processes and their children.
 struct server_times {
@@ -33,6 +48,7 @@ struct server_times {
   std::int64_t at_ns = 0; // on the steady clock
   std::map<int, process> processes;
   std::map<int, thread> threads;
+  std::optional<machine_work> machine = {}; // of a machine that tells it
 };
 
 // What it used between two moments, as parts of the time between them.
@@ -44,6 +60,9 @@ struct server_work {
   std::vector<double> threads = {};
   double in_line = 0; // of the time in which its threads wanted a processor
   vtr::time::duration computed{};
+  double seconds = 0; // from one moment to the other
+  // Of a machine that tells it: what it did in them, and its connections at the second moment.
+  std::optional<machine_work> machine = {};
 };
 // Whether this system tells how long a thread stood in line for a processor. Where it does not, as
 // on Windows, each `waited` and `in_line` is 0 and says nothing.

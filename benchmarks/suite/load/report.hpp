@@ -60,6 +60,9 @@ struct server_use {
   std::vector<double> busiest = {};
   // Of a machine: the same of each of its cores, core 0 first. One for each run, as `busiest`.
   std::vector<std::vector<double>> cores = {};
+  // What such a machine did between the two looks at it, and how many seconds these were apart. One
+  // for each run in which it told that.
+  std::vector<std::pair<double, machine_work>> did = {};
   std::size_t hidden = 0; // sockets that listen beside its own, of processes of other users
   // Why there are no shares, though the program is seen: too_little_text(), said_late_text() or
   // odd_processors_text(). Else empty.

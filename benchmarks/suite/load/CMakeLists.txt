@@ -5,7 +5,7 @@ project(vtr-load VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 set(load_deps network http http2 http3 qpack quic dns random arena executor sync async-io buffer coro
-  time crypto tls tls-connect x509 net-system)
+  time crypto tls tls-connect x509 net-system json)
 set(load_scenarios scenario.cpp shop.cpp web_tests.cpp)
 if(WIN32)
   set(load_system built_windows.cpp cold_windows.cpp computer_windows.cpp python_windows.cpp
@@ -40,7 +40,7 @@ if(WIN32)
   vtr_test(NAME load_machine_test SOURCES tests/load_machine_test.cpp machine_windows.cpp
     DEPS net-system network buffer coro async-io)
   vtr_test(NAME load_look_windows_test SOURCES tests/load_look_windows_test.cpp server_process.cpp
-    server_process_windows.cpp system_windows.cpp windows_calls.cpp DEPS async-io time)
+    server_process_windows.cpp system_windows.cpp windows_calls.cpp DEPS async-io json time)
   if(TARGET load_look_windows_test)
     target_link_libraries(load_look_windows_test PRIVATE iphlpapi ntdll shell32 ws2_32
       advapi32)
@@ -53,7 +53,7 @@ if(NOT WIN32)
     DEPS ${load_deps} uri json)
   vtr_example(NAME load_plain_server SOURCES tests/plain_server.cpp)
   vtr_test(NAME load_share_test SOURCES tests/load_share_test.cpp server_process.cpp
-    server_process_linux.cpp DEPS async-io time random)
+    server_process_linux.cpp DEPS async-io json time random)
   vtr_test(NAME load_course_test SOURCES tests/load_course_test.cpp server_process.cpp
     server_process_linux.cpp options.cpp report.cpp course.cpp trend.cpp secure.cpp
     ${load_scenarios}
@@ -100,10 +100,13 @@ vtr_fuzz(NAME load_http3_wire_fuzz SOURCES fuzz/http3_wire_fuzz.cpp secure.cpp
   DEPS ${load_deps} network-testing
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/http3_wire_corpus)
 if(WIN32) # its sockets there
-  set(load_sockets machine_windows.cpp system_windows.cpp windows_calls.cpp)
+  set(load_sockets machine_windows.cpp server_process_windows.cpp system_windows.cpp
+    windows_calls.cpp)
+else()
+  set(load_sockets server_process_linux.cpp)
 endif()
 vtr_test(NAME load_machine_times_test SOURCES tests/load_machine_times_test.cpp machine_times.cpp
-  secure.cpp options.cpp ${load_scenarios} ${load_sockets} DEPS ${load_deps} uri json)
+  server_process.cpp secure.cpp options.cpp ${load_scenarios} ${load_sockets} DEPS ${load_deps} uri json)
 if(WIN32 AND TARGET load_machine_times_test)
   target_link_libraries(load_machine_times_test PRIVATE iphlpapi ntdll shell32 ws2_32 advapi32)
 endif()
